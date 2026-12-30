@@ -1,93 +1,83 @@
-# Report: the normal unlit Materials write in the geometry pass
+# Report: unlit surfaces write the normal of their outside
 
-Branch `agent/unlit-geometry-normal-s9c4`, cut from `6a34e554`, the real commit of the mirroring cage branch, without its report. Real work: `a7e9c09d`, a proof and its spec. **Rendering did not change.** The commit of this report is not to be merged. No pull request, no issue. Nothing here is merged.
+Branch `agent/unlit-geometry-normal-s9c4`, cut from `6a34e554` of the mirroring cage branch. Real work: `a7e9c09d` (the proof, reported before), then `ce200324`, `87b70ebe`, `8993ebb2`, `0a75204b`, `e486a69c`, `879b3bbb`. The commits of the two reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the first report.
 
-Skills used: babylonjs, writing-tests, wait-efficiently. The proof was written in this session, without a sub-agent.
+The owner approved option A. This round was written directly, without a sub-agent. Skills used: babylonjs, writing-tests.
 
-## In short
-
-The normal is wrong in one place a user can see: **a Post-Process Material that reads Scene Normal**. Ambient Occlusion, Real-Time Reflections and World Normal captures come out right. **The owner has to decide whether to turn it round.** The recommendation is option A below.
-
-## What the geometry pass holds
-
-The same quad, parallel to the screen plane, read back through Scene Normal. Its z, where -1 points to the camera:
-
-| Quad | Lit | Unlit |
+| Point | Commit | Result |
 | --- | --- | --- |
-| Front | -1 | **+1** |
-| Back | +1 | **-1** |
+| 1. The normal turned round, and the comment | `ce200324` | Done |
+| 2. The first test | `ce200324` | Holds the right direction against the lit quad, front and back |
+| 3. Not tested before | `87b70ebe` | All tested, all right |
+| 4. The Feature Test project | none needed | Its picture does not change, by reading |
+| 5. Pages | `8993ebb2` | The Scene Normal page and the render reference |
+| Follows from point 1 | `0a75204b`, `e486a69c`, `879b3bbb` | A field nothing read any more is gone |
 
-A lit Material writes the outside of the surface on both sides, an unlit one the inside. The unlit shader works its normal out from screen derivatives, in the order Babylon's Standard Material uses for a mesh without normals.
+## 1 and 2. The direction
 
-## Who reads it
+An unlit surface now writes the outside of its face, from the front and from behind, as a lit one does. Before, it wrote the inside on both sides.
 
-The readers were found by searching the render package for the buffer. Each was drawn twice, with the unlit normal as it is and turned round, so a picture that stays the same does not go by its direction.
+The shader takes the side the camera sees from screen derivatives, and turns it round on a back face. It asks for the facing on every surface, not only on those marked two-sided, through `surfaceFrontFacing`. A face with culling on has no back, so nothing changes there.
 
-| Reader | Result | Visible? |
+| Scene Normal's z, where -1 points to the camera | Lit | Unlit before | Unlit now |
+| --- | --- | --- | --- |
+| Front | -1 | +1 | -1 |
+| Back | +1 | -1 | +1 |
+
+What a user sees of a quad in front of a wall, both facing the same way, under a Material that draws edges where Scene Normal changes:
+
+| Before | Now | Lit |
 | --- | --- | --- |
-| Scene Normal in a Post-Process Material | The opposite direction on the whole quad | **Yes** |
-| Ambient Occlusion | 31 of 38,400 pixels differ, by at most 2 of 255 | No. Its shader turns every normal toward the camera first |
-| Real-Time Reflections | No pixel differs | No. An unlit surface reflects nothing, and the trace does not read the normal of what it hits |
-| World Normal Render Target | Unlit and lit quads give the same values, front and back | No. It draws with the mesh's own normals, not this buffer |
-| Depth Pass Render Target, outlines | They do not read a normal (by reading) | No |
+| ![Orange lines on both sides of the quad](edges-unlit.png) | ![No lines](edges-unlit-turned.png) | ![No lines](edges-lit.png) |
 
-Ambient Occlusion alone reads the scene's depth and no normal at all. The proof has Screen-Space Shadows on, with which it does read them.
+The tests of Ambient Occlusion, Real-Time Reflections and World Normal captures pass unchanged: none of them goes by this direction. The pictures are of the first round, which already drew this variant.
 
-## What a user sees
+## 3. What was not tested before
 
-A sprite, tilemap or 3D Text in front of a wall that faces the same way, under a Material that draws edges where Scene Normal changes:
+A new proof spawns the engine's own surfaces as Play does, and reads Scene Normal over every pixel of each, under a perspective and an orthographic camera:
 
-| Unlit quad, now | Lit quad | Unlit quad, normal turned round |
+| Surface | Front | Back |
 | --- | --- | --- |
-| ![Orange lines on both sides of the quad](edges-unlit.png) | ![No lines](edges-lit.png) | ![No lines](edges-unlit-turned.png) |
+| Sprite, in a batch, also at scale -1 | Right | Culled |
+| Sprite as a quad of its own | Right | Culled |
+| Tilemap, also at scale -1 | Right | Right |
+| 3D Text, also at scale -1 | Right | Right |
+| Lit quad, to compare | Right | Right |
 
-The unlit quad has 164 orange pixels at its sides, the other two none. The Feature Test project's own Post-Process Material finds edges in this way. Any Material that shades by Scene Normal, such as a rim or a tint by direction, also treats an unlit surface as facing away.
+"Right" is within 0.02 of straight out of the surface, at every pixel. Before `ce200324` all of the unlit ones failed with the opposite direction.
 
-Scene Normal itself, shown as colour. The lit quad has the colour of the wall behind it, as both face the same way:
+**Under a Lattice cage that mirrors,** and one that does not, `normal-map-tangents` held only that all quads agree. It now also holds that they point outward, front and back.
 
-| Unlit | Lit |
-| --- | --- |
-| ![The quad is blue against an olive wall](normal-unlit.png) | ![The quad cannot be told from the wall](normal-lit.png) |
+## 4. The Feature Test project
 
-Not affected, each as it is and turned round:
+`FT_MatPostDepthEdges` is in the stack of one Scene, `FT_Lights`. That Scene draws a floor and primitives with the engine's default Material, which is lit, and a sky, whose normal is zero. It has no unlit surface, so its picture stays as it is. This is from reading the Scene's code; the pictures were not compared. The gate `project-service.feature-test.test.ts` passes. The Feature Test reference says nothing that changed, and no picture baseline names the Scene.
 
-| | As it is | Turned round |
-| --- | --- | --- |
-| Ambient Occlusion | ![A soft shadow on the wall around the quad](occlusion-unlit.png) | ![The same](occlusion-unlit-turned.png) |
-| Real-Time Reflections | ![The quad mirrored in the floor](reflections-unlit.png) | ![The same](reflections-unlit-turned.png) |
+## 5. Pages
 
-All pictures are captures of the engine's own scene view.
+The Scene Normal page says that the normal points out of the surface, on both sides, and what an unlit surface gives: Sprites, Tilemaps and 3D Text that of their flat faces, and a Material with the Unlit shading model the same as a lit one. Such a Material always gave the mesh's own normal and is not changed here (by reading).
 
-## Options
+## The field that went
 
-**A. Turn the normal round in the unlit shader (recommended).** One sign in `unlit-material-blocks.ts`. No cost while drawing. The proof already draws this variant: Scene Normal then agrees with the lit quad to 1 of 255, the false edges go, and Ambient Occlusion and Reflections stay as they are. Work: the sign, the comment that says it follows Standard, and the first test of the new spec, which now states the wrong direction. A project whose Post-Process Material makes up for the fault by hand would change.
+`UnlitBinding.twoSided` did nothing except turn the normal on back faces. With point 1 nothing read it, so `0a75204b` takes it out. That commit touches 49 files, nearly all by one word each. Of what was compared by it, one thing changes: two Scene Layer draws that differed only in it now share a draw. One batching test relied on that. `e486a69c` corrected it wrongly and fails; **`879b3bbb` puts it right, so the two belong together.**
 
-**B. Have the unlit Material write the mesh's own normal.** It would then be exactly a lit one's, also on curved meshes. It costs one more value between the shader stages in every unlit program, and each mesh drawn unlit has to have normals, which was not checked for all of them. Flat sprites gain nothing over A.
+## Merging
 
-**C. Turn Scene Normal toward the camera when it is read.** This hides the fault for flat surfaces, but it also changes what lit surfaces give, such as the back of a two-sided one, and every read costs a little more. Not recommended.
+- **With the mirroring cage branch** there is one conflict, in `normal-map-tangent-proof.ts`: the unlit quad's Material. Keep the cage branch's `backFaceCulling: !twoSided` and leave `twoSided` out of the second object.
+- **With `main`** the two test files, `main.tsx` and `render.md` conflict.
 
-**D. Leave it, and say so on the Scene Normal page.** No work in the engine. A user who wants outlines around sprites and walls has no good way around it.
+A project whose Post-Process Material makes up for the old direction by hand will look different.
 
-## Tests, in `e2e/unlit-geometry-normal.spec.ts`
-
-| Test | Time |
-| --- | --- |
-| The two normals and the edge | about 11 s |
-| Ambient Occlusion | about 4.5 s |
-| Real-Time Reflections | about 4.6 s |
-| World Normal capture | about 1 s |
-
-The first one states what happens now, and says so in a comment. Whoever changes the direction changes it too.
-
-## Checks, on `a7e9c09d`
+## Checks
 
 | Check | Result |
 | --- | --- |
-| Browser: the new spec and `post-process-buffers` | 6 passed |
-| Unit tests: the unlit Material's and the three always run | 73 passed |
-| Type checks: the editor's four programs, render; eslint on the changed files; `pnpm lint:promises` | Pass |
+| Unit tests, 56 files with the three always run, on `0a75204b` | 2032 passed, 1 failed: the batching test above |
+| Unit tests of the batcher and the unlit Material, on `879b3bbb` | 63 passed |
+| Browser, on `0a75204b`: `unlit-geometry-normal`, `normal-map-tangents`, `unlit-parity`, `post-process-buffers`, `world-sprite-batching`, `sprite-blend-space`, `p10-tilemap`, `text-renderer-parity`, `geometry-pass-lighting`, `scene-layer-batching` | 28 passed |
+| Type checks on `0a75204b`: the editor's four programs, render; `pnpm lint:promises` | Pass |
+| eslint on the changed files | No errors |
 | Policy tests (27), public hygiene | Pass |
 
-The type checks ran just before one line of the spec changed (how it finds the largest difference); eslint and the browser run came after it.
+After `0a75204b` only that one test file changed. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for. Not tested: a real GPU.
 
-**Not tested:** a real Sprite or Tilemap asset. The quads use the unlit Material that both draw with. Also not tested: a real GPU, an orthographic camera, and a project in the editor or in Play.
+New tests, locally: the first test 14 s (it draws six scenes, with a limit of 120 s), the engine's surfaces about 3 s for each camera.
