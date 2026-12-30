@@ -1,8 +1,21 @@
 # Report: a one-sided Material under a mirroring Lattice cage
 
-Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554`, `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18`, `6b66dc40`, `7858c1fb`, `cd59a264`, `b343259d`, `c3c718a3`, `90a76f19` (all reviewed before), then this round's `6b4114c4` and `24066dfa`. The commits of the four reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
+Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554`, `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18`, `6b66dc40`, `7858c1fb`, `cd59a264`, `b343259d`, `c3c718a3`, `90a76f19` (all reviewed before), `6b4114c4` and `24066dfa` (accepted), then `bc1af861` and `0b1209f8`. The commits of the five reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
 
 Written directly, without a sub-agent. Skills used: babylonjs, writing-tests.
+
+## Since the acceptance
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| 1. A part moved from one mirroring cage into another | `0b1209f8` | Fixed |
+| 2. The comment in `surface-facing.ts` | `bc1af861` | Follows the centre rule, with the part outside the cage |
+
+**1.** A cage now skips a listed part whose walk ends at another cage, or at none. It judges the part again as soon as the part is back, at whatever pose. The test moves a part between two components at one place in the world, there and back and there again, and then edits the first cage. It failed at the first move before.
+
+**A related older fault, not fixed:** the widened bounds have no owner. When the first component is refreshed after the part has moved, it takes the part off its list and with it the bounds the second cage gave the part. In a probe the part's largest x went from 3 back to 1. The part can then vanish at the edge of the view until the second cage or the part changes. The probe is not in the branch.
+
+**A group that leaves and returns while its root moved:** a cage no longer changes the winding of a part that is out, so the part comes back with the one it had, and the next judging, before the frame is drawn, corrects it for the new pose. This is by reading; I do not know of a late frame, and no test covers a moved root.
 
 ## The third review's points
 
@@ -92,7 +105,19 @@ After a mesh's only instance is disposed and the mesh itself is shown, it can be
 
 **Suspected, not proven:** Babylon's `mesh.pure.js`. `_registerInstanceForRenderId` starts a new list only when an instance registers. With the last one gone, `_getInstancesRenderList` falls back to an older list that still holds the disposed instance, and the plane is drawn as a batch with that instance's matrix. `removeInstance` clears nothing there. Hiding the last instance instead of disposing it might do the same; that was not tried.
 
-## Checks, on `24066dfa`
+## Checks
+
+On `0b1209f8`:
+
+| Check | Result |
+| --- | --- |
+| Unit tests: 64 files on the cage, its users and the compiler, with the three always run | 2209 passed |
+| Browser: `normal-map-tangents`, `lattice-deformer`, `two-sided-material`, `shared-outline`, `gpu-pick` | 17 passed, 1 skipped |
+| Render type check, eslint on the changed files, `pnpm lint:promises`, policy tests (27), public hygiene | Pass |
+
+The editor was not type checked again: nothing in it changed.
+
+On `24066dfa`:
 
 | Check | Result |
 | --- | --- |
