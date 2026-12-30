@@ -19,7 +19,7 @@ import {
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
-import { verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
+import { LAYER_FULL_CHECK_INTERVAL, verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { disableOverlayClipScissor, enableOverlayClipScissor, overlayClipPixels, overlayDrawClip, type PixelRect } from "./overlay-layout-render";
 import { backgroundBlurReach } from "./overlay-background-blur";
@@ -72,7 +72,7 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   the rest cost nothing but the list compare. Pass-wide inputs (the list, the transform, the margins, the eye, the
  *   image page's, lattice and readiness revisions) and each distinct Material and texture are polled once a pass or
  *   frame. The full path is worked out beside it for a share of its batches each pass, so for all of them in
- *   `FULL_CHECK_INTERVAL` passes (each pass while verifying), and a difference is healed and counted
+ *   `LAYER_FULL_CHECK_INTERVAL` passes (each pass while verifying), and a difference is healed and counted
  *   (`OverlayBatchWork`).
  *
  * Batch meshes stay out of `scene.meshes` (never culled, picked, probed or counted) and keep their buffers between
@@ -196,6 +196,8 @@ interface PassRecord {
   listChanged: boolean;
   /** Whether a member moved since: fewer batches may do now. */
   loose: boolean;
+  /** The passes it has drawn so (`TIGHTEN_INTERVAL`). */
+  loosePasses: number;
   /** Where the order check of a pass whose draws are piled over each other goes on. */
   orderAt: number;
   /** Members that cover nothing, and are in no batch. */
@@ -269,7 +271,7 @@ class Stamp {
  * Passes kept their batches (`retainedPasses`), grouped again (`regroupedPasses`) or took the full path
  * (`fullPasses`); some of the first were grouped again because fewer batches would do since members moved
  * (`tightenedPasses`). The retained passes check their members against the full path a share at a time, and count each time
- * they have been through all of them (`checkedPasses`: once in `FULL_CHECK_INTERVAL` passes, and each pass while
+ * they have been through all of them (`checkedPasses`: once in `LAYER_FULL_CHECK_INTERVAL` passes, and each pass while
  * `verifyRetainedOverlayBatches` is on); a difference is healed and counted in `heals`, or while verifying in
  * `mismatches`, with the kinds of input missed (`missedKinds`) and the first few differences described.
  */
@@ -293,8 +295,8 @@ export interface OverlayBatchWork {
   transparentListChanges: { subMeshes: number; order: number; members: number };
 }
 
-/** In how many retained passes the full path is worked out beside all of a pass's batches and a difference healed. */
-const FULL_CHECK_INTERVAL = 32;
+/** Every this many passes one whose members moved is grouped again if fewer batches do now (`tighten`). */
+const TIGHTEN_INTERVAL = 32;
 /** Draws whose order a check round compares with all others where the draws are piled over each other. */
 const ORDER_CHECKS = 8;
 /** Steps a draw, on average, that finding whether moved draws keep the batches' order may take before the pass is grouped anew. */
@@ -621,7 +623,7 @@ function createBatch(): Batch {
 
 function createRecord(): PassRecord {
   return {
-    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, orderAt: 0, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
+    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
     transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
@@ -1558,6 +1560,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     }
     record.batchCount = this.plan(entries);
     record.loose = false;
+    record.loosePasses = 0;
     while (batches.length < record.batchCount) batches.push(createBatch());
     for (const batch of batches) {
       batch.entries.length = 0;
@@ -1853,8 +1856,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private check(record: PassRecord, eye: Eye): void {
     const work = this.work;
     if (verifies) record.checkAt = record.checkMember = 0;
-    // So many members a pass that a round takes `FULL_CHECK_INTERVAL` of them.
-    record.checkDue += record.entries.length / FULL_CHECK_INTERVAL;
+    // So many members a pass that a round takes `LAYER_FULL_CHECK_INTERVAL` of them.
+    record.checkDue += record.entries.length / LAYER_FULL_CHECK_INTERVAL;
     let missed: Miss | null = null;
     while (!missed && record.checkAt <= record.batchCount && (verifies || record.checkDue >= 1)) {
       const batch = record.checkAt < record.batchCount ? record.batches[record.checkAt]! : null;
@@ -1875,7 +1878,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       record.checkAt = record.checkMember = record.checkDue = 0;
       work.checkedPasses += 1;
     }
-    if (!missed) return;
+    if (!missed) {
+      if (record.loose && (verifies || ++record.loosePasses >= TIGHTEN_INTERVAL)) this.tighten(record);
+      return;
+    }
     if (verifies) work.mismatches += 1;
     else work.heals += 1;
     if (!work.missedKinds.includes(missed.kind) && work.missedKinds.length < MAX_MISSED_KINDS) work.missedKinds.push(missed.kind);
@@ -1936,8 +1942,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /**
    * Whether the kept batches would not draw as the list does: each member once, in the list's order and with draws of its
-   * own kind, and every two that overlap in the list's order. Where members moved since the pass was grouped, it is
-   * grouped again if fewer batches do now.
+   * own kind, and every two that overlap in the list's order.
    */
   private checkBatches(record: PassRecord): Miss | null {
     const { entries, batches, batchCount, uncovered } = record;
@@ -1960,15 +1965,18 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (entry.batch >= 0 && this.outOfOrder(record, entry)) other = `batch ${entry.batch}, out of order`;
     }
     if (other) return { kind: "batches", where: other };
-    if (record.loose) {
-      record.loose = false;
-      if (this.plan(entries) < batchCount) {
-        this.regroup(record, false);
-        this.work.tightenedPasses += 1;
-      }
-      this.scheduled.length = this.firsts.length = 0;
-    }
     return null;
+  }
+
+  /** Groups a pass whose members moved since it was grouped again, if fewer batches do now. */
+  private tighten(record: PassRecord): void {
+    record.loose = false;
+    record.loosePasses = 0;
+    if (this.plan(record.entries) < record.batchCount) {
+      this.regroup(record, false);
+      this.work.tightenedPasses += 1;
+    }
+    this.scheduled.length = this.firsts.length = 0;
   }
 
   /** Which of `slot`'s arrays differ from what a fill would write now for `kept`, read afresh as `entry`; null when it holds just that. */

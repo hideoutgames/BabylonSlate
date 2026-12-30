@@ -338,7 +338,9 @@ describe("layer draw list", () => {
     // Bounds replaced without a pose or geometry change: the cull would now leave it out.
     q0.getBoundingInfo().reConstruct(new Vector3(500, 500, 0), new Vector3(501, 501, 0), q0.getWorldMatrix());
     expect(blended(frames())).toEqual(["q1", "q0"]);
-    frames(32);
+    frames(100);
+    expect(work().heals).toBe(0);
+    frames(20);
     expect(work()).toMatchObject({ heals: 1, mismatches: 0 });
     expect(work().mismatchDetails).toEqual(["group 0 blended: Babylon 1, retained 2, first difference at 1 (none / q0)"]);
     expect(blended(frames())).toEqual(["q1"]);

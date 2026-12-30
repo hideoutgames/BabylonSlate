@@ -14,7 +14,7 @@ import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import { observeSortedPasses, sceneDrawBatcher, setPresortedPass } from "./draw-batching";
-import { layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
+import { LAYER_FULL_CHECK_INTERVAL, layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { compareOverlayPaintDraws, drawsInOverlayPaintOrder, overlayPaintRevision } from "./overlay-paint-order";
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
@@ -66,15 +66,13 @@ import { blendsWholePaintOrder } from "./unlit-material";
  * instances, LOD, skeletons, edges, depth pre-passes of opaque or alpha-tested draws, and renderer settings Babylon's
  * preparation reads otherwise (custom render functions or lists, bounding boxes, order-independent transparency).
  *
- * Every `CHECK_INTERVAL`th frame, and every `VERIFY_INTERVAL`th while `verifyLayerDrawLists` is on, the frame takes
+ * Every `LAYER_FULL_CHECK_INTERVAL`th frame, and every `VERIFY_INTERVAL`th while `verifyLayerDrawLists` is on, the frame takes
  * Babylon's full path and the sorted lists it hands the batcher are compared with the retained ones, list by list in
  * order: a difference is healed (the next frame reads everything anew) and counted in `heals`, or while verifying in
  * `mismatches`.
  */
 
-/** Every this many layer frames, Babylon's full path draws and its lists are compared with the retained ones. */
-const CHECK_INTERVAL = 32;
-/** While verifying, every this many layer frames (the others draw from the retained lists). */
+/** While verifying, every this many layer frames are checked (the others draw from the retained lists). */
 const VERIFY_INTERVAL = 4;
 const MAX_MISMATCH_DETAILS = 4;
 
@@ -366,7 +364,7 @@ export class LayerDrawList {
     }
     this.relist(renderer, meshes);
     this.sinceCheck += 1;
-    if (this.sinceCheck >= (verifies ? VERIFY_INTERVAL : CHECK_INTERVAL)) {
+    if (this.sinceCheck >= (verifies ? VERIFY_INTERVAL : LAYER_FULL_CHECK_INTERVAL)) {
       this.sinceCheck = 0;
       this.checking = true;
       this.work.checkedFrames += 1;
