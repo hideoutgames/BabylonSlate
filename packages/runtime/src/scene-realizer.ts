@@ -145,6 +145,8 @@ export class SceneRealizer implements RuntimeSubsystem {
   get loadId(): number { return this.sceneLoadId; }
   /** Main Scene work holds the Scene's owners until the host presents it. */
   get blocked(): boolean { return this.sceneWorkBlocked; }
+  /** From a Scene's load until its game has begun: the host shows neither its world nor the layers it owns. */
+  get hidden(): boolean { return this.sceneWorkBlocked || this.beginning !== null; }
   /** The main Scene's load, or while a Change Scene waits for the next one's files, that load (`scene-load-progress.ts`). */
   get loadingProgress(): number {
     return this.pendingSceneSource ? sceneFilesProgress(this.pendingSceneSource.progress) : this.sceneLoadingProgress;
