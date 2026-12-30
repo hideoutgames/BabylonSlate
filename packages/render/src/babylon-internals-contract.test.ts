@@ -748,7 +748,6 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_isDisposed", "boolean"), method("SubMesh", "_isRetired", 0), field("SubMesh", "_alphaIndex", "number"), field("SubMesh", "_distanceToCamera", "number"), referenced("Scene", "_frustumPlanes"),
     field("RenderingGroup", "_transparentSortCompareFn"),
   ],
-  "unlit-material-blocks.ts": [referenced("Scene", "_mirroredCameraPosition")],
   "unlit-material.ts": [method("NodeMaterial", "_prepareDefinesForAttributes", 2), method("ImageProcessingConfiguration", "_updateParameters")],
   "variant-first-draws.ts": [field("Engine", "_compiledEffects", "object"), referenced("Effect", "_isDisposed")],
   "view-occlusion.ts": [method("SubMesh", "_getDrawWrapper")],
