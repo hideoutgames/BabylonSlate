@@ -74,15 +74,21 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     left.length === right.length && left.every((value, index) => value === right[index]);
   /** The last finished check with what it read: the same inputs give its result again. */
   let kept: { inputs: readonly unknown[]; checks: readonly GraphCheck[] } | null = null;
+  /** How often the kept result was dropped by `forget`: a check that began before keeps nothing. */
+  let forgotten = 0;
 
   /**
    * The problems of the open graph documents, all or those named, in their content as it is now. With nothing changed
    * since the last check, the callers get the same rows again, so none may change them in place.
    */
   const check = async (ids?: readonly string[]): Promise<readonly GraphCheck[]> => {
-    if (read(ids).length === 0) return [];
+    if (read(ids).length === 0) {
+      kept = null;
+      return [];
+    }
     if (kept && same(kept.inputs, inputs(ids))) return kept.checks;
     kept = null;
+    const began = forgotten;
     const { openGraphDiagnostics } = await graphDiagnosticsModule();
     let checks: GraphCheck[] = [];
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -105,7 +111,7 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
         },
       });
       if (!same(before, inputs(ids))) continue;
-      if (keep) kept = { inputs: before, checks };
+      if (keep && began === forgotten) kept = { inputs: before, checks };
       break;
     }
     return checks.filter((entry) => documents.getDocument(entry.documentId));
@@ -114,7 +120,10 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
   return {
     check,
     /** Drops the kept result, which holds its project's registry and documents (project open and close). */
-    forget: (): void => { kept = null; },
+    forget: (): void => {
+      kept = null;
+      forgotten += 1;
+    },
     /**
      * Checks every open graph document and hands the result to the subscribers, which list it: for a save or an export,
      * which know nothing of Compiler Results and go on when a check fails.
