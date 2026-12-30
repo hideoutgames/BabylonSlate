@@ -1,5 +1,9 @@
 # The first frame of a loaded Scene has its world
 
+**Done:** the fix (`910641f3`), and points 1, 3, 4 and 5 of the last review (`e25bbb67`, `494b10e8`, `6ce22a39`, `b2527325`), pushed.
+**In the middle of:** point 2, the browser test's rule for a stalled machine.
+**Left:** ten runs of the browser test, the last checks, and this report, which below still describes `910641f3`.
+
 Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `910641f3`.
 
 **What to take:** `d0e229c2`, `394be638`, `5e4f7b6a`, and the seven commits after `22c6d23f` up to `910641f3`. Leave out `22c6d23f` and this report. All of them apply to `main` at `7a103c31`.
