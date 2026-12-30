@@ -108,6 +108,14 @@ export function shadowFilterFetches(quality: "low" | "medium" | "high", ratio: n
   return kernel === 7 ? 16 : kernel === 5 ? 9 : 4;
 }
 
+/**
+ * Texture fetches of a Contact Hardening lookup at most, whatever the view's texels: its search for what blocks the light,
+ * then the compare taps, which one that finds nothing leaves out.
+ */
+export function shadowContactFetches(quality: "low" | "medium" | "high"): number {
+  return quality === "low" ? 16 + 16 : quality === "medium" ? 16 + 32 : 32 + 64;
+}
+
 /** Texture fetches where a cascade's filter has widened (`shadowCascadeSoftening`): these, or half of them off a shadow's edge. */
 export const SHADOW_SOFTENED_FETCHES = 16;
 

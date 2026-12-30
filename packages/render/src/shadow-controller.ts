@@ -91,7 +91,7 @@ import {
   AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkEmptyShadowAtlas, parkedShadowAtlasEdge,
   releaseEmptyShadowAtlas, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes, shadowAtlasRenderTarget,
 } from "./shadow-atlas";
-import { shadowCascadeSoftening, shadowFilterFetches, shadowViewTexelRatios } from "./shadow-filter";
+import { shadowCascadeSoftening, shadowContactFetches, shadowFilterFetches, shadowViewTexelRatios } from "./shadow-filter";
 import { ShadowCasterVariants } from "./shadow-caster-variants";
 import { shadowMapChanges } from "./shadow-change-journal";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
@@ -152,7 +152,7 @@ function cascadeReport(generator: AtlasCascadedShadowGenerator): { end: number; 
   const ratios = shadowViewTexelRatios(generator), softening = shadowCascadeSoftening(generator, ratios, []);
   const quality = generator.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low" : generator.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
   return generator.cascadeDensity.map((cascade, index) => ({
-    ...cascade, taps: shadowFilterFetches(quality, ratios[index]!), widensAt: softening[index * 2]! > 0 ? softening[index * 2 + 1]! : null,
+    ...cascade, taps: generator.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratios[index]!), widensAt: softening[index * 2]! > 0 ? softening[index * 2 + 1]! : null,
   }));
 }
 
