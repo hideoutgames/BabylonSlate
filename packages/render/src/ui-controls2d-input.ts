@@ -326,7 +326,7 @@ export class UIControls2DInput {
     if (editing === "caret" && editor) { editor.setSelectionRange(editor.value.length, editor.value.length); this.updateEditing(target); }
   }
 
-  keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">): boolean {
+  keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation"> & { readonly repeat?: boolean }): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
       if ((!this.focused && !this.focusTargets) || this.layers().some(layer => !this.shown(layer.layerId))) {
@@ -351,7 +351,8 @@ export class UIControls2DInput {
       if (event.key === "Escape") { this.closeEditor(false); this.expand(target, false); }
       else if (this.editor) return false;
       else if (event.key === " " || event.key === "Enter") {
-        if (["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent"].includes(visual.classId)) {
+        if (event.repeat) { /* A held key acts once, as a held gamepad button does. */ }
+        else if (["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent"].includes(visual.classId)) {
           this.change(target, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(target);
         } else if (visual.classId === "2DDropdownComponent") this.expand(target, !visual.expanded);
         else if (["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(target);
@@ -414,7 +415,9 @@ export class UIControls2DInput {
     input.addEventListener("keydown", event => {
       event.stopPropagation();
       if (this.composing || event.isComposing) return;
-      if (event.key === "Enter") { event.preventDefault(); this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
+      // The Enter that opened the field is still held: its repeats do not close it.
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+      else if (event.key === "Enter") { event.preventDefault(); this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Escape") { event.preventDefault(); this.closeEditor(false); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Tab") this.keyDown(event);
     });

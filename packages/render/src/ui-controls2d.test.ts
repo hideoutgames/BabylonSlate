@@ -40,7 +40,7 @@ describe("SceneLayer controls", () => {
     const events: SceneLayerControlEvent[] = [];
     const input = new UIControls2DInput(() => compositor.layers(), () => ({ width: 800, height: 450 }), event => events.push(event));
     const hits = (x = 400, y = 225) => walkOverlayPointerHits(compositor.pickHits(x, y)).targets;
-    const key = (key: string, shiftKey = false) => input.keyDown({ key, shiftKey, preventDefault() {}, stopPropagation() {} });
+    const key = (key: string, shiftKey = false, repeat = false) => input.keyDown({ key, shiftKey, repeat, preventDefault() {}, stopPropagation() {} });
     return { layer, compositor, binding, command, root, visual, input, hits, events, key };
   }
 
@@ -161,6 +161,17 @@ describe("SceneLayer controls", () => {
     expect(events.some(event => event.action === "activate")).toBe(false);
     key(" ");
     expect(visual.properties.checked).toBe(classId === "2DRadioButtonComponent");
+  });
+
+  it.each(["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent", "2DDropdownComponent", "2DSliderComponent"])("acts once on a held Space or Enter on a focused %s, and repeats a held arrow on values", classId => {
+    const { input, visual, events, key } = setup(classId, { options: ["a", "b", "c"], selectedIndex: 0, value: 3 });
+    input.syncFocus(visual.mesh, true);
+    const hold = (name: string) => { events.length = 0; key(name); expect([key(name, false, true), key(name, false, true)]).toEqual([true, true]); return events.map(event => event.action); };
+    const once = { "2DDropdownComponent": ["expand"], "2DSliderComponent": [] }[classId] ?? ["change", "commit"];
+    expect(hold("Enter")).toEqual(once);
+    if (classId === "2DDropdownComponent") { hold("ArrowDown"); expect(visual.properties.selectedIndex).toBe(2); }
+    if (classId === "2DSliderComponent") { hold("ArrowRight"); expect(visual.properties.value).toBe(6); }
+    if (once.length === 2) expect(visual.properties.checked).toBe(true);
   });
 
   it("keeps a Toggle's knob inside a Toggle that is taller than wide", () => {

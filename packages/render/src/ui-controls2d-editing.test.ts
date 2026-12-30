@@ -342,6 +342,18 @@ it("moves the caret on a tap inside the field being edited and submits nothing u
   expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"], ["blur", undefined]]);
 });
 
+it("keeps the editor a held Enter opened open until Enter is pressed again", () => {
+  const { native, input } = editing();
+  const enter = (repeat: boolean) => native.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true }));
+  enter(true);
+  expect(native.isConnected).toBe(true);
+  enter(false);
+  expect(native.isConnected).toBe(false);
+  // The same press, still held, does not open it again.
+  input.keyDown({ key: "Enter", shiftKey: false, repeat: true, preventDefault() {}, stopPropagation() {} });
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+});
+
 it("steps a Numeric Input from the value typed so far", () => {
   const field = editing("2DNumericInputComponent");
   const press = playPointer(field);
