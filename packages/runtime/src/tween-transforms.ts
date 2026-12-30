@@ -1,11 +1,11 @@
 import {
-  cloneTweenValue, identityTransform, normalizeQuat, rotatorToQuat,
+  cloneTweenValue, identityTransform, multiplyQuatsRaw, normalizeQuat, rotatorToQuat,
   type Transform, type TweenTransformSpace,
 } from "@haptic/core";
 import { Actor, ActorComponent, writeObservedTransform } from "@haptic/object-model";
 import {
   actorChainWorldTransform, actorParentGuid, composeParentChildTransform, copyTransform,
-  inverseQuaternion, multiplyQuaternion, relativeTransform, rotateVector,
+  inverseQuaternion, relativeTransform, rotateVector,
 } from "./actor-world-transform";
 import { componentChildFrame } from "./spring-arm-socket";
 
@@ -140,7 +140,7 @@ export function applyTweenTransform(
         });
         next.position = { x: relative.x / sx, y: relative.y / sy, z: relative.z / sz };
       }
-      if (sample.rotation) next.rotation = normalizeQuat(multiplyQuaternion(inverseRotation, sample.rotation));
+      if (sample.rotation) next.rotation = normalizeQuat(multiplyQuatsRaw(inverseRotation, sample.rotation));
       if (sample.scale) next.scale = { x: sample.scale.x / sx, y: sample.scale.y / sy, z: sample.scale.z / sz };
     } else {
       // Nonuniform or mirrored parents invert through the authored matrices;

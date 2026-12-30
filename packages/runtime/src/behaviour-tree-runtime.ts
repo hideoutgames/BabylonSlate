@@ -1,5 +1,5 @@
 import { BT_DEBUG_GRAPH_ID, type CommandMessage, type DebugBehaviourTree } from "@haptic/bridge";
-import { eulerDegreesToQuaternion } from "@haptic/core";
+import { multiplyQuatsRaw, eulerDegreesToQuaternion } from "@haptic/core";
 import type { TraceBtState } from "@haptic/debugger";
 import { writeObservedRotation, type Actor, type ActorComponent, type EngineObject, type World } from "@haptic/object-model";
 import type { PhysicsWorldKind } from "@haptic/physics";
@@ -23,7 +23,6 @@ import {
   actorChainWorldTransform,
   actorParentGuid,
   inverseQuaternion,
-  multiplyQuaternion,
 } from "./actor-world-transform";
 import {
   blackboardInspectTypes,
@@ -518,7 +517,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const parent = parentGuid ? world.findActor(parentGuid) : undefined;
     const parentWorld = parent ? actorChainWorldTransform(parent, findActor) : null;
     const local = parentWorld
-      ? multiplyQuaternion(inverseQuaternion(parentWorld.rotation), { x, y, z, w })
+      ? multiplyQuatsRaw(inverseQuaternion(parentWorld.rotation), { x, y, z, w })
       : { x, y, z, w };
     writeObservedRotation(actor.transform, local.x, local.y, local.z, local.w);
     // Trees tick after the physics step: a body must take the new heading too,

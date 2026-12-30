@@ -6,6 +6,7 @@ import {
   KeptRotation,
   KeptVector,
   multiplyAffineTransforms,
+  multiplyQuatsRaw,
   multiplyQuatsRawInto,
   rotateVectorRawInto,
   type AffineTransform,
@@ -571,7 +572,7 @@ export function relativeTransform(
     });
     return {
       position: { x: offset.x / sx, y: offset.y / sx, z: offset.z / sx },
-      rotation: multiplyQuaternion(inverseRotation, world.rotation),
+      rotation: multiplyQuatsRaw(inverseRotation, world.rotation),
       scale: { x: world.scale.x / sx, y: world.scale.y / sx, z: world.scale.z / sx },
     };
   }
@@ -584,7 +585,7 @@ export function relativeTransform(
   };
   decomposeAffineTransform(
     local,
-    current?.rotation ?? multiplyQuaternion(inverseRotation, world.rotation),
+    current?.rotation ?? multiplyQuatsRaw(inverseRotation, world.rotation),
     transform,
     current?.scale ?? { x: world.scale.x * sx, y: world.scale.y * sy, z: world.scale.z * sz },
   );
@@ -611,13 +612,6 @@ function composeCommutingTransformInto(
   out.scale.x = parent.scale.x * local.scale.x;
   out.scale.y = parent.scale.y * local.scale.y;
   out.scale.z = parent.scale.z * local.scale.z;
-}
-
-export function multiplyQuaternion(
-  a: Transform["rotation"],
-  b: Transform["rotation"],
-): Transform["rotation"] {
-  return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
 }
 
 export function inverseQuaternion(

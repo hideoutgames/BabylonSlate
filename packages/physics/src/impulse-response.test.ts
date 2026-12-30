@@ -1,6 +1,7 @@
+import { multiplyQuatsRaw } from "@haptic/core";
 import { expect, it } from "vitest";
 import { conjugateQuat, fromHavokLength, fromHavokPoint, vec3Cross } from "./havok-wasm-memory";
-import { multiplyQuat, rotateQuatVec } from "./collider-bake";
+import { rotateQuatVec } from "./collider-bake";
 import { createPhysicsBackend, createSoftwarePhysicsBackend } from "./index";
 
 it.each(["havok", "software"] as const)("%s predicts off-centre impulse response without changing the body", async (kind) => {
@@ -51,7 +52,7 @@ it("answers Havok's impulse response with the very numbers its vector helpers gi
         const impulse = k === 0 ? { x: 0, y: 1, z: 0 } : vector(100), point = k === 1 ? { ...pose.position } : vector(1200);
         const offset = rotateQuatVec(pose.rotation, fromHavokPoint(com));
         const center = { x: pose.position.x + offset.x, y: pose.position.y + offset.y, z: pose.position.z + offset.z };
-        const orientation = multiplyQuat(pose.rotation, { x: axes[0], y: axes[1], z: axes[2], w: axes[3] });
+        const orientation = multiplyQuatsRaw(pose.rotation, { x: axes[0], y: axes[1], z: axes[2], w: axes[3] });
         const torque = rotateQuatVec(conjugateQuat(orientation), vec3Cross({ x: point.x - center.x, y: point.y - center.y, z: point.z - center.z }, impulse));
         const spin = (value: number, unit: number) => unit > 0 ? value / (mass * fromHavokLength(fromHavokLength(unit))) : 0;
         expect(backend.getBodyImpulseResponse!(id, impulse, point)).toStrictEqual({

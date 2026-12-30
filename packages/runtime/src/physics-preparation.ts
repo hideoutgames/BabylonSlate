@@ -1,3 +1,4 @@
+import { multiplyQuatsRaw } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { parseMeshCollisionMode } from "@haptic/assets";
 import type { Transform } from "@haptic/core";
@@ -11,7 +12,6 @@ import {
 import {
   assertColliderLocalPose,
   colliderLocalPose,
-  multiplyQuat,
   rotateQuatVec,
   scaleColliderShape,
   prepareColliderShape,
@@ -163,7 +163,7 @@ export class PreparedColliderGeometry {
           y: component.position.y + offset.y,
           z: component.position.z + offset.z,
         },
-        rotation: multiplyQuat(component.rotation, first.rotation),
+        rotation: multiplyQuatsRaw(component.rotation, first.rotation),
         scale: { x: 1, y: 1, z: 1 },
       },
       actorScale,

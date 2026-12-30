@@ -1,5 +1,6 @@
+import { multiplyQuatsRaw } from "@haptic/core";
 import type { ColliderDesc, ColliderShape, PhysicsTransform, Quat, Vec3 } from "./types";
-import { identityQuat, multiplyQuat, rotateQuatVec } from "./collider-bake";
+import { identityQuat, rotateQuatVec } from "./collider-bake";
 
 export type DebugColliderShape = "box" | "sphere" | "circle" | "polyline" | "capsule" | "capsule2d" | "cylinder" | "convex" | "mesh";
 
@@ -118,7 +119,7 @@ function describeCollider(
   bodyTransform: PhysicsTransform,
 ): DebugColliderPrimitive | null {
   const position = colliderWorldPosition(desc, bodyTransform);
-  const rotation = multiplyQuat(
+  const rotation = multiplyQuatsRaw(
     bodyTransform.rotation ?? identityQuat(),
     desc.rotation ?? identityQuat(),
   );
