@@ -111,6 +111,8 @@ function cutPiles(scene: Scene): void {
   const textures = images.map(([sampling, mips], index) => {
     const texture = RawTexture.CreateRGBATexture(iconPixels(21 + index), 64, 64, scene, mips, false, sampling);
     texture.hasAlpha = index !== 4;
+    // As a compressed texture is loaded, whose rows are stored from the top.
+    if (index % 2 === 1) { texture.vScale = -1; texture.vOffset = 1; }
     if (sampling === Texture.NEAREST_SAMPLINGMODE) texture.wrapU = texture.wrapV = Texture.MIRROR_ADDRESSMODE;
     return texture;
   });
@@ -280,6 +282,7 @@ function buildRandomLayer(scene: Scene, seed: number): void {
     const mips = index === 5, sampling = index < 3 ? Texture.NEAREST_SAMPLINGMODE : mips ? Texture.TRILINEAR_SAMPLINGMODE : Texture.BILINEAR_SAMPLINGMODE;
     const texture = RawTexture.CreateRGBATexture(iconPixels(seed + index), 64, 64, scene, mips, false, sampling);
     texture.hasAlpha = true;
+    if (index % 3 === 1) { texture.vScale = -1; texture.vOffset = 1; }
     return texture;
   });
   const entries: Parameters<OverlayLayoutRenderer["apply"]>[0]["entries"] = [];

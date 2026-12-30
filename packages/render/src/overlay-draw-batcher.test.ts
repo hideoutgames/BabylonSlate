@@ -1,4 +1,5 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { Effect } from "@babylonjs/core/Materials/effect";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -1060,6 +1061,40 @@ describe("Scene Layer draw batching", () => {
     setSceneImagePages(scene, true);
     layerDraws(engine, compositor);
     expect(batches().map((textures) => textures!.map((texture) => texture?.name ?? null))).toEqual([["layer-image-atlas:alpha"]]);
+    await compositor.dispose();
+  });
+
+  it("shares a draw between images and compressed textures, whose rows are stored from the top, with their UVs turned over", async () => {
+    const { engine, compositor, scene } = host({ webgl2: true });
+    const flip = (texture: RawTexture) => { texture.vScale = -1; texture.vOffset = 1; return texture; };
+    const sprites = [layerImage(scene, 512), flip(layerImage(scene, 512)), flip(layerImage(scene, 16))].map((image, index) => sprite(scene, `sprite${index}`, -2 + index * 2, image));
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    const matrices = vi.spyOn(Effect.prototype, "setMatrix");
+    const [batch, ...others] = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(others).toEqual([]);
+    // The shared page takes no compressed texture.
+    expect(drawBatchTextures(batch!)).toEqual(sprites.map((mesh) => unlitBinding(mesh).texture));
+    const uvs = Array.from(batch!.getVerticesData(VertexBuffer.UVKind)!);
+    const own = sprites.flatMap((mesh, index) => Array.from(mesh.getVerticesData(VertexBuffer.UVKind)!, (value, at) => index > 0 && at % 2 === 1 ? 1 - value : value));
+    expect(uvs.slice(0, own.length)).toEqual(own);
+    expect(matrices.mock.calls.filter(([name]) => name === "unlitTextureMatrix").map(([, matrix]) => Array.from(matrix.asArray()).join()).filter((matrix) => matrix !== "1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1")).toEqual([]);
+    // One whose matrix does more than that keeps to its own draw.
+    flip(unlitBinding(sprites[1]!).texture as RawTexture).uOffset = 0.25;
+    expect(layerDraws(engine, compositor, 2)).toBe(2);
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ mismatches: 0 });
+    await compositor.dispose();
+  });
+
+  it("draws an inventory of twelve compressed icons in three", async () => {
+    const { engine, compositor, scene } = host({ webgl2: true });
+    for (let index = 0; index < 12; index += 1) {
+      const icon = layerImage(scene, 16);
+      icon.vScale = -1; icon.vOffset = 1;
+      sprite(scene, `icon${index}`, -5.5 + index, icon).scaling.setAll(0.5);
+    }
+    await compositor.prepare("hud", () => {});
+    expect(layerDraws(engine, compositor)).toBe(3);
     await compositor.dispose();
   });
 

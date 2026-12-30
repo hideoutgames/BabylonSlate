@@ -131,6 +131,8 @@ interface Entry {
   cell: LayerImageCell | null;
   /** The texture it samples (`sampled`) where its batch may sample others beside it (`mixes`); null where its batch samples its texture alone. */
   mixed: BaseTexture | null;
+  /** Whether `mixed`'s matrix turns the V of its UVs over (`flipsUvs`), which the batch writes with its vertices. */
+  flips: boolean;
   /** The textures it shares a batch with, as last grouped, and which of them is its own; none and 0 without `mixed`. */
   set: TextureSet | null;
   at: number;
@@ -624,6 +626,15 @@ function keepsUvs(texture: BaseTexture): boolean {
   return matrix.isIdentityAs3x2() || matrix.isIdentity();
 }
 
+/**
+ * Whether `texture`'s matrix turns the V of the UVs over and does nothing else: a compressed texture's, whose rows are
+ * stored from the top (`resource-cache.ts`).
+ */
+function flipsUvs(texture: BaseTexture): boolean {
+  const { m } = texture.getTextureMatrix();
+  return m[0] === 1 && m[1] === 0 && m[4] === 0 && m[5] === -1 && m[8] === 0 && m[9] === 1;
+}
+
 /** Whether two clips scissor the same: their rectangles (each layout entry carries its own copy). */
 function sameClip(a: OverlayLayoutRect | null, b: OverlayLayoutRect | null): boolean {
   if (a === b) return true;
@@ -676,7 +687,7 @@ function createBake(): Bake {
 
 function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
-    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, mixed: null, set: null, at: 0, text: null, clip: null, scissor: null, cut: [...UNCUT], bake: null, ownBake: createBake(),
+    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, mixed: null, flips: false, set: null, at: 0, text: null, clip: null, scissor: null, cut: [...UNCUT], bake: null, ownBake: createBake(),
     extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, index: -1, batch: -1,
     vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, restyled: false, ordered: false, alone: null, drawStamp: new Stamp(),
     ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
@@ -795,6 +806,19 @@ function write(target: Float32Array, at: number, source: ArrayLike<number>, coun
   if (first >= 0) spans.add(array, first, last + 1);
 }
 
+/** `write` for UVs whose V their texture's matrix turns over (`flipsUvs`): as it does in the member's own draw, in 32 bits. */
+function writeFlipped(target: Float32Array, at: number, source: ArrayLike<number>, count: number, spans: Spans, array: number): void {
+  let first = -1, last = -1;
+  for (let offset = 0; offset < count; offset += 1) {
+    const own = Math.fround(source[offset]!), value = offset % 2 === 0 ? own : Math.fround(1 - own);
+    if (target[at + offset] === value) continue;
+    target[at + offset] = value;
+    if (first < 0) first = at + offset;
+    last = at + offset;
+  }
+  if (first >= 0) spans.add(array, first, last + 1);
+}
+
 /**
  * Writes one member's vertices, world matrix, style, glyph values, extra kinds and indices into `into` as its batch holds
  * them (`styleOf` written first): from vertex `vertex` and index `index` on, its indices counting from vertex `base`.
@@ -807,7 +831,10 @@ function writeMember(into: BatchArrays, entry: Entry, vertex: number, index: num
   if (glyphKinds(entry.layout).length > 0) write(into.texts, vertex * TEXT_FLOATS, entry.glyph, vertices * TEXT_FLOATS, spans, TEXTS);
   for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) {
     const target = into.extras[kind], size = EXTRA_SIZES[kind]!;
-    if (target) write(target, vertex * size, entry.extras[kind]!, vertices * size, spans, EXTRAS + kind);
+    if (!target) continue;
+    const values = entry.extras[kind]!, from = vertex * size;
+    if (!entry.flips || kind > 0) { write(target, from, values, vertices * size, spans, EXTRAS + kind); continue; }
+    writeFlipped(target, from, values, vertices * size, spans, EXTRAS + kind);
   }
   const source = entry.indices!, { indices } = into;
   for (let offset = 0, at = index; offset < source.length; offset += 1, at += 1) {
@@ -847,7 +874,7 @@ function pollValues(stamp: Stamp, object: object, texture: boolean): boolean {
     const value = object as BaseTexture;
     const internal = value.getInternalTexture();
     stamp.put(value.samplingMode); stamp.put(value.wrapU); stamp.put(value.wrapV); stamp.put(value.hasAlpha);
-    stamp.put(internal); stamp.put(internal?.isReady ?? false); stamp.put(keepsUvs(value)); stamp.put(value.anisotropicFilteringLevel);
+    stamp.put(internal); stamp.put(internal?.isReady ?? false); stamp.put(keepsUvs(value)); stamp.put(flipsUvs(value)); stamp.put(value.anisotropicFilteringLevel);
   } else {
     const material = object as Material;
     stamp.put(material.needDepthPrePass); stamp.put(material.separateCullingPass); stamp.put(isUnlitMaterial(material));
@@ -1530,20 +1557,21 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     entry.ordered = drawsInOverlayPaintOrder(mesh);
     const texture = sampled(entry);
     entry.mixed = texture && this.mixes(entry, texture) ? texture : null;
+    entry.flips = entry.mixed !== null && !text && flipsUvs(entry.mixed);
     return null;
   }
 
   /**
    * Whether a batch may sample `texture` for `entry` beside others for its other members. What a draw binds with its
    * texture has to go with the vertices or be the same: its texel grid and whether its alpha counts go with them; its
-   * matrix must leave the UVs as they are; how it wraps and filters is the GPU texture's own (`Sampling`). A draw
+   * matrix must leave the UVs as they are, or turn their V over, which the batch then writes; how it wraps and filters is the GPU texture's own (`Sampling`). A draw
    * outside the paint order binds alpha-to-coverage by its texture's filtering, and an MSDF glyph's coverage
    * reads the size of its one atlas, so those keep to one texture. So does a texture still loading, which would hold up the whole batch.
    */
   private mixes(entry: Entry, texture: BaseTexture): boolean {
     if (!this.mixing || !mixesBatchTextures(entry.material!) || (entry.text ? entry.text.mode === "msdf" : !entry.ordered)) return false;
     const internal = texture.getInternalTexture();
-    return !!internal?.isReady && !internal.isCube && !internal.is3D && !internal.is2DArray && (entry.text !== null || keepsUvs(texture));
+    return !!internal?.isReady && !internal.isCube && !internal.is3D && !internal.is2DArray && (entry.text !== null || keepsUvs(texture) || flipsUvs(texture));
   }
 
   /**
@@ -1618,7 +1646,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /**
    * Where a draw's image is on the shared page, when a batch may sample it there in place of `texture`: the texture's
-   * matrix leaves the UVs as they are (the page's does), its lookups are taken on its texel grid (so a texel's centre
+   * matrix leaves the UVs as they are (the page's does; a compressed texture's never does, and the page, which holds 8-bit
+   * colour, could not promise the values it decodes to), its lookups are taken on its texel grid (so a texel's centre
    * is all a lookup reads, on either texture), and the page holds it.
    */
   private cellOf(texture: BaseTexture | null | undefined): LayerImageCell | null {
@@ -2273,7 +2302,7 @@ function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.material !== fresh.material) return "material";
   if (kept.binding !== fresh.binding) return "binding";
   if (kept.cell !== fresh.cell) return "cell";
-  if (kept.mixed !== fresh.mixed) return "texture";
+  if (kept.mixed !== fresh.mixed || kept.flips !== fresh.flips) return "texture";
   if (kept.text !== fresh.text) return "glyphBinding";
   if (!sameClip(kept.clip, fresh.clip)) return "clip";
   if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || kept.extras.some((data, kind) => data !== fresh.extras[kind])) return "vertexData";

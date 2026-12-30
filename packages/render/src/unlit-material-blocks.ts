@@ -8,6 +8,7 @@ import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBl
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -245,7 +246,8 @@ function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTex
     const batch = mixes ? drawBatchTextures(mesh) : undefined;
     if (batch) bindDrawBatchTextures(effect, U.sampler, batch, texture, fallback);
     else effect.setTexture(U.sampler, texture);
-    if (texture) effect.setMatrix(U.matrix, texture.getTextureMatrix());
+    // A batch of several textures carries each member's UVs as its own texture's matrix leaves them.
+    if (texture) effect.setMatrix(U.matrix, batch && batch.length > 0 ? Matrix.IdentityReadOnly : texture.getTextureMatrix());
     // The mesh's own grid, over the whole of its texture; a batch carries each member's per vertex.
     unlitTexelGrid(binding.texture, scratchGrid);
     effect.setFloat4(U.texel, scratchGrid[0]!, scratchGrid[1]!, UNLIT_TEXEL_WHOLE, UNLIT_TEXEL_WHOLE);
