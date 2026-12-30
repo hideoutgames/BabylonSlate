@@ -191,6 +191,8 @@ export type PlaySceneSourceLoader = (guid: string, options: {
 }) => Promise<PlaySourcePreparation & { scene: SerializedScene; /** The Scene's baked reverb field, if any. */ audioReverb: Uint8Array | null }>;
 export type PlayAssetSourceLoader = (guids: string[], options: {
   consumer: string; signal: AbortSignal; onProgress?: (progress: number) => void;
+  /** The assets asked for and everything they require, as soon as that is known and before their files are read. */
+  onRequired?: (guids: ReadonlySet<string>) => void;
   /** Orders this load's source reads against other queued work; default gameplay. */
   priority?: import("@haptic/core").RuntimeAssetSchedulerPriority;
   fontModes?: import("@haptic/render").CommandFontModes;

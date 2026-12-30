@@ -70,8 +70,6 @@ export interface ExportGameArtifactOptions {
   playerFiles?: Map<string, Uint8Array>;
   onPhase?: (phase: "Compiling" | "Writing Pack") => void;
   startupSceneGuid?: string | null;
-  /** When set, overrides `playerFilesHaveKtx2Transcoder` for Texture packing. */
-  transcoderAvailable?: boolean;
 }
 
 /**
@@ -301,9 +299,7 @@ export async function exportProjectGameArtifact(
       ),
     readAssetChunk: (path, chunkId) =>
       projectService.readAssetChunk(path, chunkId),
-    transcoderAvailable:
-      options?.transcoderAvailable ??
-      playerFilesHaveKtx2Transcoder(playerFiles),
+    transcoderAvailable: playerFilesHaveKtx2Transcoder(playerFiles),
     audioReverbBakeFailures: new Map<string, unknown>([...reverbScenes.unreadable, ...reverbUnsaved]),
   });
   // A synced instance can name assets its saved document did not (a Prefab's new component), which its

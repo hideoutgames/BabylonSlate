@@ -2,7 +2,7 @@ import { describe, vi } from "vitest";
 import { createDefaultScene } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import { createEngine, RenderingContextLostError, type CommandSourceLoader } from "@haptic/render";
-import { describeAssetSources, SOURCE_ASSETS } from "@haptic/runtime/test-support/asset-source-cases";
+import { describeAssetSources, SOURCE_ASSETS, sourceClosure } from "@haptic/runtime/test-support/asset-source-cases";
 import { describePlayAssetsForMessage, PlayAssetPreparationError } from "./play-asset-problems";
 import { startPlaySession } from "./play-session";
 import type { PlayAssetSourceLoader } from "./play-session-types";
@@ -23,6 +23,7 @@ describe("the assets a game in Play loads", () => {
     stage.rendered = (sources) => (sources as { rendered: string[] }).rendered;
     const load: PlayAssetSourceLoader = async (guids, request) => {
       // As Play's own loader words a failure (`acquirePlayAssetSources`).
+      request.onRequired?.(sourceClosure(guids));
       const { guids: required, release } = await stage.load(guids, request).catch((error: Error) => {
         throw new PlayAssetPreparationError(`Asset preparation for ${request.consumer} failed: ${error.message}`, { assets: describePlayAssetsForMessage(registry, guids), reason: error.message, cause: error });
       });

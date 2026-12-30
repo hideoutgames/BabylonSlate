@@ -424,7 +424,6 @@ export interface DocumentContextValue {
     playerFiles?: Map<string, Uint8Array>;
     onPhase?: (phase: "Compiling" | "Writing Pack") => void;
     startupSceneGuid?: string | null;
-    transcoderAvailable?: boolean;
   }) => Promise<Result<ExportArtifact, string>>;
   zipExportedGame: (artifact: ExportArtifact) => Promise<Uint8Array>;
   dismissRecovery: () => Promise<void>;

@@ -246,6 +246,38 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(states("broken")).toEqual(["loading", "failed", "loading", "ready"]);
     });
 
+    it.each([["its files", () => { failures.set("enemy", new Error("The file is damaged.")); }], ["its preparation", () => { drawFailure = new Error("Device lost."); }]] as const)(
+      "say failed only for the assets asked for when %s failed, whose requirements were loading and are unloaded", async (_what, fail) => {
+      fail();
+      await preload("a", "enemy");
+      expect(states("enemy")).toEqual(["loading", "failed"]);
+      expect(states("skin")).toEqual(["loading", "unloaded"]);
+      failures.clear();
+      drawFailure = null;
+      // What did not fail itself is shared as any other.
+      await preload("b", "skin");
+      take();
+      (await command(["skin"]))();
+      expect(take()).toEqual([]);
+    });
+
+    it("stay loading while a newer load prepares an asset, whatever a stale one of it comes to", async () => {
+      const draw = holdDrawing();
+      await preload("a", "enemy");
+      const read = holdLoads();
+      await preload("b", "enemy");
+      failures.set("enemy", new Error("The file is damaged."));
+      await drop("a");
+      draw();
+      await settle();
+      expect(states("enemy")).toEqual(["loading"]);
+      expect(states("skin")).toEqual(["loading"]);
+      read();
+      await settle();
+      expect(states("enemy")).toEqual(["loading", "failed"]);
+      expect(states("skin")).toEqual(["loading", "unloaded"]);
+    });
+
     it("stay ready for an asset something holds while another load prepares it, and when that one fails", async () => {
       await preload("a", "enemy");
       await preload("b", "enemy");
@@ -261,6 +293,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     it("are sent only when they changed", async () => {
       await preload("a", "enemy");
       const sent = worker().controls.filter((control) => control.type === "assetLoadStates").length;
+      expect(sent).toBeGreaterThan(0);
       await preload("b", "enemy");
       await drop("b");
       expect(worker().controls.filter((control) => control.type === "assetLoadStates")).toHaveLength(sent);
@@ -443,7 +476,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await requestScene(2, "level", "gate");
       await releaseScene(1);
       expect(stage.live()).toEqual(["enemy", "level", "skin"]);
-      expect(state("enemy")).not.toBe("unloaded");
+      expect(state("enemy")).toBe("ready");
       await releaseScene(2);
       expect(stage.live()).toEqual([]);
       expect(state("enemy")).toBe("unloaded");

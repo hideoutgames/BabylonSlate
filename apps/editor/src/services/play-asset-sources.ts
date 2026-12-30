@@ -465,6 +465,8 @@ type EditorPlayGameSource = Omit<GameSourceContent, "textureBytes" | "modelBytes
 };
 
 type PlayAssetSourceOptions = {
+  /** The roots and what they require by the registry, before any file is read; a retry says so again. */
+  onRequired?: (guids: ReadonlySet<string>) => void;
   consumer: string;
   signal: AbortSignal;
   /** Scheduling order of this acquisition's source reads and decodes; default gameplay. */
@@ -512,7 +514,7 @@ export async function acquirePlayAssetSources(
 
 /**
  * Play's startup sources: the startup Scene's set (the Scene and the project systems, `prepared`, released when the
- * session leaves that Scene) and the project systems' own set (`persistent`, held for the whole session; null without
+ * session goes to another Scene, or loads that one again after one of its assets was saved) and the project systems' own set (`persistent`, held for the whole session; null without
  * project systems). One compile serves both: the persistent set holds the scripts the Scene's set compiled for the
  * project systems' Classes, the very scripts the session boots with, whenever it read every one of its assets at the
  * revision the Scene's set read and the compile's project-wide inputs are unchanged; otherwise it compiles its own.
@@ -607,6 +609,7 @@ async function acquirePlayAssetSourcesAttempt(
   const dependencies = new Map<string, readonly string[]>();
   const catalogRevisions = await currentRequiredPlayAssets(host, roots, options.signal, undefined, trust, referrers, dependencies);
   const required = new Set(catalogRevisions.keys());
+  options.onRequired?.(new Set(required));
   const scope = host.createScope(options.consumer);
   const project = host.project;
   const audioChunks = new Map<string, Map<string, Uint8Array>>();
