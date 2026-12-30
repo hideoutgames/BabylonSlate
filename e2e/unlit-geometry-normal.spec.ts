@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { runUnlitNormalCaptureProof, runUnlitNormalReaderProof } from "../apps/editor/src/testing/unlit-geometry-normal-proof";
+import type { runUnlitNormalCaptureProof, runUnlitNormalReaderProof, runUnlitSurfaceNormalsProof } from "../apps/editor/src/testing/unlit-geometry-normal-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -41,6 +41,25 @@ test("an unlit quad's normal in the geometry pass points out of its surface as a
   expect(await edges("lit")).toBe(0);
   expect(await edges("unlit")).toBe(0);
 });
+
+for (const camera of ["perspective", "orthographic"] as const)
+  test(`Sprites, Tilemaps and 3D Text write the normal of their outside under ${camera === "orthographic" ? "an orthographic" : "a perspective"} camera, mirrored by their scale too`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { surfaces, problems, batched } = await page.evaluate((orthographic) =>
+      (window as unknown as Proofs).__unlitSurfaceNormalsProof(orthographic), camera === "orthographic");
+    expect(problems).toEqual([]);
+    // The two that cast no shadow, in each row; the third is a quad of its own.
+    expect(batched).toBe(4);
+    expect(surfaces.length).toBe(16);
+    for (const { name, side, pixels, least, most } of surfaces) {
+      const label = `${name}, ${side}`;
+      if (name.startsWith("Sprite") && side === "back") { expect.soft(pixels, `${label}: culled`).toBe(0); continue; }
+      expect.soft(pixels, label).toBeGreaterThan(200);
+      const outside = side === "front" ? -1 : 1;
+      expect.soft(Math.abs(least - outside), label).toBeLessThan(0.02);
+      expect.soft(Math.abs(most - outside), label).toBeLessThan(0.02);
+    }
+  });
 
 for (const reader of ["occlusion", "reflections"] as const)
   test(`${reader === "occlusion" ? "Ambient Occlusion" : "Real-Time Reflections"} draws the same picture whichever way the unlit normal points`, async ({ page }) => {
