@@ -35,7 +35,7 @@ To brush, drag with one finger, the mouse or a pen. A ring on the surface shows 
 | Landscape Collisions | Lets 3D physics and **Drop** use the sculpted surface. Off by default. |
 | Landscape Material | A Material or Material Instance with the **Landscape** domain. Without one, the landscape shows a checker pattern. |
 
-Sculpting only changes the landscape selected in **Landscape Outliner**.
+Sculpting only changes the landscape selected in **Landscape Outliner**. A brush changes the grid points inside its **Radius**. Where the cells are larger than the brush, a dab between the points changes nothing: raise **Radius** to more than a cell, or raise **Cells**. The **Cells** row shows the size of a cell.
 
 ## Landscape materials
 

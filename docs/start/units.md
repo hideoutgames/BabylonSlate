@@ -35,6 +35,6 @@ The **Inspector** shows world lengths and speeds, such as a **Position**, a ligh
 
 Texture coordinates (UV) start at the top left of every surface, as in glTF and most other engines: U grows to the right and V grows downward, from 0 to 1 across the surface. An image a Material samples with a surface's plain UV is upright.
 
-- Engine primitives, 2D Scene Layer elements and imported models all follow it. On a **Ground** and a **Landscape**, seen from above with +Z away from you, V = 0 is the far edge.
+- Engine primitives, 2D Scene Layer elements and imported models all follow it. On a **Ground**, seen from above with +Z away from you, V = 0 is the far edge. A **Landscape** is upright in the same way, but its UVs start at its centre and repeat every 8 metres.
 - [Screen UV](../scripting/material/screen-uv.md) and [User Interface Input](../scripting/material/user-interface-input.md) positions start at the top left too.
 - Nodes that move UV act in these coordinates: a positive Y speed in [Panner](../scripting/material/panner.md) moves the UV down, and [Flipbook](../scripting/material/flipbook.md) frames run left to right, then down.
