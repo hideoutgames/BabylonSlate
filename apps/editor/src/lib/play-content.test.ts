@@ -18,14 +18,11 @@ import {
   collectPlayScriptDocuments,
   collectAnimGraphCompileDocuments,
   playSpritePayloadsFromGuids,
-  spriteAssetGuidsFromScene,
   environmentTextureGuidsFromScenes,
   postProcessTextureGuidsFromScenes,
   materialInstanceTextureGuidsFromScenes,
-  tilemapAssetGuidsFromScene,
   tilesetGuidsFromTilemaps,
   textureGuidsFromPlayPayloads,
-  modelAssetGuidsFromScene,
   modelGuidsForPlayRetarget,
   modelSlotMaterialGuidsFromPayloads,
   postProcessMaterialGuidsFromScene,
@@ -97,7 +94,7 @@ describe("scene-referenced Play content", () => {
         ],
       }),
     );
-    expect(spriteAssetGuidsFromScene(scene)).toEqual(["hero-sprite"]);
+    expect(sceneComponentAssetGuids(scene, "Sprite")).toEqual(["hero-sprite"]);
   });
 
   it("collects TilemapComponent assetGuid values from a closed scene", () => {
@@ -113,7 +110,7 @@ describe("scene-referenced Play content", () => {
         ],
       }),
     );
-    expect(tilemapAssetGuidsFromScene(scene)).toEqual(["overworld"]);
+    expect(sceneComponentAssetGuids(scene, "Tilemap")).toEqual(["overworld"]);
   });
 
   it("parses each Sprite and sizes it from its Texture, skipping missing documents", () => {
@@ -218,7 +215,7 @@ describe("scene-referenced Play content", () => {
         ],
       }),
     );
-    expect(modelAssetGuidsFromScene(scene)).toEqual(["tree-glb"]);
+    expect(sceneComponentAssetGuids(scene, "Model")).toEqual(["tree-glb"]);
   });
 
   it("adds source Model guids needed to Play retargeted Animation rows", () => {
@@ -346,7 +343,7 @@ describe("scene-referenced Play content", () => {
         { modelGuid: "pine", materialGuid: "leaves", transforms: [{}] },
       ] } },
     ] })];
-    expect(modelAssetGuidsFromScene(scene)).toEqual(["oak", "pine"]);
+    expect(sceneComponentAssetGuids(scene, "Model")).toEqual(["oak", "pine"]);
     expect(sceneComponentAssetGuids(scene, "Material")).toEqual(["terrain", "leaves"]);
   });
 
@@ -517,7 +514,7 @@ describe("SceneLayer Play collection", () => {
     ]);
     expect(sceneViewportFonts(scenes[0]!)).toEqual([["font-hud", "bitmap"]]);
     expect(sceneComponentAssetGuids(scenes[0], "Material")).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
-    expect(spriteAssetGuidsFromScene(scenes[0])).toEqual(["sprite-hud"]);
+    expect(sceneComponentAssetGuids(scenes[0], "Sprite")).toEqual(["sprite-hud"]);
   });
 });
 

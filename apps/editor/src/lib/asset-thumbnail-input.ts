@@ -2,7 +2,7 @@ import {
   DOCUMENT_CHUNK_ID,
   modelMaterialGuids,
   normalizeModelPayload,
-  sceneComponentAssetGuids,
+  sceneComponentAssets,
   type AssetRegistry,
   type IndexedAsset,
   type ModelPayload,
@@ -24,9 +24,7 @@ import {
 import { classIdForGraphPath } from "../services/script-compiler";
 import { texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "./collect-gpu-texture-bytes";
 import {
-  modelAssetGuidsFromScene,
   playSpritePayloadsFromGuids,
-  spriteAssetGuidsFromScene,
 } from "./play-content";
 import {
   mergePrefabComponents,
@@ -219,11 +217,12 @@ export async function prepareAssetThumbnailInput(
     return null;
   }
 
-  const materialGuids = new Set(prefab ? sceneComponentAssetGuids(prefab, "Material") : [asset.header.guid]);
-  const textureGuids = new Set(sceneComponentAssetGuids(prefab, "Texture"));
+  const named = sceneComponentAssets(prefab);
+  const materialGuids = new Set(prefab ? named.get("Material") : [asset.header.guid]);
+  const textureGuids = new Set(named.get("Texture"));
   const modelBytes = new Map<string, Uint8Array>();
   const modelPayloads = new Map<string, ModelPayload>();
-  for (const guid of modelAssetGuidsFromScene(prefab)) {
+  for (const guid of named.get("Model") ?? []) {
     if (!current()) return null;
     const entry = registry.getByGuid(guid);
     if (!entry || entry.header.type !== "Model") return null;
@@ -241,7 +240,7 @@ export async function prepareAssetThumbnailInput(
   }
 
   const spriteDocuments = new Map<string, unknown>();
-  for (const guid of spriteAssetGuidsFromScene(prefab)) {
+  for (const guid of named.get("Sprite") ?? []) {
     if (!current()) return null;
     const entry = registry.getByGuid(guid);
     if (entry?.header.type !== "Sprite") continue;
