@@ -236,11 +236,11 @@ describe("Scene Layer draw batching", () => {
       "-3": { color: [1, 1, 1, 1], tint: rounded([0.2, 0.3, 0.5, 0.3]) },
       "3": { color: [1, 0.5, 0.25, 0.75], tint: plain.tint },
     });
-    // What a draw binds once for all its vertices still tells draws apart: visibility, and the binding's alpha rules.
+    // What a draw binds once for all its vertices still tells draws apart: visibility. Another cutoff goes with them.
     quads[2]!.visibility = 0.5;
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 5 });
     setUnlitMaterial(quads[4]!, key, { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0.5, blend: false, textureAlpha: false });
-    expect(await drawsBothWays(context)).toEqual({ batched: 3, unbatched: 5 });
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 5 });
   });
 
   it("uploads only the buffers whose contents changed: a move the world matrices, a tint the styles", async () => {
