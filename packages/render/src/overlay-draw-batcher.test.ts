@@ -939,7 +939,7 @@ describe("Scene Layer draw batching", () => {
     expect(cutout.map(values)).toEqual([
       { texture: "layer-image-atlas:alpha", color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true },
     ]);
-    // The sprites now blend, read no alpha from their textures and show both sides: the same batch mesh draws them so.
+    // The sprites now blend and read no alpha from their textures: the same batch mesh draws them so.
     for (const mesh of sprites)
       setUnlitMaterial(mesh, key, { texture: unlitBinding(mesh).texture, color: [1, 0.5, 0.25], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false });
     const blended = drawnMeshes(() => layerDraws(engine, compositor, 1));
