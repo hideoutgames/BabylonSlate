@@ -74,15 +74,6 @@ export type PlayAnimGraphEntry = { guid: string; document: unknown };
 export type PlayBehaviourTreeEntry = { guid: string; document: unknown };
 export type PlayBlackboardEntry = { guid: string; document: unknown };
 
-/** Sprite asset guids referenced by scene SpriteComponents. */
-export const spriteAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Sprite");
-
-/** Tilemap asset guids referenced by scene TilemapComponents. */
-export const tilemapAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Tilemap");
-
-/** Model asset guids of scene Meshes and Foliage strokes. */
-export const modelAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Model");
-
 /** Compile inputs for Animation Object + transition-rule scripts. */
 export function collectAnimGraphCompileDocuments(
   entries: readonly PlayAnimGraphEntry[],

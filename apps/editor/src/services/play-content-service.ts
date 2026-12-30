@@ -31,6 +31,7 @@ import {
   mapBounded,
   normalizeModelPayload,
   refreshStaleTilemaps,
+  sceneComponentAssetGuids,
   type EditorTextureLod,
   type IndexedAsset,
   type ModelPayload,
@@ -92,15 +93,12 @@ import {
   collectPlayScriptDocuments,
   COLLECTOR_READS,
   materialClosureFromGuids,
-  modelAssetGuidsFromScene,
   modelGuidsForPlayRetarget,
   playMaterialGuidsFromSources,
   playSpritePayloadsFromGuids,
   playTilemapPayloadsFromGuids,
   playTilesetPayloadsFromGuids,
-  spriteAssetGuidsFromScene,
   textureGuidsFromPlayPayloads,
-  tilemapAssetGuidsFromScene,
   tilesetGuidsFromTilemaps,
   type PlayAnimGraphEntry,
 } from "../lib/play-content";
@@ -988,8 +986,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((asset) => [asset.header.guid, asset]),
     );
     const needed = [...new Set([
-      ...spriteAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => spriteAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Sprite"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Sprite")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
     const loaded = await loadedInOrder(needed, (asset) => loadPlayAssetContent("sprite", asset.path));
     return playSpritePayloadsFromGuids(
@@ -1043,8 +1041,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((asset) => [asset.header.guid, asset]),
     );
     const loadedMaps = await loadedInOrder([...new Set([
-      ...tilemapAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => tilemapAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Tilemap"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Tilemap")),
     ])].flatMap((guid) => { const asset = tilemapsByGuid.get(guid); return asset ? [{ guid, asset }] : []; }),
     (asset) => loadPlayAssetContent("tilemap", asset.path));
     const tilemaps = playTilemapPayloadsFromGuids(
@@ -1182,8 +1180,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       .map((asset) => [asset.header.guid, normalizeModelPayload(asset.header.payload ?? {}).skeletonGuid] as const));
     const models = [...new Set(modelGuidsForPlayRetarget(
       [
-        ...modelAssetGuidsFromScene(scene),
-        ...extraScenes.flatMap((entry) => modelAssetGuidsFromScene(entry)),
+        ...sceneComponentAssetGuids(scene, "Model"),
+        ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
       ],
       animationRows,
       modelSkeletons,
@@ -1208,8 +1206,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
     const payloads = new Map<string, ModelPayload>();
     const models = [...new Set([
-      ...modelAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => modelAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Model"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
     const contents = await mapBounded(models, COLLECTOR_READS, ({ asset }) => loadPlayAssetContent("model", asset.path));
     for (const [index, { guid, asset }] of models.entries()) {
