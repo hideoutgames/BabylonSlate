@@ -643,7 +643,7 @@ export interface DocumentContextValue {
   writeAssetThumbnail: (assetGuid: string, bytes: Uint8Array, expected?: AssetThumbnailWriteIdentity) => Promise<void>;
   thumbnailVersions: ThumbnailVersions;
   thumbnailsEnabled: boolean;
-  /** Compile requested Play graphs, or every graph for explicit project compilation. */
+  /** Compiles the game's scripts: of the assets asked for (Play, Simulation, the export's error check), or of the whole project (Compile). */
   compileGameScripts: (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions) => Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
@@ -659,7 +659,7 @@ export interface DocumentContextValue {
     kind: AssetDocumentKind,
     path: string,
   ) => Promise<unknown | null>;
-  /** Sprite payloads referenced by the Play scene for clip UV seeks. */
+  /** The Sprites a scene names, sized from their Textures, for the editor's viewports and previews. */
   collectEditorSpritePayloads: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
@@ -718,13 +718,14 @@ export interface DocumentContextValue {
     extraScenes?: readonly SerializedScene[],
     requiredGuids?: ReadonlySet<string>,
   ) => Promise<Map<string, Uint8Array>>;
-  /** Model material slots for Play and the editor viewport. */
+  /** The Models a scene names, with their Material slots, for the editor's viewports and previews. */
   collectEditorModelPayloads: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<Map<string, import("@haptic/assets").ModelPayload>>;
-  /** Mixer/channel/attenuation/Audio metadata for Play; source bytes load on first playSound. */
+  /** The Input Actions and Axes a package of the project holds, for Play; `payloads` are those already read, by guid. */
   collectPlayInputAssets: (payloads?: ReadonlyMap<string, unknown>) => Promise<InputAssetDefinition[]>;
+  /** The project's audio mixer, channels, attenuations and Audio settings, for the Scene and Prefab viewports' audio debug view; an Audio asset's bytes load when first played. */
   collectEditorAudio: (requiredGuids?: ReadonlySet<string>) => Promise<{
     library: import("../lib/play-audio").PlayAudioLibrary;
     loadSourceBytes: import("../lib/play-audio").PlayAudioSourceLoader;
