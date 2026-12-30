@@ -68,7 +68,7 @@ export async function runCascadeShimmerProof() {
     const floor = MeshBuilder.CreateGround("floor", { width: 4000, height: 5000 }, scene);
     floor.position.z = 2000;
     const meshes: AbstractMesh[] = [floor];
-    // Boxes in the first cascade (to 5.9 m), the second (to 17.3 m) and the third.
+    // Boxes in the first cascade (to 8.5 m), the second (to 17.3 m) and the third.
     for (const [x, z, size] of [[-120, 200, 80], [150, 600, 120], [-250, 1100, 160], [300, 2000, 240], [-400, 3000, 300]] as const) {
       const box = MeshBuilder.CreateBox(`box ${z}`, { size }, scene);
       box.position.set(x, size / 2, z);
