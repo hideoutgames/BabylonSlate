@@ -17,17 +17,17 @@ import {
 import {
   collectGameScriptDocuments,
   collectAnimGraphCompileDocuments,
-  playSpritePayloadsFromGuids,
+  spritePayloadsFromGuids,
   environmentTextureGuidsFromScenes,
   postProcessTextureGuidsFromScenes,
   materialInstanceTextureGuidsFromScenes,
   tilesetGuidsFromTilemaps,
-  textureGuidsFromPlayPayloads,
-  modelGuidsForPlayRetarget,
+  textureGuidsFromPayloads,
+  modelGuidsForRetarget,
   modelSlotMaterialGuidsFromPayloads,
   postProcessMaterialGuidsFromScene,
   materialGuidsFromScenes,
-  playMaterialGuidsFromSources,
+  materialGuidsFromSources,
   playSceneByGuid,
   materialClosureFromGuids,
 } from "./play-content";
@@ -118,7 +118,7 @@ describe("scene-referenced Play content", () => {
       hero: { textureGuid: "hero-tex", pixelsPerUnit: 32, pivot: { x: 0.5, y: 1 } },
       ghost: { textureGuid: "unsized-tex" },
     };
-    const map = playSpritePayloadsFromGuids(
+    const map = spritePayloadsFromGuids(
       ["hero", "ghost", "missing"],
       (guid) => documents[guid] ?? null,
       (textureGuid) => (textureGuid === "hero-tex" ? { width: 64, height: 48 } : null),
@@ -165,7 +165,7 @@ describe("scene-referenced Play content", () => {
       textureGuid: "tex-atlas",
     };
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map([["hero-sprite", sprite]]),
         new Map([["overworld-set", tileset]]),
       ),
@@ -180,7 +180,7 @@ describe("scene-referenced Play content", () => {
       textureGuid: "tex-walk-2",
     });
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map(),
         new Map(),
         new Map([["walk-anim", animation]]),
@@ -192,13 +192,13 @@ describe("scene-referenced Play content", () => {
     const sprite = { ...createDefaultSpritePayload(), textureGuid: "shared" };
     const tileset = { ...createDefaultTilesetPayload(), textureGuid: "shared" };
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map([["hero-sprite", sprite]]),
         new Map([["overworld-set", tileset]]),
       ),
     ).toEqual(["shared"]);
     expect(
-      textureGuidsFromPlayPayloads(new Map(), new Map()),
+      textureGuidsFromPayloads(new Map(), new Map()),
     ).toEqual([]);
   });
 
@@ -220,7 +220,7 @@ describe("scene-referenced Play content", () => {
 
   it("adds source Model guids needed to Play retargeted Animation rows", () => {
     expect(
-      modelGuidsForPlayRetarget(
+      modelGuidsForRetarget(
         ["hero-model"],
         [
           {
@@ -445,7 +445,7 @@ describe("scene-referenced Play content", () => {
     const level2 = createDefaultScene();
     level2.settings.postProcessStack = [{ materialGuid: "pp-b", enabled: true }];
     expect(materialGuidsFromScenes([startup, level2])).toEqual(["pp-a", "pp-b"]);
-    expect(playMaterialGuidsFromSources([startup, level2], ["extra"])).toEqual([
+    expect(materialGuidsFromSources([startup, level2], ["extra"])).toEqual([
       "pp-a",
       "pp-b",
       "extra",

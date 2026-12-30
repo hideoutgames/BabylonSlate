@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   attenuationCurveGuids,
-  createPlayAudioSourceLoader,
-  playAudioLibraryFromAssets,
+  createAudioSourceLoader,
+  audioLibraryFromAssets,
 } from "./play-audio";
 
-describe("playAudioLibraryFromAssets", () => {
+describe("audioLibraryFromAssets", () => {
   it("normalizes mixer, channel, audio, and attenuation payloads", () => {
-    const library = playAudioLibraryFromAssets({
+    const library = audioLibraryFromAssets({
       mixerGuid: "mixer-1",
       assets: [
         { guid: "mixer-1", type: "AudioMixer", payload: { globalVolume: 0.5 } },
@@ -29,7 +29,7 @@ describe("playAudioLibraryFromAssets", () => {
 
   it("resolves a Custom falloff from the Float Curve among the assets, and only that one", () => {
     const curve = { Keys: [{ Time: 0, Value: 0.5, Interpolation: "linear", ArriveTangent: 0, LeaveTangent: 0 }], Before: "constant", After: "constant" };
-    const library = playAudioLibraryFromAssets({
+    const library = audioLibraryFromAssets({
       mixerGuid: null,
       assets: [
         { guid: "fade", type: "FloatCurve", payload: { curve } },
@@ -53,14 +53,14 @@ describe("playAudioLibraryFromAssets", () => {
   });
 });
 
-describe("createPlayAudioSourceLoader", () => {
+describe("createAudioSourceLoader", () => {
   it("does not read unused Audio source chunks until that guid plays", async () => {
     const reads: string[] = [];
     const chunks = new Map<string, Uint8Array>([
       ["assets/jump.audio.hasset:source", new Uint8Array([1, 2])],
       ["assets/bed.audio.hasset:source", new Uint8Array([9])],
     ]);
-    const loader = createPlayAudioSourceLoader({
+    const loader = createAudioSourceLoader({
       assets: [
         {
           guid: "jump",
@@ -96,7 +96,7 @@ describe("createPlayAudioSourceLoader", () => {
 
   it("returns null for an unknown Audio guid without touching VFS", async () => {
     const reads: string[] = [];
-    const loader = createPlayAudioSourceLoader({
+    const loader = createAudioSourceLoader({
       assets: [
         {
           guid: "jump",
