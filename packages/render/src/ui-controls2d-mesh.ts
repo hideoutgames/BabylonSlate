@@ -212,7 +212,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           place(indicator, size, size, p.width * 0.42);
         } else label("arrow", visual.expanded ? "−" : "+", p.width * 0.15, p.height * 0.8, p.width * 0.42);
       }
-      if (visual.focused && editingText !== null) {
+      if (editingText !== null) {
         const textMesh = labels.get("label")?.mesh;
         const items = textMesh && text2DMeshLayout(textMesh)?.items.filter(item => item.kind === "glyph");
         if (textMesh && items) {

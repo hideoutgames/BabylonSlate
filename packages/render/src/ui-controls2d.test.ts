@@ -314,6 +314,22 @@ describe("SceneLayer controls", () => {
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
   });
 
+  it("works by pointer on a control the simulation gives no focus, which draws unfocused and leaves the keys to the game", () => {
+    const { visual, input, key, events, hits } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
+    const tap = (y: number) => { input.down(1, hits(400, y), 400, y); input.refuseFocus(visual.mesh); input.release(1, false, 400, y); };
+    tap(225);
+    expect([visual.expanded, visual.focused, input.escapeCloses()]).toEqual([true, false, false]);
+    expect([" ", "Enter", "ArrowDown", "Home", "Escape", "Tab"].map((name) => key(name))).toEqual([false, false, false, false, false, false]);
+    tap(275);
+    expect([visual.expanded, visual.properties.selectedIndex]).toEqual([false, 1]);
+    // A press asks again, and draws no focus before the answer.
+    input.down(2, [], 0, 0); events.length = 0;
+    input.down(1, hits(), 400, 225);
+    expect([events.map(({ action }) => action), visual.focused]).toEqual([["focus"], false]);
+    input.syncFocus(visual.mesh, true);
+    expect([visual.focused, key("ArrowLeft"), visual.properties.selectedIndex]).toEqual([true, true, 0]);
+  });
+
   it("changes a value without swapping the Material a part draws, and draws the part plainly once that Material is gone", () => {
     const { layer } = setup();
     const own = Object.assign(new StandardMaterial("own", layer.scene), { metadata: { materialDomain: "ui" } });

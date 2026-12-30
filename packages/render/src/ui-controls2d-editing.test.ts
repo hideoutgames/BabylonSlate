@@ -385,12 +385,24 @@ it("opens the editor for a script without a tap, with the caret at the end, so t
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBe(opened);
   expect(opened.selectionStart).toBe(1);
   // End Editing confirms as Enter does: one commit, the canvas takes the keys back and the field stays focused.
-  input.syncFocus(visual.mesh, true, "end");
+  input.endEditing(visual.mesh);
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
   expect(events.slice(1)).toEqual([{ layerId: "controls", actorGuid: "actor", componentId: "field", action: "commit", value: "ABCDE", serial: expect.any(Number) }]);
   expect([document.activeElement, visual.focused]).toEqual([canvas, true]);
-  input.syncFocus(visual.mesh, true, "end");
+  input.endEditing(visual.mesh);
   expect(events).toHaveLength(2);
+});
+
+it("edits a tapped field that may not take the focus until End Editing, then leaves the keys to the game", () => {
+  const { native, visual, input, events, caret, canvas } = editing();
+  input.refuseFocus(visual.mesh);
+  expect([visual.focused, caret.isEnabled(), document.activeElement]).toEqual([false, true, native]);
+  native.value = "ABCDE"; native.dispatchEvent(new InputEvent("input"));
+  events.length = 0;
+  input.endEditing(visual.mesh);
+  expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"]]);
+  expect(document.activeElement).toBe(canvas);
+  expect(input.keyDown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} })).toBe(false);
 });
 
 it("shows a Set Text in a field a script began editing, and confirms for the script what was typed on from it", () => {
@@ -402,7 +414,8 @@ it("shows a Set Text in a field a script began editing, and confirms for the scr
   const command = (text: string, sent: { answers?: number; editing?: "caret" | "end" } = {}) => {
     visual.update({ classId: visual.classId, properties: { ...visual.properties, text } });
     input.syncText(visual.mesh, sent.answers);
-    if (sent.editing) input.syncFocus(visual.mesh, true, sent.editing);
+    if (sent.editing === "end") input.endEditing(visual.mesh);
+    else if (sent.editing) input.syncFocus(visual.mesh, true, sent.editing);
   };
   command("ABCD", { editing: "caret" });
   const opened = document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]")!;

@@ -279,6 +279,15 @@ describe("SceneLayer control runtime integration", () => {
       expect(acknowledgements.at(-1)).toMatchObject({ componentId: "input", focused: true });
       runtime.applySceneLayerFocusNavigate(true);
       expect(focused()).toEqual(["button"]);
+      // A press focuses a control too; the view hears of one that may not take the focus: Focus Enabled off, or a layer above that has targets.
+      const press = (id: string) => {
+        const component = runtime.getWorld().getActors().flatMap((actor) => actor.components).find((entry) => (entry.sourceId ?? entry.guid) === id)!;
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: component.owner!.sceneLayerId!, actorGuid: component.owner!.guid, componentId: id, action: "focus" });
+        return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.componentId, command.focused, command.focusRefused]] : []);
+      };
+      expect(["excluded", "background-input", "input", "input"].map(press)).toEqual([
+        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], []]);
     } finally { runtime.stop(); }
   });
 
@@ -312,7 +321,10 @@ describe("SceneLayer control runtime integration", () => {
       const answer = form.components.find((component) => (component.sourceId ?? component.guid) === "answer")!;
       const editing = () => commands.flatMap((command) => command.type === "setUIControl2D" && command.editing ? [[command.componentId, command.editing, command.focused]] : []);
       runtime.invokeScriptEvent("TypingRound", "End", form);
-      expect(editing()).toEqual([]); // Nothing is being edited yet.
+      // Only the view knows what it is editing: a tap edits a field that may not take the focus as well.
+      const ended = [answer.guid, "end", undefined];
+      expect(editing().at(-1)).toEqual(ended);
+      commands.length = 0;
       runtime.invokeScriptEvent("TypingRound", "Begin", form);
       expect(form.getVariable("began")).toBe("true,false,false,false");
       expect(answer.getVariable("focused")).toBe(true);
@@ -321,7 +333,7 @@ describe("SceneLayer control runtime integration", () => {
       const control = { type: "sceneLayerControl" as const, layerId: live.guid, actorGuid: form.guid, componentId: answer.guid };
       runtime.applySceneLayerControl({ ...control, action: "change", value: "cat" });
       runtime.invokeScriptEvent("TypingRound", "End", form);
-      expect(editing()).toEqual([[answer.guid, "caret", true], [answer.guid, "end", true]]);
+      expect([editing()[0], editing().at(-1)]).toEqual([[answer.guid, "caret", true], ended]);
       runtime.applySceneLayerControl({ ...control, action: "commit", value: "cat" });
       expect([answer.getVariable("text"), form.getVariable("submitted"), answer.getVariable("focused")]).toEqual(["cat", "cat", true]);
     } finally { runtime.stop(); }
