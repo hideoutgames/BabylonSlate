@@ -88,7 +88,7 @@ For 2 to 5, run this for each pair of the tables above:
 Not renames:
 
 - `1719ded94f`: the three wrappers `spriteAssetGuidsFromScene`, `tilemapAssetGuidsFromScene` and `modelAssetGuidsFromScene` are gone; their callers ask `sceneComponentAssetGuids`, and the asset thumbnail takes its four uses from one pass (`sceneComponentAssets`).
-- `0b4bd74082`: comments. The three the review named, with the one on Input assets moved off the audio loader, and five more that named Play for what the editor's loaders do.
+- `0b4bd74082`: comments. The three the review named, with the one on Input assets moved off the audio loader, and six more that named Play for what is not Play's alone.
 - `a807d9751a`: tests, below.
 
 Whoever lands second: take the other side's version of a conflicting file and run the renames again over the tree.
