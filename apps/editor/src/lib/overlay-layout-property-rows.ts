@@ -1,4 +1,4 @@
-import { OVERLAY_NAMED_SLOT_CLASS_ID, overlayNamedSlotName, parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
+import { OVERLAY_NAMED_SLOT_CLASS_ID, overlayBoxFixedAxes, overlayNamedSlotName, parseOverlayContainerProperties, parseOverlayLayoutProperties, type SerializedComponent } from "@haptic/core";
 import { humanizePropertyLabel, type ClassPickerEntry, type MarginValue, type PropertyRow } from "@haptic/editor-kit";
 import { engineClassDisplayName } from "./code-members";
 import { rowOptions, rangeLimits, LAYOUT_PIXEL_ROW, marginRow, type ComponentPropertyUpdate } from "./component-property-row-helpers";
@@ -39,7 +39,10 @@ function boxRows(actorId: string, component: SerializedComponent, update: Compon
   const panelBox = overlayPanelBoxPropertyRows(actorId, component, update);
   if (panelBox) return panelBox;
   // A box's own size: its Width and Height, or its children's (Content). Fill is its slot's, like any element's.
-  const rows: PropertyRow[] = [select("widthMode"), ...(props.widthMode === "fixed" ? [pixels("width")] : []), select("heightMode"), ...(props.heightMode === "fixed" ? [pixels("height")] : [])];
+  // Where its children never size it, it has no mode to choose.
+  const held = overlayBoxFixedAxes(component.classId, props.scrollAxis);
+  const size = (axis: "width" | "height"): PropertyRow[] => held[axis] ? [pixels(axis)] : [select(`${axis}Mode`), ...(props[`${axis}Mode`] === "fixed" ? [pixels(axis)] : [])];
+  const rows: PropertyRow[] = [...size("width"), ...size("height")];
   const stack = component.classId === "2DVerticalBoxComponent" || component.classId === "2DHorizontalBoxComponent" || component.classId === "2DScrollBoxComponent";
   rows.push(...(stack || component.classId.startsWith("2DVirtualized") ? [pixels("gap")] : []), inset("padding", CONTAINER_PADDING_LABEL));
   const virtual = component.classId === "2DVirtualizedListComponent" || component.classId === "2DVirtualizedGridComponent";
