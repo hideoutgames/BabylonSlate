@@ -43,17 +43,17 @@ test("an unlit quad's normal in the geometry pass points out of its surface as a
 });
 
 for (const camera of ["perspective", "orthographic"] as const)
-  test(`Sprites, Tilemaps and 3D Text write the normal of their outside under ${camera === "orthographic" ? "an orthographic" : "a perspective"} camera, mirrored by their scale too`, async ({ page }) => {
+  test(`Sprites, Tilemaps, 3D and 2D Text, Painter 2D surfaces and Layer Components write the normal of their outside under ${camera === "orthographic" ? "an orthographic" : "a perspective"} camera, mirrored by their scale too`, async ({ page }) => {
     test.setTimeout(120_000);
     const { surfaces, problems, batched } = await page.evaluate((orthographic) =>
       (window as unknown as Proofs).__unlitSurfaceNormalsProof(orthographic), camera === "orthographic");
     expect(problems).toEqual([]);
-    // The two that cast no shadow, in each row; the third is a quad of its own.
+    // The two that cast no shadow, in each row; the others are quads of their own.
     expect(batched).toBe(4);
-    expect(surfaces.length).toBe(16);
+    expect(surfaces.length).toBe(32);
     for (const { name, side, pixels, least, most } of surfaces) {
       const label = `${name}, ${side}`;
-      if (name.startsWith("Sprite") && side === "back") { expect.soft(pixels, `${label}: culled`).toBe(0); continue; }
+      if ((name.startsWith("Sprite") || name.startsWith("one-sided")) && side === "back") { expect.soft(pixels, `${label}: culled`).toBe(0); continue; }
       expect.soft(pixels, label).toBeGreaterThan(200);
       const outside = side === "front" ? -1 : 1;
       expect.soft(Math.abs(least - outside), label).toBeLessThan(0.02);

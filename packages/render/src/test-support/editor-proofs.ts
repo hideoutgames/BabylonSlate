@@ -83,6 +83,8 @@ export { sceneWaterStylePending, settleSceneWater } from "../water-mesh";
 export { retainWaterPlanarReflections } from "../water-planar-reflection";
 export { setSceneWorldDebug } from "../world-debug";
 export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";
+export { LayerComponentQuad } from "../layer-component-hosts";
+export { createPainter2DMesh } from "../painter2d-mesh";
 export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";
 export { upsertFogVolumes } from "../fog-volumes";
 export { noteReflectiveMaterial } from "../reflective-materials";
