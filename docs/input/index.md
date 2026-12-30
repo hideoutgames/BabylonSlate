@@ -174,7 +174,7 @@ Haptic recognizes common gestures from the touches. Bind them like any other con
 - Tap, Double Tap, Long Press and the swipes count only for a finger that was alone on the screen, so two fingers never tap or swipe.
 - Gestures are timed in real time, so they behave the same while the game slows down or pauses time with time dilation.
 - Pinch, Two-Finger Rotate and Two-Finger Drag follow the two lowest-numbered fingers, from the tick both are down.
-- Values per tick are small. Use the control's **Scale** or **Sensitivity** to turn them into the speed your game needs.
+- Pinch, Two-Finger Rotate and Two-Finger Drag give small values per tick. Bind them in an Input Axis, and use the control's **Scale** or **Sensitivity** to turn them into the speed your game needs. An Input Action needs more than 0.5 in one tick, which they hardly ever reach.
 - For the speed of a swipe, read **Velocity** from [Event On Touch Ended](../scripting/class/event-on-touch-ended.md).
 
 ## Motion
