@@ -2,7 +2,7 @@
 
 Branch `agent/feature-audit-assets-s10b`, cut from `7a103c31ac`. Checked at `5d4279e78e`; only this file came after it.
 
-**All 44 types of New Asset can be created, edited, undone, saved, reopened, copied, renamed and deleted without losing anything. Five faults are fixed, and seven matters wait for the owner. The audit is not complete: whole pages were not reached, and the ledger names them.**
+**All 45 types of New Asset can be created, edited, undone, saved, reopened, copied, renamed and deleted without losing anything. Five faults are fixed, and seven matters wait for the owner. The audit is not complete: whole pages were not reached, and the ledger names them.**
 
 A development build was driven through its own controls in a browser. For each open document a script changed every plain setting (numbers, texts, switches and lists), checked that Undo and Redo gave back exactly what showed, then saved, closed, reopened and compared. Asset pickers, colors and canvases are not in that sweep; where one was tried by hand, the ledger says so.
 
@@ -74,7 +74,7 @@ The counts are of test files that name the feature before this audit, so they sa
 | `docs/assets/material-instance.md` | 1: live-asset-chain-refresh | materials,particles,scene-layers | 53 (13) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; Create Instance; parameters not reached |
 | `docs/assets/render-target-texture.md` | 1: live-asset-chain-refresh | rendering,world | 73 (7) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; made from a Render Target |
 | `docs/assets/script-interface.md` | 1: type-editor-chrome | scripting | 29 (4) | page corrected (`7c3b4e5fc0`); works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; methods |
-| `docs/assets/skybox-creator.md` | 1: skybox-creator | rendering | 18 (5) | works: created, saved and reopened; slicing not reached |
+| `docs/assets/skybox-creator.md` | 1: skybox-creator | rendering | 18 (5) | works: created, saved, reopened, copied, renamed and deleted; slicing not reached |
 | `docs/assets/sound-attenuation.md` | 1: p16-audio | audio | 25 (7) | fault fixed (`8586551dbb`); works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; Create Curve From not reached |
 | `docs/assets/sprite-blend-space.md` | 1: sprite-blend-space | two-d | 15 (3) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted |
 | `docs/projects/dialogue.md` | 1: extension-dialogue | none | 36 (9) | not reached |
@@ -97,7 +97,7 @@ The counts are of test files that name the feature before this audit, so they sa
 | `docs/projects/plugins.md` | 3: feature-test-automation, p13-plugins, pooled-lod | engine-content-files | 157 (28) | page corrected (`9023de082c`); fault for the owner (1, 3, 6). Import and export not reached |
 | `docs/projects/source-control.md` | 3: new-project-safe-area, p15-source-control, source-control-integrated | none | 60 (32) | not reached |
 | `docs/scripting/data.md` | 3: data-assets, data-tree-entry, touch-target-size | scripting | 30 (14) | reached through the two pages above; nodes not reached |
-| `docs/assets/behaviour-tree.md` | 4: bt-editor, p11-ai, play-debug-console, simulation-tree-debug | ai,code | 54 (11) | created, edited, saved and reopened; tasks and decorators not reached |
+| `docs/assets/behaviour-tree.md` | 4: bt-editor, p11-ai, play-debug-console, simulation-tree-debug | ai,code | 54 (11) | created, edited, saved, reopened, copied, renamed and deleted; tasks and decorators not reached |
 | `docs/assets/input-axis.md` | 4: input-assets, input-mode, mouse-look, p5-scripting | code,scene-layers,scripting | 28 (5) | works: presets, controls, settings, reopen; Play not reached |
 | `docs/assets/render-target.md` | 4: basic-3d-mannequin-shadow-hosts, live-asset-chain-refresh, render-target-quality, render-targets | rendering,world | 87 (14) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted |
 | `docs/assets/skeleton.md` | 4: blend-space, mannequin-empty, pose-bounds, sprite-blend-space | anim-pose-graphs,animation,context,imports | 111 (14) | opens and saves (the Mannequin's); its tools not reached |
@@ -106,7 +106,7 @@ The counts are of test files that name the feature before this audit, so they sa
 | `docs/assets/timeline.md` | 4: profiler, scene-modes, timeline-clip-proxy, touch-target-size | timeline | 19 (7) | created, described, saved, reopened, copied and deleted; bound clips not reached |
 | `docs/projects/extensions.md` | 4: engine-extensions, extension-dialogue, palette-converter-extension, play-paused-context-loss | audio | 129 (33) | not reached |
 | `docs/assets/enum.md` | 5: content-browser-portable-names, content-browser-tile-drag, editor-density, touch-target-size, type-editor-chrome | scripting,two-d | 51 (16) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; members; a member in use renamed, deleted, undone and redone across assets |
-| `docs/assets/input-action.md` | 5: input-mode, mouse-look, qa-animation-overlap, qa-core-runtime, qa-input | code,scene-layers,scripting | 36 (6) | created, saved and reopened; bindings not reached |
+| `docs/assets/input-action.md` | 5: input-mode, mouse-look, qa-animation-overlap, qa-core-runtime, qa-input | code,scene-layers,scripting | 36 (6) | created, saved, reopened, copied, renamed and deleted; bindings not reached |
 | `docs/scenes/landscape.md` | 5: document-dock-sizing, new-project-safe-area, panel-header-touch-sizes, scene-modes, tileset-autotiles | context,layout,materials,physics | 69 (9) | not reached |
 | `docs/assets/model.md` | 7: large-project-route, model-source-files, particle-graph, scene-change-keeps-shared-assets, scene-layer-inspector-size and more | imports | 109 (24) | opens and saves (the Mannequin's); import not reached |
 | `docs/assets/animation-graph.md` | 8: anim-graph-preview, p10-tilemap, p5-scripting, p9-content, qa-animation-overlap and more | ai,anim-pose-graphs,animation,imports | 90 (21) | created, saved, reopened, copied and deleted; states and transitions not reached |
@@ -133,6 +133,6 @@ The counts are of test files that name the feature before this audit, so they sa
 | `docs/assets/material.md` | 54: app-icon-preview, asset-thumbnails, cel-render-mode, code-asset, code-components and more | none | 48 (23) | works: created, every plain setting changed, undone and redone, saved and reopened; copied, renamed and deleted; the graph not reached |
 | `docs/assets/class.md` | 66: add-node-search-focus, asset-thumbnails, class-member-clipboard, code-method-override, compiler-results-open and more | context | 176 (68) | created, saved, reopened, copied, deleted, and a child made; members not reached |
 | `docs/editor/undo-and-saving.md` | 69: area-light-authoring, bt-editor, cel-render-mode, class-member-clipboard, code-asset and more | none | 108 (50) | undo, redo, Save All and the unsaved marks work everywhere they were used; auto-save, recovery and outside changes not reached |
-| `docs/editor/settings.md` | 110: add-node-search-focus, app-icon-preview, auto-build-number, basic-3d-mannequin-shadow-hosts, basic-3d-mannequin-shadows and more | ai,animation,audio,context | 537 (145) | works: 74 controls of nine pages, saved and reloaded |
+| `docs/editor/settings.md` | 110: add-node-search-focus, app-icon-preview, auto-build-number, basic-3d-mannequin-shadow-hosts, basic-3d-mannequin-shadows and more | ai,animation,audio,context | 537 (145) | works: 90 controls of nine pages compared after a reload; four sliders were not moved, and Assets, Keybinds and the Projects pages not reached |
 | `docs/editor/importing.md` | 287: add-node-search-focus, anim-graph-preview, animation-events, anti-aliasing, app-icon-preview and more | ai,anim-pose-graphs,animation,audio | 2384 (429) | sounds only |
-| `docs/projects/` (Project Settings) | | | | works: 157 controls of ten of its 14 pages, saved and reopened. Source Control, Color Palettes, Extensions and most of Plugins not reached |
+| `docs/projects/` (Project Settings) | | | | works: 157 controls of ten of its 14 pages compared after reopening. Seven refused the value the script tried and disabled ones were left. Source Control, Color Palettes, Extensions and most of Plugins not reached |
