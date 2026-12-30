@@ -1,4 +1,4 @@
-import { MIN_BLOCKING_VOLUME_HALF_EXTENT, VOLUME_UNIT_SIZE } from "@haptic/core";
+import { MIN_BLOCKING_VOLUME_HALF_EXTENT, rotateVectorRawInto, VOLUME_UNIT_SIZE } from "@haptic/core";
 import {
   normalizeWaterBuoyancy,
   resolveCollisionFilter,
@@ -22,7 +22,7 @@ import {
   type Vec3,
 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
-import { actorParentGuid, composeParentChildTransform, inverseQuaternionInto, rotateVector, rotateVectorInto } from "./actor-world-transform";
+import { actorParentGuid, composeParentChildTransform, inverseQuaternionInto, rotateVector } from "./actor-world-transform";
 import { componentActorTransform } from "./component-actor-transform";
 import { dynamicMeshCollisionDescriptor } from "./dynamic-mesh-collision";
 import { parsedMovementProperties } from "./movement-settings";
@@ -675,7 +675,7 @@ function uprightCapsuleRotation(
   rotation: PhysicsTransform["rotation"],
   out: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 },
 ): PhysicsTransform["rotation"] {
-  const up = rotateVectorInto(inverseQuaternionInto(rotation, inverseScratch), WORLD_UP, upScratch);
+  const up = rotateVectorRawInto(inverseQuaternionInto(rotation, inverseScratch), WORLD_UP.x, WORLD_UP.y, WORLD_UP.z, upScratch);
   const length = Math.hypot(up.x, up.y, up.z);
   if (length === 0) return setQuaternion(out, 0, 0, 0, 1);
   const x = up.z / length, z = -up.x / length, w = 1 + up.y / length;

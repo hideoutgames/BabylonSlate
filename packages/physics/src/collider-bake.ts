@@ -1,3 +1,4 @@
+import { multiplyQuatsRawInto, rotateVectorByUnitRawInto } from "@haptic/core";
 import type { ColliderShape, Quat, Vec3 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 
@@ -12,24 +13,11 @@ export function identityQuat(): Quat {
 }
 
 export function rotateQuatVec(rotation: Quat, offset: Vec3): Vec3 {
-  const { x, y, z, w } = rotation;
-  const tx = 2 * (y * offset.z - z * offset.y);
-  const ty = 2 * (z * offset.x - x * offset.z);
-  const tz = 2 * (x * offset.y - y * offset.x);
-  return {
-    x: offset.x + w * tx + (y * tz - z * ty),
-    y: offset.y + w * ty + (z * tx - x * tz),
-    z: offset.z + w * tz + (x * ty - y * tx),
-  };
+  return rotateVectorByUnitRawInto(rotation, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
 }
 
 export function multiplyQuat(a: Quat, b: Quat): Quat {
-  return {
-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-  };
+  return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
 }
 
 export function isIdentityQuat(rotation: Quat | undefined): boolean {

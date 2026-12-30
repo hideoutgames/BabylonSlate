@@ -6,6 +6,8 @@ import {
   KeptRotation,
   KeptVector,
   multiplyAffineTransforms,
+  multiplyQuatsRawInto,
+  rotateVectorRawInto,
   type AffineTransform,
   type Transform,
 } from "@haptic/core";
@@ -543,7 +545,7 @@ function composeWorldPoseInto(
   signScratch.x = sx * local.scale.x;
   signScratch.y = sy * local.scale.y;
   signScratch.z = sz * local.scale.z;
-  const reference = multiplyQuaternionInto(parent.rotation, rotation, referenceScratch);
+  const reference = multiplyQuatsRawInto(parent.rotation, rotation, referenceScratch);
   return decomposeAffineTransform(world, reference, out, signScratch) ? world : undefined;
 }
 
@@ -595,7 +597,7 @@ function composeCommutingTransformInto(
   local: Transform,
   out: Transform,
 ): void {
-  const position = rotateInto(
+  const position = rotateVectorRawInto(
     parent.rotation,
     local.position.x * parent.scale.x,
     local.position.y * parent.scale.y,
@@ -605,7 +607,7 @@ function composeCommutingTransformInto(
   position.x = parent.position.x + position.x;
   position.y = parent.position.y + position.y;
   position.z = parent.position.z + position.z;
-  multiplyQuaternionInto(parent.rotation, local.rotation, out.rotation);
+  multiplyQuatsRawInto(parent.rotation, local.rotation, out.rotation);
   out.scale.x = parent.scale.x * local.scale.x;
   out.scale.y = parent.scale.y * local.scale.y;
   out.scale.z = parent.scale.z * local.scale.z;
@@ -615,24 +617,7 @@ export function multiplyQuaternion(
   a: Transform["rotation"],
   b: Transform["rotation"],
 ): Transform["rotation"] {
-  return multiplyQuaternionInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
-}
-
-/** `a × b` into `out`, which may alias either input. */
-function multiplyQuaternionInto(
-  a: Transform["rotation"],
-  b: Transform["rotation"],
-  out: Transform["rotation"],
-): Transform["rotation"] {
-  const x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y;
-  const y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x;
-  const z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w;
-  const w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z;
-  out.x = x;
-  out.y = y;
-  out.z = z;
-  out.w = w;
-  return out;
+  return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
 }
 
 export function inverseQuaternion(
@@ -669,33 +654,5 @@ export function rotateVector(
   quaternion: Transform["rotation"],
   value: Transform["position"],
 ): Transform["position"] {
-  return rotateInto(quaternion, value.x, value.y, value.z, { x: 0, y: 0, z: 0 });
-}
-
-/** `rotateVector` written into `out`, which may be `value`. */
-export function rotateVectorInto(
-  quaternion: Transform["rotation"],
-  value: Transform["position"],
-  out: Transform["position"],
-): Transform["position"] {
-  return rotateInto(quaternion, value.x, value.y, value.z, out);
-}
-
-/** `quaternion` applied to (vx, vy, vz), into `out`. */
-function rotateInto(
-  quaternion: Transform["rotation"],
-  vx: number,
-  vy: number,
-  vz: number,
-  out: Transform["position"],
-): Transform["position"] {
-  const { x, y, z, w } = quaternion;
-  const ix = w * vx + y * vz - z * vy;
-  const iy = w * vy + z * vx - x * vz;
-  const iz = w * vz + x * vy - y * vx;
-  const iw = -x * vx - y * vy - z * vz;
-  out.x = ix * w + iw * -x + iy * -z - iz * -y;
-  out.y = iy * w + iw * -y + iz * -x - ix * -z;
-  out.z = iz * w + iw * -z + ix * -y - iy * -x;
-  return out;
+  return rotateVectorRawInto(quaternion, value.x, value.y, value.z, { x: 0, y: 0, z: 0 });
 }
