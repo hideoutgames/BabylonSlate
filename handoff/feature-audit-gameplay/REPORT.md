@@ -1,13 +1,13 @@
 # Audit of the gameplay systems
 
-Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.** Input is finished: its fixes and page corrections are reviewed and on this branch. The other four areas are still running, and none of their fixes is on this branch yet: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
+Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.** Input, and Movement and AI navigation, are finished: their fixes and page corrections are reviewed and on this branch. The other three areas are still running, and none of their fixes is on this branch yet: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
 
 "What checked it before" is found by searching the browser specs, the Feature Test starter and the unit tests for the node's id or the component's class. A test that reaches a feature some other way is not found, so "nothing" means that no test names it.
 
 | Area | Pages | Reached |
 | --- | --- | --- |
 | Physics and collision | 43 | 10 |
-| Movement and AI navigation | 34 | 29 |
+| Movement and AI navigation | 34 | 34 |
 | Input | 50 | 50 |
 | Save Game, Scenes, Game Instance, Global Events, timers | 114 | 73 |
 | Audio at run time | 26 | 18 |
@@ -19,8 +19,8 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.*
 | [Physics](../../docs/physics/index.md) | guide | read as a whole | not reached |
 | [Collision](../../docs/physics/collision.md) | guide | read as a whole | not reached |
 | [Constraints and Ragdolls](../../docs/physics/constraints.md) | guide | read as a whole | not reached |
-| [Rigid Body](../../docs/components/rigid-body.md) | component | browser: code-components, inspector-scroll-memory and 9 more; Feature Test: ai, physics and 4 more; unit: 101 files | not reached |
-| [Collider](../../docs/components/collider.md) | component | browser: code-components, movement-slopes and 6 more; Feature Test: ai, physics and 4 more; unit: 109 files | not reached |
+| [Rigid Body](../../docs/components/rigid-body.md) | component | browser: code-components, inspector-scroll-memory and 10 more; Feature Test: ai, physics and 4 more; unit: 102 files | not reached |
+| [Collider](../../docs/components/collider.md) | component | browser: code-components, movement-navigation and 7 more; Feature Test: ai, physics and 4 more; unit: 110 files | not reached |
 | [Blocking Volume](../../docs/components/blocking-volume.md) | component | Feature Test: physics; unit: 16 files | not reached |
 | [Physics Constraint](../../docs/components/physics-constraint.md) | component | Feature Test: physics, two-d; unit: 17 files | not reached |
 | [Ragdoll](../../docs/components/ragdoll.md) | component | browser: ragdoll; Feature Test: physics; unit: 14 files | not reached |
@@ -65,19 +65,19 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.*
 | Page | Kind | What checked it before | Result |
 | --- | --- | --- | --- |
 | [Movement](../../docs/physics/movement.md) | guide | read as a whole | fault for the owner. run in 3D and 2D; without a Rigid Body Jump cancels an upward launch; page corrected on drops, steps and Move Character |
-| [Movement](../../docs/components/movement.md) | component | browser: code-components, movement-slopes; Feature Test: code, physics and 1 more; unit: 39 files | not reached |
-| [Nav Agent](../../docs/components/nav-agent.md) | component | browser: p11-ai; Feature Test: ai, two-d; unit: 20 files | not reached |
-| [NavMesh](../../docs/components/nav-mesh.md) | component | Feature Test: ai, two-d; unit: 15 files | not reached |
+| [Movement](../../docs/components/movement.md) | component | browser: code-components, movement-navigation and 1 more; Feature Test: code, physics and 1 more; unit: 39 files | fault fixed. run in 3D, 2D and a browser; with a Rigid Body a wall hid the floor, so no jump; page corrected: Enabled off lets the body slide on |
+| [Nav Agent](../../docs/components/nav-agent.md) | component | browser: movement-navigation, p11-ai; Feature Test: ai, two-d; unit: 20 files | works. run and in a browser: Max Speed, two agents meeting, a full crowd, 2D; placing by script read with its tests |
+| [NavMesh](../../docs/components/nav-mesh.md) | component | Feature Test: ai, two-d; unit: 15 files | works. placed and baked in a browser; settings and rounding read with their tests |
 | [NavMesh Blocker](../../docs/components/nav-mesh-blocker.md) | component | Feature Test: ai; unit: 17 files | works. read with its tests, which run moving, turned, cost, refused and carried blockers on both planes |
-| [Behaviour Tree](../../docs/components/behaviour-tree.md) | component | browser: p11-ai, simulation-tree-debug; Feature Test: ai, code; unit: 28 files | not reached |
+| [Behaviour Tree](../../docs/components/behaviour-tree.md) | component | browser: movement-navigation, p11-ai and 1 more; Feature Test: ai, code; unit: 28 files | works. added and set in a browser, Play and Preview Build alike; changing the tree run; the Blackboard override read with its test |
 | [AI](../../docs/ai/index.md) | guide | read as a whole | works. read against the editor's menus and console commands |
-| [Navigation](../../docs/ai/navigation.md) | guide | read as a whole | not reached |
+| [Navigation](../../docs/ai/navigation.md) | guide | read as a whole | works. steps done in a browser; queries, obstacles and moves run; the bake rules read with their tests |
 | [Behaviour Trees](../../docs/ai/behaviour-trees.md) | guide | read as a whole | works. abort modes, custom classes and services run; the editor's own steps read with their tests |
-| [Behaviour Tree](../../docs/assets/behaviour-tree.md) | asset | browser: bt-editor, p11-ai and 1 more; Feature Test: ai, code; unit: 30 files | works. read with the editor's and the validator's tests; trees run in graphs |
-| [Blackboard](../../docs/assets/blackboard.md) | asset | browser: p11-ai, touch-target-size; Feature Test: ai; unit: 19 files | works. read with the editor's tests; keys of five types run |
-| [Add Obstacle](../../docs/scripting/class/add-obstacle.md) | node | unit: 1 files | works. run in a graph on a live mesh: closes a route, refuses size 0 and says why; sizes over many tiles read with their tests |
-| [Event On Abort](../../docs/scripting/class/event-on-abort.md) | node | Feature Test: ai; unit: 3 files | page corrected. run with every abort mode and a changed tree; page now says it does not run when the actor is destroyed |
-| [Event On Activate](../../docs/scripting/class/event-on-activate.md) | node | Feature Test: ai; unit: 4 files | works. run: Tick follows in the same update, and not after a finish in Activate |
+| [Behaviour Tree](../../docs/assets/behaviour-tree.md) | asset | browser: bt-editor, movement-navigation and 2 more; Feature Test: ai, code; unit: 30 files | works. read with the editor's and the validator's tests; trees run in graphs |
+| [Blackboard](../../docs/assets/blackboard.md) | asset | browser: movement-navigation, p11-ai and 1 more; Feature Test: ai; unit: 19 files | works. read with the editor's tests; keys of five types run |
+| [Add Obstacle](../../docs/scripting/class/add-obstacle.md) | node | unit: 2 files | works. run in a graph on a live mesh: closes a route, refuses size 0 and says why; sizes over many tiles read with their tests |
+| [Event On Abort](../../docs/scripting/class/event-on-abort.md) | node | Feature Test: ai; unit: 4 files | page corrected. run with every abort mode and a changed tree; page now says it does not run when the actor is destroyed |
+| [Event On Activate](../../docs/scripting/class/event-on-activate.md) | node | Feature Test: ai; unit: 5 files | works. run: Tick follows in the same update, and not after a finish in Activate |
 | [Event On Evaluate](../../docs/scripting/class/event-on-evaluate.md) | node | Feature Test: ai; unit: 6 files | works. run: a decorator that never answers lets its branch run |
 | [Event On Movement Jumped](../../docs/scripting/class/event-on-movement-jumped.md) | node | nothing | fault fixed. run in 3D and 2D; with a Rigid Body a jump buffered for landing skipped Landed and Left Ground; page now covers coyote jumps |
 | [Event On Movement Landed](../../docs/scripting/class/event-on-movement-landed.md) | node | Feature Test: physics; unit: 1 files | page corrected. run in 3D and 2D, with and without a Rigid Body; page now says it runs once at Play start and that Velocity has no fall speed |
@@ -85,18 +85,18 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.*
 | [Event On Movement Started](../../docs/scripting/class/event-on-movement-started.md) | node | nothing | fault for the owner. run in 3D and 2D; flickers with Stopped at almost no speed while jumping against a 2D wall without a Rigid Body |
 | [Event On Movement Stopped](../../docs/scripting/class/event-on-movement-stopped.md) | node | nothing | fault for the owner. run in 3D and 2D; same flicker as Started; page now names walls and Enabled turned off |
 | [Event On Tick](../../docs/scripting/class/event-on-tick.md) | node | Feature Test: ai; unit: 5 files | works. run: every update for a task; as the node starts and then at the interval for a service |
-| [Find Path to](../../docs/scripting/class/find-path-to.md) | node | Feature Test: ai; unit: 3 files | fault for the owner. run in 3D and 2D; the ends of the path keep the asked height instead of snapping onto the mesh as the page says |
-| [Finish Execute](../../docs/scripting/class/finish-execute.md) | node | Feature Test: ai; unit: 4 files | works. run: success, unconnected counts as failure, no effect in On Abort; the first one wins read with its test |
+| [Find Path to](../../docs/scripting/class/find-path-to.md) | node | Feature Test: ai; unit: 4 files | fault for the owner. run in 3D and 2D; the ends of the path keep the asked height instead of snapping onto the mesh as the page says |
+| [Finish Execute](../../docs/scripting/class/finish-execute.md) | node | Feature Test: ai; unit: 5 files | works. run: success, unconnected counts as failure, no effect in On Abort; the first one wins read with its test |
 | [Get Blackboard Value](../../docs/scripting/class/get-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | works. run in an actor graph for Bool, Int, Float, String and Vector3 keys and an unknown key |
-| [Get Blackboard](../../docs/scripting/class/get-blackboard.md) | node | unit: 6 files | works. run in a task: a value set in On Abort, and a key without a value |
-| [Get Closest Navigable Point](../../docs/scripting/class/get-closest-navigable-point.md) | node | Feature Test: ai; unit: 1 files | works. run in 3D and 2D: snaps within 400, zero vector and Found false on a miss or without a mesh |
-| [Get Random Point in Radius](../../docs/scripting/class/get-random-point-in-radius.md) | node | unit: 1 files | works. run in a graph: radius 300, 0 and negative, off the mesh, without a mesh; the even spread read with its tests |
-| [Is Path Valid](../../docs/scripting/class/is-path-valid.md) | node | Feature Test: ai | works. run in a graph: open, closed, too far, same point, no mesh |
+| [Get Blackboard](../../docs/scripting/class/get-blackboard.md) | node | unit: 7 files | works. run in a task: a value set in On Abort, and a key without a value |
+| [Get Closest Navigable Point](../../docs/scripting/class/get-closest-navigable-point.md) | node | Feature Test: ai; unit: 2 files | works. run in 3D and 2D: snaps within 400, zero vector and Found false on a miss or without a mesh |
+| [Get Random Point in Radius](../../docs/scripting/class/get-random-point-in-radius.md) | node | unit: 2 files | works. run in a graph: radius 300, 0 and negative, off the mesh, without a mesh; the even spread read with its tests |
+| [Is Path Valid](../../docs/scripting/class/is-path-valid.md) | node | Feature Test: ai; unit: 1 files | works. run in a graph: open, closed, too far, same point, no mesh |
 | [Move to](../../docs/scripting/class/move-to.md) | node | browser: p11-ai; Feature Test: two-d; unit: 7 files | fault fixed. run; reported Success under a goal on the floor above or while still falling; page now names the 128 agent limit |
-| [Remove Obstacle](../../docs/scripting/class/remove-obstacle.md) | node | unit: 1 files | works. run in a graph: opens the route again; twice or with an unknown ID does nothing |
+| [Remove Obstacle](../../docs/scripting/class/remove-obstacle.md) | node | unit: 2 files | works. run in a graph: opens the route again; twice or with an unknown ID does nothing |
 | [Return Condition](../../docs/scripting/class/return-condition.md) | node | Feature Test: ai; unit: 5 files | works. run: the last answer counts |
-| [Set Blackboard Value](../../docs/scripting/class/set-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | works. run for five key types, wrong types, an unknown key and an unconnected Target, each with its warning |
-| [Set Blackboard](../../docs/scripting/class/set-blackboard.md) | node | Feature Test: ai; unit: 7 files | works. run in a task: the next branch reads the value |
+| [Set Blackboard Value](../../docs/scripting/class/set-blackboard-value.md) | node | browser: movement-navigation; Feature Test: ai; unit: 2 files | works. run for five key types, wrong types, an unknown key and an unconnected Target, each with its warning |
+| [Set Blackboard](../../docs/scripting/class/set-blackboard.md) | node | Feature Test: ai; unit: 8 files | works. run in a task: the next branch reads the value |
 | [Stop Movement](../../docs/scripting/class/stop-movement.md) | node | unit: 1 files | works. run on an actor without a Nav Agent; stopping a walk read with its tests |
 
 ### Input
@@ -168,7 +168,7 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.*
 | [Scenes](../../docs/scenes/index.md) | guide | read as a whole | not reached |
 | [Save Game](../../docs/assets/save-game.md) | asset | browser: save-game-parity; Feature Test: scripting; unit: 21 files | not reached |
 | [Global Event](../../docs/assets/global-event.md) | asset | browser: global-event; Feature Test: code, scripting; unit: 21 files | works. read the page against the code and the unit tests that run it: order, called before Begin Play, destroyed or loaded during a call, every kind of receiver |
-| [Scene](../../docs/assets/scene.md) | asset | browser: black-bars-world-size, code-components and 60 more; Feature Test: scripting; unit: 129 files | not reached |
+| [Scene](../../docs/assets/scene.md) | asset | browser: black-bars-world-size, code-components and 61 more; Feature Test: scripting; unit: 129 files | not reached |
 | [Save Game](../../docs/components/save-game.md) | component | browser: save-game-parity, save-game-workflow; Feature Test: code, scripting; unit: 34 files | not reached |
 | [Scene Streaming](../../docs/components/scene-streaming.md) | component | unit: 24 files | not reached |
 | [Add Days to Date](../../docs/scripting/class/add-days-to-date.md) | node | unit: 1 files | works. read the page against the code and the unit tests that run it: month ends, leap year, month 13, negative days, a date never set |
@@ -183,10 +183,10 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.*
 | [Create Event](../../docs/scripting/class/create-event.md) | node | unit: 12 files | works. read the page against the code and the unit tests that run it: order, bound twice, unbound during a Call, destroyed listener, 64 levels |
 | [Days Between Dates](../../docs/scripting/class/days-between-dates.md) | node | unit: 1 files | works. read the page against the code and the unit tests that run it: month ends, leap year, month 13, negative days, a date never set |
 | [Delay One Tick](../../docs/scripting/class/delay-one-tick.md) | node | unit: 3 files | works. run: from Event Tick, at dilation 0, in the frame that pauses the game (goes on when it resumes) |
-| [Delay](../../docs/scripting/class/delay.md) | node | browser: add-node-search-focus, graph-keyboard-links and 4 more; Feature Test: ai, animation and 7 more; unit: 36 files | works. run: 0, negative, dilation 0 and 8, game paused, over a Scene change in the Game Instance; other rules by the unit tests |
+| [Delay](../../docs/scripting/class/delay.md) | node | browser: add-node-search-focus, graph-keyboard-links and 5 more; Feature Test: ai, animation and 7 more; unit: 37 files | works. run: 0, negative, dilation 0 and 8, game paused, over a Scene change in the Game Instance; other rules by the unit tests |
 | [Delete Save](../../docs/scripting/class/delete-save.md) | node | nothing | works. run: slot that never existed, a good slot, a damaged slot then saved again; Load Game then gives missing |
 | [Does Timer Exist by Handle](../../docs/scripting/class/does-timer-exist-by-handle.md) | node | unit: 1 files | works. run in a graph, readouts at every frame: set, paused, cleared, ended, inside its own event |
-| [Event Begin Play](../../docs/scripting/class/event-begin-play.md) | node | browser: add-node-search-focus, array-by-field-nodes and 25 more; Feature Test: ai, animation and 13 more; unit: 187 files | works. run: over a Scene change and a reload of the same Scene; edges by the unit tests |
+| [Event Begin Play](../../docs/scripting/class/event-begin-play.md) | node | browser: add-node-search-focus, array-by-field-nodes and 26 more; Feature Test: ai, animation and 13 more; unit: 188 files | works. run: over a Scene change and a reload of the same Scene; edges by the unit tests |
 | [Event Custom](../../docs/scripting/class/event-custom.md) | node | browser: graph-format-delegate, graph-reroute and 1 more; Feature Test: scene-scripts, scripting and 1 more; unit: 57 files | works. read the page against the code and the unit tests that run it: empty target, inherited events, a run that waits while the event runs again |
 | [Event On Actor Destroyed](../../docs/scripting/class/event-on-actor-destroyed.md) | node | Feature Test: timeline; unit: 11 files | works. run: over a Scene change and a reload of the same Scene; edges by the unit tests |
 | [Event On End](../../docs/scripting/class/event-on-end.md) | node | browser: save-game-parity; unit: 9 files | works. run: order over Play, a Scene change, a reload of the same Scene and Stop, in the Game Instance and both subsystem kinds |
