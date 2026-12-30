@@ -253,7 +253,6 @@ export class UIControls2DRuntime {
 
   input(component: ActorComponent, message: ControlInput): void {
     if (!this.interactive(component)) return;
-    if (message.action === "activate") { this.activate(component); return; }
     if (message.action !== "change" && message.action !== "commit") return;
     if (this.confirms(component, message)) {
       // Taken as it was proposed; a handler that replaced it since must not hear it again.

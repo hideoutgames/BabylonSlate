@@ -531,7 +531,7 @@ export type ControlMessage =
       layerId: string;
       actorGuid: string;
       componentId: string;
-      /** `expand` and `collapse`: the player opened or closed a Dropdown's list. */
+      /** `activate`: Space or Enter on the focused control, whose own change is sent before it. `expand` and `collapse`: the player opened or closed a Dropdown's list. */
       action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */

@@ -206,6 +206,32 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
+  it("runs Event On Focus Activate once, after the control's own change, for a key the view handled and for a gamepad", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("menu", "Menu", { classId: "MenuActor", components: [
+      { id: "sound", classId: "2DCheckboxComponent", properties: { focusInitial: true } },
+      { id: "other", classId: "2DCheckboxComponent", properties: {} },
+    ] })];
+    const heard: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer },
+      onCommand: (command) => { if (command.type === "log" && command.category === "proof") heard.push(command.message); } });
+    try {
+      await runtime.loadScripts([{ assetGuid: "menu-script", classId: "MenuActor", parentClassId: "SceneLayerActor", anchors: [],
+        source: ['export function changed(ctx) { ctx.log("log", "proof", `checked ${ctx.args.checked}`); }', 'export function activated(ctx) { ctx.log("log", "proof", "activated"); }'].join("\n"),
+        entryPoints: ["sound", "other"].flatMap((componentId) => [{ name: "changed", event: "onUICheckedChanged", isAsync: false, componentId }, { name: "activated", event: "onFocusActivate", isAsync: false, componentId }]) }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("menu")!; runtime.start(); runtime.tick();
+      const view = (componentId: string, action: "change" | "commit" | "activate", value?: boolean) =>
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: `${live.guid}:menu`, componentId, action, value });
+      view("sound", "change", true); view("sound", "commit", true); view("sound", "activate");
+      expect(heard.splice(0)).toEqual(["checked true", "activated"]);
+      // Only the focused control is activated.
+      view("other", "activate");
+      expect(heard).toEqual([]);
+      for (const held of [1, 0]) { runtime.pushInput([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0, 0], buttons: [held] }]); runtime.tick(); }
+      expect(heard).toEqual(["checked false", "activated"]);
+    } finally { runtime.stop(); }
+  });
+
   it.each([true, false])("honors worker-loaded project enablement (%s) and invokes component-bound native focus and activation", async (enabled) => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("menu", "Menu", {

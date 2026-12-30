@@ -361,11 +361,14 @@ export class UIControls2DInput {
       if (event.key === "Escape") { this.closeEditor(false); this.expand(target, false); }
       else if (this.editor) return false;
       else if (event.key === " " || event.key === "Enter") {
-        if (event.repeat) { /* A held key acts once, as a held gamepad button does. */ }
-        else if (["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent"].includes(visual.classId)) {
+        // A held key acts once, as a held gamepad button does.
+        if (event.repeat) { event.preventDefault(); event.stopPropagation(); return true; }
+        if (["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent"].includes(visual.classId)) {
           this.change(target, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(target);
         } else if (visual.classId === "2DDropdownComponent") this.expand(target, !visual.expanded);
         else if (["2DTextInputComponent", "2DNumericInputComponent"].includes(visual.classId)) this.openEditor(target);
+        // The key stops here, so focus navigation never hears it: the simulation runs On Focus Activate for it.
+        this.event(target, "activate");
       } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
         const direction = event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1;
         const vertical = event.key === "ArrowUp" || event.key === "ArrowDown", arrow = vertical || event.key === "ArrowLeft" || event.key === "ArrowRight";
