@@ -773,8 +773,6 @@ Class: `VirtualizedGrid2DComponent`. See [2D Virtualized Grid](../components/2d-
 | Padding Bottom | `paddingBottom` | `Float` |
 | Scroll X | `scrollX` | `Float` |
 | Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
@@ -799,8 +797,6 @@ Class: `VirtualizedList2DComponent`. See [2D Virtualized List](../components/2d-
 | Padding Bottom | `paddingBottom` | `Float` |
 | Scroll X | `scrollX` | `Float` |
 | Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
