@@ -333,6 +333,10 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       throw new PlayAssetPreparationError(reason, { assets: sources.coverage.describe(ids), reason, cause: error });
     }
   };
+  // Nothing else may happen in the game for long, and it would go on taking the asset for a damaged one.
+  const stopListening = options.onAssetFailuresForgotten?.(() => {
+    if (!ctx.stopped()) publishAssetStates([...publishedAssetStates].flatMap(([guid, state]) => state === "failed" ? [guid] : []), "unloaded", true);
+  });
   const prepareSources = async (...load: Parameters<typeof loadSources>) => sourceScopes.hold(await loadSources(...load));
   const acquireScene: AcquireRuntimeScene | undefined = options.acquireSceneSources ? async (guid, request) => {
     publishAssetStates([guid], "loading");
@@ -485,6 +489,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     sceneSources?.dispose();
     preloads.dispose();
     sourceScopes.dispose();
+    stopListening?.();
     preparedScenes.clear();
     preparedSceneReverbs.clear();
     sceneSourceOwners.clear();

@@ -50,6 +50,8 @@ export interface SourceStage {
    * that names it is under way, and `failed` after one failed, also while another load of it is held, until the next trim (here with the next release of it).
    */
   loadState(guid: string): "ready" | "loading" | "failed" | "unloaded";
+  /** What the storage calls once it no longer says that a load failed, which the host's stand-in sets. */
+  failuresForgotten: () => void;
   /** Whether an asset the page started with was saved since, which only Play can see. */
   savedSinceStart: boolean;
   /** The assets in what the page gives the renderer (`acquireSceneSources`), which each host packs its own way. */
@@ -196,6 +198,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     vi.stubGlobal("Worker", SourceTestWorker);
     stage = {
       log,
+      failuresForgotten: () => {},
       savedSinceStart: false,
       rendered: () => [],
       view: createViewStandIn([], {
@@ -319,6 +322,21 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       expect(states("enemy")).toEqual(["loading", "failed"]);
       expect(states("skin")).toEqual(["loading", "unloaded"]);
+    });
+
+    it("say unloaded again once the storage forgets a failure, though nothing else is loaded or released", async () => {
+      await preload("a", "skin");
+      await drop("a");
+      await preload("other", "cry");
+      failures.set("skin", new Error("The file is damaged."));
+      await expect(command(["skin"])).rejects.toThrow("The file is damaged.");
+      // The page tells the game the states of all its assets as it lets go of any.
+      await drop("other");
+      expect(state("skin")).toBe("failed");
+      failedLately.clear();
+      stage.failuresForgotten();
+      await settle();
+      expect(state("skin")).toBe("unloaded");
     });
 
     it("stay ready for an asset something holds while another load prepares it, and when that one fails", async () => {

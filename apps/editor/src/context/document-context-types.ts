@@ -515,6 +515,8 @@ export interface DocumentContextValue {
   /** Scene, runtime object, and explicit preload ownership; `keep` holds what it released past the short retention (Play). */
   createAssetLoadScope: (owner: string, options?: AssetLoadScopeOptions) => AssetLoadScope;
   getAssetLoadState: (guid: string) => AssetLoadState;
+  /** `AssetLoadingService.onFailuresForgotten` of the open project. */
+  onAssetFailuresForgotten: (listener: () => void) => () => void;
   /** Font source / other binary chunks. */
   readAssetChunk: (path: string, chunkId: string, options?: { ownerDocumentId?: string; scope?: AssetLoadScope; signal?: AbortSignal; priority?: AssetLoadPriority }) => Promise<Uint8Array | null>;
   writeAudioClipChunk: (
