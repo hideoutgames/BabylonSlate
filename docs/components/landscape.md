@@ -25,6 +25,8 @@ A Landscape is created in Landscape mode, not through **Add Component** or **Pla
 
 **Landscape Settings > Brush** sets **Radius** (default 400, in centimetres), **Strength** (0.25) and **Falloff** (0.5). **Flatten Height** shows for Flatten and **Paint Layer** for Paint Layer.
 
+A brush changes the grid points inside its **Radius**. Where the cells are larger than the brush, a dab between the points changes nothing: raise **Radius** to more than a cell, or raise **Cells**. The **Cells** row shows the size of a cell.
+
 ## Settings
 
 Select a Landscape in **Landscape Outliner**, then use **Landscape Settings**.
