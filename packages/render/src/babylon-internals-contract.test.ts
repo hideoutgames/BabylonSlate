@@ -470,6 +470,7 @@ const INVENTORY: Record<string, Row[]> = {
     patched("Mesh", "_registerInstanceForRenderId", "a source's visible-instance record starts anew with each Engine frame, and it is told to have drawn instances",
       ["visibleInstancesFrameId", "hasDrawnInstances"]),
     patched("Mesh", "isReady", "a mesh is asked for the program it draws with (`hasInstances`), its instances gone or not", ["this.hasInstances"]),
+    patched("Scene", "isReady", "the Scene's mesh stages are asked for the same program (`hasInstances`)", ["mesh.hasInstances"]),
     // `visible-instance-lists.test.ts` draws what these give; both read what an evaluation leaves in the source's record.
     patched("Mesh", "_preActivateForIntermediateRendering", "a frame that registers no instance of a source leaves no earlier frame's list to fall back to, but that of frozen queues",
       ["visibleInstancesFrameId", "defaultRenderId = renderId", "defaultRenderId > -2"]),

@@ -182,7 +182,7 @@ describe("a visible source whose instance leaves", () => {
     expect(source.subMeshes[0]!.effect!.defines).toContain("#define INSTANCES");
   });
 
-  it("says that it has no instances before one has shown, and draws plain", async () => {
+  it("says that it has no instances once one that never showed is gone, and is asked for the plain program alone", async () => {
     const { scene } = await fixture();
     const other = MeshBuilder.CreateBox("other", {}, scene);
     expect([other.hasInstances, drawnMaterialVariants(other)]).toEqual([false, { plain: true, instanced: false }]);
