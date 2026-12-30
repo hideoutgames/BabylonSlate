@@ -7,6 +7,8 @@ import type { ScriptedActorSpawn } from "./actor-realization";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
 import type { AcquireRuntimeScene } from "./scene-source";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 import { variablesAtRelease } from "./testing/released-variables";
 
 type StreamTransform = { position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] };
@@ -624,6 +626,53 @@ describe("additive scene streaming", () => {
       const before = world.getActors().length;
       await expect(runtime.loadSceneStream(back)).rejects.toThrow("Recursive scene streaming is not supported.");
       expect(world.getActors()).toHaveLength(before);
+    } finally { runtime.stop(); }
+  });
+
+  it("follows a load through the nodes: a new Target Scene waits for an unload, and a load asked for during one is refused", async () => {
+    const registry = createDefaultNodeRegistry();
+    const attic = { ...createDefaultScene(), name: "Attic", actors: [] };
+    /** Every Tick reads the four nodes, then runs the operation its Do variable names. */
+    const operation = (id: string, method: string) => ({
+      id, nodes: [graphNode(registry, `${id}-do`, `sceneStreaming.${method}`),
+        graphNode(registry, `${id}-then`, "debug.log", { category: "Then", "default:message": id })],
+      edges: [wire("do", `case:${id}`, `${id}-do`, "execIn"), wire(`${id}-do`, "execOut", `${id}-then`, "execIn"), wire("find", "out", `${id}-do`, "target")],
+    });
+    const operations = [operation("Load", "loadSceneAsync"), operation("LoadBlocking", "loadSceneBlocking"), operation("Unload", "unloadSceneAsync"), operation("UnloadBlocking", "unloadSceneBlocking")];
+    const reads = ["getSceneState", "getSceneLoadProgress", "isSceneLoaded", "getTargetSceneName"];
+    const remote = compileClassScript({ registry, classId: "Remote", graph: { id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "find", "actor.getOfClass", { "default:classId": "SceneStreamingActor" }), graphNode(registry, "tick", "flow.event.tick"),
+        graphNode(registry, "wanted", "variables.get", { variableName: "Do", typeId: "string", implicitSelf: true }), graphNode(registry, "do", "flow.switchString", { cases: operations.map((entry) => entry.id) }),
+        ...reads.flatMap((method) => [graphNode(registry, method, `sceneStreaming.${method}`), graphNode(registry, `log-${method}`, "debug.log", { category: "Read" })]),
+        ...operations.flatMap((entry) => entry.nodes)],
+      edges: [wire("wanted", "value", "do", "value"), wire(`log-${reads.at(-1)}`, "execOut", "do", "execIn"), ...reads.flatMap((method, index) => [wire("find", "out", method, "target"), wire(method, "out", `log-${method}`, "message"),
+        wire(index === 0 ? "tick" : `log-${reads[index - 1]}`, "execOut", `log-${method}`, "execIn")]), ...operations.flatMap((entry) => entry.edges)] }, variables: [{ name: "Do", type: "string", defaultValue: "" }] });
+    const { runtime, commands, world, left } = await setup({ deferred: false, scenes: { attic }, scripts: [remote] });
+    const logs = (category: string) => commands.flatMap((command) => command.type === "log" && command.category === category ? [command.message] : []);
+    try {
+      const actor = spawns(runtime).spawnScriptedActor({ classId: "Remote" })!;
+      const call = (name: string) => { actor.setVariable("Do", name); runtime.tick(); actor.setVariable("Do", ""); };
+      const state = () => { runtime.tick(); return logs("Read").slice(-reads.length).join(" "); };
+      expect(state()).toBe("Unloaded 0 false Child");
+      call("UnloadBlocking");
+      await vi.waitFor(() => expect(logs("Then")).toEqual(["UnloadBlocking"]));
+      call("Load");
+      expect(state()).toBe("Loading 0 false Child");
+      await vi.waitFor(() => expect(state()).toBe("Loaded 1 true Child"));
+      // The Scene that is loaded stays, whatever Target Scene says now.
+      left.components[0]!.setVariable("sceneGuid", "attic");
+      call("LoadBlocking");
+      await vi.waitFor(() => expect(logs("Then")).toEqual(["UnloadBlocking", "Load", "LoadBlocking"]));
+      expect(state()).toBe("Loaded 1 true Attic");
+      expect(world.getActors().some((entry) => entry.classId === "ChildActor")).toBe(true);
+      call("Unload");
+      call("Load");
+      expect(state()).toBe("Unloading 0 false Attic");
+      await vi.waitFor(() => expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : [])).toEqual(["The target scene is unloading."]));
+      await vi.waitFor(() => expect(state()).toBe("Unloaded 0 false Attic"));
+      call("LoadBlocking");
+      await vi.waitFor(() => expect(state()).toBe("Loaded 1 true Attic"));
+      expect(world.getActors().some((entry) => entry.classId === "ChildActor")).toBe(false);
     } finally { runtime.stop(); }
   });
 
