@@ -156,8 +156,9 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
   };
   /**
    * What a scope comes to once a user left it: released after the last one, handed over once only sharers are left and
-   * `HAND_OVER_DELAY_MS` has passed, by what it is then: until then it may be shared as any other. The
-   * page's own calls in here may let further users go before they return, so each looks at the scope as it is by then.
+   * `HAND_OVER_DELAY_MS` has passed, by what it is then. Until then it may be shared as any other, but for one whose
+   * sharers' load has failed, which nothing new shares. The page's own calls in here may let further users go before they
+   * return, so each looks at the scope as it is by then.
    */
   const settle = (held: Held<Scope>) => {
     if (!held.users.size) {
