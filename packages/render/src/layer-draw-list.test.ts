@@ -5,6 +5,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
@@ -12,10 +13,11 @@ import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { drawLayersFullPath, layerDrawListWork, verifyLayerDrawLists } from "./layer-draw-list";
 import { setSceneDrawBatching } from "./overlay-draw-batcher";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
-import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { applyOverlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
+import { RENDERING_GROUP } from "./sorting";
 import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
@@ -81,6 +83,17 @@ function batchedX(scene: Scene): number[] {
     for (let at = 3; at < used; at += 4) xs.add(Math.round(rows[at]! * 1000) / 1000);
   }
   return [...xs].sort((a, b) => a - b);
+}
+
+/** What a batch carries for the member at `x` last frame: its alpha with its fade, and what its draw does with it (1 blends by it, -1 writes 1). */
+function batchedAlpha(scene: Scene, x: number): { alpha: number; use: number } | null {
+  for (const mesh of sceneDrawBatcher(scene)!.outputs()) {
+    const read = (kind: string, vertex: number) => (mesh as Mesh).getVerticesData(kind)!.slice(vertex * 4, vertex * 4 + 4);
+    if (!(mesh as Mesh).getVerticesData("batchWorld0")) continue;
+    for (let vertex = 0; vertex < (mesh as Mesh).subMeshes[0]!.verticesCount; vertex += 1)
+      if (Math.abs(read("batchWorld0", vertex)[3]! - x) < 1e-3) return { alpha: read("batchTint", vertex)[3]!, use: read("batchAlpha", vertex)[1]! };
+  }
+  return null;
 }
 
 describe("layer draw list", () => {
@@ -366,5 +379,48 @@ describe("layer draw list", () => {
     expect(work().fullReads).toBe(before.fullReads + 1);
     expect(work().fullReadReasons.readiness).toBe((before.fullReadReasons.readiness ?? 0) + 1);
     expect(q1.isDisposed()).toBe(false);
+  });
+  it("fades a visual of the paint order across full opacity without asking its readiness, and asks where the crossing changes the draw", async () => {
+    const meshes: Record<string, Mesh> = {};
+    const { scene, compositor, frames, work } = await layer((scene) => {
+      meshes.hud = quad(scene, "hud", -3, 0, { opaque: true });
+      quad(scene, "still", 0, 0, { opaque: true });
+      meshes.above = quad(scene, "above", 3, 0, { opaque: true });
+      meshes.above.renderingGroupId = RENDERING_GROUP.world;
+      meshes.standard = MeshBuilder.CreatePlane("standard", { size: 1 }, scene);
+      meshes.standard.material = new StandardMaterial("standard", scene);
+      meshes.standard.position.x = 6;
+      applyOverlayVisualStyle(meshes.standard, {});
+    });
+    const { hud, above, standard } = meshes as Record<"hud" | "above" | "standard", Mesh>;
+    const checks = () => compositor.diagnostics()[0]!.work.strictReadinessChecks;
+    checks();
+    frames(2);
+    const before = { checks: checks(), rereads: work().rereads };
+    expect(batchedAlpha(scene, -3)).toEqual({ alpha: 1, use: -1 });
+    applyOverlayVisualStyle(hud, { opacity: 0.5 });
+    frames();
+    expect(batchedAlpha(scene, -3)).toEqual({ alpha: 0.5, use: 1 });
+    applyOverlayVisualStyle(hud, { opacity: 1 });
+    frames();
+    expect(batchedAlpha(scene, -3)).toEqual({ alpha: 1, use: -1 });
+    // Faded by an ancestor's Opacity alike.
+    setOverlayInheritedOpacity(scene, "hud", 0.25);
+    frames();
+    expect(batchedAlpha(scene, -3)).toEqual({ alpha: 0.25, use: 1 });
+    expect({ checks: checks(), rereads: work().rereads }).toEqual(before);
+    // Outside the paint order the visual moves to the blended list and back, and a Standard Material blends anew.
+    const lists = (name: string) => frames().filter((list) => list.names.includes(name)).map((list) => list.transparent);
+    expect(lists("above")).toEqual([false]);
+    applyOverlayVisualStyle(above, { opacity: 0.5 });
+    expect(lists("above")).toEqual([true]);
+    expect(checks()).toBeGreaterThan(before.checks);
+    applyOverlayVisualStyle(above, { opacity: 1 });
+    expect(lists("above")).toEqual([false]);
+    const asked = checks();
+    expect(lists("standard")).toEqual([false]);
+    applyOverlayVisualStyle(standard, { opacity: 0.5 });
+    expect(lists("standard")).toEqual([true]);
+    expect(checks()).toBeGreaterThan(asked);
   });
 });

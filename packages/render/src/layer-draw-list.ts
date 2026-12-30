@@ -44,7 +44,7 @@ import { NodeTable } from "./node-table";
  *   render change journal.
  * - The render change journal (all kinds): a mesh it names is read again. `Transform` moves its frustum answer and its
  *   distance to the camera; `Style` alone changes nothing here (a style that crosses full opacity marks the readiness
- *   revision); any other kind asks its readiness again too.
+ *   revision of the meshes it makes blend differently); any other kind asks its readiness again too.
  * - The drawable list's rebuilds (members added, removed or reordered), the readiness revision, the reveal revision,
  *   the camera (view, projection, eye, layer mask) and the renderer's and groups' settings: each reads what it moves.
  * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
@@ -453,7 +453,7 @@ export class LayerDrawList {
     } else {
       named.forEach((kinds, mesh) => {
         const entry = this.entries.get(mesh);
-        // Style alone moves neither membership nor list (crossing full opacity marks the readiness revision).
+        // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
         if (!entry || !(kinds & ~RenderChange.Style)) return;
         if (!(kinds & ~(RenderChange.Transform | RenderChange.Style))) this.repose(renderer, entry);
         else this.reread(renderer, entry, true);

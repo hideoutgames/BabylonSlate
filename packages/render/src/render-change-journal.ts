@@ -30,7 +30,7 @@ export const RenderChange = {
   Other: 32,
   /**
    * An overlay visual's opacity or tint changed (`applyOverlayVisualStyle`): the values it draws with, never its
-   * program. A change that crosses full opacity, which changes how it blends, also marks the Scene's readiness.
+   * program. A change that crosses full opacity also marks the Scene's readiness where that changes how it blends.
    */
   Style: 64,
   /**

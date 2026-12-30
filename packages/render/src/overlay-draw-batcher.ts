@@ -2012,7 +2012,7 @@ const ANY_CHANGE = -1;
 /**
  * Changes after which Babylon's readiness gate answers as before, so a member they alone named keeps its answer: a
  * world matrix (the gate reads no pose; a mirrored pose draws on its own, through its own gate) and an overlay style
- * that stays on its side of full opacity (one that crosses it marks the Scene's readiness, which asks every member).
+ * (one that blends differently because its style crosses full opacity has its readiness marked: `markBlendChange`).
  */
 const KEEPS_READINESS = RenderChange.Transform | RenderChange.Style;
 
