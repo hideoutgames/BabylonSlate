@@ -22,3 +22,15 @@ it("adds a sun shining down on the lake, and orbits about the lake's centre betw
   expect([camera.lowerRadiusLimit, camera.upperRadiusLimit]).toEqual([800, 8000]);
   engine.dispose();
 });
+
+it.each([7, 40])("opens 8 m from the lake's centre, wherever the camera stood before (%i m from the preview's own target)", (metres) => {
+  const { engine } = createTestEngine();
+  const host = createParticlePreviewScene(engine), { camera } = host;
+  camera.radius = metres * 100;
+  // The camera's position, from which setting its target works its radius out again.
+  camera.getViewMatrix(true);
+  stageWaterPreview(host);
+
+  expect(camera.radius).toBe(800);
+  engine.dispose();
+});
