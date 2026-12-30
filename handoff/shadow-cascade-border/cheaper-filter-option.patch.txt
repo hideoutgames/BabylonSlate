@@ -1,0 +1,108 @@
+--- a/packages/render/src/haptic-lighting-shader.ts
++++ b/packages/render/src/haptic-lighting-shader.ts
+@@ -1,5 +1,5 @@
+ import { HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S } from "./haptic-lights";
+-import { SHADOW_BOX_TEXELS, SHADOW_KERNEL_BOX_TEXELS } from "./shadow-filter";
++import { SHADOW_BOX_MOST_TEXELS, SHADOW_BOX_TEXELS, SHADOW_KERNEL_BOX_TEXELS } from "./shadow-filter";
+ import { UNITS_PER_METRE } from "@haptic/core";
+ import { CLUSTER_SLICES, CLUSTER_TILES_X, CLUSTER_TILES_Y } from "./light-clusters";
+ 
+@@ -277,10 +277,10 @@
+   vec2 high = tile.xy + tile.z - tile.w;
+ #ifndef HAPTIC_SHADOW_NARROW
+   if (box > 0.0) {
+-    // Sixteen taps over the box, two texels each a way, a texel weighing what the box covers of it: its edge neither dips
+-    // nor steps. A box wider than they cover stretches them apart. Every other tap first, as on a chessboard: where those
+-    // eight agree, as everywhere but at a shadow's edge, so do the rest (fewer, or any other choice, would leave a slanted edge between them).
+-    float stretch = max(box / ${SHADOW_BOX_TEXELS.toFixed(1)}, 1.0);
++    // Bilinear taps over the box, two texels each a way, a texel weighing what the box covers of it: its edge neither dips
++    // nor steps. Nine cover a box of up to 5 texels, sixteen one of up to 7; a wider box stretches them apart.
++    bool nine = box <= ${SHADOW_BOX_TEXELS.toFixed(1)};
++    float stretch = max(box / (nine ? 5.0 : ${SHADOW_BOX_TEXELS.toFixed(1)}), 1.0);
+     float halfBox = box / stretch * 0.5;
+     vec2 first = floor(texels - halfBox);
+     vec4 wx, wy, x, y;
+@@ -293,20 +293,37 @@
+     vec4 riseY = depth + gradient.y * (y - texels.y) - (gradient.y > 0.0 ? gradient.y * fract(y - 0.5) : -gradient.y * (1.0 - fract(y - 0.5)));
+     x = clamp(tile.x + x * tile.w, low.x, high.x);
+     y = clamp(tile.y + y * tile.w, low.y, high.y);
+-    float agreed = 0.0;
+-    lit = 0.0;
+-    for (int j = 0; j < 8; j++) {
+-      if (j == 4 && (agreed <= 0.0 || agreed >= 8.0)) break;
+-      int row = j & 3;
+-      // The first four rows take the even columns in even rows and the odd ones in odd rows; the next four the others.
+-      bool odd = ((j ^ (j >> 2)) & 1) == 1;
+-      vec2 across = odd ? x.yw : x.xz;
+-      vec2 at = clamp(riseY[row] + (odd ? riseX.yw : riseX.xz), 0.0, maximum);
+-      vec2 sampled = vec2(hapticAtlasTap(vec2(across.x, y[row]), layer, at.x), hapticAtlasTap(vec2(across.y, y[row]), layer, at.y));
+-      if (j < 4) agreed += sampled.x + sampled.y;
+-      lit += wy[row] * dot(odd ? wx.yw : wx.xz, sampled);
++    float area = 4.0 * halfBox * halfBox;
++    // Every other tap first, as on a chessboard: where those agree, as everywhere but at a shadow's edge, so do the rest.
++    // Fewer, or any other choice, would leave a slanted edge or a thin shadow between them.
++    if (nine) {
++      vec4 at = clamp(riseY.xxzz + riseX.xzxz, 0.0, maximum);
++      vec4 corners = vec4(hapticAtlasTap(vec2(x.x, y.x), layer, at.x), hapticAtlasTap(vec2(x.z, y.x), layer, at.y),
++        hapticAtlasTap(vec2(x.x, y.z), layer, at.z), hapticAtlasTap(vec2(x.z, y.z), layer, at.w));
++      lit = hapticAtlasTap(vec2(x.y, y.y), layer, clamp(riseY.y + riseX.y, 0.0, maximum));
++      float agreed = dot(corners, vec4(1.0)) + lit;
++      if (agreed > 0.0 && agreed < 5.0) {
++        at = clamp(vec4(riseY.x + riseX.y, riseY.y + riseX.x, riseY.y + riseX.z, riseY.z + riseX.y), 0.0, maximum);
++        lit = (dot(corners, vec4(wx.x * wy.x, wx.z * wy.x, wx.x * wy.z, wx.z * wy.z)) + wx.y * wy.y * lit
++          + wx.y * wy.x * hapticAtlasTap(vec2(x.y, y.x), layer, at.x) + wx.x * wy.y * hapticAtlasTap(vec2(x.x, y.y), layer, at.y)
++          + wx.z * wy.y * hapticAtlasTap(vec2(x.z, y.y), layer, at.z) + wx.y * wy.z * hapticAtlasTap(vec2(x.y, y.z), layer, at.w)) / area;
++      }
++    } else {
++      float agreed = 0.0;
++      lit = 0.0;
++      for (int j = 0; j < 8; j++) {
++        if (j == 4 && (agreed <= 0.0 || agreed >= 8.0)) break;
++        int row = j & 3;
++        // The first four rows take the even columns in even rows and the odd ones in odd rows; the next four the others.
++        bool odd = ((j ^ (j >> 2)) & 1) == 1;
++        vec2 across = odd ? x.yw : x.xz;
++        vec2 at = clamp(riseY[row] + (odd ? riseX.yw : riseX.xz), 0.0, maximum);
++        vec2 sampled = vec2(hapticAtlasTap(vec2(across.x, y[row]), layer, at.x), hapticAtlasTap(vec2(across.y, y[row]), layer, at.y));
++        if (j < 4) agreed += sampled.x + sampled.y;
++        lit += wy[row] * dot(odd ? wx.yw : wx.xz, sampled);
++      }
++      lit = agreed <= 0.0 ? 0.0 : agreed >= 8.0 ? 1.0 : lit / area;
+     }
+-    lit = agreed <= 0.0 ? 0.0 : agreed >= 8.0 ? 1.0 : lit / (4.0 * halfBox * halfBox);
+   } else
+ #endif
+   if (texelsWide < 4.0) {
+@@ -401,9 +418,11 @@
+   bool fades;
+   float fade;
+   float first;
++  // Whether the cascade's edges are as soft as the next one's where it blends into it (\`shadowCascadeSoftening\`).
++  bool matched;
+ };
+ hapticSunLookup hapticSunCascade(vec3 P) {
+-  hapticSunLookup sun = hapticSunLookup(-1, false, 0.0, false, 0.0, 0.0);
++  hapticSunLookup sun = hapticSunLookup(-1, false, 0.0, false, 0.0, 0.0, false);
+   vec4 cascades = hapticSunShadow[0];
+   int count = int(cascades.x);
+   if (count == 0) return sun;
+@@ -422,6 +441,10 @@
+   sun.first = cascades.w;
+   sun.blend = clamp(ahead / hapticSunShadow[3][sun.index], 0.0, 1.0) * cascades.y;
+   sun.blends = sun.index < count - 1 && sun.blend < 1.0;
++#ifndef HAPTIC_SHADOW_NARROW
++  float softened = hapticShadowViews[int(cascades.w + float(sun.index)) * ${HAPTIC_SHADOW_VIEW_VEC4S} + 7].z;
++  sun.matched = softened > 0.0 && softened < ${SHADOW_BOX_MOST_TEXELS.toFixed(1)};
++#endif
+   float end = ends[count - 1];
+   sun.fades = cascades.z > 0.0;
+   if (sun.fades) sun.fade = smoothstep(end * (1.0 - cascades.z), end, abs(depth));
+@@ -813,6 +836,8 @@
+     float lit = hapticShadow(view, from, viewDx, viewDy);
+     if (slot == 0) {
+       sunShadow = lit;
++      // Wholly lit or wholly shadowed over a filter as wide as the next cascade's: that one says the same and is not read.
++      if (sun.matched && (lit <= 0.0 || lit >= 1.0)) sun.blends = false;
+       continue;
+     }
+     if (slot == 1) {
