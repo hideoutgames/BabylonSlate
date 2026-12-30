@@ -40,6 +40,30 @@ describe("Water buoyancy with native collision response", { timeout: 30_000 }, (
     } finally { sync.dispose(); }
   });
 
+  it.each([
+    { gravityScale: 0.5, rests: [-0.03, 0.03] }, { gravityScale: 2, rests: [-0.03, 0.03] },
+    // Weightless, it has no weight to carry: it stays where it is, a quarter submerged.
+    { gravityScale: 0, rests: [0.24, 0.26] },
+  ])("floats a body of automatic Volume half submerged at Gravity Scale $gravityScale", async ({ gravityScale, rests }) => {
+    const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
+    const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
+    const sync = new PhysicsWorldSync(backend);
+    sync.water.setContent({ water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
+    const sea = world.createActor({ classId: "Actor", guid: "sea" });
+    sea.attachComponent(world.createComponent({ classId: "WaterOceanComponent", variables: { assetGuid: "water" } }));
+    world.spawnActorNow(sea);
+    const float = world.createActor({ classId: "Actor", guid: "float", transform: { ...identityTransform(), position: { x: 0, y: 0.25 * M, z: 0 } } });
+    float.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { mass: 10, gravityScale } }));
+    float.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 0.5 * M, y: 0.5 * M, z: 0.5 * M } } } }));
+    float.attachComponent(world.createComponent({ classId: "WaterBuoyancyComponent" }));
+    world.spawnActorNow(float);
+    try {
+      for (let i = 0; i < 600; i++) sync.step(1 / 60, world, i / 60);
+      expect(float.transform.position.y / M).toBeGreaterThan(rests[0]!);
+      expect(float.transform.position.y / M).toBeLessThan(rests[1]!);
+    } finally { sync.dispose(); }
+  });
+
   it.each([{ dt: 1 / 60, tilt: 0 }, { dt: 1 / 30, tilt: 0 }, { dt: 1 / 60, tilt: Math.PI / 12 }])("keeps a light body stable entering water with a large explicit volume ($dt, $tilt)", async ({ dt, tilt }) => {
     const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
     const world = new World({ seed: 1, dt, classRegistry: new ClassRegistry() });
