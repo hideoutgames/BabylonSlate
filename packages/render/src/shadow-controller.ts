@@ -6,7 +6,7 @@ import {
 } from "./light-policy";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { CascadedShadowGenerator } from "@babylonjs/core/Lights/Shadows/cascadedShadowGenerator";
-import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import type { Light } from "@babylonjs/core/Lights/light";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
@@ -91,6 +91,7 @@ import {
   AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkEmptyShadowAtlas, parkedShadowAtlasEdge,
   releaseEmptyShadowAtlas, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes, shadowAtlasRenderTarget,
 } from "./shadow-atlas";
+import { shadowCascadeSoftening, shadowFilterFetches, shadowViewTexelRatios } from "./shadow-filter";
 import { ShadowCasterVariants } from "./shadow-caster-variants";
 import { shadowMapChanges } from "./shadow-change-journal";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
@@ -142,8 +143,17 @@ function shadowLightRow(light: Light, entry?: Entry) {
     passes: generator ? generatorPasses(generator) : 0,
     // The map size its tiles are sized from: a sun's first cascade tile may be larger (`cascadeTileSizes`).
     mapSize: generator?.mapSize ?? 0,
-    cascades: generator instanceof AtlasCascadedShadowGenerator ? generator.cascadeDensity : [],
+    cascades: generator instanceof AtlasCascadedShadowGenerator ? cascadeReport(generator) : [],
   };
+}
+
+/** Per cascade as last drawn: where it ends, its texels per metre, its filter's taps and where, in view depth, they widen (null: nowhere). */
+function cascadeReport(generator: AtlasCascadedShadowGenerator): { end: number; texelsPerMetre: number; taps: number; widensAt: number | null }[] {
+  const ratios = shadowViewTexelRatios(generator), softening = shadowCascadeSoftening(generator, ratios, []);
+  const quality = generator.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low" : generator.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
+  return generator.cascadeDensity.map((cascade, index) => ({
+    ...cascade, taps: shadowFilterFetches(quality, ratios[index]!), widensAt: softening[index * 2]! > 0 ? softening[index * 2 + 1]! : null,
+  }));
 }
 
 /** One lifecycle owner for authored lights in every world host. */

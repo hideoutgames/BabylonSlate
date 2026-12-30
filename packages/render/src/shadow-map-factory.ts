@@ -154,6 +154,7 @@ function applyCascadeSplit(generator: CascadedShadowGenerator): void {
   });
   generator.lambda = split.lambda;
   generator.setMinMaxDistance(start === near ? split.minDistance : (start + split.minDistance * (far - start) - near) / (far - near), 1);
+  if (generator instanceof AtlasCascadedShadowGenerator) generator.splitView(split.firstEnd);
 }
 
 /**
@@ -191,7 +192,8 @@ export function createShadowGenerator(
     generator.stabilizeCascades = true;
     generator.lambda = CASCADE_UNIFORM_LAMBDA;
     generator.shadowMaxZ = settings.distance;
-    generator.cascadeBlendPercentage = 0.05;
+    // The light block reads both cascades there and mixes them.
+    generator.cascadeBlendPercentage = 0.1;
     generator.autoCalcDepthBounds = false;
     generator.depthClamp = true;
     generator.freezeShadowCastersBoundingInfo = true;
@@ -225,8 +227,8 @@ export function createShadowGenerator(
   if (generator instanceof CascadedShadowGenerator)
     map?.onBeforeBindObservable.add(
       () => {
-        applyCascadeSplit(generator);
         generator.splitFrustum();
+        applyCascadeSplit(generator);
       },
       -1,
       true,

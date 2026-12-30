@@ -333,7 +333,7 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
   };
 }
 
-/** Today's border between the first two cascades, or the second and third: where it lies and what the edge does there. */
+/** The border between the first two cascades, or the second and third: where it lies and what the edge does there. */
 export async function runCascadeBorderProof(level: "low" | "medium", border: 0 | 1) {
   const view = await openCascadeBorder({ level, width: 800, height: 600, antiAliasing: "off" });
   try {

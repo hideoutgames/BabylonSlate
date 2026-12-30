@@ -153,7 +153,7 @@ describe("The sun's caster lists", () => {
     const { scene, draw, floor, listed, controller } = sunlit(new Vector3(0.1, -0.3, 0.95));
     controller.setParticipation(floor, { castShadows: false, receiveShadows: true });
     const near = MeshBuilder.CreateBox("near", { size: 200 }, scene);
-    near.position.set(0, 100, 400);
+    near.position.set(0, 100, 300);
     draw();
     expect(listed(2)).not.toContain("near");
     // Twenty metres down, the shadow lands far enough on for the third cascade.
