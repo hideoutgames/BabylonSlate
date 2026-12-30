@@ -1,6 +1,6 @@
 import type { ActorComponent } from "@haptic/object-model";
 import { prepareColliderShape, type ColliderShape, type Vec3 } from "@haptic/physics";
-import { collisionIndexArray, type DynamicRuntimeMeshGeometry } from "@haptic/core";
+import { collisionIndexArray, KeptVector, type DynamicRuntimeMeshGeometry } from "@haptic/core";
 import { transformPointInto } from "./actor-world-transform";
 import { componentChain } from "./component-actor-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
@@ -34,7 +34,8 @@ export class DynamicMeshCollisionCache {
     const chain = componentChain(component);
     const vertexCount = geometry.positions.length / 3;
     const positions = new Float32Array(vertexCount * 3);
-    const point = { x: 0, y: 0, z: 0 };
+    // Of the class a Cable's point has: `transformPointInto` is slower for both when they hand it points of two shapes.
+    const point = new KeptVector();
     for (let i = 0; i < vertexCount; i++) {
       point.x = geometry.positions[i * 3]!; point.y = geometry.positions[i * 3 + 1]!; point.z = geometry.positions[i * 3 + 2]!;
       for (const entry of chain) transformPointInto(entry.transform, point, point);
