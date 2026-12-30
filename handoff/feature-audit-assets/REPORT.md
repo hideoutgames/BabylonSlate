@@ -2,7 +2,12 @@
 
 Branch `agent/feature-audit-assets-s10b`, cut from `7a103c31ac`. Checked at `5d4279e78e`; only this file came after it.
 
-**All 45 types of New Asset can be created, edited, undone, saved, reopened, copied, renamed and deleted without losing anything. Five faults are fixed, and seven matters wait for the owner. The audit is not complete: whole pages were not reached, and the ledger names them.**
+**Stopped at a checkpoint on the owner's word, 2026-12-30. No fix is half made. Every row was given a result, but 13 pages were not reached at all and 39 only in part.**
+
+- **Not reached at all:** `docs/projects/dialogue.md`, `docs/scenes/streaming.md`, `docs/assets/font.md`, `docs/projects/source-control.md`, `docs/projects/extensions.md`, `docs/scenes/landscape.md`, `docs/scenes/timeline.md`, `docs/projects/storage.md`, `docs/debugging/index.md`, `docs/scenes/prefabs.md`, `docs/editor/color-palettes.md`, `docs/scenes/actors.md`, `docs/scenes/scene-layers.md`.
+- **Reached in part:** `docs/assets/plugin-settings.md`, `docs/editor/search.md`, `docs/scripting/editor-scripting.md`, `docs/assets/audio-mixer.md`, `docs/assets/global-event.md`, `docs/assets/global-parameter-collection.md`, `docs/assets/material-instance.md`, `docs/assets/skybox-creator.md`, `docs/assets/sound-attenuation.md`, `docs/scenes/index.md`, `docs/assets/curve.md`, `docs/assets/particle-emitter.md`, `docs/assets/particle-system.md`, `docs/assets/save-game.md`, `docs/assets/sprite-animation.md`, `docs/assets/code.md`, `docs/assets/data-tree.md`, `docs/assets/particle-graph.md`, `docs/projects/plugins.md`, `docs/scripting/data.md`, `docs/assets/behaviour-tree.md`, `docs/assets/input-axis.md`, `docs/assets/skeleton.md`, `docs/assets/timeline-clip.md`, `docs/assets/timeline.md`, `docs/assets/input-action.md`, `docs/assets/model.md`, `docs/assets/animation-graph.md`, `docs/assets/tileset.md`, `docs/assets/tilemap.md`, `docs/assets/texture.md`, `docs/scripting/structures-and-enums.md`, `docs/assets/prefab.md`, `docs/projects/index.md`, `docs/editor/content-browser.md`, `docs/assets/material.md`, `docs/assets/class.md`, `docs/editor/undo-and-saving.md`, `docs/editor/settings.md`. The ledger says for each what is left. Of Project Settings, Source Control, Color Palettes, Extensions and most of Plugins are left.
+
+**All 45 types of New Asset can be created, edited, undone, saved, reopened, copied, renamed and deleted without losing anything. Five faults are fixed, and seven matters wait for the owner.**
 
 A development build was driven through its own controls in a browser. For each open document a script changed every plain setting (numbers, texts, switches and lists), checked that Undo and Redo gave back exactly what showed, then saved, closed, reopened and compared. Asset pickers, colors and canvases are not in that sweep; where one was tried by hand, the ledger says so.
 
@@ -13,6 +18,28 @@ A development build was driven through its own controls in a browser. For each o
 3. **`quality resolution pixelArtSamples` was refused** (`ff68b345aa`), although the Console page and the Pixel Art page name it and the console prints the setting.
 4. **Capitals were lowered** (`8586551dbb`). A Sound Attenuation offered **Hrtf** where the page says **HRTF**, a variable named `HP` read **Hp**, and nodes and pins showed **Two Bone Ik**, **Color to Hsv** and **Set Cel Shading**. One page had spelled a pin the wrong way to match, which failed the documentation build after the fix; `5d4279e78e` corrects it. The message of `8586551dbb` also names a Material's Anti-Aliasing rows: that is wrong, they were not seen to be affected.
 5. **An Audio Channel's Routing window missed other tabs' unsaved edits** (`f7520e0038`). Pick a channel on an Audio asset without saving and open the channel: the sound was not listed.
+
+## The fix commits, and what a user sees differently
+
+| Commit | What a user sees | Changes a project that works today |
+| --- | --- | --- |
+| `8586551dbb` | A name keeps its capitals: **HRTF**, **HP**, **Two Bone IK** | **Yes, for the owner:** how names are derived |
+| `617b79bdee` | A name keeps accented letters and apostrophes whole: **Größe**, **Player's Health** | **Yes, for the owner:** how names are derived |
+| `5d4279e78e` | A lone symbol such as `π` stays as typed; one page spells **CEL Outline Color** as the node does | Belongs to the two above and merges with them |
+| `f7520e0038` | An Audio Channel's Routing window shows other tabs' unsaved edits | No: the window only shows |
+| `ff68b345aa` | `quality resolution pixelArtSamples` works and is suggested | No: it was refused before |
+| `34ca322d94` | The Output Log names an editor tool that does not compile; the page says when an edited tool runs | No: one more log line |
+| `7c3b4e5fc0`, `9023de082c` | Documentation pages only | No |
+
+### What the change to names reaches
+
+The same functions name more than labels, which the commit messages do not say. For a name with an acronym, an accented letter or an apostrophe:
+
+- **Code classes:** the name graphs see for a method, parameter, field or dispatcher, and the compiled name of a method, change. `takeHP` was **Take Hp** and is **Take HP**; `größe` was **GrößE** and is **Größe**. Two members whose names only differed by the old spelling can now count as different, or the other way round.
+- **Custom events and Event Dispatchers:** a newly typed `Boss HP Changed` was stored as **Boss Hp Changed** and is now stored as typed. One already stored as **Boss Hp Changed** keeps that name.
+- **Promote to Variable** and generated node titles follow the same rule.
+
+A graph's Call keeps a Code method by its id and takes the current name, so it should follow. **That was read in the code and not tested: no project saved before the change was opened after it.** Try one whose graphs use a Code field, method and dispatcher with an acronym in their names before this merges. `HRTF` alone can be fixed without the rest, by adding it to the list of known acronyms.
 
 ## For the owner
 
