@@ -14,7 +14,7 @@ export type SceneLayerControlEvent = {
   layerId: string; actorGuid: string; componentId: string;
   action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
   value?: number | boolean | string; secondaryValue?: number;
-  /** Numbers a value or text, so the simulation's answer to it can be told from an earlier one. */
+  /** Numbers a value, a text or a `blur`, so the simulation's answer to it can be told from an earlier one. */
   serial?: number;
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
@@ -30,6 +30,8 @@ export class UIControls2DInput {
   private holdsFocus = false;
   /** Controls whose last press the simulation gave no focus: the next one waits for its answer, so that they never flash as focused. */
   private readonly refused = new WeakSet<UIControl2DMesh>();
+  /** Controls the player left for another, with the number of their `blur`: what the simulation says of their focus until it answers is older. */
+  private readonly left = new WeakMap<UIControl2DMesh, number>();
   private editor: HTMLInputElement | null = null;
   private composing = false;
   /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
@@ -108,7 +110,9 @@ export class UIControls2DInput {
   }
 
   private event(target: Target, action: SceneLayerControlEvent["action"], value?: SceneLayerControlEvent["value"], secondaryValue?: number): void {
-    if (value !== undefined) this.serial += 1;
+    const numbered = value !== undefined || action === "blur";
+    if (numbered) this.serial += 1;
+    if (action === "blur") this.left.set(target.visual, this.serial);
     if (typeof value === "string") this.unanswered = { serial: this.serial, text: value };
     else if (value !== undefined) {
       const { value: number, lowerValue, upperValue, checked, selectedIndex } = target.visual.properties;
@@ -116,7 +120,7 @@ export class UIControls2DInput {
     }
     this.emit({ layerId: target.layer.layerId, actorGuid: target.actorGuid, componentId: target.componentId, action,
       ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}),
-      ...(value !== undefined ? { serial: this.serial } : {}) });
+      ...(numbered ? { serial: this.serial } : {}) });
   }
 
   /** Opens or closes a Dropdown's list, and tells the simulation, whose focus navigation walks an open one. */
@@ -277,7 +281,7 @@ export class UIControls2DInput {
     if (this.synchronizingFocus) return;
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
-    if (!visual || !layer) return;
+    if (!visual || !layer || this.left.has(visual)) return;
     if (focused) this.refused.delete(visual);
     if (focused === (this.focused?.visual === visual)) {
       if (focused) { this.holdsFocus = true; visual.setFocused(true); this.syncEditing(this.focused!, editing); }
@@ -321,9 +325,10 @@ export class UIControls2DInput {
     if (this.focused?.visual.mesh === mesh && this.live(this.focused)) this.focused.visual.setExpanded(expanded);
   }
 
-  /** The simulation sent `mesh`'s control state; `answers` is the serial of the value or text it replies to. */
+  /** The simulation sent `mesh`'s control state; `answers` is the serial of the value, text or `blur` it replies to. */
   syncValue(mesh: Mesh, answers?: number): void {
     const visual = uiControl2DMesh(mesh), proposed = visual && this.proposed.get(visual);
+    if (visual && answers !== undefined && answers === this.left.get(visual)) this.left.delete(visual);
     if (proposed) {
       if (answers === proposed.serial) this.proposed.delete(visual);
       // It had not heard the newest value yet: the control keeps showing it, and the next key steps from it.

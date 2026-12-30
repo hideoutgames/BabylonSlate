@@ -536,7 +536,7 @@ export type ControlMessage =
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */
       secondaryValue?: number;
-      /** The number of a value or text the player gave, answered by `setUIControl2D.answers`. */
+      /** The number of a value or text the player gave, or of a `blur`, answered by `setUIControl2D.answers`. */
       serial?: number;
     }
   | { type: "sceneLayerScroll"; layerId: string; actorId: string; componentId: string; deltaX: number; deltaY: number }

@@ -58,6 +58,25 @@ describe("SceneLayer controls", () => {
     ]);
   });
 
+  it("keeps the focus where the player put it last while the simulation still answers the press before", () => {
+    const { layer, binding, command, visual: first, input, events } = setup("2DCheckboxComponent");
+    binding.liveSlots.add(2);
+    applyAssignMesh(layer.scene, binding, { ...command, slotId: 2, actorGuid: "second-actor", parts: [{ ...command.parts![0]!, componentId: "second" }] });
+    const second = uiControl2DMesh(binding.meshes.get(2)!.getChildMeshes().find(child => uiControl2DMesh(child))!)!;
+    const press = (visual: typeof first, actorGuid: string, componentId: string) => {
+      input.down(1, [{ layerId: "controls", actorGuid, componentId, controlMeshName: visual.mesh.name } as never], 400, 225); input.release(1, true);
+    };
+    press(first, "control-actor", "control"); press(second, "second-actor", "second");
+    const left = events.find(event => event.action === "blur")!;
+    expect([left.componentId, first.focused, second.focused]).toEqual(["control", false, true]);
+    // The simulation goes through both presses in turn.
+    input.syncFocus(first.mesh, true); input.syncFocus(first.mesh, false); input.syncValue(first.mesh, left.serial);
+    expect([first.focused, second.focused]).toEqual([false, true]);
+    // What a graph asks for after that counts.
+    input.syncFocus(first.mesh, true);
+    expect([first.focused, second.focused]).toEqual([true, false]);
+  });
+
   it.each([
     ["2DNumericInputComponent", { value: 0 }, "value"], ["2DSliderComponent", { value: 0 }, "value"], ["2DDropdownComponent", { options: ["a", "b", "c", "d"], selectedIndex: 0 }, "selectedIndex"],
   ] as const)("keeps every step of quick arrow presses on a %s while the simulation's answers to earlier ones arrive", (classId, start, shown) => {
@@ -361,7 +380,7 @@ describe("SceneLayer controls", () => {
     tap(275);
     expect([visual.expanded, visual.properties.selectedIndex]).toEqual([false, 1]);
     // A press asks again, and draws no focus before the answer.
-    input.down(2, [], 0, 0); events.length = 0;
+    input.down(2, [], 0, 0); input.syncValue(visual.mesh, events.at(-1)!.serial); events.length = 0;
     input.down(1, hits(), 400, 225);
     expect([events.map(({ action }) => action), visual.focused]).toEqual([["focus"], false]);
     input.syncFocus(visual.mesh, true);
