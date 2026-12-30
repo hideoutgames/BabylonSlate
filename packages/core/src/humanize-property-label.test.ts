@@ -52,6 +52,14 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("postProcessMaterial")).toBe("Post-Process Material");
   });
 
+  it("keeps the capitals of an acronym it does not know, and of a name typed in capitals", () => {
+    expect(humanizePropertyLabel("HRTF")).toBe("HRTF");
+    expect(humanizePropertyLabel("CEL Shading")).toBe("CEL Shading");
+    expect(humanizePropertyLabel("HP")).toBe("HP");
+    expect(humanizePropertyLabel("maxHP")).toBe("Max HP");
+    expect(humanizePropertyLabel("hp")).toBe("Hp");
+  });
+
   it("formats an event's title the same way", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
