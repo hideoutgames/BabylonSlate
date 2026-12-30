@@ -1,10 +1,10 @@
 # Report: a mesh went on drawing an instance that was gone
 
-Branch `agent/disposed-instance-pose-s9c5`, cut from `7a103c31`. Real work: `c00c3271`. The commit of this report is not to be merged. No pull request, no issue. **Nothing here is merged.**
+Branch `agent/disposed-instance-pose-s9c5`, cut from `7a103c31`. Real work: `c00c3271` (reviewed), then `fcf02b13` and `5359db72`. The commits of the two reports are not to be merged. No pull request, no issue. **Nothing here is merged.**
 
-**The Babylon patch changed, so the lockfile's patch hash did too. Whoever takes the branch has to install again** (`pnpm install`).
+**The Babylon patch changed again in this round, and the lockfile's patch hash with it. Whoever takes the branch has to install again** (`pnpm install`). This replaces the report before it.
 
-Written directly from a design settled first, without a sub-agent: the fix is about ten lines. That departs from the brief. Skills used: babylonjs, writing-tests.
+Written directly, without a sub-agent: the changes are a few lines. That departs from the brief. Skills used: babylonjs, writing-tests.
 
 ## What was wrong
 
@@ -35,44 +35,62 @@ Only a source that **shows itself** can do it.
 
 The table is from reading the code, apart from the structure of the loaded Model. The Portal case was not played through. The tests make the same change to an instance as the Portal copies do.
 
-## The fix
+## The review's points
 
-Haptic's own code cannot reach this: the choice is made inside Babylon's draw. So it is in `patches/@babylonjs__core@9.40.0.patch`, in `Meshes/mesh.pure.js`:
+| Point | Commit | Result |
+| --- | --- | --- |
+| 1. A Scene Layer's retained draw list | `fcf02b13` | Fixed |
+| 2. The draw and those who predict it disagree | `fcf02b13` | They agree, by one rule |
+| 3. A frozen Scene's list | `fcf02b13` | Guarded, by one comparison |
+| 4. The reference, the patch's comments and the proof | `fcf02b13`, and the commit after it | Corrected |
 
-- **A render that evaluated the mesh** and registered no instance no longer falls back to another render's list.
-- **A render that evaluates nothing itself,** as the outline's mask, falls back to a list of the same frame at most.
-- **The mesh then draws alone by the instanced shader it already draws with,** with an empty list. The plain shader might still have to compile, and the previous one would be drawn meanwhile without its matrices.
+**1.** A source that has no instances left reads no list at all, so none can still hold a disposed one. That holds for every render that evaluates nothing, not only for the layer's list. A test disposes the last instance in a Scene Layer and draws five frames from the retained lists: one copy each, where the reviewed patch drew two.
 
-Two rows in `babylon-internals-contract.test.ts` pin the two functions, and `render.md` describes the hunk.
+**The world's retained paths do not have this shape.** The lean preparation evaluates every source in every pass. The retained shadow casters draw from buffers of their own and read no list of Babylon's. Both by reading.
 
-**Left as it is:** a source keeps the last list as an object until an instance registers again, so a disposed instance can stay in memory as long as its source. That was so before, and it is no longer drawn.
+**2.** A source that has drawn instances now goes on saying so: `hasInstances` stays true. The review named two that predict by it. Babylon's `Scene.isReady`, its pick pass and Haptic's shadow, outline and warm-up code ask the same question, and a pick pass prepared for the plain shader would have found the instanced one not ready. So the rule sits at the source, and each of them follows. Whoever needs live instances reads `instances.length`, as the layer's list now does.
+
+- After a Material change on such a source, its instanced shader is prepared, and drawing compiles nothing. A test holds it.
+- The browser proof has the case in which the plain shader was never compiled: right from the first frame on, with nothing compiled since. It was not seen to fail on the reviewed patch, which draws it right as well.
+
+**3.** Babylon keys the lists of frozen queues below -1. An evaluation outside them no longer overwrites such a key.
+
+**4.** The reference row says what the code does, without its history. In the proof a plain draw now counts as 0 copies, so it tells the two shaders apart.
+
+## The fix, as it stands
+
+Haptic's own code cannot reach this: the choice is made inside Babylon's draw. So it is in `patches/@babylonjs__core@9.40.0.patch`, in `Meshes/mesh.pure.js` and one line of `scene.pure.js`:
+
+- **A render that evaluated the mesh** and registered no instance falls back to no other render's list.
+- **A render that evaluates nothing itself** falls back to a list of the same frame at most, and to none once the source has no instances left.
+- **The mesh then draws alone by the instanced shader,** with an empty list, and `hasInstances` says that it draws instanced.
+
+Four rows in `babylon-internals-contract.test.ts` pin the functions, and `render.md` describes the hunk.
+
+**Left as it is:** a source keeps the last list as an object until an instance registers again, so a disposed instance can stay in memory as long as its source. It is never drawn.
 
 ## Cost
 
-One comparison for each source evaluated in a pass, and one or two for each draw without instances. The empty list is one shared object. The allocation measure in `frame-allocations.test.ts` reads under 4 bytes a pass, with instances and without.
+One or two comparisons for each source evaluated in a pass, and as many for each draw without instances. The empty list is one shared object. The allocation measure in `frame-allocations.test.ts` reads under 4 bytes a pass, with instances and without.
 
 ## Tests
 
-| Test | Before the fix | Time |
-| --- | --- | --- |
-| `visible-instance-lists.test.ts`: 21 new cases on Babylon's real code | 11 failed; the other 10 hold what was right | under 0.1 s each |
-| `frame-allocations.test.ts`: 1 new case | Failed | 19 ms |
-| `babylon-internals-contract.test.ts`: two rows | Failed | |
-| `e2e/disposed-instance.spec.ts`: pixels | Failed in all six cases | about 4 s |
+| Test | Fails without |
+| --- | --- |
+| `visible-instance-lists.test.ts`: 25 cases on Babylon's real code | The first round's hunk: 11 of the first 21. This round's: 3 of the 4 new ones; the fourth holds what was right |
+| `layer-draw-list.test.ts`: 1 new case | This round's hunk |
+| `frame-allocations.test.ts`: 1 case | The first round's hunk |
+| `e2e/disposed-instance.spec.ts`: 12 cases, about 6 s together | The first round's hunk, in the 6 it had then |
 
-The browser test compares the mesh with itself before it had an instance: disposed, hidden and disabled, with the mesh shown or hidden before. No pixel differs, from the first frame after on. Before the fix 709 or 794 pixels differed, of a mesh of about 960.
-
-## Checks, on `c00c3271`
+## Checks, on `fcf02b13`
 
 | Check | Result |
 | --- | --- |
-| Unit tests: 66 files on instances, pools, outlines and shadows, with the three always run | 2466 passed |
-| Browser: `disposed-instance`, `scene-layer-batching`, `world-sprite-batching`, `sprite-blend-space`, `p10-tilemap`, `p17-particles`, `particle-graph`, `particle-launch`, `main-pass-exactness`, `instancing-parity`, `instance-parameters`, `shared-outline`, `portal`, `gpu-pick` | 33 passed |
-| Browser: `pooled-lod` (with Foliage), `scene-modes` | 13 passed |
+| Unit tests: 75 files on instances, pools, outlines, shadows, picking, warm-up and layers, with the three always run | 2656 passed |
+| Browser: `disposed-instance`, `scene-layer-batching`, `world-sprite-batching`, `main-pass-exactness`, `instancing-parity`, `instance-parameters`, `shared-outline`, `portal`, `gpu-pick`, `pooled-lod`, `p10-tilemap`, `sprite-blend-space`, `p17-particles` | 32 passed |
 | Type checks: the editor's four programs, render; `pnpm lint:promises` | Pass |
-| eslint on the changed files, public hygiene | No errors |
-| Tooling tests | 282 passed, **1 failed** |
+| eslint on the changed files, policy tests (27), public hygiene | Pass |
 
-The tooling test that failed is "local preserves argument boundaries" in `agent-wait.test.mjs`. It fails in the same way on `7a103c31` in this environment, and the branch changes nothing under `scripts/`.
+The commit after it changes one sentence of the reference. In the first round one tooling test, "local preserves argument boundaries" in `agent-wait.test.mjs`, failed in this environment, on `7a103c31` too; it was not run again.
 
 All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for. Not tested: a real GPU, and WebGPU, which keeps a list for each pass.
