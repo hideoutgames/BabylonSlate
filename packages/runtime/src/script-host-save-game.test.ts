@@ -110,6 +110,21 @@ describe("ScriptHost save APIs", () => {
     expect(logged).toEqual([expect.stringMatching(/^error Save Game: .*Coins/)]);
   });
 
+  it("empties a Class, Asset or Actor Reference field set to none, as a pin and an unset variable hold it", () => {
+    const logged: string[] = [];
+    const references: SaveGameDefinition = { id: "references", schemaVersion: 1, fields: [
+      { id: "class", name: "Class", type: "class", defaultValue: "Hero" }, { id: "skin", name: "Skin", type: "asset", defaultValue: "red" },
+      { id: "skins", name: "Skins", type: "asset", container: "array", defaultValue: [] }, { id: "target", name: "Target", type: "actor", defaultValue: "hero" }] };
+    const service = new SaveGameService({ projectId: "project", definition: references, storage: storage() });
+    const ctx = new ScriptHost(services({ saveGame: service, log: (_severity, _category, message) => logged.push(message) })).createContext(null, 0, 0);
+    ctx.setSaveField("class", "", "class", "single");
+    ctx.setSaveField("skin", "", "asset", "single");
+    ctx.setSaveField("skins", ["red", ""], "asset", "array");
+    ctx.setSaveField("target", undefined, "actor", "single");
+    expect(logged).toEqual([]);
+    expect(service.getSaveData()).toEqual({ Class: null, Skin: null, Skins: ["red", null], Target: null });
+  });
+
   it("ends a caller's graph when the caller is destroyed while Save Game writes", async () => {
     const host = new ScriptHost(services({ saveGame: new SaveGameService({ projectId: "project", definition, storage: storage() }) }));
     const hero = new Actor({ classId: "Hero", guid: "hero" });
@@ -218,6 +233,24 @@ describe("ScriptHost save APIs", () => {
     expect(ctx.getSaveData()).toEqual({ Coins: fail ? 0 : 16 });
     expect((await previous.loadGame()).ok).toBe(true);
     expect(previous.getSaveData()).toEqual({ Coins: 8 });
+  });
+
+  it("empties a reference a migration sets to none, so the save still loads", async () => {
+    const disk = storage();
+    const schema: SaveGameDefinition = { id: "look", schemaVersion: 1, fields: [{ id: "skin", name: "Skin", type: "asset", defaultValue: "red" },
+      { id: "owned", name: "Owned", type: "asset", container: "map", keyType: "string", defaultValue: [] }] };
+    expect((await new SaveGameService({ projectId: "project", definition: schema, storage: disk }).saveGame()).ok).toBe(true);
+    const saveGame = new SaveGameService({ projectId: "project", storage: disk, definition: { ...schema, schemaVersion: 2 } });
+    const host = new ScriptHost(services({ saveGame }));
+    await host.load({ assetGuid: "migration-none", classId: "Migrator", anchors: [], entryPoints: [{ name: "migrate", event: "onSaveMigration", isAsync: false }],
+      source: `export function migrate(ctx) {
+        ctx.setSaveMigrationField("skin", "", "asset", "single");
+        ctx.setSaveMigrationField("owned", new Map([["hat", ""]]), "asset", "map");
+      }` });
+    const ctx = host.createContext(new Actor({ classId: "Migrator" }), 0, 0);
+    ctx.registerSaveMigration(1, "onSaveMigration");
+    expect(await ctx.loadGame()).toMatchObject({ ok: true });
+    expect(ctx.getSaveData()).toEqual({ Skin: null, Owned: [{ key: "hat", value: null }] });
   });
 
   it("keeps actor identities intact in visual migrations before spawned actors exist", async () => {
