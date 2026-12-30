@@ -782,6 +782,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
     captureAllLayouts,
     setLastCompiledSignature,
     playContent,
+    graphChecks,
     resetThumbnails,
     recordRecent,
     refreshProjectList,
