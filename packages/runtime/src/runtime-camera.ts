@@ -5,7 +5,6 @@ import {
   UNITS_PER_METRE,
   cameraViewFromLens,
   deprojectViewRay,
-  layerComponentCanvasToLayer,
   layerComponentRayHit,
   layerComponentScreenCanvasPoint,
   layerComponentScreenPoint,
@@ -75,7 +74,7 @@ interface RuntimeCameraHost {
   /** The cursor and touches the Scene's side read in that tick (`RuntimeInputMode`): Scene projections start from them. */
   sceneCursor(): ResolvedInputTick["cursor"];
   sceneTouches(): ResolvedInputTick["touches"];
-  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext" | "canvasRect">;
+  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext">;
   /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
   pixelMatchedCameras?: boolean;
   physics(): Pick<RuntimePhysicsWorlds, "main" | "layer" | "kind">;
@@ -459,8 +458,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
    * Project Cursor to Layer Component (and Touch, with a finger's position): where `point` lands on a Layer
    * Component's canvas, as the last frame showed it. World: the cursor ray meets the component's quad, unless a nearer
    * physics body blocks it. Screen: the canvas sits on screen with its pivot where the component projects, one design
-   * pixel per output design pixel. `layerLocation` is in the hosted layer's units, `canvasPosition` in design pixels
-   * from the canvas's top left.
+   * pixel per output design pixel. `layerLocation` is in the hosted layer's units, where its Layer Camera shows
+   * that point, `canvasPosition` in design pixels from the canvas's top left.
    */
   projectCursorToLayerComponent(component: ActorComponent, layer: SceneLayer | null) {
     return this.projectPointToLayerComponent(component, layer, this.host.cursor());
@@ -477,10 +476,15 @@ export class RuntimeCamera implements RuntimeSubsystem {
     if (!on) return LAYER_COMPONENT_MISS();
     return {
       hit: true,
-      layerLocation: layerComponentCanvasToLayer(this.host.overlay().canvasRect(layer), on.u, on.v),
+      layerLocation: this.hostedLayerPoint(layer, on),
       canvasPosition: { x: on.u * on.drawSize[0], y: on.v * on.drawSize[1] },
       distance: on.distance,
     };
+  }
+
+  /** A canvas point (`u`, `v`) of a hosted layer in its units, through its Layer Camera, as its clicks land. */
+  private hostedLayerPoint(layer: SceneLayer, { u, v }: { u: number; v: number }): { x: number; y: number } {
+    return sceneLayerCanvasToLayer(u, v, 1, 1, this.host.overlay().viewBounds(layer), layer.camera.state);
   }
 
   /**
@@ -536,13 +540,12 @@ export class RuntimeCamera implements RuntimeSubsystem {
 
   private projectPointToSceneLayer(layerGuid: string, screen: { x: number; y: number }, channel?: string) {
     const layer = this.host.world().findSceneLayer(layerGuid);
-    const bounds = this.host.overlay().viewBounds(layer);
     const on = layer?.ownerComponent ? this.layerComponentPoint(layer.ownerComponent, screen) : null;
     if (layer?.ownerComponent && !on) return noProjection();
-    const canvas = on ? { width: 1, height: 1 } : this.host.overlay().canvasSize();
-    const { x, y } = on ? { x: on.u, y: on.v } : screen;
+    const canvas = this.host.overlay().canvasSize();
     const point = {
-      ...sceneLayerCanvasToLayer(x, y, canvas.width, canvas.height, bounds, layer?.camera.state ?? DEFAULT_LAYER_CAMERA_STATE),
+      ...(layer && on ? this.hostedLayerPoint(layer, on) : sceneLayerCanvasToLayer(screen.x, screen.y, canvas.width, canvas.height,
+        this.host.overlay().viewBounds(layer), layer?.camera.state ?? DEFAULT_LAYER_CAMERA_STATE)),
       z: 0,
     };
     const worldOrigin = { x: point.x, y: point.y, z: -SCENE_LAYER_CAMERA_DISTANCE };
