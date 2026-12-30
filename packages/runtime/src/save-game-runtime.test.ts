@@ -265,6 +265,31 @@ describe("runtime Save Game", () => {
     } finally { next.runtime.stop(); }
   });
 
+  it("registers the actor Spawn Actor returned in the same Event Tick, so the next session finds it by its Persistent ID", async () => {
+    const storage = new MemoryStorage(), registry = createDefaultNodeRegistry();
+    const loot: CompiledScript = { assetGuid: "loot-asset", classId: "Loot", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
+      components: [{ id: "loot-save", classId: "SaveGameComponent", properties: {} }] };
+    const spawner = compileClassScript({ registry, classId: "Spawner", graph: { id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "tick", "flow.event.tick"), graphNode(registry, "once", "flow.doOnce"),
+        graphNode(registry, "spawn", "actor.spawn", { "default:classId": "Loot" }),
+        graphNode(registry, "register", "saveGame.registerActor", { "default:persistentId": "loot-1" })],
+      edges: [wire("tick", "execOut", "once", "execIn"), wire("once", "then", "spawn", "execIn"), wire("spawn", "execOut", "register", "execIn"),
+        wire("spawn", "out", "register", "actor")] } });
+    const commands: CommandMessage[] = [];
+    const first = await boot(storage, { scripts: [loot, spawner], onCommand: (command) => commands.push(command) });
+    try {
+      first.runtime.spawnScriptedActor({ classId: "Spawner" });
+      first.runtime.tick();
+      expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : [])).toEqual([]);
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await boot(storage, { scripts: [loot, spawner] });
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(next.runtime.getWorld().findActor("loot-1")?.classId).toBe("Loot");
+    } finally { next.runtime.stop(); }
+  });
+
   it("refuses a spawned actor identity that a live actor already uses as its id", async () => {
     const { runtime } = await boot(new MemoryStorage(), { referenceTarget: true });
     try {
