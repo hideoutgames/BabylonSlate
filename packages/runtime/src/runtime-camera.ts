@@ -5,9 +5,11 @@ import {
   UNITS_PER_METRE,
   cameraViewFromLens,
   deprojectViewRay,
+  layerComponentQuadCentre,
   layerComponentRayHit,
   layerComponentScreenCanvasPoint,
   layerComponentScreenPoint,
+  layerComponentViewDistance,
   parseLayerComponentProperties,
   projectViewPoint,
   type CameraView,
@@ -504,7 +506,10 @@ export class RuntimeCamera implements RuntimeSubsystem {
       const ray = this.viewRay(point);
       const hit = layerComponentRayHit(ray, pose, properties);
       if (!hit) return null;
-      if (properties.maxDrawDistance > 0 && hit.distance > properties.maxDrawDistance) return null;
+      // Its panel shows or hides as a whole in a 2D view, whose ray's length means nothing.
+      const view = this.currentView();
+      const distance = view.twoD ? layerComponentViewDistance(layerComponentQuadCentre(pose, properties), view) : hit.distance;
+      if (properties.maxDrawDistance > 0 && distance > properties.maxDrawDistance) return null;
       // A nearer body between the camera and the quad hides it there, as world geometry does on screen.
       const blocked = this.host.physics().kind === "3d" ? this.host.physics().main.lineTrace(ray.origin, hit.location, { passStartInside: true }) : null;
       if (blocked?.hit === true && blocked.distance < hit.distance - 1e-3 && blocked.actorId !== component.owner?.guid) return null;

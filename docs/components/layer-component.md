@@ -25,7 +25,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
 | Background Color, Background Opacity | What the canvas shows where nothing is drawn, beneath the content. Default fully transparent. |
 | Receive Input | Taps, clicks and hover reach Buttons and other controls in the content. Default on. |
-| Max Draw Distance | Hidden beyond this distance from the camera. 0, the default, is no limit. |
+| Max Draw Distance | Hidden beyond this distance from the camera. 0, the default, is no limit. In a 2D view the distance counts along the plane, from the centre of the view. |
 | Update Rate | World only. How often the panel redraws in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. Default Every Frame. |
 | Manual Redraw | World only. The panel draws once, then only when a script calls **Request Redraw**. Default off. |
 | Z-Order | Screen only. Order among Screen components; higher draws on top. Default 0. |

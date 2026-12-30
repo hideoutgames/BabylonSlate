@@ -24,6 +24,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage, SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
 import {
   parseSceneLayerHitTest,
+  type CameraView,
   normalizeSceneLayerCanvasDesign,
   sceneLayerCanvasToLayer,
   sceneLayerFitToAspect,
@@ -986,7 +987,7 @@ export class SceneLayerCompositor {
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
     const planes = camera ? Frustum.GetPlanes(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView)) : null;
-    const eye = camera?.globalPosition ?? null;
+    const view = camera ? worldView(camera) : null;
     for (const record of this.byId.values()) {
       const host = record.host;
       if (!host || !isWorldHost(record)) continue;
@@ -995,7 +996,7 @@ export class SceneLayerCompositor {
       if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
       if (!host.quad && this.worldScene) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${record.layerId}`);
       const target = host.target;
-      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, eye);
+      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, view);
       const presenting = presentingLayers.has(record.layerId);
       if (!target || (!this.isLayerReady(record.layerId) && !presenting)) continue;
       host.frames += 1;
@@ -1022,7 +1023,7 @@ export class SceneLayerCompositor {
         host.drawn = true;
         host.redraw = false;
         host.frames = 0;
-        host.quad?.sync(node, props, target.texture, true, eye);
+        host.quad?.sync(node, props, target.texture, true, view);
         return result.readyForPresentation;
       }, () => {});
     }
@@ -1044,7 +1045,7 @@ export class SceneLayerCompositor {
     const band: LayerRecord[] = [];
     const parked: LayerRecord[] = [];
     const camera = this.worldCamera();
-    const view = camera ? { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) } : null;
+    const view = camera ? worldView(camera) : null;
     const output = { width: this.outputWidth, height: this.outputHeight };
     for (const record of this.byId.values()) {
       const host = record.host;
@@ -1104,7 +1105,7 @@ export class SceneLayerCompositor {
       if (!host || !isWorldHost(record) || !host.drawn || !host.props.receiveInput || !host.props.visible || !this.isLayerReady(record.layerId)) continue;
       const node = host.props.ownerSlotId === null ? null : this.hostNode(host.props.ownerSlotId, host.props.componentId) ?? null;
       if (!node || !node.isEnabled() || !host.quad?.mesh.isEnabled()) continue;
-      const hit = layerQuadHit(cursor, node, host.props);
+      const hit = layerQuadHit(cursor, node, host.props, fitsOrthographicDepth(camera));
       if (hit && (!best || hit.distance < best.distance)) best = { record, u: hit.u, v: hit.v, distance: hit.distance };
     }
     if (!best) return null;
@@ -1931,6 +1932,11 @@ function commandCanvas(command: SceneLayerCreateCommand): SceneLayerRect {
     height: rect.height > 0 ? rect.height : 1,
     center: [rect.center[0], rect.center[1]],
   };
+}
+
+/** The view the world draws through `camera`, as Layer Components are placed in it. */
+function worldView(camera: Camera): CameraView {
+  return { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) };
 }
 
 /** A World Layer Component's hosted layer: drawn into its own target, never on the output. */
