@@ -175,6 +175,19 @@ describe("desired sizes", () => {
     expect(rect(result, "holder/texture")).toEqual({ x: 0, y: 0, width: 100, height: 50 });
   });
 
+  it.each([["2DBackgroundBlurComponent", {}], ["2DPostProcessingPanelComponent", {}], ["2DPostProcessingPanelComponent", { enabled: false }]])(
+    "gives a %s (%o) in a stack a cell, as a component holding another and as an empty actor with a Min Height", (classId, properties) => {
+      const left = { layoutSlot: { horizontalAlignment: "left" } };
+      const result = resolveOverlayLayout([
+        actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 600 }), component("bar", "2DSliderComponent", { width: 200, height: 40, ...left }, "column"),
+          component("panel", classId, { ...properties, ...left }, "column"), component("inside", "2DSliderComponent", { width: 100, height: 60 }, "panel")]),
+        actor("empty", [component("effect", classId, { ...properties, layoutSize: { minHeight: 200 } })], "root"),
+        actor("last", [component("text", "2DSliderComponent", { width: 200, height: 40 })], "root"),
+      ]);
+      expect(["root/bar", "root/panel", "root/inside", "empty", "last"].map((key) => { const { y, height } = rect(result, key); return [y, height]; })).toEqual([[280, 40], [230, 60], [230, 60], [100, 200], [-20, 40]]);
+      expect(result.entries.get("root/inside")!.interactive).toBe(true);
+    });
+
   it.each(["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"])(
     "reports a slotted %s as its Padding alone when empty, whatever its scale or Size to Content", (classId) => {
       for (const sizeToContent of [false, true]) {
