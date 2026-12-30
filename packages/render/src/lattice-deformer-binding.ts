@@ -116,8 +116,8 @@ let drawsUndeformed = false;
 /**
  * Stand in for `Mesh.render` and the winding it takes, on a mesh that draws one a cage turned. A colour or geometry pass
  * goes on drawing a Material's previous program while the one with the cage compiles (`variant-swaps.ts`): such a draw
- * keeps the mesh's own winding. A pick draws through `Mesh.render` too, by the Effect of its own pass, and only once
- * that is ready. A shadow map and an outline draw the mesh themselves, once the program with the cage is ready, so they
+ * keeps the mesh's own winding. A pick draws through `Mesh.render` too and goes by the Effect of its own pass: an
+ * authored Material's pick program draws only once it is ready, any other Material picks as it draws. A shadow map and an outline draw the mesh themselves, once the program with the cage is ready, so they
  * ask `_getWorldMatrixDeterminant` alone. So does Babylon when it batches instances, which must not part and join while
  * programs compile.
  */
