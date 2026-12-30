@@ -262,8 +262,13 @@ const batchSamplers = new Map<string, readonly string[]>();
 
 /** The samplers of a batch's textures after the first, which `sampler` reads. Kept: every batch's draw binds by them. */
 export function drawBatchSamplers(sampler: string): readonly string[] {
-  let names = batchSamplers.get(sampler);
-  if (!names) batchSamplers.set(sampler, names = Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `${sampler}Batch${index + 1}`));
+  return batchSamplers.get(sampler) ?? nameBatchSamplers(sampler);
+}
+
+/** Apart from the lookup, which a closure here would have allocate at every call. */
+function nameBatchSamplers(sampler: string): readonly string[] {
+  const names = Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `${sampler}Batch${index + 1}`);
+  batchSamplers.set(sampler, names);
   return names;
 }
 

@@ -2,6 +2,10 @@ import { afterEach, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import type { Effect } from "@babylonjs/core/Materials/effect";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -12,6 +16,8 @@ import { FrameMap, FrameSet, KeptRotation, KeptVector } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { createDynamicRuntimeMesh, hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { compileMaterialPlan } from "./material-compiler";
+import { bindDrawBatchTextures } from "./draw-batch-world-block";
+import { overlayClipPixels, PassClipPixels } from "./overlay-layout-render";
 import { memberLevel } from "./model-lod";
 import { mayReflectNow } from "./reflective-materials";
 import { journalFollows } from "./render-change-journal";
@@ -127,4 +133,20 @@ it("reads a snapshot's rows into places of their own shape, so no literal elsewh
   // A row's ten numbers are 120 bytes when each is allocated.
   expect(allocatedBytesPerCall(() => { readActorSlotInto(buffer, at % 300, rows[at % 300]!); at += 1; })).toBeLessThan(40);
   expect(others).toHaveLength(2);
+});
+
+it("binds a draw batch's textures and measures a clip a pass without allocating", () => {
+  const scene = sceneOf(), own = new RawTexture(new Uint8Array(4), 1, 1, 5, scene);
+  scene.activeCamera = new FreeCamera("camera", Vector3.Zero(), scene);
+  const names = new Set<string>(), effect = { setTexture: (name: string) => { names.add(name); } } as unknown as Effect, textures = [own, null, own, own];
+  expect(allocatedBytesPerCall(() => { bindDrawBatchTextures(effect, "sampler", textures, own, own); })).toBeLessThan(4);
+  expect([...names]).toEqual(["sampler", "samplerBatch1", "samplerBatch2", "samplerBatch3"]);
+  const clips = new PassClipPixels(), clip = { x: 0, y: 0, width: 2, height: 2 };
+  const measured = clips.of(scene, clip, 100, 100);
+  // Beyond what measuring one into a rectangle at hand does, whose numbers V8 keeps off the heap only once it optimises it.
+  const into = { x: 0, y: 0, width: 0, height: 0 };
+  allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
+  const measuring = allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
+  expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); }) - measuring).toBeLessThan(4);
+  expect(clips.of(scene, clip, 100, 100)).toBe(measured);
 });

@@ -22,7 +22,7 @@ import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { LAYER_FULL_CHECK_INTERVAL, verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
-import { disableOverlayClipScissor, enableOverlayClipScissor, overlayClipPixels, overlayDrawClip, type PixelRect } from "./overlay-layout-render";
+import { disableOverlayClipScissor, enableOverlayClipScissor, overlayDrawClip, PassClipPixels } from "./overlay-layout-render";
 import { backgroundBlurReach } from "./overlay-background-blur";
 import { DrawSchedule, overlaps, type DrawBounds as Bounds } from "./overlay-draw-schedule";
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
@@ -583,6 +583,11 @@ function samplesAs(texture: BaseTexture | null | undefined, sampling: Sampling |
     texture.anisotropicFilteringLevel === sampling.anisotropy;
 }
 
+/** Whether the GPU samples `a` as it does `b`. */
+function samplesAlike(a: BaseTexture, b: BaseTexture): boolean {
+  return a === b || (a.getInternalTexture() === b.getInternalTexture() && a.wrapU === b.wrapU && a.wrapV === b.wrapV && a.anisotropicFilteringLevel === b.anisotropicFilteringLevel);
+}
+
 /** Where `sampling` can go in `set`: its first free place, or -1. One GPU texture cannot be sampled two ways in a draw. */
 function freePlace(set: TextureSet, sampling: Sampling): number {
   return set.textures.some((held) => held?.internal === sampling.internal) ? -1 : set.textures.indexOf(null);
@@ -926,7 +931,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private gridWidth = 0;
   private gridHeight = 0;
   /** The pixels each clip of the pass leaves, as asked since it was measured. */
-  private readonly clipPixels = new Map<OverlayLayoutRect, PixelRect>();
+  private readonly clipPixels = new PassClipPixels();
   private readonly work: OverlayBatchWork = {
     skippedMembers: 0, rereadMembers: 0, fullMembers: 0, retainedPasses: 0, regroupedPasses: 0, tightenedPasses: 0, fullPasses: 0, checkedPasses: 0, heals: 0,
     mismatches: 0, missedKinds: [], mismatchDetails: [], transparentListChanges: { subMeshes: 0, order: 0, members: 0 },
@@ -1326,7 +1331,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const whole = samples <= 1 && viewport.x === 0 && viewport.y === 0 && viewport.width === width && viewport.height === height;
     this.gridWidth = whole ? width : 0;
     this.gridHeight = whole ? height : 0;
-    this.clipPixels.clear();
+    this.clipPixels.begin();
   }
 
   /**
@@ -1667,12 +1672,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const measured = this.gridWidth > 0;
     entry.scissor = measured ? null : entry.clip;
     if (!entry.clip || !measured) {
-      cutTo(entry, ...UNCUT);
+      uncut(entry);
       return;
     }
-    const { x, y, width, height } = this.pixelsOf(entry.clip), right = x + width - 1, top = y + height - 1;
+    const { x, y, width, height } = this.clipPixels.of(this.scene, entry.clip, this.gridWidth, this.gridHeight), right = x + width - 1, top = y + height - 1;
     // One that cuts nothing need not be written again as it moves.
-    if (entry.minX >= x && entry.maxX <= right && entry.minY >= y && entry.maxY <= top) cutTo(entry, ...UNCUT);
+    if (entry.minX >= x && entry.maxX <= right && entry.minY >= y && entry.maxY <= top) uncut(entry);
     else cutTo(entry, x, y, x + width, y + height);
     if (entry.minX === Number.NEGATIVE_INFINITY) return;
     // What the clip cuts away is not covered.
@@ -1681,15 +1686,6 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (entry.minY < y) entry.minY = y;
     if (entry.maxY > top) entry.maxY = top;
     if (entry.minX > entry.maxX || entry.minY > entry.maxY) coversNothing(entry);
-  }
-
-  private pixelsOf(clip: OverlayLayoutRect): PixelRect {
-    let pixels = this.clipPixels.get(clip);
-    if (!pixels) this.clipPixels.set(clip, pixels = { x: 0, y: 0, width: 0, height: 0 });
-    else return pixels;
-    // Without a camera nothing scissors, and nothing projects either.
-    if (!overlayClipPixels(this.scene, clip, pixels)) { pixels.width = this.gridWidth; pixels.height = this.gridHeight; }
-    return pixels;
   }
 
   private project(entry: Entry): void {
@@ -2263,7 +2259,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (differ(slot.styles, from * STYLE_FLOATS, arrays.styles, vertices * STYLE_FLOATS)) return "style";
     if (differ(slot.indices, kept.indexAt, arrays.indices, count)) return "indices";
     const bound = slot.textures[slot.textures.length === 1 ? 0 : kept.at];
-    if (entry.mixed ? !bound || !samplesAs(entry.mixed, samplingOf(bound)) : slot.textures.length > 0) return "textures";
+    if (entry.mixed ? !bound || !samplesAlike(entry.mixed, bound) : slot.textures.length > 0) return "textures";
     if (glyphKinds(entry.layout).length > 0 && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
       if (arrays.extras[kind] && differ(slot.extras[kind]!, from * EXTRA_SIZES[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
@@ -2398,6 +2394,11 @@ function cutTo(entry: Entry, left: number, bottom: number, right: number, top: n
   if (cut[0] === left && cut[1] === bottom && cut[2] === right && cut[3] === top) return;
   cut[0] = left; cut[1] = bottom; cut[2] = right; cut[3] = top;
   entry.restyled = true;
+}
+
+/** Has a batch cut nothing off `entry` (`UNCUT`). */
+function uncut(entry: Entry): void {
+  cutTo(entry, UNCUT[0], UNCUT[1], UNCUT[2], UNCUT[3]);
 }
 
 /** Bounds that overlap nothing, for a draw that covers no pixel. */
