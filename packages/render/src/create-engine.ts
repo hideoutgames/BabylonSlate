@@ -1096,6 +1096,14 @@ function initializeEngine(
   const holdPictureForWorld = () => {
     if (worldCover && !worldLoading) worldCover.holdUntil = performance.now() + WORLD_COVER_GUARD_MS;
   };
+  /**
+   * A Scene Layer went while the world is still covered. It may be the loading screen, of a game that took longer than the
+   * guard to load: the picture is held anew, before a frame draws without it (during a blocking load, from that load's
+   * end). Not when a lost context took the picture.
+   */
+  const holdPictureOfRemovedLayer = () => {
+    if (worldCover?.holdUntil !== -Infinity) holdPictureForWorld();
+  };
   const shouldRenderFrame = (now: number, loadingFrame?: boolean) => {
     if (now < idleUntil) return false;
     // Debug (`gpuprobe serial`): the probe renders its frames one at a time, each after the GPU finished the last.
@@ -3719,7 +3727,7 @@ function initializeEngine(
     if (disposed) return;
     contextLost = true;
     // The picture is gone with the context: nothing is left to hold.
-    if (worldCover) worldCover.holdUntil = 0;
+    if (worldCover) worldCover.holdUntil = -Infinity;
     framePhase?.wake();
     framePacing?.retime();
     stubWebGlDraws(engine, false);
@@ -4402,6 +4410,7 @@ function initializeEngine(
         layerLoads.delete(command.layerId);
         worldLayers.delete(command.layerId);
         sceneLayerCompositor?.remove(command.layerId);
+        holdPictureOfRemovedLayer();
         refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
@@ -4419,6 +4428,7 @@ function initializeEngine(
         particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
         for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
         sceneLayerCompositor?.clear(true);
+        holdPictureOfRemovedLayer();
         refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
