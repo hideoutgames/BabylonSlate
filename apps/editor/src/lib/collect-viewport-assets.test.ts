@@ -19,20 +19,20 @@ function heldCollectors(openDocuments: unknown[] = []) {
   const gate = new Promise<void>((resolve) => { open = resolve; });
   const answer = <T>(name: string, value: T, guids: Iterable<string> = []) => { asked.push([name, [...guids]]); return gate.then(() => value); };
   const collectors = {
-    collectPlaySpritePayloads: () => answer("sprites", new Map()),
-    collectPlayTilemapContent: () => answer("tilemaps", { tilemaps: new Map(), tilesets: new Map() }),
-    collectPlayWaterContent: (required) => answer("waters", new Map(required?.has("lake") ? [["lake", { materialGuid: "lake-surface" }]] : []) as never, required),
-    collectPlayRenderTargets: (required) => answer("render targets", { renderTargets: new Map(), renderTargetTextures: new Map() }, required),
-    collectPlayModelBytes: () => answer("model bytes", new Map()),
-    collectPlayModelPayloads: () => answer("model payloads", new Map()),
-    collectPlayMaterialLibrary: (_scene, _extraScenes, guids) => answer("materials", { documents: new Map(), functions: new Map(), textureGuids: ["bark", "moss"] }, guids),
-    collectPlayTextureBytes: (_sprites, _tilesets, guids = []) => answer("textures", new Map(guids.map((guid) => [guid, new Uint8Array(1)])), guids),
-    collectPlayTexturePixelSizes: () => new Map(),
-    collectPlayFontFacetypeBytes: () => answer("facetype", new Map()),
-    collectPlayAreaEmissions: () => answer("emissions", new Map()),
-    collectPlayFontMsdfPair: () => answer("msdf", new Map()),
-    collectPlayFontFaceEntries: () => answer("font faces", []),
-    collectPlayFontCssStacks: () => { throw new Error("not read while collecting"); },
+    collectEditorSpritePayloads: () => answer("sprites", new Map()),
+    collectEditorTilemapContent: () => answer("tilemaps", { tilemaps: new Map(), tilesets: new Map() }),
+    collectEditorWaterContent: (required) => answer("waters", new Map(required?.has("lake") ? [["lake", { materialGuid: "lake-surface" }]] : []) as never, required),
+    collectEditorRenderTargets: (required) => answer("render targets", { renderTargets: new Map(), renderTargetTextures: new Map() }, required),
+    collectEditorModelBytes: () => answer("model bytes", new Map()),
+    collectEditorModelPayloads: () => answer("model payloads", new Map()),
+    collectEditorMaterialLibrary: (_scene, _extraScenes, guids) => answer("materials", { documents: new Map(), functions: new Map(), textureGuids: ["bark", "moss"] }, guids),
+    collectEditorTextureBytes: (_sprites, _tilesets, guids = []) => answer("textures", new Map(guids.map((guid) => [guid, new Uint8Array(1)])), guids),
+    collectEditorTexturePixelSizes: () => new Map(),
+    collectEditorFontFacetypeBytes: () => answer("facetype", new Map()),
+    collectEditorAreaEmissions: () => answer("emissions", new Map()),
+    collectEditorFontMsdfPair: () => answer("msdf", new Map()),
+    collectEditorFontFaceEntries: () => answer("font faces", []),
+    collectEditorFontCssStacks: () => { throw new Error("not read while collecting"); },
     getOpenDocuments: () => openDocuments as never,
   } satisfies ViewportAssetCollectors;
   return { asked, names: () => asked.map(([name]) => name), collectors, release: () => open() };
@@ -92,7 +92,7 @@ describe("collectViewportAssets", () => {
       await work;
       return { ahead, all: held.asked.filter(([name]) => name === "textures").flatMap(([, guids]) => guids).sort() };
     };
-    // The emission is read as prepared pixels of its own (`collectPlayAreaEmissions`).
+    // The emission is read as prepared pixels of its own (`collectEditorAreaEmissions`).
     expect(await read(["AreaRectLightComponent", { textureGuid: "panel" }], ["Gadget", {}])).toEqual({ ahead: ["bark", "unwanted"], all: ["bark", "moss", "unwanted"] });
     // A picture shown beside the light it emits is read ahead as any other.
     expect((await read(["AreaRectLightComponent", { textureGuid: "screen" }], ["2DTextureComponent", { textureGuid: "screen" }])).ahead).toEqual(["bark", "screen", "unwanted"]);

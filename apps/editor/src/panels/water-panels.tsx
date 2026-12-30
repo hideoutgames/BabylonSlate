@@ -185,7 +185,7 @@ const PREVIEW_BODY = { width: 24 * M, length: 24 * M, waveScale: 1, depth: 5 * M
 export function WaterPreviewPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
-  const { collectPlayMaterialLibrary, collectPlayTextureBytes } = useDocumentActions();
+  const { collectEditorMaterialLibrary, collectEditorTextureBytes } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { projectDocument } = useProjectState();
   const play = useOptionalPlay();
@@ -208,8 +208,8 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
     void registryEpoch; // Registry contents change without replacing its instance.
     return materialGuid ? materialClosureRevision(materialGuid, assetRegistry, materialDocuments) : "";
   }, [materialGuid, assetRegistry, registryEpoch, materialDocuments]);
-  const loadersRef = useRef({ collectPlayMaterialLibrary, collectPlayTextureBytes });
-  loadersRef.current = { collectPlayMaterialLibrary, collectPlayTextureBytes };
+  const loadersRef = useRef({ collectEditorMaterialLibrary, collectEditorTextureBytes });
+  loadersRef.current = { collectEditorMaterialLibrary, collectEditorTextureBytes };
   const meshRef = useRef<Mesh | null>(null);
   const presenterRef = useRef<ReturnType<typeof createEditorPreviewPresenter> | null>(null);
   // The preview resolves the project's Water quality (and render mode) like the viewports.
@@ -267,7 +267,7 @@ export function WaterPreviewPanel(_props: IDockviewPanelProps) {
     void (async () => {
       let customMaterial = null;
       if (materialGuid) {
-        const { collectPlayMaterialLibrary: collectLibrary, collectPlayTextureBytes: collectTextures } = loadersRef.current;
+        const { collectEditorMaterialLibrary: collectLibrary, collectEditorTextureBytes: collectTextures } = loadersRef.current;
         const library = await collectLibrary(undefined, [], [materialGuid]);
         const bytes = await collectTextures(new Map(), new Map(), library.textureGuids);
         if (cancelled) return;

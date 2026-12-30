@@ -28,21 +28,21 @@ const {
   dispose,
   handle,
   prefabState,
-  collectPlayWaterContent,
-  collectPlayRenderTargets,
-  collectPlayMaterialLibrary,
-  collectPlaySpritePayloads,
-  collectPlayTilemapContent,
-  collectPlayTextureBytes,
-  collectPlayTexturePixelSizes,
-  collectPlayFontFacetypeBytes,
-  collectPlayAreaEmissions,
-  collectPlayFontMsdfPair,
-  collectPlayFontFaceEntries,
-  collectPlayFontCssStacks,
-  collectPlayModelBytes,
-  collectPlayModelPayloads,
-  collectPlayAudio,
+  collectEditorWaterContent,
+  collectEditorRenderTargets,
+  collectEditorMaterialLibrary,
+  collectEditorSpritePayloads,
+  collectEditorTilemapContent,
+  collectEditorTextureBytes,
+  collectEditorTexturePixelSizes,
+  collectEditorFontFacetypeBytes,
+  collectEditorAreaEmissions,
+  collectEditorFontMsdfPair,
+  collectEditorFontFaceEntries,
+  collectEditorFontCssStacks,
+  collectEditorModelBytes,
+  collectEditorModelPayloads,
+  collectEditorAudio,
   prefabDocs,
   commitComponentGizmo,
   commitComponentTransforms,
@@ -115,31 +115,31 @@ const {
       shading: "pbr" as "pbr" | "unlit",
       pivotAroundCenter: false,
     },
-    collectPlayWaterContent: vi.fn(async () => new Map()),
-    collectPlayRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),
-    collectPlayMaterialLibrary: vi.fn(async () => ({
+    collectEditorWaterContent: vi.fn(async () => new Map()),
+    collectEditorRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),
+    collectEditorMaterialLibrary: vi.fn(async () => ({
       documents: new Map(),
       functions: new Map(),
       textureGuids: [] as string[],
     })),
-    collectPlaySpritePayloads: vi.fn(async () => []),
-    collectPlayTilemapContent: vi.fn(async () => ({
+    collectEditorSpritePayloads: vi.fn(async () => []),
+    collectEditorTilemapContent: vi.fn(async () => ({
       tilesets: [],
       tilemaps: [],
     })),
-    collectPlayTextureBytes: vi.fn(async () => new Map()),
-    collectPlayTexturePixelSizes: vi.fn(() => new Map()),
-    collectPlayFontFacetypeBytes: vi.fn(async () => new Map()),
-    collectPlayAreaEmissions: vi.fn(async () => new Map()),
-    collectPlayFontMsdfPair: vi.fn(async () => new Map()),
-    collectPlayFontFaceEntries: vi.fn(async () => []),
-    collectPlayFontCssStacks: vi.fn(() => ({
+    collectEditorTextureBytes: vi.fn(async () => new Map()),
+    collectEditorTexturePixelSizes: vi.fn(() => new Map()),
+    collectEditorFontFacetypeBytes: vi.fn(async () => new Map()),
+    collectEditorAreaEmissions: vi.fn(async () => new Map()),
+    collectEditorFontMsdfPair: vi.fn(async () => new Map()),
+    collectEditorFontFaceEntries: vi.fn(async () => []),
+    collectEditorFontCssStacks: vi.fn(() => ({
       fontCssStack: "sans-serif",
       fontCssStackByGuid: new Map(),
     })),
-    collectPlayModelBytes: vi.fn(async () => new Map()),
-    collectPlayModelPayloads: vi.fn(async () => new Map()),
-    collectPlayAudio: vi.fn<() => Promise<{
+    collectEditorModelBytes: vi.fn(async () => new Map()),
+    collectEditorModelPayloads: vi.fn(async () => new Map()),
+    collectEditorAudio: vi.fn<() => Promise<{
       library: import("../lib/play-audio").PlayAudioLibrary;
       loadSourceBytes: import("../lib/play-audio").PlayAudioSourceLoader;
     }>>(),
@@ -235,21 +235,21 @@ vi.mock("../context/prefab-editing-context", () => ({
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  collectPlaySpritePayloads,
-  collectPlayTilemapContent,
-  collectPlayTextureBytes,
-  collectPlayTexturePixelSizes,
-  collectPlayFontFacetypeBytes,
-collectPlayAreaEmissions,
-  collectPlayFontMsdfPair,
-  collectPlayFontFaceEntries,
-  collectPlayFontCssStacks,
-  collectPlayModelBytes,
-  collectPlayModelPayloads,
-  collectPlayAudio,
-  collectPlayWaterContent,
-collectPlayRenderTargets,
-  collectPlayMaterialLibrary,
+  collectEditorSpritePayloads,
+  collectEditorTilemapContent,
+  collectEditorTextureBytes,
+  collectEditorTexturePixelSizes,
+  collectEditorFontFacetypeBytes,
+collectEditorAreaEmissions,
+  collectEditorFontMsdfPair,
+  collectEditorFontFaceEntries,
+  collectEditorFontCssStacks,
+  collectEditorModelBytes,
+  collectEditorModelPayloads,
+  collectEditorAudio,
+  collectEditorWaterContent,
+collectEditorRenderTargets,
+  collectEditorMaterialLibrary,
   projectDocument: null,
   openDocuments: prefabDocs.openDocuments,
   assetRegistry: prefabDocs.assetRegistry,
@@ -351,8 +351,8 @@ describe("PrefabViewportPanel engine", () => {
     commitComponentGizmo.mockClear();
     commitComponentTransforms.mockClear();
     commitComponentProperties.mockClear();
-    collectPlayMaterialLibrary.mockClear();
-    collectPlayAudio.mockReset();
+    collectEditorMaterialLibrary.mockClear();
+    collectEditorAudio.mockReset();
     prefabState.components = [createMeshComponent("prefab-mesh", "box")];
     prefabState.selectedIds = [];
     prefabState.physicsWorld = "3d";
@@ -460,7 +460,7 @@ describe("PrefabViewportPanel engine", () => {
       { guid: "near", type: "SoundAttenuation", payload: { innerRadius: 3, maxRadius: 12 } },
     ] });
     const loadSourceBytes = vi.fn(async () => null);
-    collectPlayAudio.mockResolvedValue({ library, loadSourceBytes });
+    collectEditorAudio.mockResolvedValue({ library, loadSourceBytes });
     render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
     await waitFor(() => expect(handle.editor.syncSelectionDebug).toHaveBeenLastCalledWith(
       expect.objectContaining({ selectedActorIds: ["audio"], selectedComponentIds: ["audio"], audioLibrary: library }),
@@ -732,7 +732,7 @@ describe("PrefabViewportPanel engine", () => {
     render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
     await waitFor(() => {
       expect(handle.loadScene).toHaveBeenCalled();
-      expect(collectPlayMaterialLibrary).toHaveBeenCalled();
+      expect(collectEditorMaterialLibrary).toHaveBeenCalled();
     });
   });
 
@@ -743,8 +743,8 @@ describe("PrefabViewportPanel engine", () => {
       { id: "label", classId: "2DTextComponent", properties: { text: "Hi", fontAssetGuid: "font-used" } },
     ] as never;
     render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
-    await waitFor(() => expect(collectPlayFontFaceEntries).toHaveBeenCalled());
-    expect(collectPlayFontFaceEntries).toHaveBeenLastCalledWith(new Set(["font-used"]));
+    await waitFor(() => expect(collectEditorFontFaceEntries).toHaveBeenCalled());
+    expect(collectEditorFontFaceEntries).toHaveBeenLastCalledWith(new Set(["font-used"]));
   });
 
   it("reads no Water or Render Target of the project that its components do not use", async () => {
@@ -758,8 +758,8 @@ describe("PrefabViewportPanel engine", () => {
       read.push(...guids);
       return new Map(guids.map((guid) => [guid, { materialGuid: `${guid}-material` }]));
     }) as never;
-    collectPlayWaterContent.mockImplementation(collect("Water"));
-    collectPlayRenderTargets.mockImplementation((async (required?: ReadonlySet<string>) =>
+    collectEditorWaterContent.mockImplementation(collect("Water"));
+    collectEditorRenderTargets.mockImplementation((async (required?: ReadonlySet<string>) =>
       ({ renderTargets: await (collect("RenderTarget") as (required?: ReadonlySet<string>) => Promise<unknown>)(required), renderTargetTextures: new Map() })) as never);
     try {
       const { unmount } = render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
@@ -776,25 +776,25 @@ describe("PrefabViewportPanel engine", () => {
       await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
       expect(read).toEqual(["lake", "monitor"]);
     } finally {
-      collectPlayWaterContent.mockImplementation(async () => new Map());
-      collectPlayRenderTargets.mockImplementation(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() }));
+      collectEditorWaterContent.mockImplementation(async () => new Map());
+      collectEditorRenderTargets.mockImplementation(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() }));
     }
   });
 
   it("does not log a cancelled asset load as a failure but still reports real ones", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      collectPlayMaterialLibrary.mockRejectedValueOnce(
+      collectEditorMaterialLibrary.mockRejectedValueOnce(
         new AssetLoadError("cancelled", "surface", "prefab", "scope is disposed"),
       );
       const { unmount } = render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
-      await waitFor(() => expect(collectPlayMaterialLibrary).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(collectEditorMaterialLibrary).toHaveBeenCalledTimes(1));
       await act(async () => {});
       expect(errorLog).not.toHaveBeenCalledWith("[prefab] failed to load mesh assets", expect.anything());
       unmount();
 
       const failure = new Error("Disk unavailable");
-      collectPlayMaterialLibrary.mockRejectedValueOnce(failure);
+      collectEditorMaterialLibrary.mockRejectedValueOnce(failure);
       render(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
       await waitFor(() =>
         expect(errorLog).toHaveBeenCalledWith("[prefab] failed to load mesh assets", failure),
@@ -808,8 +808,8 @@ describe("PrefabViewportPanel engine", () => {
     const { rerender } = render(
       <PrefabViewportPanel {...({} as IDockviewPanelProps)} />,
     );
-    await waitFor(() => expect(collectPlayMaterialLibrary).toHaveBeenCalled());
-    const loads = collectPlayMaterialLibrary.mock.calls.length;
+    await waitFor(() => expect(collectEditorMaterialLibrary).toHaveBeenCalled());
+    const loads = collectEditorMaterialLibrary.mock.calls.length;
     prefabState.components = prefabState.components.map((component) => ({
       ...component,
       properties: { ...component.properties },
@@ -817,7 +817,7 @@ describe("PrefabViewportPanel engine", () => {
     rerender(<PrefabViewportPanel {...({} as IDockviewPanelProps)} />);
     await Promise.resolve();
     await Promise.resolve();
-    expect(collectPlayMaterialLibrary.mock.calls.length).toBe(loads);
+    expect(collectEditorMaterialLibrary.mock.calls.length).toBe(loads);
   });
 
   it("reloads the preview scene for a moved component without restarting asset collection", async () => {
@@ -825,7 +825,7 @@ describe("PrefabViewportPanel engine", () => {
       <PrefabViewportPanel {...({} as IDockviewPanelProps)} />,
     );
     await waitFor(() => expect(handle.setMeshAssets).toHaveBeenCalled());
-    const collections = collectPlayMaterialLibrary.mock.calls.length;
+    const collections = collectEditorMaterialLibrary.mock.calls.length;
     const sceneLoads = handle.loadScene.mock.calls.length;
     prefabState.components = prefabState.components.map((component) => ({
       ...component,
@@ -841,7 +841,7 @@ describe("PrefabViewportPanel engine", () => {
         transform: expect.objectContaining({ position: [2, 0, 0] }),
       }),
     );
-    expect(collectPlayMaterialLibrary.mock.calls.length).toBe(collections);
+    expect(collectEditorMaterialLibrary.mock.calls.length).toBe(collections);
   });
 
   it("refreshes a saved Material while its prefab stays mounted", async () => {
@@ -867,7 +867,7 @@ describe("PrefabViewportPanel engine", () => {
     const updatedDocuments = new Map([
       ["surface", createDefaultMaterialDocument("Saved Surface")],
     ]);
-    collectPlayMaterialLibrary.mockResolvedValueOnce({
+    collectEditorMaterialLibrary.mockResolvedValueOnce({
       documents: updatedDocuments,
       functions: new Map(),
       textureGuids: [],

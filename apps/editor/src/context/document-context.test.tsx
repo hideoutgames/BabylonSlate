@@ -2443,12 +2443,12 @@ describe("DocumentProvider actions and route", () => {
     const required = new Set<string>();
     expect(await actions.collectPlayPreviewScripts(required)).toEqual({ bundles: [], diagnostics: [] });
     expect(await actions.collectEditorUtilityScripts()).toEqual([]);
-    expect(await actions.collectPlayFontFaceEntries(required)).toEqual([]);
-    expect((await actions.collectPlayWaterContent(required)).size).toBe(0);
-    const targets = await actions.collectPlayRenderTargets(required);
+    expect(await actions.collectEditorFontFaceEntries(required)).toEqual([]);
+    expect((await actions.collectEditorWaterContent(required)).size).toBe(0);
+    const targets = await actions.collectEditorRenderTargets(required);
     expect(targets.renderTargets.size).toBe(0);
     expect(targets.renderTargetTextures.size).toBe(0);
-    await actions.collectPlayAudio(required);
+    await actions.collectEditorAudio(required);
     const thumbnails = vi.fn();
     const unsubscribe = subscribeModelThumbnailJobs(thumbnails);
     try {

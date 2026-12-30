@@ -661,7 +661,7 @@ describe("createPlayContentService", () => {
     documents.updateAssetDocument(id, { opacity: 0.75 });
     vi.mocked(project.loadDocument).mockClear();
 
-    const waters = await playContent.collectPlayWaterContent(new Set(["lake"]));
+    const waters = await playContent.collectEditorWaterContent(new Set(["lake"]));
 
     expect([...waters.keys()]).toEqual(["lake"]);
     expect(waters.get("lake")?.opacity).toBe(0.75);
@@ -715,8 +715,8 @@ describe("createPlayContentService", () => {
       components: [{ id: "text", classId: "Text3DComponent", properties: { fontAssetGuid: "title" } }],
     })] };
 
-    expect([...(await playContent.collectPlayFontFacetypeBytes(scene)).keys()]).toEqual(["title", "symbols"]);
-    expect(playContent.collectPlayFontCssStacks().fontCssStackByGuid.get("title")).toContain("Edited Title");
+    expect([...(await playContent.collectEditorFontFacetypeBytes(scene)).keys()]).toEqual(["title", "symbols"]);
+    expect(playContent.collectEditorFontCssStacks().fontCssStackByGuid.get("title")).toContain("Edited Title");
   });
 
   it("collects viewport Tilemaps with their autotile cells as the Tileset now resolves them", async () => {
@@ -742,7 +742,7 @@ describe("createPlayContentService", () => {
       components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: "level" } }],
     })] };
     const row = async () => {
-      const { tilemaps } = await playContent.collectPlayTilemapContent(scene);
+      const { tilemaps } = await playContent.collectEditorTilemapContent(scene);
       return [1, 2, 3].map((x) => getTile(tilemaps.get("level")!, "layer-1", x, 0));
     };
     expect(await row()).toEqual([1, 1, 1]);

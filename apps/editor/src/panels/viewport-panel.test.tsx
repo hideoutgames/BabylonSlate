@@ -120,30 +120,30 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
         content: unknown;
         layout?: Record<string, unknown> | null;
       }>,
-      collectPlayWaterContent: vi.fn(async () => new Map()),
-      collectPlayRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),
-      collectPlaySpritePayloads: vi.fn(async () => []),
-      collectPlayTilemapContent: vi.fn(async () => ({
+      collectEditorWaterContent: vi.fn(async () => new Map()),
+      collectEditorRenderTargets: vi.fn(async () => ({ renderTargets: new Map(), renderTargetTextures: new Map() })),
+      collectEditorSpritePayloads: vi.fn(async () => []),
+      collectEditorTilemapContent: vi.fn(async () => ({
         tilesets: [],
         tilemaps: [],
       })),
-      collectPlayTextureBytes: vi.fn<(sprites?: unknown, tilesets?: unknown, guids?: readonly string[]) => Promise<Map<string, Uint8Array>>>(async () => new Map()),
-      collectPlayTexturePixelSizes: vi.fn(() => new Map()),
-      collectPlayFontFacetypeBytes: vi.fn(async () => new Map()),
-      collectPlayAreaEmissions: vi.fn(async (): Promise<Map<string, AreaEmissionPixels>> => new Map()),
-      collectPlayFontMsdfPair: vi.fn(async () => new Map()),
-      collectPlayFontFaceEntries: vi.fn(async () => []),
-      collectPlayFontCssStacks: vi.fn(() => ({
+      collectEditorTextureBytes: vi.fn<(sprites?: unknown, tilesets?: unknown, guids?: readonly string[]) => Promise<Map<string, Uint8Array>>>(async () => new Map()),
+      collectEditorTexturePixelSizes: vi.fn(() => new Map()),
+      collectEditorFontFacetypeBytes: vi.fn(async () => new Map()),
+      collectEditorAreaEmissions: vi.fn(async (): Promise<Map<string, AreaEmissionPixels>> => new Map()),
+      collectEditorFontMsdfPair: vi.fn(async () => new Map()),
+      collectEditorFontFaceEntries: vi.fn(async () => []),
+      collectEditorFontCssStacks: vi.fn(() => ({
         fontCssStack: "sans-serif",
         fontCssStackByGuid: new Map(),
       })),
-      collectPlayModelBytes: vi.fn(async () => new Map()),
-      collectPlayModelPayloads: vi.fn(async () => new Map()),
-      collectPlayAudio: vi.fn<() => Promise<{
+      collectEditorModelBytes: vi.fn(async () => new Map()),
+      collectEditorModelPayloads: vi.fn(async () => new Map()),
+      collectEditorAudio: vi.fn<() => Promise<{
         library: import("../lib/play-audio").PlayAudioLibrary;
         loadSourceBytes: import("../lib/play-audio").PlayAudioSourceLoader;
       }>>(),
-      collectPlayMaterialLibrary: vi.fn(async () => ({
+      collectEditorMaterialLibrary: vi.fn(async () => ({
         documents: new Map(),
         functions: new Map(),
         textureGuids: [] as string[],
@@ -187,21 +187,21 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   openDocuments: documents.openDocuments,
   applySceneChange: documents.applySceneChange,
   projectDocument: documents.projectDocument,
-  collectPlaySpritePayloads: documents.collectPlaySpritePayloads,
-  collectPlayWaterContent: documents.collectPlayWaterContent,
-  collectPlayRenderTargets: documents.collectPlayRenderTargets,
-  collectPlayTilemapContent: documents.collectPlayTilemapContent,
-  collectPlayTextureBytes: documents.collectPlayTextureBytes,
-  collectPlayTexturePixelSizes: documents.collectPlayTexturePixelSizes,
-  collectPlayFontFacetypeBytes: documents.collectPlayFontFacetypeBytes,
-  collectPlayAreaEmissions: documents.collectPlayAreaEmissions,
-  collectPlayFontMsdfPair: documents.collectPlayFontMsdfPair,
-  collectPlayFontFaceEntries: documents.collectPlayFontFaceEntries,
-  collectPlayFontCssStacks: documents.collectPlayFontCssStacks,
-  collectPlayModelBytes: documents.collectPlayModelBytes,
-  collectPlayModelPayloads: documents.collectPlayModelPayloads,
-  collectPlayAudio: documents.collectPlayAudio,
-  collectPlayMaterialLibrary: documents.collectPlayMaterialLibrary,
+  collectEditorSpritePayloads: documents.collectEditorSpritePayloads,
+  collectEditorWaterContent: documents.collectEditorWaterContent,
+  collectEditorRenderTargets: documents.collectEditorRenderTargets,
+  collectEditorTilemapContent: documents.collectEditorTilemapContent,
+  collectEditorTextureBytes: documents.collectEditorTextureBytes,
+  collectEditorTexturePixelSizes: documents.collectEditorTexturePixelSizes,
+  collectEditorFontFacetypeBytes: documents.collectEditorFontFacetypeBytes,
+  collectEditorAreaEmissions: documents.collectEditorAreaEmissions,
+  collectEditorFontMsdfPair: documents.collectEditorFontMsdfPair,
+  collectEditorFontFaceEntries: documents.collectEditorFontFaceEntries,
+  collectEditorFontCssStacks: documents.collectEditorFontCssStacks,
+  collectEditorModelBytes: documents.collectEditorModelBytes,
+  collectEditorModelPayloads: documents.collectEditorModelPayloads,
+  collectEditorAudio: documents.collectEditorAudio,
+  collectEditorMaterialLibrary: documents.collectEditorMaterialLibrary,
   readAssetChunk: documents.readAssetChunk,
   assetRegistry: documents.assetRegistry,
   registryEpoch: documents.registryEpoch,
@@ -334,14 +334,14 @@ describe("ViewportPanel engine", () => {
     handle.editor.camera.exportSessionState.mockClear();
     handle.prewarmSceneMaterials.mockReset().mockResolvedValue(undefined);
     handle.presentFirstFrame.mockReset().mockResolvedValue(undefined);
-    documents.collectPlayMaterialLibrary.mockReset().mockResolvedValue({
+    documents.collectEditorMaterialLibrary.mockReset().mockResolvedValue({
       documents: new Map(),
       functions: new Map(),
       textureGuids: [],
     });
-    documents.collectPlayTextureBytes.mockReset().mockResolvedValue(new Map());
-    documents.collectPlaySpritePayloads.mockReset().mockResolvedValue([]);
-    documents.collectPlayAudio.mockReset();
+    documents.collectEditorTextureBytes.mockReset().mockResolvedValue(new Map());
+    documents.collectEditorSpritePayloads.mockReset().mockResolvedValue([]);
+    documents.collectEditorAudio.mockReset();
     handle.editor.syncSelectionDebug.mockClear();
   });
 
@@ -358,7 +358,7 @@ describe("ViewportPanel engine", () => {
       { guid: "near", type: "SoundAttenuation", payload: { innerRadius: 3, maxRadius: 12 } },
     ] });
     const loadSourceBytes = vi.fn(async () => null);
-    documents.collectPlayAudio.mockResolvedValue({ library, loadSourceBytes });
+    documents.collectEditorAudio.mockResolvedValue({ library, loadSourceBytes });
     selection.actorIds = ["speaker"];
     renderViewport();
     await waitFor(() => expect(handle.editor.syncSelectionDebug).toHaveBeenLastCalledWith(
@@ -430,9 +430,9 @@ describe("ViewportPanel engine", () => {
     }];
     renderViewport();
     await waitFor(() => expect(handle.loadSceneAsync).toHaveBeenCalled());
-    expect(documents.collectPlayWaterContent).toHaveBeenLastCalledWith(new Set(["used"]));
-    expect(documents.collectPlayRenderTargets).toHaveBeenLastCalledWith(new Set(["used"]));
-    expect(documents.collectPlayFontFaceEntries).toHaveBeenLastCalledWith(new Set());
+    expect(documents.collectEditorWaterContent).toHaveBeenLastCalledWith(new Set(["used"]));
+    expect(documents.collectEditorRenderTargets).toHaveBeenLastCalledWith(new Set(["used"]));
+    expect(documents.collectEditorFontFaceEntries).toHaveBeenLastCalledWith(new Set());
   });
 
   it("defers a hidden dock canvas without blocking its sibling, then waits for a real presentation", async () => {
@@ -521,8 +521,8 @@ describe("ViewportPanel engine", () => {
     const maskBytes = new Uint8Array([1, 2, 3, 4]);
     const renderTargets = new Map([["capture", { mode: "DepthPass", width: 256, height: 128 }]]);
     const renderTargetTextures = new Map([["capture-texture", { renderTargetGuid: "capture" }]]);
-    documents.collectPlayRenderTargets.mockResolvedValueOnce({ renderTargets, renderTargetTextures });
-    documents.collectPlayTextureBytes.mockImplementationOnce(async (_sprites, _tilesets, guids) =>
+    documents.collectEditorRenderTargets.mockResolvedValueOnce({ renderTargets, renderTargetTextures });
+    documents.collectEditorTextureBytes.mockImplementationOnce(async (_sprites, _tilesets, guids) =>
       new Map(guids?.includes("entry-mask") ? [["entry-mask", maskBytes]] : []));
     documents.openDocuments = [{
       id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
@@ -556,7 +556,7 @@ describe("ViewportPanel engine", () => {
     handle.loadSceneAsync.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
     renderViewport();
     await waitFor(() => expect(handle.loadSceneAsync).toHaveBeenCalledOnce());
-    expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledOnce();
+    expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledOnce();
     expect(handle.setMaterialDocuments).not.toHaveBeenCalled();
     expect(handle.setMeshAssets).not.toHaveBeenCalled();
     expect(handle.loadScene).not.toHaveBeenCalled();
@@ -576,7 +576,7 @@ describe("ViewportPanel engine", () => {
       const failure = new Error("Unavailable scene resource");
       if (stage === "create") createEngineMock.mockImplementationOnce(() => { throw failure; });
       if (stage === "realize") handle.loadSceneAsync.mockRejectedValueOnce(failure);
-      if (stage === "assets") documents.collectPlayTextureBytes.mockRejectedValueOnce(failure);
+      if (stage === "assets") documents.collectEditorTextureBytes.mockRejectedValueOnce(failure);
       if (stage === "shaders") handle.prewarmSceneMaterials.mockRejectedValueOnce(failure);
       if (stage === "present") handle.presentFirstFrame.mockRejectedValueOnce(failure);
       try {
@@ -883,11 +883,11 @@ describe("ViewportPanel engine", () => {
     };
     documents.openDocuments = [document];
     let finishOldAssets!: () => void;
-    documents.collectPlaySpritePayloads.mockReturnValueOnce(new Promise<[]>((resolve) => { finishOldAssets = () => resolve([]); }));
+    documents.collectEditorSpritePayloads.mockReturnValueOnce(new Promise<[]>((resolve) => { finishOldAssets = () => resolve([]); }));
     let present!: () => void;
     handle.presentFirstFrame.mockReturnValueOnce(new Promise<void>((resolve) => { present = resolve; }));
     const view = renderViewport();
-    await waitFor(() => expect(documents.collectPlaySpritePayloads).toHaveBeenCalledOnce());
+    await waitFor(() => expect(documents.collectEditorSpritePayloads).toHaveBeenCalledOnce());
     documents.openDocuments = [{ ...document, content: { ...document.content, name: "Replacement" } }];
     view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     await waitFor(() => expect(handle.presentFirstFrame).toHaveBeenCalledOnce());
@@ -1427,12 +1427,12 @@ describe("ViewportPanel engine", () => {
     const updatedDocument = { ...createDefaultMaterialDocument(), name: "Saved Surface" };
     const updatedDocuments = new Map([["surface", updatedDocument]]);
     const newTexture = new Uint8Array([1, 2, 3, 4]);
-    documents.collectPlayMaterialLibrary.mockResolvedValueOnce({
+    documents.collectEditorMaterialLibrary.mockResolvedValueOnce({
       documents: updatedDocuments,
       functions: new Map(),
       textureGuids: ["new-texture"],
     });
-    documents.collectPlayTextureBytes.mockResolvedValueOnce(new Map([["new-texture", newTexture]]));
+    documents.collectEditorTextureBytes.mockResolvedValueOnce(new Map([["new-texture", newTexture]]));
     asset = await savedAsset(2);
     documents.registryEpoch += 1;
     rerender(
@@ -1530,7 +1530,7 @@ describe("ViewportPanel engine", () => {
       ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
       content: createDefaultScene(),
     }];
-    documents.collectPlayTextureBytes.mockResolvedValue(new Map([["tex", png]]));
+    documents.collectEditorTextureBytes.mockResolvedValue(new Map([["tex", png]]));
     const { rerender } = renderViewport();
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     const refresh = () => rerender(<DocumentWorkspaceProvider documentId="scene:S">
@@ -1538,18 +1538,18 @@ describe("ViewportPanel engine", () => {
     </DocumentWorkspaceProvider>);
     const loads = handle.loadScene.mock.calls.length;
     const installs = handle.setMeshAssets.mock.calls.length;
-    const libraries = documents.collectPlayMaterialLibrary.mock.calls.length;
-    const reads = documents.collectPlayTextureBytes.mock.calls.length;
+    const libraries = documents.collectEditorMaterialLibrary.mock.calls.length;
+    const reads = documents.collectEditorTextureBytes.mock.calls.length;
 
     // A failed encode rewrites the header without touching what the viewport shows.
     asset = await texture({ usage: "albedo", compressionState: "encode_failed", encodeError: "Encoder failed." }, [chunk("pixels", "pixels", "a")]);
     documents.registryEpoch += 1;
     refresh();
     await act(async () => {});
-    expect(documents.collectPlayTextureBytes).toHaveBeenCalledTimes(reads);
+    expect(documents.collectEditorTextureBytes).toHaveBeenCalledTimes(reads);
 
     // The commit swaps only that Texture, with nothing reloaded around it.
-    documents.collectPlayTextureBytes.mockResolvedValueOnce(new Map([["tex", ktx2]]));
+    documents.collectEditorTextureBytes.mockResolvedValueOnce(new Map([["tex", ktx2]]));
     asset = await texture(
       { usage: "albedo", compressionState: "compressed", ktx2ChunkId: "ktx2:abc" },
       [chunk("pixels", "pixels", "a"), chunk("ktx2:abc", "ktx2", "k")],
@@ -1557,14 +1557,14 @@ describe("ViewportPanel engine", () => {
     documents.registryEpoch += 1;
     refresh();
     await waitFor(() => expect(handle.replaceTextureBytes).toHaveBeenCalledWith(new Map([["tex", ktx2]])));
-    expect(documents.collectPlayTextureBytes).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), ["tex"]);
-    expect(documents.collectPlayTextureBytes).toHaveBeenCalledTimes(reads + 1);
+    expect(documents.collectEditorTextureBytes).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), ["tex"]);
+    expect(documents.collectEditorTextureBytes).toHaveBeenCalledTimes(reads + 1);
     expect(handle.setMeshAssets).toHaveBeenCalledTimes(installs);
     expect(handle.loadScene).toHaveBeenCalledTimes(loads);
-    expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(libraries);
+    expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(libraries);
 
     // A reimport changes the pixels: the whole asset set is installed again, not swapped.
-    documents.collectPlayTextureBytes.mockResolvedValueOnce(new Map([["tex", reimported]]));
+    documents.collectEditorTextureBytes.mockResolvedValueOnce(new Map([["tex", reimported]]));
     asset = await texture(
       { usage: "albedo", compressionState: "compressed", ktx2ChunkId: "ktx2:abc" },
       [chunk("pixels", "pixels", "b"), chunk("ktx2:abc", "ktx2", "k")],
@@ -1598,7 +1598,7 @@ describe("ViewportPanel engine", () => {
     };
     documents.openDocuments = [doc];
     // A load asks for no extra guids and installs every Texture; a swap asks for the changed ones.
-    documents.collectPlayTextureBytes.mockImplementation(async (_sprites, _tilesets, requested) =>
+    documents.collectEditorTextureBytes.mockImplementation(async (_sprites, _tilesets, requested) =>
       requested?.length
         ? new Map(requested.map((guid): [string, Uint8Array] => [guid, ktx2(guid)]))
         : new Map(guids.map((guid): [string, Uint8Array] => [guid, png])));
@@ -1612,7 +1612,7 @@ describe("ViewportPanel engine", () => {
     return {
       ktx2,
       /** The Texture reads a swap made, in order; the initial load asks for none by guid. */
-      swapReads: () => documents.collectPlayTextureBytes.mock.calls.flatMap((call) => call[2]?.length ? [[...call[2]]] : []),
+      swapReads: () => documents.collectEditorTextureBytes.mock.calls.flatMap((call) => call[2]?.length ? [[...call[2]]] : []),
       commit: async (guid: string) => { await write(guid, true); touch(); },
       reimport: async (guid: string) => { sha.set(guid, "b"); await write(guid, false); touch(); },
       editScene: async () => {
@@ -1632,8 +1632,8 @@ describe("ViewportPanel engine", () => {
     const view = await mountWithTextures(["a", "b"]);
     let finishRead!: () => void;
     const reading = new Promise<void>((resolve) => { finishRead = resolve; });
-    const read = documents.collectPlayTextureBytes.getMockImplementation()!;
-    documents.collectPlayTextureBytes.mockImplementation(async (...args) => {
+    const read = documents.collectEditorTextureBytes.getMockImplementation()!;
+    documents.collectEditorTextureBytes.mockImplementation(async (...args) => {
       if (args[2]?.join() === "a") await reading;
       return read(...args);
     });
@@ -1657,16 +1657,16 @@ describe("ViewportPanel engine", () => {
     const view = await mountWithTextures(["tex"]);
     let finishLoad!: () => void;
     const loading = new Promise<void>((resolve) => { finishLoad = resolve; });
-    documents.collectPlayMaterialLibrary.mockImplementationOnce(async () => {
+    documents.collectEditorMaterialLibrary.mockImplementationOnce(async () => {
       await loading;
       return { documents: new Map(), functions: new Map(), textureGuids: [] as string[] };
     });
-    const libraries = documents.collectPlayMaterialLibrary.mock.calls.length;
+    const libraries = documents.collectEditorMaterialLibrary.mock.calls.length;
     const installs = handle.setMeshAssets.mock.calls.length;
 
     // A reimport reloads the assets, and that load waits on its Material library.
     await view.reimport("tex");
-    await waitFor(() => expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(libraries + 1));
+    await waitFor(() => expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(libraries + 1));
     await view.commit("tex");
     await idle();
     expect(view.swapReads()).toEqual([]);
@@ -1710,7 +1710,7 @@ describe("ViewportPanel engine", () => {
       <ViewportPanel {...({} as IDockviewPanelProps)} />
     </DocumentWorkspaceProvider>);
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
-    const collections = documents.collectPlayMaterialLibrary.mock.calls.length;
+    const collections = documents.collectEditorMaterialLibrary.mock.calls.length;
     for (const x of [1, 2, 3, 0]) { // Includes undo back to the original pose.
       const next = structuredClone(doc.content);
       next.actors[0]!.transform.position[0] = x;
@@ -1720,13 +1720,13 @@ describe("ViewportPanel engine", () => {
       await waitFor(() => expect(handle.loadScene).toHaveBeenLastCalledWith(next, expect.anything()));
       await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     }
-    expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections);
+    expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(collections);
     const next = structuredClone(doc.content);
     next.settings.environmentSource = "texture";
     next.settings.environmentTextureGuid = "new-environment";
     documents.openDocuments = [{ ...doc, content: next }];
     refresh();
-    await waitFor(() => expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
+    await waitFor(() => expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
   });
 
   it("refreshes a prepared emission asset without rebuilding the scene or reacting to unchanged registry content", async () => {
@@ -1746,20 +1746,20 @@ describe("ViewportPanel engine", () => {
     const view = renderViewport();
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     const loads = handle.loadScene.mock.calls.length;
-    const collects = documents.collectPlayAreaEmissions.mock.calls.length;
+    const collects = documents.collectEditorAreaEmissions.mock.calls.length;
     const refresh = () => view.rerender(<DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>);
     reindex([...asset.header.chunks, { id: areaEmissionChunkId(sourceHash), kind: "area-emission", mime: "application/octet-stream", sha256: "b".repeat(64), byteLength: 8, locator: { inline: { offset: 4, length: 8 } } }]);
     refresh();
-    await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 1));
+    await waitFor(() => expect(documents.collectEditorAreaEmissions).toHaveBeenCalledTimes(collects + 1));
     await waitFor(() => expect(screen.getByTestId("viewport-panel").getAttribute("data-scene-ready")).toBe("true"));
     expect(handle.loadScene).toHaveBeenCalledTimes(loads);
     refresh();
     await act(async () => {});
-    expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 1);
+    expect(documents.collectEditorAreaEmissions).toHaveBeenCalledTimes(collects + 1);
     // Replacing the source invalidates the old prepared representation.
     reindex(asset.header.chunks.map((chunk) => chunk.id === "pixels" ? { ...chunk, sha256: "c".repeat(64) } : chunk));
     refresh();
-    await waitFor(() => expect(documents.collectPlayAreaEmissions).toHaveBeenCalledTimes(collects + 2));
+    await waitFor(() => expect(documents.collectEditorAreaEmissions).toHaveBeenCalledTimes(collects + 2));
   });
 
   describe("assets an edit adds to the open document", () => {
@@ -1793,7 +1793,7 @@ describe("ViewportPanel engine", () => {
       const project = createEmptyProject("Fonts");
       project.settings.fonts.defaultFontGuid = "default-font";
       documents.projectDocument = project;
-      const collect = documents.collectPlayFontFaceEntries as unknown as ReturnType<typeof vi.fn<(guids: ReadonlySet<string>) => Promise<unknown[]>>>;
+      const collect = documents.collectEditorFontFaceEntries as unknown as ReturnType<typeof vi.fn<(guids: ReadonlySet<string>) => Promise<unknown[]>>>;
       collect.mockImplementation(async (guids) => [...guids].map((guid) => ({ guid, family: guid, bytes: new ArrayBuffer(4), weight: "400", style: "normal" })));
       onTestFinished(() => { collect.mockReset().mockResolvedValue([]); });
       open([], kind);
@@ -1815,8 +1815,8 @@ describe("ViewportPanel engine", () => {
     ] as const)("loads %s", async (_label, type, classId, key, installed) => {
       useAssets([asset(type, "chosen", {})]);
       const chosen = (required?: ReadonlySet<string>) => new Map(required?.has("chosen") ? [["chosen", {}]] : []);
-      const waters = documents.collectPlayWaterContent as unknown as ReturnType<typeof vi.fn>;
-      const targets = documents.collectPlayRenderTargets as unknown as ReturnType<typeof vi.fn>;
+      const waters = documents.collectEditorWaterContent as unknown as ReturnType<typeof vi.fn>;
+      const targets = documents.collectEditorRenderTargets as unknown as ReturnType<typeof vi.fn>;
       waters.mockImplementation(async (required: ReadonlySet<string>) => chosen(type === "Water" ? required : undefined));
       targets.mockImplementation(async (required: ReadonlySet<string>) => ({ renderTargets: chosen(type === "RenderTarget" ? required : undefined), renderTargetTextures: new Map() }));
       onTestFinished(() => {
@@ -1833,7 +1833,7 @@ describe("ViewportPanel engine", () => {
 
     it("loads a Material that only a Timeline Clip's key sets on a Mesh", async () => {
       useAssets([asset("Material", "keyed", {})]);
-      const collect = documents.collectPlayMaterialLibrary as unknown as ReturnType<typeof vi.fn<(scene: SerializedScene) => Promise<unknown>>>;
+      const collect = documents.collectEditorMaterialLibrary as unknown as ReturnType<typeof vi.fn<(scene: SerializedScene) => Promise<unknown>>>;
       collect.mockImplementation(async (scene) => ({
         documents: new Map(materialGuidsFromScenes([scene]).map((guid) => [guid, {}])), functions: new Map(), textureGuids: [],
       }));
@@ -1906,13 +1906,13 @@ describe("ViewportPanel engine", () => {
         ({ id: "component", classId, ...values, properties: { ...values.properties, size } });
       open([component(before, 0)]);
       const refresh = await renderReady();
-      const collections = documents.collectPlayMaterialLibrary.mock.calls.length;
+      const collections = documents.collectEditorMaterialLibrary.mock.calls.length;
       open([component(before, 1)]);
       await act(async () => refresh());
-      expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections);
+      expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(collections);
       open([component(after, 1)]);
       refresh();
-      await waitFor(() => expect(documents.collectPlayMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
+      await waitFor(() => expect(documents.collectEditorMaterialLibrary).toHaveBeenCalledTimes(collections + 1));
     });
   });
 

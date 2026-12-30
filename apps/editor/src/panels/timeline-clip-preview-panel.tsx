@@ -247,7 +247,7 @@ function ClipPreview(_props: IDockviewPanelProps) {
         if (cancelled || engineRef.current !== handle) return;
         handle.setMeshAssets({
           resourceCache: handle.resourceCache,
-          ...viewportMeshAssets(viewportAssets, collectors.collectPlayFontCssStacks()),
+          ...viewportMeshAssets(viewportAssets, collectors.collectEditorFontCssStacks()),
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
           // A 2D clip's units are design pixels, as in a Scene Layer: its Sprites and Tilemaps draw one per texel.
           layerSpace: twoD,

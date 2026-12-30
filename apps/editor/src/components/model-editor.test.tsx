@@ -41,13 +41,13 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       },
     ],
   },
-  collectPlayMaterialLibrary: async () => ({
+  collectEditorMaterialLibrary: async () => ({
     documents: new Map(),
     functions: new Map(),
     textureGuids: [],
   }),
-  collectPlayTextureBytes: async () => new Map(),
-  collectPlayTexturePixelSizes: () => new Map(),
+  collectEditorTextureBytes: async () => new Map(),
+  collectEditorTexturePixelSizes: () => new Map(),
   openDocuments: documents.open,
   readAssetChunk: documents.readAssetChunk,
 })));

@@ -284,8 +284,8 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
 }
 
 /**
- * Play and export content collection, without React: the `collectPlay*`
- * loaders (open tabs override saved documents), Class / Animation Graph script
+ * Play, export and editor content collection, without React: the `collectEditor*`
+ * loaders of the viewports, previews and bakes (open tabs override saved documents), Class / Animation Graph script
  * compilation with its codegen cache, and the compile signatures that decide
  * when open graphs need Compile. `DocumentProvider` creates one and exposes its
  * functions as actions; each keeps its identity for the service's lifetime.
@@ -977,7 +977,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
   };
 
-  const collectPlaySpritePayloads = async (
+  const collectEditorSpritePayloads = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, SpritePayload>> => {
@@ -999,7 +999,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayWaterContent = async (requiredGuids?: ReadonlySet<string>): Promise<Map<string, WaterDefinition>> => {
+  const collectEditorWaterContent = async (requiredGuids?: ReadonlySet<string>): Promise<Map<string, WaterDefinition>> => {
     const waters = new Map<string, WaterDefinition>();
     const assets = (projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === "Water" && (!requiredGuids || requiredGuids.has(asset.header.guid)));
@@ -1010,7 +1010,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return waters;
   };
 
-  const collectPlayRenderTargets = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorRenderTargets = async (requiredGuids?: ReadonlySet<string>) => {
     const renderTargets = new Map<string, RenderTargetPayload>();
     const renderTargetTextures = new Map<string, RenderTargetTexturePayload>();
     const assets = (projectService.registry?.list() ?? []).filter((asset) =>
@@ -1024,7 +1024,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return { renderTargets, renderTargetTextures };
   };
 
-  const collectPlayTilemapContent = async (
+  const collectEditorTilemapContent = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<{
@@ -1062,14 +1062,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return { tilemaps: refreshStaleTilemaps(tilemaps, tilesets), tilesets };
   };
 
-  const collectPlayAreaEmissions = async (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs = false) => collectAreaEmissions({
+  const collectEditorAreaEmissions = async (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs = false) => collectAreaEmissions({
     assets: projectService.registry?.list() ?? [], scenes,
     graphs: includeGraphs ? (await loadProjectGraphDocuments()).map((entry) => entry.content) : undefined,
     readChunk: (path, id) => readAssetChunk(path, id),
     onDiagnostic: (message) => console.warn(message),
   });
 
-  const collectPlayTextureBytes = async (
+  const collectEditorTextureBytes = async (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids: readonly string[] = [],
@@ -1113,7 +1113,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
   };
 
-  const collectPlayTexturePixelSizes = (
+  const collectEditorTexturePixelSizes = (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids: readonly string[] = [],
@@ -1127,7 +1127,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return texturePixelSizesFromHeaders(assets, guids);
   };
 
-  const collectPlayFontFacetypeBytes = async (
+  const collectEditorFontFacetypeBytes = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, Uint8Array>> => {
@@ -1139,7 +1139,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontMsdfPair = async (
+  const collectEditorFontMsdfPair = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ) => {
@@ -1151,7 +1151,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontFaceEntries = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorFontFaceEntries = async (requiredGuids?: ReadonlySet<string>) => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) => !requiredGuids || requiredGuids.has(asset.header.guid));
     return collectFontAssetEntries(
       workingAssetSources(assets),
@@ -1159,14 +1159,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontCssStacks = () => {
+  const collectEditorFontCssStacks = () => {
     return collectFontCssStacks(
       workingAssetSources(projectService.registry?.list() ?? []),
       options.projectDocument()?.settings.fonts,
     );
   };
 
-  const collectPlayModelBytes = async (
+  const collectEditorModelBytes = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
     requiredGuids?: ReadonlySet<string>,
@@ -1196,7 +1196,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return bytes;
   };
 
-  const collectPlayModelPayloads = async (
+  const collectEditorModelPayloads = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, ModelPayload>> => {
@@ -1242,7 +1242,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
   };
 
-  const collectPlayAudio = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorAudio = async (requiredGuids?: ReadonlySet<string>) => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) => !requiredGuids || requiredGuids.has(asset.header.guid));
     const audioAssets = assets.filter((asset) =>
       ["Audio", "AudioMixer", "AudioChannel", "SoundAttenuation"].includes(
@@ -1293,7 +1293,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     };
   };
 
-  const collectPlayMaterialLibrary = async (
+  const collectEditorMaterialLibrary = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
     extraMaterialGuids: readonly string[] = [],
@@ -1414,21 +1414,21 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     },
     collectPlayPreviewScripts,
     collectEditorUtilityScripts,
-    collectPlaySpritePayloads,
-    collectPlayWaterContent,
-    collectPlayRenderTargets,
-    collectPlayTilemapContent,
-    collectPlayAreaEmissions,
-    collectPlayTextureBytes,
-    collectPlayTexturePixelSizes,
-    collectPlayFontFacetypeBytes,
-    collectPlayFontMsdfPair,
-    collectPlayFontFaceEntries,
-    collectPlayFontCssStacks,
-    collectPlayModelBytes,
-    collectPlayModelPayloads,
+    collectEditorSpritePayloads,
+    collectEditorWaterContent,
+    collectEditorRenderTargets,
+    collectEditorTilemapContent,
+    collectEditorAreaEmissions,
+    collectEditorTextureBytes,
+    collectEditorTexturePixelSizes,
+    collectEditorFontFacetypeBytes,
+    collectEditorFontMsdfPair,
+    collectEditorFontFaceEntries,
+    collectEditorFontCssStacks,
+    collectEditorModelBytes,
+    collectEditorModelPayloads,
     collectPlayInputAssets,
-    collectPlayAudio,
-    collectPlayMaterialLibrary,
+    collectEditorAudio,
+    collectEditorMaterialLibrary,
   };
 }

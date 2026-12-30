@@ -39,7 +39,7 @@ export function useModelSlotMaterials({
   generation: number;
   onApplied: () => void;
 }): { ready: boolean; error: string | null; release: () => void } {
-  const { collectPlayMaterialLibrary, collectPlayTextureBytes } = useDocumentActions();
+  const { collectEditorMaterialLibrary, collectEditorTextureBytes } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { editorTextureLodEnabled, editorTextureLodQuality } = useEditorViewportPrefs();
   // Depends on the registry alone, so Model payload edits do not rebuild it.
@@ -68,12 +68,12 @@ export function useModelSlotMaterials({
     let published = false;
     void (async () => {
       try {
-        const materials = await collectPlayMaterialLibrary(
+        const materials = await collectEditorMaterialLibrary(
           undefined,
           [],
           modelMaterialGuids({ materialSlots: current }),
         );
-        const textureBytes = installTextureBytes(await collectPlayTextureBytes(
+        const textureBytes = installTextureBytes(await collectEditorTextureBytes(
           new Map(),
           new Map(),
           materials.textureGuids,
@@ -118,8 +118,8 @@ export function useModelSlotMaterials({
       cancelled = true;
     };
   }, [
-    collectPlayMaterialLibrary,
-    collectPlayTextureBytes,
+    collectEditorMaterialLibrary,
+    collectEditorTextureBytes,
     engine,
     generation,
     hostRef,
