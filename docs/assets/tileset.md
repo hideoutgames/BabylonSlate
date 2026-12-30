@@ -33,7 +33,7 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | Setting | Description |
 | --- | --- |
 | Texture | The tile sheet. |
-| Atlas Width, Atlas Height | Read-only. Filled in from the Texture. |
+| Atlas Width, Atlas Height | Read-only. Filled in from the Texture. When you import a sheet of another size over it, every map draws from the new size without opening the Tileset. Rows added below keep the number of every tile; a wider sheet numbers its tiles anew. |
 | Tile Width, Tile Height | Size of one tile in pixels. Default 16. Choose **Confirm Tile Size** to rebuild the grid. |
 | Margin | Border around the sheet, in pixels. |
 | Spacing | Gap between tiles, in pixels. |

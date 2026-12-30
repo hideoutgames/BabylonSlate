@@ -76,6 +76,23 @@ export function applyTexturePixelSizeToSprite(
   return { ...sprite, width: size.width, height: size.height };
 }
 
+/** Texture sizes by guid: the known ones, else read from the source bytes (PNG, JPEG, WebP, GIF), once per Texture. */
+export function texturePixelSizeLookup(
+  textureSizes: ReadonlyMap<string, { width: number; height: number }>,
+  textureBytes: ReadonlyMap<string, Uint8Array | Blob>,
+): (guid: string) => { width: number; height: number } | null {
+  const cache = new Map<string, { width: number; height: number } | null>();
+  return (guid) => {
+    const known = textureSizes.get(guid) ?? cache.get(guid);
+    if (known !== undefined) return known;
+    const source = textureBytes.get(guid);
+    const header = source ? assetSourceHeader(source) : undefined;
+    const size = header ? sniffSourceImageSize(header) : null;
+    cache.set(guid, size);
+    return size;
+  };
+}
+
 /** Fill missing Sprite pixel sizes from Texture source bytes (PNG, JPEG, WebP, GIF). */
 export function hydrateSpritePixelSizes(
   sprites: ReadonlyMap<string, SpritePayload>,

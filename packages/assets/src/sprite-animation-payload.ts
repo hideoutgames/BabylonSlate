@@ -1,5 +1,3 @@
-import { assetSourceHeader } from "./installed-asset";
-import { sniffSourceImageSize } from "./image-size";
 import {
   animationEventActionGuids,
   normalizeSpriteAnimationFrameEvents,
@@ -11,6 +9,7 @@ import {
   DEFAULT_SPRITE_PIVOT,
   parseSpriteCollision2D,
   parseSpritePivot,
+  texturePixelSizeLookup,
   type SpritePayload,
 } from "./sprite-payload";
 import {
@@ -463,17 +462,7 @@ export function hydrateSpriteAnimations(
     textureBytes: ReadonlyMap<string, Uint8Array | Blob>;
   },
 ): Map<string, SpriteAnimationPayload> {
-  const cache = new Map<string, { width: number; height: number } | null>();
-  const textureSize = (guid: string) => {
-    const known = sources.textureSizes.get(guid);
-    if (known) return known;
-    if (cache.has(guid)) return cache.get(guid) ?? null;
-    const source = sources.textureBytes.get(guid);
-    const header = source ? assetSourceHeader(source) : undefined;
-    const size = header ? sniffSourceImageSize(header) : null;
-    cache.set(guid, size);
-    return size;
-  };
+  const textureSize = texturePixelSizeLookup(sources.textureSizes, sources.textureBytes);
   const next = new Map<string, SpriteAnimationPayload>();
   for (const [guid, payload] of animations) {
     next.set(guid, resolveSpriteAnimation(payload, { sprite: (spriteGuid) => sources.sprites.get(spriteGuid), textureSize }));
