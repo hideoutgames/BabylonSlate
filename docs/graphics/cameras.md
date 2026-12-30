@@ -45,7 +45,7 @@ The Layer Camera is an orthographic camera that looks along +Z at the scene's XY
 | Setting | Default | Description |
 | --- | --- | --- |
 | **Layer Camera Location** | 0, 0 | The point at the centre of the view when the scene starts. |
-| **Layer Camera Width**, **Layer Camera Height** | 1600, 900 | The area the view frames, in world units. With [pixel-matched cameras](#pixel-matched-cameras), they pick the nearest whole pixel scale instead. |
+| **Layer Camera Width**, **Layer Camera Height** | 1600, 900 | The area the view frames, in world units, each above 0. With [pixel-matched cameras](#pixel-matched-cameras), they pick the nearest whole pixel scale instead. |
 
 - The view keeps the whole Width × Height in view: on a wider or taller screen it shows more around it, never stretching it.
 - It draws every actor in its view, whatever its [Z-Order](../2d/index.md#draw-order), in front of the XY plane or behind it.
