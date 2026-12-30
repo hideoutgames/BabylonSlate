@@ -5,6 +5,7 @@ import { ClassRegistry, World, type Actor, type ActorComponent } from "@haptic/o
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { cableWorldPoint } from "./cable-sync";
 import { springArmSocketOffset } from "./spring-arm-socket";
+import { rawTransforms, sameBits } from "./testing/raw-transforms";
 
 type Point = [number, number, number];
 
@@ -66,6 +67,7 @@ function chain() {
 describe("a cable's world point", () => {
   afterAll(() => { setFlagsFromString("--opt"); });
 
+  // First in the file: V8 keeps what it has compiled, and the walk below its top tier could not be measured after another test.
   it("allocates nothing once compiled, and no object a step before that", () => {
     const { world, actor } = chain(), from = [1.5, 2.5, 3.5], out: Point = [0, 0, 0], local: Point = [0, 0, 0];
     const bytes = (worldPoint: typeof cableWorldPoint) => allocatedBytesPerCall(() => { worldPoint(world, actor, null, from, out, local); });
@@ -76,5 +78,20 @@ describe("a cable's world point", () => {
     expect(bytes(cableWorldPoint) - bytes(formerWorldPoint)).toBeLessThan(100);
     setFlagsFromString("--opt");
     expect(bytes(cableWorldPoint)).toBeLessThan(4);
+  });
+
+  it("is the former walk's to the last bit, through actors, components and a spring arm", () => {
+    const { world, actor, end } = chain(), raw = rawTransforms(59);
+    const nodes = [...world.getActors(), ...actor.components];
+    let live = 0;
+    for (let index = 0; index < 2_000; index += 1) {
+      for (const node of nodes) Object.assign(node.transform, raw.transform(index % 4 === 0));
+      const from = Object.values(raw.vector(200)), now: Point = [1, 1, 1], nowLocal: Point = [1, 1, 1], was: Point = [2, 2, 2], wasLocal: Point = [2, 2, 2];
+      const ok = cableWorldPoint(world, actor, end, from, now, nowLocal);
+      expect(formerWorldPoint(world, actor, end, from, was, wasLocal)).toBe(ok);
+      if (!sameBits([now, nowLocal], [was, wasLocal])) throw new Error(`World point ${index} changed`);
+      if (ok) live += 1;
+    }
+    expect(live).toBe(2_000);
   });
 });

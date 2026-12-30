@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createSeededRng } from "./math-rng";
-import { quatRotateVector } from "./euler";
-import { multiplyQuatTuplesRaw, multiplyQuatsRawInto, rotateVectorByUnitRawInto, rotateVectorRawInto } from "./raw-quaternion";
+import { multiplyQuats, quatRotateVector } from "./euler";
+import { multiplyQuatTuplesRaw, multiplyQuatsRaw, multiplyQuatsRawInto, rotateVectorByUnitRawInto, rotateVectorRawInto } from "./raw-quaternion";
 
 type Q = { x: number; y: number; z: number; w: number };
 type V = { x: number; y: number; z: number };
@@ -64,14 +64,27 @@ describe("raw quaternion arithmetic", () => {
       const a = rotation(index % 2 === 0), b = rotation(index % 3 === 0), v = { x: number(), y: number(), z: number() };
       same(rotateVectorRawInto(a, v.x, v.y, v.z, { x: 0, y: 0, z: 0 }), runtimeRotate(a, v));
       same(rotateVectorByUnitRawInto(a, v.x, v.y, v.z, { x: 0, y: 0, z: 0 }), physicsRotate(a, v));
-      same(multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 }), physicsMultiply(a, b));
+      same(multiplyQuatsRaw(a, b), physicsMultiply(a, b));
       const tupleA = Object.values(a), tupleB = Object.values(b);
       same(multiplyQuatTuplesRaw(tupleA, tupleB), tupleMultiply(tupleA, tupleB));
-      // In place, as poses are composed.
-      const expectedProduct = physicsMultiply(a, b), expectedTurn = runtimeRotate(b, v);
-      same(multiplyQuatsRawInto(a, b, a), expectedProduct);
-      same(rotateVectorRawInto(b, v.x, v.y, v.z, v), expectedTurn);
+      // In place, whichever input the output is.
+      const product = physicsMultiply(a, b), square = physicsMultiply(a, a);
+      const intoB = { ...b }, intoBoth = { ...a };
+      same(multiplyQuatsRawInto(a, intoB, intoB), product);
+      same(multiplyQuatsRawInto(intoBoth, intoBoth, intoBoth), square);
+      const turnedPoint = { ...v }, unitTurnedPoint = { ...v };
+      same(rotateVectorRawInto(b, v.x, v.y, v.z, turnedPoint), runtimeRotate(b, v));
+      same(rotateVectorByUnitRawInto(b, v.x, v.y, v.z, unitTurnedPoint), physicsRotate(b, v));
+      same(multiplyQuatsRawInto(a, b, a), product);
     }
+  });
+
+  it("takes all zeros as they are, where a script's product reads the identity", () => {
+    const none = { x: 0, y: 0, z: 0, w: 0 }, any = { x: 1, y: 2, z: 3, w: 4 };
+    expect(multiplyQuatsRaw(none, any)).toEqual(none);
+    expect(multiplyQuatTuplesRaw([0, 0, 0, 0], [1, 2, 3, 4])).toEqual([0, 0, 0, 0]);
+    expect(multiplyQuats(none, any)).toEqual(any);
+    expect(rotateVectorRawInto(none, 1, 2, 3, { x: 9, y: 9, z: 9 })).toEqual({ x: 0, y: 0, z: 0 });
   });
 
   it("differs from the scripts' rotation, and between its two rotations, for a quaternion that is not of length 1", () => {
