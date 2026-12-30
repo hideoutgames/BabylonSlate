@@ -103,7 +103,7 @@ A scene with no downward gravity moves every Movement actor freely. Movement che
 Without gravity:
 
 - Input steers every axis toward **Max Speed**: X and Y in 2D, and X, Y and Z in 3D. Combined input is still limited to full strength. **Acceleration** applies while input is held and **Braking** when it stops, at full strength; **Air Control** is not used.
-- The actor never counts as grounded. **Is Grounded** stays off, **Jump** does nothing, and **Jump Speed** and **Max Fall Speed** are not used. An actor that was standing when gravity turned off runs Left Ground once.
+- The actor never counts as grounded. **Is Grounded** stays off and **Is in Air** stays on, also for a top-down character that walks, so drive its animations from **Is Moving** or **Speed**. **Jump** does nothing, and **Jump Speed** and **Max Fall Speed** are not used. An actor that was standing when gravity turned off runs Left Ground once.
 - Speed, Is Moving, and Event On Movement Started and Stopped include vertical movement.
 - The actor still stops at walls and slides along any surface it presses into, however steep. Nothing snaps it down to the ground.
 - In 2D, **Convert Input** turns a 2D axis into X and Y with the same **Dead Zone** and **Input Scale**, so a top-down character moves in all four directions. A 1D value still gives X only.

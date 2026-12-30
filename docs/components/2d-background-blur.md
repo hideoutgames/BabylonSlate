@@ -47,10 +47,11 @@ In these cases the rectangle draws tinted but not blurred:
 - The device has only WebGL 1.
 - The device has no graphics memory left for the blur.
 
-Two cases blur less than the whole picture behind:
+Three cases blur less than the whole picture behind:
 
 - When the Scene Layers have [post-processing](../scenes/scene-layers.md#scene-layer-post-processing) switched on, all layers draw together before they are placed over the world. A blur then sees the layers below it but not the world.
 - Inside a [Post-Processing Panel](post-processing-panel.md), a blur sees only what the panel holds.
+- In a [Layer Component](layer-component.md) in **World** space, a blur sees only the panel's own content and never the world behind the panel.
 
 ## Related
 
