@@ -1000,7 +1000,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const shared = stays();
         await first?.();
         const waited = stays(), since = first ? loads.length : before;
-        await pass();
+        vi.advanceTimersByTime(1000);
+        // Released as the wait ended, before anything could load or a command end: its commands went to another scope.
+        const moved = waited && !stays();
+        await settle();
         const started = loads.slice(since);
         await meanwhile?.(started);
         open?.();
@@ -1010,7 +1013,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         // It went with its last command before any wait was over, or in the end with the commands' own loads or without any.
         if (!waited) outcome.early += 1;
         else if (stays()) outcome.failed += failedEntries.has(mine!) ? 1 : 0;
-        else if (!started.length) outcome.moved += 1;
+        else if (moved) outcome.moved += 1;
+        else if (!started.length) return;
         else if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
         else if (started.every(({ entry }) => entry && held.includes(entry as Entry))) outcome.loaded += 1;
       };
