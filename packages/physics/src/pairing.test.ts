@@ -20,6 +20,15 @@ describe("physicsActorDiagnostics", () => {
     },
   );
 
+  it("counts a Sprite Collision Collider as a shape whatever Blocks an earlier shape left on it", () => {
+    const actor = (kind: string) => ({ id: "hero", components: [
+      { id: "body", classId: "RigidBodyComponent" },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind }, blocks: "light" } },
+    ] });
+    expect(physicsActorDiagnostics(actor("sprite"), { physicsWorld: "2d" })).toEqual([]);
+    expect(physicsActorDiagnostics(actor("box2d"), { physicsWorld: "2d" })).toEqual([expect.objectContaining({ code: "physics.body_without_collider" })]);
+  });
+
   it("accepts a Ragdoll beside Movement, which rests while the Ragdoll is on", () => {
     expect(physicsActorDiagnostics({ id: "hero", components: [
       { id: "ragdoll", classId: "RagdollComponent", properties: { enabled: true } },

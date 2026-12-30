@@ -1,3 +1,4 @@
+import { isLightOnlyCollider } from "@haptic/core";
 import { parseRigidBodyProperties } from "./component-props";
 
 /**
@@ -81,7 +82,7 @@ export function colliderAffectsNavigation(
   world: "2d" | "3d" = "2d",
 ): boolean {
   const properties = collider.properties ?? {};
-  if (properties.isTrigger === true || properties.blocks === "light") return false;
+  if (properties.isTrigger === true || isLightOnlyCollider(properties.blocks, properties.shape)) return false;
   const mode = parseColliderAffectsNavigation(properties.affectsNavigation);
   if (mode !== "auto") return mode === "always";
   return world === "2d" && navActorStaysPut(actor, actorsById);
