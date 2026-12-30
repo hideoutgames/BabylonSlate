@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
@@ -9,6 +10,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { managedRenderReservations } from "./managed-render-resources";
+import { markTwoDViewCamera } from "./ortho-depth-fit";
 import { withReadinessProbeScope } from "./readiness-scope";
 import { SHARED_OUTLINE_ATTRIBUTE, SHARED_OUTLINE_MAX_WIDTH, SharedOutlineOwner } from "./shared-outline";
 import { FrameGraphSharedOutlineTask } from "./shared-outline-task";
@@ -399,6 +401,27 @@ it("composed externally, records only the masks and binds the stroke for the com
   task.bindStroke(context, effect);
   expect(groups.at(-1)).toEqual([1, 0, 0]);
   expect(createEffect.mock.calls.map(([path]) => (path as { fragment?: string }).fragment)).not.toContain(SHARED_OUTLINE_COMPOSE_SHADER);
+});
+
+it("fades outlines by their distance from a camera, but not through the Layer Camera, which only stands far from the plane", async () => {
+  const { scene, view, camera, task } = await outlineGraph();
+  setOutlineContribution(view, "global", { kind: "global", color: [0, 0, 0], width: 1, targets: [{ key: "ink", meshes: [MeshBuilder.CreateBox("ink", {}, scene)] }],
+    distanceFade: { start: 5000, end: 10_000 } });
+  task.onBeforeTaskExecute.notifyObservers(task);
+  const fades = () => {
+    const floats = new Map<string, number>(), ignore = () => {};
+    task.bindStroke({ bindTextureHandle: ignore } as unknown as FrameGraphRenderContext, {
+      setFloat: (name: string, value: number) => { floats.set(name, value); },
+      setFloat2: ignore, setFloat3: ignore, setArray4: ignore, setMatrix: ignore, setTexture: ignore,
+    } as unknown as Effect);
+    return floats.get("distanceFadeEnabled");
+  };
+  expect(fades()).toBe(1);
+  markTwoDViewCamera(camera);
+  // A marked camera that draws in perspective is no 2D view.
+  expect(fades()).toBe(1);
+  camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+  expect(fades()).toBe(0);
 });
 
 it("looks far enough around each block that a pixel's one filtered read covers every pixel its stroke search reads", () => {

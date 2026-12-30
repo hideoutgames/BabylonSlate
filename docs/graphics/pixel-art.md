@@ -56,7 +56,7 @@ Sliding needs room between game pixels and screen pixels. Where a game pixel is 
 | **Outline Color** | Near black | The line's color. |
 | **Outline Width** | 1 | The line's width in game pixels, 1 to 4. |
 | **Outline Surface Tint** | 0 | How much of the outlined surface's own color the line takes. 0 draws the Outline Color; 0.5 gives each object a darker line of its own color when the Outline Color is dark. |
-| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Fades outlines out with camera distance instead of thinning them, since a line cannot be thinner than a game pixel. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
+| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Fades outlines out with camera distance instead of thinning them, since a line cannot be thinner than a game pixel. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. The Layer Camera of a 2D view stands at no real distance, so outlines never fade through it. |
 
 Each scene can override every field in the **Inspector** when nothing is selected, under **Pixel Art**: one scene of a game can be pixel art and the next not, or use another height.
 
