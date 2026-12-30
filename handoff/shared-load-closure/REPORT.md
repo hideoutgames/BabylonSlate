@@ -1,12 +1,42 @@
 # A shared load keeps only what its command uses
 
-Branch `agent/shared-load-closure-s8a12`, cut from `109acd9f`. The code's head is `97b2eff8`.
+Branch `agent/shared-load-closure-s8a12`. The code's head is `c5e89c0f`.
 
-**Take the commits after `109acd9f` one by one, do not merge the branch.** `main` has the source tracker as copies of its commits, so a merge finds the same files added twice. The eleven new commits apply to `main` at `ebeba7f6` without a conflict. On that combination the 11 unit test files that matter most (360 passed, 13 skipped) and the type checks of runtime, player and editor pass; the browser tests were not run there.
+**What to take:** the commits after `7e5998f9`, one by one, without the two that start "Handoff only": `5af5c720` sits in the middle and this one is last. After the first six commits (up to `7e5998f9`) they apply to `main` at `73ba68cc` without a conflict. On that combination 14 unit test files (501 passed, 13 skipped) and the type checks of runtime, player and editor pass; the browser tests were not run there.
+
+**`0daf40a6` does not pass the type checks by itself:** two parameters in the table had no type. `c5e89c0f` fixes that, so take them together.
 
 **For the owner to know**
 - After a Change Scene, an actor that uses one Material of the Scene it left no longer keeps that whole Scene loaded, in Play and in exported games alike. The numbers are below.
 - The old Scene goes a little later than at once: after one second and one small load. Without such an actor, a Change Scene does what it did.
+
+## The second review: seven points
+
+| Point | Commit | What |
+| --- | --- | --- |
+| 1. A failed hand-over | `9fe654b3` | Below |
+| 2. The browser spec | `b040b4c2` | Below |
+| 3. The table | `0daf40a6`, `c5e89c0f` | Below |
+| 4. Play without `getAssetLoadState` | `96bc5bef` | It publishes without the option: the asset asked for says failed, what it requires says unloaded |
+| 5. The "failed" that stood too long | `d46e68c2` | The storage says when it forgets a failure, and Play corrects the state then. The player listens too: until now it waited for the next asset that left. |
+| 6. The wait and Stop | `feaea786` | Stop clears every wait and none starts after it. The reference says what a failed and an unfinished hand-over do, and that the second is wall time. |
+| 7. "Ready" during the wait | none | Below |
+
+**1. A failed hand-over.** A scope whose own load failed is given to no new command and to no other scope's commands. It is tried again when one of its commands ends or when another scope is handed over, three times in all, and never by a timer of its own. In your sequence, P now gets its own load of the Material, and Scene A is tried again in the same turn. Each failed try is one warning. After the third, the scope stays until its last command ends.
+
+**2. The browser spec.** It waits until the renderer holds one Texture, two Materials and no Model (the actor's own), then for 20 more frames. The Hall held five, seven and one. The counts are a new `sources` entry in the renderer's diagnostics, which both hosts' test builds already expose. The limit for that wait is 30 seconds. One run took 22 seconds in Play and 29 seconds in a Preview Build. With the hand-over switched off it fails in both hosts.
+
+**3. The table.**
+- The Change Scene without a surviving command holds after each step that no timer is pending. A timer started there on purpose fails it.
+- The mixed run reads each outcome from what the page holds: whether the scope went, when, and whether a load was started and completed. The run's own model only draws what happens next.
+- Each warning excuses one scope at most. It must hold the asset that failed, have no user left that loaded it, and still be used by a command. A scope kept after its last command fails the run.
+- With seven other seeds nothing was held wrongly, but an outcome came up less than twice in each, so those runs fail on that count.
+
+**7. Can a Class spawned during the wait lose its content?** By reading, yes, but only for a moment and rarely. I did not reproduce it.
+- **How:** the last Goblin dies while another actor still shows its Texture, so the Goblin's scope waits and the game still reads "ready". A new Goblin spawned in that second enters play at once, and its own preload starts. If the hand-over ends before that preload does, the old scope goes.
+- **What is lost:** what only the game holds, such as its Behaviour Tree and Animation Graph. They come back when the preload is ready, so the AI starts over. What is drawn stays: the new actor's commands share the old scope and are handed over with it.
+- **Why it is rare:** the hand-over loads at background priority, after the preload. The preload finds its files in memory, so only a long shader preparation can make it the later one.
+- **What would close it:** release a handed-over scope through `afterReliant` of the preload host, which already holds the first Scene's sources until such preloads end. That is one new option of the shared part and one line in each host. The scope would stay until those preloads end. I recommend it, and left it out as you asked.
 
 ## The five review points
 
@@ -35,7 +65,7 @@ Branch `agent/shared-load-closure-s8a12`, cut from `109acd9f`. The code's head i
 - **No load where none is needed:** another held scope covers the command, so it moves there; or the commands together use all of the old scope.
 - **A new command** may share the old scope during the wait. Once the loads run, it loads its own.
 - **An actor that ends** aborts its load. If the load ends all the same, it is let go of at once.
-- **A failed load** leaves the old scope whole and is not tried again. It is one warning in the console, with the asset's name: the way a command's own failed load is reported.
+- **A failed load** leaves the old scope whole. The second review above says when it is tried again. Each failure is one warning in the console, with the asset's name.
 - **Stop** starts no load.
 
 **Why the wait.** My review found that the first version loaded for nothing. When a script destroys an actor, the page hears that its Class load is dropped before it hears that the actor is gone. Each such actor would have started a load and aborted it. The orders are held by a test now. The loader keeps a released asset for about a second as well.
@@ -53,7 +83,7 @@ One actor outlives the first Scene and uses one of its Materials with a Texture.
 | --- | --- | --- | --- | --- | --- | --- |
 | Assets the game was told are ready | 16 | 6 | 4 | 25 | 12 | 10 |
 | Assets a load holds | 18 | 7 | 5 | 25 | 12 | 10 |
-| Textures, Models and Materials in the renderer | 12 | 3 | 1 | 12 | 3 | 1 |
+| Textures and Materials in the renderer | 12 | 3 | 1 | 12 | 3 | 1 |
 | Texture bytes in use | 5,941,924 | 349,524 | 0 | 5,941,924 | 349,524 | 0 |
 | Geometry bytes | 25,352 | 912 | 912 | 25,352 | 912 | 912 |
 | All texture bytes, with the cache | 5,941,924 | 5,941,924 | 5,941,924 | 5,941,924 | 5,941,924 | 5,941,924 |
@@ -61,6 +91,8 @@ One actor outlives the first Scene and uses one of its Materials with a Texture.
 The two assets above the control are the actor's Material and its Texture.
 
 - **The renderer's texture bytes** (`accountedBytes()`) cannot show the gain: its cache keeps unused Textures until it needs the room, also when a Scene goes completely. The bytes that something still uses are the ones to compare. I read them with a temporary patch that is not on the branch.
+- **Correction:** the first report called one row "Textures, Models and Materials". It did not count the Model. The spec now counts it: one in the Hall, none after.
+- **These numbers** are from `97b2eff8` and were not measured again.
 - **The second host** is a Preview Build, which runs the player.
 
 ## The table of the in-between state
@@ -80,12 +112,12 @@ Every step checks what the storage and the renderer hold, in both hosts.
 | An actor's Class load is dropped and the actor goes right after | No load |
 | Change Scene without a command that stays | The same loads and releases in the same order as before the change |
 
-- **The mixed run** has 1,500 steps and draws all of these. Each of five outcomes must happen at least twice for each kind of owner: a new load, a move without one, an abort, a failure, and an end within the wait.
-- **Broken on purpose, each caught, then restored:** releasing the old scope first (68 cases fail), no abort (7), a retry after a failure (5), no wait (15), a wait that does not look at who is left (9), a load after Stop (3), a late result kept (2). The last two are caught by the unit tests only, since the hosts' own checks cover them in the table.
+- **The mixed run** has 1,500 steps and draws nearly all of these. Each of five outcomes must happen at least twice for each kind of owner: a new load, a move without one, an abort, a failure, and an end within the wait.
+- **Broken on purpose in the first round, each caught, then restored:** releasing the old scope first (68 cases fail), no abort (7), no wait (15), a wait that does not look at who is left (9), a load after Stop (3), a late result kept (2). The last two are caught by the unit tests only, since the hosts' own checks cover them in the table.
 
 ## Nothing is drawn with a missing asset
 
-`e2e/scene-change-keeps-shared-assets.spec.ts` reads the actor's pixels after every animation frame, from before the Change Scene until at least five seconds after it, in Play and in a Preview Build. Every frame must show the Texture's colour. The actor is rebuilt each tick, so it looks its Material up again. It passed before the change too.
+`e2e/scene-change-keeps-shared-assets.spec.ts` reads the actor's pixels after every animation frame, from before the Change Scene until the renderer holds only the actor's own, in Play and in a Preview Build. Every frame must show the Texture's colour. The actor is rebuilt each tick, so it looks its Material up again. The pixels alone passed before the change too; the counts do not.
 
 It catches both breaks I asked for: assets freed under the actor, and a gap of two frames. A gap between two drawn frames cannot be seen.
 
@@ -101,23 +133,35 @@ It catches both breaks I asked for: assets freed under the actor, and a gap of t
 | `asset-names.test.ts`: whole ids | under 0.01 s | Yes |
 | `play-session-sources.test.ts`: the label | under 0.01 s | Yes |
 
+New in this round, each seen to fail first, or on a break where marked:
+
+| Test | Time |
+| --- | --- |
+| The table, in each host: a scope that failed takes in nothing and is tried again with another's | 2 to 7 ms |
+| The table: three tries in all, and one that succeeds | 6 to 12 ms |
+| The table: "failed" ends when the storage forgets it (failed first in Play; the player's stand-in already gave the notice) | 4 to 10 ms |
+| The table: a Change Scene starts no timer (on a break) | 3 to 11 ms |
+| The table: the mixed run (on breaks: no moves, a scope kept after its last command) | 1.0 s in the player, 0.56 s in Play |
+| `source-scopes.test.ts`: the failed scope (2 cases), and Stop clears the wait (on a break) | 1 ms |
+| `play-session-sources.test.ts`: a failed preload without the option | 52 ms |
+| `asset-loading-service.test.ts` and `artifact.test.ts`: the notice of a forgotten failure (on a break) | 4 and 8 ms |
+
 ## Checks
 
-All on `97b2eff8`.
+On `c5e89c0f`, but the first and third row on `0daf40a6`. `c5e89c0f` changes only those two types; the table itself passes on it (129 passed, 1 skipped).
 
 | Check | Result |
 | --- | --- |
-| Unit tests: 125 files, all of the player's, those that use the changed files, and the three always-run files | 1,878 passed, 13 skipped |
-| Browser, 21 spec files: the new one, scene-streaming, runtime-scene-loading, scene-layer-load-errors, scene-layer-spawn, scene-scripts, p14-export, p14-preview-build, preview-build-preparation, save-game-parity, save-game-workflow, p16-audio, builtin-fonts, font-msdf, p11-ai, p9-content, play-texture-handover, nearest-textures, startup-context-loss, play-worker-failure, p4-play | 69 passed |
+| Unit tests: 131 files, all of the player's, those that use the changed files, and the three always-run files | 1,915 passed, 13 skipped |
+| Browser, the same 21 spec files as before | 69 passed |
 | `pnpm test:tooling` | 283 passed |
-| Type checks: runtime, assets, player, the editor's four programs | Pass |
-| eslint on changed files, `pnpm lint:promises`, and the public hygiene check | Pass |
+| Type checks: runtime, assets, render, player, the editor's four programs | Pass (assets and render on `0daf40a6`) |
+| eslint on changed files (0 errors, 2 warnings that were there), `pnpm lint:promises`, and the public hygiene check | Pass |
 
 ## Not confirmed
 
 - **A served export** was not measured, nor watched through the Change Scene. A Preview Build was.
 - **Frame times** during the new load were not measured. It runs after everything the game waits for.
-- **A brief wrong state, by reading:** if an actor ends within about a second of its new load failing in the storage, its asset can read "failed" instead of "unloaded" until the next update.
 - **A page that stands still** for more than a second between two messages of one frame could start a load that is aborted right after.
 - **Still different, found on the way:** when a Scene's load fails, Play says so in that Scene's load state and the player does not. I left it, since it was not asked for.
 - The browser was an older Chromium than the pinned Playwright asks for. WebKit, an iPad and the full CI were not run.
