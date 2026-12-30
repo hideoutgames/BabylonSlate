@@ -35,3 +35,16 @@ it("names a generated entry by the asset it was made for, and an unnamed one onc
   expect(failed("77b1", "Texture 77b1 could not be downloaded.")).toBe("Texture without a name could not be downloaded.");
   expect(failed("77b1", "The picture x77b1 is damaged.")).toBe("Texture without a name: The picture x77b1 is damaged.");
 });
+
+it("replaces whole ids, with the type before them in either case, also of entries without a name", () => {
+  const assets = [
+    { guid: "cc01", type: "Class" }, { guid: "script:cc01:Foe", type: "CompiledScript", ownerGuid: "cc01" }, { guid: "77b1", type: "Texture" },
+    { guid: "script:77b1", type: "CompiledScript", ownerGuid: "77b1" }, { guid: "script:77b1:Enemy", type: "CompiledScript", ownerGuid: "77b1" },
+  ] as GameAssetIndexEntry[];
+  const failed = (id: string, message: string) => loadFailureReason(new AssetLoadError("load", id, "the game's scripts", message), assets);
+  expect(failed("script:cc01:Foe", "Compiled Script script:cc01:Foe is damaged.")).toBe("Compiled Script of Class without a name is damaged.");
+  expect(failed("77b1", "texture 77b1 is damaged.")).toBe("Texture without a name is damaged.");
+  // An id the export does not know keeps the ones inside it.
+  expect(failed("cc01", "script:cc01:Boss is damaged.")).toBe("Class without a name: script:cc01:Boss is damaged.");
+  expect(failed("script:77b1", "script:77b1:Enemy%20Boss is damaged.")).toBe("Compiled Script of Texture without a name: script:77b1:Enemy%20Boss is damaged.");
+});

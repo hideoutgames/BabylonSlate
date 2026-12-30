@@ -70,33 +70,35 @@ export function loadFailureReason(error: unknown, assets: readonly GameAssetInde
   const find: FindAsset = (guid) => assets.find((entry) => entry.guid === guid);
   const entry = find(error.assetId);
   const failed = requestedAssetNames([error.assetId], find);
-  // What a loader writes for an entry it cannot name: its type or "Asset", then its id.
-  const types = ["Asset", "asset", ...(entry ? [entry.type, assetTypeLabel(entry.type)] : [])].map(escaped).join("|");
-  const reason = withNames(error.reason, { assets })
-    .replace(new RegExp(`(^|[^\\w-])(?:(?:${types}) )?${escaped(error.assetId)}(?![\\w-])`, "g"), (_match, before: string) => `${before}${failed}`);
+  const reason = withAssetNames(error.reason, assets, (other) => shortAssetName(other, find), entry ? undefined : [error.assetId, failed]);
   const named = entry && exportedAssetName(entry, find);
   return reason.includes(failed) || (named && reason.includes(named)) ? reason : `${failed}: ${reason}`;
 }
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Every asset the export knows, by name. The type or "Asset" before an id goes with it, as the name says the type. */
-function withAssetNames(text: string, assets: readonly GameAssetIndexEntry[]): string {
+/**
+ * Every asset the export knows, by name. The type or "Asset" before an id goes with it, as the name says the type. Whole
+ * ids only: a generated entry's id holds its owner's, and one the export does not know may hold one it does. An entry
+ * without a name stays, unless `unnamed` says how it reads; `other` is an id the export lacks, with how that reads.
+ */
+function withAssetNames(text: string, assets: readonly GameAssetIndexEntry[], unnamed?: (entry: GameAssetIndexEntry) => string, other?: readonly [id: string, name: string]): string {
   const held = assets.filter((entry) => text.includes(entry.guid));
-  if (!held.length) return text;
+  if (!held.length && !other) return text;
   const byGuid = new Map(assets.map((entry) => [entry.guid, entry]));
   const names = new Map(held.flatMap((entry) => {
-    const name = exportedAssetName(entry, (guid) => byGuid.get(guid));
+    const name = exportedAssetName(entry, (guid) => byGuid.get(guid)) ?? unnamed?.(entry);
     return name ? [[entry.guid, name] as const] : [];
   }));
+  if (other) names.set(...other);
   if (!names.size) return text;
-  const types = ["Asset", ...held.flatMap((entry) => [entry.type, assetTypeLabel(entry.type)])];
+  const types = ["Asset", ...held.flatMap((entry) => [entry.type, assetTypeLabel(entry.type), generatedTypeLabel(entry.type)])];
   const words = new Set(types.flatMap((type) => [type, type.toLowerCase()]));
   // Longest first: `navmesh:<guid>` before the Scene's own guid inside it.
   const ids = [...names.keys()].sort((a, b) => b.length - a.length);
-  const any = (values: Iterable<string>) => [...values].map(escaped).join("|");
+  const any = (values: Iterable<string>) => [...values].sort((a, b) => b.length - a.length).map(escaped).join("|");
   // The renderer names a Material `material:<guid>`, and its unlit variant `material:<guid>:unlit`.
-  const pattern = new RegExp(`(^|[^\\w-])(?:(?:${any(words)}) )?("?)(?:material:)?(${any(ids)})(?::unlit)?\\2(?![\\w-])`, "g");
+  const pattern = new RegExp(`(^|[^\\w:%-])(?:(?:${any(words)}) )?("?)(?:material:)?(${any(ids)})(?::unlit)?\\2(?![\\w%-]|:[\\w%])`, "g");
   return text.replace(pattern, (_match, before: string, _quote: string, id: string) => `${before}${names.get(id)!}`);
 }
 
