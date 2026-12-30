@@ -261,6 +261,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     it("are sent only when they changed", async () => {
       await preload("a", "enemy");
       const sent = worker().controls.filter((control) => control.type === "assetLoadStates").length;
+      expect(sent).toBeGreaterThan(0);
       await preload("b", "enemy");
       await drop("b");
       expect(worker().controls.filter((control) => control.type === "assetLoadStates")).toHaveLength(sent);
@@ -443,7 +444,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await requestScene(2, "level", "gate");
       await releaseScene(1);
       expect(stage.live()).toEqual(["enemy", "level", "skin"]);
-      expect(state("enemy")).not.toBe("unloaded");
+      expect(state("enemy")).toBe("ready");
       await releaseScene(2);
       expect(stage.live()).toEqual([]);
       expect(state("enemy")).toBe("unloaded");
