@@ -74,7 +74,7 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | **Scattering Anisotropy** | 0.2 | Positive values strengthen beams when looking toward a light. |
 | **Volumetric Resolution Scale** | 0.5 | Lower values cost less and look softer. Every quality level draws fog at half this scale, unless you set **Volumetric Detail** to **Full** ([Quality](post-processing.md#quality)). |
 | **Volumetric Steps** | 24 | More steps reduce banding, at a higher cost. In a scene with Fog Volumes and Scene-Wide Fog on, half the steps go to each. Every quality level takes half of the steps, unless **Volumetric Detail** is **Full**. |
-| **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4. Fill and area lights never contribute. |
+| **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4: the directional light, then the point and spot lights nearest the camera. Without Scene-Wide Fog, only those that reach a Fog Volume in view count. Fill and area lights never contribute. |
 
 - Light colors tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.
 - Scene-wide fog runs only where the Post-Processing quality allows it: **Allow Volumetric Lighting** is on at High and Ultra, and off at Medium, the level a device starts at. Fog Volumes always render.
