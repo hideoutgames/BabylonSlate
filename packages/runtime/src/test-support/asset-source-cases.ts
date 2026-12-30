@@ -102,8 +102,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   let drawn: Array<{ guids: string[] }>;
   /** Releases of what was released before, or of what the game still used and nothing else held. */
   let faults: string[];
-  /** Every load of the storage, with what ends it. */
-  let loads: Array<{ name: string; signal: AbortSignal }>;
+  /** Every load of the storage, with what ends it and, once it is read, what holds it. */
+  let loads: Array<{ name: string; signal: AbortSignal; entry?: { guids: Set<string> } }>;
   let underWay: Set<readonly string[]>;
   let failedLately: Set<string>;
   /** What the page warned of, as a developer reads it in the console. */
@@ -228,7 +228,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       async load(ids, { signal, onProgress }) {
         const name = ids.join("+");
         log.push(`load ${name}`);
-        loads.push({ name, signal });
+        const load: (typeof loads)[number] = { name, signal };
+        loads.push(load);
         underWay.add(ids);
         signal.addEventListener("abort", () => { underWay.delete(ids); });
         onProgress?.(0.5);
@@ -243,7 +244,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         } finally { underWay.delete(ids); }
         for (const id of ids) failedLately.delete(id);
         const entry = { name, guids: sourceClosure(ids) };
-        held.push(entry);
+        held.push(load.entry = entry);
         return { guids: entry.guids, release: () => {
           for (const guid of entry.guids) failedLately.delete(guid);
           log.push(`free ${name}`);
@@ -534,13 +535,19 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
 
     it("goes in the same order when a Change Scene leaves nothing behind that uses it", async () => {
       await requestScene(1, "level");
+      // No wait for a load of anything starts either.
+      const quiet = () => { expect(vi.getTimerCount()).toBe(0); };
       const release = await command(["skin"]);
       release();
+      quiet();
       await requestScene(2, "level");
       await releaseScene(1);
+      quiet();
       await preload("a", "prop");
       await releaseScene(2);
+      quiet();
       await drop("a");
+      quiet();
       expect(take()).toEqual(["load level", "load level", "free level", "load prop", "free level", "free prop"]);
     });
 
@@ -922,10 +929,15 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       type User = { kind: Owner | "command"; uses: string[]; loaded?: Entry; shares?: Entry; release: () => unknown };
       const users: User[] = [];
       const kinds: Owner[] = ["preload", "voice", "scene", "stream"];
-      /** What came of the commands left with what an owner of each kind loaded. */
+      /**
+       * What came of the commands left with what an owner of each kind loaded, read from what the page holds and loads:
+       * `shares` above only draws what the run does next.
+       */
       const outcomes = new Map(kinds.map((kind) => [kind, { loaded: 0, moved: 0, aborted: 0, failed: 0, early: 0 }]));
       /** What stays whole because a load of the part in use failed. */
       const whole = new Set<Entry>();
+      /** The assets that failed loads of commands left behind were for, as the page's warnings since the last step name them. */
+      const failedIds = () => warned.mock.calls.slice(warnings).map(([text]) => Object.keys(SOURCE_ASSETS).find((guid) => String(text).includes(`"${SOURCE_ASSETS[guid]!.name}"`))!);
       let id = 100, warnings = 0;
       const latest = (name: string) => [...held].reverse().find((entry) => entry.name === name);
       const own = async (kind: Owner) => {
@@ -947,7 +959,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const from = owners.length && pick(5) ? sourceClosure(owners[pick(owners.length)]!.uses) : new Set(["skin", "rock", "near", "face"]);
         const guids = [...from].filter((guid) => guid !== "level");
         const guid = guids[pick(guids.length)]!, before = loads.length;
-        const needed = sourceClosure([guid]), could = held.filter((entry) => [...needed].every((each) => entry.guids.has(each)));
+        const needed = sourceClosure([guid]), could = held.filter((entry) => !whole.has(entry) && [...needed].every((each) => entry.guids.has(each)));
         // The oldest of the smallest, but for a Model, which not every load that holds it may be shared for.
         const sure = needed.has("rock") ? could.length === 1 : could.length > 0;
         const smallest = could.reduce((best: Entry | undefined, entry) => (best && best.guids.size <= entry.guids.size ? best : entry), undefined);
@@ -959,22 +971,27 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       /** `user` leaves; `first` runs before its commands get their own loads, and `meanwhile` before those can end. */
       const leave = async (user: User, { first, meanwhile }: { first?: () => Promise<void>; meanwhile?: (started: typeof loads) => Promise<void> } = {}) => {
         users.splice(users.indexOf(user), 1);
-        const shared = user.loaded && users.some(({ shares }) => shares === user.loaded), before = loads.length;
+        const mine = user.loaded, before = loads.length, stays = () => !!mine && held.includes(mine);
         const open = meanwhile && [holdLoads, holdDrawing][pick(2)]!();
         await user.release();
         await settle();
+        // Its load is held on without it: commands use that.
+        const shared = stays();
         await first?.();
-        const since = first ? loads.length : before;
+        const waited = stays(), since = first ? loads.length : before;
         await pass();
-        const started = loads.slice(since), left = users.some(({ shares }) => shares === user.loaded);
+        const started = loads.slice(since);
         await meanwhile?.(started);
         open?.();
         await settle();
         const outcome = user.kind === "command" ? undefined : outcomes.get(user.kind)!;
-        if (!outcome) return;
-        if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
-        else if (started.length) outcome[warned.mock.calls.length > warnings ? "failed" : "loaded"] += 1;
-        else if (shared && !held.includes(user.loaded!)) outcome[left ? "moved" : "early"] += 1;
+        if (!outcome || !shared) return;
+        // It went with its last command before any wait was over, or in the end with the commands' own loads or without any.
+        if (!waited) outcome.early += 1;
+        else if (stays()) outcome.failed += failedIds().some((guid) => mine!.guids.has(guid)) ? 1 : 0;
+        else if (!started.length) outcome.moved += 1;
+        else if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
+        else if (started.every(({ entry }) => entry && held.includes(entry as Entry))) outcome.loaded += 1;
       };
       const leaver = () => {
         const left = users.filter(({ kind, loaded }) => kind !== "command" && users.some(({ shares }) => shares && shares === loaded));
@@ -1029,10 +1046,15 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         else await own(kinds[pick(4)]!);
         await settle(`step ${step}`);
         const live = stage.live(), wanted = sourceClosure(users.flatMap(({ uses }) => uses));
-        // Which one stays whole is not to be seen from here, but for that nobody who loaded it is left.
-        if (warned.mock.calls.length > warnings) for (const entry of held) if (!users.some(({ loaded }) => loaded === entry)) whole.add(entry);
+        for (const entry of whole) if (!held.includes(entry)) whole.delete(entry);
+        // A failed load leaves one more whole at most: one that nobody who loaded it has left, that holds what the load was
+        // for, and that a command still uses.
+        for (const guid of failedIds()) {
+          const left = held.find((entry) => !whole.has(entry) && entry.guids.has(guid) && !users.some(({ loaded }) => loaded === entry));
+          if (left) whole.add(left);
+        }
         warnings = warned.mock.calls.length;
-        for (const entry of whole) if (held.includes(entry)) for (const guid of entry.guids) wanted.add(guid); else whole.delete(entry);
+        for (const entry of whole) if (users.some(({ kind, uses }) => kind === "command" && uses.every((guid) => entry.guids.has(guid)))) for (const guid of entry.guids) wanted.add(guid);
         expect(live.filter((guid) => !wanted.has(guid)), `step ${step}: held for nobody`).toEqual([]);
         expect([...new Set(drawn.flatMap(({ guids }) => guids))].sort(), `step ${step}: drawn`).toEqual(live);
         for (const guid of inUse()) if (guid !== "level") expect(state(guid), `step ${step}: ${guid}`).toBe("ready");
