@@ -350,6 +350,69 @@ describe("independent scene owners", () => {
     readiness.dispose();
   });
 
+  /** A session's first Scene whose world is presented and its game told, but not on screen yet. */
+  async function awaitingWorld() {
+    const shown = new Map([1, 2].map((sceneLoadId) => [sceneLoadId, deferred()]));
+    const states: Array<string | null> = [];
+    const onReady = vi.fn(() => { states.push("ready"); });
+    const onFailed = vi.fn();
+    const readiness = createSceneLoadReadiness({
+      handle: {
+        whenEditorModelsReady: async () => {}, whenMaterialTexturesReady: async () => {}, prewarmSceneMaterials: async () => {}, presentFirstFrame: async () => {},
+        whenWorldShown: (sceneLoadId) => shown.get(sceneLoadId)!.promise,
+      },
+      loading: { acquire: () => () => {}, painted: () => {}, paint: async () => {}, progress: (state) => { states.push(state && `${state.sceneLoadId} ${state.phase}`); } },
+      activate: () => {}, onReady, onFailed,
+    });
+    const load = async (sceneLoadId: number) => {
+      const ready = onReady.mock.calls.length;
+      readiness.receive({ type: "activeScene", sceneAssetGuid: "world", sceneLoadId });
+      readiness.receive({ type: "sceneRealized", sceneAssetGuid: "world", sceneLoadId });
+      await vi.waitFor(() => expect(onReady).toHaveBeenCalledTimes(ready + 1));
+    };
+    /** Shows a load's world and gives what is reported by then. */
+    const show = async (sceneLoadId: number) => {
+      shown.get(sceneLoadId)!.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return states;
+    };
+    await load(1);
+    return { readiness, states, onFailed, load, show };
+  }
+
+  it("tells the game its Scene is ready once it presents, and reports the load over only once the world shows", async () => {
+    const { states, readiness, show } = await awaitingWorld();
+    expect(states.slice(-2)).toEqual(["1 Presenting First Frame", "ready"]);
+    expect(states).not.toContain(null);
+    expect((await show(1)).slice(-2)).toEqual(["ready", null]);
+    readiness.dispose();
+  });
+
+  it("reports a layer that loads while the world waits to show, then the world again", async () => {
+    const { states, readiness, show } = await awaitingWorld();
+    readiness.receive({ type: "sceneLayerLoading", layerId: "hud", layerLoadId: 5, assetGuid: "overlay" });
+    expect(states.at(-1)).toBe("5 Preparing Scene");
+    readiness.receive({ type: "sceneLayerRealized", layerId: "hud", layerLoadId: 5 });
+    await vi.waitFor(() => expect(states.at(-1)).toBe("1 Presenting First Frame"));
+    expect(states).not.toContain(null);
+    expect((await show(1)).at(-1)).toBeNull();
+    readiness.dispose();
+  });
+
+  it("reports no end for a load that another replaces, or that fails, while its world waits to show", async () => {
+    const replaced = await awaitingWorld();
+    await replaced.load(2);
+    expect(await replaced.show(1)).not.toContain(null);
+    expect((await replaced.show(2)).at(-1)).toBeNull();
+    replaced.readiness.dispose();
+    const failed = await awaitingWorld();
+    failed.readiness.receive({ type: "sceneLoadFailed", sceneAssetGuid: "world", sceneLoadId: 1, message: "Begin Play failed" });
+    expect(failed.onFailed).toHaveBeenCalledOnce();
+    expect(await failed.show(1)).not.toContain(null);
+    failed.readiness.dispose();
+    expect(failed.states.at(-1)).toBeNull();
+  });
+
   it("finishes a hosted layer's load through Clear Scene Layers and cancels every other", async () => {
     const frame = deferred();
     const held = new Set<number>();
