@@ -279,7 +279,7 @@ describe("once the last owner of a scope left", () => {
     expect(take()).toEqual(["load skin", "free scene", "free skin", "free late"]);
   });
 
-  it("stays whole after a load that failed, which is reported and not tried again, and may be shared again", async () => {
+  it("stays whole after a load that failed, is shared with nothing new, and tries again once another of its users left", async () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), first = held.share(["skin"])!, second = held.share(["rock"])!;
     scene();
@@ -290,12 +290,37 @@ describe("once the last owner of a scope left", () => {
     expect([take(), held.covers(["skin"])]).toEqual([["load skin", "load rock", "failed skin: The file is damaged."], false]);
     loads[1]!.finish();
     await settled();
-    const third = held.share(["enemy"])!;
-    second(); third();
+    expect([held.share(["enemy"]), held.covers(["skin"]), held.holds("enemy")]).toEqual([null, false, true]);
     pass();
+    expect(take()).toEqual(["load skin"]);
+    loads[2]!.fail("The file is damaged.");
     await settled();
-    expect(take()).toEqual(["free rock"]);
-    expect(held.covers(["enemy"])).toBe(true);
+    // Nobody left since: it does not try by itself.
+    pass(); pass();
+    expect(take()).toEqual(["failed skin: The file is damaged."]);
+    second(); first();
+    expect(take()).toEqual(["free rock", "free scene"]);
+  });
+
+  it("gives none of its sharers to a scope whose own load failed, though that one covers them", async () => {
+    const { held, own, loads, take } = scopes();
+    const scene = own("scene", "level", "enemy", "skin", "rock"), first = held.share(["skin"])!;
+    scene();
+    pass();
+    loads[0]!.fail("The device is lost.");
+    await settled();
+    const other = own("other", "enemy", "skin", "rock"), lasting = held.share(["skin"])!;
+    take();
+    other();
+    pass();
+    expect(take()).toEqual(["load skin", "load skin"]);
+    loads[1]!.finish();
+    loads[2]!.fail("The device is lost.");
+    await settled();
+    expect(take()).toEqual(["free other", "failed skin: The device is lost."]);
+    lasting();
+    expect(take()).toEqual(["free skin"]);
+    expect(held.holds("enemy")).toBe(true);
     first();
     expect(take()).toEqual(["free scene"]);
   });

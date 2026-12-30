@@ -743,7 +743,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       it.each([
         ["the storage", () => { failures.set("skin", new Error("The file is damaged.")); }, "The file is damaged."],
         ["the renderer", () => { drawFailure = new Error("Device lost."); }, "Device lost."],
-      ] as const)("stays whole when their own load fails in %s, which is said once and not tried again", async (_where, fail, why) => {
+      ] as const)("stays whole when their own load fails in %s, which is said once, and is given to no new command", async (_where, fail, why) => {
         await requestScene(1, "level");
         const release = await command(["skin"]), told = states("skin");
         await preload("other", "cry");
@@ -759,15 +759,66 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         expect(states("skin")).toEqual(told);
         expect(warned.mock.calls).toEqual([[expect.stringMatching(new RegExp(`Texture "Skin".*${why}`))]]);
         expect(String(warned.mock.calls[0])).not.toMatch(/\bskin\b/);
+        drawFailure = null;
         const other = await command(["enemy"]);
         other();
         await pass();
-        expect(take()).toEqual([]);
+        expect(take()).toEqual(["load enemy", "free enemy"]);
         release();
         await settle();
         expect(take()).toEqual(["free level"]);
         holdsNothing();
         expect(state("skin")).toBe("unloaded");
+      });
+
+      it("takes in no command of another owner that leaves after its own load failed, and is tried again with that one's", async () => {
+        await requestScene(1, "level");
+        const first = await command(["skin"]);
+        drawFailure = new Error("Device lost.");
+        await releaseScene(1);
+        await pass();
+        expect(warned).toHaveBeenCalledTimes(1);
+        drawFailure = null;
+        await preload("b", "enemy");
+        const lasting = await command(["skin"]);
+        take();
+        await drop("b");
+        await pass();
+        expect(take().sort()).toEqual(["free enemy", "free level", "load skin", "load skin"]);
+        first();
+        await settle();
+        expect(stage.live()).toEqual(["skin"]);
+        expect(state("skin")).toBe("ready");
+        lasting();
+        await settle();
+        holdsNothing();
+      });
+
+      it("is tried again when a command that uses it ends, three times in all, and else never", async () => {
+        const tries = async (failing: number) => {
+          await requestScene(1, "level");
+          const ends = [await command(["skin"])];
+          for (let i = 0; i < 4; i++) ends.push(await command(["enemy"]));
+          take();
+          drawFailure = new Error("Device lost.");
+          await releaseScene(1);
+          for (let i = 0; i < 3; i++) await pass();
+          const loaded = [take().filter((entry) => entry === "load skin").length];
+          for (let left = 1; left < 5; left++) {
+            if (left === failing) drawFailure = null;
+            ends.pop()!();
+            for (let i = 0; i < 3; i++) await pass();
+            loaded.push(take().filter((entry) => entry === "load skin").length);
+          }
+          const live = stage.live();
+          ends[0]!();
+          drawFailure = null;
+          await settle();
+          holdsNothing();
+          return { loaded, live };
+        };
+        expect(await tries(2)).toEqual({ loaded: [1, 1, 1, 0, 0], live: ["skin"] });
+        expect(await tries(9)).toEqual({ loaded: [1, 1, 1, 0, 0], live: ["enemy", "level", "skin"] });
       });
 
       it.each([["first", 0], ["last", 1]] as const)("is loaded once more for a command that comes meanwhile, the older of which ends %s", async (_when, older) => {
