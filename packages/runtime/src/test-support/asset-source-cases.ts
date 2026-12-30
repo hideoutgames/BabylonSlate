@@ -246,6 +246,21 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(states("broken")).toEqual(["loading", "failed", "loading", "ready"]);
     });
 
+    it.each([["its files", () => { failures.set("enemy", new Error("The file is damaged.")); }], ["its preparation", () => { drawFailure = new Error("Device lost."); }]] as const)(
+      "say failed only for the assets asked for when %s failed, whose requirements were loading and are unloaded", async (_what, fail) => {
+      fail();
+      await preload("a", "enemy");
+      expect(states("enemy")).toEqual(["loading", "failed"]);
+      expect(states("skin")).toEqual(["loading", "unloaded"]);
+      failures.clear();
+      drawFailure = null;
+      // What did not fail itself is shared as any other.
+      await preload("b", "skin");
+      take();
+      (await command(["skin"]))();
+      expect(take()).toEqual([]);
+    });
+
     it("stay ready for an asset something holds while another load prepares it, and when that one fails", async () => {
       await preload("a", "enemy");
       await preload("b", "enemy");

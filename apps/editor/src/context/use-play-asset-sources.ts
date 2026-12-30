@@ -31,7 +31,7 @@ export function usePlayAssetSources({
   const [sessionSources, setSessionSources] = useState<SceneSourceAssets>();
   const acquireAssetSources = useCallback(async (
     guids: readonly string[],
-    options: { consumer: string; signal: AbortSignal; priority?: import("@haptic/assets").AssetLoadPriority; onProgress?: (progress: number) => void; fontModes?: import("@haptic/render").CommandFontModes },
+    options: { consumer: string; signal: AbortSignal; priority?: import("@haptic/assets").AssetLoadPriority; onProgress?: (progress: number) => void; onRequired?: (guids: ReadonlySet<string>) => void; fontModes?: import("@haptic/render").CommandFontModes },
   ) => {
     const host = playSourceHostRef.current;
     const lifetime = playSourceLifetimeRef.current;
