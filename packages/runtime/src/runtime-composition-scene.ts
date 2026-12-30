@@ -144,6 +144,7 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     playScene: () => rt.playScene,
     playSceneGuid: () => rt.playSceneGuid,
     sceneLibrary: () => rt.sceneLibrary,
+    classAssetGuids: () => rt.scriptRuntime.classAssetGuids,
     savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,

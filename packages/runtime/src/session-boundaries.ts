@@ -33,6 +33,8 @@ interface SessionBoundariesHost {
   playScene(): SerializedScene | undefined;
   playSceneGuid(): string;
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
+  /** Class id → asset guid: names a Class that has no script of its own (nothing in its graph, functions or components). */
+  classAssetGuids(): ReadonlyMap<string, string>;
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
@@ -149,11 +151,13 @@ export class SessionBoundaries {
       sceneId: () => world.currentScene?.assetGuid ?? this.host.playSceneGuid(),
       eligible: (actor) => !actor.sceneLayerId && !this.host.streams().isStreamActor(actor),
       isSpawned: (actor) => this.savedActors.has(actor),
-      classAssetGuid: (classId) => this.host.scripts().scriptsFor(classId)[0]?.assetGuid,
+      classAssetGuid: (classId) => this.host.scripts().scriptsFor(classId)[0]?.assetGuid ?? this.host.classAssetGuids().get(classId),
       resolveClass: (classId, assetGuid) => {
         const scripts = this.host.scripts();
-        if (!assetGuid) return scripts.scriptsFor(classId).length === 0 && world.classRegistry.get(classId) ? classId : null;
-        const candidates = scripts.classIds().filter((id) => scripts.scriptsFor(id).some((script) => script.assetGuid === assetGuid));
+        // Neither had the Class a script nor did the host name its asset: its id is all there is, and what holds it must still be of it.
+        if (!assetGuid) return scripts.scriptsFor(classId).length === 0 ? classId : null;
+        const scripted = scripts.classIds().filter((id) => scripts.scriptsFor(id).some((script) => script.assetGuid === assetGuid));
+        const candidates = scripted.length > 0 ? scripted : [...this.host.classAssetGuids()].flatMap(([id, guid]) => guid === assetGuid ? [id] : []);
         return candidates.length === 1 ? candidates[0]! : null;
       },
       prepare: (id, classId, spawned) => {

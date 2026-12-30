@@ -696,6 +696,40 @@ describe("runtime Save Game", () => {
     } finally { replaced.runtime.stop(); }
   });
 
+  it.each([
+    ["the host names", { Crate: "crate-asset" }],
+    ["nobody names", undefined],
+  ])("restores a placed actor of a Class without a script, whose asset %s", async (_who, classAssetGuids) => {
+    const storage = new MemoryStorage();
+    const start = async (scripts: CompiledScript[] = []) => {
+      const scene = createDefaultScene();
+      scene.actors = [createActor("crate", "Crate", { classId: "Crate", components: [{ id: "crate-save", classId: "SaveGameComponent", properties: {} }] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level", classAssetGuids });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.loadScripts(scripts);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      return { runtime, service, crate: () => runtime.getWorld().findActor("crate")! };
+    };
+    const first = await start();
+    try {
+      first.crate().transform.position.x = 40;
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await start();
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
+      expect(next.crate().transform.position.x).toBe(40);
+    } finally { next.runtime.stop(); }
+    if (!classAssetGuids) return;
+    // The next version of the game gave the Class a script: it is the same asset.
+    const later = await start([{ assetGuid: "crate-asset", classId: "Crate", parentClassId: "Actor", anchors: [], entryPoints: [], source: "" }]);
+    try {
+      expect(await later.service.loadGame()).toMatchObject({ ok: true });
+      expect(later.crate().transform.position.x).toBe(40);
+    } finally { later.runtime.stop(); }
+  });
+
   it("restores selected Maps with distinct numeric/string keys and nested references before On Game Loaded", async () => {
     const storage = new MemoryStorage();
     const mapScript: CompiledScript = {
