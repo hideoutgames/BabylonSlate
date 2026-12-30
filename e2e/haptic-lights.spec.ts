@@ -162,7 +162,10 @@ test("HapticLightingBlock shades graph Materials as its model predicts, and ligh
   expect(inside.length).toBeGreaterThan(200);
   expect(inside.filter((pixel) => Math.max(...channels(rect.captures.mirror!, pixel).map((value) => Math.abs(value - shown))) > 2)).toEqual([]);
   expect(outside.length).toBeGreaterThan(1000);
-  expect(outside.filter((pixel) => Math.max(...channels(rect.captures.mirror!, pixel)) > 6)).toEqual([]);
+  // Where the panel is out of the reflection, the two terms of `hapticLtcEvaluate`'s last sum (l² and f.z) cancel. What is
+  // left is the rounding of 32-bit numbers, which the display curve lifts to about 6/255 (measured: up to 7, at other
+  // pixels on each renderer); the panel's own reflection reads 168.
+  expect(outside.filter((pixel) => Math.max(...channels(rect.captures.mirror!, pixel)) > 12)).toEqual([]);
   // A white emission draws as the flat light; a gradient colours the mirror's image of the panel.
   expect(outliers(rect.captures.matte!, rect.captures["matte, white emission"]!), "white emission on matte").toBe(0);
   expect(outliers(rect.captures.mirror!, rect.captures["mirror, white emission"]!), "white emission on mirror").toBe(0);
