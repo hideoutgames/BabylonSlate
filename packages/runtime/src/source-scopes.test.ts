@@ -4,7 +4,7 @@ import { createSourceScopes, type LoadedSources, type SourceScope } from "./sour
 const DEPS: Record<string, string[]> = { enemy: ["skin", "rock"], sign: ["face"] };
 function scopes() {
   const failed = new Set<string>();
-  let classes: unknown[] = ["Enemy"], stopped = false;
+  let classes: unknown[] = ["Enemy"];
   /** What happened, in order: `load skin`, `abort skin`, `free <name>`, `failed skin: <why>`. */
   const log: string[] = [];
   /** The loads asked for, each of which ends when the case says so. */
@@ -25,10 +25,9 @@ function scopes() {
       say(`load ${name}`);
     }),
     loadFailed: (ids, error) => { log.push(`failed ${ids.join("+")}: ${(error as Error).message}`); },
-    stopped: () => stopped,
   });
   return {
-    held, failed, loads, setClasses: (next: unknown[]) => { classes = next; }, stop: () => { stopped = true; },
+    held, failed, loads, setClasses: (next: unknown[]) => { classes = next; }, stop: () => { held.dispose(); },
     during: (run: (event: string) => void) => { meanwhile = run; },
     /** An owner's load of what `name` stands for, held. */
     own: (name: string, ...holds: string[]) => held.hold({ scope: { holds: new Set(holds) }, release: () => { say(`free ${name}`); } }),
@@ -79,7 +78,7 @@ it("shares nothing a load of its own could read differently", () => {
 it("works out what a load needs, and lists the Classes, once however many scopes it looks at", () => {
   const closure = vi.fn((ids: readonly string[]) => new Set([...ids, "rock"])), classes = vi.fn((): readonly unknown[] => ["Enemy"]);
   const held = createSourceScopes<SourceScope>({ closure, isFont: () => false, isModel: (guid) => guid === "rock", failed: () => false, classes,
-    load: () => Promise.reject(new Error("Nothing loads here.")), loadFailed: () => {}, stopped: () => false });
+    load: () => Promise.reject(new Error("Nothing loads here.")), loadFailed: () => {} });
   for (let i = 0; i < 5; i++) held.hold({ scope: { holds: new Set(["enemy"]) }, release: () => {} });
   classes.mockClear();
   expect(held.share(["enemy"])).toBeNull();
@@ -156,6 +155,7 @@ describe("once the last owner of a scope left", () => {
     const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
     scene();
     stop();
+    expect(vi.getTimerCount()).toBe(0);
     pass();
     expect(take()).toEqual([]);
     actor();
@@ -330,6 +330,7 @@ describe("once the last owner of a scope left", () => {
     const scene = own("scene", "enemy", "skin", "rock"), first = held.share(["skin"])!, second = held.share(["rock"])!;
     stop();
     scene(); first();
+    expect(vi.getTimerCount()).toBe(0);
     pass();
     expect(take()).toEqual([]);
     second();

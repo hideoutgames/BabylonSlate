@@ -956,8 +956,8 @@ function initializePlayer(
       const names = requestedAssetNames(ids, (guid) => manifest.assets.find((entry) => entry.guid === guid));
       console.warn(`[player] What was loaded with ${names} stays loaded, as a load without the rest failed: ${loadFailureReason(error, manifest.assets)}`);
     },
-    stopped: () => halted,
   });
+  own(() => sourceScopes.dispose());
   const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ scope: { holds: requiredClosure(ids) }, release });
   /** Loads `ids` for the renderer and the game to use as what they name is drawn. Nothing holds it yet. */
   const loadSources = async (

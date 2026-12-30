@@ -48,8 +48,6 @@ export interface SourceScopesOptions<Scope extends SourceScope> {
   load(ids: readonly string[], signal: AbortSignal): Promise<LoadedSources<Scope>>;
   /** Such a load failed. Its sharers keep the scope they have, whole, so nothing they use is gone. Called for each of its tries. */
   loadFailed(ids: readonly string[], error: unknown): void;
-  /** Whether the session has ended: nothing is loaded any more, and what is held waits for its users. */
-  stopped(): boolean;
 }
 
 interface Held<Scope extends SourceScope> extends LoadedSources<Scope> {
@@ -93,6 +91,7 @@ const once = (run: () => void): (() => void) => {
 
 export function createSourceScopes<Scope extends SourceScope>(options: SourceScopesOptions<Scope>) {
   const scopes = new Set<Held<Scope>>();
+  let disposed = false;
   /**
    * The smallest scope that loaded and prepared everything a load of `ids` would, the oldest of equal ones, so that a load
    * keeps no more than it must of what others brought. Not for a load that asks for forms of a Font or
@@ -169,14 +168,13 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     if (!mayHandOver(held)) return;
     held.timer = setTimeout(() => {
       held.timer = undefined;
-      if (options.stopped()) return;
       handOver(held);
       for (const other of [...scopes]) if (other !== held && other.tries && mayHandOver(other)) handOver(other);
     }, HAND_OVER_DELAY_MS);
   };
-  /** Only sharers are left, nothing for them waits or is under way, and it did not fail too often. */
+  /** The session goes on, only sharers are left, nothing for them waits or is under way, and it did not fail too often. */
   const mayHandOver = (held: Held<Scope>): boolean => {
-    if (!held.users.size || held.timer !== undefined || held.replacements.size || held.tries >= HAND_OVER_TRIES) return false;
+    if (disposed || !held.users.size || held.timer !== undefined || held.replacements.size || held.tries >= HAND_OVER_TRIES) return false;
     for (const { ids } of held.users) if (!ids) return false;
     return true;
   };
@@ -225,6 +223,11 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     });
   };
   return {
+    /** The session ends: no load starts any more, and what is held goes with its last user. */
+    dispose(): void {
+      disposed = true;
+      for (const held of scopes) { clearTimeout(held.timer); held.timer = undefined; }
+    },
     /** Holds what a load prepared, which others may share. What comes back is its owner's release: the load's own runs with the last user's. */
     hold: (loaded: LoadedSources<Scope>): (() => void) => join(add(loaded), null),
     /** Uses a held scope for a load of `ids`, whose release comes back; null when none covers it. */
