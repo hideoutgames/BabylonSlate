@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeHostMessage, CommandMessage, ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
+import type { createSourceScopes, LoadedSources, SourceScope, SourceScopesOptions } from "../source-scopes";
 import { createViewStandIn, FrameTestWorker } from "./game-frame-cases";
 
 export type SourceHostKind = "play" | "player";
@@ -94,6 +95,21 @@ class SourceTestWorker extends FrameTestWorker {
   }
 }
 
+/** What the page's scopes say to the case that runs: which one was loaded, and which one stays whole as a load for its sharers failed. */
+const scopeEvents: { loaded(scope: SourceScope): void; failed(scope: SourceScope): void } = { loaded: () => {}, failed: () => {} };
+/** `createSourceScopes` as each host's test file puts it in the place of the real one, which it runs unchanged. */
+export const watchSourceScopes = (create: typeof createSourceScopes): typeof createSourceScopes => <Scope extends SourceScope>(options: SourceScopesOptions<Scope>) => {
+  const scopes = create<Scope>({ ...options,
+    load(ids, signal) {
+      const loading = options.load(ids, signal);
+      void loading.then(({ scope }) => { scopeEvents.loaded(scope); }, () => {});
+      return loading;
+    },
+    loadFailed(ids, error, kept) { scopeEvents.failed(kept); options.loadFailed(ids, error, kept); },
+  });
+  return { ...scopes, hold: (loaded: LoadedSources<Scope>) => { scopeEvents.loaded(loaded.scope); return scopes.hold(loaded); } };
+};
+
 export function describeAssetSources(kind: SourceHostKind, start: (stage: SourceStage) => Promise<SourceHostPage>): void {
   let page: SourceHostPage;
   let log: string[];
@@ -103,6 +119,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   /** Releases of what was released before, or of what the game still used and nothing else held. */
   let faults: string[];
   /** Every load of the storage, with what ends it and, once it is read, what holds it. */
+  let failedEntries: Set<object>;
   let loads: Array<{ name: string; signal: AbortSignal; entry?: { guids: Set<string> } }>;
   let underWay: Set<readonly string[]>;
   let failedLately: Set<string>;
@@ -195,6 +212,14 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     asked = new Map(); users = new Set();
     FrameTestWorker.refuses = false;
     FrameTestWorker.log = [];
+    const entries = new Map<SourceScope, object>();
+    failedEntries = new Set();
+    // The oldest of its content that no other scope is: what is loaded first is held first.
+    scopeEvents.loaded = (scope) => {
+      const known = new Set(entries.values()), entry = held.find((each) => !known.has(each) && each.guids.size === scope.holds.size && [...each.guids].every((guid) => scope.holds.has(guid)));
+      if (entry) entries.set(scope, entry);
+    };
+    scopeEvents.failed = (scope) => { const entry = entries.get(scope); if (entry) failedEntries.add(entry); else faults.push("a scope that failed is not known"); };
     vi.stubGlobal("Worker", SourceTestWorker);
     stage = {
       log,
@@ -934,11 +959,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
        * `shares` above only draws what the run does next.
        */
       const outcomes = new Map(kinds.map((kind) => [kind, { loaded: 0, moved: 0, aborted: 0, failed: 0, early: 0 }]));
-      /** What stays whole because a load of the part in use failed. */
-      const whole = new Set<Entry>();
-      /** The assets that failed loads of commands left behind were for, as the page's warnings since the last step name them. */
-      const failedIds = (): string[] => warned.mock.calls.slice(warnings).map(([text]: unknown[]) => Object.keys(SOURCE_ASSETS).find((guid) => String(text).includes(`"${SOURCE_ASSETS[guid]!.name}"`))!);
-      let id = 100, warnings = 0;
+      let id = 100;
       const latest = (name: string) => [...held].reverse().find((entry) => entry.name === name);
       const own = async (kind: Owner) => {
         const name = id++;
@@ -959,7 +980,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const from = owners.length && pick(5) ? sourceClosure(owners[pick(owners.length)]!.uses) : new Set(["skin", "rock", "near", "face"]);
         const guids = [...from].filter((guid) => guid !== "level");
         const guid = guids[pick(guids.length)]!, before = loads.length;
-        const needed = sourceClosure([guid]), could = held.filter((entry) => !whole.has(entry) && [...needed].every((each) => entry.guids.has(each)));
+        const needed = sourceClosure([guid]), could = held.filter((entry) => !failedEntries.has(entry) && [...needed].every((each) => entry.guids.has(each)));
         // The oldest of the smallest, but for a Model, which not every load that holds it may be shared for.
         const sure = needed.has("rock") ? could.length === 1 : could.length > 0;
         const smallest = could.reduce((best: Entry | undefined, entry) => (best && best.guids.size <= entry.guids.size ? best : entry), undefined);
@@ -988,7 +1009,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         if (!outcome || !shared) return;
         // It went with its last command before any wait was over, or in the end with the commands' own loads or without any.
         if (!waited) outcome.early += 1;
-        else if (stays()) outcome.failed += failedIds().some((guid) => mine!.guids.has(guid)) ? 1 : 0;
+        else if (stays()) outcome.failed += failedEntries.has(mine!) ? 1 : 0;
         else if (!started.length) outcome.moved += 1;
         else if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
         else if (started.every(({ entry }) => entry && held.includes(entry as Entry))) outcome.loaded += 1;
@@ -1046,16 +1067,9 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         else await own(kinds[pick(4)]!);
         await settle(`step ${step}`);
         const live = stage.live(), wanted = sourceClosure(users.flatMap(({ uses }) => uses));
-        for (const entry of whole) if (!held.includes(entry)) whole.delete(entry);
-        // A failed load leaves one more whole at most: one that nobody who loaded it has left, that holds what the load was
-        // for, and that a command still uses.
-        for (const guid of failedIds()) {
-          const left = held.find((entry) => !whole.has(entry) && entry.guids.has(guid) && !users.some(({ loaded }) => loaded === entry));
-          if (left) whole.add(left);
-        }
-        warnings = warned.mock.calls.length;
-        for (const entry of whole) if (users.some(({ kind, uses }) => kind === "command" && uses.every((guid) => entry.guids.has(guid)))) for (const guid of entry.guids) wanted.add(guid);
-        expect(live.filter((guid) => !wanted.has(guid)), `step ${step}: held for nobody`).toEqual([]);
+        // Only a scope whose own load failed may hold what nobody uses, and only while a command uses some of it.
+        const excused = (entry: Entry) => failedEntries.has(entry) && users.some(({ kind, uses }) => kind === "command" && uses.every((guid) => entry.guids.has(guid)));
+        expect(held.filter((entry) => !excused(entry)).flatMap(({ guids }) => [...guids].filter((guid) => !wanted.has(guid))), `step ${step}: held for nobody`).toEqual([]);
         expect([...new Set(drawn.flatMap(({ guids }) => guids))].sort(), `step ${step}: drawn`).toEqual(live);
         for (const guid of inUse()) if (guid !== "level") expect(state(guid), `step ${step}: ${guid}`).toBe("ready");
         for (const guid of Object.keys(SOURCE_ASSETS)) if (guid !== "world" && !live.includes(guid)) expect(state(guid), `step ${step}: ${guid}`).not.toBe("ready");

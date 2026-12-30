@@ -47,7 +47,7 @@ export interface SourceScopesOptions<Scope extends SourceScope> {
    */
   load(ids: readonly string[], signal: AbortSignal): Promise<LoadedSources<Scope>>;
   /** Such a load failed. Its sharers keep the scope they have, whole, so nothing they use is gone. Called for each of its tries. */
-  loadFailed(ids: readonly string[], error: unknown): void;
+  loadFailed(ids: readonly string[], error: unknown, kept: Scope): void;
 }
 
 interface Held<Scope extends SourceScope> extends LoadedSources<Scope> {
@@ -219,7 +219,7 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
       if (!users.size) return;
       held.replacements.delete(replacement);
       for (const user of users) user.replacement = null;
-      options.loadFailed(ids, error);
+      options.loadFailed(ids, error, held.scope);
     });
   };
   return {
