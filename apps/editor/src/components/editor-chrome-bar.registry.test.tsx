@@ -81,7 +81,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   assetRegistry: state.registry,
   registryEpoch: state.registry?.generation ?? 0,
   graphsNeedCompile: state.scriptsStale,
-  collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: state.compileDiagnostics }),
+  compileGameScripts: async () => ({ bundles: [], diagnostics: state.compileDiagnostics }),
   checkOpenGraphs: state.checkOpenGraphs,
   sceneMode: state.sceneMode,
   setActiveDocument: state.setActiveDocument,

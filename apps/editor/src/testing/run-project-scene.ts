@@ -90,7 +90,7 @@ export async function runProjectScene(options: {
     project: document,
     createScope: (owner) => project.createAssetLoadScope(owner),
     traceExecution: true,
-    compile: (required, storedDocuments) => playContent.collectPlayPreviewScripts(required, undefined, document, { traceExecution: true, storedDocuments }),
+    compile: (required, storedDocuments) => playContent.compileGameScripts(required, undefined, document, { traceExecution: true, storedDocuments }),
     checkContent: playContent.checkPlayContent,
     ...(options.extensions ? { assertTrustGatedNodesAllowed: (findings) => project.extensions.assertTrustGatedNodesAllowed(findings) } : {}),
   };

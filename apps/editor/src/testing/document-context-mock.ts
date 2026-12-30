@@ -298,7 +298,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     writeAssetThumbnail: resolved,
     thumbnailVersions: createThumbnailVersionStore(),
     thumbnailsEnabled: false,
-    collectPlayPreviewScripts: async () => ({ bundles: [], diagnostics: [] }),
+    compileGameScripts: async () => ({ bundles: [], diagnostics: [] }),
     checkPlayContent: async () => [],
     checkOpenGraphs: async () => [],
     subscribeGraphChecks: unsubscribe,

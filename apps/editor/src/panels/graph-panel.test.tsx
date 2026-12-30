@@ -1960,7 +1960,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
 
     // Play from the Scene Layer reports the Class's rows into the Scene Layer's list, beside another asset's.
     await act(() => actions.openDocument({ kind: "scene-layer", path: hud.path, label: "Hud" }));
-    const play = await act(() => actions.collectPlayPreviewScripts());
+    const play = await act(() => actions.compileGameScripts());
     const unrelated = { severity: "warning" as const, code: "pin.missing_input", message: "Required input \"Asset\" is not connected", assetGuid: "assets/other.class.hasset", graphId: "graph:assets/other.class.hasset", nodeId: "create", pinId: "asset" };
     act(() => seen.validation!.setDiagnostics([...play.diagnostics, unrelated]));
     expect(rows()).toEqual(expect.arrayContaining([
