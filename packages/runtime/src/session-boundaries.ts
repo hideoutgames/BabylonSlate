@@ -285,7 +285,9 @@ export class SessionBoundaries {
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {
     if (!this.saveGameWorld) throw new SaveGameError("unavailable", "Select a default Save Game definition in Project Settings.");
-    if (!(actor instanceof Actor) || actor.world !== this.host.world() || actor.destroyed) {
+    // An actor spawned in the running tick phase enters the World as the phase ends, but is the script's already.
+    const world = this.host.world();
+    if (!(actor instanceof Actor) || actor.destroyed || (actor.world !== world && !world.isSpawnQueued(actor))) {
       throw new SaveGameError("invalid", "Register a live actor from this game session.");
     }
     this.saveGameWorld.register(actor, this.savedActors.has(actor), persistentId);
