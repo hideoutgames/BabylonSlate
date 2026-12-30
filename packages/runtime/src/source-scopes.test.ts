@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSourceScopes, type LoadedSources, type SourceScope } from "./source-scopes";
 
 const DEPS: Record<string, string[]> = { enemy: ["skin", "rock"], sign: ["face"] };
@@ -35,6 +35,10 @@ function scopes() {
     take: () => log.splice(0),
   };
 }
+beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+afterEach(() => { vi.useRealTimers(); });
+/** The time after which the sharers of a scope without an owner are handed over. */
+const pass = () => { vi.advanceTimersByTime(1000); };
 const settled = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 const ENEMY = new Set(["enemy", "skin", "rock"]);
 
@@ -91,6 +95,7 @@ it("uses the smallest scope that covers a load, and the oldest of equal ones", (
   // After a stop nothing is handed over: what stays is what the load uses.
   stop();
   scene(); later(); preload();
+  pass();
   expect(take()).toEqual(["free scene", "free later"]);
   actor();
   expect(take()).toEqual(["free preload"]);
@@ -107,6 +112,7 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
     scene();
+    pass();
     await settled();
     expect(take()).toEqual(["load skin"]);
     expect(held.holds("rock")).toBe(true);
@@ -119,11 +125,49 @@ describe("once the last owner of a scope left", () => {
     expect(held.holds("skin")).toBe(false);
   });
 
+  it("waits before it loads anything, and loads only for the sharers that are left by then", async () => {
+    const { held, own, take } = scopes();
+    const scene = own("scene", "level", "enemy", "skin", "rock", "sign", "face");
+    const first = held.share(["skin"])!, second = held.share(["sign"])!;
+    scene();
+    vi.advanceTimersByTime(600);
+    first();
+    // Until then it is shared as any other, and nobody who comes or goes makes the others wait longer.
+    const third = held.share(["rock"])!;
+    expect([take(), held.holds("skin")]).toEqual([[], true]);
+    vi.advanceTimersByTime(400);
+    expect(take()).toEqual(["load sign", "load rock"]);
+    second(); third();
+    expect(take()).toEqual(["abort sign", "abort rock", "free scene"]);
+  });
+
+  it("goes with its last sharer while it waits, and nothing comes of the wait", () => {
+    const { held, own, take } = scopes();
+    const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
+    scene(); actor();
+    expect(take()).toEqual(["free scene"]);
+    expect(vi.getTimerCount()).toBe(0);
+    pass();
+    expect(take()).toEqual([]);
+  });
+
+  it("loads nothing when a stop comes while it waits", () => {
+    const { held, own, take, stop } = scopes();
+    const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
+    scene();
+    stop();
+    pass();
+    expect(take()).toEqual([]);
+    actor();
+    expect(take()).toEqual(["free scene"]);
+  });
+
   it("loads each list of assets once, and one sharer's never waits for another's", async () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "level", "enemy", "skin", "rock", "sign", "face");
     const first = held.share(["skin", "rock"])!, second = held.share(["sign"])!, third = held.share(["rock", "skin"])!;
     scene();
+    pass();
     expect(take()).toEqual(["load skin+rock", "load sign"]);
     loads[1]!.finish();
     await settled();
@@ -143,8 +187,10 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock", "sign", "face"), enemy = held.share(["enemy"])!, sign = held.share(["sign"])!;
     scene();
+    pass();
     expect(take()).toEqual([]);
     enemy();
+    pass();
     expect(take()).toEqual(["load sign"]);
     loads[0]!.finish();
     await settled();
@@ -156,14 +202,17 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!, next = own("next", "level", "enemy", "skin", "rock");
     scene();
+    pass();
     expect(take()).toEqual(["free scene"]);
     next();
+    pass();
     expect(take()).toEqual(["load skin"]);
     loads[0]!.finish();
     await settled();
     // The replacement's owner is the actor now: another that shares it is left alone with it, and uses all of it.
     const other = held.share(["skin"])!;
     actor();
+    pass();
     expect(take()).toEqual(["free next"]);
     other();
     expect(take()).toEqual(["free skin"]);
@@ -173,12 +222,15 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "level", "enemy", "skin", "rock"), first = held.share(["enemy"])!, second = held.share(["enemy"])!;
     scene();
+    pass();
     loads[0]!.finish();
     await settled();
     held.share(["skin"]);
     first();
+    pass();
     expect(take()).toEqual(["load enemy", "free scene"]);
     second();
+    pass();
     expect(take()).toEqual(["load skin"]);
     loads[1]!.finish();
     await settled();
@@ -192,6 +244,7 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), first = held.share(["skin"])!, second = held.share(["skin"])!;
     scene(); first();
+    pass();
     expect(take()).toEqual(["load skin"]);
     second();
     expect(take()).toEqual(["abort skin", "free scene"]);
@@ -205,6 +258,7 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
     scene();
+    pass();
     loads[0]!.finish();
     actor();
     await settled();
@@ -216,6 +270,7 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), actor = held.share(["skin"])!;
     scene();
+    pass();
     expect([held.share(["skin"]), held.covers(["rock"]), held.holds("rock")]).toEqual([null, false, true]);
     const late = own("late", "skin");
     loads[0]!.finish();
@@ -228,6 +283,7 @@ describe("once the last owner of a scope left", () => {
     const { held, own, loads, take } = scopes();
     const scene = own("scene", "enemy", "skin", "rock"), first = held.share(["skin"])!, second = held.share(["rock"])!;
     scene();
+    pass();
     loads[0]!.fail("The file is damaged.");
     await settled();
     // The other's load is still under way.
@@ -236,6 +292,7 @@ describe("once the last owner of a scope left", () => {
     await settled();
     const third = held.share(["enemy"])!;
     second(); third();
+    pass();
     await settled();
     expect(take()).toEqual(["free rock"]);
     expect(held.covers(["enemy"])).toBe(true);
@@ -248,6 +305,7 @@ describe("once the last owner of a scope left", () => {
     const scene = own("scene", "enemy", "skin", "rock"), first = held.share(["skin"])!, second = held.share(["rock"])!;
     stop();
     scene(); first();
+    pass();
     expect(take()).toEqual([]);
     second();
     expect(take()).toEqual(["free scene"]);
@@ -262,16 +320,20 @@ describe("once the last owner of a scope left", () => {
     const starting = start();
     starting.during((event) => { if (event === "load skin") { starting.skin(); starting.rock(); } });
     starting.scene();
+    pass();
     expect(starting.take()).toEqual(["load skin", "abort skin", "free scene"]);
     // As the first load is aborted, the other goes too.
     const aborting = start();
     aborting.during((event) => { if (event === "abort skin") aborting.rock(); });
-    aborting.scene(); aborting.skin();
+    aborting.scene();
+    pass();
+    aborting.skin();
     expect(aborting.take()).toEqual(["load skin", "load rock", "abort skin", "abort rock", "free scene"]);
     // As the scope is released, its users go from where they are by then.
     const releasing = start();
     releasing.during((event) => { if (event === "free scene") { releasing.skin(); releasing.rock(); } });
     releasing.scene();
+    pass();
     for (const load of releasing.loads) load.finish();
     await settled();
     expect(releasing.take()).toEqual(["load skin", "load rock", "free scene", "free skin", "free rock"]);
