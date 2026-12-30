@@ -48,7 +48,6 @@ describe("cascadeSplit", () => {
   });
 
   it.each<[ShadowProfile, number[]]>([
-    ["low", [9.88, 23.39, 80]],
     ["medium", [8.5, 17.32, 50.97, 150]],
     ["high", [9.66, 22.36, 74.77, 250]],
     ["ultra", [10.87, 28.28, 106.37, 400]],
@@ -62,12 +61,15 @@ describe("cascadeSplit", () => {
     expect(Math.hypot(half, wide)).toBeGreaterThan(CASCADE_LOG_ANCHOR + half);
   });
 
-  it("leaves a single cascade's end, and stops a short range's first cascade half way to the second", () => {
+  it("keeps Babylon's mix at Low, where the first cascade would end later and draw the nearest shadows coarser", () => {
+    const { distance, cascades, mapSize } = normalizeShadowSettings({ profile: "low" });
+    const low = cascadeSplit({ ...VIEW, distance, cascades, tile: mapSize, anchor: CASCADE_LOG_ANCHOR });
+    expect(low).toMatchObject({ minDistance: 0, lambda: 0.7, firstEnd: null });
+    low.ends.forEach((end, index) => expect(end / 100).toBeCloseTo([8.67, 22.04, 80][index]!, 1));
+  });
+
+  it("leaves a single cascade's end", () => {
     expect(cascadeSplit({ ...VIEW, distance: 5000, cascades: 1, tile: 1024, anchor: 200 })).toMatchObject({ firstEnd: null, ends: [5000] });
-    // 2 m to 6 m in two cascades: ends at 3.46 m, half way to the second in the logarithm at 4.56 m, less than 1.445 times on.
-    const short = cascadeSplit({ ...VIEW, near: 199, distance: 600, cascades: 2, tile: 1024, anchor: 200 });
-    expect(short.ends[0]).toBeCloseTo(455.9, 0);
-    expect(short.ends[1]).toBeCloseTo(600, 6);
   });
 
   it.each<[string, Partial<CascadeSplitInput>]>([

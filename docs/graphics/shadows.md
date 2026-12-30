@@ -110,7 +110,7 @@ Cascades get longer with distance: the first ends 8 to 11 metres from the camera
 
 | Level | First cascade ends (m) | Second | Third | Fourth |
 | --- | --- | --- | --- | --- |
-| Low | 9.9 | 23.4 | 80 | |
+| Low | 8.7 | 22 | 80 | |
 | Medium | 8.5 | 17.3 | 51 | 150 |
 | High | 9.7 | 22.4 | 74.8 | 250 |
 | Ultra | 10.9 | 28.3 | 106 | 400 |

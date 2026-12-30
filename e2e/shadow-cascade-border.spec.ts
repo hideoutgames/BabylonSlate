@@ -14,7 +14,7 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 const borders = [
   { level: "medium", border: 0, ends: 8.5, strip: 65, softer: 1.25, change: 0.035 },
   { level: "medium", border: 1, ends: 17.32, strip: 88, softer: 3, change: 0.13 },
-  { level: "low", border: 0, ends: 9.88, strip: 79, softer: 1.25, change: 0.04 },
+  { level: "low", border: 0, ends: 8.67, strip: 86, softer: 1.25, change: 0.04 },
 ] as const;
 
 for (const { level, border, ends, strip, softer, change } of borders)
