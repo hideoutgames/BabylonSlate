@@ -1,12 +1,110 @@
 # Audit of the gameplay systems
 
-Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a checkpoint.** Every area but Physics and collision has a result for each page, and its fixes and page corrections are reviewed and on this branch. Physics is still handing over: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
+Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. The code's head is `a29e3d08`.
 
-"What checked it before" is found by searching the browser specs, the Feature Test starter and the unit tests for the node's id or the component's class. A test that reaches a feature some other way is not found, so "nothing" means that no test names it.
+**Where it stopped:** at the owner's checkpoint. All 267 pages have a result, so no row is unreached. 12 are only partly checked, and many that work were read against the code and its existing tests, not run. Each row of the ledger says which. The list of what is still open is below.
+
+**What to take:** the commits after `7a103c31`, without the ones that start "Handoff only". Those sit in between.
+
+| Result | Pages |
+| --- | --- |
+| Works as the page says | 198 |
+| Page corrected | 28 |
+| Fault fixed | 16 (14 faults) |
+| Fault for the owner | 13 (15 questions) |
+| Partly checked | 12 |
+
+A page with both a fault and a correction is counted once, by the more important one.
+
+**The most important for the owner**
+1. A lift or door that a script moves goes through what it should carry or push (question 1).
+2. Saving stops working once a save field names an actor that is gone (question 2).
+3. A character keeps walking after a pause menu (question 3).
+4. A Jump cancels the launch of a launch pad (question 4).
+
+## Faults fixed
+
+By how much a user would mind. Each test failed before its fix.
+
+| Fault | Commit | Test and its time here |
+| --- | --- | --- |
+| **A save could never be loaded** once it held an actor of a Class without a script. Saving worked. | `6fb2b848` | `save-game-runtime.test.ts`, 2 cases of 11 ms |
+| **The game froze for good** when a Streamed sound with low pitch met a strong Doppler shift: the browser refuses the speed. | `493f1e6d` | `babylon-audio-backend.test.ts`, 8 ms |
+| **A button clicked by itself:** holding Space on a focused 2D Button and switching windows, or unplugging the gamepad, ran On Click. | `a169ed75` | `scene-layer-focus.test.ts` 7 ms, `resolver.test.ts` 9 ms, `input-capture.test.ts` 15 and 2 ms |
+| **A character could not jump while it pressed into a wall,** with a Dynamic Rigid Body, at 2D walls and walls that lean a little. | `ad83153d` | `movement-body.test.ts`, 6 cases |
+| **A paused sound went on in the wrong place:** looping Streamed music started over, and a sound at double pitch repeated part of itself. | `cdc9bec0` | `babylon-audio-backend.test.ts`, 6 ms, and measured in a browser |
+| **Change Scene on every Tick never finished:** 75 loads in 150 ticks. The page calls it safe. | `0a89f73d` | `scene-realization.test.ts`, 80 ms |
+| **Move to reported Success** right under a destination on the floor above, and in mid-air. | `3ddf6c75` | `move-to-result.test.ts`, 2 cases |
+| **A right click opened the browser's own menu** over a Preview Build and an exported game. | `5c1c3a7a` | `input-capture.test.ts`, 6 ms |
+| **A sound played again during a game pause was heard.** | `b43f0622` | `game-pause.test.ts`, 12 and 14 ms |
+| **Landed and Left Ground were skipped** when a jump was pressed just before landing, with a Dynamic Rigid Body. | `e6d21980` | `movement-body.test.ts`, 8 cases |
+| **A Class, Asset or Actor Reference save field could not be set to None.** In a migration the whole load failed. | `48ea4eda` | `script-host-save-game.test.ts`, 7 and 4 ms |
+| **Register Save Actor failed** for an actor spawned in the same Event Tick. | `d01b5089` | `save-game-runtime.test.ts`, 25 ms |
+| **A locked axis did not stop a moving 2D body.** | `ab1cbd86` | `axis-locks.test.ts`, 1 case |
+| **Get Device Motion had its rotation rates on the wrong axes.** | `ceaca7ad` | `input-capture.test.ts`, 9 ms |
+
+The whole of `movement-body.test.ts` takes 5.6 s with its start. No time was taken for the single cases there, in `move-to-result.test.ts` and in `axis-locks.test.ts`.
+
+## Questions for the owner
+
+Nothing here is changed. Every one was seen in a run.
+
+| | What happens | Options | Recommendation |
+| --- | --- | --- | --- |
+| 1 | **A Kinematic body moved with Set Actor Location goes through Dynamic bodies.** At 120 units a second a 3D lift leaves its crate behind, and a door passes through one. The Physics page recommends Kinematic for exactly that. Attaching the platform to an empty parent and moving the parent works at every speed. | Treat a short move of a Kinematic body as motion, and leave Teleport as a jump; or document the parent | The first |
+| 2 | **Save Game fails from then on** when an Actor Reference save field names an actor that was destroyed or left behind by a Change Scene. The message does not say which field. Saved variables like this are saved as empty. | Save it as empty always; only if the actor once existed; or document the refusal | The second |
+| 3 | **An input let go during Set Game Paused never runs Released,** so a character that stops on Released walks on after a pause menu. | Run it on resume; run it as the pause begins, as Layers Only does; or keep it, documented | As the pause begins. A game that expects a held key to carry on would change. |
+| 4 | **Jump cancels an upward launch** without a Dynamic Rigid Body: a launch to 1,225 units reaches 270 with a Jump in the same frame. | Never let a jump lower the upward speed; add the two; or document it | The first |
+| 5 | **Change Scene stops every sound,** also music of the Game Instance. The pages say so now. | Leave it; or keep sounds whose owner stays | The second, later |
+| 6 | **Teleport's Reset Velocity does nothing** for a character without a Dynamic Rigid Body: after a fall it goes on falling as fast. | Reset it there too; or keep it, documented | Reset it |
+| 7 | **Move Character in 3D moves a fixed capsule** of radius 40 and height 180, whatever the Collider. A box 2 m wide ends 59 units inside a wall. The page says so now. | Use the Collider's shape; fit a capsule to it; or keep it | Fit a capsule |
+| 8 | **Movement Started and Stopped flicker** while a character without a Rigid Body jumps against a 2D wall. | Count less than 1 unit a second as standing still (tried, it helps); or leave it | The first. Something slower than 1 cm a second then counts as standing still. |
+| 9 | **More than 32 sounds that wait for the first click** lose the oldest, often the music. | Document it; raise the limit; or drop by the voice limit's order | The last |
+| 10 | **Turning Movement off lets a Dynamic Rigid Body slide on** while Speed reads 0. The page says it slides. | Brake it; let Speed read the real speed; or keep it | At least the real speed |
+| 11 | **Find Path to keeps the height of its two ends,** though its page says that they snap onto the mesh. | Snap them; or change the page | Snap them |
+| 12 | **Spawned actors are saved without Register Save Actor,** though two pages say they need it. | Correct the pages; or require it | Correct the pages, since requiring it would drop actors from games that work |
+| 13 | **One locked rotation axis in 3D does not hold** while the body turns about the others. Two or three hold. | Clear the turning about it at each step; or document it | Clear it. A trial brought about 80 degrees in 300 steps down to under 1 in free space, but hard contacts still leaked up to 37. |
+| 14 | **Set Actor Enable Collision does not reach a limp ragdoll's bones.** | Follow the page; or document it | Document it, since games that let a dead character go limp rely on it |
+| 15 | **Very slow 3D bodies stop by themselves,** below about 10 to 15 units a second. It looks built into the physics engine, and the pages say so now. | Keep it; or work around it | Keep it |
+
+## Still open
+
+- **Lifts and doors moved by a Tween** probably share question 1. Not run.
+- **A Class that holds only variables ships without a script.** From the code, the game may then not know its variables or its parent Class. It was not tried and deserves its own look.
+- **Rumble that is longer than the browser allows** might not run at all. Not confirmed.
+- **No row for them, only read:** the voice limit and memory budget, the reverb scales, the Occlusion switch, clip weights, and falloff shapes other than Linear.
+- **Partly checked, and why:** the notes of these rows in the ledger say what was only read.
+- **Stand-ins:** the gamepad, the motion sensors and the loss of the window were simulated. Nothing ran on a phone or tablet, or in Safari or Firefox.
+- **A browser test for saves, streaming and Change Scene** was written and not finished: it passed in Play and failed in a Preview Build on its own selector. It is not on the branch.
+- **Early in the Input area** four short scripts opened the browser outside the shared test queue, to read its sensor axes.
+
+## Checks
+
+All on `a29e3d08`, with the work of all five areas together.
+
+| Check | Result |
+| --- | --- |
+| Unit tests, 151 files: the changed ones and those of movement, physics, input, saves, scenes, timers, audio, navigation, Play and the player | 2,680 passed, 13 skipped |
+| Browser, 21 spec files of these systems and the documentation | 47 passed |
+| `pnpm test:tooling` | 283 passed |
+| Type checks: core, input, physics, runtime, render, player, the editor's four programs | Pass |
+| eslint on changed files, and the public hygiene check | Pass |
+
+New browser tests: `movement-navigation.spec.ts` and `physics-inspector.spec.ts`. Both set components in the Inspector and hold Play and a Preview Build to the values.
+
+**`mouse-look.spec.ts` fails on this machine with and without this work,** two of two times each: once at a low frame rate, once because the browser crashed. Turning the view with the locked mouse is therefore not confirmed here. The full CI should run it.
+
+**Merging with the first-frame work:** `agent/first-frame-world-s8a13` was not combined with this branch.
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
+
+## Ledger
+
+"What checked it before" is found by searching the browser specs, the Feature Test starter and the unit tests for the node's id or the component's class. A test that reaches a feature some other way is not found, so "nothing" means that no test names it. The column was made anew at the end, so it includes the tests added here.
 
 | Area | Pages | Reached |
 | --- | --- | --- |
-| Physics and collision | 43 | 10 |
+| Physics and collision | 43 | 43 |
 | Movement and AI navigation | 34 | 34 |
 | Input | 50 | 50 |
 | Save Game, Scenes, Game Instance, Global Events, timers | 114 | 114 |
@@ -16,49 +114,49 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **Stopping at a
 
 | Page | Kind | What checked it before | Result |
 | --- | --- | --- | --- |
-| [Physics](../../docs/physics/index.md) | guide | read as a whole | not reached |
-| [Collision](../../docs/physics/collision.md) | guide | read as a whole | not reached |
-| [Constraints and Ragdolls](../../docs/physics/constraints.md) | guide | read as a whole | not reached |
-| [Rigid Body](../../docs/components/rigid-body.md) | component | browser: code-components, inspector-scroll-memory and 10 more; Feature Test: ai, physics and 4 more; unit: 102 files | not reached |
-| [Collider](../../docs/components/collider.md) | component | browser: code-components, movement-navigation and 7 more; Feature Test: ai, physics and 4 more; unit: 110 files | not reached |
-| [Blocking Volume](../../docs/components/blocking-volume.md) | component | Feature Test: physics; unit: 16 files | not reached |
-| [Physics Constraint](../../docs/components/physics-constraint.md) | component | Feature Test: physics, two-d; unit: 17 files | not reached |
-| [Ragdoll](../../docs/components/ragdoll.md) | component | browser: ragdoll; Feature Test: physics; unit: 14 files | not reached |
-| [Cable](../../docs/components/cable.md) | component | Feature Test: world; unit: 19 files | not reached |
-| [Water Buoyancy](../../docs/components/water-buoyancy.md) | component | Feature Test: world; unit: 12 files | not reached |
-| [Spring Arm](../../docs/components/spring-arm.md) | component | browser: mouse-look, play-touch-trace; Feature Test: portals, rendering and 1 more; unit: 22 files | not reached |
+| [Physics](../../docs/physics/index.md) | guide | read as a whole | fault for the owner. run: rate, step limit, dilation, pause, volumes, layers hold; a Kinematic body moved by Set Actor Location at 120 or more goes through crates |
+| [Collision](../../docs/physics/collision.md) | guide | read as a whole | partly checked. run in 3D and 2D: pairs, Overlap response, hits per step, channels, start inside, Ignore Self; presets and layer settings only read |
+| [Constraints and Ragdolls](../../docs/physics/constraints.md) | guide | read as a whole | works. run: every kind, limits, a destroyed end, Enabled off; ragdoll start and impulse; the 3D limit gives about 1 degree under load |
+| [Rigid Body](../../docs/components/rigid-body.md) | component | browser: code-components, inspector-scroll-memory and 11 more; Feature Test: ai, physics and 4 more; unit: 102 files | page corrected. run and in a browser: settings, locks, damping, mass; the page now names top speeds and the rest speed. One 3D rotation lock: see its node |
+| [Collider](../../docs/components/collider.md) | component | browser: code-components, movement-navigation and 8 more; Feature Test: ai, physics and 4 more; unit: 110 files | partly checked. run and in a browser: shape, radius, trigger, friction 0, responses; defaults match the schema; Sprite Collision, navigation, light only read |
+| [Blocking Volume](../../docs/components/blocking-volume.md) | component | Feature Test: physics; unit: 16 files | works. run in 3D: a scaled and turned volume stops a crate where its box ends; a trigger beside it read in an existing test |
+| [Physics Constraint](../../docs/components/physics-constraint.md) | component | browser: physics-inspector; Feature Test: physics, two-d; unit: 17 files | partly checked. run in 3D and 2D and in a browser: kinds, target, anchors, limits, reports; frame rotations and duplicating a pair only read |
+| [Ragdoll](../../docs/components/ragdoll.md) | component | browser: ragdoll; Feature Test: physics; unit: 14 files | fault for the owner. run: Set Actor Enable Collision off leaves the bones colliding. Page now says which nodes reach a ragdoll; Bone Names only read |
+| [Cable](../../docs/components/cable.md) | component | Feature Test: world; unit: 19 files | page corrected. run: ends follow a moved target; a destroyed target moves the end to the cable's own End Position, which the page now says; rest by existing tests |
+| [Water Buoyancy](../../docs/components/water-buoyancy.md) | component | Feature Test: world; unit: 12 files | partly checked. run: Volume, 0.002 for 1 kg, sinking, Offset, off, first enabled wins, waves, current; removal volume and Movement beside it only read |
+| [Spring Arm](../../docs/components/spring-arm.md) | component | browser: mouse-look, play-touch-trace; Feature Test: portals, rendering and 1 more; unit: 22 files | partly checked. its probe tests run: walls, triggers ignored, return speed; defaults and ranges match the schema; lag and the editor only read |
 | [Add Force](../../docs/scripting/class/add-force.md) | node | browser: graph-node-tooltips; Feature Test: physics; unit: 2 files | page corrected. run: 100 for a second gives a 4 kg body 25 in 2D but 0 in 3D, where Havok stops very slow bodies; the page now says so |
-| [Add Impulse](../../docs/scripting/class/add-impulse.md) | node | Feature Test: physics; unit: 5 files | not reached |
+| [Add Impulse](../../docs/scripting/class/add-impulse.md) | node | Feature Test: physics; unit: 5 files | works. run: at rest, paused, on Movement and on a ragdoll; Begin Play and the warnings by its tests |
 | [Add Torque](../../docs/scripting/class/add-torque.md) | node | unit: 2 files | works. run in 3D and 2D: spin after one second matches the box's mass and size, the body does not move |
-| [Box Overlap Actors](../../docs/scripting/class/box-overlap-actors.md) | node | Feature Test: physics | not reached |
-| [Box Trace](../../docs/scripting/class/box-trace.md) | node | unit: 2 files | not reached |
-| [Capsule Overlap Actors](../../docs/scripting/class/capsule-overlap-actors.md) | node | nothing | not reached |
-| [Capsule Trace](../../docs/scripting/class/capsule-trace.md) | node | unit: 1 files | not reached |
-| [Event On Begin Overlap](../../docs/scripting/class/event-on-begin-overlap.md) | node | browser: qa-animation-overlap; Feature Test: physics; unit: 12 files | not reached |
-| [Event On End Overlap](../../docs/scripting/class/event-on-end-overlap.md) | node | unit: 6 files | not reached |
-| [Event On Hit](../../docs/scripting/class/event-on-hit.md) | node | unit: 13 files | not reached |
-| [Event Physics Tick](../../docs/scripting/class/event-physics-tick.md) | node | Feature Test: physics; unit: 3 files | not reached |
-| [Get Actor Enable Collision](../../docs/scripting/class/get-actor-enable-collision.md) | node | nothing | not reached |
+| [Box Overlap Actors](../../docs/scripting/class/box-overlap-actors.md) | node | Feature Test: physics; unit: 1 files | page corrected. run in 3D and 2D: turned, zero size, channels, 64 at most, collision off; the page now says the caller is listed too |
+| [Box Trace](../../docs/scripting/class/box-trace.md) | node | unit: 2 files | works. run in 3D and 2D: turned, inside, no length, zero and negative size, a miss, ignored actors |
+| [Capsule Overlap Actors](../../docs/scripting/class/capsule-overlap-actors.md) | node | unit: 1 files | page corrected. run in 3D and 2D: turned, channels by its box twin, 64 at most, collision off; the page now says the caller is listed too |
+| [Capsule Trace](../../docs/scripting/class/capsule-trace.md) | node | unit: 1 files | works. run in 3D and 2D: turned, inside, no length, Half Height 0, negative Radius, a miss |
+| [Event On Begin Overlap](../../docs/scripting/class/event-on-begin-overlap.md) | node | browser: qa-animation-overlap; Feature Test: physics; unit: 12 files | page corrected. run in 3D and 2D: once on both actors, at Play start, again after leaving; an Overlap response raises it too, which the page now says |
+| [Event On End Overlap](../../docs/scripting/class/event-on-end-overlap.md) | node | unit: 6 files | works. run in 3D and 2D: other actor destroyed, teleported or its collision off; Instigator then names the destroyed actor |
+| [Event On Hit](../../docs/scripting/class/event-on-hit.md) | node | unit: 13 files | works. run in 3D and 2D: 60 hits in 60 steps on both actors, normals toward the other, Generate Hit Events off silences one side |
+| [Event Physics Tick](../../docs/scripting/class/event-physics-tick.md) | node | Feature Test: physics; unit: 3 files | works. its tests run: once per step at any frame rate, step length with dilation, pause, order; not in a browser |
+| [Get Actor Enable Collision](../../docs/scripting/class/get-actor-enable-collision.md) | node | unit: 1 files | works. run in 3D and 2D: off, on again, on again after a Scene change; an empty Target reads false and logs an error |
 | [Get Lock Position](../../docs/scripting/class/get-lock-position.md) | node | unit: 1 files | works. run in 3D and 2D: reads what was set; an empty Target reads false and logs an error |
-| [Get Lock Rotation](../../docs/scripting/class/get-lock-rotation.md) | node | nothing | works. run in 3D and 2D: reads what was set |
-| [Get Motion Type](../../docs/scripting/class/get-motion-type.md) | node | nothing | works. run in 3D and 2D: each type after Set Motion Type; Static without a Rigid Body |
-| [Get Physics Angular Velocity in Degrees](../../docs/scripting/class/get-physics-angular-velocity-in-degrees.md) | node | nothing | works. run in 3D and 2D: degrees per second after a set, damping and a torque |
-| [Get Physics Linear Velocity](../../docs/scripting/class/get-physics-linear-velocity.md) | node | Feature Test: physics; unit: 1 files | not reached |
-| [Line Trace](../../docs/scripting/class/line-trace.md) | node | Feature Test: physics; unit: 7 files | not reached |
-| [Move Character](../../docs/scripting/class/move-character.md) | node | unit: 2 files | not reached |
-| [Multi Line Trace](../../docs/scripting/class/multi-line-trace.md) | node | unit: 2 files | not reached |
-| [Multi Sphere Trace](../../docs/scripting/class/multi-sphere-trace.md) | node | unit: 1 files | not reached |
-| [Set Actor Enable Collision](../../docs/scripting/class/set-actor-enable-collision.md) | node | nothing | not reached |
-| [Set Collider Box Shape](../../docs/scripting/class/set-collider-box-shape.md) | node | unit: 1 files | not reached |
-| [Set Collider Capsule Shape](../../docs/scripting/class/set-collider-capsule-shape.md) | node | unit: 1 files | not reached |
-| [Set Collider Sphere Shape](../../docs/scripting/class/set-collider-sphere-shape.md) | node | unit: 1 files | not reached |
+| [Get Lock Rotation](../../docs/scripting/class/get-lock-rotation.md) | node | unit: 1 files | works. run in 3D and 2D: reads what was set |
+| [Get Motion Type](../../docs/scripting/class/get-motion-type.md) | node | unit: 1 files | works. run in 3D and 2D: each type after Set Motion Type; Static without a Rigid Body |
+| [Get Physics Angular Velocity in Degrees](../../docs/scripting/class/get-physics-angular-velocity-in-degrees.md) | node | unit: 1 files | works. run in 3D and 2D: degrees per second after a set, damping and a torque |
+| [Get Physics Linear Velocity](../../docs/scripting/class/get-physics-linear-velocity.md) | node | Feature Test: physics; unit: 1 files | page corrected. run: Dynamic reads right; a Movement capsule reads its speed and a Kinematic body placed by a script zero, which the page now says |
+| [Line Trace](../../docs/scripting/class/line-trace.md) | node | Feature Test: physics; unit: 7 files | page corrected. run in 3D and 2D: inside, reversed, ignored, scaled and parented actors; a trace of no length hits nothing, which the page now says |
+| [Move Character](../../docs/scripting/class/move-character.md) | node | unit: 2 files | fault for the owner. run: in 3D it moves a fixed capsule, 40 by 180, not the actor's Collider, so a 2 m box ends 59 units inside a wall; the page now says so |
+| [Multi Line Trace](../../docs/scripting/class/multi-line-trace.md) | node | unit: 2 files | works. run in 3D and 2D: nearest first both ways, once per actor, Ignore Self on and off |
+| [Multi Sphere Trace](../../docs/scripting/class/multi-sphere-trace.md) | node | unit: 1 files | works. run in 3D and 2D: nearest first in each channel, 64 actors at most |
+| [Set Actor Enable Collision](../../docs/scripting/class/set-actor-enable-collision.md) | node | unit: 1 files | fault for the owner. run in 3D and 2D: blocks, queries, events and Scene change hold; an active ragdoll's bones go on colliding |
+| [Set Collider Box Shape](../../docs/scripting/class/set-collider-box-shape.md) | node | unit: 1 files | works. run in 3D and 2D on a live body: size at once, negative and zero sides, wrong and empty Target |
+| [Set Collider Capsule Shape](../../docs/scripting/class/set-collider-capsule-shape.md) | node | unit: 1 files | works. run in 3D and 2D on a live body: size at once, Half Height 0 is a sphere, negative Radius |
+| [Set Collider Sphere Shape](../../docs/scripting/class/set-collider-sphere-shape.md) | node | unit: 1 files | works. run in 3D and 2D on a live body: size at once |
 | [Set Lock Position](../../docs/scripting/class/set-lock-position.md) | node | unit: 1 files | fault fixed. run in 3D and 2D: 2D body kept its speed along an axis locked while moving; now it stops. Teleport, unlock, forces, Static and back also run |
-| [Set Lock Rotation](../../docs/scripting/class/set-lock-rotation.md) | node | nothing | fault for the owner. run in 3D and 2D: with one axis locked in 3D the body still turns about it when it spins about others; two or three hold. 2D spin kept when locked: fixed |
-| [Set Motion Type](../../docs/scripting/class/set-motion-type.md) | node | unit: 1 files | not reached |
+| [Set Lock Rotation](../../docs/scripting/class/set-lock-rotation.md) | node | unit: 1 files | fault for the owner. run in 3D and 2D: with one axis locked in 3D the body still turns about it when it spins about others; two or three hold. 2D spin kept when locked: fixed |
+| [Set Motion Type](../../docs/scripting/class/set-motion-type.md) | node | unit: 2 files | fault for the owner. run in 3D and 2D: each type holds or falls from rest; a Kinematic body a script moves at 120 or more does not push, see Physics |
 | [Set Physics Angular Velocity in Degrees](../../docs/scripting/class/set-physics-angular-velocity-in-degrees.md) | node | unit: 1 files | works. run in 3D and 2D: 90 degrees a second for a second, Add to Current; the warning by an existing test |
 | [Set Physics Linear Velocity](../../docs/scripting/class/set-physics-linear-velocity.md) | node | unit: 1 files | works. run in 3D and 2D: replace, on a body at rest and on a locked axis; the warning by an existing test |
-| [Sphere Overlap Actors](../../docs/scripting/class/sphere-overlap-actors.md) | node | Feature Test: scene-layers; unit: 2 files | not reached |
-| [Sphere Shape Sweep](../../docs/scripting/class/sphere-shape-sweep.md) | node | unit: 2 files | not reached |
+| [Sphere Overlap Actors](../../docs/scripting/class/sphere-overlap-actors.md) | node | Feature Test: scene-layers; unit: 2 files | page corrected. run in 3D and 2D: channels, zero and negative Radius, 70 actors found; the page now says the caller is listed too |
+| [Sphere Shape Sweep](../../docs/scripting/class/sphere-shape-sweep.md) | node | unit: 2 files | works. run in 3D and 2D: inside, no length, negative Radius, a miss, channels by Multi Sphere Trace |
 
 ### Movement and AI navigation
 
