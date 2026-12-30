@@ -508,6 +508,25 @@ describe("Scene Layer slots in Play", () => {
     } finally { session.runtime.stop(); }
   });
 
+  it("sets the padding of an actor's root layout box through the actor, as through the box", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [
+      createActor("list", "list", { classId: "SceneLayerActor", components: [{ id: "box", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 300, paddingLeft: 5 } }] }),
+      createActor("item", "item", { classId: "SceneLayerActor", parentId: "list", components: [{ id: "slider", classId: "2DSliderComponent", properties: {} }] }),
+    ];
+    const session = play(layer);
+    try {
+      const list = session.world.findActor(`${session.liveLayer.guid}:list`)!, box = list.components[0]!;
+      expect(scriptLayoutBlock(session.world, list, "container")).toMatchObject({ padding: { x: 5, y: 0, z: 0, w: 0 }, sizeToContent: false });
+      setScriptLayoutBlock(list, "container", { padding: { x: 50, y: 40, z: 50, w: -1 } }, (owner, name, value) => owner.setVariable(name, value), session.world);
+      session.runtime.tick();
+      expect(list.getVariable("layoutContainer")).toBeUndefined();
+      for (const target of [list, box]) expect(scriptLayoutBlock(session.world, target, "container")).toMatchObject({ padding: { x: 50, y: 40, z: 50, w: 0 } });
+      // The item fills the box's width less its padding, from the top less its padding.
+      expect(session.rect("item", "slider")).toMatchObject({ width: 300, y: 80 });
+    } finally { session.runtime.stop(); }
+  });
+
   it("reads the defaults for an object that is no layer element, such as a Scene Layer Script's Self", () => {
     const session = play(createDefaultSceneLayer());
     try {
