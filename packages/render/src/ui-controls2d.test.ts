@@ -167,11 +167,11 @@ describe("SceneLayer controls", () => {
     const { input, visual, events, key } = setup(classId, { options: ["a", "b", "c"], selectedIndex: 0, value: 3 });
     input.syncFocus(visual.mesh, true);
     const hold = (name: string) => { events.length = 0; key(name); expect([key(name, false, true), key(name, false, true)]).toEqual([true, true]); return events.map(event => event.action); };
-    const once = { "2DDropdownComponent": ["expand"], "2DSliderComponent": [] }[classId] ?? ["change", "commit"];
+    const once = [...{ "2DDropdownComponent": ["expand"], "2DSliderComponent": [] }[classId] ?? ["change", "commit"], "activate"];
     expect(hold("Enter")).toEqual(once);
     if (classId === "2DDropdownComponent") { hold("ArrowDown"); expect(visual.properties.selectedIndex).toBe(2); }
     if (classId === "2DSliderComponent") { hold("ArrowRight"); expect(visual.properties.value).toBe(6); }
-    if (once.length === 2) expect(visual.properties.checked).toBe(true);
+    if (once.length === 3) expect(visual.properties.checked).toBe(true);
   });
 
   it("keeps a Toggle's knob inside a Toggle that is taller than wide", () => {
@@ -273,7 +273,7 @@ describe("SceneLayer controls", () => {
     input.syncExpanded(visual.mesh, false);
     expect([visual.expanded, events]).toEqual([false, []]);
     for (const press of ["Enter", "Escape", " ", " "]) key(press);
-    expect(events.map(({ action }) => action)).toEqual(["expand", "collapse", "expand", "collapse"]);
+    expect(events.map(({ action }) => action)).toEqual(["expand", "activate", "collapse", "expand", "activate", "collapse", "activate"]);
   });
 
   it("reports that Escape closes something only while the focused Dropdown is open", () => {

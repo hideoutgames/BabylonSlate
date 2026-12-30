@@ -600,6 +600,9 @@ export class SceneLayerOverlay {
       }
     } else if (this.deps.admission.canTickActor(actor)) {
       if (message.action === "blur") this.focus.clearFocus(component);
+      else if (message.action === "activate") {
+        if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
+      }
       else this.deps.uiControls.input(component, message);
     }
     // After every update the text caused, refused or not: the view ignores what it hears of a text until then.
