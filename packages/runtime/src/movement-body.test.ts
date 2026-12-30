@@ -237,6 +237,24 @@ describe.each(NATIVE)("A Rigid Body steered by Movement on %s", (kind) => {
     expect(w).toBeCloseTo(1, 5);
   });
 
+  it.each([0, 5, -5])("stands on the floor and jumps while it holds toward a wall that leans by %s degrees", async (degrees) => {
+    const { hero, solid, tick, events } = await scene(kind);
+    const wall = solid("wall", { x: 3.5, y: 2 }, { x: 0.5, y: 4 });
+    const half = (degrees * Math.PI) / 360;
+    Object.assign(wall.transform.rotation, { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) });
+    const walker = hero("hero", 0, 0.95, { motionType: "dynamic" });
+    tick(30);
+    walker.push(1);
+    tick(60);
+    events.length = 0;
+    for (let i = 0; i < 30; i++) { tick(); expect(walker.grounded()).toBe(true); }
+    expect(events.filter((event) => event === "onMovementLeftGround" || event === "onMovementLanded")).toEqual([]);
+    walker.send("jumpMovement");
+    tick(20);
+    expect(walker.at().y).toBeGreaterThan(1.8);
+    expect(walker.grounded()).toBe(false);
+  });
+
   it("frees the body to tumble once Movement is removed", async () => {
     const { hero, physics, world, backend, is3d } = await scene(kind);
     const walker = hero("hero", 0, 3, { motionType: "dynamic" }, {}, [
