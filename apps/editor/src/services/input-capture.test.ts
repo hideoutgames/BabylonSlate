@@ -142,14 +142,14 @@ describe.each([
     canvas.dispatchEvent(key("keydown", "KeyW"));
     handle.ring.drain();
     input.focus();
-    expect(handle.ring.drain()).toEqual([{ kind: "key", tick: 7, code: "KeyW", phase: "up" }]);
+    expect(handle.ring.drain()).toEqual([{ kind: "key", tick: 7, code: "KeyW", phase: "cancel" }]);
     input.dispatchEvent(key("keyup", "KeyW"));
     expect(handle.ring.drain()).toEqual([]);
     canvas.focus();
     canvas.dispatchEvent(key("keydown", "KeyW"));
     handle.ring.drain();
     window.dispatchEvent(new Event("blur"));
-    expect(handle.ring.drain()).toEqual([{ kind: "key", tick: 7, code: "KeyW", phase: "up" }]);
+    expect(handle.ring.drain()).toEqual([{ kind: "key", tick: 7, code: "KeyW", phase: "cancel" }]);
     window.dispatchEvent(key("keyup", "KeyW"));
     expect(handle.ring.drain()).toEqual([]);
   });
@@ -228,8 +228,9 @@ describe.each([
       document.dispatchEvent(new Event("visibilitychange"));
       const released = handle.ring.drain();
       expect(released.map(event => `${event.kind}:${"phase" in event ? event.phase : ""}`)).toEqual([
-        "key:up", "pointer:cancel", "touchAxis:", "gamepad:",
+        "key:cancel", "pointer:cancel", "touchAxis:", "gamepad:",
       ]);
+      expect(released.at(-1)).toMatchObject({ axes: [0], buttons: [0], cancelled: true });
       const state = resolver.resolve(released);
       expect([state.actions.Keyboard.held, state.actions.Pointer.held, state.actions.Pad.held]).toEqual([false, false, false]);
       expect(state.axes).toEqual({ Stick: 0, Touch: 0 });

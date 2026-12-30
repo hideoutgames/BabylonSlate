@@ -431,6 +431,26 @@ describe("SceneLayer focus navigation", () => {
     expect(f.events).toEqual([]);
   });
 
+  it("ends a press the player did not let go of with On Press End alone, and takes the next one as usual", () => {
+    const pad = (button: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [], buttons: [button] });
+    for (const [press, end] of [
+      [key("Enter", "down"), { kind: "key", tick: 0, code: "Enter", phase: "cancel" }],
+      [pad(1), { ...pad(0), cancelled: true }],
+      [pad(1), { kind: "gamepadDisconnect", tick: 0, gamepadIndex: 0 }],
+    ] as Array<[RawInputEvent, RawInputEvent]>) {
+      const f = fixture();
+      f.add("a", 0, 0, { focusInitial: true });
+      f.tick();
+      f.tick([press]);
+      f.tick([end]);
+      f.tick();
+      expect(f.events).toEqual(["a-focus:onFocusEnter", "a-focus:onPressStart", "a-focus:onPressEnd"]);
+      f.tick([press]);
+      f.tick([press.kind === "key" ? key("Enter", "up") : pad(0)]);
+      expect(f.events.slice(3)).toEqual(["a-focus:onPressStart", "a-focus:onPressEnd", "a-focus:onFocusActivate", "a-focus:onClick"]);
+    }
+  });
+
   it("repeats held gamepad directions on the configured delay, wraps, and activates generic focus targets", () => {
     const f = fixture({ repeatDelay: 0.3, repeatInterval: 0.1, wrap: true });
     const a = f.add("a", 0, 0, { focusInitial: true });
