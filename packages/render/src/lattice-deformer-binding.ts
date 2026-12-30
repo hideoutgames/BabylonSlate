@@ -76,7 +76,7 @@ export function effectDeforms(effect: Effect): boolean {
   if (deforms === undefined) deforming.set(effect, (deforms = /^#define HAPTIC_LATTICE\b/m.test(effect.defines)));
   return deforms;
 }
-/** Babylon's sign of a mesh's world matrix, which every pass that culls by winding asks. */
+/** Babylon's sign of a mesh's world matrix, which the passes that cull by winding ask. */
 type Determined = { _getWorldMatrixDeterminant(): number };
 /** The meshes whose winding is turned round, each with the cage that turns it. */
 const turnedBy = new WeakMap<AbstractMesh, LatticeBinding>();
@@ -94,16 +94,17 @@ type Draws = {
   _getDrawSideOrientation(material: Material, effectiveMesh?: AbstractMesh): number;
 };
 const drawsOf = (mesh: unknown) => Object.getPrototypeOf(mesh) as Draws;
-/** The sub-mesh `Mesh.render` is drawing, of a mesh that `drawTurned` stands in for. */
+/** The sub-mesh `Mesh.render` is drawing, of a mesh that `renderTurned` stands in for. */
 let drawing: SubMesh | undefined;
 /** While that draw takes its winding: its program knows no cage, so it draws the mesh as it is. */
 let drawsUndeformed = false;
 /**
  * Stand in for `Mesh.render` and the winding it takes, on a mesh that draws one a cage turned. A colour or geometry pass
  * goes on drawing a Material's previous program while the one with the cage compiles (`variant-swaps.ts`): such a draw
- * keeps the mesh's own winding. A shadow map, an outline and a pick have no previous program: they draw once the cage's
- * is ready, so they ask `_getWorldMatrixDeterminant` alone. So does Babylon when it batches instances, which must not
- * part and join while programs compile.
+ * keeps the mesh's own winding. A pick draws through `Mesh.render` too, by the Effect of its own pass, and only once
+ * that is ready. A shadow map and an outline draw the mesh themselves, once the program with the cage is ready, so they
+ * ask `_getWorldMatrixDeterminant` alone. So does Babylon when it batches instances, which must not part and join while
+ * programs compile.
  */
 function renderTurned(this: Mesh, subMesh: SubMesh, enableAlphaMode: boolean, replacement?: AbstractMesh): Mesh {
   const outer = drawing;
@@ -125,7 +126,7 @@ function turnedDeterminant(this: AbstractMesh & Determined): number {
   const own = (Object.getPrototypeOf(this) as Determined)._getWorldMatrixDeterminant.call(this);
   return drawsUndeformed || (this._masterMesh && turnedItself(this._masterMesh)) || !turnedItself(this) ? own : -own;
 }
-/** Has every pass draw `mesh` with its winding turned round, for a `cage` that turns the whole of it into its mirror image, or no longer. */
+/** Has the draws of `mesh` by programs with the cage turn its winding round, for a `cage` that mirrors it, or no longer. */
 export function setMeshWindingTurned(mesh: AbstractMesh, cage: LatticeBinding, turned: boolean): void {
   if (turned === (turnedBy.get(mesh) === cage)) return;
   if (!turned) { turnedBy.delete(mesh); return; }
