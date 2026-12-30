@@ -75,7 +75,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
     project,
     readAssetChunk,
     projectDocument: () => projectDocument,
-    onPreviewScriptsCompiled: (signature) => compiled.push(signature),
+    onGameScriptsCompiled: (signature) => compiled.push(signature),
   });
   const open = (ref: DocumentRef) => documents.openDocument(project, ref, null, true);
   return { documents, project, playContent, compiled, open };

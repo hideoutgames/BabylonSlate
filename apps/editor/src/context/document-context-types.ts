@@ -48,7 +48,7 @@ import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-pr
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, LayoutActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
-import type { PlayScriptCompileOptions } from "../services/play-content-service";
+import type { GameScriptCompileOptions } from "../services/play-content-service";
 import type { PlayContentDocument } from "../services/play-asset-sources";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
@@ -644,7 +644,7 @@ export interface DocumentContextValue {
   thumbnailVersions: ThumbnailVersions;
   thumbnailsEnabled: boolean;
   /** Compile requested Play graphs, or every graph for explicit project compilation. */
-  compileGameScripts: (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions) => Promise<{
+  compileGameScripts: (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions) => Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }>;

@@ -871,7 +871,7 @@ describe("Play source ownership", () => {
         },
         documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
         guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
-      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+      readAssetChunk: async () => null, projectDocument: () => project, onGameScriptsCompiled: () => {},
     });
     const preparing = acquirePlayAssetSources({ registry, project, createScope: (owner) => loading.createScope(owner),
       compile: (required, storedDocuments) => playContent.compileGameScripts(required, [], project, { storedDocuments }) },
@@ -2096,7 +2096,7 @@ describe("Play Behaviour Trees", () => {
         loadDocument: async (_kind: string, path: string) => structuredClone(registry.getByPath(path)!.header.payload),
         documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
         guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
-      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+      readAssetChunk: async () => null, projectDocument: () => project, onGameScriptsCompiled: () => {},
     });
     const compile = vi.fn(playContent.compileGameScripts);
     // One press of Play with the tree open and edited to `tree`, or as saved.

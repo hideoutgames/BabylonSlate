@@ -287,7 +287,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
         project: projectService,
         readAssetChunk,
         projectDocument: () => projectDocumentRef.current,
-        onPreviewScriptsCompiled: setLastCompiledSignature,
+        onGameScriptsCompiled: setLastCompiledSignature,
       }),
     [documentService, projectService, readAssetChunk],
   );

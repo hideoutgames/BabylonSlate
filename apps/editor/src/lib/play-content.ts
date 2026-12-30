@@ -32,7 +32,7 @@ import {
   normalizeMaterialInstanceDocument,
 } from "@haptic/shader-graph";
 
-function filterPlayScriptDocuments<
+function filterGameScriptDocuments<
   T extends { path: string; content: SerializedGraph },
 >(
   graphs: ReadonlyArray<T>,
@@ -52,7 +52,7 @@ function filterPlayScriptDocuments<
  */
 export const COLLECTOR_READS = 6;
 
-export function collectPlayScriptDocuments(
+export function collectGameScriptDocuments(
   classGraphs: ReadonlyArray<{ path: string; content: SerializedGraph }>,
   headers: Record<string, { type: string; parentClass?: string | null }>,
   parentOf: (id: string) => string | null | undefined,
@@ -62,7 +62,7 @@ export function collectPlayScriptDocuments(
   classId?: string;
   parentClassId?: string | null;
 }> {
-  return filterPlayScriptDocuments(classGraphs, headers, parentOf).map(
+  return filterGameScriptDocuments(classGraphs, headers, parentOf).map(
     (graph) => ({
       ...graph,
       parentClassId: headers[graph.path]?.parentClass ?? null,

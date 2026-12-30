@@ -83,7 +83,7 @@ export async function runProjectScene(options: {
     project,
     readAssetChunk: (path, chunk) => project.readAssetChunk(path, chunk),
     projectDocument: () => document,
-    onPreviewScriptsCompiled: () => {},
+    onGameScriptsCompiled: () => {},
   });
   const host: PlayAssetSourceHost = {
     registry,

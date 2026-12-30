@@ -47,7 +47,7 @@ export async function exportCompileErrors(options: {
     project: projectService,
     readAssetChunk: (path, chunkId) => projectService.readAssetChunk(path, chunkId),
     projectDocument: () => projectDocument,
-    onPreviewScriptsCompiled: () => {},
+    onGameScriptsCompiled: () => {},
   });
   const { diagnostics } = await play.compileGameScripts(
     new Set(included.map((asset) => asset.header.guid)), documents, projectDocument ?? undefined, { checkAnimGraphs: true, diagnosticsOnly: true });
