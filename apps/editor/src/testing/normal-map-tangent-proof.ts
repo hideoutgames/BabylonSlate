@@ -626,7 +626,8 @@ export async function runLatticeSwapProof() {
     waiting.clear();
     const released: typeof held = [];
     // The driver may link off the thread, as slowly as it likes: every frame until the quad draws its new program, and some after.
-    const drawsNew = () => !!quad.subMeshes[0]!.effect && programs.includes(quad.subMeshes[0]!.effect);
+    // Asked outside a steady frame, the view is ready only once no mesh draws a previous program.
+    const drawsNew = () => programs.every((program) => program.isReady()) && view.isReady();
     const deadline = performance.now() + 60_000;
     for (let after = 0; after < 5; after = drawsNew() ? after + 1 : 0) {
       if (performance.now() > deadline) throw new Error("The program with the cage was never drawn");
