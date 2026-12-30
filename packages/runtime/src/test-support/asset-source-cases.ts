@@ -682,6 +682,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         await releaseScene(1);
         take();
         stop();
+        // The one timer is the page's own, for a game that never says that it ended.
+        expect(vi.getTimerCount()).toBe(1);
         await pass();
         expect(take().filter((entry) => entry !== "free first")).toEqual(["free level"]);
         holdsNothing();
@@ -694,6 +696,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         await command(["rock"]);
         take();
         stop();
+        expect(vi.getTimerCount()).toBe(1);
         await pass();
         expect(take().filter((entry) => entry !== "free first").sort()).toEqual(["free level", "free prop"]);
         holdsNothing();

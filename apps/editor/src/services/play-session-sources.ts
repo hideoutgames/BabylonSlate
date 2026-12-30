@@ -248,7 +248,6 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       const { error: reason, assetLabel } = preloadFailure(error, () => describeAssets(ids));
       console.warn(`[play] What was loaded with ${assetLabel} stays loaded, as a load without the rest failed: ${reason}`);
     },
-    stopped: ctx.stopped,
   });
   const markSourceReady = (prepared: PlaySourcePreparation) => {
     const scope = preparedSourceScopes.get(prepared);
@@ -485,6 +484,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     sourceRequests.clear();
     sceneSources?.dispose();
     preloads.dispose();
+    sourceScopes.dispose();
     preparedScenes.clear();
     preparedSceneReverbs.clear();
     sceneSourceOwners.clear();
