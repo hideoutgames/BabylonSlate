@@ -27,8 +27,10 @@ import type { RetainedShadowCasters } from "./shadow-retained-casters";
 import {
   casterNormalBias,
   resolveDirectionalShadowBias,
+  SMOOTH_CASTER_NORMAL_BIAS_TEXELS,
   type DirectionalShadowBiasInput,
 } from "./shadow-bias";
+import { shadowCascadeReach } from "./shadow-filter";
 import { readEngineDrawCalls } from "./draw-calls";
 import { beginShadowAllocationValidation } from "./shadow-allocation-validation";
 import { beginEngineAllocationCheckpoint } from "./allocation-checkpoint";
@@ -239,6 +241,7 @@ export function createShadowGenerator(
   let preparedBias: EffectiveShadowBias | null = null;
   let clearedForDraw = false;
   let layerTexelSize = 0;
+  let layerReach = SMOOTH_CASTER_NORMAL_BIAS_TEXELS;
   // The resolver reads its input synchronously; each map reuses one.
   const biasInput: DirectionalShadowBiasInput = {
     width: 0, height: 0, depth: 0, mapWidth: 0, mapHeight: 0, filter: "none", filterQuality: "low",
@@ -283,12 +286,13 @@ export function createShadowGenerator(
     record.depthScale = effective.depthScale;
     record.mode = !settings.autoBias ? "manual" : automatic ? "directional-auto" : "local-authored";
     layerTexelSize = automatic ? effective.worldTexelSize : 0;
+    layerReach = generator instanceof AtlasCascadedShadowGenerator ? shadowCascadeReach(generator, layer) : SMOOTH_CASTER_NORMAL_BIAS_TEXELS;
   });
   // Babylon binds biasAndScaleSM per caster just before these observers run.
   let caster: AbstractMesh | null = null;
   generator.onBeforeShadowMapRenderMeshObservable.add((mesh) => { caster = mesh; });
   generator.onBeforeShadowMapRenderObservable.add((effect) => {
-    const normalBias = caster ? casterNormalBias(caster, generator.normalBias, layerTexelSize) : generator.normalBias;
+    const normalBias = caster ? casterNormalBias(caster, generator.normalBias, layerTexelSize, layerReach) : generator.normalBias;
     if (normalBias !== generator.normalBias) effect.setFloat3("biasAndScaleSM", generator.bias, normalBias, generator.depthScale);
   });
   // Native readiness probes emit before/after-render without drawing.

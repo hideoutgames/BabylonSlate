@@ -6,6 +6,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { createAtlasCascadedShadowGenerator } from "./shadow-atlas";
 import { screenShadowThicknessCaps } from "./screen-shadows";
+import { shadowCascadeReach } from "./shadow-filter";
 
 const engines: NullEngine[] = [];
 afterEach(() => {
@@ -37,9 +38,9 @@ describe("screen shadow thickness caps", () => {
     generator.getShadowMap()!.render();
     const result = screenShadowThicknessCaps(sun, camera)!;
     expect(result.ends).toEqual([...generator.cascadeEnds.slice(0, 3), -1]);
-    // Four texels of each cascade's 1024-texel tile across its orthographic width (2 / the projection's x scale).
+    // What each cascade's filter reaches, four texels and up to 6.25 where it widens, of its 1024-texel tile across its orthographic width (2 / the projection's x scale).
     [0, 1, 2].forEach((cascade) =>
-      expect(result.caps[cascade]).toBeCloseTo(4 * 2 / Math.abs(generator.getCascadeProjectionMatrix(cascade)!.m[0]!) / 1024, 6));
+      expect(result.caps[cascade]).toBeCloseTo(shadowCascadeReach(generator, cascade) * 2 / Math.abs(generator.getCascadeProjectionMatrix(cascade)!.m[0]!) / 1024, 6));
     expect(result.caps[0]).toBeLessThan(result.caps[1]!);
     expect(result.caps[1]).toBeLessThan(result.caps[2]!);
     // The Basic 3D mannequin's case: a head 0.15 m in front of a ray from the arm beside it, 5.3 m from the camera. The

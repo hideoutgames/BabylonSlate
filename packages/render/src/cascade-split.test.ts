@@ -14,6 +14,9 @@ import { updateSceneRenderingSettings } from "./render-settings";
 import type { AtlasCascadedShadowGenerator } from "./shadow-atlas";
 import { sceneShadowController, shadowLightDiagnostics } from "./shadow-controller";
 import { captureShadowDiagnostics } from "./shadow-diagnostics";
+import { screenShadowThicknessCaps } from "./screen-shadows";
+import { casterNormalBias, markSmoothNormalShadowCaster } from "./shadow-bias";
+import { shadowCascadeReach } from "./shadow-filter";
 
 // A 0.8 rad, 16:9 view with Haptic's 10 cm near plane and 1 km far plane; lengths in centimetres.
 const VIEW = { fov: 0.8, aspect: 16 / 9, near: 10, far: 100_000 } as const;
@@ -173,6 +176,19 @@ describe("the sun's drawn cascades", () => {
       generator.cascadeDensity.forEach((cascade, index) =>
         expect(Math.abs(cascade.texelsPerMetre / widths[index]! - 1)).toBeLessThan(1e-3));
     }
+  });
+
+  it("are read as far out as each one's filter widens, by the caster inset and the screen shadows' thickness alike", () => {
+    const { scene, camera, generator } = sunScene("medium");
+    const reaches = [0, 1, 2].map((index) => shadowCascadeReach(generator, index));
+    // The second widens as far as a filter does, for the third at half size; the last keeps the kernel's own reach.
+    expect(reaches[1]).toBeCloseTo(6.25, 6);
+    expect(reaches[2]).toBe(4);
+    const { caps } = screenShadowThicknessCaps(scene.lights[0] as DirectionalLight, camera)!;
+    generator.cascadeDensity.forEach(({ texelsPerMetre }, index) => expect(caps[index]).toBeCloseTo(reaches[index]! / texelsPerMetre * 100, 4));
+    const smooth = {};
+    markSmoothNormalShadowCaster(smooth);
+    expect(casterNormalBias(smooth, 0, 2, reaches[1])).toBeCloseTo(12.5, 6);
   });
 
   it("are reported per cascade in the Lights debug text and the shadow capture", () => {

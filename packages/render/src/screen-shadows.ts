@@ -15,7 +15,7 @@ import type { EffectCompileFailure } from "./effect-compile-failure";
 import { hapticShadowedSun } from "./haptic-lights";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { AtlasCascadedShadowGenerator, shadowTileSize } from "./shadow-atlas";
-import { SHADOW_FILTER_REACH_TEXELS } from "./shadow-filter";
+import { shadowCascadeReach } from "./shadow-filter";
 import { sceneRenderingSettings } from "./render-settings";
 import { customWrapper, SCREEN_SHADOW_SCALE } from "./spatial-effects";
 
@@ -187,7 +187,7 @@ const NO_CASCADES = [-1, -1, -1, -1] as const;
 
 /**
  * What the march takes a surface's thickness to be at most, per cascade of `light`'s map as `camera` samples it (its
- * own map, else the light's): its far end in view depth and its filter's reach in world units (`SHADOW_FILTER_REACH_TEXELS`
+ * own map, else the light's): its far end in view depth and its filter's reach in world units (`shadowCascadeReach`
  * of its world texels, on the coarser axis), four each, an unused cascade ending at -1. Null without a cascaded map in
  * the atlas, or before its cascades were first drawn: the march then keeps its general thickness.
  */
@@ -203,7 +203,7 @@ export function screenShadowThicknessCaps(light: DirectionalLight, camera: Camer
     const size = shadowTileSize(shadow, index);
     if (!min || !max || !(size > 0)) return null;
     ends[index] = shadow.cascadeEnds[index]!;
-    caps[index] = SHADOW_FILTER_REACH_TEXELS * Math.max(max.x - min.x, max.y - min.y) / size;
+    caps[index] = shadowCascadeReach(shadow, index) * Math.max(max.x - min.x, max.y - min.y) / size;
   }
   return { ends, caps };
 }
