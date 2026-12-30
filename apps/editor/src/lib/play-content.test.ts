@@ -15,7 +15,7 @@ import {
   sceneComponentAssetGuids,
 } from "@haptic/assets";
 import {
-  collectPlayScriptDocuments,
+  collectGameScriptDocuments,
   collectAnimGraphCompileDocuments,
   playSpritePayloadsFromGuids,
   environmentTextureGuidsFromScenes,
@@ -33,13 +33,13 @@ import {
 } from "./play-content";
 import { sceneViewportFonts } from "./scene-viewport-assets";
 
-describe("collectPlayScriptDocuments", () => {
+describe("collectGameScriptDocuments", () => {
   it("keeps Class graphs and drops editor-only assets", () => {
     const graph = {
       nodes: [],
       edges: [],
     };
-    const documents = collectPlayScriptDocuments(
+    const documents = collectGameScriptDocuments(
       [
         { path: "assets/Hero.class.hasset", content: graph },
         { path: "assets/Tools.euo.hasset", content: graph },

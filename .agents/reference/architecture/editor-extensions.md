@@ -163,7 +163,7 @@ The bundled Experimental gameplay extension [`engine-extensions/dialogue/`](../.
 | EditorFunctionLibrary | Class parent (`FunctionLibrary`), `*.class.hasset` | Static Call Function rows only on editor graph hosts |
 | SkyboxCreator | `*.skyboxcreator.hasset` helper | Slices a Texture into six skybox faces; the generated Textures are runtime assets and ship when a `SkyboxComponent` references them |
 
-- `isEditorOnlyAssetType` / `isEditorOnlyAsset` / `isEditorUtilityObjectClass` / `isEditorFunctionLibraryClass` / `isEditorGraphClass` / `isEditorGraphHost` walk the parent chain; Play compile (`collectPlayScriptDocuments`) and export reuse them. Editor-only types: PluginSettings, SkyboxCreator, EditorUtilityInterface. Export Project keeps editor tools.
+- `isEditorOnlyAssetType` / `isEditorOnlyAsset` / `isEditorUtilityObjectClass` / `isEditorFunctionLibraryClass` / `isEditorGraphClass` / `isEditorGraphHost` walk the parent chain; Play compile (`collectGameScriptDocuments`) and export reuse them. Editor-only types: PluginSettings, SkyboxCreator, EditorUtilityInterface. Export Project keeps editor tools.
 - `NodeDefinition.editorOnly` marks catalog nodes (editor lifecycle events), not a user flag. Hydrate stamps `data.__editorOnly`; GraphEditor draws the Editor Only hazard-tape footer.
 - Registration: `ProjectSettings.editorUtilityObjects` (unique class ids, General page `ClassPicker`) merged with enabled plugins' `PluginSettings.editorUtilityObjects` (`mergePluginEditorUtilityObjects`).
 

@@ -90,7 +90,7 @@ import {
 import { attenuationCurveGuids, createPlayAudioSourceLoader, playAudioLibraryFromAssets } from "../lib/play-audio";
 import {
   collectAnimGraphCompileDocuments,
-  collectPlayScriptDocuments,
+  collectGameScriptDocuments,
   COLLECTOR_READS,
   materialClosureFromGuids,
   modelGuidsForPlayRetarget,
@@ -151,7 +151,7 @@ function fnv1a64(value: string): string {
 export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
 /** How a Play compile differs from the default editor compile. */
-export type PlayScriptCompileOptions = {
+export type GameScriptCompileOptions = {
   /** A Simulation compiles Class graphs and Animation Object graphs with the probes its graph debugger reads. */
   traceExecution?: boolean;
   /**
@@ -186,7 +186,7 @@ export interface PlayContentServiceOptions {
   /** The open project's settings and scene list, read when a loader runs. */
   projectDocument: () => ProjectDocument | null;
   /** A whole-project Play compile finished; the owner records the open graphs' signature it compiled. */
-  onPreviewScriptsCompiled: (signature: string) => void;
+  onGameScriptsCompiled: (signature: string) => void;
 }
 
 export type PlayContentService = ReturnType<typeof createPlayContentService>;
@@ -465,7 +465,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ]),
     );
     const parentOf = registryClassParentLookup(projectService.registry);
-    return collectPlayScriptDocuments(documents, headers, parentOf);
+    return collectGameScriptDocuments(documents, headers, parentOf);
   };
 
   /**
@@ -704,7 +704,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
   };
 
-  const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
+  const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }> => {
@@ -890,7 +890,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     bundles.push(...code.bundles);
     diagnostics.push(...code.diagnostics, ...treeDiagnostics);
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.
-    if (!requiredGuids) options.onPreviewScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
+    if (!requiredGuids) options.onGameScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
     return { bundles, diagnostics };
   };
 

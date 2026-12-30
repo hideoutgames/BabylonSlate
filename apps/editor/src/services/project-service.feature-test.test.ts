@@ -833,7 +833,7 @@ describe("FeatureTest starter", () => {
       project: reopened,
       readAssetChunk: (path, chunk) => reopened.readAssetChunk(path, chunk),
       projectDocument: () => document,
-      onPreviewScriptsCompiled: () => {},
+      onGameScriptsCompiled: () => {},
     });
     const { bundles, diagnostics } = await playContent.compileGameScripts(undefined, undefined, undefined, { checkAnimGraphs: true });
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
@@ -927,7 +927,7 @@ describe("FeatureTest starter", () => {
       project: reopened,
       readAssetChunk: (path, chunk) => reopened.readAssetChunk(path, chunk),
       projectDocument: () => document,
-      onPreviewScriptsCompiled: () => {},
+      onGameScriptsCompiled: () => {},
     });
     // As the editor's utility host starts them: the registered utilities' scripts, one object each, its events on it.
     const scripts = await playContent.compileEditorUtilityScripts();
@@ -979,7 +979,7 @@ describe("FeatureTest starter", () => {
       project: reopened,
       readAssetChunk: (path, chunk) => reopened.readAssetChunk(path, chunk),
       projectDocument: () => document,
-      onPreviewScriptsCompiled: () => {},
+      onGameScriptsCompiled: () => {},
     });
     const { bundles } = await playContent.compileGameScripts(undefined, undefined, undefined, { traceExecution: true });
     expect(bundles.some((bundle) => bundle.source.includes("__dbg"))).toBe(true);
