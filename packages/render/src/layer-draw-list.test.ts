@@ -7,6 +7,8 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
+import type { Material } from "@babylonjs/core/Materials/material";
+import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -53,10 +55,10 @@ afterEach(() => {
  * a Screen Layer Component's, on a node in front of a world camera.
  */
 async function layer(build: (scene: Scene) => void, screen?: LayerComponentHost) {
-  const engine = adaptNullEngineFrameGraph(new NullEngine({
-    renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1,
-  }));
+  const options = { renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1 };
+  const engine = adaptNullEngineFrameGraph(new NullEngine(options));
   engines.push(engine);
+  const gpu = recordBuffers(engine);
   let host: Partial<SceneLayerCompositorOptions> = {};
   if (screen) {
     const world = new BabylonScene(engine), node = new Mesh("node", world);
@@ -85,7 +87,60 @@ async function layer(build: (scene: Scene) => void, screen?: LayerComponentHost)
   };
   // Past the first full read, so the next frames draw from the retained lists.
   frames(2);
-  return { engine, compositor, scene, frames, work: () => layerDrawListWork(scene)! };
+  return {
+    engine, compositor, scene, frames, gpu, work: () => layerDrawListWork(scene)!,
+    /** The blended list of the last frame, by mesh name; empty when it drew none. */
+    drawn: () => blended(handed),
+    /** Gives the engine's output another width, as a resized window does. */
+    resize: (width: number) => { options.renderWidth = width; },
+  };
+}
+
+/** A write of a buffer: the elements from and to, and whether the buffer was made with it. */
+interface BufferWrite { buffer: DataBuffer; from: number; to: number; made: boolean }
+
+/** Keeps what the GPU would hold of each vertex and index buffer `engine` makes, and the writes of them in order. */
+function recordBuffers(engine: NullEngine) {
+  const held = new Map<DataBuffer, Float64Array>(), writes: BufferWrite[] = [];
+  const make = (buffer: DataBuffer, data: ArrayLike<number>) => {
+    held.set(buffer, Float64Array.from(data));
+    writes.push({ buffer, from: 0, to: data.length, made: true });
+    return buffer;
+  };
+  const write = (buffer: DataBuffer, data: ArrayLike<number>, from: number) => {
+    held.get(buffer)!.set(data, from);
+    writes.push({ buffer, from, to: from + data.length, made: false });
+  };
+  const { createVertexBuffer, createDynamicVertexBuffer, createIndexBuffer } = engine;
+  engine.createVertexBuffer = (data) => make(createVertexBuffer.call(engine, data), data as Float32Array);
+  engine.createDynamicVertexBuffer = (data) => make(createDynamicVertexBuffer.call(engine, data), data as Float32Array);
+  engine.createIndexBuffer = (data) => make(createIndexBuffer.call(engine, data), data);
+  engine.updateDynamicVertexBuffer = (buffer, data, offset) => write(buffer as DataBuffer, data as Float32Array, (offset ?? 0) / 4);
+  engine.updateDynamicIndexBuffer = (buffer, data, offset) => write(buffer as DataBuffer, data, offset ?? 0);
+  return {
+    writes,
+    /** What the vertices `mesh` draws hold of `kind`. */
+    vertices(mesh: Mesh, kind: string): number[][] {
+      const view = mesh.getVertexBuffer(kind)!, data = held.get(view.getBuffer()!)!, stride = view.byteStride / 4, start = view.byteOffset / 4;
+      return Array.from({ length: mesh.subMeshes[0]!.verticesCount }, (_, vertex) => [...data.slice(start + vertex * stride, start + vertex * stride + view.getSize())]);
+    },
+    /** The vertices `mesh`'s triangles draw. */
+    indices: (mesh: Mesh): number[] => [...held.get(mesh.geometry!.getIndexBuffer()!)!.slice(0, mesh.subMeshes[0]!.indexCount)],
+  };
+}
+
+/** Where each member of the batches drawn last frame stands (x, y), in their order, as uploaded. */
+function placed({ scene, gpu }: Awaited<ReturnType<typeof layer>>): number[][] {
+  const places: number[][] = [];
+  for (const mesh of sceneDrawBatcher(scene)!.outputs() as Mesh[]) {
+    if (!mesh.isVerticesDataPresent("batchWorld0")) continue;
+    const y = gpu.vertices(mesh, "batchWorld1");
+    gpu.vertices(mesh, "batchWorld0").forEach((row, vertex) => {
+      const at = [row[3]!, y[vertex]![3]!], last = places.at(-1);
+      if (last?.[0] !== at[0] || last?.[1] !== at[1]) places.push(at);
+    });
+  }
+  return places;
 }
 
 /** A unit quad of the overlay unlit Material at (x, y, z), blended by its tint's alpha unless `opaque`. */
@@ -134,33 +189,38 @@ const NOTHING = {
 /**
  * Counts what `change` and the frames drawn after it cost the layer's visuals: those the render change journal names,
  * those asked whether they are ready (by the cull, a probe or their Material), strict probes, the draw list's and the
- * batcher's work, the texts laid out again, glyph page uploads, and what is written into the batches' buffers (the kind,
- * and the floats from and to). The safety checks, which ask a visual now and then, are off from here on
- * (`checks`).
+ * batcher's work, the texts laid out again, glyph page uploads, and what is written into vertex and index buffers (a
+ * batch's by its kind, a visual's own by its name and kind, `new` for one made, and the elements from and to). The
+ * safety checks, which ask a visual now and then, are off from here on (`checks`).
  */
-function workOf({ engine, scene, compositor, frames, work }: Awaited<ReturnType<typeof layer>>, texts: Record<string, Mesh> = {}) {
+function workOf({ scene, compositor, frames, gpu, work }: Awaited<ReturnType<typeof layer>>, texts: Record<string, Mesh> = {}) {
   checks.interval = Infinity;
-  const visuals = new Set<AbstractMesh>(scene.meshes);
   const asked = new Set<string>();
-  const note = (mesh: AbstractMesh) => { if (visuals.has(mesh)) asked.add(mesh.name); };
+  // The batches' own meshes are not the Scene's.
+  const note = (mesh: AbstractMesh) => { if (scene.meshes.includes(mesh)) asked.add(mesh.name); };
   const isReady = Mesh.prototype.isReady;
   vi.spyOn(Mesh.prototype, "isReady").mockImplementation(function (this: Mesh, ...args) {
     note(this);
     return isReady.apply(this, args);
   });
-  for (const material of new Set(scene.meshes.map((mesh) => mesh.material))) {
-    if (!material) continue;
-    const gate = material.isReadyForSubMesh.bind(material);
-    vi.spyOn(material, "isReadyForSubMesh").mockImplementation((mesh, ...args) => { note(mesh); return gate(mesh, ...args); });
-  }
-  const uploads: Array<[kind: string, from: number, to: number]> = [];
-  const update = engine.updateDynamicVertexBuffer.bind(engine);
-  vi.spyOn(engine, "updateDynamicVertexBuffer").mockImplementation((buffer, data, offset, length) => {
-    const kind = (sceneDrawBatcher(scene)!.outputs() as Mesh[]).flatMap((mesh) => mesh.getVerticesDataKinds().filter((name) => mesh.getVertexBuffer(name)?.getBuffer() === buffer))[0];
-    const from = (offset ?? 0) / 4;
-    uploads.push([kind ?? "other", from, from + (data as Float32Array).length]);
-    update(buffer, data, offset, length);
-  });
+  const gated = new Set<Material>();
+  const gate = () => {
+    for (const { material } of scene.meshes) {
+      if (!material || gated.has(material)) continue;
+      gated.add(material);
+      const ready = material.isReadyForSubMesh.bind(material);
+      vi.spyOn(material, "isReadyForSubMesh").mockImplementation((mesh, ...args) => { note(mesh); return ready(mesh, ...args); });
+    }
+  };
+  gate();
+  const uploaded = ({ buffer, from, to, made }: BufferWrite): [kind: string, from: number, to: number] => {
+    const outputs = sceneDrawBatcher(scene)!.outputs() as Mesh[];
+    for (const mesh of [...outputs, ...(scene.meshes as Mesh[])]) {
+      const kind = mesh.geometry?.getIndexBuffer() === buffer ? "index" : mesh.getVerticesDataKinds().find((name) => mesh.getVertexBuffer(name)?.getBuffer() === buffer);
+      if (kind) return [`${made ? "new " : ""}${scene.meshes.includes(mesh) ? `${mesh.name} ` : ""}${kind}`, from, to];
+    }
+    return ["other", from, to];
+  };
   const changes = openRenderChangeReader(scene);
   let probes = 0;
   const read = () => {
@@ -175,14 +235,15 @@ function workOf({ engine, scene, compositor, frames, work }: Awaited<ReturnType<
   return (change: () => void = () => {}, draw: () => void = () => { frames(); }) => {
     const before = read(), layouts = Object.entries(texts).map(([name, mesh]) => [name, mesh, text2DMeshLayout(mesh)] as const);
     asked.clear();
-    uploads.length = 0;
+    gpu.writes.length = 0;
     change();
+    gate();
     draw();
     const after = read(), changed: string[] = [];
     changes.drain((node) => { changed.push(node.name); });
     const counts = Object.fromEntries(Object.entries(after).map(([key, value]) => [key, value - before[key as keyof typeof before]])) as typeof after;
     return {
-      ...counts, changed: changed.sort(), asked: [...asked].sort(), pages: compositor.frameStats.uploads, uploads: [...uploads],
+      ...counts, changed: changed.sort(), asked: [...asked].sort(), pages: compositor.frameStats.uploads, uploads: gpu.writes.map(uploaded),
       laidOut: layouts.filter(([, mesh, layout]) => text2DMeshLayout(mesh) !== layout).map(([name]) => name),
     };
   };
@@ -665,7 +726,7 @@ describe("layer draw list", () => {
     expect(opaque()).toEqual([]);
   });
 
-  it("reads, probes, lays out and uploads just the visual that a text's change, a hide and show, or a move names", async () => {
+  it("reads, probes, lays out and uploads just the visual that a text's change, a hide and show, a move or its making names, and draws it so", async () => {
     const meshes: Record<string, Mesh> = {}, texts: Record<string, Mesh> = {};
     const context = await layer((scene) => {
       for (const [name, x] of [["q0", -6], ["q1", -3], ["q2", 0]] as const) meshes[name] = quad(scene, name, x);
@@ -674,25 +735,57 @@ describe("layer draw list", () => {
         texts[name].position.y = y;
       }
     });
-    context.frames(3);
+    const { scene, frames, gpu, drawn } = context;
+    frames(3);
     const work = workOf(context, texts), { q1 } = meshes as Record<"q1", Mesh>;
+    const glyphs = [[0, 4], [0, -4]];
+    expect(work()).toEqual(NOTHING);
+    expect(drawn()).toEqual(["q0", "q1", "q2", "still:glyphs:0", "score:glyphs:0"]);
+    expect(placed(context)).toEqual([[-6, 0], [-3, 0], [0, 0], ...glyphs]);
+
+    // One made now is counted as those there from the start are, and no other is read or asked. Beside the texts, which
+    // are drawn before it, it joins the quads' batch.
+    const { uploads: joined, ...made } = work(() => { quad(scene, "q3", 15); });
+    expect(made).toEqual({ changed: ["q3"], asked: ["q3"], probes: 1, rereads: 2, reposes: 0, relists: 1, fullReads: 0, members: 1, regrouped: 1, laidOut: [], pages: 0 });
+    // Its own new buffers, then its part of the quads' batch.
+    const kindsOf = (name: string) => ["index", "normal", "position", "uv"].map((kind) => `new ${name} ${kind}`);
+    expect(joined.map(([kind]) => kind).sort()).toEqual(["batchColor", "batchWorld0", "index", ...kindsOf("q3"), "position", "uv"]);
+    const all = ["q0", "q1", "q2", "still:glyphs:0", "score:glyphs:0", "q3"], still = [[0, 0], [15, 0], ...glyphs];
+    expect(drawn()).toEqual(all);
+    expect(placed(context)).toEqual([[-6, 0], [-3, 0], ...still]);
     expect(work()).toEqual(NOTHING);
 
-    // A longer text with glyphs its page lacks: its pick plane and its glyphs' one mesh. The five members that draw are
-    // the three quads and a mesh of glyphs a text.
+    // A longer text with glyphs its page lacks: its pick plane and its glyphs' one mesh. The six members that draw are
+    // the four quads and a mesh of glyphs a text.
     const { uploads, ...text } = work(() => text2DRedraw(texts.score!, { text: "EFGH", size: 1, renderer: "bitmap" })!.apply());
     const own = ["score", "score:glyphs:0"];
     expect(text).toEqual({ changed: own, asked: own, probes: 0, rereads: 2, reposes: 0, relists: 1, fullReads: 0, members: 1, regrouped: 1, laidOut: ["score"], pages: 1 });
-    // In the texts' batch, past the eight vertices of the text before it.
-    expect(uploads.map(([kind]) => kind).sort()).toEqual(["batchColor", "batchWorld0", "position", "uv"]);
+    // Its two meshes' own new buffers, and in the texts' batch what is past the eight vertices of the text before it.
+    expect(uploads.map(([kind]) => kind).sort()).toEqual(["batchColor", "batchWorld0", "index", ...own.flatMap(kindsOf), "position", "uv"]);
     const floats: Record<string, number> = { position: 3, uv: 2, batchWorld0: 12, batchColor: 20 };
-    for (const [kind, from] of uploads) expect([kind, from]).toEqual([kind, Math.max(from, 8 * floats[kind]!)]);
+    for (const [kind, from] of uploads) if (kind in floats) expect([kind, from]).toEqual([kind, Math.max(from, 8 * floats[kind]!)]);
     expect(work()).toEqual(NOTHING);
+    // Two letters and four are drawn, the four with the images of the new text's letters.
+    const batch = (sceneDrawBatcher(scene)!.outputs() as Mesh[]).find((mesh) => gpu.vertices(mesh, "batchWorld1")[0]![3] === 4)!;
+    const uvs = gpu.vertices(batch, "uv");
+    expect(uvs).toHaveLength(6 * 4);
+    expect(gpu.indices(batch)).toEqual([0, 1, 2, 3, 4, 5].flatMap((letter) => [0, 1, 2, 0, 2, 3].map((corner) => letter * 4 + corner)));
+    const fresh = createText2DMesh(scene, "fresh", { text: "EFGH", size: 1, renderer: "bitmap" });
+    const expected = Array.from((fresh.getChildMeshes()[0] as Mesh).getVerticesData("uv")!);
+    expect(uvs.slice(8).flat()).toEqual(expected);
+    expect(new Set(uvs.map(String)).size).toBe(6 * 4);
+    work(() => { fresh.dispose(); });
+    expect(work()).toEqual(NOTHING);
+    expect(drawn()).toEqual(all);
 
     // Hidden, it leaves the list with nothing read; what follows it in the batch moves up. Shown, it alone is read.
     expect(work(() => { q1.isVisible = false; })).toMatchObject({ ...NOTHING, changed: ["q1"], relists: 1, regrouped: 1, uploads: [["batchWorld0", expect.any(Number), expect.any(Number)]] });
+    expect(drawn()).toEqual(all.filter((name) => name !== "q1"));
+    expect(placed(context)).toEqual([[-6, 0], ...still]);
     expect(work()).toEqual(NOTHING);
     expect(work(() => { q1.isVisible = true; })).toMatchObject({ ...NOTHING, changed: ["q1"], asked: ["q1"], rereads: 1, relists: 1, members: 1, regrouped: 1, uploads: [["batchWorld0", expect.any(Number), expect.any(Number)]] });
+    expect(drawn()).toEqual(all);
+    expect(placed(context)).toEqual([[-6, 0], [-3, 0], ...still]);
     expect(work()).toEqual(NOTHING);
 
     for (const y of [0.5, 1, 1.5]) {
@@ -703,6 +796,7 @@ describe("layer draw list", () => {
       expect(rows[0]![0]).toBe("batchWorld0");
       expect(rows[0]![1]).toBeGreaterThanOrEqual(48);
       expect(rows[0]![2]).toBeLessThanOrEqual(96);
+      expect(placed(context)).toEqual([[-6, 0], [-3, y], ...still]);
     }
     expect(work()).toEqual(NOTHING);
   });
@@ -737,15 +831,26 @@ describe("layer draw list", () => {
         texts[name].position.y = y;
       }
     });
-    const { engine, compositor, frames } = context;
+    const { scene, compositor, frames, resize, drawn } = context;
     frames(3);
     const work = workOf(context, texts);
+    /** How much of the output a unit of the layer takes across and up, as the last frame drew it. */
+    const scale = () => { const { m } = scene.getTransformMatrix(); return [m[0]!, m[5]!]; };
     expect(work()).toEqual(NOTHING);
-    // The layer's frame graph is prepared for the new size before it draws again.
-    expect(work(() => { vi.spyOn(engine, "getRenderWidth").mockReturnValue(1000); })).toEqual(NOTHING);
+    const shown = drawn(), at = placed(context);
+    expect(shown).toEqual(["q0", "q1", "a:glyphs:0", "b:glyphs:0"]);
+    // The canvas's 32 by 18 units fill a 16 to 9 output: half the output is 16 units wide and 9 high.
+    expect(scale()).toEqual([expect.closeTo(1 / 16, 6), expect.closeTo(1 / 9, 6)]);
+    // The layer draws nothing until its frame graph is prepared for the new size.
+    expect(work(() => resize(1000))).toEqual(NOTHING);
+    expect(drawn()).toEqual([]);
     await compositor.prepare("hud", () => {});
     // Its new objects pass takes a list read in full, and the batcher groups at the new size what it holds unread.
     expect(work()).toEqual({ ...NOTHING, asked: ["a", "a:glyphs:0", "b", "b:glyphs:0", "q0", "q1"], fullReads: 1, relists: 1, regrouped: 1 });
+    // At 1000 by 720 the same width shows, and 23.04 units of height.
+    expect(scale()).toEqual([expect.closeTo(1 / 16, 6), expect.closeTo(1 / 11.52, 6)]);
+    expect(drawn()).toEqual(shown);
+    expect(placed(context)).toEqual(at);
     expect(work()).toEqual(NOTHING);
   });
 });
