@@ -798,7 +798,8 @@ describe("PhysicsWorldSync sprite collision", () => {
     const world = createWorld();
     const actor = world.createActor({ classId: "Actor", guid: "hero", transform: identityTransform() });
     actor.attachComponent(world.createComponent({ classId: "RigidBodyComponent", guid: "rb", variables: { motionType: "static" } }));
-    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" } } }));
+    // Light Only kept from the shape the Collider had before: with Sprite Collision each shape's own Blocks applies.
+    actor.attachComponent(world.createComponent({ classId: "ColliderComponent", guid: "col", variables: { shape: { kind: "sprite" }, blocks: "light" } }));
     actor.attachComponent(world.createComponent({ classId: "SpriteComponent", guid: "spr", assetGuid: "hero-sprite", variables: { assetGuid: "hero-sprite" } }));
     world.spawnActorNow(actor);
     const sprite = createDefaultSpritePayload(100);

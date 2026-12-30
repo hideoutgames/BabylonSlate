@@ -1,4 +1,4 @@
-import { movementColliderComponent } from "@haptic/core";
+import { isLightOnlyCollider, movementColliderComponent } from "@haptic/core";
 export type PhysicsPairingWarning = {
   severity: "warning";
   code:
@@ -147,7 +147,7 @@ export function physicsActorDiagnostics(
   const rigidBody = live.find((component) => component.classId === "RigidBodyComponent");
   // A Light Only Collider (2D) makes no physics collider: it casts 2D light shadows with or without a body.
   const colliders = live.filter((component) =>
-    component.classId === "ColliderComponent" && (is3d || component.properties?.blocks !== "light"));
+    component.classId === "ColliderComponent" && (is3d || !isLightOnlyCollider(component.properties?.blocks, component.properties?.shape)));
 
   if (!rigidBody && !buoyancy && !ownShapes) {
     for (const collider of colliders)
