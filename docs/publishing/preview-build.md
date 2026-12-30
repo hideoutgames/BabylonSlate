@@ -49,7 +49,7 @@ When you stop a preview that reported errors or warnings, the **Preview Session 
 
 Preview Build starts at the quality a package made on this device would: this device's Scalability, except the groups the project sets in its [Packaged Scalability](index.md#packaged-scalability).
 
-Preview Build packs textures uncompressed, while Packaging uses compressed textures where they exist. Texture memory and loading times can therefore differ from the exported game. Fine patterns in a color Texture can also look darker at a distance than in the exported game, because only a compressed Texture averages its smaller versions in light ([Colors and masks](../assets/texture.md#colors-and-masks)).
+Preview Build packs compressed textures where they exist, as Packaging does.
 
 ## Kept apart from the editor
 
