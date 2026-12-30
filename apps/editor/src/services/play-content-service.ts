@@ -117,6 +117,7 @@ import {
   knownClassIdSet,
   uniqueMemberSymbols,
 } from "./graph-validation";
+import { graphDiagnosticsModule } from "./open-graph-checks";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
 import { graphCompileInputs } from "./graph-compile-inputs";
@@ -133,7 +134,6 @@ import {
 } from "./script-compiler";
 
 // The editor's own checks, loaded with the first compile or Play, out of the Homepage's preload.
-const graphDiagnosticsModule = loadedModule(() => import("./open-graph-diagnostics"));
 const scriptDiagnosticsModule = loadedModule(() => import("../lib/script-graph-diagnostics"));
 const contentDiagnosticsModule = loadedModule(() => import("../lib/content-diagnostics"));
 

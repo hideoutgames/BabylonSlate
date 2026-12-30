@@ -30,8 +30,8 @@ export interface OpenGraphChecksOptions {
   projectDocument: () => ProjectDocument | null;
 }
 
-/** The checks themselves, loaded with the first compile. */
-const graphDiagnosticsModule = loadedModule(() => import("./open-graph-diagnostics"));
+/** The checks themselves, loaded with the first compile; Play's Animation Graph checks share them. */
+export const graphDiagnosticsModule = loadedModule(() => import("./open-graph-diagnostics"));
 
 /** Edits made while a check loads what it reads start it again, this many times at most. */
 const MAX_ROUNDS = 3;
