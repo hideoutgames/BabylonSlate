@@ -1,21 +1,28 @@
 /**
  * Test-build-only proof of the world normal the unlit Material (Sprites, Tilemaps, 3D Text) writes in a geometry pass,
  * beside a lit Material's on the same quad, and of what each reader of it draws: a quad that stands in front of a wall,
- * drawn by the production scene view. `flipped` turns the unlit normal round, so a reader whose picture stays the same
+ * drawn by the production scene view; and of the Sprites, Tilemaps and 3D Text themselves. `flipped` turns the unlit normal round, so a reader whose picture stays the same
  * does not go by its direction.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile } from "@haptic/assets";
+import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { createDefaultRenderTargetCaptureProperties, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
-import { compileMaterialPlan, MaterialLibrary, RenderTargetCaptures, setSceneRenderSettings } from "@haptic/render";
-import { setUnlitMaterial, UnlitSurfaceBlock } from "@haptic/render/editor-proofs";
+import { compileMaterialPlan, configureEditorRenderingGroups, MaterialLibrary, RenderTargetCaptures, setSceneRenderSettings } from "@haptic/render";
+import "@haptic/render/babylon-registrations";
+import {
+  applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ResourceCache, setSceneWorldSpriteBatching,
+  setUnlitMaterial, UnlitSurfaceBlock, worldSpriteBatchStats,
+} from "@haptic/render/editor-proofs";
 import { allowSceneScreenShadows } from "@haptic/render/render-settings";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialDocument } from "@haptic/shader-graph";
@@ -199,5 +206,114 @@ export function runUnlitNormalCaptureProof() {
     }
     captures.dispose();
     return results;
+  });
+}
+
+/** How the pass sees a surface, from its front and from behind: how many pixels it covers and the range of its normal's z. */
+export interface SurfaceNormals { name: string; side: "front" | "back"; pixels: number; least: number; most: number }
+
+/**
+ * Scene Normal over the engine's own unlit surfaces, spawned as Play spawns them: a Sprite (in a batch and as a quad of
+ * its own), a Tilemap and 3D Text, each as it is and mirrored by its scale, beside a lit quad. All face the camera in one row and turn their backs to it in the other.
+ */
+export function runUnlitSurfaceNormalsProof(orthographic: boolean) {
+  const width = 480, height = 160, step = 60;
+  return withEngine(width, height, false, async (engine, scene) => {
+    configureEditorRenderingGroups(scene);
+    const view = new SceneRenderCoordinator(scene);
+    const binding = createSnapshotSceneBinding();
+    const resourceCache = new ResourceCache();
+    try {
+      const camera = new FreeCamera("camera", new Vector3(0, 0, -2000), scene);
+      camera.setTarget(Vector3.Zero());
+      camera.minZ = 10;
+      camera.maxZ = 4000;
+      if (orthographic) {
+        camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = -width / 2;
+        camera.orthoRight = width / 2;
+        camera.orthoBottom = -height / 2;
+        camera.orthoTop = height / 2;
+      } else camera.fov = 2 * Math.atan(height / 2 / 2000);
+      scene.activeCamera = camera;
+      setSceneWorldSpriteBatching(scene, true);
+      binding.resourceCache = resourceCache;
+      binding.pixelsPerUnit = 0.4;
+      const opaque = encodeRgbaPng(16, 16, new Uint8Array(16 * 16 * 4).fill(255));
+      binding.textureBytes = new Map([["image", opaque]]);
+      binding.spritePayloads = new Map([["sprite", {
+        textureGuid: "image", pixelsPerUnit: 0.4, pivot: { x: 0.5, y: 0.5 }, width: 16, height: 16,
+        collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
+      }]]);
+      const map = { ...createDefaultTilemapPayload(), unbounded: true as const, pivot: { x: 0.5, y: 0.5 }, tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 1 }] };
+      binding.tilemaps = new Map([["map", setTile(map, "layer-1", 0, 0, 1)]]);
+      binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "image", atlasWidth: 16, atlasHeight: 16, tileWidth: 16, tileHeight: 16 })]]);
+
+      const kinds: { name: string; meshKind?: "sprite" | "tilemap" | "text3d"; scale: number; casts?: boolean }[] = [
+        { name: "Sprite", meshKind: "sprite", scale: 1 }, { name: "Sprite, scale -1", meshKind: "sprite", scale: -1 },
+        { name: "Sprite of its own", meshKind: "sprite", scale: 1, casts: true },
+        { name: "Tilemap", meshKind: "tilemap", scale: 1 }, { name: "Tilemap, scale -1", meshKind: "tilemap", scale: -1 },
+        { name: "3D Text", meshKind: "text3d", scale: 1 }, { name: "3D Text, scale -1", meshKind: "text3d", scale: -1 },
+        { name: "lit", scale: 1 },
+      ];
+      const lit = await litMaterial(scene, "lit", [0.8, 0.8, 0.8]);
+      const place = (column: number, behind: boolean) => new Vector3((column - (kinds.length - 1) / 2) * step, behind ? -40 : 40, 0);
+      const actors: { slotId: number; position: Vector3; behind: boolean; scale: number }[] = [];
+      for (const behind of [false, true]) for (const [column, { meshKind, scale, casts }] of kinds.entries()) {
+        const position = place(column, behind), slotId = 1 + column + (behind ? kinds.length : 0);
+        if (!meshKind) {
+          const quad = MeshBuilder.CreatePlane("lit", { size: 40 }, scene);
+          quad.position.copyFrom(position);
+          if (behind) quad.rotation.y = Math.PI;
+          quad.material = lit;
+          continue;
+        }
+        applyAssignMesh(scene, binding, {
+          type: "assignMesh", slotId, meshKind, meshAssetGuid: meshKind === "sprite" ? "sprite" : meshKind === "tilemap" ? "map" : null, actorGuid: `actor-${slotId}`,
+          sortingLayer: "Default", orderInLayer: 0, castShadows: casts === true, receiveShadows: false, shadingMode: "unlit",
+          ...(meshKind === "text3d" ? { text3d: { text: "H", size: 40, color: [1, 1, 1], fontAssetGuid: null, alignment: "center" } } : {}),
+        } as Parameters<typeof applyAssignMesh>[2]);
+        actors.push({ slotId, position, behind, scale });
+      }
+      applySnapshotToScene(scene, binding, {
+        frameId: 1, tickIndex: 1, actorCount: actors.length,
+        actors: actors.map(({ slotId, position, behind, scale }) => ({
+          slotId, flags: SNAPSHOT_FLAG_VISIBLE, position, scale: new Vector3(scale, 1, 1),
+          rotation: behind ? Quaternion.RotationAxis(Vector3.Up(), Math.PI) : Quaternion.Identity(),
+        })),
+      });
+      const problems: string[] = [], pass = passMaterial("normal");
+      view.attachPostProcess({
+        scene, camera, library: new MaterialLibrary({ resolveTexture: () => null }),
+        stack: [{ id: "reader", materialGuid: "reader", enabled: true, order: 0, parameters: {} }],
+        documentFor: () => pass, onDiagnostic: (diagnostic) => { problems.push(JSON.stringify(diagnostic)); },
+      });
+      const deadline = performance.now() + 60_000;
+      for (let presented = 0; presented < 10;) {
+        engine.beginFrame();
+        try {
+          const drawn = view.render();
+          presented = drawn.rendered && drawn.readyForPresentation && view.postProcessPassCount() > 0 ? presented + 1 : 0;
+        } finally { engine.endFrame(); }
+        if (performance.now() > deadline) throw new Error(`The surfaces never presented. ${problems.join(" ")}`);
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+      const read = await engine.readPixels(0, 0, width, height), bytes = new Uint8Array(read.buffer, read.byteOffset, read.byteLength);
+      const surfaces: SurfaceNormals[] = [];
+      for (const behind of [false, true]) for (const [column, { name }] of kinds.entries()) {
+        const { x, y } = place(column, behind), found: number[] = [];
+        for (let row = y + height / 2 - 30; row < y + height / 2 + 30; row++) for (let at = x + width / 2 - step / 2; at < x + width / 2 + step / 2; at++) {
+          const offset = (row * width + at) * 4, normal = [0, 1, 2].map((channel) => bytes[offset + channel]! / 127.5 - 1);
+          // Scene Normal is zero where nothing is.
+          if (Math.hypot(...normal) > 0.5) found.push(normal[2]!);
+        }
+        surfaces.push({ name, side: behind ? "back" : "front", pixels: found.length, least: Math.min(...found), most: Math.max(...found) });
+      }
+      return { surfaces, problems, batched: worldSpriteBatchStats(scene)?.sprites ?? 0 };
+    } finally {
+      view.dispose();
+      disposeSnapshotBinding(binding);
+      resourceCache.dispose();
+    }
   });
 }
