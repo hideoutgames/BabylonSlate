@@ -40,6 +40,8 @@ interface ParticleEffectsHost {
     transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null; sceneLayerId: string | null;
   }): Actor | null;
   destroyActor(actor: Actor): void;
+  /** Whether the component's playback is over and reported (`RuntimeParticles.hasEnded`). */
+  hasEnded(actorGuid: string, componentGuid: string): boolean;
   /** `bone` empty detaches from any bone. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
   emit(command: CommandMessage): void;
@@ -215,11 +217,16 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     return true;
   }
 
-  /** Stop emitting; the drain's report destroys it. */
+  /** Stop emitting; the drain's report destroys it. One that is over already has nothing to drain and goes at once. */
   private stop(effect: Effect): void {
     effect.stopping = true;
     effect.autoDestroy = true;
     if (this.playWhileLoading(effect.actor.guid, effect.componentGuid, false)) return;
+    if (this.host.hasEnded(effect.actor.guid, effect.componentGuid)) {
+      this.forget(effect.actor);
+      this.host.destroyActor(effect.actor);
+      return;
+    }
     this.host.emit({ type: "setParticlePlaying", actorGuid: effect.actor.guid, componentId: effect.componentGuid, playing: false });
   }
 
