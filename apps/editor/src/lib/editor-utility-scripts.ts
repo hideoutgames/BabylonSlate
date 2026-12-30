@@ -97,6 +97,10 @@ export function createEditorUtilityObjects(
   return objects;
 }
 
+/** What the Output Log says of a listed class that has no script to run. */
+export const editorUtilityNotStartedMessage = (classId: string) =>
+  `Editor Utility Object ${classId} did not start: it does not compile. Open it to see its errors, then reopen the project.`;
+
 /** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(
   host: Pick<ScriptHost, "invokeEvent">,

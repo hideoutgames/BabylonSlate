@@ -5,6 +5,7 @@ import { EditorUtilityRuntime, UNTRUSTED_EDITOR_UTILITIES_MESSAGE } from "./edit
 import {
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
+  editorUtilityNotStartedMessage,
 } from "../lib/editor-utility-scripts";
 
 const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
@@ -120,6 +121,15 @@ describe("EditorUtilityRuntime", () => {
     trust.trusted = true;
     view.rerender(<EditorUtilityRuntime />);
     await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
+  });
+
+  it("says in the Output Log which listed class did not start because it did not compile, and starts the rest", async () => {
+    docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "Broken", "EditorUtilityObject"] } };
+    render(<EditorUtilityRuntime />);
+    await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
+    // The engine's own class has no script to run, so nothing is wrong with it.
+    expect(trust.appendLog.mock.calls).toEqual([[editorUtilityNotStartedMessage("Broken")]]);
+    expect(editorUtilityNotStartedMessage("Broken")).toContain("Broken did not start");
   });
 
   it("stays quiet in an untrusted project with no registered utilities", async () => {
