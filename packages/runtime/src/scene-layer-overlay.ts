@@ -429,7 +429,9 @@ export class SceneLayerOverlay {
   /** Lay a layer out for the view it shows now; false when nothing its layout reads changed. */
   private layOut(layer: SceneLayer): boolean {
     const view = this.viewBounds(layer);
-    const safeAreaInsets = {
+    // A panel in the world (a Layer Component's Space unless it is Screen) has no notch: the insets are the screen's.
+    const inWorld = layer.ownerComponent !== null && layer.ownerComponent.getVariable("space") !== "screen";
+    const safeAreaInsets = inWorld ? { left: 0, right: 0, top: 0, bottom: 0 } : {
       left: this.safeAreaInsetsPixels.left * view.width / this.canvasWidth,
       right: this.safeAreaInsetsPixels.right * view.width / this.canvasWidth,
       top: this.safeAreaInsetsPixels.top * view.height / this.canvasHeight,

@@ -28,7 +28,7 @@ Make the HUD elements children of this actor. To cover the whole layer, set Widt
 ## Notes
 
 - Scene Layers only.
-- The device's safe area covers notches, camera cut-outs, rounded corners and home indicators. It is added to the padding on each edge for which Safe Left, Right, Top or Bottom is on.
+- The device's safe area covers notches, camera cut-outs, rounded corners and home indicators. It is added to the padding on each edge for which Safe Left, Right, Top or Bottom is on. On a layer that a [Layer Component](layer-component.md) shows in the world there is none, only the Inset values.
 - The Inset values always apply. The editor's layer view shows only these. The device's safe area applies in Play and in exported games.
 - Children share one area like those of a [2D Overlay Box](2d-overlay-box.md), but fill it by default; their Slot rows set their alignment and Padding ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)).
 
