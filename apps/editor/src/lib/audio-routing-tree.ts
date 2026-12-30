@@ -42,19 +42,22 @@ export function audioParentChannelChoices<T extends AudioRegistryEntry>(
 /**
  * How sounds reach a channel: from the topmost channel it sits under, every channel below that one and the sounds
  * that play through each, channels before sounds and each by name. `open` is the open channel, with its payload as
- * edited; `mixer` the project's Audio Mixer, without which a channel has no volume to name. A parent loop, which the
- * editor refuses to play, ends where it would repeat.
+ * edited; `mixer` the project's Audio Mixer, without which a channel has no volume to name; `edited` the open tabs'
+ * channels and sounds by path, whose unsaved edits count. A parent loop, which the editor refuses to play, ends where
+ * it would repeat.
  */
 export function audioRoutingRows(
   entries: readonly AudioRegistryEntry[],
   open: { guid: string; payload: AudioChannelPayload },
   mixer: AudioMixerPayload | null,
+  edited: ReadonlyMap<string, unknown> = new Map(),
 ): AudioRoutingRow[] {
+  const payloadOf = (entry: AudioRegistryEntry) => asRecord(edited.get(entry.path) ?? entry.header.payload);
   const channels = new Map(entries.filter((entry) => entry.header.type === "AudioChannel").map((entry) => [
     entry.header.guid,
     {
       name: entry.header.name,
-      payload: entry.header.guid === open.guid ? open.payload : normalizeAudioChannelPayload(asRecord(entry.header.payload)),
+      payload: entry.header.guid === open.guid ? open.payload : normalizeAudioChannelPayload(payloadOf(entry)),
     },
   ]));
   if (!channels.has(open.guid)) return [];
@@ -76,7 +79,7 @@ export function audioRoutingRows(
   const nameOf = new Map(entries.map((entry) => [entry.header.guid, entry.header.name]));
   const sounds = entries
     .filter((entry) => entry.header.type === "Audio")
-    .map((entry) => ({ guid: entry.header.guid, name: entry.header.name, payload: normalizeAudioPayload(asRecord(entry.header.payload)) }))
+    .map((entry) => ({ guid: entry.header.guid, name: entry.header.name, payload: normalizeAudioPayload(payloadOf(entry)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const ordered = [...channels].map(([guid, { name }]) => ({ guid, name })).sort((a, b) => a.name.localeCompare(b.name));
   const rows: AudioRoutingRow[] = [];
