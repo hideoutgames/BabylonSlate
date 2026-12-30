@@ -431,6 +431,8 @@ class LatticeOwner {
       mesh.computeWorldMatrix();
       const world = mesh.getWorldMatrix();
       if (!force && part.matrixFlag === world.updateFlag) continue;
+      // Listed until the next `refresh`, but moved away: another cage may have judged it. Judged here again once it is back.
+      if (meshLatticeBinding(mesh) !== this) { part.matrixFlag = -1; continue; }
       part.matrixFlag = world.updateFlag;
       world.invertToRef(this.inverse); rootMatrix.multiplyToRef(this.inverse, this.relative);
       this.minimum.copyFrom(part.minimum); this.maximum.copyFrom(part.maximum);

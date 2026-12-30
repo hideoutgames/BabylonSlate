@@ -505,6 +505,23 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     disposeMeshLatticeDeformer(mesh);
     expect(turned(mesh)).toBe(false);
   });
+
+  it("keeps the winding of a part moved to another component whose cage mirrors, though the first cage still lists it, and back", () => {
+    const { root, mesh, scene } = fixture();
+    const other = new Mesh("other", scene), rest = MeshBuilder.CreateBox("rest", { size: 1 }, scene);
+    rest.material = mesh.material; rest.parent = other;
+    setMeshLatticeDeformer(root, MIRRORED); setMeshLatticeDeformer(other, MIRRORED);
+    const settle = () => { scene.incrementRenderId(); flushSceneLatticeDeformers(scene); return [turned(mesh), enabled(mesh)]; };
+    expect(settle()).toEqual([true, 2]);
+    for (const [to, name] of [[other, "in the second"], [root, "back in the first"], [other, "in the second again"]] as const) {
+      // The same pose in the world; only the component it joins is told.
+      mesh.parent = to; refreshMeshLatticeDeformer(to);
+      expect([settle(), settle()], name).toEqual([[true, 2], [true, 2]]);
+    }
+    // An edit has the first cage judge all its parts.
+    setMeshLatticeDeformer(root, { ...MIRRORED, strength: 0.9 });
+    expect(settle()).toEqual([true, 2]);
+  });
 });
 
 describe("the winding while a cage's program compiles", () => {
