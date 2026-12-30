@@ -137,7 +137,7 @@ A [Ragdoll](../components/ragdoll.md) may sit on the same actor. While it is act
 - Do not combine Movement with a Nav Agent, Water Buoyancy, a second Movement or a Static Rigid Body on the same actor; **Compiler Results** warns that Movement cannot simulate.
 - Without a Rigid Body, or with a Kinematic one, Colliders and Mesh collision on the same actor do not change the capsule. Actor scale does not resize it either; set **Radius** and **Height**.
 - Movement covers walking and jumping, and free movement without gravity. Moving platforms do not reliably carry the character.
-- For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a collider.
+- For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a Kinematic Rigid Body and a Collider.
 
 ## Related
 
