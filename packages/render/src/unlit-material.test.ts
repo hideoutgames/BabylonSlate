@@ -103,6 +103,20 @@ describe("unlit Material", () => {
     expect(plane.subMeshes[0]!.effect!.defines).toMatch(/#define UV1\b/);
   });
 
+  it("writes the geometry normal by the drawn position and the facing alone, whatever the binding and the view", async () => {
+    const target = scene();
+    const plane = MeshBuilder.CreatePlane("plane", {}, target);
+    const material = setUnlitMaterial(plane, solid, binding());
+    await ready(material, plane);
+    const fragment = material.compiledShaders.split("// Fragment shader")[1]!.replace(/\s+/g, " ");
+    // The side the camera sees, and round on a back face; a mirrored view turns both, which cancels.
+    const seen = fragment.match(/vec3 (\w+) = normalize\(cross\(dFdy\((\w+)\.xyz\), dFdx\(\2\.xyz\)\)\);/);
+    expect(seen).not.toBeNull();
+    const written = fragment.match(new RegExp(`vec3 (\\w+) = ${seen![1]}; if \\(!HAPTIC_FRONT_FACING\\) \\{ \\1 = -\\1; \\} #endif`));
+    expect(written).not.toBeNull();
+    expect(fragment).toContain(`vec4(${written![1]} * 0.5 + 0.5, `);
+  });
+
   it("transforms a draw batch's mesh by the world matrix each vertex carries, with a program that differs by that alone", async () => {
     const target = scene();
     const member = MeshBuilder.CreatePlane("member", {}, target);
