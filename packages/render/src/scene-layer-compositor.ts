@@ -1016,7 +1016,9 @@ export class SceneLayerCompositor {
       draw(record.layerId, () => {
         record.scene.autoClear = true;
         record.scene.autoClearDepthAndStencil = true;
-        const [r, g, b, a] = props.backgroundColor;
+        const [r, g, b, opacity] = props.backgroundColor;
+        // An Opaque panel is solid everywhere, so its Background Color shows whatever its opacity.
+        const a = props.blendMode === "opaque" ? 1 : opacity;
         // The target holds premultiplied colour: the Background Color clears it as such.
         record.scene.clearColor.set(r * a, g * a, b * a, a);
         beginPremultipliedLayerContent(this.engine);

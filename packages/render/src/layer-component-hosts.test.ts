@@ -211,6 +211,21 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["sign"]);
   });
 
+  it("clears a World host's target to its Background Color by its opacity, and wholly for an Opaque one", () => {
+    const { compositor, create } = compositorWithWorld();
+    const layer = create("sign", host());
+    const cleared = (overrides: Partial<LayerComponentHost>) => {
+      compositor.setHost("sign", host(overrides));
+      compositor.beforeWorld();
+      const { r, g, b, a } = layer.scene.clearColor;
+      return [r, g, b, a];
+    };
+    // Premultiplied, as the target holds colour.
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0.5] })).toEqual([0, 0.25, 0.5, 0.5]);
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0], blendMode: "masked" })).toEqual([0, 0, 0, 0]);
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0], blendMode: "opaque" })).toEqual([0, 0.5, 1, 1]);
+  });
+
   it("draws a World host's target at the texels per design pixel Scene Layers draw on screen", () => {
     const ratio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
     (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
