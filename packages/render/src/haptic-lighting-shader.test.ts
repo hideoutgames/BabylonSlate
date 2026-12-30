@@ -51,3 +51,18 @@ it("takes derivatives only where control flow is uniform", () => {
   expect(loops.length).toBeGreaterThan(0);
   for (const threshold of ["hapticCelStep", "hapticCelEdge", "hapticCelBand"]) expect(calls(loops, threshold), threshold).toBe(0);
 });
+
+// A slanted edge that enters the widened filter's box between the taps read first would be missed, and its pixel drawn
+// wholly lit or wholly shadowed.
+it("reads a cascade's widened filter's taps like a chessboard first, then the others, each once", () => {
+  const loop = /for \(int j = 0; j < 8; j\+\+\) \{[\s\S]*?int row = ([^;]+);[\s\S]*?bool odd = ([^;]+);\s*vec2 across = odd \? x\.yw : x\.xz;/.exec(body(HAPTIC_LIGHTING_FUNCTIONS_GLSL, "float hapticShadow(float index"));
+  expect(loop).not.toBeNull();
+  const row = new Function("j", `return ${loop![1]}`) as (j: number) => number, odd = new Function("j", `return ${loop![2]}`) as (j: number) => boolean;
+  const cells = (from: number, to: number) => {
+    const rows = Array.from({ length: 4 }, () => [".", ".", ".", "."]);
+    for (let j = from; j < to; j++) for (const column of odd(j) ? [1, 3] : [0, 2]) rows[row(j)]![column] = "X";
+    return rows.map((cell) => cell.join(""));
+  };
+  expect(cells(0, 4)).toEqual(["X.X.", ".X.X", "X.X.", ".X.X"]);
+  expect(cells(4, 8)).toEqual([".X.X", "X.X.", ".X.X", "X.X."]);
+});

@@ -279,7 +279,7 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
   if (box > 0.0) {
     // Sixteen taps over the box, two texels each a way, a texel weighing what the box covers of it: its edge neither dips
     // nor steps. A box wider than they cover stretches them apart. Every other tap first, as on a chessboard: where those
-    // eight agree, as everywhere but at a shadow's edge, so do the rest (five as above would miss a thin shadow between them).
+    // eight agree, as everywhere but at a shadow's edge, so do the rest (fewer, or any other choice, would leave a slanted edge between them).
     float stretch = max(box / ${SHADOW_BOX_TEXELS.toFixed(1)}, 1.0);
     float halfBox = box / stretch * 0.5;
     vec2 first = floor(texels - halfBox);
@@ -295,15 +295,16 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
     y = clamp(tile.y + y * tile.w, low.y, high.y);
     float agreed = 0.0;
     lit = 0.0;
-    for (int tap = 0; tap < 16; tap++) {
-      if (tap == 8) {
-        if (agreed <= 0.0 || agreed >= 8.0) break;
-      }
-      int row = tap & 3;
-      int column = ((row * 2 + 1) % 5 + (tap >> 2)) & 3;
-      float sampled = hapticAtlasTap(vec2(x[column], y[row]), layer, clamp(riseY[row] + riseX[column], 0.0, maximum));
-      if (tap < 8) agreed += sampled;
-      lit += wx[column] * wy[row] * sampled;
+    for (int j = 0; j < 8; j++) {
+      if (j == 4 && (agreed <= 0.0 || agreed >= 8.0)) break;
+      int row = j & 3;
+      // The first four rows take the even columns in even rows and the odd ones in odd rows; the next four the others.
+      bool odd = ((j ^ (j >> 2)) & 1) == 1;
+      vec2 across = odd ? x.yw : x.xz;
+      vec2 at = clamp(riseY[row] + (odd ? riseX.yw : riseX.xz), 0.0, maximum);
+      vec2 sampled = vec2(hapticAtlasTap(vec2(across.x, y[row]), layer, at.x), hapticAtlasTap(vec2(across.y, y[row]), layer, at.y));
+      if (j < 4) agreed += sampled.x + sampled.y;
+      lit += wy[row] * dot(odd ? wx.yw : wx.xz, sampled);
     }
     lit = agreed <= 0.0 ? 0.0 : agreed >= 8.0 ? 1.0 : lit / (4.0 * halfBox * halfBox);
   } else
