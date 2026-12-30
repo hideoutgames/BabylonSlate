@@ -383,24 +383,37 @@ describe("the winding of a mesh under a cage that mirrors", () => {
     expect([own(mesh), turned(mesh)]).toEqual([answer, true]);
   });
 
-  it("leaves a mesh that stands out of the cage as it is until it is wholly in, and then turns it until its centre leaves", () => {
+  it("turns a mesh while the centre of its bounds lies in the cage, whatever came before", () => {
     const { root, mesh, scene } = fixture();
     const beside = MeshBuilder.CreateBox("beside", { size: 1 }, scene);
-    beside.material = mesh.material; beside.parent = root; beside.position.x = 0.8;
+    beside.material = mesh.material; beside.parent = root;
+    const answer = () => [turned(beside), enabled(beside)];
+    const settle = () => { scene.incrementRenderId(); flushSceneLatticeDeformers(scene); };
+    // Half a unit to each side of its centre, in a cage that ends at 1: wholly in, half out, and wholly out.
+    const poses = [[0, true], [0.5, true], [0.8, true], [0.99, true], [1.01, false], [1.2, false], [3, false]] as const;
     setMeshLatticeDeformer(root, MIRRORED);
-    expect([turned(mesh), turned(beside)]).toEqual([true, false]);
-    // Half a unit to each side of its centre, in a cage that ends at 1.
-    for (const [x, winding] of [[0.6, false], [0.5, true], [0.8, true], [0.99, true], [1.1, false], [0.8, false], [0.5, true]] as const) {
+    for (const [x, winding] of poses) {
+      const expected = [winding, winding ? 2 : 1];
+      for (const from of [0, 3]) {
+        beside.position.x = from; settle();
+        beside.position.x = x; settle();
+        expect(answer(), `at ${x}, from ${from}`).toEqual(expected);
+      }
+      // Another box and back, and another owner, judge the same pose alike.
+      setMeshLatticeDeformer(root, { ...MIRRORED, boundsMin: [-1.6, -1, -1], boundsMax: [1.6, 1, 1] });
+      expect(answer(), `at ${x}, in a wide box`).toEqual([x < 1.6, x < 1.6 ? 2 : 1]);
+      setMeshLatticeDeformer(root, MIRRORED);
+      expect(answer(), `at ${x}, after a wide box`).toEqual(expected);
+      disposeMeshLatticeDeformer(root);
+      setMeshLatticeDeformer(root, MIRRORED);
+      expect(answer(), `at ${x}, by a new owner`).toEqual(expected);
+      // Off while it moves away and back.
+      setMeshLatticeDeformer(root, { ...MIRRORED, enabled: false });
+      beside.position.x = 3; settle();
       beside.position.x = x;
-      scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
-      expect([turned(beside), enabled(beside)], `at ${x}`).toEqual([winding, winding ? 2 : 1]);
+      setMeshLatticeDeformer(root, MIRRORED);
+      expect(answer(), `at ${x}, after a spell off`).toEqual(expected);
     }
-    // Another box is judged afresh: the mesh stands out of this one, though its centre does not.
-    beside.position.x = 0.8;
-    scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
-    expect(turned(beside)).toBe(true);
-    setMeshLatticeDeformer(root, { ...MIRRORED, boundsMin: [-1.1, -1, -1], boundsMax: [1.1, 1, 1] });
-    expect(turned(beside)).toBe(false);
   });
 
   it("keeps a part turned as it turns in place in a cage fit to it, whose corners it sweeps out of, while Strength changes too", () => {
@@ -416,7 +429,6 @@ describe("the winding of a mesh under a cage that mirrors", () => {
       bar.rotation.z = step * Math.PI / 12;
       scene.incrementRenderId(); flushSceneLatticeDeformers(scene);
       expect(turned(bar), `${step * 15} degrees`).toBe(true);
-      // The box stays the one it was, so the part is not judged again where it stands out of it.
       setMeshLatticeDeformer(root, mirror(step % 2 ? 1 : 0.9));
       expect(turned(bar), `${step * 15} degrees, another Strength`).toBe(true);
     }

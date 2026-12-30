@@ -116,10 +116,13 @@ test("a one-sided mesh that a Lattice mirrors casts the shadow of the same mesh 
   expect(result.cagedApart, JSON.stringify(result)).toBeLessThan(10);
 });
 
-test("a one-sided mesh that reaches out of a Lattice that mirrors shows its inside in the cage and its outside out of it", async ({ page }) => {
+test("a one-sided mesh that reaches out of a Lattice that mirrors shows its outside on the side of the cage its centre is on", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?test=1&normalMapTangentProof=1");
   await page.waitForFunction(() => typeof (window as unknown as { __halfCagedProof?: unknown }).__halfCagedProof === "function");
   const sides = await page.evaluate(() => (window as unknown as { __halfCagedProof: typeof runHalfCagedProof }).__halfCagedProof());
-  expect(sides).toEqual([{ side: "front", caged: false, out: true }, { side: "back", caged: true, out: false }]);
+  expect(sides).toEqual([
+    { centre: "out", side: "front", caged: false, out: true }, { centre: "out", side: "back", caged: true, out: false },
+    { centre: "in", side: "front", caged: true, out: false }, { centre: "in", side: "back", caged: false, out: true },
+  ]);
 });
