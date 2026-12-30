@@ -71,11 +71,11 @@ Without a Rigid Body, or with a Kinematic one:
 - A slope steeper than Max Slope Angle stops the actor like a wall. In 3D and 2D, an actor that lands on one slides down it and cannot jump. Where steep surfaces hold it between them, as in a notch or a narrow shaft, it stands and can jump out.
 - The actor walks up steps of up to about 15 cm at the default settings. The limit grows with **Radius** and **Max Slope Angle**: it is roughly Radius × (1 − cos Max Slope Angle). A higher step stops it like a wall.
 - The actor fits through a passage exactly as high or as wide as its capsule.
-- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop deeper than **Ground Snap Distance** makes it fall.
+- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop of more than about 25 cm at the default settings makes it fall: that is **Ground Snap Distance** and the height of a step it walks up, together.
 - When input stops, the actor stands still on the slope.
 - **Velocity** has no Y part while the actor is on the ground, even on a slope.
 
-A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope.
+A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope. A small step bumps it up, so Left Ground and Landed can run there.
 
 ### Jumps from slopes and lifts
 
