@@ -218,6 +218,8 @@ for (const host of HOSTS) {
     test.setTimeout(180_000);
     const shown = await playedFrames(page, host, false, baseURL);
     expect(showsWorld(shown.find(({ loading }) => loading === "false")!), describe(shown)).toBe(true);
+    expect(shown.filter((run) => showsHud(run) && !showsWorld(run)), describe(shown)).toEqual([]);
+    expect(showsHud(shown.at(-1)!), describe(shown)).toBe(true);
   });
 
   test(`${host} shows the loading screen until the world takes its place`, async ({ page, baseURL }) => {
@@ -226,8 +228,9 @@ for (const host of HOSTS) {
     const covered = shown.slice(shown.findIndex(showsCover));
     expect(showsCover(covered[0]!), `the loading screen in the picture\n${describe(shown)}`).toBe(true);
     const empty = covered.filter((run) => !showsCover(run) && !showsWorld(run));
-    // The HUD is the level's: with it in the picture, a load reported as over is the level's.
-    const early = covered.filter((run) => showsHud(run) && run.loading === "false" && !showsWorld(run));
+    // The HUD is the level's: neither under the loading screen nor beside it, but with the level's world.
+    const early = shown.filter((run) => showsHud(run) && !showsWorld(run));
     expect({ empty, early }, describe(shown)).toEqual({ empty: [], early: [] });
+    expect(showsHud(shown.at(-1)!), describe(shown)).toBe(true);
   });
 }

@@ -44,6 +44,10 @@ export class UIControls2DInput {
   private readonly emit: (event: SceneLayerControlEvent) => void;
   private readonly canvas?: HTMLCanvasElement;
   private readonly navigate?: (reverse: boolean) => void;
+  /** Whether a layer is in the picture. What the game does to a control of one that is not yet shows with it. */
+  private readonly shown: (layerId: string) => boolean;
+  /** The edit the game opened on the focused control while its layer was not in the picture. */
+  private pendingEdit: "select" | "caret" | null = null;
 
   constructor(
     layers: () => readonly SceneLayerView[],
@@ -51,7 +55,8 @@ export class UIControls2DInput {
     emit: (event: SceneLayerControlEvent) => void,
     canvas?: HTMLCanvasElement,
     navigate?: (reverse: boolean) => void,
-  ) { this.layers = layers; this.size = size; this.emit = emit; this.canvas = canvas; this.navigate = navigate; }
+    shown: (layerId: string) => boolean = () => true,
+  ) { this.shown = shown; this.layers = layers; this.size = size; this.emit = emit; this.canvas = canvas; this.navigate = navigate; }
 
   /** The native text editor is part of the game surface; focusing it is not leaving the canvas. */
   ownsElement(element: EventTarget | null): boolean { return element !== null && element === this.editor; }
@@ -73,7 +78,10 @@ export class UIControls2DInput {
     return this.release(pointerId, true);
   }
 
-  private usable(target: Target): boolean {
+  private usable(target: Target): boolean { return this.shown(target.layer.layerId) && this.live(target); }
+
+  /** Whether the control can have the focus, also while its layer is not in the picture yet. */
+  private live(target: Target): boolean {
     const { mesh, properties } = target.visual;
     return properties.enabled && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
       && properties.opacity * properties.tint[3] > 0 && this.layers().includes(target.layer);
@@ -235,6 +243,7 @@ export class UIControls2DInput {
 
   private focus(target: Target | null): void {
     if (this.focused?.visual === target?.visual) return;
+    this.pendingEdit = null;
     this.closeEditor(true);
     if (this.focused) {
       if (!this.focused.visual.mesh.isDisposed()) {
@@ -257,6 +266,7 @@ export class UIControls2DInput {
       return;
     }
     if (!focused && this.focused?.visual !== visual) return;
+    this.pendingEdit = null;
     this.synchronizingFocus = true;
     try {
       this.closeEditor(true);
@@ -272,7 +282,7 @@ export class UIControls2DInput {
 
   /** The simulation opened or closed the focused Dropdown's list. */
   syncExpanded(mesh: Mesh, expanded: boolean): void {
-    if (this.focused?.visual.mesh === mesh && this.usable(this.focused)) this.focused.visual.setExpanded(expanded);
+    if (this.focused?.visual.mesh === mesh && this.live(this.focused)) this.focused.visual.setExpanded(expanded);
   }
 
   /** The simulation sent `mesh`'s control state; `answers` is the serial of the text it replies to. */
@@ -304,11 +314,13 @@ export class UIControls2DInput {
   /** What the simulation asks of the focused field's editor: Tab opens it with the text selected, a script with the caret at the end, or confirms it. */
   private syncEditing(target: Target, editing?: "select" | "caret" | "end"): void {
     if (!editing || !["2DTextInputComponent", "2DNumericInputComponent"].includes(target.visual.classId)) return;
+    this.pendingEdit = null;
     if (editing === "end") {
       if (this.editor) { this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
       return;
     }
-    if (this.editor || !this.usable(target)) return;
+    if (this.editor || !this.live(target)) return;
+    if (!this.shown(target.layer.layerId)) { this.pendingEdit = editing; return; }
     this.openEditor(target);
     const editor = this.editor as HTMLInputElement | null;
     if (editing === "caret" && editor) { editor.setSelectionRange(editor.value.length, editor.value.length); this.updateEditing(target); }
@@ -317,8 +329,9 @@ export class UIControls2DInput {
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation">): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
-      if (!this.focused && !this.focusTargets) {
-        // Nothing takes focus, so Tab is a key of the game like any other. The page must still not move its focus off the canvas.
+      if ((!this.focused && !this.focusTargets) || this.layers().some(layer => !this.shown(layer.layerId))) {
+        // Nothing takes focus, or the simulation could give it to a control that is not in the picture yet, so Tab is a
+        // key of the game like any other. The page must still not move its focus off the canvas.
         event.preventDefault();
         return false;
       }
@@ -452,7 +465,8 @@ export class UIControls2DInput {
 
   refresh(): void {
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
-    if (this.focused && !this.usable(this.focused)) this.focus(null);
+    if (this.focused && !this.live(this.focused)) this.focus(null);
+    if (this.focused && this.pendingEdit && this.shown(this.focused.layer.layerId)) this.syncEditing(this.focused, this.pendingEdit);
   }
 
   /**
