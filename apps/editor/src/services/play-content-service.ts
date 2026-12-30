@@ -72,6 +72,7 @@ import { createAppSettingsStore } from "@haptic/vfs";
 import { collectAreaEmissions } from "../lib/collect-area-emissions";
 import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "../lib/collect-gpu-texture-bytes";
 import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
+import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
@@ -130,6 +131,11 @@ import {
   GraphScriptCompileCache,
   type GraphCompileDocument,
 } from "./script-compiler";
+
+// The editor's own checks, loaded with the first compile or Play, out of the Homepage's preload.
+const graphDiagnosticsModule = loadedModule(() => import("./open-graph-diagnostics"));
+const scriptDiagnosticsModule = loadedModule(() => import("../lib/script-graph-diagnostics"));
+const contentDiagnosticsModule = loadedModule(() => import("../lib/content-diagnostics"));
 
 /** Fast 64-bit two-lane FNV-1a hex digest (zero BigInt allocations) for collision-resistant validation catalog keys. */
 function fnv1a64(value: string): string {
@@ -620,7 +626,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     if (stale.size > 0) {
       // Loaded with the first Play, as the content checks are.
-      const { openGraphDiagnostics } = await import("./open-graph-diagnostics");
+      const { openGraphDiagnostics } = await graphDiagnosticsModule();
       const checks = await openGraphDiagnostics([...stale.values()].map((entry) => entry.checked), { open: openDocuments, project: projectService, projectDocument });
       for (const { path, rows } of checks) {
         const { document, hash } = stale.get(path)!;
@@ -816,7 +822,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
     // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
     // the warnings about components that need each other stay in the editor.
-    const { classAssetLabels, scriptGraphRows } = await import("../lib/script-graph-diagnostics");
+    const { classAssetLabels, scriptGraphRows } = await scriptDiagnosticsModule();
     const catalogs = {
       parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
@@ -1379,7 +1385,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
    * Play, out of the Homepage's preload.
    */
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
-    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
+    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await contentDiagnosticsModule();
     const registry = projectService.registry;
     // An Animation Graph's variable defaults are among its own checks (`checkAnimGraphDocuments`).
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type) && !isAnimGraphAssetType(document.type));

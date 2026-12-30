@@ -1,5 +1,6 @@
 import { isAnimGraphDocumentKind, type ProjectDocument } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
+import { loadedModule } from "../lib/loaded-module";
 import type { DocumentService, OpenDocument } from "./document-service";
 import type { ProjectService } from "./project-service";
 
@@ -28,6 +29,9 @@ export interface OpenGraphChecksOptions {
   projectDocument: () => ProjectDocument | null;
 }
 
+/** The checks themselves, loaded with the first compile. */
+const graphDiagnosticsModule = loadedModule(() => import("./open-graph-diagnostics"));
+
 /** Edits made while a check loads what it reads start it again, this many times at most. */
 const MAX_ROUNDS = 3;
 
@@ -48,7 +52,7 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
   /** The problems of the open graph documents, all or those named, in their content as it is now. */
   const check = async (ids?: readonly string[]): Promise<readonly GraphCheck[]> => {
     if (read(ids).length === 0) return [];
-    const { openGraphDiagnostics } = await import("./open-graph-diagnostics");
+    const { openGraphDiagnostics } = await graphDiagnosticsModule();
     let checks: GraphCheck[] = [];
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       const before = inputs();
