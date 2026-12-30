@@ -857,7 +857,8 @@ const ignore = (): void => {};
 
 /** What the list cannot represent about a drawing mesh: work Babylon's preparation does for it that the list skips. */
 function meshBlocker(mesh: AbstractMesh): LayerDrawListFallback | null {
-  if (mesh.isAnInstance || mesh.hasInstances || mesh.hasThinInstances) return "instances";
+  // Live instances: a source whose instances are gone still says that it has some (it draws instanced), and draws itself alone.
+  if (mesh.isAnInstance || (mesh instanceof Mesh && mesh.instances.length > 0) || mesh.hasThinInstances) return "instances";
   if (mesh instanceof Mesh && mesh.hasLODLevels) return "lod";
   if (mesh.skeleton) return "skeleton";
   if (mesh._edgesRenderer) return "edges";
