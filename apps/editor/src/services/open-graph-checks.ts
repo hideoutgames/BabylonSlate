@@ -49,7 +49,7 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     .map((doc) => ({ ...doc }));
   /**
    * What a check of the documents named by `ids` reads, compared by identity. A closed document's file is covered by the
-   * registry's generation, which every indexed change advances.
+   * registry's generation, on storage where that is enough (`followsFile`).
    */
   const inputs = (ids: readonly string[] | undefined): unknown[] => {
     const open = documents.getOpenDocumentsOrdered();
@@ -60,6 +60,15 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
       open.some((doc) => doc.ref.kind === "extension-graph") ? project.extensions.getSnapshot().assetTypes : null,
       ...open.flatMap((doc) => [doc.id, doc.content]),
     ];
+  };
+  /**
+   * Whether the registry stands for a stored file: only on a content root with strong source revisions, as for the other
+   * contents Play keeps. On other storage the file is read at every check.
+   */
+  const followsFile = (path: string): boolean => {
+    const { registry } = project;
+    const asset = registry?.getByPath(path);
+    return asset !== undefined && registry?.storageFor(asset.rootId).hasStrongSourceRevisions === true;
   };
   const same = (left: readonly unknown[], right: readonly unknown[]) =>
     left.length === right.length && left.every((value, index) => value === right[index]);
@@ -79,21 +88,24 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       const before = inputs(ids);
       const open = documents.getOpenDocumentsOrdered().map((doc) => ({ ...doc }));
-      let unreadable = false;
+      let keep = true;
       checks = await openGraphDiagnostics(read(ids), {
         open, projectDocument: projectDocument(),
         project: {
           registry: project.registry,
           extensions: project.extensions,
-          loadDocument: (...args) => project.loadDocument(...args).catch((error: unknown) => {
-            unreadable = true;
-            throw error;
-          }),
+          loadDocument: (kind, path, ...options) => {
+            keep &&= followsFile(path);
+            return project.loadDocument(kind, path, ...options).catch((error: unknown) => {
+              // Left out of the rows: the next check tries the file again.
+              keep = false;
+              throw error;
+            });
+          },
         },
       });
       if (!same(before, inputs(ids))) continue;
-      // A file that could not be read is left out of the rows: the next check tries it again.
-      if (!unreadable) kept = { inputs: before, checks };
+      if (keep) kept = { inputs: before, checks };
       break;
     }
     return checks.filter((entry) => documents.getDocument(entry.documentId));
