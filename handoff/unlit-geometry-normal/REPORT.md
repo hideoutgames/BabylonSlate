@@ -1,8 +1,25 @@
 # Report: unlit surfaces write the normal of their outside
 
-Branch `agent/unlit-geometry-normal-s9c4`, cut from `6a34e554` of the mirroring cage branch. Real work: `a7e9c09d` (the proof, reported before), then `ce200324`, `87b70ebe`, `8993ebb2`, `0a75204b`, `e486a69c`, `879b3bbb`. The commits of the two reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the first report.
+Branch `agent/unlit-geometry-normal-s9c4`, cut from `6a34e554` of the mirroring cage branch. Real work: `a7e9c09d` (the proof, reported before), then `ce200324`, `87b70ebe`, `8993ebb2`, `0a75204b`, `e486a69c`, `879b3bbb` (reviewed and accepted), and then this round's `170dee1a`, `c4d585ed`, `10d6dee6`, `5c66bb10`. The commits of the three reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
 
-The owner approved option A. This round was written directly, without a sub-agent. Skills used: babylonjs, writing-tests.
+The owner approved option A. The work was written directly, without a sub-agent. Skills used: babylonjs, writing-tests.
+
+## The review's points
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| 1. What Babylon's Standard Material does | `170dee1a` | Corrected in the comment and the render reference; no page under `docs/` said it |
+| 2. The factor for a mirrored view | `10d6dee6` | Removed |
+| 3. A comment in the batching tests | `c4d585ed` | Corrected |
+| 4. Missing cases in the proof | `5c66bb10` | Added; all right |
+
+**1.** Read again in Babylon's code, the review is right: Standard's `vEyePosition.w` is -1 in a left-handed view that is not mirrored, so its normal faces the camera, and with two-sided lighting it turns on a back face. The unlit shader now writes the same. The old one had the sign wrong. **The message of `ce200324` still says that Standard does what the old shader did.** It is pushed and was not rewritten; a squashed message should leave that sentence out.
+
+**2.** The factor is out, not paired. In a mirrored view the screen derivatives give the side away from the camera. Babylon also swaps which side it culls there and leaves which side counts as the front, so `gl_FrontFacing` is false on the outside. The turn on a back face therefore puts the normal right by itself, and the factor would have turned it inward. This is from reading Babylon's code; no real mirrored view was drawn, as nothing in the engine sets that state. A unit test holds the emitted shader: the derivatives' normal, turned by the facing, and nothing else.
+
+**4.** Without the turn on a back face, put in on purpose, every new two-sided case fails from behind. The one-sided and the unbatched Sprite cases show no back, so that does not reach them; they hold the front, and that the back is culled.
+
+## The change itself
 
 | Point | Commit | Result |
 | --- | --- | --- |
@@ -34,17 +51,21 @@ The tests of Ambient Occlusion, Real-Time Reflections and World Normal captures 
 
 ## 3. What was not tested before
 
-A new proof spawns the engine's own surfaces as Play does, and reads Scene Normal over every pixel of each, under a perspective and an orthographic camera:
+A new proof draws the engine's own surfaces and reads Scene Normal over every pixel of each, under a perspective and an orthographic camera:
 
 | Surface | Front | Back |
 | --- | --- | --- |
 | Sprite, in a batch, also at scale -1 | Right | Culled |
-| Sprite as a quad of its own | Right | Culled |
+| Sprite as a quad of its own, also at scale -1 | Right | Culled |
 | Tilemap, also at scale -1 | Right | Right |
 | 3D Text, also at scale -1 | Right | Right |
+| 2D Text placed in the world, also at scale -1 | Right | Right |
+| Painter 2D surface placed in the world, also at scale -1 | Right | Right |
+| Layer Component's quad (Masked, Two Sided), also at scale -1 | Right | Right |
+| One-sided unlit quad under a Lattice cage that mirrors | Right | Culled |
 | Lit quad, to compare | Right | Right |
 
-"Right" is within 0.02 of straight out of the surface, at every pixel. Before `ce200324` all of the unlit ones failed with the opposite direction.
+Sprites, Tilemaps and 3D Text are spawned as Play spawns them; the others are made by the functions that make them in the engine. "Right" is within 0.02 of straight out of the surface, at every pixel. The Sprites, Tilemaps and 3D Text of the first version of this proof all failed before `ce200324`, with the opposite direction.
 
 **Under a Lattice cage that mirrors,** and one that does not, `normal-map-tangents` held only that all quads agree. It now also holds that they point outward, front and back.
 
@@ -67,17 +88,16 @@ The Scene Normal page says that the normal points out of the surface, on both si
 
 A project whose Post-Process Material makes up for the old direction by hand will look different.
 
-## Checks
+## Checks, on `5c66bb10`
 
 | Check | Result |
 | --- | --- |
-| Unit tests, 56 files with the three always run, on `0a75204b` | 2032 passed, 1 failed: the batching test above |
-| Unit tests of the batcher and the unlit Material, on `879b3bbb` | 63 passed |
-| Browser, on `0a75204b`: `unlit-geometry-normal`, `normal-map-tangents`, `unlit-parity`, `post-process-buffers`, `world-sprite-batching`, `sprite-blend-space`, `p10-tilemap`, `text-renderer-parity`, `geometry-pass-lighting`, `scene-layer-batching` | 28 passed |
-| Type checks on `0a75204b`: the editor's four programs, render; `pnpm lint:promises` | Pass |
+| Unit tests: 58 files, the three always run and the Feature Test gate among them | 2089 passed |
+| Browser: `unlit-geometry-normal`, `normal-map-tangents`, `unlit-parity`, `post-process-buffers`, `world-sprite-batching`, `sprite-blend-space`, `p10-tilemap`, `text-renderer-parity`, `geometry-pass-lighting`, `scene-layer-batching` | 28 passed |
+| Type checks: the editor's four programs, render; `pnpm lint:promises` | Pass |
 | eslint on the changed files | No errors |
 | Policy tests (27), public hygiene | Pass |
 
-After `0a75204b` only that one test file changed. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for. Not tested: a real GPU.
+All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for. Not tested: a real GPU, and a real mirrored view.
 
-New tests, locally: the first test 14 s (it draws six scenes, with a limit of 120 s), the engine's surfaces about 3 s for each camera.
+New tests, locally: the first test 14 s (it draws six scenes, with a limit of 120 s), the engine's surfaces under 4 s for each camera.
