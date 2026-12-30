@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COLLISION_PRESETS, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSettings, type Text2DLayoutFonts } from "@haptic/core";
-import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload, createDefaultTilemapPayload, getTile, normalizeModelPayload, normalizeTilemapPayload, resolveSpritePayload, setTile, TERRAIN_E, TERRAIN_W, textureSpriteId } from "@haptic/assets";
+import { createDefaultSpriteAnimationPayload, createDefaultSpritePayload, createDefaultTilemapPayload, getTile, normalizeModelPayload, normalizeTilemapPayload, resolveSpritePayload, setTile, TERRAIN_E, TERRAIN_W, textureSpriteId, tilesetTileUv } from "@haptic/assets";
 import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
 import { packedContentFromGame, packedPlayControls, packedSourceControls, type PlayControlContent } from "./hydrate";
 import { gameSourceSubset, type GameSourceContent } from "./source-content";
@@ -115,6 +115,19 @@ describe("packedContentFromGame", () => {
     });
     const level = packedContentFromGame(game).tilemapPayloads.get("level")!;
     expect([1, 2, 3].map((x) => getTile(level, "layer-1", x, 0))).toEqual([2, 3, 4]);
+  });
+
+  it("draws a Tileset's tiles by its Texture's size as it is now, not the size stored when the Tileset was last open", () => {
+    // A 32 x 16 sheet of two tiles, imported again with a second row.
+    const game = sources([
+      { guid: "sheet", type: "Texture", encoding: "bytes", width: 32, height: 32 },
+      { guid: "ground", type: "Tileset", encoding: "json" },
+    ], { ground: { textureGuid: "sheet", atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16 } });
+    game.textureBytes.set("sheet", new Uint8Array([0xab, 0x4b, 0x54, 0x58]));
+    const ground = packedContentFromGame(game).tilesetPayloads.get("ground")!;
+    // Half a texel (1 / 64) inside the sheet's top left quarter; the first cell of the new row has UVs too.
+    expect(tilesetTileUv(ground, 1)).toEqual({ u0: 0.015625, u1: 0.484375, v1: 0.015625, v0: 0.484375 });
+    expect(tilesetTileUv(ground, 3)).toEqual({ u0: 0.015625, u1: 0.484375, v1: 0.515625, v0: 0.984375 });
   });
 
   it("keeps a held payload's documents across refreshes and normalizes a replaced payload again", () => {

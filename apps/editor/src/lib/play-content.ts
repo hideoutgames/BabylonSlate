@@ -12,6 +12,7 @@ import {
 } from "@haptic/assets";
 import {
   applyTexturePixelSizeToSprite,
+  applyTexturePixelSizeToTileset,
   normalizeTilemapPayload,
   normalizeTilesetPayload,
   parseSpritePayload,
@@ -337,15 +338,17 @@ export function environmentTextureGuidsFromScenes(scenes: readonly (SerializedSc
   return [...guids];
 }
 
+/** Parsed Tilesets for the viewports, each cut from its Texture as it is now. */
 export function tilesetPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
+  textureSizeForGuid: (guid: string) => { width: number; height: number } | null | undefined,
 ): Map<string, TilesetPayload> {
   const map = new Map<string, TilesetPayload>();
   for (const guid of guids) {
     const content = payloadForGuid(guid);
     if (!content) continue;
-    map.set(guid, normalizeTilesetPayload(content));
+    map.set(guid, applyTexturePixelSizeToTileset(normalizeTilesetPayload(content), textureSizeForGuid));
   }
   return map;
 }
