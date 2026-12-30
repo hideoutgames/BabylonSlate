@@ -86,7 +86,15 @@ export function stepUIControl2DValue(value: number, steps: number, properties: P
     const at = (value - min) / step, whole = Math.round(at);
     if (Number.isFinite(at) && Math.abs(at - whole) > 1e-6) from = min + (steps > 0 ? Math.floor(at) : Math.ceil(at)) * step;
   }
-  return clampUIControl2DValue(Math.max(min, Math.min(max, from + steps * unit)), properties);
+  const by = steps * unit;
+  // Without a Step nothing snaps the sum: 0.05 + 0.01 would read 0.060000000000000005.
+  const moved = step > 0 ? from + by : withoutRoundingDust(from + by, Math.max(Math.abs(from), Math.abs(by)));
+  return clampUIControl2DValue(Math.max(min, Math.min(max, moved)), properties);
+}
+
+/** A sum of numbers no larger than `largest` without the digits below what they could hold: 15 significant ones of the largest. */
+function withoutRoundingDust(sum: number, largest: number): number {
+  return Number(sum.toFixed(Math.max(0, Math.min(100, 14 - Math.floor(Math.log10(largest))))));
 }
 
 export function uiControl2DFraction(value: number, properties: Pick<UIControl2DProperties, "min" | "max">): number {
