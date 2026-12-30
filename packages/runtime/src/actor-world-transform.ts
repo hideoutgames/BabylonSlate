@@ -652,23 +652,24 @@ export function rotateVector(
 }
 
 /**
- * `point` of `transform`'s local space in its parent's (scale, then rotation, then position), into `out`, which may be
- * `point`. The point comes as an object since V8 allocates each number passed to a call it does not inline. A rotation is
+ * Takes `point` from `transform`'s local space to its parent's (scale, then rotation, then position), in place. A rotation is
  * taken as it is, so one of another length than 1 also scales the point. Each sum starts with the position, where the
  * script host's `transformPoint` ends with it: the two round differently in the last bits, so a caller keeps its own.
+ *
+ * A tuple, since V8 keeps an array's numbers in place in every tier. Numbers written to an object's fields or passed to a
+ * call can each be allocated, and a caller of a few hundred calls a second may never reach the tier where they are not.
  */
-export function transformPointInto(
+export function transformPointInPlace(
   transform: Pick<Transform, "position" | "rotation" | "scale">,
-  point: Readonly<Transform["position"]>,
-  out: Transform["position"],
+  point: [number, number, number],
 ): void {
   const { position, rotation: q, scale } = transform;
-  const vx = point.x * scale.x, vy = point.y * scale.y, vz = point.z * scale.z;
-  const ix = q.w * vx + q.y * vz - q.z * vy;
-  const iy = q.w * vy + q.z * vx - q.x * vz;
-  const iz = q.w * vz + q.x * vy - q.y * vx;
-  const iw = -q.x * vx - q.y * vy - q.z * vz;
-  out.x = position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
-  out.y = position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
-  out.z = position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+  const x = point[0] * scale.x, y = point[1] * scale.y, z = point[2] * scale.z;
+  const ix = q.w * x + q.y * z - q.z * y;
+  const iy = q.w * y + q.z * x - q.x * z;
+  const iz = q.w * z + q.x * y - q.y * x;
+  const iw = -q.x * x - q.y * y - q.z * z;
+  point[0] = position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
+  point[1] = position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
+  point[2] = position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
 }

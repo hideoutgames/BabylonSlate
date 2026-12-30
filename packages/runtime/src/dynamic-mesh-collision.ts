@@ -1,7 +1,7 @@
 import type { ActorComponent } from "@haptic/object-model";
 import { prepareColliderShape, type ColliderShape, type Vec3 } from "@haptic/physics";
-import { collisionIndexArray, KeptVector, type DynamicRuntimeMeshGeometry } from "@haptic/core";
-import { transformPointInto } from "./actor-world-transform";
+import { collisionIndexArray, type DynamicRuntimeMeshGeometry } from "@haptic/core";
+import { transformPointInPlace } from "./actor-world-transform";
 import { componentChain } from "./component-actor-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import { sameDescriptor, transformDescriptor } from "./physics-preparation";
@@ -34,14 +34,13 @@ export class DynamicMeshCollisionCache {
     const chain = componentChain(component);
     const vertexCount = geometry.positions.length / 3;
     const positions = new Float32Array(vertexCount * 3);
-    // Of the class a Cable's point has: `transformPointInto` is slower for both when they hand it points of two shapes.
-    const point = new KeptVector();
+    const point: [number, number, number] = [0, 0, 0];
     for (let i = 0; i < vertexCount; i++) {
-      point.x = geometry.positions[i * 3]!; point.y = geometry.positions[i * 3 + 1]!; point.z = geometry.positions[i * 3 + 2]!;
-      for (const entry of chain) transformPointInto(entry.transform, point, point);
-      positions[i * 3] = point.x * actorScale.x;
-      positions[i * 3 + 1] = point.y * actorScale.y;
-      positions[i * 3 + 2] = point.z * actorScale.z;
+      point[0] = geometry.positions[i * 3]!; point[1] = geometry.positions[i * 3 + 1]!; point[2] = geometry.positions[i * 3 + 2]!;
+      for (const entry of chain) transformPointInPlace(entry.transform, point);
+      positions[i * 3] = point[0] * actorScale.x;
+      positions[i * 3 + 1] = point[1] * actorScale.y;
+      positions[i * 3 + 2] = point[2] * actorScale.z;
     }
     // Collapsed triangles have no collision surface. Excluding them keeps a legal
     // render deformation from rejecting the entire native collider transaction.

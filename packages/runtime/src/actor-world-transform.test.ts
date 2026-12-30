@@ -21,7 +21,7 @@ import {
   actorGuidIndex,
   relativeTransform,
   rotateVector,
-  transformPointInto,
+  transformPointInPlace,
   WorldTransformComposer,
 } from "./actor-world-transform";
 import { rawTransforms, sameBits } from "./testing/raw-transforms";
@@ -392,24 +392,23 @@ describe("the poses' numbers, to the last bit as they were", () => {
     }
   });
 
-  it("takes a point through a transform, in place too", () => {
+  it("takes a point through a transform", () => {
     const raw = rawTransforms(53);
     for (let index = 0; index < 5_000; index += 1) {
-      const through = raw.transform(index % 4 === 0), point = raw.vector(200), was = former.point(through, point), out = { x: 0, y: 0, z: 0 };
-      transformPointInto(through, point, out);
-      transformPointInto(through, point, point);
-      if (!sameBits(out, was) || !sameBits(point, was)) throw new Error(`Point ${index} changed`);
+      const through = raw.transform(index % 4 === 0), point = raw.vector(200), tuple: [number, number, number] = [point.x, point.y, point.z];
+      transformPointInPlace(through, tuple);
+      if (!sameBits(tuple, former.point(through, point))) throw new Error(`Point ${index} changed`);
     }
   });
 });
 
-describe("transformPointInto", () => {
+describe("transformPointInPlace", () => {
   it("scales a point, then turns it, then moves it", () => {
     // A quarter turn about Y takes +X to -Z.
-    const out = { x: 0, y: 0, z: 0 };
-    transformPointInto(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), { x: 3, y: 4, z: 0 }, out);
-    expect(out.x).toBeCloseTo(10);
-    expect(out.y).toBeCloseTo(24);
-    expect(out.z).toBeCloseTo(24);
+    const point: [number, number, number] = [3, 4, 0];
+    transformPointInPlace(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), point);
+    expect(point[0]).toBeCloseTo(10);
+    expect(point[1]).toBeCloseTo(24);
+    expect(point[2]).toBeCloseTo(24);
   });
 });
