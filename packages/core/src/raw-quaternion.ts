@@ -22,11 +22,15 @@ export function multiplyQuatsRawInto(a: Readonly<Quat>, b: Readonly<Quat>, out: 
   return out;
 }
 
-/** `multiplyQuatsRawInto` for `[x, y, z, w]` tuples, as a new tuple. */
+/** `multiplyQuatsRawInto` for `[x, y, z, w]` tuples, as a new tuple and no other object. */
 export function multiplyQuatTuplesRaw(a: readonly number[], b: readonly number[]): QuaternionTuple {
   const [ax, ay, az, aw] = a as QuaternionTuple, [bx, by, bz, bw] = b as QuaternionTuple;
-  const { x, y, z, w } = multiplyQuatsRawInto({ x: ax, y: ay, z: az, w: aw }, { x: bx, y: by, z: bz, w: bw }, { x: 0, y: 0, z: 0, w: 1 });
-  return [x, y, z, w];
+  return [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ];
 }
 
 /** `(vx, vy, vz)` rotated as `q v q*` into `out`: a `q` of another length than 1 also scales it, by that length squared. */
