@@ -10,7 +10,7 @@ The two are separate asset types: a clip stays 2D or 3D for good.
 
 ## Create
 
-In the **Content Browser**, choose **New Asset > Animation > 2D Timeline Clip** or **3D Timeline Clip**. A clip needs a [Timeline](timeline.md) asset, through which scripts reach it: pick one under **Timeline Asset**, or leave **New Timeline Asset** to create one beside the clip, named after it. The clip's name is the asset's name, and it must be unique within its Timeline Asset.
+In the **Content Browser**, choose **New Asset > Animation > 2D Timeline Clip** or **3D Timeline Clip**. A clip needs a [Timeline](timeline.md) asset, through which scripts reach it: pick one under **Timeline Asset**, or create one beside the clip, named after it. The first Timeline of the project is picked for you: choose **New Timeline Asset Instead** for a new one. A project without a Timeline always gets a new one. The clip's name is the asset's name, and it must be unique within its Timeline Asset.
 
 ## Proxies
 
