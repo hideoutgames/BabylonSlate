@@ -27,9 +27,10 @@ export function multiplyQuatsRaw(a: Readonly<Quat>, b: Readonly<Quat>): Quat {
   return multiplyQuatsRawInto(a, b, { x: 0, y: 0, z: 0, w: 1 });
 }
 
-/** `multiplyQuatsRawInto` for `[x, y, z, w]` tuples, as a new tuple and no other object. */
+/** `multiplyQuatsRawInto` for `[x, y, z, w]` tuples, as a new tuple and no other object: read by index, since taking an array apart allocates. */
 export function multiplyQuatTuplesRaw(a: readonly number[], b: readonly number[]): QuaternionTuple {
-  const [ax, ay, az, aw] = a as QuaternionTuple, [bx, by, bz, bw] = b as QuaternionTuple;
+  const ax = a[0]!, ay = a[1]!, az = a[2]!, aw = a[3]!;
+  const bx = b[0]!, by = b[1]!, bz = b[2]!, bw = b[3]!;
   return [
     aw * bx + ax * bw + ay * bz - az * by,
     aw * by - ax * bz + ay * bw + az * bx,
