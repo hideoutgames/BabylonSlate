@@ -69,7 +69,7 @@ export function EditorUtilityRuntime() {
     appendLog,
     metadata: projectDocument?.metadata,
     buildNumber: projectDocument?.settings.appIdentity?.buildNumber ?? 1,
-    collectScripts: compileEditorUtilityScripts,
+    compileScripts: compileEditorUtilityScripts,
     getOpenDocuments,
     documents,
   };
@@ -116,7 +116,7 @@ export function EditorUtilityRuntime() {
       openUrl: (url) => applyOpenUrl({ url }),
     });
     hostRef.current = host;
-    void latestRef.current.collectScripts().then(async (scripts) => {
+    void latestRef.current.compileScripts().then(async (scripts) => {
       for (const script of scripts) {
         // A replaced or unmounted host loads nothing further.
         if (cancelled) return;

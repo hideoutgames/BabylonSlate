@@ -51,7 +51,7 @@ import { projectTimelineClips } from "../lib/timeline-asset-index";
 import { timelineScriptAssets } from "../lib/timeline-script-catalog";
 import { typeScriptStripperFor } from "../lib/typescript-strip";
 import { MATERIAL_DOCUMENT_KINDS } from "../lib/use-open-documents-of-kinds";
-import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
+import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 import type { OpenDocument } from "./document-service";
 import { classHierarchyFromParentOf } from "./graph-validation";
 import { isScriptGraphDocumentKind, type GraphCheck } from "./open-graph-checks";
@@ -159,7 +159,7 @@ async function assetGraphDocumentDiagnostics(doc: OpenDocument, assets: readonly
   if (kind === "behaviour-tree") {
     const read = async (readKind: "behaviour-tree" | "blackboard", readPath: string) =>
       open.find((entry) => entry.ref.kind === readKind && entry.ref.path === readPath)?.content ?? project.loadDocument(readKind, readPath);
-    return behaviourTreePlayDiagnostics(assets.filter((asset) => asset.header.type !== "BehaviourTree" || asset.path === path), read, knownClassLookup(assets));
+    return behaviourTreeGameDiagnostics(assets.filter((asset) => asset.header.type !== "BehaviourTree" || asset.path === path), read, knownClassLookup(assets));
   }
   if (kind === "material" || kind === "material-function") {
     const material = kind === "material" ? normalizeMaterialDocument(doc.content ?? {}) : null;

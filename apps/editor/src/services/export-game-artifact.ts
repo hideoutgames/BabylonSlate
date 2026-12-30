@@ -31,7 +31,7 @@ import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies"
 import { classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import type { Diagnostic } from "@haptic/scripting";
-import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
+import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 import { CONTENT_DIAGNOSTIC_TYPES, contentDiagnostics, projectContentDiagnosticContext } from "../lib/content-diagnostics";
 import { materialPackageWarnings } from "../lib/material-package-warnings";
 import { registryRuntimeValueContext } from "../lib/registry-runtime-values";
@@ -306,7 +306,7 @@ export async function exportProjectGameArtifact(
   // document then requires when the game loads it.
   const exportedAssets = loaded.instancesSyncedGuids.size === 0 ? indexedAssets : indexedAssets.map((asset) =>
     loaded.instancesSyncedGuids.has(asset.guid) ? withDocumentDependencies(asset, loaded.payloadByGuid(asset.guid)) : asset);
-  // Play's content checks (`contentDiagnostics`, `behaviourTreePlayDiagnostics`) on every document the game includes, as
+  // The content checks Play runs (`contentDiagnostics`, `behaviourTreeGameDiagnostics`) on every document the game includes, as
   // saved: an error fails the export as a compile error does, and a warning (a dangling Enum value, a Timeline track
   // that cannot animate) is reported with the export's warnings.
   const contentContext = projectContentDiagnosticContext({ assets: list, openDocuments: [], values: registryRuntimeValueContext(list) });
@@ -314,7 +314,7 @@ export async function exportProjectGameArtifact(
     ({ ...entry, message: entry.message.startsWith(`${name} ›`) ? entry.message : `${name}: ${entry.message}` });
   const included = [...reachableGuids].flatMap((guid) => assetByGuid.get(guid) ?? []);
   const includedByPath = new Map(included.map((asset) => [asset.path, asset.header]));
-  const trees = await behaviourTreePlayDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), knownClassLookup(list));
+  const trees = await behaviourTreeGameDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), knownClassLookup(list));
   const content = [...reachableGuids].flatMap((guid) => {
     const asset = assetByGuid.get(guid);
     if (!asset || !CONTENT_DIAGNOSTIC_TYPES.has(asset.header.type)) return [];

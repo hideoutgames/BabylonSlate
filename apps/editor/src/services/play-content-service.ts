@@ -1,6 +1,6 @@
 import { assetLocations } from "../lib/asset-locations";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
-import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
+import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 import {
   CODE_ASSET_TYPE,
   documentId,
@@ -185,7 +185,7 @@ export interface PlayContentServiceOptions {
   readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null>;
   /** The open project's settings and scene list, read when a loader runs. */
   projectDocument: () => ProjectDocument | null;
-  /** A whole-project Play compile finished; the owner records the open graphs' signature it compiled. */
+  /** A whole-project compile of the game's scripts finished; the owner records the open graphs' signature it compiled. */
   onGameScriptsCompiled: (signature: string) => void;
 }
 
@@ -724,7 +724,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
     // Behaviour Trees are checked as their editor checks them. Play checks its closure's trees in `checkPlayContent`:
     // these scripts stay cached while a tree changes.
-    const treeDiagnostics = requiredGuids ? [] : await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
+    const treeDiagnostics = requiredGuids ? [] : await behaviourTreeGameDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
       openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path), knownClassLookup(projectService.registry?.list() ?? []));
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: treeDiagnostics };
@@ -1372,7 +1372,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   /**
    * Play's content checks (`PlayAssetSourceHost.checkContent`): every Scene, Scene Layer, Timeline Clip asset and raw
    * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`), and every
-   * Behaviour Tree against its Blackboard (`behaviourTreePlayDiagnostics`). Each document's content rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
+   * Behaviour Tree against its Blackboard (`behaviourTreeGameDiagnostics`). Each document's content rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
    * under the same Enums, Structures, Classes and Timeline Clips checks none of them again. The checks load with the first
    * Play, out of the Homepage's preload.
    */
@@ -1386,7 +1386,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });
     const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
     const payloads = new Map(documents.map((document) => [document.path, document.payload]));
-    const treeDiagnostics = await behaviourTreePlayDiagnostics(
+    const treeDiagnostics = await behaviourTreeGameDiagnostics(
       documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
