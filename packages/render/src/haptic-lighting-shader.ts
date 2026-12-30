@@ -623,7 +623,10 @@ vec3 hapticAreaEmission(vec3 q0, vec3 q1, vec3 q3, float layer) {
 // a layer; zero behind its emitting side.
 vec3 hapticLtcEvaluate(vec3 N, vec3 V, vec3 P, mat3 mInv, vec3 c0, vec3 c1, vec3 c2, vec3 c3, float layer) {
   if (dot(cross(c1 - c0, c3 - c0), P - c0) < 0.0) return vec3(0.0);
-  vec3 T1 = normalize(V - N * dot(V, N));
+  // Any tangent of N serves where the view runs along it, as over a whole flat surface an orthographic camera faces.
+  vec3 tangent = V - N * dot(V, N);
+  if (dot(tangent, tangent) < 1e-12) tangent = cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+  vec3 T1 = normalize(tangent);
   vec3 T2 = -cross(N, T1);
   mat3 m = mInv * transpose(mat3(T1, T2, N));
   vec3 q0 = m * (c0 - P);
