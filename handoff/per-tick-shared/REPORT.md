@@ -1,10 +1,18 @@
 # One set of transform functions for what runs every tick
 
-Branch `agent/per-tick-shared-s9e5`, cut from `ebeba7f663`. Checked at `7d8f6ad6fa`; only this file came after it. This replaces the earlier reports.
+Branch `agent/per-tick-shared-s9e5`, cut from `ebeba7f663`. The code is `7d8f6ad6fa`; `3c55b80361` after it changes tests and two comments only. This replaces the earlier reports.
 
 **Every path gives the numbers it gave before, to the last bit. A Cable's walk allocates what main's does in V8's lower tiers, 48 bytes less in Maglev and nothing in the top tier, on Node 22 and on Node 26 with Maglev.**
 
 Node 26.15.1 ran in this container, from its package in the npm registry, so both were measured here.
+
+## The third review's points
+
+1. **The finiteness check is held now.** Where Maglev ran, which the former walk's reading shows, the walk must allocate at least 40 bytes less than the former one. With `Number.isFinite` back that case fails on Node 26 (0 where 48 is saved).
+   - The review asked for a reading near zero there. In this container the walk reads 1,152 against the former walk's 1,200, at every run, alone or after the other cases, so that bound would fail here. The 48 bytes between them are the same in the review's measurement (0.1 against 48.1), so the test asks for the difference. Why the two setups differ was not found.
+   - On Node 22, which CI runs, Maglev does not exist, so nothing there can show this saving.
+2. **Each coordinate alone.** Values that are not finite now go into the root actor too, on each axis in turn. Its position is added last, so one coordinate alone is not finite, and the test checks that all three cases came up. Leaving any one coordinate out of the check fails it.
+3. **Comments** corrected, and one says why the flags are set back to V8's defaults: V8 cannot be asked for a flag's value.
 
 ## The second review's points
 
@@ -28,7 +36,7 @@ Bytes a walk of a component and three actors. "Lower" is with Maglev and TurboFa
 
 What is left in the lower tiers and in Maglev are the numbers the walk works out or reads, on main as well.
 
-`cable-world-point.test.ts` has one case for each tier, bounded for what it is: no more than the former walk in the lower tiers and in Maglev, and under 4 bytes in the top one. Each case loads the modules anew, since V8 keeps what it has compiled for another. In a build without Maglev the second case measures the lower tiers again. No case is skipped by version. The previous form fails two cases on either Node (48, and 48 or 192 bytes). The finiteness check is not held by a test: with `Number.isFinite` back, the walk allocates as main's does and passes.
+`cable-world-point.test.ts` has one case for each tier, bounded for what it is: no more than the former walk in the lower tiers, at least 40 bytes less in Maglev, and under 4 bytes in the top one. Each case loads the modules anew, since V8 keeps what it has compiled for another. In a build without Maglev the second case measures the lower tiers again. No case is skipped by version. The previous form fails two cases on either Node (48, and 48 or 192 bytes).
 
 ## Timing
 
@@ -51,7 +59,7 @@ The other paths did not change since the first report, where each cost what it d
 
 ## The commits
 
-The six shared paths and the two points came first, then the first review's five commits (the bit-for-bit tests against the former bodies, one product function in core, the allocation measure in the test kit among them). Two commits answer the second review: the quaternion tuples, and the walk with its tests, which holds points 1 and 2 since they share one test.
+The six shared paths and the two points came first, then the first review's five commits (the bit-for-bit tests against the former bodies, one product function in core, the allocation measure in the test kit among them). Two commits answer the second review: the quaternion tuples, and the walk with its tests, which holds points 1 and 2 since they share one test. One answers the third.
 
 ## New tests
 
@@ -70,6 +78,7 @@ The last two rows are from the run before; those tests did not change.
 
 ## Checks
 
+- After the third review: the Cable's and the poses' tests with the three always-run files on Node 22, the Cable's test on Node 26 and under coverage, the runtime's type check, ESLint and the 283 tooling tests pass. The runs below came before it; no code changed since.
 - Unit tests on Node 22: 2,774 passed, 31 skipped, in 206 files. The eight test files nearest the change also on Node 26: 50 passed.
 - Browser: `p7-physics`, `ragdoll`, `movement-slopes`, `water`, `water-depth`, `water-coverage` and `simulation-play`: 19 passed, 1 skipped (an opt-in test). In Chromium 159, older than the version the repository pins. No browser spec draws a Cable.
 - Type checks of `core`, `runtime` and the editor pass. ESLint: no errors. Tooling tests: 283 passed. Hygiene: no violations.
