@@ -1,14 +1,25 @@
 # A shared load keeps only what its command uses
 
-Branch `agent/shared-load-closure-s8a12`. The code's head is `c5e89c0f`.
+Branch `agent/shared-load-closure-s8a12`. The code's head is `4f2a1cd2`.
 
-**What to take:** the commits after `7e5998f9`, one by one, without the two that start "Handoff only": `5af5c720` sits in the middle and this one is last. After the first six commits (up to `7e5998f9`) they apply to `main` at `73ba68cc` without a conflict. On that combination 14 unit test files (501 passed, 13 skipped) and the type checks of runtime, player and editor pass; the browser tests were not run there.
-
-**`0daf40a6` does not pass the type checks by itself:** two parameters in the table had no type. `c5e89c0f` fixes that, so take them together.
+**What to take now:** `2d527b78`, `b135dd94`, `872a25b2` and `4f2a1cd2`, after `c5e89c0f`. Leave out the three commits that start "Handoff only": `5af5c720`, `b9735403` and this one.
 
 **For the owner to know**
 - After a Change Scene, an actor that uses one Material of the Scene it left no longer keeps that whole Scene loaded, in Play and in exported games alike. The numbers are below.
 - The old Scene goes a little later than at once: after one second and one small load. Without such an actor, a Change Scene does what it did.
+
+## The third review: four points
+
+| Point | Commit | What |
+| --- | --- | --- |
+| 1. The excuse | `2d527b78` | Below |
+| 2. The counts | `2d527b78` for "failed", `b135dd94` for "moved" | A failure counts only when it is this scope's own load. A move counts only when the scope goes in the moment its wait ends: nothing can have loaded by then, and no command ended. |
+| 3. The spec's wait | `872a25b2` | 60 seconds, as every other poll. **The 22 and 29 seconds were the whole test.** The wait itself took 2.7 and 2.9 seconds in Play and 1.6 and 2.1 seconds in a Preview Build, two runs each. |
+| 4. Wording | `872a25b2`, `4f2a1cd2` | The spec's comment, `source-scopes.ts` and `exporter.md` |
+
+**1. The excuse.** `loadFailed` now also gets the scope that stays whole. It is one more argument, which neither host uses. Both test files run the real `createSourceScopes` through a thin wrapper that tells the table which scope that was. Only that one may hold what nobody uses, and only while a command uses some of it. Its later failures excuse nothing more. Each other load the storage holds is checked by itself.
+
+To prove it I let a Scene's load leak whenever another scope had failed. The new table stops at the step where it happens (step 340). The old one excused it for 25 steps.
 
 ## The second review: seven points
 
@@ -24,13 +35,13 @@ Branch `agent/shared-load-closure-s8a12`. The code's head is `c5e89c0f`.
 
 **1. A failed hand-over.** A scope whose own load failed is given to no new command and to no other scope's commands. It is tried again when one of its commands ends or when another scope is handed over, three times in all, and never by a timer of its own. In your sequence, P now gets its own load of the Material, and Scene A is tried again in the same turn. Each failed try is one warning. After the third, the scope stays until its last command ends.
 
-**2. The browser spec.** It waits until the renderer holds one Texture, two Materials and no Model (the actor's own), then for 20 more frames. The Hall held five, seven and one. The counts are a new `sources` entry in the renderer's diagnostics, which both hosts' test builds already expose. The limit for that wait is 30 seconds. One run took 22 seconds in Play and 29 seconds in a Preview Build. With the hand-over switched off it fails in both hosts.
+**2. The browser spec.** It waits until the renderer holds one Texture, two Materials and no Model (the actor's own), then for 20 more frames. The Hall held five, seven and one. The counts are a new `sources` entry in the renderer's diagnostics, which both hosts' test builds already expose. Its time limit and what it took are in the third review above. With the hand-over switched off it fails in both hosts.
 
 **3. The table.**
 - The Change Scene without a surviving command holds after each step that no timer is pending. A timer started there on purpose fails it.
 - The mixed run reads each outcome from what the page holds: whether the scope went, when, and whether a load was started and completed. The run's own model only draws what happens next.
-- Each warning excuses one scope at most. It must hold the asset that failed, have no user left that loaded it, and still be used by a command. A scope kept after its last command fails the run.
-- With seven other seeds nothing was held wrongly, but an outcome came up less than twice in each, so those runs fail on that count.
+- A scope kept after its last command fails the run.
+- With nine other seeds nothing was held wrongly, but an outcome came up less than twice in each, so those runs fail on that count. A change that shifts the run may need another seed.
 
 **7. Can a Class spawned during the wait lose its content?** By reading, yes, but only for a moment and rarely. I did not reproduce it.
 - **How:** the last Goblin dies while another actor still shows its Texture, so the Goblin's scope waits and the game still reads "ready". A new Goblin spawned in that second enters play at once, and its own preload starts. If the hand-over ends before that preload does, the old scope goes.
@@ -148,15 +159,23 @@ New in this round, each seen to fail first, or on a break where marked:
 
 ## Checks
 
-On `c5e89c0f`, but the first and third row on `0daf40a6`. `c5e89c0f` changes only those two types; the table itself passes on it (129 passed, 1 skipped).
+| Check | On | Result |
+| --- | --- | --- |
+| The table in both hosts and the unit tests of the changed files, 11 files | `4f2a1cd2` | 352 passed, 1 skipped |
+| The new browser spec, twice in each host | `4f2a1cd2` | 4 passed |
+| `pnpm test:tooling` | `4f2a1cd2` | 283 passed |
+| Type checks: runtime, player, the editor's four programs | `4f2a1cd2` | Pass |
+| eslint on changed files, and the public hygiene check | `4f2a1cd2` | Pass |
+| All 21 browser spec files | `c5e89c0f` | 69 passed |
+| Unit tests, 131 files | `0daf40a6` | 1,915 passed, 13 skipped |
 
-| Check | Result |
-| --- | --- |
-| Unit tests: 131 files, all of the player's, those that use the changed files, and the three always-run files | 1,915 passed, 13 skipped |
-| Browser, the same 21 spec files as before | 69 passed |
-| `pnpm test:tooling` | 283 passed |
-| Type checks: runtime, assets, render, player, the editor's four programs | Pass (assets and render on `0daf40a6`) |
-| eslint on changed files (0 errors, 2 warnings that were there), `pnpm lint:promises`, and the public hygiene check | Pass |
+The spec ran with one line added that prints how long the wait took. That line is not on the branch.
+
+## Known limits
+
+- **Three tries for each scope, for good.** They are never reset. A try is spent whenever a command of the scope ends or any scope's wait ends, also when the cause is still there. A graphics context lost for a few seconds can spend all three.
+- **No second try when nothing happens.** With one surviving command and nothing else ending or being handed over, the first failure stands.
+- **What a user would see:** the old Scene stays loaded as long as that actor lives, as before this change. The game looks the same and holds more memory, with a warning in the console for each failed load.
 
 ## Not confirmed
 
