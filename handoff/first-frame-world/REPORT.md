@@ -1,8 +1,8 @@
 # The first frame of a loaded Scene has its world
 
 **Done:** all points of all reviews.
-**In the middle of:** the last checks on the code's head.
-**Left:** nothing else.
+**In the middle of:** nothing.
+**Left:** nothing.
 
 Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `5e2ae441`.
 
@@ -118,7 +118,16 @@ A Preview Build runs the exported game's player, so the blocking load is left ou
 
 ## Checks
 
-**On `5e2ae441`:** the renderer's and the runtime's layer, focus and first-frame tests (371 passed; 1,166 passed, 31 skipped), type checks of render and runtime, eslint and hygiene pass. The rest is running.
+**On `5e2ae441`:**
+
+| Check | Result |
+| --- | --- |
+| Unit tests of the renderer's load, layers and controls, the runtime's focus and first tick, the player, Play and the always-run files, 13 files | 735 passed |
+| The runtime's layer and focus files | 1,166 passed, 31 skipped |
+| Browser, 12 spec files: the first frame, input-mode, scene-layer-controls, scene-layer-button-states, scene-layer-joystick, scene-layer-spawn, scene-layer-load-errors, layer-component, p4-play, runtime-scene-loading, scene-streaming, scene-change-keeps-shared-assets | 35 passed |
+| `pnpm test:tooling` | 283 passed |
+| Type checks: render, runtime, player, the editor's four programs | Pass |
+| eslint on changed files, and the public hygiene check | Pass |
 
 **Earlier, before the last five points:**
 
