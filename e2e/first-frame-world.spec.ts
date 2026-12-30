@@ -1,0 +1,233 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, MAIN_SCENE_FILE, normalizeRenderSettings, PROJECT_FILE,
+  type SerializedGraph,
+} from "../packages/core/src/index";
+import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
+import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
+import { exportGame } from "../packages/exporter/src/index";
+import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
+import { compileGraph } from "../packages/scripting/src/compile";
+import { createDefaultNodeRegistry } from "../packages/scripting-nodes/src/index";
+import { layerPoint } from "./canvas-pixels";
+import { serveExportFiles } from "./export-static-server";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
+import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
+
+/**
+ * What a player sees as a Scene's load ends, read from the game's canvas after every animation frame. The world's box
+ * fills the middle of the picture; the Scene's HUD and the loading screen show a box of their own in its upper corners.
+ */
+const guid = (tail: string) => `00000000-0000-4000-8000-0000000000${tail}`;
+/** The minimal project's own Scene, which the game starts with. */
+const FIRST = guid("01");
+const [LEVEL, GAME, HUD, COVER] = [guid("c0"), guid("c1"), guid("c2"), guid("c3")];
+const MATERIALS = {
+  world: { guid: guid("d1"), colour: [0, 1, 0] },
+  hud: { guid: guid("d2"), colour: [1, 0, 0] },
+  cover: { guid: guid("d3"), colour: [1, 1, 0] },
+};
+const AT = { world: layerPoint(0, 0), hud: layerPoint(-1200, 600), cover: layerPoint(1200, 600) };
+
+interface GameAsset { path: string; type: string; guid: string; name: string; payload: object; dependencies?: string[]; parentClass?: string }
+
+const box = (name: keyof typeof MATERIALS) => {
+  const mesh = createMeshComponent(`${name}-mesh`, "box");
+  mesh.properties = { ...mesh.properties, materialGuid: MATERIALS[name].guid };
+  return mesh;
+};
+
+function material(name: keyof typeof MATERIALS): GameAsset {
+  const payload = createDefaultMaterialDocument(name);
+  payload.shadingModel = "unlit";
+  payload.nodes[0]!.properties.value = MATERIALS[name].colour;
+  return { path: `assets/${name}.material.hasset`, type: "Material", guid: MATERIALS[name].guid, name, payload };
+}
+
+function layer(name: "hud" | "cover", layerGuid: string, x: number): GameAsset {
+  const payload = createDefaultSceneLayer();
+  payload.name = name;
+  payload.settings.canvas = { ...payload.settings.canvas, sizeMode: "custom", customSizePx: { width: 3200, height: 1800 } };
+  payload.actors = [createActor(name, name, {
+    classId: "SceneLayerActor", transform: { position: [x, 600, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }, components: [box(name)],
+  })];
+  return { path: `assets/${name}.scenelayer.hasset`, type: "SceneLayer", guid: layerGuid, name, payload, dependencies: [MATERIALS[name].guid] };
+}
+
+/** A Scene that is blue but for its world's green box and its HUD, or, `empty`, blue alone. */
+function scene(path: string, sceneGuid: string, name: string, empty: boolean): GameAsset {
+  const payload = createDefaultScene();
+  Object.assign(payload.settings, { environmentSource: "none", environmentColor: [0, 0, 1], shadowOverrides: { enabled: false } });
+  payload.settings.grid.showGrid = false;
+  payload.actors = payload.actors.filter((actor) => actor.id === payload.settings.defaultCameraActorId);
+  payload.actors[0]!.transform.position = [0, 0, -1000];
+  payload.actors[0]!.transform.rotation = [0, 0, 0, 1];
+  if (!empty) {
+    payload.actors.push(createActor("box", "Box", { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 2] }, components: [box("world")] }));
+    payload.settings.sceneLayers = [{ assetGuid: HUD, zOrder: 1, enabled: true }];
+  }
+  return { path, type: "Scene", guid: sceneGuid, name, payload, dependencies: empty ? [] : [HUD, MATERIALS.world.guid] };
+}
+
+/**
+ * A Game Instance that shows a loading screen while the level loads: once the empty first Scene has loaded it creates the
+ * loading screen, which the node waits for, and changes to the level; once that has loaded it removes the loading screen.
+ */
+function loadingScreenGraph(): SerializedGraph {
+  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, data, position: { x: 0, y: 0 } });
+  const edge = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
+    ({ id: `${source}.${sourceHandle}>${target}.${targetHandle}`, source, sourceHandle, target, targetHandle });
+  const variable = { variableName: "Cover", variableId: "cover", scope: "member", implicitSelf: true, typeId: "object", typeClassId: "SceneLayer" };
+  return {
+    nodes: [
+      node("finish", "flow.event.sceneFinishLoading"), node("shown", "flow.branch"), node("valid", "actor.isValid"), node("cover", "variables.get", variable),
+      node("hide", "scene-layer.remove"),
+      node("show", "scene-layer.create", { "default:asset": COVER, "default:zOrder": 9 }), node("keep", "variables.set", variable),
+      node("change", "scene.change", { "default:scene": LEVEL }),
+    ],
+    edges: [
+      edge("finish", "execOut", "shown", "execIn"), edge("cover", "value", "valid", "target"), edge("valid", "out", "shown", "condition"),
+      edge("shown", "true", "hide", "execIn"), edge("cover", "value", "hide", "layer"),
+      edge("shown", "false", "show", "execIn"), edge("show", "execOut", "keep", "execIn"), edge("show", "out", "keep", "value"),
+      edge("keep", "execOut", "change", "execIn"),
+    ],
+    members: [{ id: "cover", kind: "variable", name: "Cover", typeId: "object", typeClassId: "SceneLayer" }],
+  };
+}
+
+function gameAssets(loadingScreen: boolean): GameAsset[] {
+  const shared = [material("world"), material("hud"), layer("hud", HUD, -1200)];
+  if (!loadingScreen) return [...shared, scene(MAIN_SCENE_FILE, FIRST, "Main", false)];
+  return [...shared, material("cover"), layer("cover", COVER, 1200), scene(MAIN_SCENE_FILE, FIRST, "Main", true),
+    scene("assets/Level.scene.hasset", LEVEL, "Level", false),
+    { path: "assets/Game.class.hasset", type: "Class", guid: GAME, name: "Game", payload: loadingScreenGraph(), dependencies: [COVER, LEVEL], parentClass: "GameInstance" }];
+}
+
+async function projectFiles(loadingScreen: boolean): Promise<Map<string, Uint8Array>> {
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  for (const { path, payload, dependencies, parentClass, ...asset } of gameAssets(loadingScreen))
+    files.set(path, await encodeAssetDocument({ ...asset, version: versions.currentVersion(asset.type), payload: { ...payload } }, { dependencies, parentClass }));
+  if (loadingScreen) {
+    const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));
+    project.settings.gameInstanceClass = "Game";
+    files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+  }
+  return files;
+}
+
+async function exportedFiles(loadingScreen: boolean, baseURL: string | undefined): Promise<Map<string, Uint8Array>> {
+  const registry = createDefaultNodeRegistry(), graph = loadingScreenGraph();
+  const script = compileGraph({
+    id: "event-graph", kind: "event",
+    nodes: graph.nodes.map(({ id, type, position, data = {} }) => ({ id, typeId: type, position, properties: data, pins: registry.get(type)!.pins(data) })),
+    edges: graph.edges.map((edge) => ({ id: edge.id, sourceNodeId: edge.source, sourcePinId: edge.sourceHandle!, targetNodeId: edge.target, targetPinId: edge.targetHandle! })),
+  }, { registry, assetGuid: GAME });
+  const artifact = await exportGame({
+    platform: "web", bundleDebugger: false, startupSceneGuid: FIRST, physicsWorld: "3d", renderSettings: normalizeRenderSettings({}),
+    ...(loadingScreen ? { gameInstanceClass: "Game" } : {}),
+    scripts: loadingScreen ? [{ ...script, assetGuid: GAME, classId: "Game", parentClassId: "GameInstance" }] : [],
+    assets: gameAssets(loadingScreen).map(({ type, guid: assetGuid, name, payload, dependencies }) =>
+      ({ guid: assetGuid, type, name, sceneGuid: FIRST, encoding: "json" as const, bytes: new TextEncoder().encode(JSON.stringify(payload)), dependencies })),
+    playerFiles: await loadPlayerDistFiles(new URL("/player/", baseURL).href),
+  });
+  if (!artifact.ok) throw new Error(artifact.error);
+  return artifact.value.files;
+}
+
+/** Frames in a row that look the same: the pixels at `AT`, and what the host says of the load. */
+interface Shown { world: number[]; hud: number[]; cover: number[]; loading: string; frames: number; from: number; to: number }
+type Sampled = typeof globalThis & { __shown?: Shown[] };
+
+/** From each page's start, reads the game's canvas after every animation frame callback, in a Preview Build's frame too. */
+const sampleFrames = (page: Page) => page.addInitScript((points) => {
+  const shown: Shown[] = [];
+  (globalThis as Sampled).__shown = shown;
+  const copy = document.createElement("canvas"), context = copy.getContext("2d", { willReadFrequently: true })!;
+  const read = () => {
+    const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="play-canvas"], [data-testid="player-canvas"]');
+    if (!canvas?.width || !canvas.height) return;
+    if (copy.width !== canvas.width || copy.height !== canvas.height) { copy.width = canvas.width; copy.height = canvas.height; }
+    context.clearRect(0, 0, copy.width, copy.height);
+    context.drawImage(canvas, 0, 0);
+    const pixel = ({ x, y }: { x: number; y: number }) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data];
+    const look = { world: pixel(points.world), hud: pixel(points.hud), cover: pixel(points.cover),
+      loading: document.querySelector<HTMLElement>("[data-scene-loading]")?.dataset.sceneLoading ?? "none" };
+    const last = shown.at(-1), now = Math.round(performance.now());
+    if (last && JSON.stringify([last.world, last.hud, last.cover, last.loading]) === JSON.stringify([look.world, look.hud, look.cover, look.loading])) {
+      last.frames++;
+      last.to = now;
+    } else shown.push({ ...look, frames: 1, from: now, to: now });
+  };
+  const request = globalThis.requestAnimationFrame.bind(globalThis);
+  let due = false;
+  globalThis.requestAnimationFrame = (callback) => request((time) => {
+    try { callback(time); } finally {
+      if (!due) { due = true; queueMicrotask(() => { due = false; read(); }); }
+    }
+  });
+}, AT);
+
+const showsWorld = ({ world: [red, green, blue] }: Shown) => green! > 200 && red! < 80 && blue! < 80;
+const showsCover = ({ cover: [red, green, blue] }: Shown) => red! > 200 && green! > 200 && blue! < 80;
+const showsHud = ({ hud: [red, green, blue] }: Shown) => red! > 200 && green! < 80 && blue! < 80;
+const describe = (shown: Shown[]) => shown.map(({ world, hud, cover, loading, frames, from, to }) =>
+  `${from} to ${to} ms, ${frames} frames, loading ${loading}: world ${world.slice(0, 3)}, HUD ${hud.slice(0, 3)}, loading screen ${cover.slice(0, 3)}`).join("\n");
+
+/** Plays the game in `host` until its world is in the picture, with no loading screen and the load reported as over. */
+async function playedFrames(page: Page, host: typeof HOSTS[number], loadingScreen: boolean, baseURL: string | undefined): Promise<Shown[]> {
+  await sampleFrames(page);
+  let canvas = page.getByTestId("player-canvas");
+  let close = async () => {};
+  if (host === "an exported game") {
+    const server = await serveExportFiles(await exportedFiles(loadingScreen, baseURL), { honorRange: true });
+    close = server.close;
+    await page.goto(server.url);
+  } else {
+    await openMinimalTestProject(page, await projectFiles(loadingScreen));
+    await openMainScene(page);
+    if (host === "Play") {
+      await clickPlayAndWaitForOverlay(page);
+      canvas = page.getByTestId("play-canvas");
+    } else {
+      await page.getByTestId("debug-menu").click();
+      await page.getByTestId("preview-build-toggle").click();
+      await page.getByTestId("play-preview").click();
+      await waitForPreviewBuildBoot(page);
+      canvas = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
+    }
+  }
+  let shown: Shown[] = [];
+  try {
+    await expect.poll(async () => {
+      shown = await canvas.evaluate(() => (globalThis as Sampled).__shown!);
+      const last = shown.at(-1);
+      return last !== undefined && last.loading === "false" && showsWorld(last) && !showsCover(last);
+    }, { timeout: 60_000 }).toBe(true);
+  } catch (error) {
+    throw new Error(`The world did not come into the picture without the loading screen:\n${describe(shown)}`, { cause: error });
+  } finally { await close(); }
+  return shown;
+}
+
+const HOSTS = ["Play", "a Preview Build", "an exported game"] as const;
+for (const host of HOSTS) {
+  test(`${host} reports a Scene as loaded from the first frame that shows its world`, async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const shown = await playedFrames(page, host, false, baseURL);
+    expect(showsWorld(shown.find(({ loading }) => loading === "false")!), describe(shown)).toBe(true);
+  });
+
+  test(`${host} shows the loading screen until the world takes its place`, async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    const shown = await playedFrames(page, host, true, baseURL);
+    const covered = shown.slice(shown.findIndex(showsCover));
+    expect(showsCover(covered[0]!), `the loading screen in the picture\n${describe(shown)}`).toBe(true);
+    const empty = covered.filter((run) => !showsCover(run) && !showsWorld(run));
+    // The HUD is the level's: with it in the picture, a load reported as over is the level's.
+    const early = covered.filter((run) => showsHud(run) && run.loading === "false" && !showsWorld(run));
+    expect({ empty, early }, describe(shown)).toEqual({ empty: [], early: [] });
+  });
+}
