@@ -1535,7 +1535,8 @@ export class ParticleService {
           // The driver runs on the simulation clock, so pause (updateSpeed 0) holds it.
           const ratio = host.getAnimationRatio() || 1;
           for (const record of entry.systems) {
-            if (record.stopped) continue;
+            // A slot that waits to become ready has not begun: neither its clock nor its schedule runs (`startSystems`).
+            if (record.stopped || !record.started) continue;
             const dt = record.system.updateSpeed * ratio;
             if (record.kind === "basic") {
               if (!record.prewarmPending) record.driver.advance(dt);

@@ -86,6 +86,18 @@ function simulate(systems: readonly unknown[], frames: number): void {
   for (let i = 0; i < frames; i += 1) for (const system of systems) (system as ParticleSystem).animate(true);
 }
 
+/** Particles born in each of `frames` whole frames: the service's work before the draw, a step, its work after it. */
+function births(scene: Scene, system: ParticleSystem, frames: number): number[] {
+  return Array.from({ length: frames }, () => {
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const before = system.getActiveCount();
+    system.animate(true);
+    const born = system.getActiveCount() - before;
+    scene.onAfterRenderObservable.notifyObservers(scene);
+    return born;
+  });
+}
+
 describe("particle incarnation and playback ownership", () => {
   it("cancels a delayed start on Stop and releases its lease", async () => {
     const f = fixture(true);
@@ -558,6 +570,28 @@ describe("playback ended reports", () => {
     f.frame();
     f.frame();
     expect(f.ended).toEqual([report(1, "finished")]);
+  });
+
+  it("starts a one-shot's bursts and Spawn Rate curve with its first frame, however long its programs took", async () => {
+    const f = fixture();
+    const ready = vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(false);
+    const long = { lifetime: { mode: "constant", value: 9 } };
+    f.service.setLibrary(libraryOf({
+      bursts: { emitter: { loop: "once", duration: 0.5 }, initialize: long, spawn: { rate: { mode: "constant", value: 0 },
+        bursts: { enabled: true, entries: [{ time: 0, count: 10 }, { time: 0.1, count: 20 }] } } },
+      ramp: { emitter: { loop: "once", duration: 0.5 }, initialize: long, spawn: { rate: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 600 }] } } },
+    }));
+    f.assign();
+    const [bursts, ramp] = f.scene.particleSystems as ParticleSystem[];
+    await vi.waitFor(() => expect(f.state()).toBe("playing"));
+    births(f.scene, bursts!, 60);
+    expect([bursts!.manualEmitCount, ramp!.emitRate]).toEqual([-1, 0]);
+    ready.mockReturnValue(true);
+    const born = births(f.scene, bursts!, 12);
+    // Each burst comes out in the frame after its Time.
+    expect(born.flatMap((count, frame) => (count ? [[frame, count]] : []))).toEqual([[1, 10], [7, 20]]);
+    // 12 of the ramp's 30 frames.
+    expect(ramp!.emitRate).toBeCloseTo(600 * 12 / 30, 3);
   });
 
   it("cancels a spawned effect whose actor is destroyed before its programs are ready, leaving nothing behind", async () => {
