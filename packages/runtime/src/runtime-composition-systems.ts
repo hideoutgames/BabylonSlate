@@ -66,6 +66,8 @@ export function createAudioParticles(rt: RuntimeComposition): AudioParticleEmitt
     slot: (actor) => rt.actorSlot(actor),
     frameId: () => rt.frameId,
     emit: (command) => rt.emit(command),
+    isParticlePlaying: (actor, component) => rt.particles.isPlaying(actor.guid, component.guid),
+    arrivesStopped: (actor) => rt.particleEffects.takeStopped(actor),
   });
 }
 

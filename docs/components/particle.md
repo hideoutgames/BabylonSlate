@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Particles > Particle**. You can a
 
 | Setting | Description |
 | --- | --- |
-| Particle System | The [Particle System](../assets/particle-system.md) to play. A graph that sets it plays the new one at once; set to None, the effect goes. |
+| Particle System | The [Particle System](../assets/particle-system.md) to play. A graph that sets it plays the new one at once, whatever **Play on Start** says; set to None, the effect goes. |
 | Play on Start | Starts the effect when Play begins. Default on. |
 | Retrigger | What **Play** does while the effect is still on screen. **Overlap** (default) lets the earlier run finish while a new run starts, keeping up to three earlier runs; a looping system that is playing keeps playing. **Restart** cuts the effect and starts again. |
 | Sorting Layer | The layer the particles draw on. Default **Default**. |
@@ -37,6 +37,7 @@ Call the component's own functions on a reference to it: in a Class, its entry u
 | Reset Parameter | Drops the value set while playing, back to the override or the default. |
 
 - In a Class graph, the **Name** pin lists the parameters of the type the function takes, from the Systems of the Class's Particle components.
+- Setting **Retrigger**, **Sorting Layer** or **Order in Layer** from a graph starts an effect that is playing from the beginning. A stopped one stays stopped.
 - A Float value fills every component of a Vector or Color parameter; a Vector2 parameter takes X and Y.
 - A name the System does not declare is ignored, with one warning per name.
 - [Event On Particles Finished](../scripting/class/event-on-particles-finished.md) runs when the component stops playing: a Particle System that does not loop ran out, or **Stop** was called, and the last particles are gone.
