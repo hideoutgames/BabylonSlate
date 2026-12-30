@@ -10,7 +10,7 @@ import {
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
-import { layerVisibilityDrawn } from "./scene-layer-visibility";
+import { layerActorTakesPointer, layerComponentTakesInput, layerVisibilityDrawn } from "./scene-layer-visibility";
 import { actorParentGuid } from "./actor-world-transform";
 
 type ControlInput = Extract<ControlMessage, { type: "sceneLayerControl" }>;
@@ -44,7 +44,7 @@ export class UIControls2DRuntime {
       !actor.destroyed && this.host.canRun(actor);
   }
 
-  /** Reject stale input after an owner or any of its attachments was hidden. */
+  /** Reject stale input after an owner or any of its attachments was hidden or made Not Hit-Testable. */
   private interactive(component: ActorComponent): boolean {
     if (!this.alive(component) || component.classId === "2DProgressBarComponent") return false;
     const owner = component.owner!;
@@ -69,7 +69,7 @@ export class UIControls2DRuntime {
       actor = actors.find((entry) => entry.guid === parent && entry.sceneLayerId === owner.sceneLayerId);
       if (!actor) return false;
     }
-    return true;
+    return layerComponentTakesInput(component) && layerActorTakesPointer(owner, (guid) => actors.find((entry) => entry.guid === guid));
   }
 
   private read(component: ActorComponent): UIControl2DProperties {

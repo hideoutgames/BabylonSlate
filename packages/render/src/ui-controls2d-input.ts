@@ -80,7 +80,7 @@ export class UIControls2DInput {
 
   private usable(target: Target): boolean {
     const { mesh, properties } = target.visual;
-    return properties.enabled && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
+    return properties.enabled && target.visual.hitTestable && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
       && properties.opacity * properties.tint[3] > 0 && this.layers().includes(target.layer);
   }
 
