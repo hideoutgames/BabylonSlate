@@ -24,5 +24,5 @@ Moves an actor by a distance, sliding along solid colliders instead of passing t
 ## Notes
 
 - **Translation** is the distance to move in this call, in world units. It is not a speed, so multiply a velocity by the frame's delta time first.
-- The actor needs a collider; without one it does not move.
+- The actor needs a [Rigid Body](../../components/rigid-body.md) and a solid [Collider](../../components/collider.md), or another component that gives it a body. With a Collider alone it does not move. A Kinematic Rigid Body suits it best: a Dynamic one also falls by its own gravity.
 - If **Target** is connected to a reference that is empty when the node runs, nothing happens and an error is logged.
