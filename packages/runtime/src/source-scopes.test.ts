@@ -56,3 +56,14 @@ it("works out what a load needs, and lists the Classes, once however many scopes
   expect(held.covers(["enemy"])).toBe(true);
   expect([closure.mock.calls.length, classes.mock.calls.length]).toEqual([2, 3]);
 });
+
+it("uses the smallest scope that covers a load, and the oldest of equal ones", () => {
+  const { held } = scopes();
+  const freed: string[] = [];
+  const hold = (name: string, ...holds: string[]) => held.hold({ holds: new Set(holds) }, () => { freed.push(name); });
+  const others = [hold("scene", "level", "enemy", "skin", "rock"), hold("preload", "skin", "a"), hold("later", "skin", "b"), hold("other", "a")];
+  held.share(["skin"]);
+  // All but the preload's go at once: the load uses that one.
+  others[0]!(); others[2]!(); others[3]!();
+  expect(freed).toEqual(["scene", "later", "other"]);
+});

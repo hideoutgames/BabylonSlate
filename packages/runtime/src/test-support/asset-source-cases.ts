@@ -401,6 +401,21 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(state("skin")).toBe("unloaded");
     });
 
+    it("is no more of a Scene that left than a command's load needs, where a preload of less covers it too", async () => {
+      await requestScene(1, "level");
+      await preload("a", "enemy");
+      take();
+      const release = await command(["skin"]);
+      expect(take()).toEqual([]);
+      await releaseScene(1);
+      expect(take()).toEqual(["free level"]);
+      expect(stage.live()).toEqual(["enemy", "skin"]);
+      expect(state("skin")).toBe("ready");
+      release();
+      await drop("a");
+      holdsNothing();
+    });
+
     it("is not shared with what the held load does not hold", async () => {
       await preload("a", "skin");
       take();
@@ -448,6 +463,18 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       expect(stage.live()).toEqual([]);
       expect(state("level")).toBe("unloaded");
+    });
+
+    it("goes in the same order when a Change Scene leaves nothing behind that uses it", async () => {
+      await requestScene(1, "level");
+      const release = await command(["skin"]);
+      release();
+      await requestScene(2, "level");
+      await releaseScene(1);
+      await preload("a", "prop");
+      await releaseScene(2);
+      await drop("a");
+      expect(take()).toEqual(["load level", "load level", "free level", "load prop", "free level", "free prop"]);
     });
 
     it("keeps the first Scene's sources while the game loads that Scene again, until another one", async () => {

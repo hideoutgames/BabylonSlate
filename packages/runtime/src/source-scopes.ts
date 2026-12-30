@@ -46,7 +46,8 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     held.release();
   };
   /**
-   * A scope that loaded and prepared everything a load of `ids` would. Not for a load that asks for forms of a Font or
+   * The smallest scope that loaded and prepared everything a load of `ids` would, the oldest of equal ones, so that a load
+   * keeps no more than it must of what others brought. Not for a load that asks for forms of a Font or
    * names a Font itself, since the scope may hold other forms of it; nor for a Model once the Classes changed; nor for an
    * asset whose load failed since.
    */
@@ -56,9 +57,10 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     // is current read the same requirements, so the first one that holds `ids` says what they are.
     let closure: ReadonlySet<string> | undefined;
     let classes: readonly unknown[] | undefined;
+    let smallest: Held<Scope> | null = null;
     for (const held of scopes) {
       const { scope } = held;
-      if (!holdsAll(scope, ids) || (scope.current && !scope.current())) continue;
+      if ((smallest && scope.holds.size >= smallest.scope.holds.size) || !holdsAll(scope, ids) || (scope.current && !scope.current())) continue;
       if (!closure) {
         if (ids.some((id) => options.isFont(id, scope))) return null;
         closure = options.closure(ids, scope);
@@ -67,9 +69,9 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
           if (!classes && options.isModel(id, scope)) classes = options.classes();
         }
       }
-      if (holdsAll(scope, closure) && (!classes || sameList(held.classes, classes))) return held;
+      if (holdsAll(scope, closure) && (!classes || sameList(held.classes, classes))) smallest = held;
     }
-    return null;
+    return smallest;
   };
   return {
     /** Holds a prepared scope, which others may share. What comes back is its owner's release: `release` runs with the last user's. */
