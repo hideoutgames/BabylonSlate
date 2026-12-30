@@ -101,6 +101,8 @@ export type RenderDiagnostics = {
   frameBackpressure?: FrameBackpressureStats | null;
   /** Play's and an idle editor view's frames that repeated the one before and so submitted nothing (`repeated-frames.ts`); null in other views. */
   repeatedFrames?: RepeatedFrameStats | null;
+  /** How many Textures, Models and Materials the view's sources have installed: what something in the game holds, not what a cache keeps. */
+  sources?: { textures: number; models: number; materials: number };
   /** View-owned draw/copy counts. A held draw never replaces the visible bitmap.
    * Phase timing is enabled by requesting diagnostics, independently of GPU timers. */
   presentation?: {
