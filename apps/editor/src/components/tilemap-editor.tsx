@@ -159,6 +159,7 @@ import {
   loadTilesetPayloads,
   resolveTilesetSources,
   sameTilesetSources,
+  tilesetsAtTextureSize,
 } from "../context/tilemap-tileset-payloads";
 import { TilesetAtlasLoader } from "../context/tilemap-tileset-atlases";
 import { TilemapStroke, type TilemapStrokeShape } from "../lib/tilemap-stroke";
@@ -2347,10 +2348,10 @@ function useLoadedTilesets(
   useEffect(() => {
     loader.request(sources, loadAssetDocument);
   }, [loadAssetDocument, loader, sources]);
-  const payloads = useSyncExternalStore(loader.subscribe, loader.getSnapshot);
+  const payloads = tilesetsAtTextureSize(useSyncExternalStore(loader.subscribe, loader.getSnapshot), assetRegistry);
   const loadPayloads = useCallback(
-    () => loadTilesetPayloads(sources, loadAssetDocument),
-    [loadAssetDocument, sources],
+    async () => tilesetsAtTextureSize(await loadTilesetPayloads(sources, loadAssetDocument), assetRegistry),
+    [assetRegistry, loadAssetDocument, sources],
   );
   return { payloads, loadPayloads };
 }
@@ -2366,6 +2367,7 @@ function useAddTileset(
   assets: ReturnType<typeof useRegistryPickerAssets>,
 ) {
   const { loadAssetDocument } = useDocumentActions();
+  const { assetRegistry } = useRegistryState();
   const latestRef = useRef({ tilemap, loadPayloads });
   latestRef.current = { tilemap, loadPayloads };
   return async (guid: string | null) => {
@@ -2377,7 +2379,7 @@ function useAddTileset(
         : {};
     const known = await latestRef.current.loadPayloads();
     const base = latestRef.current.tilemap;
-    const next = addTilemapTileset(base, guid, normalizeTilesetPayload(raw ?? {}), known);
+    const next = addTilemapTileset(base, guid, tilesetsAtTextureSize(new Map([[guid, normalizeTilesetPayload(raw ?? {})]]), assetRegistry).get(guid)!, known);
     return { base, next, added: next.tilesets[next.tilesets.length - 1] };
   };
 }

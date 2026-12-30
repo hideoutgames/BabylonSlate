@@ -1,4 +1,5 @@
 import {
+  applyTexturePixelSizeToTileset,
   chunkCoordForTile,
   decodeTileGid,
   DEFAULT_THUMBNAIL_MAX_EDGE,
@@ -241,7 +242,7 @@ export async function generateTileAssetThumbnail(options: TileAssetThumbnailOpti
       const tileset = normalizeTilesetPayload(document);
       const atlas = await atlasFor(tileset);
       if (!atlas || !current()) return null;
-      plan = tilesetThumbnailPlan(tileset, atlas);
+      plan = tilesetThumbnailPlan(applyTexturePixelSizeToTileset(tileset, () => atlas), atlas);
     } else if (asset.header.type === "Tilemap") {
       const document = await readDocument(asset);
       if (document === null || !current()) return null;
@@ -255,10 +256,10 @@ export async function generateTileAssetThumbnail(options: TileAssetThumbnailOpti
         const tilesetDocument = await readDocument(entry);
         if (tilesetDocument === null || !current()) return null;
         const tileset = normalizeTilesetPayload(tilesetDocument);
-        tilesets.set(guid, tileset);
         // A Tileset without a Texture paints its placeholder colours.
         const atlas = await atlasFor(tileset);
         if (atlas === undefined || !current()) return null;
+        tilesets.set(guid, applyTexturePixelSizeToTileset(tileset, () => atlas));
         if (atlas) atlases.set(guid, atlas);
       }
       plan = tilemapThumbnailPlan(map, tilesets, atlases, options.sortingLayers);

@@ -1057,6 +1057,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const tilesets = playTilesetPayloadsFromGuids(
       [...loadedSets.keys()],
       (guid) => loadedSets.get(guid) ?? null,
+      (textureGuid) => texturePixelSizeFromHeader(projectService.registry?.getByGuid(textureGuid)),
     );
     // The viewports and nav bake show each map as the current Tilesets resolve it.
     return { tilemaps: refreshStaleTilemaps(tilemaps, tilesets), tilesets };
