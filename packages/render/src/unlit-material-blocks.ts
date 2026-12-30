@@ -466,10 +466,10 @@ RegisterClass("BABYLON.UnlitFinishBlock", UnlitFinishBlock);
 
 /**
  * The colour output with Standard's unlit geometry encodings (`default.fragment`): view depth, normalized view depth,
- * no reflectivity and object ID, each scaled by Standard's `writeGeometryInfo` (1 for an alpha-tested surface, else
- * alpha above 0.4). The normal is not Standard's, which points into a mesh without normals: it is the face's outside,
- * from behind too, as a lit Material writes, so Scene Normal does not change between an unlit surface and a lit one
- * that face the same way. The side the camera sees is the outside where the face is a front one, mirrored views aside.
+ * the derivative face normal, no reflectivity and object ID, each scaled by Standard's `writeGeometryInfo` (1 for an
+ * alpha-tested surface, else alpha above 0.4). The normal is the one of the side the camera sees, turned round on a back
+ * face as Standard's two-sided lighting does: the face's outside, from behind too, as a lit Material writes, so Scene
+ * Normal does not change between an unlit surface and a lit one that face the same way.
  */
 export class UnlitOutputBlock extends FragmentOutputBlock {
   constructor(name: string) {
