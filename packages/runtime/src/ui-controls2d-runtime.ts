@@ -1,4 +1,5 @@
 import {
+  authoredUIControl2DRange,
   clampUIControl2DValue,
   stepUIControl2DValue,
   isUIControl2DClass,
@@ -95,7 +96,9 @@ export class UIControls2DRuntime {
 
   private store(component: ActorComponent, properties: UIControl2DProperties): void {
     // Array values (`options`, `tint`) are copied so a script editing the variable in place cannot reach the properties already emitted.
-    for (const [key, value] of Object.entries(properties)) component.setVariable(key, Array.isArray(value) ? [...value] : value);
+    // Min and Max stay as they were set: a graph sets them one after the other, and in between Min may be above Max.
+    const range = authoredUIControl2DRange(component.classId, { min: component.getVariable("min"), max: component.getVariable("max") });
+    for (const [key, value] of Object.entries({ ...properties, ...range })) component.setVariable(key, Array.isArray(value) ? [...value] : value);
     this.previous.set(component, properties);
   }
 
