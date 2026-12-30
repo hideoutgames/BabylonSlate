@@ -34,6 +34,8 @@ export class OrthographicDepthFit {
   private readonly added: AbstractMesh[] = [];
   /** Meshes whose world matrix this fit computed once, so their bounds are where their pose puts them. */
   private readonly placed = new WeakSet<AbstractMesh>();
+  /** A mesh this fit places by the range itself (`ignore`), which its own depth must not widen. */
+  private ignored: AbstractMesh | null = null;
   private readonly reader: RenderChangeReader;
   private readonly addedObserver: Observer<AbstractMesh> | null;
   private readonly visit = (node: Node): void => this.include(node);
@@ -48,6 +50,11 @@ export class OrthographicDepthFit {
   /** The covered world Z range. */
   get range(): { readonly lo: number; readonly hi: number } {
     return { lo: this.lo, hi: this.hi };
+  }
+
+  /** Leaves `mesh` out of the range: it is placed at the range's end, so counting it would widen the range each rescan. */
+  ignore(mesh: AbstractMesh | null): void {
+    this.ignored = mesh;
   }
 
   /** Reads what changed since the last call and widens the range to hold it. */
@@ -95,6 +102,7 @@ export class OrthographicDepthFit {
   }
 
   private include(node: Node): void {
+    if (node === this.ignored) return;
     this.placeChildren(node);
     let min: number, max: number;
     if (node instanceof AbstractMesh) {
