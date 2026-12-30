@@ -1,51 +1,86 @@
 # One set of transform functions for what runs every tick
 
-Branch `agent/per-tick-shared-s9e5`, cut from `ebeba7f663`. Two commits: `4d1050570b` (the six paths that cost the same) and `0c7e1d8536` (a Cable's and a Dynamic Mesh's point). Only this file came after them.
+Branch `agent/per-tick-shared-s9e5`, cut from `ebeba7f663`. Checked at `e0dadcc84f`; only this file came after it. The third to seventh commits are the review's points.
 
-**All eight paths give the same numbers to the last bit, and none costs measurably more but the Cable's point, by about 1 ns a call.**
+**Every path gives the numbers it gave before, to the last bit. A Cable's walk makes no object at any step in any tier, and costs what it did. A Dynamic Mesh's point is faster than before.**
+
+## The review's points
+
+1. **The Cable's point**. The walk keeps its point in one `KeptVector`, written in place. Two more things had to change for that to be free, both found by measuring:
+   - `transformPointInto` takes the point as an object. As three numbers it allocated 176 bytes a walk even in V8's top tier, since V8 allocates each number passed to a call it does not inline.
+   - The Dynamic Mesh's point is a `KeptVector` too. With points of two shapes the shared function slowed both callers.
+2. **`multiplyQuatTuplesRaw`** makes its tuple and no other object again.
+3. **Tests against the former bodies**, below. The generators make zeros of either sign and rotation components beyond 1, outputs are tested as either input and as both, and the test for an all-zero rotation is back.
+4. **One product function:** `multiplyQuatsRaw` in core replaces the runtime's `multiplyQuaternion` and the physics' `multiplyQuat`, in the navmesh bake too. No package imports anything new but core.
+
+| | Commit |
+| --- | --- |
+| 1. The walk's one object, and the allocation measure moved to the test kit | "Walk a Cable's point in one kept object …" |
+| 2. The tuple product | "Multiply quaternion tuples …" |
+| 3. One product function | "Multiply rotations in the physics …" |
+| 4. The bit-for-bit tests | "Hold each caller …" |
+| 5. The Dynamic Mesh's point class | "Give a Dynamic Mesh's point …" |
+
+## Allocation of a Cable's walk
+
+Bytes a walk of three actors and one component, plain Node 22:
+
+| Form | Top tier | Below it |
+| --- | --- | --- |
+| Main | 0 | 4,496 |
+| As reviewed | 0 | 4,752 |
+| Now | 0 | 4,544 |
+
+Below the top tier V8 allocates every number it works out, on main as well. What the reviewed form added were four objects of 64 bytes; those are gone, and 48 bytes remain for the point's last write.
+
+`cable-world-point.test.ts` holds both tiers: under 4 bytes compiled, and below the top tier within 100 bytes of the former walk, which stands in the test. On `0c7e1d8536` it fails with 192 bytes, in a plain run and in a coverage run. `allocatedBytesPerCall` is now `@haptic/test-kit/allocated-bytes`, which every package's tests can reach.
 
 ## Timing
 
-Nanoseconds a call, lowest and median of 14 runs a side, plain Node 22, old and new taken in turn, with the package's own `measure` scripts. This container is not a quiet machine, so read differences of 1 to 3 percent as noise.
+Nanoseconds, median of three runs, both callers in one process and called as the engine calls them:
 
-| Path | Main | Both commits |
+| | Main | As reviewed | Now |
+| --- | --- | --- | --- |
+| A Cable's walk, 4 steps | 96 | 92 | 98 |
+| A Dynamic Mesh's point | 48 | 51 | 28 |
+| A Cable's walk, below the top tier | 3,812 | 3,740 | 3,730 |
+| A Dynamic Mesh's point, below the top tier | 896 | 840 | 830 |
+
+The same form's runs lie up to 7 ns apart, so the three walks cost the same here. Below the top tier this does not show the twofold cost the review measured on a copy of the function: there the walk itself outweighs it. Safari's engine was not measured.
+
+The other paths, lowest and median of 14 runs, main against this branch before its last commit, which does not touch them. All eight cases ran in one process, so the numbers are not those of the first report.
+
+| Path | Main | Now |
 | --- | --- | --- |
-| Compose a pose, uniform | 33.2, 36.8 | 34.1, 36.8 |
-| Compose a pose, sheared | 584, 601 | 589, 602 |
-| Relative pose | 41.9, 43.8 | 41.6, 43.2 |
-| `rotateVector` | 10.0, 10.3 | 10.1, 10.4 |
-| `rotateQuatVec` | 9.2, 9.4 | 9.3, 9.5 |
-| `multiplyQuat` | 13.2, 13.2 | 9.6, 10.1 |
-| Cable's point | 11.9, 12.1 | 12.7, 13.1 |
-| Dynamic Mesh's point | 13.1, 13.4 | 13.3, 13.6 |
+| Compose a pose, uniform | 108, 114 | 111, 115 |
+| Compose a pose, sheared | 720, 732 | 722, 734 |
+| Relative pose | 46, 77 | 48, 71 |
+| `rotateVector` | 11.9, 12.0 | 11.9, 12.0 |
+| `rotateQuatVec` | 11.2, 11.4 | 11.9, 12.1 |
+| Product of two rotations | 13.5, 14.0 | 11.5, 11.6 |
 
-**How the two points became as fast.** Medians of 8 runs of the patch as it was, and 14 of the later forms:
-
-| Form | Cable | Dynamic Mesh |
-| --- | --- | --- |
-| Main | 12.0 | 13.3 |
-| The patch: a flag chooses whether the position is added first or last | 19.6 | 20.2 |
-| Without the flag | 15.0 | 13.4 |
-| Without the flag, and the Cable's object made in the call (committed) | 13.1 | 13.6 |
-
-`transformPointInto` only adds the position first, as both callers always did. The script host's `transformPoint` adds it last, which rounds differently. It keeps its own two lines over the shared `rotateVector`, was not timed, and is the one part of the patch left out.
-
-## The same numbers
-
-- The bundles of main and of this branch were run side by side on 200,000 random inputs for each of seven functions, zeros of either sign and rotations of other lengths among them: no bit differs. That comparison is not in the repository.
-- Tests, with their times:
+## New tests
 
 | Test | Time |
 | --- | --- |
-| `raw-quaternion.test.ts`: every former copy's numbers to the last bit | 60 ms |
-| `raw-quaternion.test.ts`: the two rotations differ for other lengths than 1 | 1 ms |
-| `actor-world-transform.test.ts`: the former point copies' numbers to the last bit | 14 ms |
-| `actor-world-transform.test.ts`: scales, then turns, then moves | under 1 ms |
+| A Cable's walk allocates nothing once compiled, and no object a step before that | 153 ms |
+| A Cable's world point, through actors, components and a spring arm | 33 ms |
+| Composition and relative pose, uniform parent | 42 ms |
+| Composition and relative pose, sheared parent | 73 ms |
+| `rotateVector` | 7 ms |
+| `transformPointInto`, in place too | 13 ms |
+| The physics' `rotateQuatVec` | 10 ms |
+| Core's functions against every former copy | 65 ms |
+| All zeros taken as they are | 1 ms |
+
+Each compares with `Object.is` against a transcription of the former body. Put back to see them fail: a unit rotation in the poses (3 tests fail), the raw rotation in the colliders (1), the products swapped (2), the position added last (2), an object a step (1).
 
 ## Checks
 
-- Unit tests: 2,753 passed, 31 skipped, in 202 files: `physics`, the runtime tests that use the changed files or play a world, the root motion, the Prefab preview and the three always-run files.
-- Browser: `p7-physics`, `ragdoll`, `movement-slopes`, `water`, `water-depth`, `water-coverage` and `simulation-play`: 19 passed, 1 skipped (20 sequential Simulation cycles). In Chromium 159, older than the version the repository pins. No browser spec draws a Cable.
-- Type checks of `core`, `physics`, `runtime` and the editor pass. ESLint: no errors. Tooling tests: 283 passed. Hygiene: no violations.
+- Unit tests: 2,837 passed, 31 skipped, in 211 files.
+- Browser: `p7-physics`, `ragdoll`, `movement-slopes`, `water`, `water-depth`, `water-coverage` and `simulation-play`: 19 passed, 1 skipped (an opt-in test). In Chromium 159, older than the version the repository pins. No browser spec draws a Cable.
+- Type checks of `core`, `physics`, `runtime`, `render`, `test-kit` and the editor pass. ESLint: no errors. Tooling tests: 283 passed. Hygiene: no violations.
+
+The script host's `transformPoint` still keeps its own two lines: it adds the position last, which rounds differently, and was not timed.
 
 The work was done directly, without sub-agents.
