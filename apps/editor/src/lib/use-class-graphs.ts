@@ -3,7 +3,7 @@ import type { SerializedGraph } from "@haptic/core";
 import { useRegistryState } from "../context/document-context";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { collectClassHeaderGraphs, withEngineClassGraphs, withOpenClassGraphs } from "./logic-graph-document";
-import { useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
+import { SCENE_LAYER_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
 import { createSceneLayerScriptGraphsSelector, type SceneLayerScriptGraphs } from "./scene-layer-script-graphs";
 
 // Code tabs too: a graph child reads an open Code parent's unsaved members as it does an open Class's.
@@ -48,8 +48,6 @@ export function useClassGraphsWithEngineBases(): Readonly<Record<string, Seriali
   return useMemo(() => withEngineClassGraphs(graphs), [graphs]);
 }
 
-const SCENE_LAYER_KINDS = ["scene-layer"] as const;
-
 /**
  * The SceneLayerScripts' members as class graphs keyed by `SceneLayer:<guid>`,
  * with each layer's name, for the graph editor's Add Node rows and member
@@ -57,7 +55,7 @@ const SCENE_LAYER_KINDS = ["scene-layer"] as const;
  */
 export function useSceneLayerScriptGraphs(): SceneLayerScriptGraphs {
   const { assetRegistry, registryEpoch } = useRegistryState();
-  const layerDocuments = useOpenDocumentsOfKinds(SCENE_LAYER_KINDS);
+  const layerDocuments = useOpenDocumentsOfKinds(SCENE_LAYER_DOCUMENT_KINDS);
   const [select] = useState(createSceneLayerScriptGraphsSelector);
   return useMemo(() => {
     void registryEpoch;

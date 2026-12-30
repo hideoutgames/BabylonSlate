@@ -3,6 +3,7 @@ import type { PropertyRow } from "@haptic/editor-kit";
 import type { SerializedComponent } from "@haptic/core";
 import type { ComponentPropertyContext } from "./component-property-row-helpers";
 import { layerComponentPropertyRows, layerComponentRowContext, parseLayerSourceValue } from "./layer-component-property-rows";
+import { headerMetaForSave } from "../services/project-document-meta";
 
 const context = (overrides: Partial<ComponentPropertyContext> = {}): ComponentPropertyContext => ({
   sortingLayers: [], collisionLayers: [], physicsWorld: "3d", assetLabel: () => undefined, onPickAsset: () => {},
@@ -59,15 +60,20 @@ describe("layerComponentPropertyRows", () => {
 
 describe("layerComponentRowContext", () => {
   it("lists Scene Layer assets and offers a Custom frame or canvas as Draw Size", () => {
+    const canvas = (width: number, height: number) => ({ sizeMode: "custom", customSizePx: { width, height } });
+    const layer = (guid: string, name: string, saved?: Record<string, unknown>) =>
+      ({ path: `assets/${name}.scenelayer.hasset`, header: { guid, name, type: "SceneLayer", payload: headerMetaForSave("SceneLayer", { settings: { canvas: saved } }) } });
     const rows = layerComponentRowContext(
-      [{ header: { guid: "z", name: "Zeta", type: "SceneLayer" } }, { header: { guid: "a", name: "Alpha", type: "SceneLayer" } }, { header: { guid: "t", name: "T", type: "Texture" } }],
+      [layer("z", "Zeta", canvas(640, 360)), layer("a", "Alpha"), layer("o", "Open", canvas(10, 10)), { path: "assets/T.texture.hasset", header: { guid: "t", name: "T", type: "Texture" } }],
       { Badge: { overlayDesign: { sizeMode: "custom", customSizePx: { width: 320, height: 96 } } }, Full: { overlayDesign: { sizeMode: "fullscreen" } } },
-      { z: { settings: { canvas: { sizeMode: "custom", customSizePx: { width: 640, height: 360 } } } } },
+      [{ ref: { path: "assets/Open.scenelayer.hasset" }, content: { viewportMode: "2d", settings: { layerCanvas: canvas(360, 160) } } }],
     );
-    expect(rows.sceneLayerAssets).toEqual([{ guid: "a", name: "Alpha" }, { guid: "z", name: "Zeta" }]);
+    expect(rows.sceneLayerAssets).toEqual([{ guid: "a", name: "Alpha" }, { guid: "o", name: "Open" }, { guid: "z", name: "Zeta" }]);
     expect(rows.layerSourceDrawSize!({ kind: "class", classId: "Badge" })).toEqual([320, 96]);
     expect(rows.layerSourceDrawSize!({ kind: "class", classId: "Full" })).toBeNull();
     expect(rows.layerSourceDrawSize!({ kind: "asset", assetGuid: "z" })).toEqual([640, 360]);
     expect(rows.layerSourceDrawSize!({ kind: "asset", assetGuid: "a" })).toBeNull();
+    // An open tab's unsaved canvas wins over the saved one.
+    expect(rows.layerSourceDrawSize!({ kind: "asset", assetGuid: "o" })).toEqual([360, 160]);
   });
 });
