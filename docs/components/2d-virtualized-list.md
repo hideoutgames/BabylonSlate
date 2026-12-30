@@ -16,8 +16,7 @@ Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
-| Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
+| Width, Height | Size of the window in pixels: its items never size it. Default 400. To fill its parent, set **Fill** in its own Slot rows. |
 | Gap | Space between items, in pixels. Default 0. |
 | Content Padding | Space between the window edge and the items, in pixels. Default 0. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |

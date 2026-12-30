@@ -18,6 +18,18 @@ describe("SceneLayer layout authoring", () => {
   });
 });
 
+it.each([
+  ["2DScrollBoxComponent", "vertical", ["Width Mode", "Height"]], ["2DScrollBoxComponent", "horizontal", ["Width", "Height Mode"]], ["2DScrollBoxComponent", "both", ["Width", "Height"]],
+  ["2DVirtualizedListComponent", "vertical", ["Width", "Height"]], ["2DVirtualizedGridComponent", "vertical", ["Width", "Height"]],
+])("offers Content on a %s scrolling %s only where its children size it, and the size it has elsewhere", (classId, scrollAxis, labels) => {
+  const properties = { width: 300, height: 200, widthMode: "content", heightMode: "content", scrollAxis };
+  const rows = overlayLayoutPropertyRows("actor", { id: "box", classId, properties }, () => {});
+  expect(rows.map((row) => row.label).filter((label) => /^(Width|Height)/.test(label))).toEqual(labels);
+  // Content stored there means what it did: the box is as large as its Width or Height.
+  const { rect } = resolveOverlayLayout([createActor("actor", "Box", { classId: "SceneLayerActor", components: [{ id: "box", classId, properties }, { id: "item", classId: "2DPainterComponent", parentId: "box", properties: { width: 50, height: 60 } }] })]).entries.get("actor/box")!;
+  expect([rect.width, rect.height]).toEqual([labels.includes("Width") ? 300 : 50, labels.includes("Height") ? 200 : 60]);
+});
+
 it("authors virtual item classes and safe-area edges through typed rows", () => {
   const virtual: SerializedComponent = { id: "list", classId: "2DVirtualizedListComponent", properties: defaultPropertiesFor("2DVirtualizedListComponent") };
   const rows = overlayLayoutPropertyRows("actor", virtual, (key, value) => { virtual.properties[key] = value; }, [

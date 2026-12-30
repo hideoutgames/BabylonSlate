@@ -75,6 +75,15 @@ export function overlayPanelBoxAuthoringProperties(classId: string): Record<stri
   if (classId === OVERLAY_SIZE_BOX_CLASS_ID) return { ...padding, ...own };
   return { width, height, widthMode, heightMode, ...(classId === OVERLAY_WRAP_BOX_CLASS_ID ? { gap } : {}), ...padding, ...own };
 }
+/**
+ * The axes on which a box is its Width or Height whatever its Width Mode or Height Mode says: its content never sizes a
+ * Scroll Box along its scroll axis (it would have nothing to scroll), nor a virtualized list or grid at all.
+ */
+export function overlayBoxFixedAxes(classId: string, scrollAxis: unknown): { width: boolean; height: boolean } {
+  if (isVirtualizedOverlayClass(classId)) return { width: true, height: true };
+  if (classId !== "2DScrollBoxComponent") return { width: false, height: false };
+  return { width: scrollAxis === "horizontal" || scrollAxis === "both", height: scrollAxis !== "horizontal" };
+}
 export type OverlayLayoutEntry = {
   actorId: string; componentId?: string; rect: OverlayLayoutRect; clip: OverlayLayoutRect | null;
   /** False when this element or an actor/component ancestor is Hidden, Collapsed or disabled, or it is not realized. */
@@ -1047,9 +1056,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
         return [w, box.heightOverride ?? overlaySizeBoxExtent(contentSize(n, w)[1], undefined, box.minDesiredHeight, box.maxDesiredHeight)];
       }
       if (isBox(n)) {
-        const scrollAxis = n.classId === "2DScrollBoxComponent" ? n.props.scrollAxis : null;
-        const fixedW = n.props.widthMode === "fixed" || scrollAxis === "horizontal" || scrollAxis === "both" || isVirtualizedOverlayClass(n.classId);
-        const fixedH = n.props.heightMode === "fixed" || scrollAxis === "vertical" || scrollAxis === "both" || isVirtualizedOverlayClass(n.classId);
+        const held = overlayBoxFixedAxes(n.classId, n.props.scrollAxis);
+        const fixedW = n.props.widthMode === "fixed" || held.width, fixedH = n.props.heightMode === "fixed" || held.height;
         const w = width ?? (fixedW ? n.props.width : undefined);
         if (fixedH && w !== undefined) return [w, n.props.height];
         const content = contentSize(n, w);
