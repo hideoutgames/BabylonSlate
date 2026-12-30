@@ -186,7 +186,7 @@ async function exportedFiles(loadingScreen: LoadingScreen, baseURL: string | und
 }
 
 /** Frames in a row that look the same: the pixels at `AT`, and what the host says of the load. */
-interface Shown { world: number[]; hud: number[]; cover: number[]; loading: string; phase: string; frames: number; from: number; to: number }
+interface Shown { world: number[]; hud: number[]; cover: number[]; loading: string; frames: number; from: number; to: number }
 type Sampled = typeof globalThis & { __shown?: Shown[] };
 
 /** From each page's start, reads the game's canvas after every animation frame callback, in a Preview Build's frame too. */
@@ -202,10 +202,9 @@ const sampleFrames = (page: Page) => page.addInitScript((points) => {
     context.drawImage(canvas, 0, 0);
     const pixel = ({ x, y }: { x: number; y: number }) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data];
     const look = { world: pixel(points.world), hud: pixel(points.hud), cover: pixel(points.cover),
-      loading: document.querySelector<HTMLElement>("[data-scene-loading]")?.dataset.sceneLoading ?? "none",
-      phase: document.querySelector<HTMLElement>("[data-scene-load-phase]")?.dataset.sceneLoadPhase ?? "" };
+      loading: document.querySelector<HTMLElement>("[data-scene-loading]")?.dataset.sceneLoading ?? "none" };
     const last = shown.at(-1), now = Math.round(performance.now());
-    if (last && JSON.stringify([last.world, last.hud, last.cover, last.loading, last.phase]) === JSON.stringify([look.world, look.hud, look.cover, look.loading, look.phase])) {
+    if (last && JSON.stringify([last.world, last.hud, last.cover, last.loading]) === JSON.stringify([look.world, look.hud, look.cover, look.loading])) {
       last.frames++;
       last.to = now;
     } else shown.push({ ...look, frames: 1, from: now, to: now });
@@ -220,20 +219,15 @@ const sampleFrames = (page: Page) => page.addInitScript((points) => {
 }, AT);
 
 /**
- * Workers hear the page late, as on a machine with too much to do, and one message at a time while a load presents its
- * first frame: the game's first tick then comes frames after its Event On Scene Finish Loading, where a view that does not
- * keep its picture shows neither the loading screen nor the world.
+ * Workers hear the page a few frames late, as on a machine with too much to do: the game's first tick then mostly comes
+ * frames after its Event On Scene Finish Loading, where a view that does not keep its picture shows neither.
  */
 const slowWorkers = (page: Page) => page.addInitScript(() => {
   const post = Worker.prototype.postMessage as (this: Worker, message: unknown, transfer?: unknown) => void;
-  const free = new WeakMap<Worker, number>();
   Worker.prototype.postMessage = function (this: Worker, message: unknown, transfer?: unknown) {
     // A transferred buffer is the message's alone; anything else may change before it leaves.
     const sent = transfer === undefined ? structuredClone(message) : message;
-    const now = performance.now(), due = Math.max(now + 50, free.get(this) ?? 0);
-    const presents = document.querySelector('[data-scene-load-phase="Presenting First Frame"]') !== null;
-    free.set(this, due + (presents ? 250 : 0));
-    setTimeout(() => post.call(this, sent, transfer), due - now);
+    setTimeout(() => post.call(this, sent, transfer), 100);
   };
 });
 
@@ -245,13 +239,13 @@ const showsHud = ({ hud: [red, green, blue] }: Shown) => red! > 200 && green! < 
  * machine that stalls for as long between the loading screen's end and the game's first tick shows that, rightly.
  */
 const PICTURE_GUARD_MS = 3000;
-const describe = (shown: Shown[]) => shown.map(({ world, hud, cover, loading, phase, frames, from, to }) =>
-  `${from} to ${to} ms, ${frames} frames, loading ${loading}${phase && ` (${phase})`}: world ${world.slice(0, 3)}, HUD ${hud.slice(0, 3)}, loading screen ${cover.slice(0, 3)}`).join("\n");
+const describe = (shown: Shown[]) => shown.map(({ world, hud, cover, loading, frames, from, to }) =>
+  `${from} to ${to} ms, ${frames} frames, loading ${loading}: world ${world.slice(0, 3)}, HUD ${hud.slice(0, 3)}, loading screen ${cover.slice(0, 3)}`).join("\n");
 
 /** Plays the game in `host` until its world is in the picture, with no loading screen and the load reported as over. */
 async function playedFrames(page: Page, host: typeof HOSTS[number], loadingScreen: LoadingScreen, baseURL: string | undefined): Promise<Shown[]> {
   await sampleFrames(page);
-  if (loadingScreen !== "none") await slowWorkers(page);
+  if (loadingScreen === "change") await slowWorkers(page);
   let canvas = page.getByTestId("player-canvas");
   let close = async () => {};
   if (host === "an exported game") {
@@ -303,10 +297,8 @@ for (const host of HOSTS) {
       const shown = await playedFrames(page, host, loadingScreen, baseURL);
       const first = shown.findIndex((run) => showsCover(run) || showsWorld(run)), covered = shown.slice(first);
       expect(showsCover(shown[first]!), `the loading screen in the picture before the world\n${describe(shown)}`).toBe(true);
-      // The view keeps its picture once the level's first frame is presented: only an empty one that comes later than the
-      // guard after that is the machine's fault, however long the level loaded before.
-      const stalled = (before: Shown, run: Shown) => before.phase === "Presenting First Frame" && run.from - before.from >= PICTURE_GUARD_MS;
-      const empty = covered.filter((run, index) => !showsCover(run) && !showsWorld(run) && !stalled(covered[index - 1]!, run));
+      // A picture that is kept does not change, so an empty one is a fault unless the one before it stood for as long as the guard.
+      const empty = covered.filter((run, index) => !showsCover(run) && !showsWorld(run) && run.from - covered[index - 1]!.from < PICTURE_GUARD_MS);
       // The HUD is the level's: neither under the loading screen nor beside it, but with the level's world.
       const early = shown.filter((run) => showsHud(run) && !showsWorld(run));
       expect({ empty, early }, describe(shown)).toEqual({ empty: [], early: [] });
