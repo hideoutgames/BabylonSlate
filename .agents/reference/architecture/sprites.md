@@ -44,7 +44,7 @@ Sprite and Sprite Animation assets and `SpriteComponent`, rendered as UV-baked q
 | `pixelsPerUnit` | Texels per world unit. New Sprites take the project's (`DEFAULT_PIXELS_PER_UNIT`, 1: a texel is a unit, as on a layer); `resolvePixelsPerUnit` falls back to it |
 | `pivot` | Normalized point on the actor origin, v down |
 | `collision` | `Collision2D` shape list over the image ([physics.md](physics.md#2d-collision-shapes)); absent parses to one full-image Physics and Light box, `[]` is none |
-| `width` / `height` | Never authored: loaders set them from the Texture's size (`applyTexturePixelSizeToSprite`), so a re-imported Texture resizes the Sprite. Play, the viewports and thumbnails read Texture headers (`playSpritePayloadsFromGuids`); the player reads catalog sizes, then source bytes (`hydrateSpritePixelSizes`). Unknown sizes fall back to 100 px (`DEFAULT_SPRITE_PIXEL_SIZE`) |
+| `width` / `height` | Never authored: loaders set them from the Texture's size (`applyTexturePixelSizeToSprite`), so a re-imported Texture resizes the Sprite. Play, the viewports and thumbnails read Texture headers (`spritePayloadsFromGuids`); the player reads catalog sizes, then source bytes (`hydrateSpritePixelSizes`). Unknown sizes fall back to 100 px (`DEFAULT_SPRITE_PIXEL_SIZE`) |
 
 The quad is `width` / `height` over `pixelsPerUnit` (`spriteWorldSize`), offset so the pivot sits on the actor origin; `spriteCollision2DFrame` places collision shapes on the same rect.
 

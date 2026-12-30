@@ -87,18 +87,18 @@ import {
   collectSubsystemClassesForPalette,
   typeSchemasFromGraphAssets,
 } from "../lib/logic-graph-document";
-import { attenuationCurveGuids, createPlayAudioSourceLoader, playAudioLibraryFromAssets } from "../lib/play-audio";
+import { attenuationCurveGuids, createAudioSourceLoader, audioLibraryFromAssets } from "../lib/play-audio";
 import {
   collectAnimGraphCompileDocuments,
   collectGameScriptDocuments,
   COLLECTOR_READS,
   materialClosureFromGuids,
-  modelGuidsForPlayRetarget,
-  playMaterialGuidsFromSources,
-  playSpritePayloadsFromGuids,
-  playTilemapPayloadsFromGuids,
-  playTilesetPayloadsFromGuids,
-  textureGuidsFromPlayPayloads,
+  modelGuidsForRetarget,
+  materialGuidsFromSources,
+  spritePayloadsFromGuids,
+  tilemapPayloadsFromGuids,
+  tilesetPayloadsFromGuids,
+  textureGuidsFromPayloads,
   tilesetGuidsFromTilemaps,
   type PlayAnimGraphEntry,
 } from "../lib/play-content";
@@ -894,7 +894,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return { bundles, diagnostics };
   };
 
-  const loadPlayAssetContent = async (
+  const loadAssetContent = async (
     kind:
       | AnimGraphDocumentKind
       | "behaviour-tree"
@@ -989,8 +989,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...sceneComponentAssetGuids(scene, "Sprite"),
       ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Sprite")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
-    const loaded = await loadedInOrder(needed, (asset) => loadPlayAssetContent("sprite", asset.path));
-    return playSpritePayloadsFromGuids(
+    const loaded = await loadedInOrder(needed, (asset) => loadAssetContent("sprite", asset.path));
+    return spritePayloadsFromGuids(
       [...loaded.keys()],
       (guid) => loaded.get(guid) ?? null,
       (textureGuid) => texturePixelSizeFromHeader(projectService.registry?.getByGuid(textureGuid)),
@@ -1002,7 +1002,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const assets = (projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === "Water" && (!requiredGuids || requiredGuids.has(asset.header.guid)));
     for (const [guid, content] of await loadedInOrder(assets.map((asset) => ({ guid: asset.header.guid, asset })),
-      (asset) => loadPlayAssetContent("water", asset.path))) {
+      (asset) => loadAssetContent("water", asset.path))) {
       waters.set(guid, normalizeWaterDefinition(content));
     }
     return waters;
@@ -1015,7 +1015,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       (asset.header.type === "RenderTarget" || asset.header.type === "RenderTargetTexture") &&
       (!requiredGuids || requiredGuids.has(asset.header.guid)));
     for (const [guid, content] of await loadedInOrder(assets.map((asset) => ({ guid: asset.header.guid, asset })),
-      (asset) => loadPlayAssetContent(asset.header.type === "RenderTarget" ? "render-target" : "render-target-texture", asset.path))) {
+      (asset) => loadAssetContent(asset.header.type === "RenderTarget" ? "render-target" : "render-target-texture", asset.path))) {
       if (projectService.registry?.getByGuid(guid)?.header.type === "RenderTarget") renderTargets.set(guid, normalizeRenderTargetPayload(content));
       else renderTargetTextures.set(guid, normalizeRenderTargetTexturePayload(content));
     }
@@ -1044,15 +1044,15 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...sceneComponentAssetGuids(scene, "Tilemap"),
       ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Tilemap")),
     ])].flatMap((guid) => { const asset = tilemapsByGuid.get(guid); return asset ? [{ guid, asset }] : []; }),
-    (asset) => loadPlayAssetContent("tilemap", asset.path));
-    const tilemaps = playTilemapPayloadsFromGuids(
+    (asset) => loadAssetContent("tilemap", asset.path));
+    const tilemaps = tilemapPayloadsFromGuids(
       [...loadedMaps.keys()],
       (guid) => loadedMaps.get(guid) ?? null,
     );
     const loadedSets = await loadedInOrder([...new Set(tilesetGuidsFromTilemaps(tilemaps))]
       .flatMap((guid) => { const asset = tilesetsByGuid.get(guid); return asset ? [{ guid, asset }] : []; }),
-    (asset) => loadPlayAssetContent("tileset", asset.path));
-    const tilesets = playTilesetPayloadsFromGuids(
+    (asset) => loadAssetContent("tileset", asset.path));
+    const tilesets = tilesetPayloadsFromGuids(
       [...loadedSets.keys()],
       (guid) => loadedSets.get(guid) ?? null,
     );
@@ -1086,7 +1086,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ? new Set([...(preserveSourceGuids ?? []), projectLut])
       : preserveSourceGuids;
     const guids = [
-      ...textureGuidsFromPlayPayloads(sprites, tilesets, spriteAnimations),
+      ...textureGuidsFromPayloads(sprites, tilesets, spriteAnimations),
       ...extraGuids,
     ];
     return collectGpuTextureBytes({
@@ -1119,7 +1119,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   ): Map<string, { width: number; height: number }> => {
     const assets = projectService.registry?.list() ?? [];
     const guids = [
-      ...textureGuidsFromPlayPayloads(sprites, tilesets, spriteAnimations),
+      ...textureGuidsFromPayloads(sprites, tilesets, spriteAnimations),
       ...extraGuids,
     ];
     return texturePixelSizesFromHeaders(assets, guids);
@@ -1178,7 +1178,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       asset.header.type === "Animation" && (!requiredGuids || requiredGuids.has(asset.header.guid))));
     const modelSkeletons = new Map(assets.filter((asset) => asset.header.type === "Model")
       .map((asset) => [asset.header.guid, normalizeModelPayload(asset.header.payload ?? {}).skeletonGuid] as const));
-    const models = [...new Set(modelGuidsForPlayRetarget(
+    const models = [...new Set(modelGuidsForRetarget(
       [
         ...sceneComponentAssetGuids(scene, "Model"),
         ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
@@ -1209,7 +1209,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ...sceneComponentAssetGuids(scene, "Model"),
       ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
-    const contents = await mapBounded(models, COLLECTOR_READS, ({ asset }) => loadPlayAssetContent("model", asset.path));
+    const contents = await mapBounded(models, COLLECTOR_READS, ({ asset }) => loadAssetContent("model", asset.path));
     for (const [index, { guid, asset }] of models.entries()) {
       payloads.set(guid, normalizeModelPayload(contents[index] ?? asset.header.payload ?? {}));
     }
@@ -1234,7 +1234,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return mapBounded(assets, COLLECTOR_READS, async (asset) => {
       const type = asset.header.type as InputAssetDefinition["type"];
       const content = payloads?.get(asset.header.guid) ??
-        await loadPlayAssetContent(type === "InputAction" ? "input-action" : "input-axis", asset.path);
+        await loadAssetContent(type === "InputAction" ? "input-action" : "input-axis", asset.path);
       if (!content) throw new PlaySourceError(`Unable to load input asset ${asset.header.name}`, [{ assetGuid: asset.header.guid }]);
       return { ...normalizeInputAssetPayload(type, content), guid: asset.header.guid, name: asset.header.name, type };
     });
@@ -1257,7 +1257,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
               ? "sound-attenuation"
               : "audio";
       const content =
-        (await loadPlayAssetContent(kind, asset.path)) ?? asset.header.payload;
+        (await loadAssetContent(kind, asset.path)) ?? asset.header.payload;
       return {
         guid: asset.header.guid,
         type: asset.header.type,
@@ -1271,14 +1271,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     payloads.push(...await mapBounded(curveAssets, COLLECTOR_READS, async (asset) => ({
       guid: asset.header.guid,
       type: asset.header.type,
-      payload: (await loadPlayAssetContent("float-curve", asset.path)) ?? asset.header.payload,
+      payload: (await loadAssetContent("float-curve", asset.path)) ?? asset.header.payload,
     })));
     return {
-      library: playAudioLibraryFromAssets({
+      library: audioLibraryFromAssets({
         mixerGuid: options.projectDocument()?.settings.audio.audioMixerGuid ?? null,
         assets: payloads,
       }),
-      loadSourceBytes: createPlayAudioSourceLoader({
+      loadSourceBytes: createAudioSourceLoader({
         assets: audioAssets.map((asset, index) => ({
           guid: asset.header.guid,
           path: asset.path,
@@ -1318,11 +1318,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
               ? "material-instance"
               : null;
       if (!kind) return;
-      const content = await loadPlayAssetContent(kind, asset.path);
+      const content = await loadAssetContent(kind, asset.path);
       if (content) loaded.set(guid, content);
     };
     const needed = new Set(
-      playMaterialGuidsFromSources(
+      materialGuidsFromSources(
         [scene, ...extraScenes],
         extraMaterialGuids,
       ),

@@ -15,7 +15,7 @@ import { useState } from "react";
 import { SettingsModal } from "../components/settings-modal";
 import { areaEmissionChunkId, encodeAssetDocument, readAssetDocumentHeader, textureSpriteId, type AssetRegistry, type AreaEmissionPixels } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
-import { playAudioLibraryFromAssets } from "../lib/play-audio";
+import { audioLibraryFromAssets } from "../lib/play-audio";
 import { holdRenderingUpdates } from "../lib/rendering-update-holds";
 import { materialGuidsFromScenes } from "../lib/play-content";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
@@ -353,7 +353,7 @@ describe("ViewportPanel engine", () => {
       id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
       content: { ...createDefaultScene(), actors: [audioActor] },
     }];
-    const library = playAudioLibraryFromAssets({ mixerGuid: null, assets: [
+    const library = audioLibraryFromAssets({ mixerGuid: null, assets: [
       { guid: "sound", type: "Audio", payload: { soundAttenuationGuid: "near" } },
       { guid: "near", type: "SoundAttenuation", payload: { innerRadius: 3, maxRadius: 12 } },
     ] });

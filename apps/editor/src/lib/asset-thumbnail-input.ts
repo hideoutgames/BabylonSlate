@@ -24,7 +24,7 @@ import {
 import { classIdForGraphPath } from "../services/script-compiler";
 import { texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "./collect-gpu-texture-bytes";
 import {
-  playSpritePayloadsFromGuids,
+  spritePayloadsFromGuids,
 } from "./play-content";
 import {
   mergePrefabComponents,
@@ -248,7 +248,7 @@ export async function prepareAssetThumbnailInput(
     if (!current()) return null;
     if (content) spriteDocuments.set(guid, content);
   }
-  const spritePayloads = playSpritePayloadsFromGuids(
+  const spritePayloads = spritePayloadsFromGuids(
     [...spriteDocuments.keys()],
     (guid) => spriteDocuments.get(guid) ?? null,
     (textureGuid) => texturePixelSizeFromHeader(registry.getByGuid(textureGuid)),

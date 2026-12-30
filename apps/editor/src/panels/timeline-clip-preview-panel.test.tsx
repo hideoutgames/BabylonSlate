@@ -11,7 +11,7 @@ import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { normalizeTilesetPayload, sceneComponentAssetGuids, type SpritePayload, type TilesetPayload } from "@haptic/assets";
 import {
-  materialGuidsFromScenes, playSpritePayloadsFromGuids, playTilemapPayloadsFromGuids, textureGuidsFromPlayPayloads,
+  materialGuidsFromScenes, spritePayloadsFromGuids, tilemapPayloadsFromGuids, textureGuidsFromPayloads,
   tilesetGuidsFromTilemaps,
 } from "../lib/play-content";
 import { TimelineClipPreviewPanel } from "./timeline-clip-preview-panel";
@@ -86,13 +86,13 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   collectEditorModelPayloads: async () => new Map(),
   collectEditorMaterialLibrary: async (scene: SerializedScene, _extraScenes?: unknown, extraGuids: readonly string[] = []) =>
     ({ documents: new Map([...materialGuidsFromScenes([scene]), ...extraGuids].map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
-  collectEditorSpritePayloads: async (scene: SerializedScene) => playSpritePayloadsFromGuids(sceneComponentAssetGuids(scene, "Sprite"), (guid) => harness.saved.get(guid) ?? null, () => null),
+  collectEditorSpritePayloads: async (scene: SerializedScene) => spritePayloadsFromGuids(sceneComponentAssetGuids(scene, "Sprite"), (guid) => harness.saved.get(guid) ?? null, () => null),
   collectEditorTilemapContent: async (scene: SerializedScene) => {
-    const tilemaps = playTilemapPayloadsFromGuids(sceneComponentAssetGuids(scene, "Tilemap"), (guid) => harness.saved.get(guid) ?? null);
+    const tilemaps = tilemapPayloadsFromGuids(sceneComponentAssetGuids(scene, "Tilemap"), (guid) => harness.saved.get(guid) ?? null);
     return { tilemaps, tilesets: new Map(tilesetGuidsFromTilemaps(tilemaps).map((guid) => [guid, normalizeTilesetPayload(harness.saved.get(guid))])) };
   },
   collectEditorTextureBytes: async (sprites: Map<string, SpritePayload>, tilesets: Map<string, TilesetPayload>, guids: readonly string[] = []) => {
-    const read = new Set([...textureGuidsFromPlayPayloads(sprites, tilesets), ...guids]);
+    const read = new Set([...textureGuidsFromPayloads(sprites, tilesets), ...guids]);
     harness.textureReads.push(...read);
     return new Map([...read].map((guid) => [guid, new Uint8Array(1)]));
   },

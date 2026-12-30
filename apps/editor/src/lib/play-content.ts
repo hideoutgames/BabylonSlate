@@ -87,7 +87,7 @@ export function collectAnimGraphCompileDocuments(
 }
 
 /** Parsed Sprites for Play and the viewports, each sized from its Texture. */
-export function playSpritePayloadsFromGuids(
+export function spritePayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
   textureSizeForGuid: (guid: string) => { width: number; height: number } | null | undefined,
@@ -101,7 +101,7 @@ export function playSpritePayloadsFromGuids(
   return map;
 }
 
-export function playTilemapPayloadsFromGuids(
+export function tilemapPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
 ): Map<string, TilemapPayload> {
@@ -130,7 +130,7 @@ export function tilesetGuidsFromTilemaps(
 }
 
 /** Texture asset guids referenced by loaded sprite / tileset payloads. */
-export function textureGuidsFromPlayPayloads(
+export function textureGuidsFromPayloads(
   sprites: ReadonlyMap<string, SpritePayload> | undefined,
   tilesets: ReadonlyMap<string, TilesetPayload> | undefined,
   spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>,
@@ -213,7 +213,7 @@ export function materialGuidsFromScenes(
 }
 
 /** Scene materials plus extra guids, de-duplicated. */
-export function playMaterialGuidsFromSources(
+export function materialGuidsFromSources(
   scenes: readonly (SerializedScene | null | undefined)[],
   extraGuids: readonly string[] = [],
 ): string[] {
@@ -295,7 +295,7 @@ export function materialClosureFromGuids(
  * Scene Models plus the Models whose files hold the clips they play from elsewhere: retargeted Animations, and other
  * Models' Animations on the same Skeleton. `modelSkeletons` gives each Model's Skeleton guid.
  */
-export function modelGuidsForPlayRetarget(
+export function modelGuidsForRetarget(
   sceneModelGuids: readonly string[],
   animations: ReadonlyArray<{ guid: string; payload: unknown }>,
   modelSkeletons: ReadonlyMap<string, string | null> = new Map(),
@@ -337,7 +337,7 @@ export function environmentTextureGuidsFromScenes(scenes: readonly (SerializedSc
   return [...guids];
 }
 
-export function playTilesetPayloadsFromGuids(
+export function tilesetPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
 ): Map<string, TilesetPayload> {

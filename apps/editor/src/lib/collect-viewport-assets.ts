@@ -9,7 +9,7 @@ import {
   materialInstanceTextureGuidsFromScenes,
   modelSlotMaterialGuidsFromPayloads,
   postProcessTextureGuidsFromScenes,
-  textureGuidsFromPlayPayloads,
+  textureGuidsFromPayloads,
 } from "./play-content";
 import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "./play-fonts";
 import { sceneViewportRequiredAssets } from "./scene-viewport-assets";
@@ -166,7 +166,7 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
       return { bytes, pixelSizes: pixelSizes() };
     }
     const prefetched = await prefetchedTexturesWork;
-    const wanted = new Set<string>([...textureGuidsFromPlayPayloads(spritePayloads, tiles.tilesets), ...extraTextureGuids]);
+    const wanted = new Set<string>([...textureGuidsFromPayloads(spritePayloads, tiles.tilesets), ...extraTextureGuids]);
     const bytes = new Map([...prefetched].filter(([guid]) => wanted.has(guid)));
     const prefetchedSet = new Set(prefetchedTextureGuids);
     const missing = [...wanted].filter((guid) => guid && !prefetchedSet.has(guid));

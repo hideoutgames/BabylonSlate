@@ -20,7 +20,7 @@ import { PrefabViewportPanel } from "./prefab-viewport-panel";
 import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
-import { playAudioLibraryFromAssets } from "../lib/play-audio";
+import { audioLibraryFromAssets } from "../lib/play-audio";
 
 const {
   createEngineMock,
@@ -455,7 +455,7 @@ describe("PrefabViewportPanel engine", () => {
       id: "audio", classId: "AudioComponent", properties: { audioAssetGuid: "sound" },
     }];
     prefabState.selectedIds = ["audio"];
-    const library = playAudioLibraryFromAssets({ mixerGuid: null, assets: [
+    const library = audioLibraryFromAssets({ mixerGuid: null, assets: [
       { guid: "sound", type: "Audio", payload: { soundAttenuationGuid: "near" } },
       { guid: "near", type: "SoundAttenuation", payload: { innerRadius: 3, maxRadius: 12 } },
     ] });
