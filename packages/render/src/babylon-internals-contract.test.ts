@@ -469,6 +469,11 @@ const INVENTORY: Record<string, Row[]> = {
     method("Mesh", "_registerInstanceForRenderId", 2),
     patched("Mesh", "_registerInstanceForRenderId", "a source's visible-instance record starts anew with each Engine frame",
       ["visibleInstancesFrameId"]),
+    // `visible-instance-lists.test.ts` draws what these give; both read what an evaluation leaves in the source's record.
+    patched("Mesh", "_preActivateForIntermediateRendering", "a frame that registers no instance of a source leaves no earlier frame's list to fall back to",
+      ["visibleInstancesFrameId", "defaultRenderId = renderId"]),
+    patched("Mesh", "_getInstancesRenderList", "a source evaluated without an instance draws alone, by its instanced program",
+      ["intermediateDefaultRenderId !== currentRenderId", "_NoVisibleInstances"]),
   ],
   "light-free-meshes.ts": [
     referenced("Scene", "_defaultMaterial"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
