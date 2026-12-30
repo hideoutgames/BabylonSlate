@@ -68,32 +68,38 @@ export const SHADOW_KERNEL_BOX_TEXELS = { 3: 2.96, 5: 4.05, 7: 4.6 } as const sa
 export const SHADOW_BOX_TEXELS = 7;
 /** How far past that a box may be stretched: its taps then stand further apart, and its edge has faint steps. */
 const SHADOW_BOX_STRETCH = 1.5;
-/** How far the filter reads from the position where it has widened the most, in texels: half the box, and a texel for its taps' own. */
-export const SHADOW_SOFTENED_REACH_TEXELS = SHADOW_BOX_TEXELS * SHADOW_BOX_STRETCH / 2 + 1;
 /** From which share of a cascade's far end on its filter widens (`shadowCascadeSoftening`). */
 const SOFTENING_START = 0.85;
 
 /**
- * Per cascade of the sun's map, the width its filter widens to, as a box in its own texels, so that a shadow's edge is as
- * soft at the cascade's far end as in the next one's texels just past it, and the view depth it starts to widen at; 0
- * where it does not: the last cascade, low filter quality (four taps everywhere) and Contact Hardening, whose edges keep
- * their own size. Into `out`, a caller's kept list, two each.
+ * The width a cascade's filter widens to by its far end, as a box in its own texels, so that a shadow's edge is as soft
+ * there as in the next cascade's texels just past it; 0 where it does not widen: the last cascade, low filter quality
+ * (four taps everywhere) and Contact Hardening, whose edges keep their own size. `ratios`: `shadowViewTexelRatios`.
  */
+function softenedBox(shadow: AtlasCascadedShadowGenerator, ratios: readonly number[], index: number): number {
+  if (shadow.filteringQuality === ShadowGenerator.QUALITY_LOW || shadow.useContactHardeningShadow || index >= shadow.tiles.length - 1) return 0;
+  const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
+  // Texels in the first cascade's: a ratio is the first's over a view's own.
+  const next = SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index + 1]!)] * ratios[index]! / ratios[index + 1]!;
+  return next > SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index]!)] ? Math.min(next, SHADOW_BOX_TEXELS * SHADOW_BOX_STRETCH) : 0;
+}
+
+/** Per cascade, the width its filter widens to (`softenedBox`) and the view depth it starts to widen at, 0 where it does not. Into `out`, a caller's kept list, two each. */
 export function shadowCascadeSoftening(shadow: AtlasCascadedShadowGenerator, ratios: readonly number[], out: number[]): number[] {
   const count = shadow.tiles.length, ends = shadow.cascadeEnds;
-  const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
-  const plain = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW || shadow.useContactHardeningShadow;
   for (let index = 0; index < count; index++) {
-    out[index * 2] = out[index * 2 + 1] = 0;
-    if (plain || index === count - 1 || !(ends[index]! > 0)) continue;
-    // Texels in the first cascade's: a ratio is the first's over a view's own.
-    const next = SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index + 1]!)] * ratios[index]! / ratios[index + 1]!;
-    if (!(next > SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index]!)])) continue;
-    out[index * 2] = Math.min(next, SHADOW_BOX_TEXELS * SHADOW_BOX_STRETCH);
-    out[index * 2 + 1] = ends[index]! * SOFTENING_START;
+    const box = ends[index]! > 0 ? softenedBox(shadow, ratios, index) : 0;
+    out[index * 2] = box;
+    out[index * 2 + 1] = box > 0 ? ends[index]! * SOFTENING_START : 0;
   }
   out.length = count * 2;
   return out;
+}
+
+const reachRatios: number[] = [];
+/** How far a cascade's filter reads from the position at most, in its texels: `SHADOW_FILTER_REACH_TEXELS`, or half the box it widens to and a texel for its taps' own. */
+export function shadowCascadeReach(shadow: AtlasCascadedShadowGenerator, index: number): number {
+  return Math.max(SHADOW_FILTER_REACH_TEXELS, softenedBox(shadow, shadowViewTexelRatios(shadow, reachRatios), index) / 2 + 1);
 }
 
 /** Texture fetches per shaded pixel and view: the kernel's taps, with or without receiver-plane bias. */
@@ -108,6 +114,6 @@ export const SHADOW_SOFTENED_FETCHES = 16;
 /**
  * How far the widest kernel reads from the position, in texels: its outer taps lie up to 3.2 texels out and each
  * compares the texels within one of it. A receiver-plane comparison extrapolates the receiver's plane that far. A
- * cascade's widened filter reads farther (`SHADOW_SOFTENED_REACH_TEXELS`).
+ * cascade's widened filter reads farther (`shadowCascadeReach`).
  */
 export const SHADOW_FILTER_REACH_TEXELS = 4;

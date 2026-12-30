@@ -47,7 +47,8 @@ export type DirectionalShadowBias = {
 /**
  * World texels of normal inset for smooth-normal casters in automatic
  * directional mode. The receiver-plane correction extrapolates each triangle's
- * own plane across the filter's reach (`SHADOW_FILTER_REACH_TEXELS`), so at a
+ * own plane across the filter's reach (`SHADOW_FILTER_REACH_TEXELS`, farther in a
+ * cascade whose filter widens: `shadowCascadeReach`), so at a
  * sculpted heightfield's concave edges the neighbouring triangle rises above it
  * and self-shadows as dark lines along the geometry. Insetting the caster by
  * that reach removes them; continuous normals mean the inset cannot open
@@ -66,10 +67,10 @@ export function isSmoothNormalShadowCaster(mesh: object): boolean {
   return smoothNormalCasters.has(mesh);
 }
 
-/** The normal bias to draw `caster` with: the effective bias, raised for smooth-normal casters when `worldTexelSize` is known. */
-export function casterNormalBias(caster: object, normalBias: number, worldTexelSize: number): number {
+/** The normal bias to draw `caster` with: the effective bias, raised for smooth-normal casters to the `reach` in texels of the filter that reads the map, when `worldTexelSize` is known. */
+export function casterNormalBias(caster: object, normalBias: number, worldTexelSize: number, reach = SMOOTH_CASTER_NORMAL_BIAS_TEXELS): number {
   return smoothNormalCasters.has(caster) && worldTexelSize > 0
-    ? Math.max(normalBias, SMOOTH_CASTER_NORMAL_BIAS_TEXELS * worldTexelSize)
+    ? Math.max(normalBias, reach * worldTexelSize)
     : normalBias;
 }
 
