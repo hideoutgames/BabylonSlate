@@ -276,7 +276,6 @@ async function playedFrames(page: Page, host: typeof HOSTS[number], loadingScree
   } catch (error) {
     throw new Error(`The world did not come into the picture without the loading screen:\n${describe(shown)}`, { cause: error });
   } finally { await close(); }
-  console.log(`[frames] ${host} ${loadingScreen}\n${describe(shown)}`);
   return shown;
 }
 
