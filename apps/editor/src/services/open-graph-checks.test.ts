@@ -23,8 +23,13 @@ const open = (kind: string, path: string, content: unknown): OpenDocument =>
 interface Host {
   registry: { generation: number }; settings: Record<string, unknown>; assetTypes: unknown[];
   /** The content roots on storage whose revisions tell every write apart. */ strongRoots: string[];
+  /** How often each stored file was rewritten, by path. */ writes: Record<string, number>;
+  /** The files whose revision storage was asked for, and the documents loaded, in order. */ asked: string[]; loaded: string[];
+  /** Runs before storage answers with a revision. */ onAsk: () => unknown;
 }
-const createHost = (): Host => ({ registry: { generation: 1 }, settings: {}, assetTypes: [], strongRoots: ["project"] });
+const createHost = (): Host => ({
+  registry: { generation: 1 }, settings: {}, assetTypes: [], strongRoots: ["project"], writes: {}, asked: [], loaded: [], onAsk: () => {},
+});
 
 /** The service over `documents`, whose files `stored` holds by path. */
 function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<string, () => unknown> = {}, host = createHost()) {
@@ -32,12 +37,21 @@ function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<s
     list: () => assets, listRoots: () => [], folderTree: () => ({ path: "", children: [] }),
     getByPath: (path: string) => assets.find((entry) => entry.path === path),
     getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
-    storageFor: (rootId: string) => ({ hasStrongSourceRevisions: host.strongRoots.includes(rootId) }),
+    storageFor: (rootId: string) => ({
+      hasStrongSourceRevisions: host.strongRoots.includes(rootId),
+      readBinaryRange: async (path: string, _offset: number, length: number) => {
+        host.asked.push(path);
+        await host.onAsk();
+        if (!stored[path] || length > 0) throw new Error(`Cannot read ${length} bytes of ${path}`);
+        return { bytes: new Uint8Array(), totalSize: 1, actualBytesRead: 0, revision: String(host.writes[path] ?? 0) };
+      },
+    }),
   });
   const project = {
     get registry() { return registry(); },
     extensions: { getSnapshot: () => ({ assetTypes: host.assetTypes }) },
     loadDocument: async (_kind: string, path: string) => {
+      host.loaded.push(path);
       if (!stored[path]) throw new Error(`No file ${path}`);
       return stored[path]();
     },
@@ -279,36 +293,79 @@ describe("a check with nothing changed since the last one", () => {
     expect(checked).toHaveBeenCalledTimes(2);
   });
 
-  /** The errors of `rock` under `host`, before and after the closed `wave` begins to call itself with no generation step. */
-  async function rowsAroundStoredEdit(host: Host, wave: Asset) {
-    const content = createDefaultMaterialFunctionDocument("Wave");
-    const checks = setup([rock()], [wave], { [wave.path]: () => content }, host);
-    const codes = async () => (await checks.check())[0]!.rows.map((row) => row.code).filter((code) => code.startsWith("material.function."));
-    const before = await codes();
-    content.nodes.push({ id: "again", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
-    return { before, after: await codes() };
-  }
+  const functionCodes = async (checks: ReturnType<typeof setup>) =>
+    (await checks.check())[0]!.rows.map((row) => row.code).filter((code) => code.startsWith("material.function."));
+  const callOf = (functionGuid: string) => ({ id: `call-${functionGuid}`, type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid } });
 
   it.each<[string, string[], string]>([
-    ["the project's storage", [], "project"],
-    ["another content root's storage", ["project"], "plugin:waves"],
-  ])("reads a closed document again, whose file changed unnoticed, when %s has weak revisions", async (_storage, strongRoots, rootId) => {
-    const { before, after } = await rowsAroundStoredEdit({ ...createHost(), strongRoots }, asset(WAVE.path, "MaterialFunction", "wave", rootId));
-    expect(before).toEqual([]);
-    expect(after).toEqual(["material.function.recursive"]);
+    ["the project's storage with weak revisions", [], "project"],
+    ["another content root's storage with weak revisions", ["project"], "plugin:waves"],
+    ["the project's storage with strong revisions", ["project"], "project"],
+    ["another content root's storage with strong revisions", ["plugin:waves"], "plugin:waves"],
+  ])("reads a closed document again, whose file was rewritten unnoticed on %s", async (_storage, strongRoots, rootId) => {
+    const host = { ...createHost(), strongRoots }, content = createDefaultMaterialFunctionDocument("Wave");
+    const checks = setup([rock()], [asset(WAVE.path, "MaterialFunction", "wave", rootId)], { [WAVE.path]: () => content }, host);
+    expect(await functionCodes(checks)).toEqual([]);
+    content.nodes.push(callOf("wave"));
+    host.writes[WAVE.path] = 1;
+    expect(await functionCodes(checks)).toEqual(["material.function.recursive"]);
     expect(checked).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps a check that read a closed document from storage with strong revisions", async () => {
-    await rowsAroundStoredEdit({ ...createHost(), strongRoots: ["plugin:waves"] }, asset(WAVE.path, "MaterialFunction", "wave", "plugin:waves"));
+  it("checks again when a file it read is gone, or was rewritten while it was read", async () => {
+    const host = createHost();
+    const stored: Record<string, () => unknown> = { [WAVE.path]: () => {
+      host.writes[WAVE.path] ??= 1;
+      return createDefaultMaterialFunctionDocument("Wave");
+    } };
+    const checks = setup([rock()], [WAVE], stored, host);
+    await checks.check();
+    expect(await functionCodes(checks)).toEqual([]);
+    expect(checked).toHaveBeenCalledTimes(2);
+    delete stored[WAVE.path];
+    expect(await functionCodes(checks)).toEqual(["material.function.missing"]);
+  });
+
+  it("asks storage for the revisions of all the files it read at once, and loads none of them while they are unchanged", async () => {
+    const material = rock();
+    (material.content as unknown as { nodes: unknown[] }).nodes.push(callOf("ripple"));
+    const ripple = asset("assets/Ripple.matfunc.hasset", "MaterialFunction", "ripple"), host = createHost();
+    const content = () => createDefaultMaterialFunctionDocument("Wave");
+    const checks = setup([material], [WAVE, ripple, asset("assets/Other.matfunc.hasset", "MaterialFunction")], { [WAVE.path]: content, [ripple.path]: content }, host);
+    const first = await checks.check();
+    host.asked = [];
+    host.loaded = [];
+    // No answer before both were asked for.
+    let answer = () => {};
+    const both = new Promise<void>((resolve) => { answer = resolve; });
+    host.onAsk = () => { if (host.asked.length === 2) answer(); return both; };
+    expect(await checks.check()).toEqual(first);
+    expect(host.asked.sort()).toEqual([ripple.path, WAVE.path]);
+    expect(host.loaded).toEqual([]);
     expect(checked).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a check that read no file, whatever its storage", async () => {
-    const checks = setup([hero()], [], {}, { ...createHost(), strongRoots: [] });
+  it.each<[string, (checks: ReturnType<typeof setup>, material: OpenDocument) => void]>([
+    ["an open document is edited", (_checks, material) => { material.content = structuredClone(material.content); }],
+    ["its result is dropped", (checks) => { checks.forget(); }],
+  ])("checks again when %s while storage is asked", async (_change, change) => {
+    const material = rock(), host = createHost();
+    const checks = setup([material], [WAVE], { [WAVE.path]: () => createDefaultMaterialFunctionDocument("Wave") }, host);
     await checks.check();
-    await checks.check();
-    expect(checked).toHaveBeenCalledTimes(1);
+    host.onAsk = () => { host.onAsk = () => {}; change(checks, material); };
+    expect((await checks.check())[0]!.content).toBe(material.content);
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a check that read no file without asking storage, whatever its storage", async () => {
+    for (const strongRoots of [[], ["project"]]) {
+      checked.mockClear();
+      const host = { ...createHost(), strongRoots }, checks = setup([hero()], [WAVE], {}, host);
+      await checks.check();
+      await checks.check();
+      expect(checked).toHaveBeenCalledTimes(1);
+      expect(host.asked).toEqual([]);
+    }
   });
 
   it("checks again after a check that threw, or whose documents changed until its last round", async () => {
