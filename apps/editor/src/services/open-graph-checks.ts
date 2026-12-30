@@ -48,8 +48,9 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     // An edit replaces the entry's content in place: a copy keeps the content this check reads.
     .map((doc) => ({ ...doc }));
   /**
-   * What a check of the documents named by `ids` reads, compared by identity. A closed document's file is covered by the
-   * registry's generation, on storage where that is enough (`followsFile`).
+   * What a check of the documents named by `ids` reads, compared by identity. A closed document's file is not
+   * among them: a change made outside the editor leaves the registry's generation as it is until a rescan, so the kept
+   * result has its revision beside it (`storedRevision`).
    */
   const inputs = (ids: readonly string[] | undefined): unknown[] => {
     const open = documents.getOpenDocumentsOrdered();
@@ -62,18 +63,23 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     ];
   };
   /**
-   * Whether the registry stands for a stored file: only on a content root with strong source revisions, as for the other
-   * contents Play keeps. On other storage the file is read at every check.
+   * The revision storage has a file at now, which costs no read of its bytes; null when it cannot be read, or when its
+   * content root's storage has no strong revisions, so that an equal one would not prove the file unchanged.
    */
-  const followsFile = (path: string): boolean => {
+  const storedRevision = async (path: string): Promise<string | null> => {
     const { registry } = project;
     const asset = registry?.getByPath(path);
-    return asset !== undefined && registry?.storageFor(asset.rootId).hasStrongSourceRevisions === true;
+    const storage = asset && registry?.storageFor(asset.rootId);
+    if (!storage?.hasStrongSourceRevisions) return null;
+    return storage.readBinaryRange(path, 0, 0).then((read) => read.revision, () => null);
   };
+  /** Whether each file is still at the revision it was read at. All are asked for at once. */
+  const unchanged = async (files: ReadonlyMap<string, string>): Promise<boolean> =>
+    (await Promise.all([...files].map(async ([path, revision]) => await storedRevision(path) === revision))).every(Boolean);
   const same = (left: readonly unknown[], right: readonly unknown[]) =>
     left.length === right.length && left.every((value, index) => value === right[index]);
-  /** The last finished check with what it read: the same inputs give its result again. */
-  let kept: { inputs: readonly unknown[]; checks: readonly GraphCheck[] } | null = null;
+  /** The last finished check with what it read, stored files by path with their revision: the same gives its result again. */
+  let kept: { inputs: readonly unknown[]; files: ReadonlyMap<string, string>; checks: readonly GraphCheck[] } | null = null;
   /** How often the kept result was dropped by `forget`: a check that began before keeps nothing. */
   let forgotten = 0;
 
@@ -82,26 +88,32 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
    * since the last check, the callers get the same rows again, so none may change them in place.
    */
   const check = async (ids?: readonly string[]): Promise<readonly GraphCheck[]> => {
-    if (read(ids).length === 0) {
-      kept = null;
-      return [];
+    const last = kept;
+    if (last && same(last.inputs, inputs(ids))) {
+      if (last.files.size === 0) return last.checks;
+      // An edit, or a dropped result, while storage is asked checks again.
+      if (await unchanged(last.files) && kept === last && same(last.inputs, inputs(ids))) return last.checks;
     }
-    if (kept && same(kept.inputs, inputs(ids))) return kept.checks;
     kept = null;
+    if (read(ids).length === 0) return [];
     const began = forgotten;
     const { openGraphDiagnostics } = await graphDiagnosticsModule();
     let checks: GraphCheck[] = [];
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       const before = inputs(ids);
       const open = documents.getOpenDocumentsOrdered().map((doc) => ({ ...doc }));
+      const files = new Map<string, string>();
       let keep = true;
       checks = await openGraphDiagnostics(read(ids), {
         open, projectDocument: projectDocument(),
         project: {
           registry: project.registry,
           extensions: project.extensions,
-          loadDocument: (kind, path, ...options) => {
-            keep &&= followsFile(path);
+          loadDocument: async (kind, path, ...options) => {
+            // Asked before the read, so a change during it is not missed; a file read twice keeps its first revision.
+            const revision = await storedRevision(path);
+            if (revision === null) keep = false;
+            else if (!files.has(path)) files.set(path, revision);
             return project.loadDocument(kind, path, ...options).catch((error: unknown) => {
               // Left out of the rows: the next check tries the file again.
               keep = false;
@@ -111,7 +123,7 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
         },
       });
       if (!same(before, inputs(ids))) continue;
-      if (keep && began === forgotten) kept = { inputs: before, checks };
+      if (keep && began === forgotten) kept = { inputs: before, files, checks };
       break;
     }
     return checks.filter((entry) => documents.getDocument(entry.documentId));
