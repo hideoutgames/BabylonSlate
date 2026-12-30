@@ -551,6 +551,7 @@ export function createSpringArmProbes(rt: RuntimeComposition): SpringArmProbeSyn
 export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
   return new PortalTravel({
     world: rt.world,
+    frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
     carry: (actor, map, turnsVelocity) => {
