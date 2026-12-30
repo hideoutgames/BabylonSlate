@@ -4,6 +4,7 @@ import {
   InputRingBuffer,
   decodeInputEvents,
   encodeInputEvents,
+  isInputReleaseEvent,
   type RawInputEvent,
 } from "./ring-buffer";
 
@@ -167,6 +168,16 @@ describe("input ring buffer overflow", () => {
     expect(ring.drain().map(event => event.kind === "key" ? event.code : "")).toEqual([
       "KeyB", "KeyC", "KeyD", "KeyE", "KeyA",
     ]);
+  });
+
+  it("round-trips a key and a pad let go for the game, and counts both as releases", () => {
+    const events: RawInputEvent[] = [
+      { kind: "key", tick: 1, code: "Space", phase: "cancel" },
+      { kind: "gamepad", tick: 1, gamepadIndex: 0, axes: [0], buttons: [0, 0], cancelled: true },
+      { kind: "gamepad", tick: 2, gamepadIndex: 1, axes: [], buttons: [0] },
+    ];
+    expect(decodeInputEvents(encodeInputEvents(events))).toEqual(events);
+    expect(events.map(isInputReleaseEvent)).toEqual([true, true, true]);
   });
 
   it("round-trips the mouse's movement and lock", () => {

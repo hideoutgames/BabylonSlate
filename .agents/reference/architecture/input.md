@@ -67,6 +67,7 @@ Input Action / Input Axis assets, the `@haptic/input` mapping model and resolver
 - Player rebinding export is version 2 `edits` keyed by asset GUID and binding id; import validates the whole profile and rejects other versions. Games own persistence and menu gating; the nodes never write browser storage or suppress gameplay input.
 - `motion` (wire kind 8) is ten float32 fields in `MOTION_FIELDS` order.
 - `mouseMove` (wire kind 9) is `dx`, `dy` as float32: CSS pixels moved since the last event, right and up positive. `mouseLock` (wire kind 10) is one byte, sent when the lock begins or ends.
+- What the game loses without the player letting go (page or canvas blur, a taken touch, a pad gone) arrives as a cancel: key and pointer phase `cancel`, a pad's rest sample with `cancelled`, `gamepadDisconnect` (`cancelsControl`). The resolver releases as usual and sets `InputValueState.cancelled` on that release; focus navigation then ends the press with On Press End alone.
 - `encodeInputEvents` stores `pointerId` as signed 32-bit, `button` as signed 8-bit, then the pointer type (0 not given, 1 mouse, 2 touch, 3 pen) and pressure as float32 (NaN not given); decoding leaves absent fields out. The format is transient and shared by host and worker builds. New raw kinds take bytes 11 and up; 3 and 5 stay retired.
 
 ## Resolver semantics

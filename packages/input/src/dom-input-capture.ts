@@ -323,7 +323,7 @@ export function attachInputCapture(
       pad.sentButtons.fill(0, 0, pad.buttonCount);
       pad.sentAxisCount = pad.axisCount;
       pad.sentButtonCount = pad.buttonCount;
-      push({ kind: "gamepad", tick, gamepadIndex: index, axes: new Array<number>(pad.axisCount).fill(0), buttons: new Array<number>(pad.buttonCount).fill(0) });
+      push({ kind: "gamepad", tick, gamepadIndex: index, axes: new Array<number>(pad.axisCount).fill(0), buttons: new Array<number>(pad.buttonCount).fill(0), cancelled: true });
     }
     if (mouseLocked()) canvas.ownerDocument.exitPointerLock?.();
   };
@@ -482,8 +482,9 @@ export function attachInputCapture(
   const up = onPointer("up");
   const cancel = onPointer("cancel");
 
+  /** Lets go of the held keys for the game: the player did not, so no press they hold down counts as completed. */
   const releaseKeys = () => {
-    for (const code of heldKeys) push({ kind: "key", tick, code, phase: "up" });
+    for (const code of heldKeys) push({ kind: "key", tick, code, phase: "cancel" });
     heldKeys.clear();
   };
   /**

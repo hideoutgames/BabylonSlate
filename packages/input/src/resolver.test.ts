@@ -359,6 +359,24 @@ describe("InputResolver", () => {
     expect(next.axes2D.Move!.x).toBeGreaterThan(0.5);
   });
 
+  it("releases an action and an axis whose control was let go for the game, and marks only that release as cancelled", () => {
+    const resolver = new InputResolver({
+      actions: [{ id: "jump", name: "Jump", bindings: [{ device: "key", code: "Space" }, { device: "gamepadButton", code: "0:0" }] }],
+      axes: [{ id: "move", name: "Move", bindings: [{ device: "key", code: "KeyD" }] }],
+    });
+    const key = (code: string, phase: "down" | "up" | "cancel") => ({ kind: "key" as const, tick: 0, code, phase });
+    resolver.resolve([key("Space", "down"), key("KeyD", "down")]);
+    const lost = resolver.resolve([key("Space", "cancel"), key("KeyD", "cancel")]).inputs;
+    expect(lost.jump).toMatchObject({ held: false, released: true, cancelled: true });
+    expect(lost.move).toMatchObject({ value: 0, held: false, released: true, cancelled: true });
+    expect(resolver.resolve([]).inputs.jump).toMatchObject({ released: false });
+    // The player lets go in the same tick another device goes: that release is the player's.
+    resolver.resolve([key("Space", "down"), { kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [], buttons: [0] }]);
+    const own = resolver.resolve([{ kind: "gamepadDisconnect", tick: 0, gamepadIndex: 0 }, key("Space", "up")]).inputs.jump!;
+    expect(own.released).toBe(true);
+    expect(own.cancelled).toBeUndefined();
+  });
+
   it("reports a disconnected pad once and drops only its held buttons and stick", () => {
     const resolver = new InputResolver({
       actions: [
