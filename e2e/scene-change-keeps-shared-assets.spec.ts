@@ -203,7 +203,7 @@ const BACKGROUND_AT = layerPoint(-1400, 700);
 /** Points over the Keeper's box, 600 layer pixels wide. */
 const KEEPER_POINTS = [-200, 0, 200].flatMap((x) => [-200, 0, 200].map((y) => layerPoint(x, y)));
 
-/** Consecutive frames that showed the same: each of the Keeper's points, the and the background. */
+/** Consecutive frames that showed the same: each of the Keeper's points, and the background. */
 interface Shown { keeper: number[][]; background: number[]; frames: number }
 type SamplingWindow = typeof globalThis & { __keeperSampling?: { runs: Shown[]; stop: boolean } };
 
@@ -280,7 +280,7 @@ for (const host of ["Play", "a Preview Build"] as const) {
     await canvas.press("Enter");
     // The renderer lets go of what the Hall alone used, all but the Banner the actor still shows and its own plain
     // Material, and goes on drawing without it.
-    await expect.poll(() => held(canvas, host), { timeout: 30_000 }).toEqual({ textures: 1, models: 0, materials: 2 });
+    await expect.poll(() => held(canvas, host), frames).toEqual({ textures: 1, models: 0, materials: 2 });
     const before = frameCount(await sampled(canvas));
     await expect.poll(async () => frameCount(await sampled(canvas)), frames).toBeGreaterThan(before + 20);
 
