@@ -608,7 +608,7 @@ export class SceneLayerOverlay {
       }
       else this.deps.uiControls.input(component, message);
     }
-    // After every update the text caused, refused or not: the view ignores what it hears of a text until then.
+    // After every update the value or text caused, refused or not: the view ignores what it hears of it until then.
     const slotId = message.serial === undefined || component.destroyed ? undefined : this.host.slot(actor);
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
       uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, answers: message.serial });
