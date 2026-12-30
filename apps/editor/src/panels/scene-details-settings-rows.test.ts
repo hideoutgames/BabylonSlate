@@ -32,4 +32,21 @@ describe("Scene settings rows", () => {
       && JSON.stringify(row.value) !== JSON.stringify(row.defaultValue));
     expect(changed.map((row) => row.id)).toEqual([]);
   });
+
+  it.each([["scene-camera-bounds-width", "width"], ["scene-camera-bounds-height", "height"]] as const)("keeps %s above 0", (id, side) => {
+    const scene = createEmptyScene("2d");
+    let written = scene;
+    const { settingsRows } = sceneDetailsSettingsRows({
+      scene, projectDocument: null, classEntries: [], pickerAssets: [],
+      changeScene: (update) => { written = update(scene); }, setEnvTexturePickOpen: () => {}, setCameraPickerOpen: () => {},
+    });
+    const row = settingsRows.find((entry) => entry.id === id) as { min?: number; onChange: (value: number) => void };
+    expect(row.min).toBeGreaterThan(0);
+    for (const value of [0, -5]) {
+      row.onChange(value);
+      expect(written.settings.cameraBounds2D[side]).toBeGreaterThan(0);
+    }
+    row.onChange(320);
+    expect(written.settings.cameraBounds2D[side]).toBe(320);
+  });
 });

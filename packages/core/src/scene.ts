@@ -384,6 +384,14 @@ export const DEFAULT_FOG_END = 100 * UNITS_PER_METRE;
 export const DEFAULT_GRID_TILE_SIZE = UNITS_PER_METRE;
 /** A Scene's default Layer Camera Width × Height, 16:9. */
 export const DEFAULT_CAMERA_BOUNDS_2D: Readonly<{ width: number; height: number }> = { width: 16 * UNITS_PER_METRE, height: 9 * UNITS_PER_METRE };
+/** What the Inspector holds a Layer Camera's Width and Height to: it frames nothing at 0 or below. */
+export const CAMERA_BOUNDS_2D_RANGE = { min: 0.01 } as const;
+
+/** A Layer Camera's Width and Height, a side that is not above 0 at its default. */
+export function normalizeCameraBounds2D(bounds: { width?: unknown; height?: unknown } | null | undefined): SceneCameraBounds2D {
+  const side = (value: unknown, fallback: number) => typeof value === "number" && value > 0 ? value : fallback;
+  return { width: side(bounds?.width, DEFAULT_CAMERA_BOUNDS_2D.width), height: side(bounds?.height, DEFAULT_CAMERA_BOUNDS_2D.height) };
+}
 
 export function createDefaultSceneSettings(
   viewportMode: ViewportMode = "3d",
@@ -789,11 +797,11 @@ export function sceneLayerCameraFrame(
   if (sceneDefaultCameraActor(scene)) return null;
   if (layer?.pixelMatched && layer.context) {
     const design = layer.context.resolution;
-    const fitted = sceneLayerFitToAspect(scene.settings.cameraBounds2D, design.width / Math.max(1, design.height));
+    const fitted = sceneLayerFitToAspect(normalizeCameraBounds2D(scene.settings.cameraBounds2D), design.width / Math.max(1, design.height));
     const frame = pixelMatchedDesignFrame(fitted.height, { design, pixelsPerUnit: resolvePixelsPerUnit(layer.pixelsPerUnit) });
     return { width: frame.width, height: frame.height, center: [x, y] };
   }
-  return { ...scene.settings.cameraBounds2D, center: [x, y] };
+  return { ...normalizeCameraBounds2D(scene.settings.cameraBounds2D), center: [x, y] };
 }
 
 /** The Camera component an actor is looked through: its first one. */
@@ -837,7 +845,6 @@ export function normalizeSceneSettings(
   const defaults = createDefaultSceneSettings(viewportMode);
   const source = (value ?? {}) as Record<string, unknown>;
   const grid = (source.grid ?? {}) as Record<string, unknown>;
-  const bounds = (source.cameraBounds2D ?? {}) as Record<string, unknown>;
   const physicsWorld: PhysicsWorldKind =
     source.physicsWorld === "2d" || source.physicsWorld === "3d"
       ? source.physicsWorld
@@ -883,16 +890,7 @@ export function normalizeSceneSettings(
           : defaults.grid.tileSubdivisions,
       showGrid: grid.showGrid !== false,
     },
-    cameraBounds2D: {
-      width:
-        typeof bounds.width === "number" && bounds.width > 0
-          ? bounds.width
-          : defaults.cameraBounds2D.width,
-      height:
-        typeof bounds.height === "number" && bounds.height > 0
-          ? bounds.height
-          : defaults.cameraBounds2D.height,
-    },
+    cameraBounds2D: normalizeCameraBounds2D(source.cameraBounds2D as Record<string, unknown> | undefined),
     cameraLocation2D: normalizeCameraLocation2D(source.cameraLocation2D),
     showNavmesh: source.showNavmesh === true,
     postProcessStack: normalizeScenePostProcessStack(source.postProcessStack),
