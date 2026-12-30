@@ -38,6 +38,7 @@ import {
 import type { DocumentEditingService } from "../services/document-editing-service";
 import type { DocumentService } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
+import type { OpenGraphChecks } from "../services/open-graph-checks";
 import type { PlayContentService } from "../services/play-content-service";
 import type { ProjectService } from "../services/project-service";
 import type { ProjectWriteLease } from "../services/project-write-admission";
@@ -94,6 +95,7 @@ export interface ProjectLifecycleDeps {
   // Compile.
   setLastCompiledSignature: (signature: string | null) => void;
   playContent: PlayContentService;
+  graphChecks: Pick<OpenGraphChecks, "forget">;
   // Thumbnails.
   resetThumbnails: () => void;
   // Project list.
@@ -152,6 +154,7 @@ export function useProjectLifecycle({
   captureAllLayouts,
   setLastCompiledSignature,
   playContent,
+  graphChecks,
   resetThumbnails,
   recordRecent,
   refreshProjectList,
@@ -205,6 +208,7 @@ export function useProjectLifecycle({
       setProjectDocument(document);
       setLastCompiledSignature(null);
       playContent.clearCompileCache();
+      graphChecks.forget();
       // A reload as soon as editing starts must still find this project on Homepage.
       await recordRecent(
         projectService.storagePort.getCurrentFolder(),
@@ -262,6 +266,7 @@ export function useProjectLifecycle({
       cancelSceneDocumentLoad,
       editing,
       playContent,
+      graphChecks,
           setProjectDocument,
       editSessionRef,
       projectSaveState,
@@ -537,6 +542,7 @@ export function useProjectLifecycle({
     setRecoveryAvailable(false);
     setLastCompiledSignature(null);
     playContent.clearCompileCache();
+    graphChecks.forget();
     setRoute("home");
     resetExternalChanges();
     dismissSaveFailed();
@@ -557,6 +563,7 @@ export function useProjectLifecycle({
     refreshProjectList,
     cancelSceneDocumentLoad,
     playContent,
+    graphChecks,
     resetDockLayouts,
       setProjectDocument,
     documentTransitions,

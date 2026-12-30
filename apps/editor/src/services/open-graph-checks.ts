@@ -2,6 +2,7 @@ import { isAnimGraphDocumentKind, type ProjectDocument } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
 import { loadedModule } from "../lib/loaded-module";
 import type { DocumentService, OpenDocument } from "./document-service";
+import { extensionNodesFingerprint } from "./extension-nodes";
 import type { ProjectService } from "./project-service";
 
 /** One open document as a compile checked it: the content it read and every problem of its own graphs. */
@@ -46,26 +47,62 @@ export function createOpenGraphChecks({ documents, project, projectDocument }: O
     .filter((doc) => doc.content && isGraphDocumentKind(doc.ref.kind) && (!ids || ids.includes(doc.id)))
     // An edit replaces the entry's content in place: a copy keeps the content this check reads.
     .map((doc) => ({ ...doc }));
-  /** What the checks read besides the files: every open document's content and the registry. */
-  const inputs = () => [project.registry?.generation, ...documents.getOpenDocumentsOrdered().map((doc) => doc.content)];
+  /**
+   * What a check of the documents named by `ids` reads, compared by identity. A closed document's file is covered by the
+   * registry's generation, which every indexed change advances.
+   */
+  const inputs = (ids: readonly string[] | undefined): unknown[] => {
+    const open = documents.getOpenDocumentsOrdered();
+    const settings = projectDocument()?.settings;
+    return [
+      project.registry, project.registry?.generation, JSON.stringify(ids), extensionNodesFingerprint(),
+      settings?.saveGame?.definitionGuid, JSON.stringify(settings?.colorPalettes),
+      open.some((doc) => doc.ref.kind === "extension-graph") ? project.extensions.getSnapshot().assetTypes : null,
+      ...open.flatMap((doc) => [doc.id, doc.content]),
+    ];
+  };
+  const same = (left: readonly unknown[], right: readonly unknown[]) =>
+    left.length === right.length && left.every((value, index) => value === right[index]);
+  /** The last finished check with what it read: the same inputs give its result again. */
+  let kept: { inputs: readonly unknown[]; checks: readonly GraphCheck[] } | null = null;
 
-  /** The problems of the open graph documents, all or those named, in their content as it is now. */
+  /**
+   * The problems of the open graph documents, all or those named, in their content as it is now. With nothing changed
+   * since the last check, the callers get the same rows again, so none may change them in place.
+   */
   const check = async (ids?: readonly string[]): Promise<readonly GraphCheck[]> => {
     if (read(ids).length === 0) return [];
+    if (kept && same(kept.inputs, inputs(ids))) return kept.checks;
+    kept = null;
     const { openGraphDiagnostics } = await graphDiagnosticsModule();
     let checks: GraphCheck[] = [];
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
-      const before = inputs();
+      const before = inputs(ids);
       const open = documents.getOpenDocumentsOrdered().map((doc) => ({ ...doc }));
-      checks = await openGraphDiagnostics(read(ids), { open, project, projectDocument: projectDocument() });
-      const after = inputs();
-      if (before.length === after.length && before.every((value, index) => value === after[index])) break;
+      let unreadable = false;
+      checks = await openGraphDiagnostics(read(ids), {
+        open, projectDocument: projectDocument(),
+        project: {
+          registry: project.registry,
+          extensions: project.extensions,
+          loadDocument: (...args) => project.loadDocument(...args).catch((error: unknown) => {
+            unreadable = true;
+            throw error;
+          }),
+        },
+      });
+      if (!same(before, inputs(ids))) continue;
+      // A file that could not be read is left out of the rows: the next check tries it again.
+      if (!unreadable) kept = { inputs: before, checks };
+      break;
     }
     return checks.filter((entry) => documents.getDocument(entry.documentId));
   };
 
   return {
     check,
+    /** Drops the kept result, which holds its project's registry and documents (project open and close). */
+    forget: (): void => { kept = null; },
     /**
      * Checks every open graph document and hands the result to the subscribers, which list it: for a save or an export,
      * which know nothing of Compiler Results and go on when a check fails.

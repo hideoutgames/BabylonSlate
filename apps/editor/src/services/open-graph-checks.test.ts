@@ -1,11 +1,17 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultMaterialDocument, createDefaultMaterialFunctionDocument } from "@haptic/shader-graph";
+import type { ProjectDocument } from "@haptic/core";
 import type { OpenDocument } from "./document-service";
 import { createOpenGraphChecks, type GraphCheck } from "./open-graph-checks";
 import type { ProjectService } from "./project-service";
 // Loaded on demand by the first check; here, outside any test's time limit.
-import "./open-graph-diagnostics";
+import { openGraphDiagnostics } from "./open-graph-diagnostics";
+
+vi.mock("./open-graph-diagnostics", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./open-graph-diagnostics")>();
+  return { ...original, openGraphDiagnostics: vi.fn(original.openGraphDiagnostics) };
+});
 
 type Asset = { path: string; header: { guid: string; name: string; type: string; payload?: unknown } };
 
@@ -13,15 +19,20 @@ const asset = (path: string, type: string, guid = path): Asset => ({ path, heade
 const open = (kind: string, path: string, content: unknown): OpenDocument =>
   ({ id: `${kind}:${path}`, ref: { kind, path, label: path }, content, layout: null, dirty: true }) as unknown as OpenDocument;
 
+/** What a check reads besides documents and files, as a test changes it. */
+interface Host { registry: { generation: number }; settings: Record<string, unknown>; assetTypes: unknown[] }
+const createHost = (): Host => ({ registry: { generation: 1 }, settings: {}, assetTypes: [] });
+
 /** The service over `documents`, whose files `stored` holds by path. */
-function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<string, () => unknown> = {}) {
+function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<string, () => unknown> = {}, host = createHost()) {
+  const registry = () => Object.assign(host.registry, {
+    list: () => assets, listRoots: () => [], folderTree: () => ({ path: "", children: [] }),
+    getByPath: (path: string) => assets.find((entry) => entry.path === path),
+    getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
+  });
   const project = {
-    registry: {
-      generation: 1, list: () => assets, listRoots: () => [], folderTree: () => ({ path: "", children: [] }),
-      getByPath: (path: string) => assets.find((entry) => entry.path === path),
-      getByGuid: (guid: string) => assets.find((entry) => entry.header.guid === guid),
-    },
-    extensions: { getSnapshot: () => ({ assetTypes: [] }) },
+    get registry() { return registry(); },
+    extensions: { getSnapshot: () => ({ assetTypes: host.assetTypes }) },
     loadDocument: async (_kind: string, path: string) => {
       if (!stored[path]) throw new Error(`No file ${path}`);
       return stored[path]();
@@ -29,7 +40,7 @@ function setup(documents: OpenDocument[], assets: Asset[] = [], stored: Record<s
   } as unknown as ProjectService;
   return createOpenGraphChecks({
     documents: { getOpenDocumentsOrdered: () => documents, getDocument: (id) => documents.find((doc) => doc.id === id) },
-    project, projectDocument: () => null,
+    project, projectDocument: () => ({ settings: host.settings }) as unknown as ProjectDocument,
   });
 }
 
@@ -137,5 +148,89 @@ describe("createOpenGraphChecks", () => {
     documents[0]!.content = MISMATCH as never;
     await checks.show();
     expect(listener).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a check with nothing changed since the last one", () => {
+  const checked = vi.mocked(openGraphDiagnostics);
+  beforeEach(() => { checked.mockClear(); });
+
+  const hero = () => open("graph", "assets/Hero.class.hasset", MISMATCH);
+  /** A Material that calls the Material Function `wave`, whose tab is closed. */
+  const rock = () => {
+    const material = createDefaultMaterialDocument("Rock");
+    material.nodes.push({ id: "call", type: "function.call", position: { x: 0, y: 0 }, properties: { functionGuid: "wave" } });
+    return open("material", "assets/Rock.material.hasset", material);
+  };
+  const WAVE = asset("assets/Wave.matfunc.hasset", "MaterialFunction", "wave");
+
+  it("gives the last result without checking the graphs again, for the documents it was asked for", async () => {
+    const documents = [hero(), open("scene", "assets/Main.scene.hasset", { actors: [], script: MISMATCH })];
+    const checks = setup(documents);
+    const first = await checks.check();
+    expect(rowsOf(first)).toHaveLength(2);
+    expect(await checks.check()).toEqual(first);
+    expect(checked).toHaveBeenCalledTimes(1);
+    expect((await checks.check([documents[1]!.id])).map((check) => check.documentId)).toEqual([documents[1]!.id]);
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, (documents: OpenDocument[], host: Host) => void]>([
+    ["an edit of an open document", ([doc]) => { doc!.content = { ...MISMATCH } as never; }],
+    ["a registry change", (_documents, host) => { host.registry.generation += 1; }],
+    ["another project's registry", (_documents, host) => { host.registry = { generation: host.registry.generation }; }],
+    ["another default Save Game", (_documents, host) => { host.settings = { saveGame: { definitionGuid: "save" } }; }],
+    ["another Color Palette", (_documents, host) => { host.settings = { colorPalettes: [{ id: "warm", name: "Warm", colors: [] }] }; }],
+    ["an opened tab", (documents) => { documents.push(open("enum", "assets/Team.enum.hasset", {})); }],
+    ["a closed tab", (documents) => { documents.pop(); }],
+    ["tabs in another order", (documents) => { documents.reverse(); }],
+    ["a changed Extension graph type", (_documents, host) => { host.assetTypes = []; }],
+  ])("checks again after %s, and then not until the next change", async (_change, change) => {
+    const documents = [hero(), open("extension-graph", "assets/Quest.quest.hasset", {}), open("structure", "assets/Item.struct.hasset", {})];
+    const host = createHost();
+    const checks = setup(documents, [], {}, host);
+    await checks.check();
+    change(documents, host);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(2);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks again once its result was dropped, as a closed project drops it", async () => {
+    const checks = setup([hero()]);
+    await checks.check();
+    checks.forget();
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks again after a closed document it reads failed to load", async () => {
+    const stored: Record<string, () => unknown> = {};
+    const checks = setup([rock()], [WAVE], stored);
+    const missing = async () => (await checks.check())[0]!.rows.some((row) => row.code === "material.function.missing");
+    expect(await missing()).toBe(true);
+    stored[WAVE.path] = () => createDefaultMaterialFunctionDocument("Wave");
+    expect(await missing()).toBe(false);
+    expect(checked).toHaveBeenCalledTimes(2);
+    expect(await missing()).toBe(false);
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks again after a check that threw, or whose documents changed until its last round", async () => {
+    const documents = [hero(), rock()];
+    let edits = 3;
+    const checks = setup(documents, [WAVE], { [WAVE.path]: () => {
+      if (edits-- > 0) documents[0]!.content = { ...MISMATCH } as never;
+      return createDefaultMaterialFunctionDocument("Wave");
+    } });
+    checked.mockRejectedValueOnce(new Error("unreadable"));
+    await expect(checks.check()).rejects.toThrow("unreadable");
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(1 + 3);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(1 + 3 + 1);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(1 + 3 + 1);
   });
 });

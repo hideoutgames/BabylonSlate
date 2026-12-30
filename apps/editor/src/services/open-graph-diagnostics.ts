@@ -61,7 +61,7 @@ import { classIdForGraphPath } from "./script-compiler";
 export interface OpenGraphDiagnosticsContext {
   /** Every open document, whose unsaved content wins over its file. */
   open: readonly OpenDocument[];
-  project: ProjectService;
+  project: Pick<ProjectService, "registry" | "extensions" | "loadDocument">;
   projectDocument: ProjectDocument | null;
 }
 
