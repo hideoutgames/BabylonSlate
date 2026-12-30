@@ -1121,13 +1121,18 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     return size;
   }
 
-  /** Each visible 2D Mask with the actor it decorates (a mask-only helper actor decorates its spatial parent). */
+  /**
+   * Each 2D Mask at work with the actor it decorates (a mask-only helper actor decorates its spatial parent): one that
+   * is Hidden or Collapsed, by itself or by what holds it short of that actor, does nothing.
+   */
   const masks: Array<[Node, Node]> = [];
   for (const mask of nodes.values()) {
     if (mask.classId !== "2DMaskComponent" || !visible(mask)) continue;
     let owner = actorNodes.get(mask.actor.id);
     if (owner && helperOnly(owner) && owner.actualParent) owner = owner.actualParent;
-    if (owner) masks.push([mask, owner]);
+    let shown = true;
+    for (let at: Node | null = mask; at && at !== owner; at = at.actualParent) shown &&= overlayVisibilityDrawn(stored(at));
+    if (owner && shown) masks.push([mask, owner]);
   }
   /**
    * The actors a Mask decorates and their components: what they hold counts as inside a Clip container, so an Inherit
