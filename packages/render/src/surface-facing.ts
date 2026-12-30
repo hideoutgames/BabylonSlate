@@ -18,8 +18,10 @@ export function emitLatticeMirror(state: NodeMaterialBuildState, jacobian: strin
 
 /**
  * In the fragment stage: whether the pixel shows the outside of its mesh. The draw turns its winding round for a mesh
- * whose own matrix mirrors, and for one a cage mirrors whole. Where a cage mirrors a part of a mesh, each vertex works
- * it out: there `gl_FrontFacing` is false on the outside.
+ * whose own matrix mirrors, and for one whose centre is in a cage that mirrors whole. `gl_FrontFacing` is false on the
+ * outside where the surface does not follow that: the part of such a mesh that stands out of the cage, the part in the
+ * cage of a mesh whose centre is out of it, and the part that a cage mirrors which does not mirror whole. So under a
+ * cage each vertex works it out.
  */
 export function surfaceFrontFacing(state: NodeMaterialBuildState): string {
   state._emitFunction("hapticFrontFacing", `#ifdef HAPTIC_LATTICE
