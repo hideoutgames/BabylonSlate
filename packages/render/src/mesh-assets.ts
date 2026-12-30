@@ -401,7 +401,8 @@ const followedScenes = new WeakSet<Scene>();
 
 /**
  * Redraws the Scene's 2D-shaded albedo surfaces when its 2D lighting turns on or off (an editor edit adding the first
- * 2D Light or removing the last); Play decides it at load, before its surfaces exist.
+ * 2D Light or removing the last, a streamed Scene bringing one or leaving with it); otherwise Play decides it at load,
+ * before its surfaces exist.
  */
 function follow2DLighting(scene: Scene): void {
   if (followedScenes.has(scene)) return;

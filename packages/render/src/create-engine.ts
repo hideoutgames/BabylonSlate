@@ -86,6 +86,7 @@ import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
 import { HELD_FRAME_LABELS, HELD_FRAME_OTHER, HeldFrameReasons } from "./held-frames";
+import { scene2DLighting } from "./lights-2d";
 import { spawnsLights2D, type SpawnableLight } from "./spawnable-lights";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { estimateTextureMemory } from "./texture-memory-estimate";
@@ -5241,17 +5242,22 @@ function initializeEngine(
       });
       signal.throwIfAborted();
       assertCurrent(generation);
+      const lit2D = scene2DLighting(scene);
       if (streamAdmission?.publish(slotIds, owner) === false)
         throw new Error("Scene streaming publication was superseded.");
+      const relit = scene2DLighting(scene) !== lit2D;
+      // A first 2D Light redraws every Shading Mode 2D surface with another program: the batches take it now.
+      if (relit) findWorldSpriteBatcher(scene)?.flush();
       // Published roots are enabled now (the water update skips water held disabled until here): settle it before the
       // fog preparation below probes its variants.
       settleSceneWater(scene);
-      if (slotIds.some((slot) => {
+      if (relit || slotIds.some((slot) => {
         const fog = binding.fogVolumes.get(slot);
         return fog && hasFogVolumes(scene, fog.actorId);
       })) {
         // Fog can introduce the shared effects pipeline. Its graph and actor
-        // geometry must be ready before the runtime acknowledges Loaded.
+        // geometry, and the surfaces a first 2D Light redraws, must be ready
+        // before the runtime acknowledges Loaded.
         // Preparation belongs to the renderer, so one canceled stream cannot
         // reject a sibling waiting for the same graph generation.
         let cancel!: () => void;

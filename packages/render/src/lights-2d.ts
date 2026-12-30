@@ -83,8 +83,12 @@ return total;
 `;
 
 type SceneLights2D = {
-  /** The Scene's Shading Mode 2D surfaces draw lit (it holds or may spawn 2D Lights). */
+  /** The Scene's Shading Mode 2D surfaces draw lit: `own` or `streamed`. */
   lit: boolean;
+  /** It holds or may spawn 2D Lights. */
+  own: boolean;
+  /** A loaded streamed Scene holds one. */
+  streamed: boolean;
   records: Set<Light2DRecord>;
   /** Enabled Point lights past the block's maximum at the last write. */
   limited: Set<Light2DRecord>;
@@ -143,7 +147,7 @@ function sceneLights2D(scene: Scene): SceneLights2D {
   let state = scenes.get(scene);
   if (!state) {
     state = {
-      lit: false, records: new Set(), limited: new Set(), buffer: null, beforeRender: null, listeners: new Set(),
+      lit: false, own: false, streamed: false, records: new Set(), limited: new Set(), buffer: null, beforeRender: null, listeners: new Set(),
       occluders: new Set(), dirtyOccluders: new Set(), changedBounds: [], shadow: null,
     };
     scenes.set(scene, state);
@@ -189,10 +193,28 @@ export function scene2DLighting(scene: Scene): boolean {
 /**
  * Sets whether the Scene's Shading Mode 2D surfaces draw lit: a Scene holding or able to spawn a 2D Light does, from its
  * load; one without draws them unlit and pays nothing. A change rebinds those surfaces (`onScene2DLightingChanged`), a
- * new program; editor edits only, as Play decides it once at load. Returns whether it changed.
+ * new program; editor edits and streamed Scenes (`setStreamed2DLighting`) only, as Play decides it once at load. Returns
+ * whether it changed.
  */
 export function setScene2DLighting(scene: Scene, lit: boolean): boolean {
   const state = sceneLights2D(scene);
+  state.own = lit;
+  return update2DLighting(state);
+}
+
+/**
+ * Sets whether a loaded streamed Scene holds a 2D Light, which lights the Scene it streams into for as long, whatever
+ * that Scene holds itself (`setScene2DLighting`). Returns whether the Scene's lighting changed.
+ */
+export function setStreamed2DLighting(scene: Scene, lit: boolean): boolean {
+  if (!lit && !scenes.get(scene)?.streamed) return false;
+  const state = sceneLights2D(scene);
+  state.streamed = lit;
+  return update2DLighting(state);
+}
+
+function update2DLighting(state: SceneLights2D): boolean {
+  const lit = state.own || state.streamed;
   if (state.lit === lit) return false;
   state.lit = lit;
   for (const listener of [...state.listeners]) listener();

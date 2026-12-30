@@ -77,6 +77,7 @@ import {
   sessionTrail,
   type SerializedScene,
   setCustomEasingCurves,
+  light2DBindings,
 } from "@haptic/core";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
@@ -7843,6 +7844,44 @@ describe("Play createEngine view", () => {
     };
     expect(lit(new Map([["Torch|flame", { kind: "2d", properties: {} }]]))).toEqual([true, true]);
     expect(lit(new Map([["Lamp|bulb", { kind: "point", properties: {} }]]))).toEqual([false, false]);
+  });
+
+  it("lights Shading Mode 2D surfaces while a streamed Scene with a 2D Light is loaded, and draws them as before once it is unloaded", async () => {
+    const { handle } = playHandle(sharedEngine());
+    const document = createDefaultScene("2d");
+    handle.loadScene(document);
+    handle.applyCommand({ type: "spawn", slotId: 3, actorGuid: "floor", classId: "Actor" });
+    handle.applyCommand({ type: "assignMesh", slotId: 3, actorGuid: "floor", meshAssetGuid: null, meshKind: "sprite" });
+    const lit = () => scene2DLighting(handle.scene);
+    const prepares = vi.spyOn(SceneRenderCoordinator.prototype, "prepare");
+    handles.push({ dispose: () => prepares.mockRestore() });
+    const stream = async (actorGuid: string, slotId: number, lights: boolean) => {
+      const identity = { actorGuid, streamLoadId: 1 };
+      handle.applyCommand({ type: "sceneStreamLoading", ...identity });
+      handle.applyCommand({ type: "spawn", slotId, actorGuid: `lamp-${slotId}`, classId: "Actor", sceneStreamActorGuid: actorGuid, streamLoadId: 1 });
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid: `lamp-${slotId}`, meshAssetGuid: null, meshKind: "sprite" });
+      if (lights) handle.applyCommand({ type: "setLights2D", slotId, lights: light2DBindings([{ id: "lamp", classId: "Light2DComponent", properties: {} }]) });
+      // The rest of the Scene keeps its look while the stream loads.
+      const before = lit();
+      prepares.mockClear();
+      await handle.prepareSceneStream([slotId], new AbortController().signal, undefined, identity);
+      handle.applyCommand({ type: "sceneStreamBegan", ...identity });
+      return [before, lit()];
+    };
+    const unload = (actorGuid: string, slotId: number) => {
+      handle.applyCommand({ type: "sceneStreamRemoved", actorGuid, streamLoadId: 1 });
+      handle.applyCommand({ type: "despawn", slotId, actorGuid: `lamp-${slotId}` });
+      return lit();
+    };
+    expect(await stream("dark", 4, false)).toEqual([false, false]);
+    expect(prepares).not.toHaveBeenCalled();
+    expect(await stream("lamps", 5, true)).toEqual([false, true]);
+    // The lit surfaces are ready before the game hears that the Scene is loaded.
+    expect(prepares).toHaveBeenCalled();
+    expect(await stream("more", 6, true)).toEqual([true, true]);
+    handle.applySceneEnvironment(document);
+    expect(lit()).toBe(true);
+    expect([unload("lamps", 5), unload("more", 6)]).toEqual([true, false]);
   });
 
   it("answers which meshes belong to actors that never move, with or without a Reflection Probe in the Scene", () => {

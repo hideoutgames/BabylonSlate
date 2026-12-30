@@ -32,6 +32,7 @@ Select an actor, then choose **Add Component > Rendering > 2D Light**. You can a
 - 2D lights only light Sprites and Tilemaps with **Shading Mode** set to **2D**. 3D surfaces, meshes and Sprites set to **3D** or **Unlit** ignore them, and 3D lights never light **2D** Sprites.
 - At most 16 Point lights light the view at once: the ones nearest the camera. A light past the limit shows a yellow icon.
 - In Play, a scene is 2D-lit when it holds a 2D Light or one of its Classes carries or adds one. A 2D Light that a script adds from a Class chosen at runtime does not turn 2D lighting on.
+- A [streamed scene](../scenes/streaming.md) that holds a 2D Light lights the scene it streams into: while it is loaded, every Sprite and Tilemap whose **Shading Mode** is **2D** is lit by it, in the parent scene too, and what no light reaches is dark. Give one of the two scenes a **Global** light to keep the rest visible. Once it is unloaded, a parent scene without 2D Lights draws unlit again.
 
 ## Shadows
 

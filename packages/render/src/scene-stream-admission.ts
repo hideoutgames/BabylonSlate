@@ -5,6 +5,7 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { isInstancePoolSource } from "./instance-pool";
+import { setStreamed2DLighting } from "./lights-2d";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import type { CommandMessage } from "@haptic/bridge";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -126,7 +127,9 @@ export function admittedSceneTextures(scene: Scene, meshes: readonly AbstractMes
 
 /** Hold new instances outside the parent's readiness and drawing membership. */
 export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneBinding) {
-  const streams = new Map<string, { loadId: number; loading: boolean }>();
+  const streams = new Map<string, { loadId: number; loading: boolean; lights2D?: boolean }>();
+  /** The parent draws 2D-lit while a loaded stream brought a 2D Light: from its publication until it is removed. */
+  const update2DLighting = () => { setStreamed2DLighting(scene, [...streams.values()].some((stream) => stream.lights2D)); };
   const heldRoots = new Map<AbstractMesh, boolean>();
   const heldLights = new Map<Light, boolean>();
   /** Ready streams whose actors have not begun play: what `publish` enabled, off again until `sceneStreamBegan`. */
@@ -206,7 +209,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
   };
   const clear = () => {
     for (const actorGuid of [...covered.keys()]) uncover(actorGuid);
-    restore(); streams.clear(); scopes.delete(scene); syncedMeshes = undefined; markSceneReadinessDirty(scene, "streamAdmission");
+    restore(); streams.clear(); update2DLighting(); scopes.delete(scene); syncedMeshes = undefined; markSceneReadinessDirty(scene, "streamAdmission");
   };
   return {
     sync,
@@ -234,6 +237,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
           const { actorGuid, streamLoadId } = event.identity;
           if (streams.get(actorGuid)?.loadId !== streamLoadId) return;
           streams.delete(actorGuid);
+          update2DLighting();
           // Its actors despawn next, unseen when they never showed.
           covered.delete(actorGuid);
           const scope = scopes.get(scene);
@@ -286,6 +290,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
         if (!owner || streams.get(owner.actorGuid)?.loadId !== owner.streamLoadId) continue;
         if (identity && (owner.actorGuid !== identity.actorGuid || owner.streamLoadId !== identity.streamLoadId)) continue;
         owners.add(owner.actorGuid);
+        if (binding.lights2D.has(slot)) streams.get(owner.actorGuid)!.lights2D = true;
         scope.slots.delete(slot);
         const root = binding.meshes.get(slot);
         if (root && heldRoots.has(root)) { root.setEnabled(heldRoots.get(root)!); heldRoots.delete(root); }
@@ -297,6 +302,7 @@ export function createSceneStreamAdmission(scene: Scene, binding: SnapshotSceneB
         const stream = streams.get(owner);
         if (stream) stream.loading = false;
       }
+      update2DLighting();
       sync();
       markSceneReadinessDirty(scene, "streamAdmission");
       prune();
