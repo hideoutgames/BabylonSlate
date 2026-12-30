@@ -14,6 +14,7 @@ import {
   decodeTileGid,
   encodeTileGid,
   localIndex,
+  reconcileTilemapTilesets,
   setTiles,
   tileInBounds,
   tilemapCellKey,
@@ -409,15 +410,24 @@ export function refreshStaleTilemapTerrains(
 }
 
 /**
- * Every map of a load refreshed against the same Tilesets
- * (`refreshStaleTilemapTerrains`): where a load meets its Tilemap and Tileset
- * payloads, so every view of a map draws, collides and bakes the same cells.
+ * A stored map as the current Tilesets make it, in memory only: every tile a Tileset has now is in the map's reach
+ * (`reconcileTilemapTilesets`, which renumbers a Tileset whose range is full and keeps each painted cell its tile),
+ * and its stale terrain cells are resolved again (`refreshStaleTilemapTerrains`). `map` itself when it is current.
+ */
+export function currentTilemap(map: TilemapPayload, tilesets: ReadonlyMap<string, TilesetPayload>): TilemapPayload {
+  return refreshStaleTilemapTerrains(reconcileTilemapTilesets(map, tilesets), tilesets);
+}
+
+/**
+ * Every map of a load as the same Tilesets make it (`currentTilemap`): where a
+ * load meets its Tilemap and Tileset payloads, so every view of a map draws,
+ * collides and bakes the same cells.
  */
 export function refreshStaleTilemaps(
   tilemaps: ReadonlyMap<string, TilemapPayload>,
   tilesets: ReadonlyMap<string, TilesetPayload>,
 ): Map<string, TilemapPayload> {
-  return new Map([...tilemaps].map(([guid, map]) => [guid, refreshStaleTilemapTerrains(map, tilesets)]));
+  return new Map([...tilemaps].map(([guid, map]) => [guid, currentTilemap(map, tilesets)]));
 }
 
 /** Re-resolve every terrain cell of the Tilesets named in `guids`, on every layer; `map` itself when none changes. */

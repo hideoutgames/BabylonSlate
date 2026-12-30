@@ -71,7 +71,7 @@ import { isColliderVisualMesh, isColliderVisualTree } from "./collider-visual";
 import { visualMeshes } from "./visual-meshes";
 import { isTilemapChunkMesh } from "./tilemap-mesh";
 import { isLayoutBoxPlane, patchTilemapComponentMesh } from "./scene-component-mesh";
-import { normalizeTilemapPayload, refreshStaleTilemapTerrains, type TilemapPayload } from "@haptic/assets";
+import { currentTilemap, normalizeTilemapPayload, type TilemapPayload } from "@haptic/assets";
 import { BitmapAllocationLimitError, rasterizedGlyphGeneration } from "./text2d-bitmap";
 import { refreshText2DMaterials, text2DBitmapBytes } from "./text2d-mesh";
 import { refreshUIControl2DMaterials } from "./ui-controls2d-mesh";
@@ -384,7 +384,7 @@ export class EditorSceneSync {
 
   /** A Tilemap document's content as an install would hold it: normalized, and current with the installed Tilesets. */
   private liveTilemapPayload(content: unknown, assets: MeshAssetContext): TilemapPayload {
-    return refreshStaleTilemapTerrains(normalizeTilemapPayload(content), assets.tilesets ?? new Map());
+    return currentTilemap(normalizeTilemapPayload(content), assets.tilesets ?? new Map());
   }
 
   private applyLiveTilemap(guid: string): void {
