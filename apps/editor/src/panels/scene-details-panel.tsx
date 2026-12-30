@@ -147,6 +147,7 @@ import { projectPixelMatchedLens } from "../lib/pixel-matched-camera-status";
 import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
+  SCENE_LAYER_DOCUMENT_KINDS,
 } from "../lib/use-open-documents-of-kinds";
 import { projectCustomEasingCurves } from "../lib/custom-easing-curves";
 import { useRenderSettings } from "../lib/device-render-settings";
@@ -506,10 +507,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   }), [actorDisplayNames, parentOf, valueEditors]);
   const pickEachValue = valuePicks.pickEach;
   const { classLabel } = useTimelinePropertyContext();
+  const layerDocuments = useOpenDocumentsOfKinds(SCENE_LAYER_DOCUMENT_KINDS);
   const layerRows = useMemo(() => {
     void registryEpoch;
-    return layerComponentRowContext(assetRegistry?.list() ?? [], classSaveGraphs);
-  }, [assetRegistry, classSaveGraphs, registryEpoch]);
+    return layerComponentRowContext(assetRegistry?.list() ?? [], classSaveGraphs, layerDocuments);
+  }, [assetRegistry, classSaveGraphs, layerDocuments, registryEpoch]);
   const selectedClassIds = useMemo(
     () => selectedComponentOwners.map((entry) => entry.classId),
     [selectedComponentOwners],
