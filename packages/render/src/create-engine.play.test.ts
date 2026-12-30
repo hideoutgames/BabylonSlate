@@ -1584,6 +1584,46 @@ describe("Play createEngine view", () => {
     expect(shown.settled).toBe(true);
   });
 
+  it.each(["removed", "cleared"] as const)("keeps the picture again as a loading screen is %s after a start slower than the guard, until the world shows", async (change) => {
+    const { clock, handle, pose, frame, load, createLayer, presentLayer, begin } = loadedPlayView();
+    pose(0, 1);
+    await load(1, () => { createLayer("hud", 1, true); createLayer("cover", 2, false); });
+    await presentLayer("cover", 2);
+    await presentLayer("hud", 1);
+    // The game takes 4 s to its first tick, and no blocking load says why.
+    clock.advance(3000);
+    expect(await frame()).toMatchObject({ drew: true, shown: false, layers: ["cover"] });
+    clock.advance(1000);
+    // A picture asked for before the command must not draw what the command leaves.
+    handle.scheduler.requestPausedFrame();
+    handle.applyCommand(change === "removed" ? { type: "sceneLayerRemove", layerId: "cover" } : { type: "sceneLayerClear" });
+    for (let count = 0; count < 10; count++) {
+      expect((await frame()).drew).toBe(false);
+      clock.advance(290);
+    }
+    pose(5, 2);
+    begin(1);
+    expect(await frame()).toMatchObject({ drew: true, shown: true, x: 5 });
+  });
+
+  it("does not keep the picture for a loading screen that goes while a blocking load holds the game, or of a lost context", async () => {
+    const { clock, engine, handle, pose, frame, load, createLayer, presentLayer } = loadedPlayView();
+    pose(0, 1);
+    await load(1, () => { createLayer("first", 1, false); createLayer("second", 2, false); createLayer("third", 3, false); });
+    handle.setSceneStreamingPaused(true);
+    for (const [index, layerId] of ["first", "second", "third"].entries()) await presentLayer(layerId, index + 1);
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "first" });
+    clock.advance(20);
+    pose(0, 2);
+    expect(await frame()).toMatchObject({ drew: true, shown: false, layers: ["second", "third"] });
+    handle.setSceneStreamingPaused(false);
+    expect((await frame()).drew).toBe(false);
+    engine.onContextLostObservable.notifyObservers(engine);
+    engine.onContextRestoredObservable.notifyObservers(engine);
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "second" });
+    expect((await frame()).drew).toBe(true);
+  });
+
   it("keeps its picture after its page was hidden, while the game stood still", async () => {
     const page = Object.assign(new EventTarget(), { visibilityState: "visible", hidden: false, documentElement: { classList: { contains: () => false } } });
     vi.stubGlobal("document", page);
