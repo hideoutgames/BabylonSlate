@@ -1167,8 +1167,9 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
    * Lay a slotted node out at `world` (centre and rotation from its cell, `center` an offset in world units) with `size`
    * (layout units). `scale` is the layout scale of the space it is laid out in: 1 at the top, a Scale Box's (times its
    * own) inside one, so the node and everything it holds draws at that scale while laying out in its unscaled units.
+   * `mirror` (1 or -1 per axis) flips it in place: a top-level element its anchors stretch keeps the sign of its scale.
    */
-  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
+  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size, mirror: Size = [1, 1]) {
     if (lies(n, parentWorld, center, size, clip, scrollAncestors, realized, mode, layoutScale)) return;
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
     const at = compose(parentWorld, { ...origin, x: center[0] / sx, y: center[1] / sy });
@@ -1198,7 +1199,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && !sizesVisual(n) && scaleSizedActor(n));
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
-    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
+    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: mirror[0] * scale[0] * layoutScale[0], sy: mirror[1] * scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
   }
   /**
    * `clip` bounds what `n` draws (its clipping ancestors' rectangles intersected); `mode` is the effective Clipping of the
@@ -1371,7 +1372,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
       // A stretch sizes it as its anchors give it, about its new centre, as a slot would.
       n.moved = true;
       naturalSizes.set(n.key, [0, 0]);
-      arrangeSlotted(n, { ...origin, x: placed.center[0], y: placed.center[1], angle: world.angle }, [0, 0], [placed.size[0], placed.size[1]], clip, scrollAncestors, realized, mode, layoutScale);
+      arrangeSlotted(n, { ...origin, x: placed.center[0], y: placed.center[1], angle: world.angle }, [0, 0], [placed.size[0], placed.size[1]], clip, scrollAncestors, realized, mode, layoutScale,
+        [Math.sign(world.sx) || 1, Math.sign(world.sy) || 1]);
       return undefined;
     }
     if (Math.abs(placed.center[0] - world.x) <= SAME && Math.abs(placed.center[1] - world.y) <= SAME) return world;
