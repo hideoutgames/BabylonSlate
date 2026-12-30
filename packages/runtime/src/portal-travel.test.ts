@@ -334,6 +334,34 @@ describe("what else goes through", () => {
     }
   });
 
+  it("goes on out of the other portal with its tweens of location, rotation and transform", async () => {
+    // 2 faces +X, so going +Z into 1 is going +X out of it, a quarter turn to the right. 1 is crossed halfway.
+    const way = [portal("one", [0, 1.5 * M, 0], "two"), portal("two", [20 * M, 1.5 * M, 0], null, [0, -90, 0])];
+    const ends = async (tweens: string) => {
+      let end: { position: Vec3; forward: Vec3 } | undefined;
+      await play([...way, createActor("mover", "mover", { classId: "Mover", transform: at([0, 1.5 * M, -100]) })], { gravity: [0, 0, 0], scripts: [script("Mover", `let done = false;
+        export function onTick(ctx) { if (done) return; done = true; ${tweens} }`, ["onTick"])] }, ({ run, actor, commands }) => {
+        const track = run(40, "mover");
+        expect(travels(commands), tweens).toHaveLength(1);
+        // It never shows behind the portal it went into.
+        expect(track.filter(({ x, z }) => x < 10 * M && z > 0), tweens).toEqual([]);
+        end = { position: { ...actor("mover").transform.position }, forward: forward(actor("mover")) };
+      });
+      return end!;
+    };
+    const near = (value: Vec3, [x, y, z]: Triple) => { expect(value.x).toBeCloseTo(x, 3); expect(value.y).toBeCloseTo(y, 3); expect(value.z).toBeCloseTo(z, 3); };
+    const FROM = `{ x: 0, y: ${1.5 * M}, z: -100 }`, TO = `{ x: 0, y: ${1.5 * M}, z: 100 }`;
+    // Turned half a turn by its own tween, on top of the portal's quarter.
+    const both = await ends(`ctx.tweenProperty(ctx.self, "actor.position", "vec3", ${FROM}, ${TO}, 0.5, "linear", "world");
+      ctx.tweenProperty(ctx.self, "actor.rotation", "rotator", { pitch: 0, yaw: 0, roll: 0 }, { pitch: 0, yaw: 180, roll: 0 }, 0.5, "linear", "local");`);
+    near(both.position, [21 * M, 1.5 * M, 0]);
+    near(both.forward, [-1, 0, 0]);
+    const whole = await ends(`const scale = { x: 1, y: 1, z: 1 }, rotation = { x: 0, y: 0, z: 0, w: 1 };
+      ctx.tweenProperty(ctx.self, "actor.transform", "transform", { position: ${FROM}, rotation, scale }, { position: ${TO}, rotation, scale }, 0.5, "linear", "world");`);
+    near(whole.position, [21 * M, 1.5 * M, 0]);
+    near(whole.forward, [1, 0, 0]);
+  });
+
   it("takes in who stands in the way of a portal that moves", async () => {
     const sweeper = script("Sweeper", `export function onTick(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y, z: p.z - 10 }); }`, ["onTick"]);
     const moving = { ...portal("one", [0, 1.5 * M, M], "two"), classId: "Sweeper" };
