@@ -132,7 +132,7 @@ Each layer with **Collision** on becomes solid ground from its tiles' shapes tha
 - **Bucket** stops at the edge of the map. On an empty layer it fills the whole map. On an unbounded map it stops 16 cells past the layer's painted tiles and the cell you tap.
 - Removing a Tileset from a map erases its tiles from every layer. The editor asks first, and you can undo it.
 - Animated tiles play in Play, Simulate and Preview Build, and pause when the game pauses. The editor viewport shows each animated tile's first frame.
-- Parallax applies only in Play, not in the editor viewport.
+- Parallax applies only in Play, not in the editor viewport, and only in a scene: on a [Scene Layer](../scenes/scene-layers.md), every layer of the map stays fixed.
 
 ## Related
 

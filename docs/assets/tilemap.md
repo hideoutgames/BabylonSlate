@@ -96,7 +96,7 @@ The shortcuts work while **Paint** has keyboard focus: tap or click the map firs
 | Collision | Makes the layer's tile shapes that block physics collide. On for new layers. |
 | Blocks Light | Makes the layer's tile shapes that block light cast 2D light shadows. On for new layers. |
 | Sorting Layer, Order in Layer | Draw order of this layer within the map. |
-| Parallax | How far the layer moves with the camera in Play. 1, 1 stays fixed to the world; 0, 0 follows the camera. Default 1, 1. |
+| Parallax | How far the layer moves with the camera in Play. 1, 1 stays fixed to the world; 0, 0 follows the camera. Default 1, 1. It does nothing on a [Scene Layer](../scenes/scene-layers.md). |
 
 ## Unbounded maps
 

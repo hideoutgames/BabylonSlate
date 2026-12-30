@@ -62,7 +62,7 @@ Switching **Source** back to **Frames** keeps each frame's Texture or Sprite, an
 | Pivot | The point of the frame that sits at the actor's position, as fractions of the frame. 0.5, 0.5 is the centre. From the Sprite for a Sprite frame. |
 | Collision | The frame's collision shapes, below the frame's rows. From the Sprite for a Sprite frame. |
 
-A frame's size in the scene is its image's size in pixels (the whole Texture, the Sprite's Texture, or one cell) divided by the project's pixels per unit.
+A frame's size in the scene is its image's size in pixels (the whole Texture, the Sprite's Texture, or one cell) divided by the **Pixels per Unit** of the Sprite set on the actor's [Sprite](../components/sprite.md) component. The project's value and that of a frame's own Sprite do not count.
 
 ## Animation events
 
