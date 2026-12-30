@@ -38,7 +38,7 @@ interface PortalTravelHost {
   heldElsewhere(actor: Actor): boolean;
   /** The middle of the actor's collision in its own axes: what goes through first counts, whatever its origin is. */
   middle(actor: Actor): Vec3;
-  /** Turns what steers the actor (Movement's velocity and input, its Nav Agent) by the passage. */
+  /** Turns what steers the actor (Movement's velocity and input, its Nav Agent, its tweens) by the passage. */
   steer(actor: Actor, map: PortalMap, yaw: number): void;
   /** The actor whose camera the game looks through. */
   viewActor(): Actor | null;
