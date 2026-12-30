@@ -40,11 +40,25 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 | --- | --- |
 | Emitter | **Emitter**: Material, Capacity (16 to 4096, default 256), Loop (Infinite or Once), Duration, Pre Warm |
 | Spawn | **Spawn Rate**, **Bursts** (up to 8 entries with Time, Count, Cycles and Interval) |
-| Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, with Radial or Directed direction; Directed launches each particle in a random direction between **Direction Min** and **Direction Max**, picked separately for each axis |
+| Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, and the [direction](#shape-and-direction) particles launch in |
 | Initialize | **Initialize Particle** (Lifetime, Speed, Size, Color), **Scale**, **Rotation** |
 | Over Life | **Speed Over Life**, **Speed Limit**, **Drag** |
 | Forces | **Gravity** (Acceleration, default 0, −981, 0 cm/s², and **Local Gravity**) |
 | Render | **Render**: Blend Mode and Billboard |
+
+### Shape and direction
+
+Sphere, Cylinder and Cone have a **Direction** setting. Hemisphere is always Radial, and Point and Box always Directed.
+
+| Direction | How particles launch |
+| --- | --- |
+| **Radial** | Outward: from the centre of a Sphere or Hemisphere, the axis of a Cylinder or the tip of a Cone. **Direction Randomizer** scatters them, from 0 (straight out) to 1. |
+| **Directed** | In a random direction between **Direction Min** and **Direction Max**, picked separately for each axis. A longer direction launches faster. |
+
+- **Radius Range** sets how deep in the shape particles appear: 0 only on its surface, 1 in all of it.
+- **Height Range** of a Cone does the same from its open end down: 0 only at the wide end, 1 along its whole height. **Emit From Spawn Point Only** starts every particle at the tip.
+
+### Values
 
 Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradient** for color). Rate and Lifetime curves run over the emitter's loop; other curves run over each particle's life. Particle curves and gradients use the same editors as [curve values](../scripting/curves-and-ranges.md#edit-curves-in-the-inspector), limited to 2 to 8 Linear keys between 0 and 1 with the first and last key fixed in time.
 
@@ -63,10 +77,13 @@ Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradie
 - **Gravity** pulls along the world's axes, so particles fall down however the actor stands, in World and in Local Space. Turn on **Local Gravity** to make it turn with the actor in a Local Space Particle System, for example for an effect that belongs to a ship's own floor. It changes nothing in World Space.
 - A **Speed** curve is the particle's speed in centimetres per second at each point of its life. It behaves like a Constant Speed of its first key (its highest key when it starts at 0) with a **Speed Over Life** curve: Gravity, Speed Limit and Drag act the same way, and when Speed Over Life is on as well, the two curves multiply.
 - **Speed Limit** slows particles that move faster than **Limit**. While a particle is above it, every frame multiplies its speed by **Damping** (0 to 1, default 0.4): 0 stops it at once, values just under 1 slow it gently, and 1 never slows it. Low values can leave it slower than Limit, and because the slowing goes by frames, it takes longer at a lower frame rate.
+- **Drag** takes off a share of the speed for as long as it applies: a constant 0.5 moves particles at half their speed all along. To slow them down over time, use a Drag curve or **Speed Over Life**.
 - **Scale X**, **Scale Y** and **Start Rotation** are set when a particle is born and keep that value, so they have no Curve. Use a Size curve to grow or shrink particles, and a Rotation Speed curve to change how fast they turn.
 
 - Units are seconds, centimetres (world units), centimetres per second and degrees.
-- **Pre Warm** starts an Infinite emitter as if it had already run for that many seconds. It is not available for Once.
+- A **Burst** emits **Count** particles at **Time** in the loop, **Cycles** times, **Interval** seconds apart. Cycles 0 repeats until the loop ends.
+- **Pre Warm** starts an Infinite emitter as if it had already run for that many seconds, up to 10. It emits at the Spawn Rate and Lifetime the loop starts with and leaves out Bursts, so an emitter with only Bursts, or a Spawn Rate curve that starts at 0, starts empty. It is not available for Once.
+- At **Capacity**, a new particle replaces the oldest one on the GPU, while the CPU emits none until one dies. Set Capacity to at least the Spawn Rate times the longest Lifetime, plus the Bursts, and both look the same.
 - If the device cannot run the emitter on the GPU, it runs on the CPU with at most 512 particles.
 
 ## Particle Graph
