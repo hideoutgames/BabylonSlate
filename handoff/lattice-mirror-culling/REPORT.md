@@ -1,21 +1,54 @@
 # Report: a one-sided Material under a mirroring Lattice cage
 
-Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554`, `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18` (reviewed before), then this round's `6b66dc40`, `7858c1fb`, `cd59a264`, `b343259d`, `c3c718a3`, `90a76f19`. The commits of the three reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
+Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554`, `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18`, `6b66dc40`, `7858c1fb`, `cd59a264`, `b343259d`, `c3c718a3`, `90a76f19` (all reviewed before), then this round's `6b4114c4` and `24066dfa`. The commits of the four reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
 
-This round was written directly, without a sub-agent: the changes are small. Skills used: babylonjs, writing-tests.
+Written directly, without a sub-agent. Skills used: babylonjs, writing-tests.
 
-## The second review's points
+## The third review's points
 
 | Point | Commit | Result |
 | --- | --- | --- |
-| 1. The hold rule depends on history | `6b66dc40` | Replaced: the centre alone decides |
-| 2. Comments | `7858c1fb`, `b343259d` | Corrected |
-| 3. The parents walked on every ask | `cd59a264` | Resolved once, until a parent changes |
-| 4. The swap proof's twenty frames, and the other passes | `90a76f19`, `c3c718a3` | Waits for the program; three passes added |
+| 1. Take the cached record out | `6b4114c4` | Out, all of it |
+| 2. Tests of the two sequences and their reverse | `6b4114c4` | Added; each failed on `90a76f19` |
+| 3. Nothing kept that a walk does not need | `6b4114c4` | Only which cage turns a mesh, held weakly |
+| 4. Reference row and comments | `24066dfa` | Corrected |
 
-### 1. One answer for one pose
+### 1 and 3. The walk is back
 
-A part is held while the centre of its rest bounds lies in the cage's box, and not otherwise. Nothing is remembered. The test moves a part to seven poses, each reached from inside and from far out, after another box, by a new owner and after a spell with the Deformer off. It has one answer for each. Centres 0.01 inside and 0.01 outside the face are among them. The bar that turns in place stays turned.
+Both source files are as they were before `cd59a264`, but for comments. A turned mesh asks by walking its parents each time. What is kept is one weak map from a mesh to the cage that turns it; the entry goes when the cage stops turning the mesh. No parent is kept, so no disposed node stays alive through it.
+
+**The walk is not a real cost.** Measured in a unit test's process, not in a browser, a thousand instances under one cage:
+
+| Groups between | Asks of meshes no cage turned | Asks of turned meshes |
+| --- | --- | --- |
+| None | 0.006 ms | 0.07 ms |
+| 2 | 0.008 ms | 0.07 ms |
+| 5 | 0.009 ms | 0.10 ms |
+
+That is about a ten-thousandth of a millisecond for each ask. Counted before, an instance drawn on its own walks four times a frame; a batched one walks once, by reading.
+
+### 2. The sequences
+
+Each of four sequences runs twice: asked at once after every move, and with a frame drawn after each.
+
+- A part moved under a new group inside the component, which then leaves, and enters again deeper.
+- A part moved out under a new group, which then enters, and leaves.
+- A part in a group that leaves and returns.
+- A part in a group that is put under a new group outside, which then enters, and leaves.
+
+Two more have a group out for a frame that returns, or leaves, in the same frame as a Material swap or an edit of the cage. All ten failed on `90a76f19` and pass now, in 13 ms at most.
+
+The last two also have the part return after the cage was judged without it. There the test refreshes the component first; see the known limits.
+
+### 4. Pages and comments
+
+- The reference row says that the winding is left alone by a cage that does not mirror whole, and by one that a mesh's centre is outside, and what such a surface looks like.
+- The comment on the tolerance speaks of the centre.
+- "Right at once" is true again, and the tests hold it.
+
+## From the second round, unchanged
+
+A part is held while the centre of its rest bounds lies in the cage's box, by its pose alone.
 
 **What a user sees of a one-sided mesh that stands half out of a mirroring cage.** One draw has one winding, so only one half can be right:
 
@@ -26,22 +59,7 @@ A part is held while the centre of its rest bounds lies in the cage's box, and n
 
 A mesh dragged through the face changes from one row to the other as its centre passes. A browser test holds both rows.
 
-### 2. Comments
-
-The three named are corrected. Writing the test of point 4 showed one more thing: only an authored Material has a pick program of its own, which draws nothing until it is ready. A Standard or PBR Material picks as it draws, with its previous program meanwhile. The comment and the reference row say so.
-
-### 3. The walk
-
-Each turned mesh keeps one small record: its cage, and whether it was under it when last resolved. It is made when a cage first turns the mesh and reused after that, so asking allocates nothing. The parents are walked again only if the mesh's own parent, its master or any cage's marks changed. A bind of a turned mesh uses the same record instead of two walks.
-
-**A mesh cannot see a group above it move.** The cage therefore keeps the nodes between its root and its parts, compares their parents once each frame, and has the records resolved again when one changed. A group that leaves is followed from the next frame, and a mesh moved itself at once.
-
-A unit test has a hundred instances in a group under one mirroring cage, each asked three times a frame (the determinant, the draw's side, the bind). The first frame walks 100 times, and those after it none. With the record ignored it reads 400 in the first frame. With the check of the groups taken out, the test of a group that leaves fails.
-
-### 4. The swap proof and the other passes
-
-- **The proof** goes on until every held program is ready and the view draws no previous one, for 60 seconds at most, then five frames more. With the release delayed by two seconds it still passed.
-- **The unit test** now follows the geometry pass, the engine's own pick pass and a shadow map through the same change, for a Standard and an authored Material. While the program is held, the geometry pass draws the previous one with the mesh's own winding, the shadow map draws nothing, and a pick does as said in point 2. Afterwards all three draw deformed and turned. This passed on the code as it was.
+The swap proof waits until every held program is ready and the view draws no previous one. A unit test follows the geometry pass, the pick pass and a shadow map through the same change.
 
 ## Known limits
 
@@ -50,6 +68,7 @@ A unit test has a hundred instances in a group under one mirroring cage, each as
 - **A flat mesh with Fit to Mesh** has a cage only 0.0001 thick. Dragging the whole front layer of points behind the back one counts as mirroring, and a one-sided flat mesh would vanish from the front. From reading the code, not tested.
 - Only the corners of the cells are tested, so a strongly twisted cage can be judged wrongly in a patch.
 - **Instances in one batch, one in the cage and one out of it,** that share a winding only through the cage cannot both be right in the frames before the program links.
+- **A part that was out of the component when the cage was judged,** after a Material swap or an edit of the cage, has to be announced by a refresh when it returns, as any new part. Until then it is deformed and keeps its own winding. This was so before.
 - A level of detail added without a refresh lacks the stand-in for `render` and can show the old fault while programs compile.
 - The first cage on a Standard or PBR Material drops the programs the Material had, so the mesh is not drawn until the new one is ready. This was so before.
 
@@ -73,19 +92,16 @@ After a mesh's only instance is disposed and the mesh itself is shown, it can be
 
 **Suspected, not proven:** Babylon's `mesh.pure.js`. `_registerInstanceForRenderId` starts a new list only when an instance registers. With the last one gone, `_getInstancesRenderList` falls back to an older list that still holds the disposed instance, and the plane is drawn as a batch with that instance's matrix. `removeInstance` clears nothing there. Hiding the last instance instead of disposing it might do the same; that was not tried.
 
-## Checks
-
-On `c3c718a3`; the commit after it changes only the swap proof, whose spec was run again on it.
+## Checks, on `24066dfa`
 
 | Check | Result |
 | --- | --- |
-| Unit tests: 105 files, the three always run among them | 3121 passed |
-| Browser: `gpu-pick`, `two-sided-material`, `normal-map-tangents`, `lattice-deformer`, `render-targets`, `main-pass-exactness`, `geometry-pass-lighting`, `shared-outline` | 20 passed, 1 skipped, 1 failed: the swap proof |
-| Browser: `normal-map-tangents`, on `90a76f19` | 9 passed |
+| Unit tests: 105 files, the three always run among them | 3129 passed |
+| Browser: `gpu-pick`, `two-sided-material`, `normal-map-tangents`, `lattice-deformer`, `render-targets`, `main-pass-exactness`, `geometry-pass-lighting`, `shared-outline` | 21 passed, 1 skipped |
 | Type checks: the editor's four programs, render | Pass |
 | eslint on the changed files, `pnpm lint:promises` | No errors |
 | Policy tests (27), public hygiene | Pass |
 
-The swap proof failed because its first version of the new wait looked for the program in the wrong render pass and ran into its own time limit; `90a76f19` corrects that. The skipped test is the Lattice cost measurement, which runs only on request. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for.
+The skipped test is the Lattice cost measurement, which runs only on request. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for.
 
-New tests, locally: the unit tests 3 to 240 ms each, the swap proof 1.1 s, both rows of the half-out mesh 1.1 s.
+**Merging with `agent/unlit-geometry-normal-s9c4`** gives one conflict, in `normal-map-tangent-proof.ts`. That branch's report says how to resolve it.
