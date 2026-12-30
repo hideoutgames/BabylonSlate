@@ -37,7 +37,7 @@ export class DynamicMeshCollisionCache {
     const point = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < vertexCount; i++) {
       point.x = geometry.positions[i * 3]!; point.y = geometry.positions[i * 3 + 1]!; point.z = geometry.positions[i * 3 + 2]!;
-      for (const entry of chain) transformPointInto(entry.transform, point.x, point.y, point.z, point);
+      for (const entry of chain) transformPointInto(entry.transform, point, point);
       positions[i * 3] = point.x * actorScale.x;
       positions[i * 3 + 1] = point.y * actorScale.y;
       positions[i * 3 + 2] = point.z * actorScale.z;

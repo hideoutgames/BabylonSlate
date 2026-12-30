@@ -8,7 +8,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { keepShadowDefines } from "./shadow-defines";
-import { allocatedBytesPerCall } from "./test-support/allocated-bytes";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 it("asks a caster's depth program for Babylon's own defines, each the same string every time", () => {
   const engine = new NullEngine(), scene = new Scene(engine), mesh = MeshBuilder.CreateBox("box", {}, scene);

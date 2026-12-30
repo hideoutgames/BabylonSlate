@@ -1,4 +1,4 @@
-import { CableSimulation, cablePropertiesEqual, parseCableProperties, type CableProperties, type Transform } from "@haptic/core";
+import { CableSimulation, cablePropertiesEqual, KeptVector, parseCableProperties, type CableProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend, SphereSweepQuery, PhysicsTransform } from "@haptic/physics";
@@ -90,13 +90,13 @@ export class CableWorldSync implements RuntimeSubsystem {
       }
       const properties = state.properties;
       if (!properties.enabled || actor.sceneLayerId || !this.host.eligible(actor)) continue;
-      if (!worldPoint(this.host.world, actor, component, ZERO, state.start, state.startLocal)) continue;
+      if (!cableWorldPoint(this.host.world, actor, component, ZERO, state.start, state.startLocal)) continue;
       const target = properties.targetActorId ? this.host.world.findActor(properties.targetActorId) : actor;
       const liveTarget = target && !target.destroyed && !target.sceneLayerId ? target : actor;
       const targetComponent = properties.targetComponentId
         ? findComponent(liveTarget, properties.targetComponentId)
         : properties.targetActorId ? null : component;
-      if (!worldPoint(this.host.world, liveTarget, targetComponent, properties.endPosition, state.end, state.endLocal)) continue;
+      if (!cableWorldPoint(this.host.world, liveTarget, targetComponent, properties.endPosition, state.end, state.endLocal)) continue;
       state.startSlot = this.host.slot(actor) ?? -1;
       state.endSlot = this.host.slot(liveTarget) ?? -1;
       let anchorsChanged = state.sentAnchors[0] !== state.startSlot || state.sentAnchors[1] !== state.endSlot;
@@ -166,37 +166,38 @@ function findComponent(actor: Actor, id: string): ActorComponent | null {
   return null;
 }
 
-/** Transform a point through actual TRS ancestry without per-tick matrix allocation. */
-function worldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: [number, number, number], local: [number, number, number]): boolean {
-  out[0] = point[0]!; out[1] = point[1]!; out[2] = point[2]!;
+/**
+ * The point a walk carries, written over at each step: a few hundred steps a second may never reach V8's top tier, and
+ * below it an object made at each step is allocated. Its own class, whose numbers stay in place in any program.
+ */
+const walked = new KeptVector();
+
+/**
+ * Transform a point through actual TRS ancestry without per-tick matrix allocation: into `local` in the actor's space and
+ * `out` in the world's. False where the chain is not live or not finite, and `out` then holds nothing to use.
+ */
+export function cableWorldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: [number, number, number], local: [number, number, number]): boolean {
+  walked.x = point[0]!; walked.y = point[1]!; walked.z = point[2]!;
   let current = component;
   let depth = 0;
   while (current) {
     if (++depth > 128) return false;
-    liftPoint(current.transform, out);
+    transformPointInto(current.transform, walked, walked);
     const parentId = current.parentId;
     current = parentId ? findComponent(actor, parentId) : null;
     const socket = current ? springArmSocketOffset(current) : null;
-    if (socket) out[2] += socket[2];
+    if (socket) walked.z += socket[2];
   }
-  local[0] = out[0]; local[1] = out[1]; local[2] = out[2];
+  local[0] = walked.x; local[1] = walked.y; local[2] = walked.z;
   let owner: Actor | undefined = actor;
   while (owner) {
     if (++depth > 256 || owner.destroyed) return false;
-    liftPoint(owner.transform, out);
+    transformPointInto(owner.transform, walked, walked);
     const parentId = owner.getVariable("parentId");
     owner = typeof parentId === "string" ? world.findActor(parentId) : undefined;
   }
+  out[0] = walked.x; out[1] = walked.y; out[2] = walked.z;
   return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
-}
-
-function liftPoint(transform: Transform, point: [number, number, number]): void {
-  // Made here so that V8 folds it away with the call: one kept between calls is written to and costs more.
-  const lifted = { x: 0, y: 0, z: 0 };
-  transformPointInto(transform, point[0], point[1], point[2], lifted);
-  point[0] = lifted.x;
-  point[1] = lifted.y;
-  point[2] = lifted.z;
 }
 
 const NO_TRIGGERS = { includeTriggers: false } as const;
