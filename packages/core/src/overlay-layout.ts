@@ -1,6 +1,6 @@
 import {
   clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlayElementActor, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayButtons, type OverlayButtons, overlayContainerPadding, overlaySlotParent,
-  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
+  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayComponentOff, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
 } from "./overlay-slot";
@@ -603,7 +603,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
    * Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size) and a disabled
    * component. A 2D Button's Is Enabled only stops its input: a disabled button keeps its place and draws.
    */
-  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && (n.classId === "2DButtonComponent" || n.component?.properties.enabled !== false);
+  const off = (n: Node) => !!n.component && overlayComponentOff(n.classId, n.component.properties.enabled);
+  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && (n.classId === "2DButtonComponent" || !off(n));
   const participation = new Map<Node, boolean>();
   function participates(n: Node): boolean {
     const known = participation.get(n);
@@ -612,7 +613,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     let result: boolean;
     if (!visible(n) || helperOnly(n) || interactionOnly(n)) result = false;
     else if (n.classId === "actor") result = n.children.some(participates);
-    else result = isOverlayLayoutClass(n.classId) || SURFACE_CLASSES.has(n.classId) || n.classId === "2DButtonComponent";
+    else result = isOverlayLayoutClass(n.classId) || SURFACE_CLASSES.has(n.classId) || n.classId === "2DButtonComponent" || n.classId === "2DPostProcessingPanelComponent";
     participation.set(n, result);
     return result;
   }
@@ -1217,7 +1218,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     // Hidden and Collapsed reach everything a node holds; Not Hit-Testable (Self and All Children) everything it holds
     // too, Self Only its own visuals (an actor's: its components) alone. A disabled component still draws, but takes no input.
     const drawn = overlayVisibilityDrawn(state) && parentEntry?.drawn !== false;
-    const interactive = realized && drawn && n.component?.properties.enabled !== false && parentEntry?.interactive !== false;
+    const interactive = realized && drawn && !off(n) && parentEntry?.interactive !== false;
     const parentHolds = !n.parent || holdsHitTestable.get(n.parent) !== false;
     const ownerSelf = !n.component || stored(actorNodes.get(n.actor.id)!) !== "selfHitTestInvisible";
     const hitTestable = interactive && parentHolds && overlayVisibilitySelfHitTestable(state) && ownerSelf;

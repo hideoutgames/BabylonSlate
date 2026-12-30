@@ -4,6 +4,7 @@ import {
   stepUIControl2DValue,
   isUIControl2DClass,
   normalizeUIControl2DText,
+  overlayComponentOff,
   parseUIControl2DProperties,
   type FocusDirection,
   type UIControl2DProperties,
@@ -54,7 +55,7 @@ export class UIControls2DRuntime {
     let parentId = component.parentId;
     while (parentId) {
       const parent = owner.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);
-      if (!parent || seenComponents.has(parent) || parent.destroyed || parent.getVariable("enabled") === false || parent.getVariable("visible") === false || !layerVisibilityDrawn(parent)) return false;
+      if (!parent || seenComponents.has(parent) || parent.destroyed || overlayComponentOff(parent.classId, parent.getVariable("enabled")) || parent.getVariable("visible") === false || !layerVisibilityDrawn(parent)) return false;
       seenComponents.add(parent);
       parentId = parent.parentId;
     }

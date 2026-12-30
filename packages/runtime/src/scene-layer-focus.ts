@@ -1,5 +1,5 @@
 import {
-  compareSceneLayerStacking, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
+  overlayComponentOff, compareSceneLayerStacking, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
   isFocusTargetClass, normalizeFocusNavigationSettings, parseFocusTargetProperties,
   type FocusDirection, type FocusNavigationSettings, type FocusTargetProperties, type InputValueState,
 } from "@haptic/core";
@@ -79,7 +79,7 @@ function directionOf(value: InputValueState["value"] | undefined): FocusDirectio
     : value.y > 0 ? "up" : "down";
 }
 function available(object: Actor | ActorComponent): boolean {
-  return !object.destroyed && object.getVariable("visible") !== false && object.getVariable("enabled") !== false && overlayVisibilityDrawn(layerVisibilityOf(object));
+  return !object.destroyed && object.getVariable("visible") !== false && !overlayComponentOff(object.classId, object.getVariable("enabled")) && overlayVisibilityDrawn(layerVisibilityOf(object));
 }
 /** Whether what a Scene Layer element holds may take focus: not Not Hit-Testable (Self and All Children) (`visible` already says it draws). */
 const holdsFocus = (object: Actor | ActorComponent) => overlayVisibilityChildrenHitTestable(layerVisibilityOf(object));
