@@ -929,7 +929,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     setLayoutBlock: (target, block, fields) => setScriptLayoutBlock(target, layoutBlockName(block), fields ?? {}, (owner, name, value) => {
       if (owner instanceof ActorComponent) { host.writeComponentVariable(owner, name, value); return; }
       owner.setVariable(name, value);
-      services.requestSceneLayerLayout?.();
+      services.requestSceneLayerLayout?.(name === "layoutSlot" ? owner : undefined);
     }, services.getWorld?.(), (message) => {
       // A layout write in a loop would repeat its warning every frame: each is reported once.
       if (layoutWarnings.has(message)) return;

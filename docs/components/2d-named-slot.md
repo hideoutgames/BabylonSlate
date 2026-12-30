@@ -39,6 +39,7 @@ Each placed instance fills its slots with its own children, so one Class can fra
 - Components you attach beneath the slot in the Class are its default content: an instance's children join them rather than replace them.
 - If two Named Slots in a Class share a name, content for that name goes into the first one, and the Class shows a warning.
 - An instance placed in another instance's Named Slot keeps its own slots, so slots nest.
+- The slot's **Render Transform** moves, turns and scales what it holds with it ([Render Transform](../scenes/scene-layers.md#render-transform)).
 - A Hidden or Collapsed Named Slot hides what it holds, as any container does ([Visibility](../scenes/scene-layers.md#visibility)).
 - Scripts read the name with the component's **Slot Name** variable, read which slot an actor asks for with [Get Layout Slot](../scripting/class/get-layout-slot.md), and move an actor, including one spawned while the game runs, with [Set Slot Name](../scripting/class/set-slot-name.md).
 - **Wrap With** and **Replace With** do not offer Named Slot.

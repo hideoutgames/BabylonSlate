@@ -11,7 +11,7 @@ import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
-  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
+  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, normalizeOverlayLayoutSlot, overlayActorRootBox, overlayNamedSlotComponent, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
   isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_VISUAL_PARTS, waterKindForClass,
 } from "@haptic/core";
@@ -1283,7 +1283,7 @@ export class EditorSceneSync {
   }
 
   /**
-   * The layout boxes of its parent actor that place `actor` (its root box, and the boxes holding that) and have a
+   * The layout boxes of its parent actor that place `actor` (the Named Slot it asks for, else its root box, and the boxes holding that) and have a
    * render transform, innermost first, read from the boxes' own (invisible) visuals.
    */
   private boxFollows(actor: SerializedActor, actorsById: ReadonlyMap<string, SerializedActor>): RenderTransformBoxFollow[] {
@@ -1291,7 +1291,7 @@ export class EditorSceneSync {
     const parent = actor.parentId && actor.parentId !== actor.id ? actorsById.get(actor.parentId) : undefined;
     if (!parent) return [];
     const owner = parent;
-    const box = overlayActorRootBox(owner);
+    const box = overlayNamedSlotComponent(owner.components, normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName) ?? overlayActorRootBox(owner);
     const root = box ? this.meshes.get(owner.id) : undefined;
     if (!box || !root || root.isDisposed() || !isEditorActorOrigin(root)) return [];
     const parts = visualMeshesOfActorRoot(root);
