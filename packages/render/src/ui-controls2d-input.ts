@@ -24,7 +24,12 @@ type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "pr
 export class UIControls2DInput {
   private readonly captures = new Map<number, Capture>();
   private readonly ignoredPointers = new Set<number>();
+  /** The control last pressed or focused: its list or editor is the one that is open. */
   private focused: Target | null = null;
+  /** Whether `focused` has the simulation's focus, so it draws as focused and takes keys. A press assumes so until the simulation refuses (`refuseFocus`). */
+  private holdsFocus = false;
+  /** Controls whose last press the simulation gave no focus: the next one waits for its answer, so that they never flash as focused. */
+  private readonly refused = new WeakSet<UIControl2DMesh>();
   private editor: HTMLInputElement | null = null;
   private composing = false;
   /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
@@ -58,7 +63,7 @@ export class UIControls2DInput {
   /** Whether Escape on the canvas would close something: a native editor or an expanded Dropdown. */
   escapeCloses(): boolean {
     const target = this.focused;
-    return target !== null && this.usable(target) && (this.editor !== null || target.visual.expanded);
+    return target !== null && this.usable(target) && (this.editor !== null || this.holdsFocus && target.visual.expanded);
   }
 
   owns(pointerId: number): boolean { return this.captures.has(pointerId) || this.ignoredPointers.has(pointerId); }
@@ -234,7 +239,11 @@ export class UIControls2DInput {
   }
 
   private focus(target: Target | null): void {
-    if (this.focused?.visual === target?.visual) return;
+    if (this.focused?.visual === target?.visual) {
+      // What kept it from the focus may be gone.
+      if (target && !this.holdsFocus) this.event(target, "focus");
+      return;
+    }
     this.closeEditor(true);
     if (this.focused) {
       if (!this.focused.visual.mesh.isDisposed()) {
@@ -243,17 +252,19 @@ export class UIControls2DInput {
       this.event(this.focused, "blur");
     }
     this.focused = target; this.unanswered = null;
-    if (target) { target.visual.setFocused(true); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
+    this.holdsFocus = target !== null && !this.refused.has(target.visual);
+    if (target) { target.visual.setFocused(this.holdsFocus); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
   }
 
   /** Graph/gamepad focus is authoritative and must not echo another focus event. */
-  syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret" | "end"): void {
+  syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret"): void {
     if (this.synchronizingFocus) return;
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
     if (!visual || !layer) return;
+    if (focused) this.refused.delete(visual);
     if (focused === (this.focused?.visual === visual)) {
-      if (focused) this.syncEditing(this.focused!, editing);
+      if (focused) { this.holdsFocus = true; visual.setFocused(true); this.syncEditing(this.focused!, editing); }
       return;
     }
     if (!focused && this.focused?.visual !== visual) return;
@@ -264,10 +275,26 @@ export class UIControls2DInput {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
       this.focused = focused ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
-      this.unanswered = null;
+      this.unanswered = null; this.holdsFocus = focused;
       visual.setFocused(focused);
       if (this.focused) this.syncEditing(this.focused, editing);
     } finally { this.synchronizingFocus = false; }
+  }
+
+  /** The simulation gave a pressed control no focus: the press, its open list and its editor go on, but the keys are the game's. */
+  refuseFocus(mesh: Mesh): void {
+    const visual = uiControl2DMesh(mesh);
+    if (!visual) return;
+    this.refused.add(visual);
+    if (this.focused?.visual !== visual) return;
+    this.holdsFocus = false;
+    visual.setFocused(false);
+  }
+
+  /** End Editing: confirms the edit of `mesh`'s field as Enter does, whether or not the field has the focus. */
+  endEditing(mesh: Mesh): void {
+    if (!this.editor || this.focused?.visual.mesh !== mesh) return;
+    this.closeEditor(true); this.canvas?.focus({ preventScroll: true });
   }
 
   /** The simulation opened or closed the focused Dropdown's list. */
@@ -301,13 +328,9 @@ export class UIControls2DInput {
     this.updateEditing(target);
   }
 
-  /** What the simulation asks of the focused field's editor: Tab opens it with the text selected, a script with the caret at the end, or confirms it. */
-  private syncEditing(target: Target, editing?: "select" | "caret" | "end"): void {
+  /** What the simulation asks of the focused field's editor: Tab opens it with the text selected, a script with the caret at the end. */
+  private syncEditing(target: Target, editing?: "select" | "caret"): void {
     if (!editing || !["2DTextInputComponent", "2DNumericInputComponent"].includes(target.visual.classId)) return;
-    if (editing === "end") {
-      if (this.editor) { this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
-      return;
-    }
     if (this.editor || !this.usable(target)) return;
     this.openEditor(target);
     const editor = this.editor as HTMLInputElement | null;
@@ -317,7 +340,7 @@ export class UIControls2DInput {
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation"> & { readonly repeat?: boolean }): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
-      if (!this.focused && !this.focusTargets) {
+      if (!this.holdsFocus && !this.editor && !this.focusTargets) {
         // Nothing takes focus, so Tab is a key of the game like any other. The page must still not move its focus off the canvas.
         event.preventDefault();
         return false;
@@ -328,12 +351,12 @@ export class UIControls2DInput {
       }
       // Keep the simulation's current candidate for ordered navigation, while
       // withholding local edits until its authoritative focus response arrives.
-      this.focused = null;
+      this.focused = null; this.holdsFocus = false;
       this.canvas?.focus({ preventScroll: true });
       this.navigate(event.shiftKey);
     } else {
       const target = this.focused;
-      if (!target || !this.usable(target)) return false;
+      if (!target || !this.usable(target) || !this.holdsFocus && !this.editor) return false;
       const { visual } = target; const p = visual.properties;
       if (event.key === "Escape") { this.closeEditor(false); this.expand(target, false); }
       else if (this.editor) return false;

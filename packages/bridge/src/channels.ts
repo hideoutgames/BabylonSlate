@@ -804,7 +804,9 @@ export type CommandMessage =
   | ({ type: "sessionBoundaryResult" } & SessionBoundaryResult)
   | { type: "saveStorageRequest"; request: import("@haptic/core").SaveStorageRequest }
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
-      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it (End Editing). */
+      /** The control was pressed and may not take the focus: it draws as unfocused and leaves the keys to the game. */
+      focusRefused?: true;
+      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing). */
       editing?: "select" | "caret" | "end";
       /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
       expanded?: boolean;

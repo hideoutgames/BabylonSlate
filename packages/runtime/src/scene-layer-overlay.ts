@@ -588,9 +588,15 @@ export class SceneLayerOverlay {
     if (!component || component.destroyed || !isInteractiveUIControl2DClass(component.classId)) return;
     // Also while the game is paused, which closes the list in the view.
     if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
-    if (this.deps.admission.canTickActor(actor)) {
-      if (message.action === "focus") this.focus.setFocus(component);
-      else if (message.action === "blur") this.focus.clearFocus(component);
+    if (message.action === "focus") {
+      const slotId = this.host.slot(actor);
+      // The view drew it as focused at the press.
+      if (!(this.deps.admission.canTickActor(actor) && this.focus.setFocus(component)) && this.focus.getFocused() !== component && slotId !== undefined) {
+        this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+          uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, focusRefused: true });
+      }
+    } else if (this.deps.admission.canTickActor(actor)) {
+      if (message.action === "blur") this.focus.clearFocus(component);
       else this.deps.uiControls.input(component, message);
     }
     // After every update the text caused, refused or not: the view ignores what it hears of a text until then.
@@ -718,15 +724,15 @@ export class SceneLayerOverlay {
     return true;
   }
 
-  /** End Editing: the host confirms the edit as Enter does, so the text arrives as a commit and the field keeps the focus. */
+  /** End Editing: the host confirms the edit as Enter does, if it is editing the field, so the text arrives as a commit. A field edited by a tap need not have the focus. */
   endEditing(target: unknown): void {
-    if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && this.focus.getFocused() === target) this.emitEditing(target, "end");
+    if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && !target.destroyed) this.emitEditing(target, "end");
   }
 
   private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
     const slotId = component.owner ? this.host.slot(component.owner) : undefined;
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, focused: true, editing });
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? { focused: true } : {}), editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */
