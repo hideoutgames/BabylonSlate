@@ -449,4 +449,28 @@ describe("SceneLayer control runtime integration", () => {
       expect(type("abc", 2)).toEqual([["AB", 2]]);
     } finally { runtime.stop(); }
   });
+
+  it("answers the blur of a control after the focus it had, and a slider's value after what a graph made of it", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "Form", components: [{ id: "slider", classId: "2DSliderComponent", properties: { min: 0, max: 10, step: 1 } }] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
+        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }`,
+        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
+      const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial">) => {
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, componentId: "slider", ...message });
+        return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.uiControl.properties.value, command.focused, command.answers]] : []);
+      };
+      expect(say({ action: "focus" }).at(-1)).toEqual([0, true, undefined]);
+      expect(say({ action: "change", value: 8, serial: 1 }).at(-1)).toEqual([5, undefined, 1]);
+      expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
+    } finally { runtime.stop(); }
+  });
 });
