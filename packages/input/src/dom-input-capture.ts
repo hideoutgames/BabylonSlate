@@ -267,6 +267,8 @@ export function attachInputCapture(
   const onPointerLeave = (event: PointerEvent) => {
     if (pointerKind(event.pointerType) === "mouse") mouseAt = null;
   };
+  /** The right mouse button and a long press are the game's: the browser's own menu would open over it. */
+  const onContextMenu = (event: Event) => event.preventDefault();
   const onPointerLockChange = (event: Event) => {
     mouseAt = null;
     if (mouseLocked() === lockReported) return;
@@ -678,6 +680,7 @@ export function attachInputCapture(
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", cancel);
   canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("contextmenu", onContextMenu);
   canvas.ownerDocument.addEventListener("pointerlockchange", onPointerLockChange);
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
@@ -777,6 +780,7 @@ export function attachInputCapture(
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("pointerleave", onPointerLeave);
+      canvas.removeEventListener("contextmenu", onContextMenu);
       canvas.ownerDocument.removeEventListener("pointerlockchange", onPointerLockChange);
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);

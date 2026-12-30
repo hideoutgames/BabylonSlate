@@ -757,6 +757,17 @@ describe("pointers engine UI owns", () => {
   });
 });
 
+it("keeps the browser's own menu from opening over the game while input is captured", () => {
+  const canvas = document.createElement("canvas");
+  document.body.append(canvas);
+  const handle = attachInputCapture(canvas);
+  const menuOpens = () => canvas.dispatchEvent(new Event("contextmenu", { bubbles: true, cancelable: true }));
+  expect(menuOpens()).toBe(false);
+  handle.dispose();
+  expect(menuOpens()).toBe(true);
+  canvas.remove();
+});
+
 describe("device motion", () => {
   const handles: Array<{ dispose(): void }> = [];
   afterEach(() => {
