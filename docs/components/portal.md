@@ -34,6 +34,8 @@ Whatever goes in at the front comes out of the linked Portal's front in the same
 
 A link leads one way. **Portal 1** can link to **Portal 2** while Portal 2 links to **Portal 3**: walking into Portal 1 brings you out of Portal 2, and turning round there shows Portal 3 and leads to it. For a doorway that works both ways, link each Portal to the other.
 
+A link to a Portal that is disabled or destroyed leads nowhere: the surface is black and nothing goes through, until that Portal is enabled again or a script links another.
+
 With **Self**, a Portal shows its own surroundings turned half round, and whoever walks in walks back out of it. It is no mirror: left and right are not swapped.
 
 ### Sizes
