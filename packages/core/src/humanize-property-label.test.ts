@@ -52,6 +52,18 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("postProcessMaterial")).toBe("Post-Process Material");
   });
 
+  it("reads an accented, Greek or Cyrillic letter and an apostrophe as part of its word", () => {
+    expect(humanizePropertyLabel("größe")).toBe("Größe");
+    expect(humanizePropertyLabel("Écran")).toBe("Écran");
+    expect(humanizePropertyLabel("maxHöhe")).toBe("Max Höhe");
+    expect(humanizePropertyLabel("dørÅpen")).toBe("Dør Åpen");
+    expect(humanizePropertyLabel("скоростьБега")).toBe("Скорость Бега");
+    expect(formatMemberName("naïveCount")).toBe("Naïve Count");
+    // An apostrophe too: what follows one starts no word.
+    expect(humanizePropertyLabel("player's health")).toBe("Player's Health");
+    expect(formatEventTitle("on tür geöffnet")).toBe("Event On Tür Geöffnet");
+  });
+
   it("keeps the capitals of an acronym it does not know, and of a name typed in capitals", () => {
     expect(humanizePropertyLabel("HRTF")).toBe("HRTF");
     expect(humanizePropertyLabel("CEL Shading")).toBe("CEL Shading");
