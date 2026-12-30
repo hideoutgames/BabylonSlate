@@ -31,6 +31,11 @@ describe("colliderAffectsNavigation", () => {
     }
   });
 
+  it("takes a Sprite Collision Collider whatever Blocks an earlier shape left on it", () => {
+    const shape = collider({ shape: { kind: "sprite" }, blocks: "light" });
+    expect(colliderAffectsNavigation(actor("a", [rigid("static"), shape]), shape)).toBe(true);
+  });
+
   it("Always walls a moving Collider; Never walls nothing", () => {
     const always = collider({ affectsNavigation: "always" });
     expect(colliderAffectsNavigation(actor("a", [rigid("dynamic"), always]), always)).toBe(true);

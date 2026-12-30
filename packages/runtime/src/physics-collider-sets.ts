@@ -209,7 +209,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       ]),
     );
     return {
-      ...parseColliderProperties(tuning, this.backend.kind),
+      // Sprite Collision ignores the Collider's own Blocks, so the parser is told of it.
+      ...parseColliderProperties(shape.kind === "sprite" ? { ...tuning, shape } : tuning, this.backend.kind),
       shape,
     };
   }
