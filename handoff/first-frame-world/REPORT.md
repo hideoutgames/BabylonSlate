@@ -1,12 +1,12 @@
 # The first frame of a loaded Scene has its world
 
-**Done:** the fix (`910641f3`), and points 1, 3, 4 and 5 of the last review (`e25bbb67`, `494b10e8`, `6ce22a39`, `b2527325`), pushed.
-**In the middle of:** point 2, the browser test's rule for a stalled machine.
-**Left:** ten runs of the browser test, the last checks, and this report, which below still describes `910641f3`.
+**Done:** all points of all reviews.
+**In the middle of:** the last checks on the code's head.
+**Left:** nothing else.
 
-Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `910641f3`.
+Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is `5e2ae441`.
 
-**What to take:** `d0e229c2`, `394be638`, `5e4f7b6a`, and the seven commits after `22c6d23f` up to `910641f3`. Leave out `22c6d23f` and this report. All of them apply to `main` at `7a103c31`.
+**What to take:** every commit after `7a103c31`, but for those that start "Handoff only". Those sit in between.
 
 **For the owner to know**
 - A Scene and its own HUD now come into the picture together, in Play, a Preview Build and an exported game. Before that, a game shows its loading screen, or the plain background if it has none.
@@ -19,7 +19,30 @@ Branch `agent/first-frame-world-s8a13`, cut from `7a103c31`. The code's head is 
 
 A loaded world draws, but the renderer covers it until the game's first tick after Begin Play has sent its pose, so that nobody sees rest poses or the default camera. Scene Layers showed over the cover, the load was reported as over before that tick, and a loading screen removed in Event On Scene Finish Loading went before it too.
 
-## The five points of the review
+## The last review: five points
+
+| Point | Commit | What |
+| --- | --- | --- |
+| 1. Past the guard | `e25bbb67` | A Scene Layer that is removed or cleared under the cover starts the three seconds anew, so a loading screen that goes after a slow start stays in the picture until the world shows. Two unit cases failed first. After a lost graphics context it does not, as the picture is gone. The page names the limit. |
+| 2. The stall rule | `5e2ae441` | Below |
+| 3. Keys and gamepads | `494b10e8` | The runtime's focus navigation leaves out the Scene's own layers until its game has begun, the first tick included. Focus that a script gives one is kept, but nothing presses it before then. About 20 lines in `scene-layer-focus.ts` and four of wiring. Three of four new tests failed first; the fourth, a loading screen's own button, already worked. |
+| 4. The line that could not run | `6ce22a39` | Taken out: thirty equal submitted frames come before any repeat, and no test reached it |
+| 5. The reference | `b2527325` | "Compiles nothing" holds for the layers the load began with. One made in Begin Play first draws in or after the world's first frame. |
+
+**1, a condition left out:** you asked for the restart only while the game is not blocked. Taking that condition out changed no test, since a blocked view does not hold, and the end of the block starts the time anyway.
+
+**2. The stall rule.** The load's phase is part of what makes a run. An empty picture is forgiven only when the run before it is "Presenting First Frame" and began three seconds earlier. With the hold taken out and the level's load slowed by 3.5 seconds, for this proof only:
+
+| Case | Play | Preview Build | Exported game |
+| --- | --- | --- | --- |
+| Loading screen | failed 3 of 3 | failed 2 of 3 | failed 3 of 3 |
+| With a blocking load | failed 5 of 5 | not run there | failed 3 of 5 |
+
+The first row was measured with the game hearing the page 50 ms late. The spec now uses 100 ms, and the row was not measured again.
+
+**Still so:** a game that hides its loading screen instead of removing it, after a start slower than three seconds, shows the plain background for a moment.
+
+## The five points of the review before
 
 | Point | Commits | What |
 | --- | --- | --- |
@@ -36,13 +59,11 @@ A loaded world draws, but the renderer covers it until the game's first tick aft
 - They also go with their world when the game leaves the Scene, and stay hidden after a load that failed.
 - The page says so now: the layers a Scene lists itself appear together with it.
 
-**2. The hold follows the game's signal.** The last picture stays until the world shows, but not while a blocking load holds the game or one of the Scene's own layers still loads. Three seconds on the clock are only a guard, and removing a layer no longer restarts anything.
+**2. The hold follows the game's signal.** The last picture stays until the world shows, but not while a blocking load holds the game or one of the Scene's own layers still loads. Three seconds on the clock are only a guard, and removing a layer restarts nothing (changed again above).
 - **The gap before the signal** was 0 or 1 refused frame in six runs, 2 to 100 ms after the covered frame. I left it.
 - **Not possible in the renderer:** a loading screen made in Begin Play cannot appear before a blocking load in that same Begin Play. The game's runtime lets Create Scene Layer return only after the block. When the load is chained behind the Create node, the world shows for a few frames before that loading screen. A change would have to be made in the runtime.
 
-**4. The test judges frames.** An empty frame is a fault unless the picture before it stood for three seconds, which only a stalled machine does. In the loading screen case the game hears the page 100 ms late, so that the gap is likely where the hold is missing.
-- With the hold taken out, that case failed 3 of 3 times in Play, 2 of 3 in an exported game and 1 of 3 in a Preview Build. A single run in a Preview Build can therefore miss the fault.
-- With the world delayed by 4.5 seconds, all 8 tests pass.
+**4. The test judges frames.** Replaced by point 2 above.
 
 **5. Input during the hold.** A stick on a loading screen that was removed or hidden during the hold stayed pushed, and the first tick would have read it. Sticks and controls that the player can no longer see are now let go at once.
 
@@ -85,17 +106,21 @@ The first round, measured one version after the other, gave 823 before and 617 a
 | Unit: a stick on a loading screen that goes, or is hidden, during the hold | | Yes, both |
 | Unit: a checkbox pressed and let go during the hold | | No, it worked |
 
-**Ten times in a row:** 80 of 80 passed.
+**Ten times in a row,** the finished spec: 80 of 80 passed.
 
 | Case | Play | Preview Build | Exported game |
 | --- | --- | --- | --- |
-| Without a loading screen | 8.6 to 9.6 s | 12.1 to 14.2 s | 1.7 to 2.1 s |
-| With one | 12.1 to 13.0 s | 16.1 to 18.2 s | 3.0 to 3.2 s |
-| With a blocking load | 9.7 to 10.6 s | not run | 2.3 to 3.6 s |
+| Without a loading screen | 8.0 to 8.9 s | 10.6 to 13.7 s | 1.5 to 1.8 s |
+| With one | 14.4 to 15.6 s | 17.9 to 18.9 s | 4.9 to 6.1 s |
+| With a blocking load | 13.0 to 13.6 s | not run | 2.9 to 3.1 s |
 
 A Preview Build runs the exported game's player, so the blocking load is left out there. 18 breaks in the renderer's code were tried. 16 failed a test at once, and the other two led to the tests in `1610fce9`.
 
 ## Checks
+
+**On `5e2ae441`:** the renderer's and the runtime's layer, focus and first-frame tests (371 passed; 1,166 passed, 31 skipped), type checks of render and runtime, eslint and hygiene pass. The rest is running.
+
+**Earlier, before the last five points:**
 
 | Check | On | Result |
 | --- | --- | --- |
@@ -131,7 +156,6 @@ From reading the code; nothing was changed.
 
 - **A load is reported as open** while a blocking load in Begin Play runs, while the view is hidden, and until a lost graphics context is back. A game that never ticks is reported as loading for good; its world never showed before either.
 - **A shader that compiles for the first frame of the world** keeps the old picture until it is ready, and the HUD waits with it.
-- **A gamepad press in the very first tick** could reach a control of the HUD before it shows, since the game's runtime moves that focus. Read in the code, not seen.
 - **A loading screen that is ready only after the covered frame** stays out until the world shows, or for three seconds at most.
 
 ## Not confirmed
