@@ -1,13 +1,13 @@
 # Audit of the gameplay systems
 
-Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress and paused:** the fix round on the first frame of a loaded Scene uses the test runs of this machine first. The rows below hold what was finished before the pause. Results are not reviewed yet, and **no fix is on this branch yet**: "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
+Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress.** Input is finished: its fixes and page corrections are reviewed and on this branch. The other four areas are still running, and none of their fixes is on this branch yet: there, "fault fixed" and "page corrected" mean that the change is written and waits for its checks and my review.
 
 "What checked it before" is found by searching the browser specs, the Feature Test starter and the unit tests for the node's id or the component's class. A test that reaches a feature some other way is not found, so "nothing" means that no test names it.
 
 | Area | Pages | Reached |
 | --- | --- | --- |
 | Physics and collision | 43 | 10 |
-| Movement and AI navigation | 34 | 7 |
+| Movement and AI navigation | 34 | 29 |
 | Input | 50 | 50 |
 | Save Game, Scenes, Game Instance, Global Events, timers | 114 | 73 |
 | Audio at run time | 26 | 18 |
@@ -64,74 +64,74 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress a
 
 | Page | Kind | What checked it before | Result |
 | --- | --- | --- | --- |
-| [Movement](../../docs/physics/movement.md) | guide | read as a whole | partly checked. run in 3D and 2D; page corrected on drops and steps; without a Rigid Body a jump cancels an upward launch, for the owner |
-| [Movement](../../docs/components/movement.md) | component | browser: code-components, movement-slopes; Feature Test: code, physics and 1 more; unit: 39 files | partly checked. settings run in 3D and 2D; with a Rigid Body a wall hid the ground so it could not jump, fix awaits its type check; Collider and Ragdoll only read |
+| [Movement](../../docs/physics/movement.md) | guide | read as a whole | fault for the owner. run in 3D and 2D; without a Rigid Body Jump cancels an upward launch; page corrected on drops, steps and Move Character |
+| [Movement](../../docs/components/movement.md) | component | browser: code-components, movement-slopes; Feature Test: code, physics and 1 more; unit: 39 files | not reached |
 | [Nav Agent](../../docs/components/nav-agent.md) | component | browser: p11-ai; Feature Test: ai, two-d; unit: 20 files | not reached |
 | [NavMesh](../../docs/components/nav-mesh.md) | component | Feature Test: ai, two-d; unit: 15 files | not reached |
-| [NavMesh Blocker](../../docs/components/nav-mesh-blocker.md) | component | Feature Test: ai; unit: 17 files | not reached |
+| [NavMesh Blocker](../../docs/components/nav-mesh-blocker.md) | component | Feature Test: ai; unit: 17 files | works. read with its tests, which run moving, turned, cost, refused and carried blockers on both planes |
 | [Behaviour Tree](../../docs/components/behaviour-tree.md) | component | browser: p11-ai, simulation-tree-debug; Feature Test: ai, code; unit: 28 files | not reached |
-| [AI](../../docs/ai/index.md) | guide | read as a whole | not reached |
+| [AI](../../docs/ai/index.md) | guide | read as a whole | works. read against the editor's menus and console commands |
 | [Navigation](../../docs/ai/navigation.md) | guide | read as a whole | not reached |
-| [Behaviour Trees](../../docs/ai/behaviour-trees.md) | guide | read as a whole | not reached |
-| [Behaviour Tree](../../docs/assets/behaviour-tree.md) | asset | browser: bt-editor, p11-ai and 1 more; Feature Test: ai, code; unit: 30 files | not reached |
-| [Blackboard](../../docs/assets/blackboard.md) | asset | browser: p11-ai, touch-target-size; Feature Test: ai; unit: 19 files | not reached |
-| [Add Obstacle](../../docs/scripting/class/add-obstacle.md) | node | unit: 1 files | not reached |
-| [Event On Abort](../../docs/scripting/class/event-on-abort.md) | node | Feature Test: ai; unit: 3 files | not reached |
-| [Event On Activate](../../docs/scripting/class/event-on-activate.md) | node | Feature Test: ai; unit: 4 files | not reached |
-| [Event On Evaluate](../../docs/scripting/class/event-on-evaluate.md) | node | Feature Test: ai; unit: 6 files | not reached |
-| [Event On Movement Jumped](../../docs/scripting/class/event-on-movement-jumped.md) | node | nothing | partly checked. run in 3D and 2D; page now covers coyote jumps; a buffered jump with a Rigid Body skipped Landed and Left Ground, fix awaits its type check |
+| [Behaviour Trees](../../docs/ai/behaviour-trees.md) | guide | read as a whole | works. abort modes, custom classes and services run; the editor's own steps read with their tests |
+| [Behaviour Tree](../../docs/assets/behaviour-tree.md) | asset | browser: bt-editor, p11-ai and 1 more; Feature Test: ai, code; unit: 30 files | works. read with the editor's and the validator's tests; trees run in graphs |
+| [Blackboard](../../docs/assets/blackboard.md) | asset | browser: p11-ai, touch-target-size; Feature Test: ai; unit: 19 files | works. read with the editor's tests; keys of five types run |
+| [Add Obstacle](../../docs/scripting/class/add-obstacle.md) | node | unit: 1 files | works. run in a graph on a live mesh: closes a route, refuses size 0 and says why; sizes over many tiles read with their tests |
+| [Event On Abort](../../docs/scripting/class/event-on-abort.md) | node | Feature Test: ai; unit: 3 files | page corrected. run with every abort mode and a changed tree; page now says it does not run when the actor is destroyed |
+| [Event On Activate](../../docs/scripting/class/event-on-activate.md) | node | Feature Test: ai; unit: 4 files | works. run: Tick follows in the same update, and not after a finish in Activate |
+| [Event On Evaluate](../../docs/scripting/class/event-on-evaluate.md) | node | Feature Test: ai; unit: 6 files | works. run: a decorator that never answers lets its branch run |
+| [Event On Movement Jumped](../../docs/scripting/class/event-on-movement-jumped.md) | node | nothing | fault fixed. run in 3D and 2D; with a Rigid Body a jump buffered for landing skipped Landed and Left Ground; page now covers coyote jumps |
 | [Event On Movement Landed](../../docs/scripting/class/event-on-movement-landed.md) | node | Feature Test: physics; unit: 1 files | page corrected. run in 3D and 2D, with and without a Rigid Body; page now says it runs once at Play start and that Velocity has no fall speed |
-| [Event On Movement Left Ground](../../docs/scripting/class/event-on-movement-left-ground.md) | node | nothing | page corrected. run on ledges, steps, slopes, jumps, teleports; page now names launches and placement in the air |
-| [Event On Movement Started](../../docs/scripting/class/event-on-movement-started.md) | node | nothing | partly checked. run in 3D and 2D; it flickered at almost no speed while jumping against a 2D wall, fix awaits its type check |
-| [Event On Movement Stopped](../../docs/scripting/class/event-on-movement-stopped.md) | node | nothing | partly checked. run in 3D and 2D; page now names walls and Enabled; same flicker as Started, fix awaits its type check |
-| [Event On Tick](../../docs/scripting/class/event-on-tick.md) | node | Feature Test: ai; unit: 5 files | not reached |
-| [Find Path to](../../docs/scripting/class/find-path-to.md) | node | Feature Test: ai; unit: 3 files | not reached |
-| [Finish Execute](../../docs/scripting/class/finish-execute.md) | node | Feature Test: ai; unit: 4 files | not reached |
-| [Get Blackboard Value](../../docs/scripting/class/get-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | not reached |
-| [Get Blackboard](../../docs/scripting/class/get-blackboard.md) | node | unit: 6 files | not reached |
-| [Get Closest Navigable Point](../../docs/scripting/class/get-closest-navigable-point.md) | node | Feature Test: ai; unit: 1 files | not reached |
-| [Get Random Point in Radius](../../docs/scripting/class/get-random-point-in-radius.md) | node | unit: 1 files | not reached |
-| [Is Path Valid](../../docs/scripting/class/is-path-valid.md) | node | Feature Test: ai | not reached |
-| [Move to](../../docs/scripting/class/move-to.md) | node | browser: p11-ai; Feature Test: two-d; unit: 7 files | not reached |
-| [Remove Obstacle](../../docs/scripting/class/remove-obstacle.md) | node | unit: 1 files | not reached |
-| [Return Condition](../../docs/scripting/class/return-condition.md) | node | Feature Test: ai; unit: 5 files | not reached |
-| [Set Blackboard Value](../../docs/scripting/class/set-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | not reached |
-| [Set Blackboard](../../docs/scripting/class/set-blackboard.md) | node | Feature Test: ai; unit: 7 files | not reached |
-| [Stop Movement](../../docs/scripting/class/stop-movement.md) | node | unit: 1 files | not reached |
+| [Event On Movement Left Ground](../../docs/scripting/class/event-on-movement-left-ground.md) | node | nothing | page corrected. run on ledges, steps, slopes, jumps and teleports; page now names launches and placement in the air |
+| [Event On Movement Started](../../docs/scripting/class/event-on-movement-started.md) | node | nothing | fault for the owner. run in 3D and 2D; flickers with Stopped at almost no speed while jumping against a 2D wall without a Rigid Body |
+| [Event On Movement Stopped](../../docs/scripting/class/event-on-movement-stopped.md) | node | nothing | fault for the owner. run in 3D and 2D; same flicker as Started; page now names walls and Enabled turned off |
+| [Event On Tick](../../docs/scripting/class/event-on-tick.md) | node | Feature Test: ai; unit: 5 files | works. run: every update for a task; as the node starts and then at the interval for a service |
+| [Find Path to](../../docs/scripting/class/find-path-to.md) | node | Feature Test: ai; unit: 3 files | fault for the owner. run in 3D and 2D; the ends of the path keep the asked height instead of snapping onto the mesh as the page says |
+| [Finish Execute](../../docs/scripting/class/finish-execute.md) | node | Feature Test: ai; unit: 4 files | works. run: success, unconnected counts as failure, no effect in On Abort; the first one wins read with its test |
+| [Get Blackboard Value](../../docs/scripting/class/get-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | works. run in an actor graph for Bool, Int, Float, String and Vector3 keys and an unknown key |
+| [Get Blackboard](../../docs/scripting/class/get-blackboard.md) | node | unit: 6 files | works. run in a task: a value set in On Abort, and a key without a value |
+| [Get Closest Navigable Point](../../docs/scripting/class/get-closest-navigable-point.md) | node | Feature Test: ai; unit: 1 files | works. run in 3D and 2D: snaps within 400, zero vector and Found false on a miss or without a mesh |
+| [Get Random Point in Radius](../../docs/scripting/class/get-random-point-in-radius.md) | node | unit: 1 files | works. run in a graph: radius 300, 0 and negative, off the mesh, without a mesh; the even spread read with its tests |
+| [Is Path Valid](../../docs/scripting/class/is-path-valid.md) | node | Feature Test: ai | works. run in a graph: open, closed, too far, same point, no mesh |
+| [Move to](../../docs/scripting/class/move-to.md) | node | browser: p11-ai; Feature Test: two-d; unit: 7 files | fault fixed. run; reported Success under a goal on the floor above or while still falling; page now names the 128 agent limit |
+| [Remove Obstacle](../../docs/scripting/class/remove-obstacle.md) | node | unit: 1 files | works. run in a graph: opens the route again; twice or with an unknown ID does nothing |
+| [Return Condition](../../docs/scripting/class/return-condition.md) | node | Feature Test: ai; unit: 5 files | works. run: the last answer counts |
+| [Set Blackboard Value](../../docs/scripting/class/set-blackboard-value.md) | node | Feature Test: ai; unit: 2 files | works. run for five key types, wrong types, an unknown key and an unconnected Target, each with its warning |
+| [Set Blackboard](../../docs/scripting/class/set-blackboard.md) | node | Feature Test: ai; unit: 7 files | works. run in a task: the next branch reads the value |
+| [Stop Movement](../../docs/scripting/class/stop-movement.md) | node | unit: 1 files | works. run on an actor without a Nav Agent; stopping a walk read with its tests |
 
 ### Input
 
 | Page | Kind | What checked it before | Result |
 | --- | --- | --- | --- |
-| [Input](../../docs/input/index.md) | guide | read as a whole | partly checked. run and in a browser in part; page corrected on gestures; open fault: a right click opens the browser's menu in a Preview Build |
+| [Input](../../docs/input/index.md) | guide | read as a whole | fault fixed. run and in a browser in Play and Preview Build; a right click no longer opens the browser's menu in Preview Build; page corrected on gestures |
 | [Mouse look](../../docs/input/mouse-look.md) | guide | read as a whole | works. read, with its browser spec for the graph and the page's own code |
-| [Rebinding](../../docs/input/rebinding.md) | guide | read as a whole | works. run: change, export and import into a second session; bindings also outlast a Scene change in Play |
+| [Rebinding](../../docs/input/rebinding.md) | guide | read as a whole | works. run: change, export, import into a second session; in a browser in Play and Preview Build the new key works, also after a Scene change |
 | [Input Action](../../docs/assets/input-action.md) | asset | browser: input-mode, mouse-look; Feature Test: code, scene-layers and 1 more; unit: 28 files | page corrected. run; two-finger gestures and tilt do not trigger an action the way the page said; editor read with its tests |
-| [Input Axis](../../docs/assets/input-axis.md) | asset | browser: input-mode, mouse-look; Feature Test: code, scene-layers and 1 more; unit: 24 files | works. run: opposite keys, clamp, scale, invert, dead zone, trigger, mouse; editor read with its tests |
-| [2D Joystick](../../docs/components/2d-joystick.md) | component | browser: scene-layer-class-sync-triggers, scene-layer-joystick and 1 more; Feature Test: scene-layers; unit: 22 files | works. read, with its runtime tests and browser spec; only the empty Target was run |
+| [Input Axis](../../docs/assets/input-axis.md) | asset | browser: input-mode, mouse-look; Feature Test: code, scene-layers and 1 more; unit: 24 files | works. run and in a browser in Play and Preview Build, with a Dead Zone edited in its editor; the other settings read with the editor's tests |
+| [2D Joystick](../../docs/components/2d-joystick.md) | component | browser: scene-layer-class-sync-triggers, scene-layer-joystick and 1 more; Feature Test: scene-layers; unit: 22 files | works. in a browser in Play and Preview Build: pushed, held past the edge and released, with black bars; settings read |
 | [Add Input Action Binding](../../docs/scripting/class/add-input-action-binding.md) | node | unit: 2 files | works. run: modifiers, mouse button, None, Mouse X, unknown action; in a browser in Play |
 | [Add Input Axis Binding](../../docs/scripting/class/add-input-axis-binding.md) | node | unit: 1 files | works. run: component, scale, invert, dead zone of 1 refused, Mouse Y |
 | [Calibrate Tilt](../../docs/scripting/class/calibrate-tilt.md) | node | Feature Test: scripting; unit: 1 files | works. run: the node reaches the sensors; the pose itself read, with its tests; no device |
 | [Event Input Action](../../docs/scripting/class/event-input-action.md) | node | browser: input-mode, mouse-look and 4 more; Feature Test: scripting; unit: 12 files | page corrected. run and in a browser; a key let go while the game is paused runs no Released, which the page now says; see the report |
-| [Event Input Axis](../../docs/scripting/class/event-input-axis.md) | node | browser: input-assets, input-mode and 1 more; Feature Test: scripting; unit: 11 files | page corrected. run and in a browser in Play; an axis let go while the game is paused runs no Released, which the page now says |
-| [Event On Any Key Pressed](../../docs/scripting/class/event-on-any-key-pressed.md) | node | browser: scene-change-keeps-shared-assets, scene-layer-post-process-graph and 2 more; unit: 5 files | works. run with a Delay per key; in a browser in Play: keys, mouse buttons, stick, pad buttons, touch |
-| [Event On Click](../../docs/scripting/class/event-on-click.md) | node | browser: input-mode, scene-layer-button-states and 1 more; Feature Test: scene-layers; unit: 7 files | partly checked. in a browser; open fault: losing the window or the gamepad while Activate is held runs On Click, which 2D Button rules out |
-| [Event On Gamepad Connected](../../docs/scripting/class/event-on-gamepad-connected.md) | node | unit: 6 files | works. run; in a browser in Play with a stand-in pad |
-| [Event On Gamepad Disconnected](../../docs/scripting/class/event-on-gamepad-disconnected.md) | node | unit: 4 files | works. run; in a browser in Play with a stand-in pad |
+| [Event Input Axis](../../docs/scripting/class/event-input-axis.md) | node | browser: input-assets, input-mode and 1 more; Feature Test: scripting; unit: 11 files | page corrected. run and in a browser in Play and Preview Build; an axis let go while the game is paused runs no Released, which the page now says |
+| [Event On Any Key Pressed](../../docs/scripting/class/event-on-any-key-pressed.md) | node | browser: scene-change-keeps-shared-assets, scene-layer-post-process-graph and 2 more; unit: 5 files | works. run with a Delay per key; in a browser in Play and Preview Build: keys, mouse buttons, stick, pad buttons, touch |
+| [Event On Click](../../docs/scripting/class/event-on-click.md) | node | browser: input-mode, scene-layer-button-states and 1 more; Feature Test: scene-layers; unit: 7 files | fault fixed. losing the window or the gamepad while Activate was held ran On Click; run and in a browser in Play and Preview Build |
+| [Event On Gamepad Connected](../../docs/scripting/class/event-on-gamepad-connected.md) | node | unit: 6 files | works. run; in a browser in Play and Preview Build with a stand-in pad |
+| [Event On Gamepad Disconnected](../../docs/scripting/class/event-on-gamepad-disconnected.md) | node | unit: 4 files | works. run; in a browser in Play and Preview Build with a stand-in pad |
 | [Event On Mouse Enter](../../docs/scripting/class/event-on-mouse-enter.md) | node | nothing | works. in a browser in Play and Preview Build with the mouse |
 | [Event On Mouse Leave](../../docs/scripting/class/event-on-mouse-leave.md) | node | nothing | works. in a browser in Play and Preview Build with the mouse |
 | [Event On Press End](../../docs/scripting/class/event-on-press-end.md) | node | nothing | works. in a browser in Play and Preview Build, also when released off the button |
-| [Event On Press Start](../../docs/scripting/class/event-on-press-start.md) | node | browser: scene-layer-button-states | works. in a browser in Play and Preview Build with the mouse; in Play also with a key and a pad button |
+| [Event On Press Start](../../docs/scripting/class/event-on-press-start.md) | node | browser: scene-layer-button-states | works. in a browser in Play and Preview Build with the mouse, a key and a pad button |
 | [Event On Touch Began](../../docs/scripting/class/event-on-touch-began.md) | node | browser: input-mode, play-touch-trace; Feature Test: scripting; unit: 6 files | works. in a browser in Play and Preview Build with two fingers and the mouse |
-| [Event On Touch Ended](../../docs/scripting/class/event-on-touch-ended.md) | node | browser: input-mode; Feature Test: scripting; unit: 4 files | partly checked. in a browser in Play: lift and cancel; the Preview Build run was spoiled by the check's own focus loss |
+| [Event On Touch Ended](../../docs/scripting/class/event-on-touch-ended.md) | node | browser: input-mode; Feature Test: scripting; unit: 4 files | works. in a browser in Play and Preview Build: a lift with a finger and the mouse; a cancel in Play |
 | [Event On Touch Moved](../../docs/scripting/class/event-on-touch-moved.md) | node | Feature Test: scripting; unit: 2 files | works. run: several moves in a tick run it once, with the tick's Delta |
 | [Export Input Bindings](../../docs/scripting/class/export-input-bindings.md) | node | unit: 2 files | works. run, and in a browser in Play: only the changes are in the text |
 | [Find Touch](../../docs/scripting/class/find-touch.md) | node | Feature Test: scripting; unit: 1 files | works. run with two fingers, a cancelled one and numbers no touch has, in 3D and 2D |
-| [Get 2D Joystick Movement Vector](../../docs/scripting/class/get-2d-joystick-movement-vector.md) | node | unit: 1 files | works. run with an empty Target; with a stick read, with its runtime test |
-| [Get Cursor Position](../../docs/scripting/class/get-cursor-position.md) | node | unit: 2 files | works. run; in a browser in Play and Preview Build at double pixel density |
-| [Get Device Motion](../../docs/scripting/class/get-device-motion.md) | node | Feature Test: scripting; unit: 1 files | fault fixed. Rotation Rate reported each turn on the wrong axis; found with Chromium's sensor stand-in; page corrected on where it works |
+| [Get 2D Joystick Movement Vector](../../docs/scripting/class/get-2d-joystick-movement-vector.md) | node | unit: 1 files | works. run with an empty Target; in a browser in Play and Preview Build equal to the Input Axis on the same stick |
+| [Get Cursor Position](../../docs/scripting/class/get-cursor-position.md) | node | unit: 2 files | works. in a browser in Play and Preview Build at double pixel density, full view and with black bars |
+| [Get Device Motion](../../docs/scripting/class/get-device-motion.md) | node | Feature Test: scripting; unit: 1 files | fault fixed. Rotation Rate was on the wrong axes; fixed, seen in a browser in Play with stand-in sensors; page corrected on where and when it works |
 | [Get Input Axis Value](../../docs/scripting/class/get-input-axis-value.md) | node | browser: mouse-look; Feature Test: scripting; unit: 4 files | works. read, with its runtime tests against the event's value |
-| [Get Input Bindings](../../docs/scripting/class/get-input-bindings.md) | node | nothing | works. run: the list, its fields, and an element passed to Set Input Axis Binding |
+| [Get Input Bindings](../../docs/scripting/class/get-input-bindings.md) | node | unit: 1 files | works. run, now held by a test: an element passed on to Set Input Axis Binding |
 | [Get Input Mode](../../docs/scripting/class/get-input-mode.md) | node | Feature Test: scripting; unit: 1 files | works. read, with its runtime tests |
 | [Get Touch Count](../../docs/scripting/class/get-touch-count.md) | node | Feature Test: scripting; unit: 1 files | works. run with none, one, two, a lifted and a cancelled touch |
 | [Get Touch](../../docs/scripting/class/get-touch.md) | node | Feature Test: scripting; unit: 1 files | works. run with indexes -1, 0, 1, 2 and 0.5, in 3D and 2D |
@@ -139,20 +139,20 @@ Branch `agent/feature-audit-gameplay-s10a`, cut from `7a103c31`. **In progress a
 | [Import Input Bindings](../../docs/scripting/class/import-input-bindings.md) | node | unit: 1 files | works. run: empty, broken, foreign and unwired text refused, an empty export accepted, a full one restored |
 | [Is Input Action Held](../../docs/scripting/class/is-input-action-held.md) | node | unit: 4 files | works. run: pause and Scene change cases; the rest read, with its runtime tests |
 | [Is Mouse Locked](../../docs/scripting/class/is-mouse-locked.md) | node | browser: mouse-look; Feature Test: scripting; unit: 1 files | works. read, with the mouse look browser spec |
-| [Is Touch Device](../../docs/scripting/class/is-touch-device.md) | node | Feature Test: scripting; unit: 1 files | works. in a browser in Play with a touch screen; the rest read |
-| [Project Cursor to Scene](../../docs/scripting/class/project-cursor-to-scene.md) | node | unit: 3 files | page corrected. run, and in a browser in Play and Preview Build; with no camera possessed it casts through the Layer Camera, not a miss |
+| [Is Touch Device](../../docs/scripting/class/is-touch-device.md) | node | Feature Test: scripting; unit: 1 files | works. in a browser in Play and Preview Build with a touch screen; the rest read |
+| [Project Cursor to Scene](../../docs/scripting/class/project-cursor-to-scene.md) | node | unit: 3 files | page corrected. run, and in a browser in Play and Preview Build, also with black bars; with no camera possessed it casts through the Layer Camera, not a miss |
 | [Project Touch to Scene](../../docs/scripting/class/project-touch-to-scene.md) | node | browser: play-touch-trace; Feature Test: scripting; unit: 2 files | works. run for a finger with no touch; hits read, with the touch trace browser spec |
-| [Remove Input Action Binding](../../docs/scripting/class/remove-input-action-binding.md) | node | nothing | works. run: chords too, twice in a row, unwired, an axis given; in a browser in Play |
+| [Remove Input Action Binding](../../docs/scripting/class/remove-input-action-binding.md) | node | unit: 1 files | works. run, now held by a test: chords go too, a second removal gives Success off; in a browser in Play and Preview Build |
 | [Remove Input Axis Binding](../../docs/scripting/class/remove-input-axis-binding.md) | node | unit: 3 files | works. run |
 | [Reset All Input Bindings](../../docs/scripting/class/reset-all-input-bindings.md) | node | unit: 1 files | works. run after several changes |
 | [Reset Input Bindings](../../docs/scripting/class/reset-input-bindings.md) | node | unit: 3 files | works. run: restores the authored keys; unknown and unwired inputs give Success off |
-| [Set Gamepad Rumble](../../docs/scripting/class/set-gamepad-rumble.md) | node | Feature Test: scripting; unit: 1 files | partly checked. run, and in a browser in Play with a stand-in pad; whether browsers refuse long durations is not checked |
+| [Set Gamepad Rumble](../../docs/scripting/class/set-gamepad-rumble.md) | node | Feature Test: scripting; unit: 1 files | partly checked. in a browser in Play and Preview Build with a stand-in pad; whether browsers refuse long durations is not checked |
 | [Set Input Action Binding](../../docs/scripting/class/set-input-action-binding.md) | node | unit: 2 files | works. run unwired; keys and refusals read, with its tests |
-| [Set Input Axis Binding](../../docs/scripting/class/set-input-axis-binding.md) | node | nothing | works. run: a held key lets go at once, the new key drives the same direction |
+| [Set Input Axis Binding](../../docs/scripting/class/set-input-axis-binding.md) | node | unit: 1 files | works. run, now held by a test: a held key lets go at once, the new key drives the same direction |
 | [Set Input Mode](../../docs/scripting/class/set-input-mode.md) | node | browser: graph-compact-nodes, input-mode; Feature Test: scripting; unit: 7 files | works. read, with its runtime tests and browser spec |
 | [Set Mouse Lock](../../docs/scripting/class/set-mouse-lock.md) | node | Feature Test: scripting; unit: 1 files | works. run as far as the command it sends; the lock read, with its tests |
 | [Show Cursor](../../docs/scripting/class/show-cursor.md) | node | browser: mouse-look; unit: 1 files | works. run as far as the command it sends; the cursor itself read, with its tests |
-| [Vibrate Device](../../docs/scripting/class/vibrate-device.md) | node | Feature Test: scripting; unit: 1 files | works. run: the 10 second limit; in a browser in Play with a stand-in for the vibration call |
+| [Vibrate Device](../../docs/scripting/class/vibrate-device.md) | node | Feature Test: scripting; unit: 1 files | works. run: the 10 second limit; in a browser in Play and Preview Build with a stand-in for the vibration call |
 
 ### Save Game, Scenes, Game Instance, Global Events, timers
 
