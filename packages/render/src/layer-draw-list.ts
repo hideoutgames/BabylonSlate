@@ -53,9 +53,9 @@ import { blendsWholePaintOrder } from "./unlit-material";
  *   the alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name) of one that draws alpha-tested, and each
  *   drawing mesh's submeshes, their Materials and which list each Material puts them in (blending, alpha testing, depth
  *   pre-pass), but for a mesh of the Scene's 2D paint order whose Material blends all of those (`blendsWholePaintOrder`,
- *   the unlit Material): only another rendering group or Material changes that, which the journal hears, as a layer's
- *   paint order is set once, before anything draws. A mesh the journal cannot hear (`journalFollows` false) and one that
- *   was not ready are read again every frame, as Babylon asks them every frame.
+ *   the unlit Material): only another rendering group or Material, or the paint order configured otherwise, changes
+ *   that, and the journal hears each. A mesh the journal cannot hear (`journalFollows` false) and one that was not ready
+ *   are read again every frame, as Babylon asks them every frame.
  *
  * A blended list whose members only moved keeps its order when each moved member still sits between its neighbours
  * (Babylon's compare, ties by dispatch order, which is what its stable sort keeps); any other change rebuilds the list

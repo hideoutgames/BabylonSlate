@@ -12,9 +12,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { setSceneDrawBatching } from "./overlay-draw-batcher";
-import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKeysByName } from "./overlay-paint-order";
+import { configureOverlayPaintOrder, overlayHardCutouts, OverlayPaintOrder, overlayPaintKeysByName, setOverlayHardCutouts } from "./overlay-paint-order";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
+import { openRenderChangeReader, RenderChange } from "./render-change-journal";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { editorComponentMeshName, editorMeshName } from "./scene-loader";
@@ -111,6 +112,30 @@ async function playLayer() {
 }
 
 describe("Scene Layer 2D paint order", () => {
+  it("names a Scene's meshes to what hears its changes when its paint order is configured first or otherwise, not alike", () => {
+    const scene = new Scene(nullEngine());
+    disposers.push(() => scene.dispose());
+    new Mesh("a", scene);
+    new Mesh("b", scene);
+    const reader = openRenderChangeReader(scene, RenderChange.Other);
+    const named = (configure: () => void) => {
+      const names: string[] = [];
+      configure();
+      reader.drain((node) => { names.push(node.name); });
+      return names;
+    };
+    const order = new OverlayPaintOrder(), other = new OverlayPaintOrder(), { background, world } = RENDERING_GROUP;
+    expect(named(() => configureOverlayPaintOrder(scene, order, background))).toEqual(["a", "b"]);
+    expect(named(() => configureOverlayPaintOrder(scene, order, background))).toEqual([]);
+    expect(named(() => configureOverlayPaintOrder(scene, other, background))).toEqual(["a", "b"]);
+    expect(named(() => configureOverlayPaintOrder(scene, other, world))).toEqual(["a", "b"]);
+    // Configuring it turns hard cut-outs off.
+    setOverlayHardCutouts(scene, true);
+    reader.drain(() => {});
+    expect(named(() => configureOverlayPaintOrder(scene, other, world))).toEqual(["a", "b"]);
+    expect(overlayHardCutouts(scene)).toBe(false);
+  });
+
   const pairs = KINDS.flatMap((parent) => KINDS.map((child) => [parent, child] as const));
 
   it.each(pairs)("draws a parent's %s visual beneath its child's %s visual at one Z-Order, in Play", async (parentKind, childKind) => {

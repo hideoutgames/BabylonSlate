@@ -21,6 +21,7 @@ import { applyOverlayVisualStyle, setOverlayInheritedOpacity } from "./overlay-v
 import { SceneLayerCompositor, type SceneLayerCompositorOptions } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { openRenderChangeReader, RenderChange } from "./render-change-journal";
+import { configureOverlayPaintOrder, OverlayPaintOrder, overlayPaintKey } from "./overlay-paint-order";
 import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { RENDERING_GROUP } from "./sorting";
@@ -540,6 +541,41 @@ describe("layer draw list", () => {
     applyOverlayVisualStyle(standard, { opacity: 0.5 });
     expect(lists("standard")).toEqual([true]);
     expect(checks()).toBeGreaterThan(asked);
+  });
+  it("follows a paint order configured again, and a Material that blends no visual, in the next frame", async () => {
+    let a!: Mesh;
+    const { scene, frames, work } = await layer((scene) => {
+      a = quad(scene, "a", -1, 0, { opaque: true });
+      quad(scene, "b", 1, 0, { opaque: true });
+    });
+    /** The blended draws, then the others. */
+    const lists = () => {
+      const drawn = frames();
+      return [blended(drawn), drawn.filter((list) => !list.transparent).flatMap((list) => list.names)];
+    };
+    const ordered = (...names: string[]) => {
+      const order = new OverlayPaintOrder();
+      names.forEach((name, rank) => order.set(name, overlayPaintKey(rank + 1)));
+      return order;
+    };
+    // Orders of as many writes, so that their revisions are the same.
+    configureOverlayPaintOrder(scene, ordered("a", "b"), RENDERING_GROUP.background);
+    expect(lists()).toEqual([["a", "b"], []]);
+    const order = ordered("b", "a");
+    configureOverlayPaintOrder(scene, order, RENDERING_GROUP.background);
+    expect(lists()).toEqual([["b", "a"], []]);
+    // Ordering another group, the Scene leaves these visuals to their own alpha, which is 1; and takes them back.
+    configureOverlayPaintOrder(scene, order, RENDERING_GROUP.world);
+    expect(lists()).toEqual([[], ["a", "b"]]);
+    configureOverlayPaintOrder(scene, order, RENDERING_GROUP.background);
+    expect(lists()).toEqual([["b", "a"], []]);
+    // A Standard Material blends by its own alpha in any group, and the unlit Material every visual of this one.
+    const unlit = a.material;
+    a.material = new StandardMaterial("opaque", scene);
+    expect(lists()).toEqual([["b"], ["a"]]);
+    a.material = unlit;
+    expect(lists()).toEqual([["b", "a"], []]);
+    expect(work()).toMatchObject({ fallbackFrames: 0, heals: 0, checkedFrames: 0 });
   });
   it("draws a meter's new value by moving its fill alone, and hides and shows a part as the value empties and fills it", async () => {
     let meter!: Mesh;
