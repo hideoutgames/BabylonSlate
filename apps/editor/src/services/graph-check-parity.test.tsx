@@ -296,7 +296,7 @@ it.each(KINDS)("a $type's compile and its editor's live check find the same rows
   if (kind.startsWith("anim-graph") || kind === "graph" || kind === "scene" || kind === "scene-layer") {
     // Play checks the graphs its game uses by the same function, so its dialog and lists hold the same rows, but for the
     // warnings about components that need each other, which only the editor lists.
-    const { diagnostics } = await act(() => actions.collectPlayPreviewScripts(new Set([asset.header.guid]), undefined, undefined, { checkAnimGraphs: true }));
+    const { diagnostics } = await act(() => actions.compileGameScripts(new Set([asset.header.guid]), undefined, undefined, { checkAnimGraphs: true }));
     const listed = check!.rows.filter((row) => !row.componentId).map(keyOf);
     if (kind.startsWith("anim-graph")) expect(diagnostics.map(keyOf)).toEqual(listed);
     // Play lists a Scene's Timeline rows before those of its Actors.

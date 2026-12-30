@@ -15,34 +15,31 @@ import {
   sceneComponentAssetGuids,
 } from "@haptic/assets";
 import {
-  collectPlayScriptDocuments,
+  collectGameScriptDocuments,
   collectAnimGraphCompileDocuments,
-  playSpritePayloadsFromGuids,
-  spriteAssetGuidsFromScene,
+  spritePayloadsFromGuids,
   environmentTextureGuidsFromScenes,
   postProcessTextureGuidsFromScenes,
   materialInstanceTextureGuidsFromScenes,
-  tilemapAssetGuidsFromScene,
   tilesetGuidsFromTilemaps,
-  textureGuidsFromPlayPayloads,
-  modelAssetGuidsFromScene,
-  modelGuidsForPlayRetarget,
+  textureGuidsFromPayloads,
+  modelGuidsForRetarget,
   modelSlotMaterialGuidsFromPayloads,
   postProcessMaterialGuidsFromScene,
   materialGuidsFromScenes,
-  playMaterialGuidsFromSources,
+  materialGuidsFromSources,
   playSceneByGuid,
   materialClosureFromGuids,
 } from "./play-content";
 import { sceneViewportFonts } from "./scene-viewport-assets";
 
-describe("collectPlayScriptDocuments", () => {
+describe("collectGameScriptDocuments", () => {
   it("keeps Class graphs and drops editor-only assets", () => {
     const graph = {
       nodes: [],
       edges: [],
     };
-    const documents = collectPlayScriptDocuments(
+    const documents = collectGameScriptDocuments(
       [
         { path: "assets/Hero.class.hasset", content: graph },
         { path: "assets/Tools.euo.hasset", content: graph },
@@ -84,44 +81,12 @@ describe("collectAnimGraphCompileDocuments", () => {
 });
 
 describe("scene-referenced Play content", () => {
-  it("collects SpriteComponent assetGuid values from a closed scene", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("hero", "Hero", {
-        components: [
-          {
-            id: "sprite",
-            classId: "SpriteComponent",
-            properties: { assetGuid: "hero-sprite" },
-          },
-        ],
-      }),
-    );
-    expect(spriteAssetGuidsFromScene(scene)).toEqual(["hero-sprite"]);
-  });
-
-  it("collects TilemapComponent assetGuid values from a closed scene", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("map", "Map", {
-        components: [
-          {
-            id: "tiles",
-            classId: "TilemapComponent",
-            properties: { assetGuid: "overworld" },
-          },
-        ],
-      }),
-    );
-    expect(tilemapAssetGuidsFromScene(scene)).toEqual(["overworld"]);
-  });
-
   it("parses each Sprite and sizes it from its Texture, skipping missing documents", () => {
     const documents: Record<string, unknown> = {
       hero: { textureGuid: "hero-tex", pixelsPerUnit: 32, pivot: { x: 0.5, y: 1 } },
       ghost: { textureGuid: "unsized-tex" },
     };
-    const map = playSpritePayloadsFromGuids(
+    const map = spritePayloadsFromGuids(
       ["hero", "ghost", "missing"],
       (guid) => documents[guid] ?? null,
       (textureGuid) => (textureGuid === "hero-tex" ? { width: 64, height: 48 } : null),
@@ -168,7 +133,7 @@ describe("scene-referenced Play content", () => {
       textureGuid: "tex-atlas",
     };
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map([["hero-sprite", sprite]]),
         new Map([["overworld-set", tileset]]),
       ),
@@ -183,7 +148,7 @@ describe("scene-referenced Play content", () => {
       textureGuid: "tex-walk-2",
     });
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map(),
         new Map(),
         new Map([["walk-anim", animation]]),
@@ -195,35 +160,19 @@ describe("scene-referenced Play content", () => {
     const sprite = { ...createDefaultSpritePayload(), textureGuid: "shared" };
     const tileset = { ...createDefaultTilesetPayload(), textureGuid: "shared" };
     expect(
-      textureGuidsFromPlayPayloads(
+      textureGuidsFromPayloads(
         new Map([["hero-sprite", sprite]]),
         new Map([["overworld-set", tileset]]),
       ),
     ).toEqual(["shared"]);
     expect(
-      textureGuidsFromPlayPayloads(new Map(), new Map()),
+      textureGuidsFromPayloads(new Map(), new Map()),
     ).toEqual([]);
-  });
-
-  it("collects MeshComponent assetGuid values as model assets", () => {
-    const scene = createDefaultScene();
-    scene.actors.push(
-      createActor("tree", "Tree", {
-        components: [
-          {
-            id: "mesh",
-            classId: "MeshComponent",
-            properties: { meshKind: "box", assetGuid: "tree-glb" },
-          },
-        ],
-      }),
-    );
-    expect(modelAssetGuidsFromScene(scene)).toEqual(["tree-glb"]);
   });
 
   it("adds source Model guids needed to Play retargeted Animation rows", () => {
     expect(
-      modelGuidsForPlayRetarget(
+      modelGuidsForRetarget(
         ["hero-model"],
         [
           {
@@ -346,7 +295,7 @@ describe("scene-referenced Play content", () => {
         { modelGuid: "pine", materialGuid: "leaves", transforms: [{}] },
       ] } },
     ] })];
-    expect(modelAssetGuidsFromScene(scene)).toEqual(["oak", "pine"]);
+    expect(sceneComponentAssetGuids(scene, "Model")).toEqual(["oak", "pine"]);
     expect(sceneComponentAssetGuids(scene, "Material")).toEqual(["terrain", "leaves"]);
   });
 
@@ -448,7 +397,7 @@ describe("scene-referenced Play content", () => {
     const level2 = createDefaultScene();
     level2.settings.postProcessStack = [{ materialGuid: "pp-b", enabled: true }];
     expect(materialGuidsFromScenes([startup, level2])).toEqual(["pp-a", "pp-b"]);
-    expect(playMaterialGuidsFromSources([startup, level2], ["extra"])).toEqual([
+    expect(materialGuidsFromSources([startup, level2], ["extra"])).toEqual([
       "pp-a",
       "pp-b",
       "extra",
@@ -517,7 +466,7 @@ describe("SceneLayer Play collection", () => {
     ]);
     expect(sceneViewportFonts(scenes[0]!)).toEqual([["font-hud", "bitmap"]]);
     expect(sceneComponentAssetGuids(scenes[0], "Material")).toEqual(["mat-background", "mat-joystick", "mat-unlit", "mat-normal", "mat-pressed"]);
-    expect(spriteAssetGuidsFromScene(scenes[0])).toEqual(["sprite-hud"]);
+    expect(sceneComponentAssetGuids(scenes[0], "Sprite")).toEqual(["sprite-hud"]);
   });
 });
 

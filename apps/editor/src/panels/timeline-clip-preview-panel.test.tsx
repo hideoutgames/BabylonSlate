@@ -9,10 +9,10 @@ import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-contex
 import { selectProxies, useSelectedProxies } from "../components/timeline-clip-asset-editor";
 import { NumericDragField } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
-import { normalizeTilesetPayload, type SpritePayload, type TilesetPayload } from "@haptic/assets";
+import { normalizeTilesetPayload, sceneComponentAssetGuids, type SpritePayload, type TilesetPayload } from "@haptic/assets";
 import {
-  materialGuidsFromScenes, playSpritePayloadsFromGuids, playTilemapPayloadsFromGuids, spriteAssetGuidsFromScene, textureGuidsFromPlayPayloads,
-  tilemapAssetGuidsFromScene, tilesetGuidsFromTilemaps,
+  materialGuidsFromScenes, spritePayloadsFromGuids, tilemapPayloadsFromGuids, textureGuidsFromPayloads,
+  tilesetGuidsFromTilemaps,
 } from "../lib/play-content";
 import { TimelineClipPreviewPanel } from "./timeline-clip-preview-panel";
 
@@ -82,21 +82,21 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   assetRegistry: { generation: 1, list: () => harness.assets, getByPath: () => undefined } as never,
   applyAssetDocumentChange: harness.applyAssetDocumentChange,
   projectDocument: null,
-  collectPlayModelBytes: async () => new Map(),
-  collectPlayModelPayloads: async () => new Map(),
-  collectPlayMaterialLibrary: async (scene: SerializedScene, _extraScenes?: unknown, extraGuids: readonly string[] = []) =>
+  collectEditorModelBytes: async () => new Map(),
+  collectEditorModelPayloads: async () => new Map(),
+  collectEditorMaterialLibrary: async (scene: SerializedScene, _extraScenes?: unknown, extraGuids: readonly string[] = []) =>
     ({ documents: new Map([...materialGuidsFromScenes([scene]), ...extraGuids].map((guid) => [guid, {}])), functions: new Map(), textureGuids: [] }),
-  collectPlaySpritePayloads: async (scene: SerializedScene) => playSpritePayloadsFromGuids(spriteAssetGuidsFromScene(scene), (guid) => harness.saved.get(guid) ?? null, () => null),
-  collectPlayTilemapContent: async (scene: SerializedScene) => {
-    const tilemaps = playTilemapPayloadsFromGuids(tilemapAssetGuidsFromScene(scene), (guid) => harness.saved.get(guid) ?? null);
+  collectEditorSpritePayloads: async (scene: SerializedScene) => spritePayloadsFromGuids(sceneComponentAssetGuids(scene, "Sprite"), (guid) => harness.saved.get(guid) ?? null, () => null),
+  collectEditorTilemapContent: async (scene: SerializedScene) => {
+    const tilemaps = tilemapPayloadsFromGuids(sceneComponentAssetGuids(scene, "Tilemap"), (guid) => harness.saved.get(guid) ?? null);
     return { tilemaps, tilesets: new Map(tilesetGuidsFromTilemaps(tilemaps).map((guid) => [guid, normalizeTilesetPayload(harness.saved.get(guid))])) };
   },
-  collectPlayTextureBytes: async (sprites: Map<string, SpritePayload>, tilesets: Map<string, TilesetPayload>, guids: readonly string[] = []) => {
-    const read = new Set([...textureGuidsFromPlayPayloads(sprites, tilesets), ...guids]);
+  collectEditorTextureBytes: async (sprites: Map<string, SpritePayload>, tilesets: Map<string, TilesetPayload>, guids: readonly string[] = []) => {
+    const read = new Set([...textureGuidsFromPayloads(sprites, tilesets), ...guids]);
     harness.textureReads.push(...read);
     return new Map([...read].map((guid) => [guid, new Uint8Array(1)]));
   },
-  collectPlayTexturePixelSizes: () => new Map(),
+  collectEditorTexturePixelSizes: () => new Map(),
 })));
 vi.mock("../components/viewport-toolbar", () => ({ ViewportToolbar: () => null }));
 vi.mock("../lib/viewport-render-gate", () => ({ attachViewportRenderGate: () => () => {} }));

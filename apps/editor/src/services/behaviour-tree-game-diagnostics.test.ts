@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HassetHeader } from "@haptic/assets";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import { knownClassLookup } from "../lib/class-asset-lookup";
-import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
+import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 
 const ASSETS = [
   { path: "assets/guard.hasset", header: { guid: "guard", type: "BehaviourTree" } },
@@ -25,17 +25,17 @@ function contents(): Record<string, unknown> {
   };
 }
 
-describe("behaviourTreePlayDiagnostics", () => {
+describe("behaviourTreeGameDiagnostics", () => {
   const read = async (_kind: string, path: string) => contents()[path];
 
   it("checks each tree against its Blackboard and names the tree's asset and tab", async () => {
-    expect((await behaviourTreePlayDiagnostics(ASSETS, read, () => true)).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
+    expect((await behaviourTreeGameDiagnostics(ASSETS, read, () => true)).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
       ["bt.missing_blackboard_key", "assets/guard.hasset", "behaviour-tree:assets/guard.hasset", "task"],
     ]);
   });
 
   it("reports nothing for a clean tree", async () => {
-    expect(await behaviourTreePlayDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read, () => true)).toEqual([]);
+    expect(await behaviourTreeGameDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read, () => true)).toEqual([]);
   });
 
   it("reports a tree's custom task whose Class the project lacks", async () => {
@@ -44,7 +44,7 @@ describe("behaviourTreePlayDiagnostics", () => {
     const assets = [{ path: "assets/dig.hasset", header: { guid: "dig", type: "BehaviourTree" } }];
     const entry = (path: string) => ({ path, header: { guid: "task-class", type: "Class", name: "BTTask_Dig", payload: {} } as unknown as HassetHeader });
     const codes = async (classes: ReturnType<typeof entry>[]) =>
-      (await behaviourTreePlayDiagnostics(assets, async () => tree, knownClassLookup(classes))).map((row) => row.code);
+      (await behaviourTreeGameDiagnostics(assets, async () => tree, knownClassLookup(classes))).map((row) => row.code);
     expect(await codes([])).toEqual(["bt.missing_class"]);
     expect(await codes([entry("assets/BTTask_Dig.class.hasset")])).toEqual([]);
   });

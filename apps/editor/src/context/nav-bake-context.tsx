@@ -53,7 +53,7 @@ export type NavBakeContextValue = {
 const NavBakeContext = createContext<NavBakeContextValue | null>(null);
 
 export function NavBakeProvider({ children }: { children: ReactNode }) {
-  const { getOpenDocuments, withSceneWrite, collectPlayTilemapContent } =
+  const { getOpenDocuments, withSceneWrite, collectEditorTilemapContent } =
     useDocumentActions();
   const { projectDocument } = useProjectState();
   const { documentId } = useDocumentWorkspace();
@@ -64,14 +64,14 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
     documentId,
     projectDocument,
     withSceneWrite,
-    collectPlayTilemapContent,
+    collectEditorTilemapContent,
   });
   latestRef.current = {
     getOpenDocuments,
     documentId,
     projectDocument,
     withSceneWrite,
-    collectPlayTilemapContent,
+    collectEditorTilemapContent,
   };
   const collectorRef = useRef<NavBakeCollector | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -93,7 +93,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
           getOpenDocuments,
           documentId,
           projectDocument,
-          collectPlayTilemapContent,
+          collectEditorTilemapContent,
         } = latestRef.current;
         const doc = getOpenDocuments().find((entry) => entry.id === documentId);
         if (!doc || doc.ref.kind !== "scene" || !doc.content) {
@@ -115,7 +115,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
               const scene = doc.content as SerializedScene;
               const extras = await navBakeExtras(parsed, async () => {
                 const { tilemaps, tilesets } =
-                  await collectPlayTilemapContent(scene);
+                  await collectEditorTilemapContent(scene);
                 return navBakeTilemapChains(
                   scene,
                   tilemaps,

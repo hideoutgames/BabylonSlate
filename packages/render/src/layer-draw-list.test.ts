@@ -1,9 +1,11 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import "@babylonjs/core/Meshes/instancedMesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -307,6 +309,35 @@ describe("layer draw list", () => {
     setSceneDrawBatching(scene, false);
     frames();
     expect(work().fallbacks).toEqual({ lod: 2, batcher: 1 });
+  });
+
+  it("draws a source alone from the retained lists as soon as its last instance is disposed", async () => {
+    let source!: Mesh, instance!: AbstractMesh;
+    const { frames, work } = await layer((scene) => {
+      scene.getEngine().getCaps().instancedArrays = true;
+      source = MeshBuilder.CreatePlane("source", { size: 1 }, scene);
+      source.material = new StandardMaterial("surface", scene);
+      source.position.x = -3;
+      instance = source.createInstance("instance");
+      instance.position.x = 3;
+    });
+    // What each draw of the source finds to draw, itself counted, as the draw asks it.
+    type Batches = { _getInstancesRenderList(subMeshId: number): { visibleInstances: (unknown[] | null)[]; renderSelf: boolean[] } };
+    const asked: number[] = [], render = source.render.bind(source);
+    source.render = (subMesh, alpha, replacement) => {
+      const batch = (source as unknown as Batches)._getInstancesRenderList(subMesh._id);
+      asked.push(batch.visibleInstances[subMesh._id]!.length + Number(batch.renderSelf[subMesh._id]));
+      return render(subMesh, alpha, replacement);
+    };
+    const copies = () => { asked.length = 0; frames(); return [...asked]; };
+    expect(copies()).toEqual([2]);
+    // Babylon's own path while an instance lives.
+    expect(work().fallbacks.instances).toBeGreaterThan(0);
+    instance.dispose();
+    const { retainedFrames, fallbacks } = work(), before = fallbacks.instances;
+    for (let index = 0; index < 5; index++) expect(copies()).toEqual([1]);
+    expect(work().retainedFrames).toBeGreaterThanOrEqual(retainedFrames + 4);
+    expect(work().fallbacks.instances).toBe(before);
   });
 
   it("heals a change nothing heard at its next periodic check, and counts it", async () => {

@@ -36,12 +36,12 @@ const prepareAssetThumbnailInput = vi.fn<(input: unknown) => Promise<{ kind: str
 let projectGuid = "project-a";
 let thumbnailsEnabled = true;
 const resourceCacheForEngine = vi.fn(() => ({}));
-const collectPlayMaterialLibrary = vi.fn(async () => ({
+const collectEditorMaterialLibrary = vi.fn(async () => ({
   documents: new Map(),
   functions: new Map(),
   textureGuids: [],
 }));
-const collectPlayTextureBytes = vi.fn(async () => new Map());
+const collectEditorTextureBytes = vi.fn(async () => new Map());
 const writeAssetThumbnail = vi.fn<(guid: string, png: Uint8Array, options?: { cacheKey: string; projectGuid: string }) => Promise<void>>(async () => undefined);
 const scopes: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
 const createAssetLoadScope = vi.fn(() => {
@@ -143,8 +143,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   },
   readAssetChunk,
   createAssetLoadScope,
-  collectPlayMaterialLibrary,
-  collectPlayTextureBytes,
+  collectEditorMaterialLibrary,
+  collectEditorTextureBytes,
   writeAssetThumbnail,
 })));
 
@@ -156,8 +156,8 @@ afterEach(() => {
   MaterialLibrary.mockClear();
   prepareThumbnailMaterialSources.mockClear();
   resourceCacheForEngine.mockClear();
-  collectPlayMaterialLibrary.mockClear();
-  collectPlayTextureBytes.mockClear();
+  collectEditorMaterialLibrary.mockClear();
+  collectEditorTextureBytes.mockClear();
   writeAssetThumbnail.mockClear();
   createAssetLoadScope.mockClear();
   scopes.length = 0;
@@ -709,8 +709,8 @@ describe("ModelThumbnailCaptureHost", () => {
     await waitFor(() => {
       expect(captureModelThumbnailPng).toHaveBeenCalled();
     });
-    expect(collectPlayMaterialLibrary).not.toHaveBeenCalled();
-    expect(collectPlayTextureBytes).not.toHaveBeenCalled();
+    expect(collectEditorMaterialLibrary).not.toHaveBeenCalled();
+    expect(collectEditorTextureBytes).not.toHaveBeenCalled();
     expect(resourceCacheForEngine).not.toHaveBeenCalled();
     expect(MaterialLibrary).not.toHaveBeenCalled();
     expect([...prepareThumbnailMaterialSources.mock.calls[0]![1]]).toEqual(["mat-1"]);

@@ -46,8 +46,8 @@ function textureSignatureOf(asset: IndexedAsset): string {
 
 /**
  * Revision of every Material, Material Instance parent, Material Function and
- * Texture a Material reaches, as `collectPlayMaterialLibrary` and
- * `collectPlayTextureBytes` load them. It changes when any of them is edited in
+ * Texture a Material reaches, as `collectEditorMaterialLibrary` and
+ * `collectEditorTextureBytes` load them. It changes when any of them is edited in
  * an open tab, saved, reimported, added or removed, and stays equal through
  * unrelated edits. Header-only: no payload is read.
  *

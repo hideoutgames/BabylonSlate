@@ -83,8 +83,8 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   assetRegistry: { getByGuid: (guid: string) => harness.assets.get(guid), list: () => [...harness.assets.values()] },
   registryEpoch: harness.registryEpoch,
   projectDocument: harness.projectDocument,
-  collectPlayMaterialLibrary: (_scene: unknown, _extra: unknown, guids: string[]) => harness.loadLibrary(guids[0]!),
-  collectPlayTextureBytes: async () => new Map(),
+  collectEditorMaterialLibrary: (_scene: unknown, _extra: unknown, guids: string[]) => harness.loadLibrary(guids[0]!),
+  collectEditorTextureBytes: async () => new Map(),
 })));
 
 function asset(guid: string, type: string, path: string, dependencies: string[] = [], payload: Record<string, unknown> = {}, chunkSha256s: string[] = []): IndexedAsset {

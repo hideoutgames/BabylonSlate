@@ -490,7 +490,7 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
         if (cancelled || engineRef.current !== handle) return;
         const assets = {
           resourceCache: handle.resourceCache,
-          ...viewportMeshAssets(viewportAssets, collectors.collectPlayFontCssStacks()),
+          ...viewportMeshAssets(viewportAssets, collectors.collectEditorFontCssStacks()),
           pixelsPerUnit: projectDocument?.settings.twoD.pixelsPerUnit,
           // A SceneLayerActor's units are design pixels: its Sprites and Tilemaps draw one per texel.
           layerSpace: overlayPrefabRef.current === true,

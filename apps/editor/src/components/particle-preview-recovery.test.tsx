@@ -122,8 +122,8 @@ vi.mock("../context/play-context", () => {
 vi.mock("../context/document-context", async () => {
   const documents = {
     assetRegistry: { getByGuid: (guid: string) => harness.textures.get(guid) },
-    collectPlayMaterialLibrary: (...args: unknown[]) => harness.collectMaterialLibrary(...args),
-    collectPlayTextureBytes: async () => new Map(harness.textureBytes),
+    collectEditorMaterialLibrary: (...args: unknown[]) => harness.collectMaterialLibrary(...args),
+    collectEditorTextureBytes: async () => new Map(harness.textureBytes),
   };
   return (await import("../testing/document-context-mock")).documentContextMock(() => ({ ...documents, registryEpoch: harness.registryEpoch }));
 });

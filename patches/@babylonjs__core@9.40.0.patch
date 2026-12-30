@@ -586,10 +586,50 @@ index 05f4aea33f4c3e2ce45d2da8ff11ea6fd6372388..852d1fa87f83b778cf4a68bf75f0a990
                  }
              }
 diff --git a/Meshes/mesh.pure.js b/Meshes/mesh.pure.js
-index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b08d6e0f97 100644
+index 661793b133cc5d6504e01de38461f45099287f19..51d92097ce84006fd682a416280de5a4f997d9b8 100644
 --- a/Meshes/mesh.pure.js
 +++ b/Meshes/mesh.pure.js
-@@ -1249,6 +1249,18 @@ export class Mesh extends AbstractMesh {
+@@ -32,6 +32,8 @@ import { MeshLODLevel } from "./meshLODLevel.js";
+  **/
+ export class _CreationDataStorage {
+ }
++/** Haptic: the instances of a source drawn alone that has drawn some before (Mesh._getInstancesRenderList). Never written. */
++const _NoVisibleInstances = [];
+ /**
+  * @internal
+  **/
+@@ -224,7 +226,8 @@ export class Mesh extends AbstractMesh {
+     }
+     /** {@inheritDoc} */
+     get hasInstances() {
+-        return this.instances.length > 0;
++        // Haptic: a source that has drawn instances draws instanced from then on, alone too (see _getInstancesRenderList).
++        return this.instances.length > 0 || this._instanceDataStorage.hasDrawnInstances === true;
+     }
+     /** {@inheritDoc} */
+     get hasThinInstances() {
+@@ -1115,7 +1118,7 @@ export class Mesh extends AbstractMesh {
+         }
+         const engine = this.getEngine();
+         const scene = this.getScene();
+-        const hardwareInstancedRendering = forceInstanceSupport || (engine.getCaps().instancedArrays && (this.instances.length > 0 || this.hasThinInstances));
++        const hardwareInstancedRendering = forceInstanceSupport || (engine.getCaps().instancedArrays && (this.hasInstances || this.hasThinInstances));
+         this.computeWorldMatrix();
+         const mat = this.material || scene.defaultMaterial;
+         if (mat) {
+@@ -1241,6 +1244,11 @@ export class Mesh extends AbstractMesh {
+         const instanceDataStorage = this._instanceDataStorage.useMonoDataStorageRenderPass ? this._instanceDataStorage.dataStorageRenderPass : this._getInstanceDataStorage();
+         if (instanceDataStorage.visibleInstances) {
+             instanceDataStorage.visibleInstances.intermediateDefaultRenderId = renderId;
++            // Haptic: with no instance registered yet in this engine frame, a later render that lists none itself has no list
++            // of an earlier frame to fall back to. The list of frozen queues (a key below -1) stays what the frozen render reads.
++            if (instanceDataStorage.visibleInstancesFrameId !== this._instanceDataStorage.engine.frameId && instanceDataStorage.visibleInstances.defaultRenderId > -2) {
++                instanceDataStorage.visibleInstances.defaultRenderId = renderId;
++            }
+         }
+         return this;
+     }
+@@ -1249,7 +1257,21 @@ export class Mesh extends AbstractMesh {
       */
      _registerInstanceForRenderId(instance, renderId) {
          const instanceDataStorage = this._instanceDataStorage.useMonoDataStorageRenderPass ? this._instanceDataStorage.dataStorageRenderPass : this._getInstanceDataStorage();
@@ -606,9 +646,37 @@ index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b0
 +        }
 +        instanceDataStorage.visibleInstancesFrameId = frameId;
          if (!instanceDataStorage.visibleInstances) {
++            // A level of detail lists its master's instances: it is no source.
++            this._instanceDataStorage.hasDrawnInstances ||= !this._masterMesh;
              instanceDataStorage.visibleInstances = {
                  defaultRenderId: renderId,
-@@ -1801,7 +1813,17 @@ export class Mesh extends AbstractMesh {
+                 selfDefaultRenderId: this._renderId,
+@@ -1766,15 +1788,21 @@ export class Mesh extends AbstractMesh {
+         batchCache.mustReturn = false;
+         batchCache.renderSelf[subMeshId] = isReplacementMode || (!onlyForInstances && this.isEnabled() && this.isVisible);
+         batchCache.visibleInstances[subMeshId] = null;
+-        if (instanceDataStorage.visibleInstances && !isReplacementMode) {
+-            const visibleInstances = instanceDataStorage.visibleInstances;
++        const visibleInstances = instanceDataStorage.visibleInstances;
++        // Haptic: a source without instances any more reads no list, which may still hold those disposed.
++        if (visibleInstances && !isReplacementMode && (this._masterMesh || this).instances.length > 0) {
+             const currentRenderId = scene.getRenderId();
+             const defaultRenderId = isInIntermediateRendering ? visibleInstances.intermediateDefaultRenderId : visibleInstances.defaultRenderId;
+             batchCache.visibleInstances[subMeshId] = visibleInstances[currentRenderId];
+-            if (!batchCache.visibleInstances[subMeshId] && defaultRenderId) {
++            // Haptic: a render that evaluated this mesh and registered no instance shows none, whatever another render lists.
++            if (!batchCache.visibleInstances[subMeshId] && defaultRenderId && visibleInstances.intermediateDefaultRenderId !== currentRenderId) {
+                 batchCache.visibleInstances[subMeshId] = visibleInstances[defaultRenderId];
+             }
+         }
++        // Haptic: with none to show, a source that has drawn some draws itself by the same instanced program, as hasInstances says.
++        if (!batchCache.visibleInstances[subMeshId] && !isReplacementMode && (visibleInstances || this._instanceDataStorage.hasDrawnInstances)) {
++            batchCache.visibleInstances[subMeshId] = batchCache.renderSelf[subMeshId] ? _NoVisibleInstances : null;
++        }
+         batchCache.hardwareInstancedRendering[subMeshId] =
+             !isReplacementMode &&
+                 this._instanceDataStorage.hardwareInstancedRendering &&
+@@ -1801,7 +1829,17 @@ export class Mesh extends AbstractMesh {
          const needUpdateBuffer = !instancesBuffer ||
              currentInstancesBufferSize !== instanceStorage.instancesBufferSize ||
              (this._scene.needsPreviousWorldMatrices && !instanceStorage.instancesPreviousBuffer);
@@ -627,7 +695,7 @@ index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b0
              const world = this.getWorldMatrix();
              if (renderSelf) {
                  if (this._scene.needsPreviousWorldMatrices) {
-@@ -1909,10 +1931,12 @@ export class Mesh extends AbstractMesh {
+@@ -1909,10 +1947,12 @@ export class Mesh extends AbstractMesh {
              }
              this._invalidateInstanceVertexArrayObject();
              this._invalidateVertexBufferBindings();
@@ -641,7 +709,7 @@ index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b0
                  if (this._scene.needsPreviousWorldMatrices && (!this._instanceDataStorage.manualUpdate || this._instanceDataStorage.previousManualUpdate)) {
                      instancesPreviousBuffer.updateDirectly(instanceStorage.instancesPreviousData, 0, instancesCount);
                  }
-@@ -2628,8 +2652,9 @@ export class Mesh extends AbstractMesh {
+@@ -2628,8 +2668,9 @@ export class Mesh extends AbstractMesh {
              drawWrapper = this._internalMeshDataInfo._effectiveMaterial._getDrawWrapper();
          }
          const effect = drawWrapper?.effect ?? null;
@@ -653,7 +721,7 @@ index 661793b133cc5d6504e01de38461f45099287f19..5ef3c0da9e21576ecfd18b31b4f610b0
          }
          if (!drawWrapper || !effect) {
              if (oldCamera) {
-@@ -2686,8 +2711,9 @@ export class Mesh extends AbstractMesh {
+@@ -2686,8 +2727,9 @@ export class Mesh extends AbstractMesh {
              drawWrapper._recordedReverse = reverse;
              this._keepRecordedDraw(drawWrapper, subMesh, effectiveMaterial, effectiveMesh, true);
          }
@@ -1252,7 +1320,7 @@ diff --git a/Shaders/extractHighlights.fragment.js b/Shaders/extractHighlights.f
 index 8c5a7b8be60b91d7a9d3f570643a765c56c2ea1d..3a34703c821b1bd5d67e21f5835c0677a16945d4 100644
 --- a/Shaders/extractHighlights.fragment.js
 +++ b/Shaders/extractHighlights.fragment.js
-@@ -6,7 +6,7 @@
+@@ -6,7 +6,7 @@ const shader = `#include<helperFunctions>
  varying vec2 vUV;uniform sampler2D textureSampler;uniform float threshold;uniform float exposure;
  #define CUSTOM_FRAGMENT_DEFINITIONS
  void main(void) 
@@ -1342,9 +1410,18 @@ index c56c555387ad242edd3c4eb1175924180dcde500..06e318eb6dd98d7d3c994a0d4f4bc0d6
      /**
       * Freeze all materials
 diff --git a/scene.pure.js b/scene.pure.js
-index 777c892891417fe02deb10b32553b75b367142c3..2bd7ed16d2f245ad194ceb92cb1aaed20431fdff 100644
+index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125b689a7ae 100644
 --- a/scene.pure.js
 +++ b/scene.pure.js
+@@ -2016,7 +2016,7 @@ export class Scene {
+             const hardwareInstancedRendering = mesh.hasThinInstances ||
+                 mesh.getClassName() === "InstancedMesh" ||
+                 mesh.getClassName() === "InstancedLinesMesh" ||
+-                (engine.getCaps().instancedArrays && mesh.instances.length > 0);
++                (engine.getCaps().instancedArrays && mesh.hasInstances);
+             // Is Ready For Mesh
+             for (const step of this._isReadyForMeshStage) {
+                 if (!step.action(mesh, hardwareInstancedRendering)) {
 @@ -5014,20 +5014,21 @@ export class Scene {
       * Render the scene
       * @param updateCameras defines a boolean indicating if cameras must update according to their inputs (true by default)

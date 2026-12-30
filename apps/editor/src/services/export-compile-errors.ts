@@ -17,7 +17,7 @@ const LISTED_WARNINGS: ReadonlySet<string> = new Set([
 
 /**
  * The compile errors of the documents a game includes, one line each: the errors Play lists in Compile Errors and lets
- * through with Play Anyway. Play's own compile check finds them (`collectPlayPreviewScripts`, over no open tabs: an
+ * through with Play Anyway. Play's own compile check finds them (`compileGameScripts`, over no open tabs: an
  * export reads saved files), so an export and Play cannot disagree about what an error is. A package and a Preview
  * Build are made with them and report each as a warning. `LISTED_WARNINGS` are listed too. The order is the
  * check's: graphs, Animation Graphs, then Code assets, each as the asset registry lists them. `contentOf` is an included asset's document as the export
@@ -47,9 +47,9 @@ export async function exportCompileErrors(options: {
     project: projectService,
     readAssetChunk: (path, chunkId) => projectService.readAssetChunk(path, chunkId),
     projectDocument: () => projectDocument,
-    onPreviewScriptsCompiled: () => {},
+    onGameScriptsCompiled: () => {},
   });
-  const { diagnostics } = await play.collectPlayPreviewScripts(
+  const { diagnostics } = await play.compileGameScripts(
     new Set(included.map((asset) => asset.header.guid)), documents, projectDocument ?? undefined, { checkAnimGraphs: true, diagnosticsOnly: true });
   // A script's diagnostics name their asset by its path.
   const byPath = new Map(included.map((asset) => [asset.path, asset]));

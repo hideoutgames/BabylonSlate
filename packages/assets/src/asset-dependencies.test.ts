@@ -1002,6 +1002,7 @@ describe("sceneComponentAssetGuids", () => {
     expect(sceneComponentAssetGuids(shown, "Material")).toEqual(["ground", "leaves", "back", "track", "normal", "hover", "ink", "tiles", "text"]);
     expect(sceneComponentAssetGuids(shown, "Model")).toEqual(["rock", "oak", "pine"]);
     expect(sceneComponentAssetGuids(shown, "Sprite")).toEqual(["hero"]);
+    expect(sceneComponentAssetGuids(shown, "Tilemap")).toEqual(["level"]);
     expect(sceneComponentAssetGuids(null, "Material")).toEqual([]);
   });
 

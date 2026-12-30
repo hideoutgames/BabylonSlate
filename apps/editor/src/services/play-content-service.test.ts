@@ -75,7 +75,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
     project,
     readAssetChunk,
     projectDocument: () => projectDocument,
-    onPreviewScriptsCompiled: (signature) => compiled.push(signature),
+    onGameScriptsCompiled: (signature) => compiled.push(signature),
   });
   const open = (ref: DocumentRef) => documents.openDocument(project, ref, null, true);
   return { documents, project, playContent, compiled, open };
@@ -129,10 +129,10 @@ describe("createPlayContentService", () => {
     ]);
     const id = await open({ kind: "graph", path: "Hero.hasset", label: "Hero" });
 
-    await playContent.collectPlayPreviewScripts(new Set(["hero"]));
+    await playContent.compileGameScripts(new Set(["hero"]));
     expect(compiled).toEqual([]);
 
-    const { bundles } = await playContent.collectPlayPreviewScripts();
+    const { bundles } = await playContent.compileGameScripts();
     expect(bundles.map((bundle) => bundle.classId)).toContain("Hero");
     expect(compiled).toEqual([playContent.graphSignature(undefined)]);
 
@@ -173,7 +173,7 @@ describe("createPlayContentService", () => {
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: hero },
       { guid: "save-progress", type: "SaveGame", name: "Progress", path: "Progress.savegame.hasset", content: progress },
     ], undefined, project);
-    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["hero", "save-progress"]));
+    const { diagnostics } = await playContent.compileGameScripts(new Set(["hero", "save-progress"]));
     expect(diagnostics.filter((entry) => entry.code === "saveGame.missing_field").map((entry) => [entry.severity, entry.nodeId, entry.message])).toEqual([
       ["error", "get-coins", "The Save Game field 'Coins' no longer exists. Delete the node or replace it with another field's"],
     ]);
@@ -221,7 +221,7 @@ describe("createPlayContentService", () => {
     ]);
     const id = await open({ kind: "graph", path: "Guard.hasset", label: "Guard" });
     const awaited = async () => {
-      const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["guard", "caller", "loco"]));
+      const { bundles } = await playContent.compileGameScripts(new Set(["guard", "caller", "loco"]));
       return ["Caller", "AnimGraph:loco"].map((classId) =>
         /\(yield ctx\.invokeFunction\([^,]+,\s*"Wait"/.test(bundles.find((bundle) => bundle.classId === classId)!.source));
     };
@@ -245,7 +245,7 @@ describe("createPlayContentService", () => {
     };
     const { playContent } = createPlayContent([code("Door", "open"), code("Gate", "open"), code("Wall", "crack"),
       { guid: "opener", type: "Class", name: "Opener", path: "Opener.class.hasset", parentClass: "Actor", content: opener }]);
-    const { diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { diagnostics } = await playContent.compileGameScripts();
     // Wall has no method with that id: only its Call dangles.
     expect(diagnostics.filter((entry) => entry.severity === "error").map(({ code: kind, nodeId }) => [kind, nodeId])).toEqual([["member.missing_function", "wall"]]);
   });
@@ -266,7 +266,7 @@ describe("createPlayContentService", () => {
     // Opening shows the graph without the wire, but neither changes nor dirties the document.
     expect(documents.getDirtyDocuments()).toEqual([]);
     expect(hero).toEqual(saved);
-    const { diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { diagnostics } = await playContent.compileGameScripts();
     expect(diagnostics.filter((entry) => entry.code === "ref.missing_pin" || entry.code === "node.unknown_type")
       .map(({ severity, code, nodeId, relatedNodeId }) => ({ severity, code, nodeId, relatedNodeId }))).toEqual([
       { severity: "error", code: "node.unknown_type", nodeId: "where", relatedNodeId: undefined },
@@ -288,7 +288,7 @@ describe("createPlayContentService", () => {
       { guid: "broken", type: "Class", name: "Broken Door", path: "Broken.class.hasset", content: broken, header: { className: "Broken Door" } },
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.class.hasset", content: logGraph("hi") },
     ]);
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["broken", "hero"]));
+    const { bundles, diagnostics } = await playContent.compileGameScripts(new Set(["broken", "hero"]));
     expect(bundles.map((bundle) => bundle.classId)).toEqual(["Hero"]);
     expect(diagnostics.filter((entry) => entry.severity === "error").map(({ code, message, assetGuid, graphId }) => ({ code, message, assetGuid, graphId }))).toEqual([{
       code: "compile.codegen_failed",
@@ -309,7 +309,7 @@ describe("createPlayContentService", () => {
       { guid: "base", type: "Class", name: "Base", path: "Base.hasset", content: base },
       { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
     ]);
-    const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["base", "child"]));
+    const { diagnostics } = await playContent.compileGameScripts(new Set(["base", "child"]));
     expect(diagnostics.filter((entry) => ["member.missing_variable", "member.value_type_mismatch", "enum.missing_member"].includes(entry.code))
       .map((entry) => [entry.severity, entry.assetGuid, entry.message])).toEqual([
       ["warning", "Child.hasset", "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
@@ -323,7 +323,7 @@ describe("createPlayContentService", () => {
       const { playContent, project } = createPlayContent(names.map((name) => (
         { guid: name, type: "Class", name, path: `${name}.hasset`, content: { ...logGraph(name), classDefaults: { "var-gone": 2 } }, parentClass: "Actor" })));
       const list = vi.spyOn(project.registry!, "list");
-      const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(names));
+      const { diagnostics } = await playContent.compileGameScripts(new Set(names));
       expect(diagnostics.filter((entry) => entry.code === "member.missing_variable")).toHaveLength(names.length);
       return list.mock.calls.length;
     };
@@ -338,7 +338,7 @@ describe("createPlayContentService", () => {
       { guid: "child", type: "Class", name: "Child", path: "Child.hasset", content: child, parentClass: "Base" },
     ]);
     await open({ kind: "graph", path: "Child.hasset", label: "Child" });
-    const messages = async () => (await playContent.collectPlayPreviewScripts(new Set(["base", "child"]))).diagnostics.map((entry) => entry.message);
+    const messages = async () => (await playContent.compileGameScripts(new Set(["base", "child"]))).diagnostics.map((entry) => entry.message);
     expect(await messages()).toEqual([expect.stringContaining("a variable Base no longer has")]);
     project.registry!.getByPath("Base.hasset")!.header.name = "Fighter";
     expect(await messages()).toEqual([expect.stringContaining("a variable Fighter no longer has")]);
@@ -416,7 +416,7 @@ describe("createPlayContentService", () => {
       { guid: "loco", type: "AnimationGraph3D", name: "Loco", path: "Loco.hasset", content },
     ];
     const play = async (service: ReturnType<typeof createPlayContent>["playContent"]) =>
-      (await service.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true })).diagnostics
+      (await service.compileGameScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true })).diagnostics
         .filter((row) => ["type.mismatch", "enum.missing_member"].includes(row.code)).map((row) => [row.severity, row.code, row.assetGuid, row.graphId, row.nodeId]);
     const staleDefault = ["warning", "enum.missing_member", "Loco.hasset", `${LOCO_ID}:anim`, "side"];
     const mismatch = ["error", "type.mismatch", "Loco.hasset", `${LOCO_ID}:go`, expect.any(String)];
@@ -456,7 +456,7 @@ describe("createPlayContentService", () => {
       const { playContent } = createPlayContent([...assets(loco(true)), { guid: "other", type: "AnimationGraph3D", name: "Other", path: "Other.hasset", content: loco(false) }]);
       const checked = async (...guids: string[]) => {
         checks.mockClear();
-        await playContent.collectPlayPreviewScripts(new Set(guids), undefined, undefined, { checkAnimGraphs: true });
+        await playContent.compileGameScripts(new Set(guids), undefined, undefined, { checkAnimGraphs: true });
         return checks.mock.calls.flatMap(([documents]) => documents.map((doc) => doc.ref.path));
       };
       expect(await checked("loco", "other")).toEqual(["Loco.hasset", "Other.hasset"]);
@@ -482,7 +482,7 @@ describe("createPlayContentService", () => {
       };
       const compile = async (...clips: Asset[]) => {
         const { bundles, diagnostics } = await createPlayContent([...assets(graph), ...clips]).playContent
-          .collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
+          .compileGameScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
         const source = bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source;
         return {
           phases: ["event", "begin", "end"].filter((phase) => source.includes(`ctx.args.phase === "${phase}"`)),
@@ -505,7 +505,7 @@ describe("createPlayContentService", () => {
       };
       registerCodegenFailure();
       const { playContent } = createPlayContent(assets(graph));
-      const { diagnostics } = await playContent.collectPlayPreviewScripts(new Set(["loco"]));
+      const { diagnostics } = await playContent.compileGameScripts(new Set(["loco"]));
       expect(diagnostics.map(({ severity, code, message, graphId }) => ({ severity, code, message, graphId }))).toEqual([{
         severity: "error", code: "compile.codegen_failed", graphId: LOCO_ID,
         message: 'Animation Graph "Loco" could not be compiled: codegen exploded. Fix or remove the node that causes it, then Play again.',
@@ -520,7 +520,7 @@ describe("createPlayContentService", () => {
       { guid: "bonus", type: "Class", name: "Bonus", path: "Bonus.hasset", content: CURRENT_RECEIVER },
       { guid: STALE_GLOBAL_EVENT_GUID, type: "GlobalEvent", name: "Ping", path: "Ping.globalevent.hasset", content: CURRENT_PAYLOAD, header: CURRENT_PAYLOAD },
     ]);
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { bundles, diagnostics } = await playContent.compileGameScripts();
     expect(diagnostics.filter((diagnostic) => diagnostic.severity !== "warning").map((diagnostic) => diagnostic.code)).toEqual([]);
     expect(await runStaleGlobalEventScripts(bundles)).toEqual(STALE_DELIVERY);
   });
@@ -542,7 +542,7 @@ describe("createPlayContentService", () => {
       { guid: "hero", type: "Class", name: "Hero", path: "Hero.hasset", content: graph },
       { guid: "hud", type: "SceneLayer", name: "Hud", path: "Hud.scenelayer.hasset", content: { name: "Hud", actors: [] } },
     ]);
-    const { bundles, diagnostics } = await playContent.collectPlayPreviewScripts();
+    const { bundles, diagnostics } = await playContent.compileGameScripts();
     expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error").map((diagnostic) => diagnostic.message)).toEqual([]);
     expect(bundles.find((bundle) => bundle.classId === "Hero")?.source).toContain("ctx.createSceneLayerAsync(");
   });
@@ -562,7 +562,7 @@ describe("createPlayContentService", () => {
       return load(...args);
     });
 
-    const compiling = playContent.collectPlayPreviewScripts();
+    const compiling = playContent.compileGameScripts();
     documents.updateGraph(id, logGraph("edited"));
     finishLoad();
     const { bundles } = await compiling;
@@ -596,11 +596,11 @@ describe("createPlayContentService", () => {
     ]);
     vi.mocked(project.loadDocument).mockRejectedValue(new Error("disk read failed"));
 
-    await expect(playContent.collectPlayPreviewScripts(new Set(["hero"]))).rejects.toThrow(
+    await expect(playContent.compileGameScripts(new Set(["hero"]))).rejects.toThrow(
       "Could not load Class Hero.hasset: disk read failed",
     );
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(playContent.collectPlayPreviewScripts()).resolves.toMatchObject({ bundles: [] });
+    await expect(playContent.compileGameScripts()).resolves.toMatchObject({ bundles: [] });
     expect(logged).toHaveBeenCalledOnce();
     logged.mockRestore();
   });
@@ -614,8 +614,8 @@ describe("createPlayContentService", () => {
     try {
       await playContent.compileOpenGraphs(undefined);
       expect(generated).toHaveBeenCalledOnce();
-      const first = await playContent.collectPlayPreviewScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });
-      const second = await playContent.collectPlayPreviewScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });
+      const first = await playContent.compileGameScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });
+      const second = await playContent.compileGameScripts(new Set(["hero"]), undefined, undefined, { traceExecution: true });
       expect(generated).toHaveBeenCalledOnce();
       expect(second.bundles.find((bundle) => bundle.classId === "Hero")).toBe(first.bundles.find((bundle) => bundle.classId === "Hero"));
     } finally { generated.mockRestore(); }
@@ -635,7 +635,7 @@ describe("createPlayContentService", () => {
     const generated = vi.spyOn(GraphScriptCompileCache.prototype, "retainAnimation");
     try {
       await playContent.compileOpenGraphs(undefined);
-      const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { traceExecution: true });
+      const { bundles } = await playContent.compileGameScripts(new Set(["loco"]), undefined, undefined, { traceExecution: true });
       expect(bundles.find((bundle) => bundle.classId === "AnimGraph:loco")!.source).toMatch(/\(yield ctx\.invokeFunction\([^,]+,\s*"Open"/);
       expect(generated).toHaveBeenCalledOnce();
     } finally { generated.mockRestore(); }
@@ -647,7 +647,7 @@ describe("createPlayContentService", () => {
     ]);
     vi.mocked(project.loadDocument).mockClear();
     const stored = new Map([["hero", { type: "Class", version: 1, payload: logGraph("prepared") as unknown as Record<string, unknown> }]]);
-    const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["hero"]), undefined, undefined, { storedDocuments: stored });
+    const { bundles } = await playContent.compileGameScripts(new Set(["hero"]), undefined, undefined, { storedDocuments: stored });
     expect(bundles.find((bundle) => bundle.classId === "Hero")?.source).toContain("prepared");
     expect(project.loadDocument).not.toHaveBeenCalled();
   });
@@ -661,7 +661,7 @@ describe("createPlayContentService", () => {
     documents.updateAssetDocument(id, { opacity: 0.75 });
     vi.mocked(project.loadDocument).mockClear();
 
-    const waters = await playContent.collectPlayWaterContent(new Set(["lake"]));
+    const waters = await playContent.collectEditorWaterContent(new Set(["lake"]));
 
     expect([...waters.keys()]).toEqual(["lake"]);
     expect(waters.get("lake")?.opacity).toBe(0.75);
@@ -715,8 +715,8 @@ describe("createPlayContentService", () => {
       components: [{ id: "text", classId: "Text3DComponent", properties: { fontAssetGuid: "title" } }],
     })] };
 
-    expect([...(await playContent.collectPlayFontFacetypeBytes(scene)).keys()]).toEqual(["title", "symbols"]);
-    expect(playContent.collectPlayFontCssStacks().fontCssStackByGuid.get("title")).toContain("Edited Title");
+    expect([...(await playContent.collectEditorFontFacetypeBytes(scene)).keys()]).toEqual(["title", "symbols"]);
+    expect(playContent.collectEditorFontCssStacks().fontCssStackByGuid.get("title")).toContain("Edited Title");
   });
 
   it("collects viewport Tilemaps with their autotile cells as the Tileset now resolves them", async () => {
@@ -742,7 +742,7 @@ describe("createPlayContentService", () => {
       components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: "level" } }],
     })] };
     const row = async () => {
-      const { tilemaps } = await playContent.collectPlayTilemapContent(scene);
+      const { tilemaps } = await playContent.collectEditorTilemapContent(scene);
       return [1, 2, 3].map((x) => getTile(tilemaps.get("level")!, "layer-1", x, 0));
     };
     expect(await row()).toEqual([1, 1, 1]);
@@ -754,7 +754,7 @@ describe("createPlayContentService", () => {
   });
 });
 
-describe("collectEditorUtilityScripts", () => {
+describe("compileEditorUtilityScripts", () => {
   const position = { x: 0, y: 0 };
   const pins = [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }];
   const wire = (id: string, source: string, target: string, sourceHandle = "execOut", targetHandle = "execIn") => ({ id, source, target, sourceHandle, targetHandle });
@@ -784,7 +784,7 @@ describe("collectEditorUtilityScripts", () => {
     utility("Hero", "Actor", logGraph("game")),
   ];
   const collect = (editorUtilityObjects: string[]) =>
-    createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
 
   it("loads a listed utility's graph parents and the Editor Function Libraries, and starts only the listed one", async () => {
     const scripts = await collect(["Tools"]);
@@ -830,7 +830,7 @@ describe("collectEditorUtilityScripts", () => {
       code("CodeCaller", "EditorUtilityObject", "export default class CodeCaller extends EditorUtilityObject {\n  override editorStartup() { ForCode.say(); }\n}\n"),
     ];
     const listed = ["Caller", "CodeCaller"];
-    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
     expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     const classes = new ClassRegistry();
     const printed: string[] = [];
@@ -880,8 +880,8 @@ describe("collectEditorUtilityScripts", () => {
     ];
     const settings = { settings: { editorUtilityObjects: ["Caller"], saveGame: { definitionGuid: "save" } } } as unknown as ProjectDocument;
     const { playContent } = createPlayContent(assets, undefined, settings);
-    const { bundles } = await playContent.collectPlayPreviewScripts(new Set(["guid-Shared"]));
-    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.collectEditorUtilityScripts();
+    const { bundles } = await playContent.compileGameScripts(new Set(["guid-Shared"]));
+    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.compileEditorUtilityScripts();
     const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
     expect(compiled.source).toContain("points: 0, bonus: 0");
     expect(compiled.source).toContain('getSaveField("coins", "float"');

@@ -47,10 +47,10 @@ export function attenuationCurveGuids(payloads: Iterable<unknown>): Set<string> 
 }
 
 /**
- * Build a Play audio library from registry/open-document payloads. Float Curve assets among them resolve the Custom
+ * Build an audio library from registry/open-document payloads. Float Curve assets among them resolve the Custom
  * falloff of the attenuations that name them.
  */
-export function playAudioLibraryFromAssets(options: {
+export function audioLibraryFromAssets(options: {
   mixerGuid: string | null;
   assets: ReadonlyArray<{ guid: string; type: string; payload: unknown }>;
 }): PlayAudioLibrary {
@@ -79,7 +79,7 @@ export function playAudioLibraryFromAssets(options: {
 }
 
 /** Read Audio clip bytes on first playSound — unused assets stay on disk. */
-export function createPlayAudioSourceLoader(options: {
+export function createAudioSourceLoader(options: {
   assets: ReadonlyArray<{
     guid: string;
     path: string;
