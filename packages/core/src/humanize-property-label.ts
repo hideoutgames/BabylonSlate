@@ -29,13 +29,8 @@ const ACRONYMS: Record<string, string> = {
 function titleCaseWord(word: string): string {
   const key = word.toLowerCase();
   if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
-  if (!word) return word;
-  const isAllLower = word === word.toLowerCase();
-  const isAllUpper = word === word.toUpperCase();
-  if (!isAllLower && !isAllUpper) {
-    return word.charAt(0).toUpperCase() + word.slice(1);
-  }
-  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  // Capitals an author typed stay: an acronym this table lacks (`HRTF`) and a member named `HP` read as written.
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 function titleCaseToken(token: string): string {
