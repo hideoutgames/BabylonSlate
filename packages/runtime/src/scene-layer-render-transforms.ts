@@ -1,8 +1,8 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { isOverlaySlotBoxClass, POST_PROCESSING_PANEL_CLASS_ID, normalizeRenderTransform, overlayActorRootBox, type RenderTransform2D, type Transform } from "@haptic/core";
+import { isOverlaySlotBoxClass, POST_PROCESSING_PANEL_CLASS_ID, normalizeRenderTransform, type RenderTransform2D, type Transform } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
-import { actorVirtualItem } from "./scene-layer-layout-inputs";
+import { actorHoldingBox } from "./scene-layer-layout-inputs";
 import { overlayBoxLayoutSize } from "./scene-layer-layout";
 import { sceneLayerActors } from "./world-layer-index";
 
@@ -40,15 +40,12 @@ function spatialParent(world: World, actor: Actor): Actor | null {
 
 /**
  * The layout box of its parent actor that places `actor`, as layout places it: a virtualized item's container, else
- * the parent's root box. Null for an actor whose parent has no box.
+ * the Named Slot it asks for, else the parent's root box. Null for an actor whose parent has no box.
  */
 function placingBox(world: World, actor: Actor): { parent: Actor; box: ActorComponent } | null {
   const parent = spatialParent(world, actor);
   if (!parent) return null;
-  const item = actorVirtualItem(actor);
-  const box = item
-    ? parent.components.find((component) => !component.destroyed && component.guid === item.containerId)
-    : overlayActorRootBox(parent);
+  const box = actorHoldingBox(parent, actor);
   return box ? { parent, box } : null;
 }
 

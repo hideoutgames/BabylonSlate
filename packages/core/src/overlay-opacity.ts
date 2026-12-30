@@ -1,5 +1,5 @@
 import { serializedVirtualizedItem } from "./overlay-containers";
-import { overlayActorRootBox } from "./overlay-slot";
+import { normalizeOverlayLayoutSlot, overlayActorRootBox, overlayNamedSlotComponent } from "./overlay-slot";
 import { overlayOpacityValue, supportsOverlayOpacity } from "./overlay-visual-style";
 import type { SerializedActor } from "./scene";
 
@@ -11,7 +11,7 @@ import type { SerializedActor } from "./scene";
  * - A component inherits from the component it is attached under (its own value times that one's inherited), and a
  *   root component from its actor.
  * - An actor inherits from its parent actor's container: the component holding it by name (a Virtualized List or
- *   Grid's item, `containerComponentId`), else the parent's root layout box (`overlayActorRootBox`, the box that places
+ *   Grid's item, `containerComponentId`), else the Named Slot its slot names (`slotName`), else the parent's root layout box (`overlayActorRootBox`, the box that places
  *   it), else the parent's first root component with an Opacity. A parent with none of these (a 2D Mask or Focus
  *   Target helper, an actor with no 2D element) passes its own inherited multiplier through.
  * - Tint is not inherited.
@@ -23,7 +23,10 @@ export interface OverlayOpacityActor {
   parentId: string | null;
   /** The parent's component that holds this actor by name (a Virtualized List or Grid's generated item); else unset. */
   containerComponentId?: string | null;
-  components: readonly { id: string; classId: string; parentId?: string | null; opacity?: unknown }[];
+  /** The Slot Name its slot asks for: the parent's Named Slot of that name holds it. */
+  slotName?: string;
+  /** `properties` holds a Named Slot's Slot Name. */
+  components: readonly { id: string; classId: string; parentId?: string | null; opacity?: unknown; properties?: Readonly<Record<string, unknown>> }[];
 }
 
 /** For each actor (by id), each component's inherited multiplier (by component id): its ancestors' Opacity, without its own. */
@@ -64,15 +67,15 @@ export function overlayInheritedOpacity(actors: readonly OverlayOpacityActor[]):
     const parent = actor.parentId && actor.parentId !== actor.id ? byId.get(actor.parentId) : undefined;
     if (!parent || actorVisits.has(actor.id)) return 1;
     actorVisits.add(actor.id);
-    const value = containerOpacity(parent, actor.containerComponentId);
+    const value = containerOpacity(parent, actor);
     actorVisits.delete(actor.id);
     actorInherited.set(actor.id, value);
     return value;
   };
 
-  const containerOpacity = (parent: OverlayOpacityActor, containerId: string | null | undefined): number => {
-    const named = containerId ? parent.components.find((component) => component.id === containerId) : undefined;
-    const container = named ?? overlayActorRootBox(parent) ??
+  const containerOpacity = (parent: OverlayOpacityActor, { containerComponentId, slotName }: OverlayOpacityActor): number => {
+    const list = containerComponentId ? parent.components.find((component) => component.id === containerComponentId) : undefined;
+    const container = list ?? overlayNamedSlotComponent(parent.components, slotName) ?? overlayActorRootBox(parent) ??
       parent.components.find((component) => !isAttached(parent, component) && supportsOverlayOpacity(component.classId));
     return container ? effectiveOf(parent, container.id, new Set()) : inheritedOfActor(parent);
   };
@@ -92,11 +95,12 @@ function isAttached(actor: OverlayOpacityActor, component: OverlayOpacityActor["
 }
 
 /** A document actor as the resolver reads it: a generated list item (`virtualizedContainerId`) is held by its list. */
-export function serializedOverlayOpacityActor(actor: Pick<SerializedActor, "id" | "parentId" | "components" | "properties">): OverlayOpacityActor {
+export function serializedOverlayOpacityActor(actor: Pick<SerializedActor, "id" | "parentId" | "components" | "properties" | "layoutSlot">): OverlayOpacityActor {
   return {
     id: actor.id,
     parentId: actor.parentId ?? null,
     containerComponentId: serializedVirtualizedItem(actor.properties)?.containerId ?? null,
-    components: actor.components.map((component) => ({ id: component.id, classId: component.classId, parentId: component.parentId, opacity: component.properties?.opacity })),
+    slotName: normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName,
+    components: actor.components.map((component) => ({ id: component.id, classId: component.classId, parentId: component.parentId, opacity: component.properties?.opacity, properties: component.properties })),
   };
 }

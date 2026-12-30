@@ -8,6 +8,7 @@ import {
   isOverlayScrollClass,
   isUIControl2DClass,
   isVirtualizedOverlayClass,
+  OVERLAY_NAMED_SLOT_CLASS_ID,
   overlayLayoutKey,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
@@ -382,7 +383,7 @@ export class SceneLayerOverlay {
     this.buttonHelpers.noteSlot(actor);
   }
 
-  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
+  /** A write changed the Opacity of a layer actor's component, or what holds the actor or its children (a Slot Name): the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
   }
@@ -659,6 +660,7 @@ export class SceneLayerOverlay {
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
     if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
+    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
       this.applyLayouts();
@@ -870,7 +872,10 @@ export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostD
   "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "convertCanvasLocation" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
-    requestSceneLayerLayout: () => { overlay.requestLayouts(); },
+    requestSceneLayerLayout: (slotted) => {
+      if (slotted) overlay.noteOpacity(slotted);
+      overlay.requestLayouts();
+    },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
     convertCanvasLocation: (target, location, drawn) => overlay.convertCanvasLocation(target, location, drawn),
     sceneLayerScrollOffset: (component) => overlay.scrollOffset(component),
