@@ -28,6 +28,21 @@ describe("SceneLayer controls", () => {
     expect(stepUIControl2DValue(50, -1e308, properties, 30)).toBe(0);
   });
 
+  it("adds up without rounding dust when no Step snaps the value", () => {
+    const steps = (from: number, unit: number, count: number, range = { min: -200, max: 200, step: 0 }) => {
+      const values = [from];
+      for (let index = 0; index < count; index++) values.push(stepUIControl2DValue(values.at(-1)!, 1, range, unit));
+      return values.slice(1);
+    };
+    expect(steps(0, 0.01, 7)).toEqual([0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07]);
+    expect(steps(0.3, -0.1, 4)).toEqual([0.2, 0.1, 0, -0.1]);
+    expect(steps(100.1, -100, 1)).toEqual([0.1]);
+    // What a value holds beyond the unit stays.
+    expect(steps(0.123456789, 1, 1)).toEqual([1.123456789]);
+    expect(steps(1e300, 1e299, 1, { min: 0, max: Number.MAX_VALUE, step: 0 })).toEqual([1.1e300]);
+    expect(steps(1e308, 1e308, 1, { min: 0, max: Number.MAX_VALUE, step: 0 })).toEqual([Number.MAX_VALUE]);
+  });
+
   it("repairs invalid dimensions and range state before pointer interaction", () => {
     const properties = parseUIControl2DProperties("2DRangeSliderComponent", {
       width: 0, height: -1, min: 10, max: -10, lowerValue: 20, upperValue: -30, step: Infinity,
