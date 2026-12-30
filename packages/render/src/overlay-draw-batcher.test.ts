@@ -1364,7 +1364,7 @@ describe("Scene Layer draw batching", () => {
     // Each vertex's red: the first of its twelve style floats, for the batch's twelve vertices.
     const held = () => Array.from(batch.getVertexBuffer("batchColor")!.getData() as Float32Array).filter((_value, index) => index % 12 === 0).slice(0, 12);
     expect(held()).not.toContain(0.25);
-    layerDraws(engine, compositor, 120);
+    layerDraws(engine, compositor, 32);
     const work = sceneDrawBatchWork(scene)!;
     expect({ heals: work.heals, mismatches: work.mismatches, kinds: work.missedKinds }).toEqual({ heals: 1, mismatches: 0, kinds: ["style"] });
     expect(held()).toContain(0.25);
@@ -1425,8 +1425,8 @@ describe("Scene Layer draw batching", () => {
     const batches = drawnMeshes(frame);
     expect(batches.filter((mesh) => mesh.name.startsWith("drawBatch")).length).toBeGreaterThan(3);
     expect(batches.filter((mesh) => !mesh.name.startsWith("drawBatch")).length).toBeGreaterThan(0);
-    // While nothing changes a draw is asked once a round of the check, of 120 frames: here one or two times.
-    const still = gateWork(() => expect(layerDraws(engine, compositor, 120)).toBe(draws));
+    // While nothing changes a draw is asked once a round of the check, of 32 frames: here one or two times.
+    const still = gateWork(() => expect(layerDraws(engine, compositor, 32)).toBe(draws));
     expect(Math.max(...still.values())).toBeLessThanOrEqual(2);
     // A change of the whole Scene's readiness asks for every draw that frame.
     markSceneReadinessDirty(scene, "other");
@@ -1436,14 +1436,14 @@ describe("Scene Layer draw batching", () => {
     expect(sceneDrawBatchWork(scene)!.heals).toBe(0);
   });
 
-  it("checks a few draws of a retained pass at a time, and all of them in 120 passes", async () => {
+  it("checks a few draws of a retained pass at a time, and all of them in 32 passes", async () => {
     const { engine, compositor, scene } = await featureTestHud();
     // From the pass that groups anew on: the frame after it asks for every draw, as the Scene's image page now holds
     // the icons.
     setSceneDrawBatching(scene, false);
     setSceneDrawBatching(scene, true);
     layerDraws(engine, compositor, 2);
-    const perFrame = Array.from({ length: 119 }, () => {
+    const perFrame = Array.from({ length: 31 }, () => {
       let members = 0;
       for (const [name, count] of gateWork(() => layerDraws(engine, compositor, 1))) if (!name.startsWith("drawBatch")) members += count;
       return members;
@@ -1463,7 +1463,7 @@ describe("Scene Layer draw batching", () => {
       return mesh !== batch && gate.call(this, mesh, subMesh, instances);
     });
     // `Mesh.render` asks the Material too, and draws nothing for a no.
-    layerDraws(engine, compositor, 121);
+    layerDraws(engine, compositor, 33);
     expect(sceneDrawBatchWork(scene)!.missedKinds).toEqual(["batchReadiness"]);
   });
 

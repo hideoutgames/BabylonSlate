@@ -29,8 +29,18 @@ import { setUnlitMaterial } from "./unlit-material";
 import { parseLayerComponentProperties, type LayerComponentHost } from "@haptic/core";
 import { tableDrops } from "@haptic/test-kit";
 
+/** How often a layer's safety checks run: a test that counts what a frame costs turns them off (`workOf`). */
+const checks = vi.hoisted(() => ({ interval: 0 }));
+vi.mock("./layer-drawable-meshes", async (load) => {
+  const module = await load<typeof import("./layer-drawable-meshes")>();
+  checks.interval = module.LAYER_FULL_CHECK_INTERVAL;
+  return { ...module, get LAYER_FULL_CHECK_INTERVAL() { return checks.interval; } };
+});
+const checkInterval = checks.interval;
+
 const engines: NullEngine[] = [];
 afterEach(() => {
+  checks.interval = checkInterval;
   verifyLayerDrawLists(false);
   vi.restoreAllMocks();
   for (const engine of engines.splice(0)) engine.dispose();
@@ -123,9 +133,11 @@ const NOTHING = {
  * Counts what `change` and the frames drawn after it cost the layer's visuals: those the render change journal names,
  * those asked whether they are ready (by the cull, a probe or their Material), strict probes, the draw list's and the
  * batcher's work, the texts laid out again, glyph page uploads, and what is written into the batches' buffers (the kind,
- * and the floats from and to).
+ * and the floats from and to). The safety checks, which ask a visual now and then, are off from here on
+ * (`checks`).
  */
 function workOf({ engine, scene, compositor, frames, work }: Awaited<ReturnType<typeof layer>>, texts: Record<string, Mesh> = {}) {
+  checks.interval = Infinity;
   const visuals = new Set<AbstractMesh>(scene.meshes);
   const asked = new Set<string>();
   const note = (mesh: AbstractMesh) => { if (visuals.has(mesh)) asked.add(mesh.name); };
@@ -409,9 +421,9 @@ describe("layer draw list", () => {
     // Bounds replaced without a pose or geometry change: the cull would now leave it out.
     q0.getBoundingInfo().reConstruct(new Vector3(500, 500, 0), new Vector3(501, 501, 0), q0.getWorldMatrix());
     expect(blended(frames())).toEqual(["q1", "q0"]);
-    frames(100);
+    frames(24);
     expect(work().heals).toBe(0);
-    frames(20);
+    frames(8);
     expect(work()).toMatchObject({ heals: 1, mismatches: 0 });
     expect(work().mismatchDetails).toEqual(["group 0 blended: Babylon 1, retained 2, first difference at 1 (none / q0)"]);
     expect(blended(frames())).toEqual(["q1"]);

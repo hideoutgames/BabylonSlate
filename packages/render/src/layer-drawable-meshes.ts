@@ -32,11 +32,10 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
 
 /**
  * Every this many frames what a Scene Layer keeps between frames is compared with the full work it stands for, and
- * healed: this list, the draw list (`layer-draw-list.ts`) and the draw batches (`overlay-draw-batcher.ts`), as render
- * target captures check theirs (`ACTOR_LIST_FULL_CHECK_INTERVAL`). The checks are a safety net: a change that nothing
- * heard shows until the next one, within 2 seconds at 60 frames a second.
+ * healed: this list, the draw list (`layer-draw-list.ts`) and the draw batches (`overlay-draw-batcher.ts`). The checks
+ * are a safety net: a change that nothing heard shows until the next one, about half a second at 60 frames a second.
  */
-export const LAYER_FULL_CHECK_INTERVAL = 120;
+export const LAYER_FULL_CHECK_INTERVAL = 32;
 
 /** How a layer's list was kept: rebuilds, full checks, and the differences they found and healed. */
 export interface LayerDrawableMeshWork {

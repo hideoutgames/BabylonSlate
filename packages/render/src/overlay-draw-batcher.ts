@@ -196,7 +196,7 @@ interface PassRecord {
   listChanged: boolean;
   /** Whether a member moved since: fewer batches may do now. */
   loose: boolean;
-  /** The passes it has drawn so (`TIGHTEN_INTERVAL`). */
+  /** The passes it has drawn so: after `LAYER_FULL_CHECK_INTERVAL` of them it is grouped again if fewer do (`tighten`). */
   loosePasses: number;
   /** Where the order check of a pass whose draws are piled over each other goes on. */
   orderAt: number;
@@ -295,8 +295,6 @@ export interface OverlayBatchWork {
   transparentListChanges: { subMeshes: number; order: number; members: number };
 }
 
-/** Every this many passes one whose members moved is grouped again if fewer batches do now (`tighten`). */
-const TIGHTEN_INTERVAL = 32;
 /** Draws whose order a check round compares with all others where the draws are piled over each other. */
 const ORDER_CHECKS = 8;
 /** Steps a draw, on average, that finding whether moved draws keep the batches' order may take before the pass is grouped anew. */
@@ -1879,7 +1877,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       work.checkedPasses += 1;
     }
     if (!missed) {
-      if (record.loose && (verifies || ++record.loosePasses >= TIGHTEN_INTERVAL)) this.tighten(record);
+      if (record.loose && (verifies || ++record.loosePasses >= LAYER_FULL_CHECK_INTERVAL)) this.tighten(record);
       return;
     }
     if (verifies) work.mismatches += 1;

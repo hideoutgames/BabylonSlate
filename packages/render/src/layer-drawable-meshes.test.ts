@@ -98,7 +98,7 @@ describe("layer drawable meshes", () => {
     expect(names(layerDrawableMeshes(scene))).toEqual(["label", "icon", "added"]);
   });
 
-  it("checks against a full filter while verifying, and every 120th frame otherwise, healing and counting a difference", () => {
+  it("checks against a full filter while verifying, and every 32nd frame otherwise, healing and counting a difference", () => {
     const { engine, scene, label, icon } = make();
     const unheard = (mesh: AbstractMesh) => {
       // A write past every hooked setter: nothing tells the list.
@@ -114,9 +114,9 @@ describe("layer drawable meshes", () => {
         layerDrawableMeshes(scene);
       }
     };
-    frames(100);
+    frames(24);
     expect(names(layerDrawableMeshes(scene))).toEqual(["label", "icon"]);
-    frames(20);
+    frames(8);
     expect(names(layerDrawableMeshes(scene))).toEqual(["icon"]);
     expect(layerDrawableMeshWork(scene)).toMatchObject({ mismatches: 1, extraMembers: 1, missingMembers: 0, misordered: 0 });
 
