@@ -15,6 +15,7 @@ import {
   layerComponentRayHit,
   layerComponentScreenPoint,
   layerComponentTargetSize,
+  layerComponentViewDistance,
   sceneLayerCanvasToLayer,
   LAYER_COMPONENT_MASK_CUTOFF,
   type CameraView,
@@ -128,12 +129,12 @@ export class LayerComponentQuad {
 
   /**
    * Under `node`, sized and placed by the component's Draw Size, Pivot and Pixels per Unit, drawing `texture`; hidden
-   * until it has a drawn target (`shown`) and past Max Draw Distance of `eye`. Exact display colors: the canvas was drawn for display, so the Scene's
+   * until it has a drawn target (`shown`) and past Max Draw Distance of `view`. Exact display colors: the canvas was drawn for display, so the Scene's
    * exposure and tone mapping leave it alone (`imageProcessing: "atlas"`); the world's post-process passes still apply.
    * Translucent blends premultiplied colour and has no fog (fog would tint its transparent texels); Masked and Opaque
    * take fog.
    */
-  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean, eye: Vector3 | null): void {
+  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean, view: CameraView | null): void {
     const mesh = this.mesh;
     if (mesh.isDisposed()) return;
     if (!node || node.isDisposed()) {
@@ -169,7 +170,7 @@ export class LayerComponentQuad {
       this.texture = texture;
       mesh.material = this.material;
     }
-    const inRange = host.maxDrawDistance <= 0 || !eye || Vector3.Distance(eye, mesh.position) <= host.maxDrawDistance;
+    const inRange = host.maxDrawDistance <= 0 || !view || layerComponentViewDistance(mesh.position, view) <= host.maxDrawDistance;
     const enabled = shown && host.visible && !!texture && node.isEnabled() && inRange;
     if (mesh.isEnabled() !== enabled) mesh.setEnabled(enabled);
   }
@@ -239,11 +240,12 @@ export class LayerComponentScreenBackground {
 
 /**
  * Where a World component's quad meets `ray` (the cursor's through the world view), as the core's geometry places it
- * under the component's node: null on a miss, the back of a one-sided quad, or past Max Draw Distance.
+ * under the component's node: null on a miss, the back of a one-sided quad, or past Max Draw Distance. In a 2D view
+ * (`twoD`) the ray's length means nothing: the quad shows or hides as a whole (`LayerComponentQuad.sync`).
  */
-export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComponentHost): LayerComponentQuadHit | null {
+export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComponentHost, twoD = false): LayerComponentQuadHit | null {
   const hit = layerComponentRayHit(ray, nodeWorldPose(node), host);
-  if (!hit || (host.maxDrawDistance > 0 && hit.distance > host.maxDrawDistance)) return null;
+  if (!hit || (!twoD && host.maxDrawDistance > 0 && hit.distance > host.maxDrawDistance)) return null;
   return hit;
 }
 

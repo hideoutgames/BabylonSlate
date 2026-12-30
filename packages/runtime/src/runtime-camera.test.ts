@@ -520,6 +520,24 @@ describe("RuntimeCamera Layer Component projection", () => {
     expect(f.camera.projectCursorToLayerComponent(f.component, f.layer)).toMatchObject({ hit: true, canvasPosition: { x: 200, y: 100 } });
   });
 
+  it.each(["world", "screen"] as const)("counts a %s component's Max Draw Distance along the plane in a 2D view", (space) => {
+    const f = layerFixture(space);
+    // The Layer Camera, 50,000 units in front of the plane, with the component under the cursor at the view's centre.
+    f.camera.possess(null);
+    f.component.setVariable("maxDrawDistance", 300);
+    f.cursor.x = 50;
+    f.cursor.y = 50;
+    const hit = () => f.camera.projectCursorToLayerComponent(f.component, f.layer).hit;
+    expect(hit()).toBe(true);
+    // Its centre moves out of range as its left edge stays under the cursor.
+    f.component.setVariable("drawSize", [1000, 200]);
+    f.component.setVariable("pivot", [0, 0.5]);
+    f.component.owner!.transform.position.x = space === "world" ? -10 : -400;
+    expect(hit()).toBe(false);
+    f.component.setVariable("maxDrawDistance", 0);
+    expect(hit()).toBe(true);
+  });
+
   it("reads Layer Location through the content's Layer Camera, as clicks land, and Canvas Position on the canvas", () => {
     const f = layerFixture("screen");
     f.cursor.x = 60;

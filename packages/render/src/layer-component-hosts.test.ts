@@ -269,6 +269,30 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect([at(500), at(300), at(401)]).toEqual([[false, 0], [true, 1], [false, 0]]);
   });
 
+  it("counts Max Draw Distance along the plane in a 2D view, however far the camera stands from it", () => {
+    const { compositor, create, camera, worldScene, node } = compositorWithWorld(new Vector3(0, 0, 0));
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -1000;
+    camera.orthoRight = camera.orthoTop = 1000;
+    camera.position.z = -50_000;
+    setSceneTwoD(worldScene, true);
+    create("sign", host({ maxDrawDistance: 400 }));
+    create("tag", host({ space: "screen", maxDrawDistance: 400 }));
+    compositor.beforeWorld();
+    const shown = (x: number) => {
+      node.position.x = x;
+      node.computeWorldMatrix(true);
+      compositor.beforeWorld();
+      compositor.render();
+      // 400 pixels show 2000 units: the panel's centre under the pointer.
+      return [worldScene.getMeshByName("layerComponentQuad:sign")!.isEnabled(), compositor.pointerReaches("sign", 200 + x / 5, 200),
+        compositor.sortedLayers().some((layer) => layer.layerId === "tag")];
+    };
+    expect(shown(0)).toEqual([true, true, true]);
+    expect(shown(399)).toEqual([true, true, true]);
+    expect(shown(401)).toEqual([false, false, false]);
+  });
+
   it("hits a World host's button through its quad, unless nearer world geometry hides it", () => {
     const { compositor, create, worldScene } = compositorWithWorld();
     const layer = create("sign", host());
