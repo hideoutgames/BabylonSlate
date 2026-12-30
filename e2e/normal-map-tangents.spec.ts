@@ -89,6 +89,7 @@ test("a one-sided Material shows its outside in every frame while the program of
   expect(held.map(look)).toEqual(["as it was", "as it was", "as it was"]);
   const after = released.map(look), first = after.indexOf("mirrored");
   expect(first).toBeGreaterThanOrEqual(0);
+  expect(after.length - first).toBeGreaterThanOrEqual(4);
   expect(after).toEqual(after.map((_, index) => index < first ? "as it was" : "mirrored"));
 });
 
