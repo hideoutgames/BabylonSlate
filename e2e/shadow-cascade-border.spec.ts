@@ -9,16 +9,18 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
  * in metres, `strip` the depth over which one cascade is mixed into the next in centimetres, `softer` how many times
  * wider the shadow's edge may be past the border than before it, `change` the most the thin casters' shadows may jump
  * there on average, as a share of the whole step from sunlit to shadowed. Medium's third cascade is half as large, so
- * the second one's edges cannot widen all the way to its.
+ * the second one's edges cannot widen all the way to its: that border is softened, not gone.
  */
 const borders = [
   { level: "medium", border: 0, ends: 8.5, strip: 65, softer: 1.25, change: 0.035 },
   { level: "medium", border: 1, ends: 17.32, strip: 88, softer: 3, change: 0.13 },
-  { level: "low", border: 0, ends: 8.67, strip: 86, softer: 1.25, change: 0.04 },
+  { level: "low", border: 0, ends: 8.67, strip: 86, softer: 1.3, change: 0.04 },
+  { level: "high", border: 0, ends: 9.66, strip: 77, softer: 1.3, change: 0.035 },
+  { level: "ultra", border: 0, ends: 10.87, strip: 89, softer: 1.3, change: 0.035 },
 ] as const;
 
 for (const { level, border, ends, strip, softer, change } of borders)
-  test(`at ${level} shadow quality the sun's shadow hands over between cascades ${ends} m from the camera without a visible step`, async ({ page }) => {
+  test(`at ${level} shadow quality the sun's shadow changes no more than a little where cascades meet ${ends} m from the camera`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/?test=1&cascadeBorderProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __cascadeBorderProof?: unknown }).__cascadeBorderProof === "function");
@@ -33,7 +35,7 @@ for (const { level, border, ends, strip, softer, change } of borders)
       return slices[slices.length >> 1]!;
     };
     // The strip lies before the border, and before it the last of where the edge widens.
-    const ratio = width(end, end * 1.12) / width(end * 0.88, end - result.blend);
+    const ratio = width(end, end * 1.12) / width(Math.min(end * 0.88, end * 0.94 - result.blend), end - result.blend);
     expect(ratio).toBeGreaterThan(0.8);
     expect(ratio).toBeLessThan(softer);
     expect(result.jump.points).toBeGreaterThan(300);

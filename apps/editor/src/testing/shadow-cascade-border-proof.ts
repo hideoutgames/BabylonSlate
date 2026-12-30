@@ -29,7 +29,7 @@ const SUN = new Vector3(0.3, -0.6, -0.55).normalize();
 const WALL = new Vector3(Math.sin(0.2), 0, Math.cos(0.2));
 
 export interface CascadeBorderOptions {
-  level: "low" | "medium" | "high";
+  level: "low" | "medium" | "high" | "ultra";
   width: number;
   height: number;
   antiAliasing: AntiAliasingMethod;
@@ -334,7 +334,7 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
 }
 
 /** The border between the first two cascades, or the second and third: where it lies and what the edge does there. */
-export async function runCascadeBorderProof(level: "low" | "medium", border: 0 | 1) {
+export async function runCascadeBorderProof(level: CascadeBorderOptions["level"], border: 0 | 1) {
   const view = await openCascadeBorder({ level, width: 800, height: 600, antiAliasing: "off" });
   try {
     const cascades = view.density(), end = cascades[border]!.end, blend = view.blend() * view.lengths()[border]!;
