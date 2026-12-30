@@ -274,7 +274,7 @@ export class RuntimePropertyWrites {
     }
     // An effect plays where its actor is: assigned again for a move of its component, it would only start anew.
     if (component.classId === "ParticleComponent" && propertyName !== "transform") {
-      this.host.audioParticles().emitParticles(owner, component);
+      this.host.audioParticles().emitParticles(owner, component, propertyName);
     }
     if (component.classId === "AudioComponent") {
       this.host.audioParticles().emitVoiceGain(component);

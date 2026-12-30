@@ -160,6 +160,36 @@ export function onTick(ctx) {
     runtime.stop();
   });
 
+  it.each([
+    { name: "plays a new Particle System at once, whatever Play on Start says", playOnStart: false, before: "playParticles", property: "particleSystemGuid", value: "sys-2", after: true },
+    { name: "plays a new Particle System on a component that was stopped", playOnStart: true, before: "stopParticles", property: "particleSystemGuid", value: "sys-2", after: true },
+    { name: "keeps an effect a script started playing when another property is set", playOnStart: false, before: "playParticles", property: "orderInLayer", value: 4, after: true },
+    { name: "leaves a stopped effect stopped when another property is set", playOnStart: true, before: "stopParticles", property: "retrigger", value: "restart", after: false },
+  ])("$name", async ({ playOnStart, before, property, value, after }) => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1,
+      preferSoftwarePhysics: true,
+      playScene: { name: "Particles", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+        createActor("fx", "Sparks", { classId: "Torch", components: [{ id: "flame", classId: "ParticleComponent", properties: { particleSystemGuid: "sys-1", playOnStart } }] }),
+      ] },
+      onCommand: (command) => commands.push(command),
+    });
+    await runtime.loadScripts([{ assetGuid: "torch-script", classId: "Torch", parentClassId: "Actor", anchors: [], source: `
+export function onTick(ctx) {
+  const flame = ctx.getComponentById(ctx.self, "flame");
+  if (ctx.tickIndex === 0) ctx.callComponentFunction(flame, "${before}", {});
+  if (ctx.tickIndex === 1) ctx.setVariableOn(flame, "${property}", ${JSON.stringify(value)});
+  if (ctx.tickIndex === 2) ctx.log("log", "playing", String(ctx.callComponentFunction(flame, "isParticlesPlaying", {}).playing));
+}`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    expect(commands.filter((command) => command.type === "assignParticle" && command.particleSystemGuid).at(-1)).toMatchObject({ [property]: value, play: after });
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "playing" ? [command.message] : [])).toEqual([String(after)]);
+  });
+
   it("emits assignParticle with a null guid on destroy so Play teardown disposes", () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

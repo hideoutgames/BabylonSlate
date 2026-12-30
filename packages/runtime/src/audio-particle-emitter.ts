@@ -11,6 +11,10 @@ interface AudioParticleEmitterHost {
   slot(actor: Actor): number | undefined;
   frameId(): number;
   emit(command: CommandMessage): void;
+  /** Whether the component's effect plays now. */
+  isParticlePlaying(actor: Actor, component: ActorComponent): boolean;
+  /** A spawned effect that was stopped while its System loaded: the System arrives without playing. */
+  arrivesStopped(actor: Actor): boolean;
 }
 
 /**
@@ -70,12 +74,14 @@ export class AudioParticleEmitter {
   }
 
   /**
-   * Assigns the actor's effects, or only that of `written`, a component whose property a write changed: an assignment
-   * starts an effect anew, and without a System `written` loses its effect.
+   * Assigns the actor's effects, or only that of `written`, a component whose `property` a write changed. An assignment
+   * starts an effect anew: a new System plays at once, any other property leaves an effect that does not play stopped.
+   * Without a System `written` loses its effect.
    */
-  emitParticles(actor: Actor, written?: ActorComponent): void {
+  emitParticles(actor: Actor, written?: ActorComponent, property?: string): void {
     const slotId = this.host.slot(actor);
     if (slotId === undefined) return;
+    const canRun = this.admission.canRun(actor);
     for (const component of actor.components) {
       if (component.destroyed || component.classId !== "ParticleComponent" || (written && component !== written)) {
         continue;
@@ -85,6 +91,8 @@ export class AudioParticleEmitter {
         if (written) this.host.emit({ type: "assignParticle", slotId, actorGuid: actor.guid, componentId: component.guid, particleSystemGuid: null });
         continue;
       }
+      const plays = !written ? component.getVariable("playOnStart") !== false
+        : property === "particleSystemGuid" ? !this.host.arrivesStopped(actor) : this.host.isParticlePlaying(actor, component);
       const sortingLayer = component.getVariable("sortingLayer");
       const orderInLayer = component.getVariable("orderInLayer");
       const retrigger = parseParticleRetrigger(component.getVariable("retrigger"));
@@ -94,7 +102,7 @@ export class AudioParticleEmitter {
         actorGuid: actor.guid,
         componentId: component.guid,
         particleSystemGuid: assetGuid,
-        play: this.admission.canRun(actor) && component.getVariable("playOnStart") !== false,
+        play: canRun && plays,
         sortingLayer:
           typeof sortingLayer === "string" && sortingLayer.trim() !== ""
             ? sortingLayer
@@ -107,7 +115,7 @@ export class AudioParticleEmitter {
         ...(component.getVariable("visible") === false ? { hidden: true } : {}),
         ...particleOverridesField(component),
       });
-      if (component.getVariable("playOnStart") !== false && !this.admission.canRun(actor)) {
+      if (plays && !canRun) {
         this.admission.run(actor, () => this.host.emit({ type: "setParticlePlaying", actorGuid: actor.guid,
           componentId: component.guid, playing: true }));
       }
