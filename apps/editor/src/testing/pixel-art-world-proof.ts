@@ -146,7 +146,7 @@ export async function runWorldMotion(request: WorldRequest & { motion: WorldMoti
     const edges: Record<string, number> = {}, travel: Record<string, number> = {};
     for (const mark of request.marks ?? []) {
       const mesh = shot.held.scene.getMeshByName(mark)!, own = mesh.material;
-      setUnlitMaterial(mesh, { textured: false, backFaceCulling: false, fog: false, role: "world" }, { texture: null, color: [1, 0, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+      setUnlitMaterial(mesh, { textured: false, backFaceCulling: false, fog: false, role: "world" }, { texture: null, color: [1, 0, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
       await settle();
       // Every screen pixel, so a square that slides counts whole.
       const shape = () => {

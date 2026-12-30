@@ -265,7 +265,7 @@ async function captureFarOcclusion(
   });
   surfaces[0]!.material = graphMaterial;
   setUnlitMaterial(surfaces[1]!, { textured: false, backFaceCulling: true, fog: true, role: "world" }, {
-    texture: null, color: [0.5, 0.5, 0.5], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [0.5, 0.5, 0.5], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   const off = await draw();
   effects.ambientOcclusion.enabled = true;
@@ -309,7 +309,7 @@ async function captureReflections(
     return { off, on };
   };
   const unlit = () => setUnlitMaterial(floor, { textured: false, backFaceCulling: true, fog: true, role: "world" }, {
-    texture: null, color: [0.1, 0.1, 0.1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [0.1, 0.1, 0.1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   return {
     pbr: await pair(mirror, "pbr"),

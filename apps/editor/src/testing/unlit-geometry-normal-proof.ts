@@ -75,7 +75,7 @@ async function litMaterial(scene: Scene, name: string, color: readonly number[],
   return compiled.material;
 }
 const unlit = (mesh: Mesh) => setUnlitMaterial(mesh, { textured: false, backFaceCulling: false, fog: false, role: "world" },
-  { texture: null, color: [0.8, 0.8, 0.8], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+  { texture: null, color: [0.8, 0.8, 0.8], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
 
 /** Runs `body` on an Engine of its own, whose unlit programs write their normal turned round where `flipped`. */
 async function withEngine<T>(width: number, height: number, flipped: boolean, body: (engine: Engine, scene: Scene, canvas: HTMLCanvasElement) => Promise<T>): Promise<T> {

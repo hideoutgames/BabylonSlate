@@ -26,7 +26,7 @@ export function createEditorLayerComponentMesh(scene: Scene, name: string, prope
   plane.position.set(quad.offsetX, quad.offsetY, 0);
   const texture = assets?.layerPreviewTexture?.(properties) ?? null;
   setUnlitMaterial(plane, PREVIEW_QUAD, {
-    texture, color: [1, 1, 1], alpha: texture ? 1 : 0.15, cutoff: 0, blend: true, textureAlpha: true, twoSided: true,
+    texture, color: [1, 1, 1], alpha: texture ? 1 : 0.15, cutoff: 0, blend: true, textureAlpha: true,
   });
   if (parsed.space === "screen") {
     root.billboardMode = Mesh.BILLBOARDMODE_ALL;

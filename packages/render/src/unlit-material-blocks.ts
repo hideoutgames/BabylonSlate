@@ -44,8 +44,6 @@ export type UnlitBinding = Readonly<{
   blend: boolean;
   /** The texture's alpha multiplies the surface's (Standard's `useAlphaFromDiffuseTexture` with a texture that has alpha). */
   textureAlpha: boolean;
-  /** Back faces flip the geometry pass's normal (Standard's `twoSidedLighting`). */
-  twoSided: boolean;
   /**
    * An MSDF glyph's field (`UnlitMaterialKey.msdf`, `msdfFieldOf`): its outline colour and width, the atlas's distance
    * range in texels, and the bold weight that moves its edge out. Width and weight are in field units (0: none).
@@ -55,7 +53,7 @@ export type UnlitBinding = Readonly<{
 
 const bindings = new WeakMap<AbstractMesh, UnlitBinding>();
 const DEFAULT_BINDING: UnlitBinding = {
-  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false,
+  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true,
 };
 
 const materialBindings = new WeakMap<object, UnlitBinding>();

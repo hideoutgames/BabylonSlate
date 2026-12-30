@@ -72,7 +72,7 @@ export function applyOverlayUnlitMaterial(
   color: readonly [number, number, number] = [1, 1, 1],
   alpha = 1,
 ): OverlayUnlitFallback {
-  const binding: UnlitBinding = { texture: null, color, alpha, cutoff: 0, blend: false, textureAlpha: false, twoSided: false };
+  const binding: UnlitBinding = { texture: null, color, alpha, cutoff: 0, blend: false, textureAlpha: false };
   const fallback: OverlayUnlitFallback = { binding, apply: (target = mesh) => setUnlitMaterial(target, OVERLAY_UNLIT, binding) };
   fallback.apply();
   return fallback;

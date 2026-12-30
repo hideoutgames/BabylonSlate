@@ -104,7 +104,7 @@ describe("3D Text mesh", () => {
     expect(indices!.length).toBe(12);
     expect(isUnlitMaterial(mesh.material)).toBe(true);
     expect(mesh.material!.backFaceCulling).toBe(false);
-    expect(unlitBinding(mesh)).toMatchObject({ color: [1, 0, 0], twoSided: true, texture: null });
+    expect(unlitBinding(mesh)).toMatchObject({ color: [1, 0, 0], texture: null });
   });
 
   it("builds bundled T with at most four triangles", () => {

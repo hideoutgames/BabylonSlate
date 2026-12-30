@@ -158,7 +158,7 @@ export class NavMeshDebugOverlay {
       data.applyToMesh(mesh);
       setUnlitMaterial(mesh, NAV_FILL_MATERIAL, {
         texture: null, color: [NAVMESH_DEBUG_FILL.r, NAVMESH_DEBUG_FILL.g, NAVMESH_DEBUG_FILL.b], alpha: 0.35, cutoff: 0, blend: true,
-        textureAlpha: false, twoSided: false,
+        textureAlpha: false,
       });
       mesh.renderingGroupId = RENDERING_GROUP.world;
       mesh.enableEdgesRendering();

@@ -16,7 +16,7 @@ afterEach(() => { while (disposers.length) disposers.pop()!(); });
 /** The defines `mesh` draws with in a geometry pass whose one texture is `output`. */
 async function geometryPassDefines(scene: Scene, material: Material | null, output: string): Promise<string> {
   const mesh = MeshBuilder.CreateBox("mesh", {}, scene);
-  if (material) mesh.material = material; else setUnlitMaterial(mesh, { textured: false, backFaceCulling: true, fog: false, role: "world" }, { texture: null, color: [1, 1, 1], alpha: 1, blend: false, cutoff: 0, textureAlpha: false, twoSided: false });
+  if (material) mesh.material = material; else setUnlitMaterial(mesh, { textured: false, backFaceCulling: true, fog: false, role: "world" }, { texture: null, color: [1, 1, 1], alpha: 1, blend: false, cutoff: 0, textureAlpha: false });
   const engine = scene.getEngine(), previous = engine.currentRenderPassId, pass = engine.createRenderPassId("geometry");
   MaterialHelperGeometryRendering.CreateConfiguration(pass).defines[`${output}_INDEX`] = 0;
   disposers.push(() => { MaterialHelperGeometryRendering.DeleteConfiguration(pass); });

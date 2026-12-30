@@ -321,7 +321,7 @@ it("keeps the reflection of unlit Text 3D and sprites, and redraws it once when 
   const sprite = createSpriteQuad(scene, "sprite", { pivot: { x: 0.5, y: 0.5 } });
   sprite.position.set(0.5, 1, 1.5);
   const atlas = new Texture(null, scene);
-  const binding: UnlitBinding = { texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false };
+  const binding: UnlitBinding = { texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true };
   setUnlitMaterial(sprite, { textured: true, backFaceCulling: false, fog: false, role: "world" }, binding);
   // The unlit Materials finish building over the first renders; then the reflection is reused.
   drawsOver(10);

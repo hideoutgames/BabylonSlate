@@ -45,7 +45,7 @@ export async function runSurfaceLightingProof() {
     camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 400; camera.orthoBottom = -400;
     scene.activeCamera = camera;
     const white = RawTexture.CreateRGBATexture(new Uint8Array(16 * 4).fill(255), 4, 4, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
-    const binding: UnlitBinding = { texture: white, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false };
+    const binding: UnlitBinding = { texture: white, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true };
 
     // Left: 2D-lit, a Point light at its left edge reaching 400 units, and a 0.1 Global light everywhere.
     const twoD = MeshBuilder.CreatePlane("two-d", { width: 700, height: 600 }, scene);

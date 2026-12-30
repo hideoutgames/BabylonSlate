@@ -98,7 +98,7 @@ export function createWaterRemovalMesh(scene: Scene, name: string, properties: u
     const [width, height, depth] = waterRemovalExtents(volume);
     const pick = CreateBox(`${name}:pick`, { width, height, depth }, scene);
     setUnlitMaterial(pick, PICK_MATERIAL, {
-      texture: null, color: [0, 0, 0], alpha: 0, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+      texture: null, color: [0, 0, 0], alpha: 0, cutoff: 0, blend: false, textureAlpha: false,
     });
     pick.parent = mesh;
     pick.isPickable = true;

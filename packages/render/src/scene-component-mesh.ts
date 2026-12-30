@@ -119,7 +119,7 @@ function createPivotMarkerMesh(scene: Scene, name: string): Mesh {
   root.isPickable = true;
   // A pale marker, front faces only; editor helpers draw without fog.
   setUnlitMaterial(root, PIVOT_MATERIAL, {
-    texture: null, color: [0.92, 0.93, 0.96], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [0.92, 0.93, 0.96], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   const axes: Array<{
     suffix: string;

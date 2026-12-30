@@ -1670,7 +1670,7 @@ export class SceneLayerCompositor {
     target.hasAlpha = true;
     const input = CreatePlane("sceneLayerPostProcessInput", { size: 2 }, scene);
     const copy = setUnlitMaterial(input, SCENE_LAYER_BLIT, {
-      texture: target, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
+      texture: target, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
     });
     // Over the passes' transparent clear, premultiplied blending (one, one minus source alpha) writes the layers'
     // colour and alpha unchanged, so the passes see exactly what the layers drew. Only this Scene uses this instance.
@@ -1823,7 +1823,7 @@ export class SceneLayerCompositor {
     // The passes' premultiplied colour over the world, which shows through by one minus its coverage. The held
     // composite redraws this Scene, so it composites the same way. Only this Scene uses this instance.
     const blit = setUnlitMaterial(plane, SCENE_LAYER_BLIT, {
-      texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false,
+      texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
     });
     blit.alphaMode = Constants.ALPHA_PREMULTIPLIED;
     // A full-screen composite over whatever the backbuffer's depth holds, which this Scene never clears: Play discards

@@ -62,7 +62,7 @@ export function attachSkeletalControlPreview(root: TransformNode, scene: Scene):
       mesh.alwaysSelectAsActiveMesh = true;
       targets.push(mesh);
     }
-    setUnlitMaterial(mesh, MARKER_MATERIAL, { texture: null, color, alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+    setUnlitMaterial(mesh, MARKER_MATERIAL, { texture: null, color, alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
     mesh.setEnabled(true);
     return mesh;
   };
@@ -83,7 +83,7 @@ export function attachSkeletalControlPreview(root: TransformNode, scene: Scene):
       markEditorHelperMesh(mesh);
       mesh.rotationQuaternion = Quaternion.Identity();
       setUnlitMaterial(mesh, MARKER_MATERIAL, {
-        texture: null, color: COLLIDER_COLOR, alpha: COLLIDER_ALPHA, cutoff: 0, blend: true, textureAlpha: false, twoSided: true,
+        texture: null, color: COLLIDER_COLOR, alpha: COLLIDER_ALPHA, cutoff: 0, blend: true, textureAlpha: false,
       });
       entry = { mesh, key };
       colliders[index] = entry;

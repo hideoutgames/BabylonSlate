@@ -71,7 +71,7 @@ export async function runAntiAliasingProof() {
     const quad = MeshBuilder.CreatePlane("Anti-Aliasing Cutout", { size: 4 }, scene);
     quad.rotation.z = 0.35;
     setUnlitMaterial(quad, { textured: true, backFaceCulling: false, fog: false, role: "world" }, {
-      texture: cutout, color: [1, 1, 1], alpha: 1, cutoff: 0.5, blend: false, textureAlpha: true, twoSided: false,
+      texture: cutout, color: [1, 1, 1], alpha: 1, cutoff: 0.5, blend: false, textureAlpha: true,
     });
     // A sprite's quad: a nearest-sampled 8 × 8 atlas whose white 4 × 4 frame its UVs map, ringed by magenta texels its
     // frame never shows, turned so its edges cross pixels partly.
@@ -85,7 +85,7 @@ export async function runAntiAliasingProof() {
     sprite.updateVerticesData(VertexBuffer.UVKind, new Float32Array([0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0.25, 0.75]));
     sprite.rotation.z = 0.35;
     setUnlitMaterial(sprite, { textured: true, backFaceCulling: false, fog: false, role: "world" }, {
-      texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+      texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
     });
     // A tile's quad: the middle 16 × 16 cell of a nearest-sampled 48 × 48 atlas, framed half a texel in as tiles are and
     // cut at 0.4, about one texel per pixel. A 3-texel magenta ring below the cutoff surrounds its white centre, and
@@ -104,7 +104,7 @@ export async function runAntiAliasingProof() {
     tile.updateVerticesData(VertexBuffer.UVKind, new Float32Array([low, low, high, low, high, high, low, high]));
     tile.rotation.z = 0.35;
     setUnlitMaterial(tile, { textured: true, backFaceCulling: false, fog: false, role: "world" }, {
-      texture: tileAtlas, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false,
+      texture: tileAtlas, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true,
     });
     const show = (subject: "panels" | "cutout" | "sprite" | "tile") => {
       panel.setEnabled(subject === "panels");

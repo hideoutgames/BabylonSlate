@@ -1131,7 +1131,6 @@ export class WorldSpriteBatcher {
         cutoff: 0.4,
         blend: false,
         textureAlpha: true,
-        twoSided: false,
       };
       setUnlitMaterial(mesh, materialKeyFor(batch.lighting), binding);
       batch.boundTexture = batch.texture;

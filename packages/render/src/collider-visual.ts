@@ -231,7 +231,7 @@ export function createDashedEdgesMesh(
   // component meshes can also be parented beneath a collider visual root.
   dash.metadata = { ...dash.metadata, editorColliderVisual: true };
   setUnlitMaterial(dash, COLLIDER_MATERIAL, {
-    texture: null, color: [color.r, color.g, color.b], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [color.r, color.g, color.b], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
   });
   dash.isPickable = options?.pickable === true;
   dash.renderingGroupId = RENDERING_GROUP.world;

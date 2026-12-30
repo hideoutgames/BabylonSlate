@@ -154,7 +154,7 @@ export class LayerComponentQuad {
     const binding = {
       texture, color: [1, 1, 1] as const, alpha: 1,
       cutoff: host.blendMode === "masked" ? LAYER_COMPONENT_MASK_CUTOFF : 0,
-      blend: translucent, textureAlpha: host.blendMode !== "opaque", twoSided: host.twoSided,
+      blend: translucent, textureAlpha: host.blendMode !== "opaque",
     };
     // A Material of its own (its binding is the Material's): made again only for a new key or a new target.
     if (id !== this.materialKey || !this.material || this.texture !== texture) {
