@@ -1,0 +1,32 @@
+import { test } from "@playwright/test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+const S = process.env.PICS!, all = JSON.parse(readFileSync(`${S}/../cand.json`, "utf8"));
+const names = (process.env.CANDS ?? Object.keys(all).join(",")).split(","), mode = process.env.MODE ?? "measure", level = process.env.LEVEL ?? "medium";
+for (const name of names) test(`${level} ${mode} ${name}`, async ({ page }) => {
+  test.setTimeout(400_000);
+  await page.goto("/?test=1&cascadeBorderProof=1");
+  await page.waitForFunction(() => typeof (window as any).__openCascadeBorder === "function");
+  const result = await page.evaluate(async ([level, candidate, mode, shape, aa, dists]) => {
+    const [width, height] = (shape as string).split("x").map(Number);
+    const v = await (window as any).__openCascadeBorder({ level, width, height, antiAliasing: aa }, candidate);
+    try {
+      const cascades = v.density();
+      const base = { cascades, rewritten: v.rewritten(), tiles: v.tiles(), blend: v.blend() * v.lengths()[0] };
+      if (mode === "measure") {
+        const e0 = cascades[0].end, e1 = cascades[1].end;
+        const near = await v.edgeWidths(e0 * 0.4, e0 * 0.8, e0 * 0.05), edge = await v.edgeWidths(e0 * 0.8, e0 * 1.25, e0 * 0.02), far = level === "medium" ? await v.edgeWidths(e1 * 0.75, e1 * 1.25, e1 * 0.05, 80) : [];
+        return { ...base, near, edge, far, jump: await v.jump(0), jump2: level === "medium" ? await v.jump(1) : null };
+      }
+      if (mode === "jump") return { ...base, jump: await v.jump(0), jump2: level === "low" ? await v.jump(1) : await v.jump(1) };
+      if (mode === "cost") return { ...base, cost: await v.cost(600, 25), cost2: await v.cost(400, 25) };
+      const frames: string[] = [];
+      for (const d of dists as number[]) { v.place(d); await v.render(); await v.render(); frames.push(v.canvas.toDataURL("image/png")); }
+      return { ...base, frames };
+    } finally { v.dispose(); }
+  }, [level, all[name], mode, process.env.SHAPE ?? "1024x768", process.env.AA ?? "msaa", (process.env.DISTS ?? "").split(",").map(Number)] as const);
+  const { frames, ...rest } = result as any, tag = `${process.env.TAG ?? level}-${name}`;
+  if (frames) (process.env.DISTS ?? "").split(",").forEach((d, i) => writeFileSync(`${S}/${tag}-${d}.png`, Buffer.from(frames[i].split(",")[1]!, "base64")));
+  else writeFileSync(`${S}/${tag}-${mode}.json`, JSON.stringify(rest));
+});
