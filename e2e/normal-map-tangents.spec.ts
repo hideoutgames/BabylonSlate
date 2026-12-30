@@ -44,6 +44,9 @@ test("a two-sided unlit Material writes the same geometry normal on a mesh a Lat
   expect(quads.length).toBe(10);
   // Each lies in one plane with the first of its side, which nothing mirrors. Eight bits a channel.
   const [front, back] = [quads.find(({ behind }) => !behind)!, quads.find(({ behind }) => behind)!];
+  // The outside: toward the camera, along -Z, on the quads that face it.
+  expect(front.shown[2]).toBeLessThan(-0.5);
+  expect(back.shown[2]).toBeGreaterThan(0.5);
   for (const { name, shown, behind } of quads) {
     expect(Math.hypot(...shown), name).toBeGreaterThan(0.9);
     expect.soft(degrees(shown, (behind ? back : front).shown), name).toBeLessThan(1.5);

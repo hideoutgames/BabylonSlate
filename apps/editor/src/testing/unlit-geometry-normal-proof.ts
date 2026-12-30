@@ -76,7 +76,7 @@ async function withEngine<T>(width: number, height: number, flipped: boolean, bo
   const build = block._buildBlock;
   if (flipped) block._buildBlock = function (state) {
     const result = build.call(this, state), before = state.compilationString;
-    state.compilationString = before.replace("= normalize(cross(dFdx(", "= -normalize(cross(dFdx(");
+    state.compilationString = before.replace("= normalize(cross(dFdy(", "= -normalize(cross(dFdy(");
     if (state.compilationString === before) throw new Error("The unlit surface no longer writes a derivative normal.");
     return result;
   };
