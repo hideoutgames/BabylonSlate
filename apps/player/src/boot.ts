@@ -950,6 +950,13 @@ function initializePlayer(
       if (classes.length !== game.scripts.length || classes.some((script, index) => script !== game.scripts[index])) classes = [...game.scripts];
       return classes;
     },
+    // After what the game waits for, such as the Scene it is changing to.
+    load: (ids, signal) => loadSources(ids, { consumer: "what the game still uses", signal, priority: "background" }),
+    loadFailed: (ids, error) => {
+      const names = requestedAssetNames(ids, (guid) => manifest.assets.find((entry) => entry.guid === guid));
+      console.warn(`[player] What was loaded with ${names} stays loaded, as a load without the rest failed: ${loadFailureReason(error, manifest.assets)}`);
+    },
+    stopped: () => halted,
   });
   const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ scope: { holds: requiredClosure(ids) }, release });
   /** Loads `ids` for the renderer and the game to use as what they name is drawn. Nothing holds it yet. */
@@ -1014,7 +1021,13 @@ function initializePlayer(
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
     // An asset a held scope has prepared stays ready while a preload prepares it again.
     for (const id of preparing) if (sourceScopes.holds(id)) preparing.delete(id);
-    assetStates.publish(changed, (guid) => preparing.has(guid) ? "loading" : resourceFailures.has(guid) ? "failed" : game.assets.getLoadState(guid));
+    assetStates.publish(changed, (guid) => {
+      if (preparing.has(guid)) return "loading";
+      if (resourceFailures.has(guid)) return "failed";
+      const state = game.assets.getLoadState(guid);
+      // The storage says how the newest load of it goes. One that a held scope has prepared is ready whatever that comes to.
+      return (state === "loading" || state === "failed") && sourceScopes.holds(guid) ? "ready" : state;
+    });
   };
   if (game.onSourcesChanged) own(game.onSourcesChanged(() => { if (!halted) { refreshSourceContent(); publishAssetStates(); } }));
   const preloads = createAssetPreloadHost({

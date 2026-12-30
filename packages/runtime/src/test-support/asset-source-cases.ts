@@ -45,6 +45,11 @@ export interface SourceStage {
   load(ids: readonly string[], request: { signal: AbortSignal; onProgress?: (share: number) => void }): Promise<{ guids: Set<string>; release: () => void }>;
   /** Every asset the storage holds for the page, sorted. */
   live(): string[];
+  /**
+   * What the storage says of an asset, as `AssetLoadingService.getLoadState` does for both hosts: `loading` while any load
+   * that names it is under way, and `failed` after one failed, also while another load of it is held, until the next trim (here with the next release of it).
+   */
+  loadState(guid: string): "ready" | "loading" | "failed" | "unloaded";
   /** Whether an asset the page started with was saved since, which only Play can see. */
   savedSinceStart: boolean;
   /** The assets in what the page gives the renderer (`acquireSceneSources`), which each host packs its own way. */
@@ -93,8 +98,14 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   /** What the storage and the renderer hold for the page, one entry per load; a release takes its own entry, once. */
   let held: Array<{ name: string; guids: Set<string> }>;
   let drawn: Array<{ guids: string[] }>;
-  /** Releases of what was released before. */
+  /** Releases of what was released before, or of what the game still used and nothing else held. */
   let faults: string[];
+  /** Every load of the storage, with what ends it. */
+  let loads: Array<{ name: string; signal: AbortSignal }>;
+  let underWay: Set<readonly string[]>;
+  let failedLately: Set<string>;
+  /** What the page warned of, as a developer reads it in the console. */
+  let warned: ReturnType<typeof vi.spyOn>;
   let scripts: Map<string, ScriptBundleEntry>;
   /** What the next loads wait for, in the storage or the renderer, and whether they finish although they were dropped. */
   let gate: Promise<void> | null;
@@ -119,6 +130,11 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     const answered = [...asked].filter(([name]) => worker().answered.has(name));
     return sourceClosure([...answered.flatMap(([, guids]) => guids), ...[...users].flatMap(({ guids }) => guids)]);
   };
+  /** Looks at each release by itself: a gap that a later load closes again would show on screen. */
+  const checkKept = (where: string, guids: Iterable<string>, left: ReadonlySet<string>) => {
+    const used = inUse();
+    for (const guid of guids) if (used.has(guid) && !left.has(guid)) faults.push(`${where} let go of ${guid}, which is in use`);
+  };
   /** Nothing in use is gone, in the storage or the renderer, and nothing was released twice. */
   const check = (when = "") => {
     const live = stage.live(), shown = new Set(drawn.flatMap(({ guids }) => guids));
@@ -137,6 +153,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   const sentScripts = () => worker().controls.flatMap((control) => control.type === "loadScripts" && control.replace ? [control] : []);
   const preload = async (preloadId: string, ...assetGuids: string[]) => {
     asked.set(preloadId, assetGuids);
+    worker().answered.delete(preloadId);
     say({ type: "assetPreload", preloadId, ownerId: `owner-${preloadId}`, assetGuids, priority: "preload" });
     await settle();
   };
@@ -155,6 +172,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   /** An actor's command loads what it names, and holds it until the actor goes. */
   const command = async (guids: readonly string[], fontModes?: ReadonlyMap<string, ReadonlySet<"bitmap">>) =>
     inGame(guids, await page.command(guids, { signal: new AbortController().signal, ...(fontModes ? { fontModes } : {}) }));
+  /** The page is stopped: from here on the game uses nothing. */
+  const stop = () => { stopped = true; page.stop(); };
   const voice = async (guid: string) => inGame([guid], await page.voice(guid));
   const gated = (set: (wait: Promise<void> | null) => void) => {
     let open!: () => void;
@@ -165,7 +184,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   const holdDrawing = () => gated((wait) => { drawGate = wait; });
 
   beforeEach(async () => {
-    log = []; held = []; drawn = []; faults = []; scripts = new Map(); failures = new Map(); present = drawFailure = null;
+    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    log = []; held = []; drawn = []; faults = []; loads = []; underWay = new Set(); failedLately = new Set(); scripts = new Map(); failures = new Map(); present = drawFailure = null;
     gate = drawGate = SourceTestWorker.takes = null;
     finishesLate = stopped = false;
     asked = new Map(); users = new Set();
@@ -184,12 +204,17 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           if (!finishesLate) signal?.throwIfAborted();
           if (drawFailure) throw drawFailure;
           drawn.push(entry);
-          return () => { if (drawn.includes(entry)) drawn.splice(drawn.indexOf(entry), 1); else faults.push(`drawn twice: ${entry.guids.join()}`); };
+          return () => {
+            if (drawn.includes(entry)) drawn.splice(drawn.indexOf(entry), 1); else faults.push(`drawn twice: ${entry.guids.join()}`);
+            checkKept("the renderer", entry.guids, new Set(drawn.flatMap(({ guids }) => guids)));
+          };
         },
         // The renderer lets go of its actors' sources and voices as it goes.
         dispose: () => { stopped = true; for (const user of [...users]) user.release(); },
       }),
       live: () => [...new Set(held.flatMap(({ guids }) => [...guids]))].sort(),
+      loadState: (guid) => [...underWay].some((ids) => ids.includes(guid)) ? "loading" : failedLately.has(guid) ? "failed"
+        : stage.live().includes(guid) ? "ready" : "unloaded",
       scripts: () => {
         const classes = stage.live().filter((guid) => SOURCE_ASSETS[guid]?.type === "Class");
         for (const guid of [...scripts.keys()]) if (!classes.includes(guid)) scripts.delete(guid);
@@ -198,13 +223,28 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       async load(ids, { signal, onProgress }) {
         const name = ids.join("+");
         log.push(`load ${name}`);
+        loads.push({ name, signal });
+        underWay.add(ids);
+        signal.addEventListener("abort", () => { underWay.delete(ids); });
         onProgress?.(0.5);
-        if (gate) await gate;
-        if (!finishesLate) signal.throwIfAborted();
-        for (const id of ids) if (failures.has(id)) { log.push(`fail ${name}`); throw failures.get(id)!; }
+        try {
+          if (gate) await gate;
+          if (!finishesLate) signal.throwIfAborted();
+          for (const id of ids) if (failures.has(id)) {
+            log.push(`fail ${name}`);
+            failedLately.add(id);
+            throw failures.get(id)!;
+          }
+        } finally { underWay.delete(ids); }
+        for (const id of ids) failedLately.delete(id);
         const entry = { name, guids: sourceClosure(ids) };
         held.push(entry);
-        return { guids: entry.guids, release: () => { log.push(`free ${name}`); if (held.includes(entry)) held.splice(held.indexOf(entry), 1); else faults.push(`freed twice: ${name}`); } };
+        return { guids: entry.guids, release: () => {
+          for (const guid of entry.guids) failedLately.delete(guid);
+          log.push(`free ${name}`);
+          if (held.includes(entry)) held.splice(held.indexOf(entry), 1); else faults.push(`freed twice: ${name}`);
+          checkKept("the storage", entry.guids, new Set(held.flatMap(({ guids }) => [...guids])));
+        } };
       },
     };
     page = await start(stage);
@@ -216,8 +256,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   });
   afterEach(async () => {
     try {
-      page.stop();
-      stopped = true;
+      stop();
       await settle();
       holdsNothing();
     } finally {
@@ -385,15 +424,16 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
   });
 
   describe("what stays loaded", () => {
-    it("is shared with a command's load that a held preload covers, until the last of them goes", async () => {
+    it("is shared with a command's load that a held preload covers, and once that one goes is what the command uses", async () => {
       await preload("a", "enemy");
       take();
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await drop("a");
-      // The game's command uses the Texture from what the preload held.
-      expect(stage.live()).toEqual(["enemy", "skin"]);
-      expect(state("skin")).toBe("ready");
+      expect(take()).toEqual(["load skin", "free enemy"]);
+      expect(stage.live()).toEqual(["skin"]);
+      expect(states("skin")).toEqual(["loading", "ready"]);
+      expect(state("enemy")).toBe("unloaded");
       release();
       release();
       await settle();
@@ -457,12 +497,15 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       // The game goes on to another Scene while an actor that outlives this one still shows its Texture.
       await releaseScene(1);
-      expect(stage.live()).toContain("skin");
+      expect(take()).toEqual(["load skin", "free level"]);
+      expect(stage.live()).toEqual(["skin"]);
+      expect(drawn).toEqual([{ guids: ["skin"] }]);
       expect(state("skin")).toBe("ready");
+      expect([state("level"), state("enemy")]).toEqual(["unloaded", "unloaded"]);
       release();
       await settle();
-      expect(stage.live()).toEqual([]);
-      expect(state("level")).toBe("unloaded");
+      holdsNothing();
+      expect(state("skin")).toBe("unloaded");
     });
 
     it("goes in the same order when a Change Scene leaves nothing behind that uses it", async () => {
@@ -515,7 +558,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await releaseScene(1);
-      expect(stage.live()).toEqual(["enemy", "level", "skin"]);
+      expect(take()).toEqual(["load skin", "free level"]);
+      expect(stage.live()).toEqual(["skin"]);
       expect(state("skin")).toBe("ready");
       release();
       await settle();
@@ -532,58 +576,283 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["near"]);
       other();
       await settle();
-      expect(stage.live()).toContain("near");
+      expect(stage.live()).toEqual(["near"]);
+      expect(state("near")).toBe("ready");
       release();
       await settle();
       expect(stage.live()).toEqual([]);
     });
 
-    it("holds everything still in use after each of many loads and releases, some at once, and nothing at the end", async () => {
+    describe("once what loaded it left while commands still use some of it", () => {
+      const GATES = [["the storage", () => holdLoads()], ["the renderer", () => holdDrawing()]] as const;
+      const ENDS = [["stops", false], ["finishes all the same", true]] as const;
+      const LOADS = GATES.flatMap(([where, hold]) => ENDS.map(([how, late]) => [where, how, hold, late] as const));
+
+      it.each(GATES)("stays whole until their own load is through %s", async (_where, hold) => {
+        await requestScene(1, "level");
+        const release = await command(["skin"]);
+        await preload("other", "cry");
+        take();
+        const told = states("skin"), open = hold();
+        await releaseScene(1);
+        expect(take()).toEqual(["load skin"]);
+        // The page tells the game the states of all its assets as it lets go of any.
+        await drop("other");
+        expect(take()).toEqual(["free cry"]);
+        expect(stage.live()).toEqual(["enemy", "level", "skin"]);
+        open();
+        await settle();
+        expect(take()).toEqual(["free level"]);
+        expect(stage.live()).toEqual(["skin"]);
+        expect(states("skin")).toEqual(told);
+        release();
+      });
+
+      it.each(LOADS)("is nothing after a Stop between the two, whose load in %s %s", async (_where, _how, hold, late) => {
+        await requestScene(1, "level");
+        await command(["skin"]);
+        const open = hold();
+        finishesLate = late;
+        await releaseScene(1);
+        take();
+        stop();
+        open();
+        await settle();
+        expect(log.filter((entry) => entry.startsWith("load"))).toEqual([]);
+        expect(warned).not.toHaveBeenCalled();
+        holdsNothing();
+      });
+
+      it("is loaded for nobody when a Stop is what ends its owners", async () => {
+        await requestScene(1, "level");
+        await preload("a", "prop");
+        await command(["skin"]);
+        await command(["rock"]);
+        take();
+        stop();
+        await settle();
+        expect(take().filter((entry) => entry !== "free first").sort()).toEqual(["free level", "free prop"]);
+        holdsNothing();
+      });
+
+      it.each([
+        ["Scene", () => requestScene(1, "level"), () => releaseScene(1)],
+        ["stream", () => requestScene(1, "level", "door"), () => releaseScene(1)],
+        ["preload", () => preload("a", "enemy"), () => drop("a")],
+      ] as const)("goes on by itself for each owner that left, a %s and a preload before the first load is ready", async (_kind, own, leave) => {
+        await own();
+        await preload("b", "prop");
+        const ends = [await command(["skin"]), await command(["rock"])];
+        take();
+        const open = holdLoads();
+        await leave();
+        await drop("b");
+        expect(take()).toEqual(["load skin", "load rock"]);
+        open();
+        await settle();
+        expect(stage.live()).toEqual(["rock", "skin"]);
+        for (const end of ends) end();
+        await settle();
+        holdsNothing();
+      });
+
+      it.each(LOADS)("goes with the actor that ends meanwhile, whose load in %s %s", async (_where, _how, hold, late) => {
+        await requestScene(1, "level");
+        const release = await command(["skin"]);
+        const open = hold();
+        finishesLate = late;
+        await releaseScene(1);
+        release();
+        await settle();
+        // Nothing waits for the load.
+        expect(stage.live().filter((guid) => guid !== "skin")).toEqual([]);
+        open();
+        await settle();
+        holdsNothing();
+        expect(state("skin")).toBe("unloaded");
+        expect(warned).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["the storage", () => { failures.set("skin", new Error("The file is damaged.")); }, "The file is damaged."],
+        ["the renderer", () => { drawFailure = new Error("Device lost."); }, "Device lost."],
+      ] as const)("stays whole when their own load fails in %s, which is said once and not tried again", async (_where, fail, why) => {
+        await requestScene(1, "level");
+        const release = await command(["skin"]), told = states("skin");
+        await preload("other", "cry");
+        take();
+        fail();
+        await releaseScene(1);
+        expect(take().filter((entry) => entry.startsWith("load"))).toEqual(["load skin"]);
+        await drop("other");
+        expect(take()).toEqual(["free cry"]);
+        expect(stage.live()).toEqual(["enemy", "level", "skin"]);
+        expect(state("skin")).toBe("ready");
+        expect(states("skin")).toEqual(told);
+        expect(warned.mock.calls).toEqual([[expect.stringMatching(new RegExp(`Texture "Skin".*${why}`))]]);
+        expect(String(warned.mock.calls[0])).not.toMatch(/\bskin\b/);
+        const other = await command(["enemy"]);
+        other();
+        await settle();
+        expect(take()).toEqual([]);
+        release();
+        await settle();
+        expect(take()).toEqual(["free level"]);
+        holdsNothing();
+        expect(state("skin")).toBe("unloaded");
+      });
+
+      it.each([["first", 0], ["last", 1]] as const)("is loaded once more for a command that comes meanwhile, the older of which ends %s", async (_when, older) => {
+        await requestScene(1, "level");
+        const first = await command(["skin"]);
+        take();
+        const open = holdLoads();
+        await releaseScene(1);
+        const coming = command(["skin"]);
+        await settle();
+        expect(take()).toEqual(["load skin", "load skin"]);
+        open();
+        const second = await coming;
+        await settle();
+        expect(stage.live()).toEqual(["skin"]);
+        const ends = older ? [second, first] : [first, second];
+        ends[0]!();
+        await settle();
+        expect(state("skin")).toBe("ready");
+        ends[1]!();
+        await settle();
+        holdsNothing();
+      });
+
+      it("is loaded once for each list of assets, and goes with the actors of that list", async () => {
+        await preload("a", "enemy", "prop");
+        const skin = await command(["skin"]), rock = await command(["rock"]), again = await command(["skin"]);
+        take();
+        await drop("a");
+        expect(take()).toEqual(["load skin", "load rock", "free enemy+prop"]);
+        skin();
+        await settle();
+        expect(stage.live()).toEqual(["rock", "skin"]);
+        again();
+        await settle();
+        expect(stage.live()).toEqual(["rock"]);
+        rock();
+        await settle();
+        expect(take()).toEqual(["free skin", "free rock"]);
+      });
+
+      it("is not loaded where something else holds it, until that leaves too", async () => {
+        await preload("a", "enemy");
+        const release = await command(["skin"]);
+        await requestScene(1, "level");
+        take();
+        await drop("a");
+        expect(take()).toEqual(["free enemy"]);
+        await releaseScene(1);
+        expect(take()).toEqual(["load skin", "free level"]);
+        release();
+      });
+
+      it("is not loaded while they use all of it", async () => {
+        await preload("a", "enemy");
+        const enemy = await command(["enemy"]), skin = await command(["skin"]);
+        take();
+        await drop("a");
+        expect(take()).toEqual([]);
+        enemy();
+        await settle();
+        expect(take()).toEqual(["load skin", "free enemy"]);
+        skin();
+      });
+    });
+
+    it("holds what is in use and no more after each of many loads and releases, some at once, and nothing at the end", async () => {
       // The same run every time: a small generator draws it. Commands mostly use what a Scene, stream, preload or voice
-      // holds, and those mostly leave first, so that a command is often the last user of what another loaded.
-      let seed = 11;
+      // holds, and those mostly leave first, so that a command is often left with what another loaded.
+      let seed = 31;
       const pick = (count: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * count); };
       type Owner = "preload" | "voice" | "scene" | "stream";
-      /** `loaded` is what this user's own load holds, undefined for a command that shares another's. */
-      type User = { kind: Owner | "command"; uses: string[]; loaded?: (typeof held)[number]; release: () => unknown };
+      type Entry = (typeof held)[number];
+      /** `loaded` is what this user's own load holds; `shares` what a command uses instead, where that is sure. */
+      type User = { kind: Owner | "command"; uses: string[]; loaded?: Entry; shares?: Entry; release: () => unknown };
       const users: User[] = [];
-      /** How often what an owner of each kind loaded stayed for a command after that owner left. */
-      const outlived: Record<Owner, number> = { preload: 0, voice: 0, scene: 0, stream: 0 };
-      let id = 100;
+      const kinds: Owner[] = ["preload", "voice", "scene", "stream"];
+      /** What came of the commands left with what an owner of each kind loaded. */
+      const outcomes = new Map(kinds.map((kind) => [kind, { loaded: 0, moved: 0, aborted: 0, failed: 0 }]));
+      /** What stays whole because a load of the part in use failed. */
+      const whole = new Set<Entry>();
+      let id = 100, warnings = 0;
+      const latest = (name: string) => [...held].reverse().find((entry) => entry.name === name);
       const own = async (kind: Owner) => {
         const name = id++;
         if (kind === "preload") {
           const guid = ["enemy", "boss", "prop", "sign"][pick(4)]!;
           await preload(`mix-${name}`, guid);
-          users.push({ kind, uses: [guid], loaded: held.at(-1), release: () => drop(`mix-${name}`) });
+          users.push({ kind, uses: [guid], loaded: latest(guid), release: () => drop(`mix-${name}`) });
         } else if (kind === "voice") {
           const release = await voice("cry");
-          users.push({ kind, uses: ["cry"], loaded: held.at(-1), release });
-        }
-        else {
+          users.push({ kind, uses: ["cry"], loaded: latest("cry"), release });
+        } else {
           await requestScene(name, "level", kind === "stream" ? `stream-${name}` : undefined);
-          users.push({ kind, uses: ["level"], loaded: held.at(-1), release: () => releaseScene(name) });
+          users.push({ kind, uses: ["level"], loaded: latest("level"), release: () => releaseScene(name) });
         }
       };
       const borrow = async () => {
         const owners = users.filter(({ kind }) => kind !== "command");
         const from = owners.length && pick(5) ? sourceClosure(owners[pick(owners.length)]!.uses) : new Set(["skin", "rock", "near", "face"]);
         const guids = [...from].filter((guid) => guid !== "level");
-        const guid = guids[pick(guids.length)]!, loads = held.length;
-        const release = await command([guid]);
-        users.push({ kind: "command", uses: [guid], ...(held.length > loads ? { loaded: held.at(-1) } : {}), release });
+        const guid = guids[pick(guids.length)]!, before = loads.length;
+        const needed = sourceClosure([guid]), could = held.filter((entry) => [...needed].every((each) => entry.guids.has(each)));
+        // The oldest of the smallest, but for a Model, which not every load that holds it may be shared for.
+        const sure = needed.has("rock") ? could.length === 1 : could.length > 0;
+        const smallest = could.reduce((best: Entry | undefined, entry) => (best && best.guids.size <= entry.guids.size ? best : entry), undefined);
+        const started = page.command([guid], { signal: new AbortController().signal });
+        const itself = loads.length > before;
+        const release = inGame([guid], await started);
+        users.push({ kind: "command", uses: [guid], ...(itself ? { loaded: latest(guid) } : sure ? { shares: smallest } : {}), release });
       };
-      const leave = async (user: User) => {
+      /** `user` leaves, and `meanwhile` runs before what that starts can end. */
+      const leave = async (user: User, meanwhile?: (started: typeof loads) => Promise<void>) => {
         users.splice(users.indexOf(user), 1);
+        const shared = user.loaded && users.some(({ shares }) => shares === user.loaded), before = loads.length;
+        const open = meanwhile && [holdLoads, holdDrawing][pick(2)]!();
         await user.release();
-        // Its own load is still held: only a command that shares it can be why.
-        if (user.kind !== "command" && user.loaded && held.includes(user.loaded)) outlived[user.kind] += 1;
+        await settle();
+        const started = loads.slice(before);
+        await meanwhile?.(started);
+        open?.();
+        await settle();
+        const outcome = user.kind === "command" ? undefined : outcomes.get(user.kind)!;
+        if (!outcome) return;
+        if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
+        else if (started.length) outcome[warned.mock.calls.length > warnings ? "failed" : "loaded"] += 1;
+        else if (shared && !held.includes(user.loaded!)) outcome.moved += 1;
       };
-      const leaver = () => (pick(4) ? users.find(({ kind }) => kind !== "command") : undefined) ?? users[pick(users.length)]!;
-      const kinds: Owner[] = ["preload", "voice", "scene", "stream"];
-      for (let step = 0; step < 160; step++) {
+      const leaver = () => {
+        const left = users.filter(({ kind, loaded }) => kind !== "command" && users.some(({ shares }) => shares && shares === loaded));
+        return (pick(4) ? left[pick(left.length)] : undefined) ?? users[pick(users.length)]!;
+      };
+      /** An owner leaves while something else goes on, or while nothing can be loaded. */
+      const leaveInTrouble = async () => {
+        const user = leaver(), trouble = [0, 0, 0, 1, 1, 1, 2, 3][pick(8)];
+        let coming: Promise<void> | undefined;
+        finishesLate = pick(2) === 0;
+        if (trouble === 0) {
+          if (pick(2)) drawFailure = new Error("Device lost.");
+          else for (const guid of Object.keys(SOURCE_ASSETS)) failures.set(guid, new Error("The file is damaged."));
+          await leave(user);
+          drawFailure = null;
+          failures.clear();
+        } else await leave(user, async (started) => {
+          if (trouble === 1) for (const other of users.filter(({ kind, uses }) => kind === "command" && uses[0] === started[0]?.name)) await leave(other);
+          else if (trouble === 2 && users.length) await leave(leaver());
+          else coming = borrow();
+        });
+        await coming;
+      };
+      for (let step = 0; step < 1200; step++) {
         const owners = users.filter(({ kind }) => kind !== "command").length;
-        if (users.length && pick(4) === 0) {
+        if (users.length && pick(6) === 0) {
           // A preload that is under way while another user leaves, and is itself dropped half the time.
           const open = [holdLoads, holdDrawing][pick(2)]!(), name = `under way ${id++}`, guid = ["enemy", "prop"][pick(2)]!;
           finishesLate = pick(2) === 0;
@@ -594,16 +863,23 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           if (dropped) await drop(name);
           open();
           await settle();
-          if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: [...held].reverse().find(({ name: ids }) => ids === guid), release: () => drop(name) });
-        } else if (users.length > 5 || (users.length > 1 && pick(5) < 2)) await leave(leaver());
+          if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: latest(guid), release: () => drop(name) });
+        } else if (users.length > 2 && pick(5) < 3) await leaveInTrouble();
+        else if (users.length > 6 || (users.length > 1 && pick(5) < 2)) await leave(leaver());
         else if (owners && pick(3)) await borrow();
         else await own(kinds[pick(4)]!);
         await settle(`step ${step}`);
-        const live = stage.live();
+        const live = stage.live(), wanted = sourceClosure(users.flatMap(({ uses }) => uses));
+        // Which one stays whole is not to be seen from here, but for that nobody who loaded it is left.
+        if (warned.mock.calls.length > warnings) for (const entry of held) if (!users.some(({ loaded }) => loaded === entry)) whole.add(entry);
+        warnings = warned.mock.calls.length;
+        for (const entry of whole) if (held.includes(entry)) for (const guid of entry.guids) wanted.add(guid); else whole.delete(entry);
+        expect(live.filter((guid) => !wanted.has(guid)), `step ${step}: held for nobody`).toEqual([]);
+        expect([...new Set(drawn.flatMap(({ guids }) => guids))].sort(), `step ${step}: drawn`).toEqual(live);
         for (const guid of inUse()) if (guid !== "level") expect(state(guid), `step ${step}: ${guid}`).toBe("ready");
         for (const guid of Object.keys(SOURCE_ASSETS)) if (guid !== "world" && !live.includes(guid)) expect(state(guid), `step ${step}: ${guid}`).not.toBe("ready");
       }
-      for (const kind of kinds) expect(outlived[kind], kind).toBeGreaterThanOrEqual(2);
+      for (const [kind, counts] of outcomes) for (const [outcome, count] of Object.entries(counts)) expect(count, `${kind} ${outcome}`).toBeGreaterThanOrEqual(2);
       while (users.length) await leave(leaver());
       await settle();
       holdsNothing();
@@ -624,7 +900,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await drop("a");
-      expect(stage.live()).toEqual(["enemy", "skin"]);
+      expect(stage.live()).toEqual(["skin"]);
       release();
       await settle();
       holdsNothing();
@@ -672,7 +948,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       finishesLate = true;
       await preload("b", "prop");
       await requestScene(2, "level");
-      page.stop();
+      stop();
       open();
       await settle();
       holdsNothing();
@@ -683,11 +959,13 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       for (const type of ["activeScene", "sceneRealized"]) say({ type, sceneAssetGuid: "level", sceneLoadId: 2 });
       for (let i = 0; i < 20 && !present; i++) await settle();
       expect(present).not.toBeNull();
+      // The player's game ends with it.
+      stopped = kind === "player";
       present!(page.graphicsLost());
       await settle();
       // Play's session lives until its overlay stops it.
       expect(stage.live()).toEqual(kind === "play" ? ["enemy", "level", "skin"] : []);
-      page.stop();
+      stop();
       await settle();
       expect(stage.live()).toEqual([]);
     });

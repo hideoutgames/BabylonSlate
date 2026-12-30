@@ -38,7 +38,7 @@ describe("the assets a game in the player loads", () => {
     game.onSourcesChanged = (listener) => { changed = listener; return () => { changed = undefined; }; };
     game.acquireScene = async (guid, request) => ({ ...await load([guid], request), scene });
     game.releaseStartup = () => { stage.log.push("free first"); };
-    vi.spyOn(game.assets, "getLoadState").mockImplementation((guid) => guid === "world" || stage.live().includes(guid) ? "ready" : "unloaded");
+    vi.spyOn(game.assets, "getLoadState").mockImplementation((guid) => guid === "world" ? "ready" : stage.loadState(guid));
     const canvas = document.createElement("canvas");
     document.body.append(canvas);
     vi.spyOn(rendering, "createGameEngine").mockReturnValue(stage.view as unknown as rendering.EngineHandle);
