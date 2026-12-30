@@ -6,6 +6,11 @@ import { describeAssetSources, SOURCE_ASSETS } from "@haptic/runtime/test-suppor
 import { loadGameFromFiles } from "./artifact";
 import { startPlayer } from "./boot";
 
+vi.mock("@haptic/runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@haptic/runtime")>();
+  return { ...actual, createSourceScopes: (await import("@haptic/runtime/test-support/asset-source-cases")).watchSourceScopes(actual.createSourceScopes) };
+});
+
 beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { document.body.replaceChildren(); });
 
