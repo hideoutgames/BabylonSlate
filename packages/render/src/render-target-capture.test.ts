@@ -109,6 +109,24 @@ it("manual capture allocates only on demand, coalesces requests and preserves th
   expect(scene.activeCamera).toBe(camera);
 });
 
+it.each([
+  ["drops a manual request while the capture is disabled", { enabled: false }, 0],
+  ["keeps a manual request until the capture has a Render Target", { renderTargetGuid: null }, 1],
+])("%s, asked for then or before", (_state, off, kept) => {
+  const { captures, settings, root, draws } = host();
+  captures.acquireTexture("texture");
+  const back = () => { captures.configure("capture", settings, () => root); captures.render(); };
+  captures.configure("capture", { ...settings, ...off }, () => root);
+  captures.request("capture"); captures.render(); back();
+  expect(draws).toHaveLength(kept);
+  captures.request("capture");
+  captures.configure("capture", { ...settings, ...off }, () => root);
+  captures.render(); back();
+  expect(draws).toHaveLength(2 * kept);
+  captures.request("capture"); captures.render();
+  expect(draws).toHaveLength(2 * kept + 1);
+});
+
 const texture = (scene: Scene, name: string) => scene.textures.find((entry) => entry.name === name) as RenderTargetTexture | undefined;
 const colourBytes = (type: number) => renderTargetAllocationBytes({ width: 16, height: 8, format: Constants.TEXTUREFORMAT_RGBA, type });
 
