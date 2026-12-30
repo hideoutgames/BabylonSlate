@@ -158,6 +158,34 @@ describe("Move to's On Finished and Result", () => {
     expect(summary(lines)).toEqual(["Then: None", "Finished: Failed"]);
   });
 
+  describe("with a floor 3.5 m above the ground", () => {
+    const quad = (x0: number, x1: number, y0: number, y1: number, half: number) => ({
+      positions: [x0, y0, -half, x1, y1, -half, x1, y1, half, x0, y0, half].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
+    });
+    const low = quad(-10, 10, 0, 0, 10), high = quad(-3, 2.1, 3.5, 3.5, 2);
+    const overhead = { x: 0, y: 3.5 * M, z: 0 };
+
+    it("finishes Failed right under a destination no route leads up to", async () => {
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", overhead, "Finished")]), start: { x: 0, z: 0 }, warnings: true,
+        navmesh: await generateNavMesh(mergeNavBakeMeshes([low, high])),
+      });
+      expect(summary(lines)).toEqual(["warning: nav.unreachable", "Then: None", "Finished: Failed"]);
+    });
+
+    it("walks up a ramp to a destination overhead, and finishes Success there", async () => {
+      let y = 0;
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", overhead, "Finished")]), start: { x: 0, z: 0 }, warnings: true, ticks: 900,
+        navmesh: await generateNavMesh(mergeNavBakeMeshes([low, high, quad(2, 8, 3.5, 0, 2)])),
+        during: (runtime) => { y = runtime.getWorld().findActor("walker")!.transform.position.y; },
+      });
+      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
+      expect(lines[1]!.tick).toBeGreaterThan(200);
+      expect(y).toBeGreaterThan(3 * M);
+    });
+  });
+
   it("finishes the first move Aborted when a second Move to supersedes it, and the second with Success", async () => {
     const first = moveTo("first", at(-4 * M, 4 * M), "First");
     const second = moveTo("second", at(4 * M, -4 * M), "Second");
