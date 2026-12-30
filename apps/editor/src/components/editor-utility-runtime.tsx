@@ -3,6 +3,7 @@ import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { ClassRegistry, type EngineObject } from "@haptic/object-model";
 import { applyClipboardWrite, applyOpenUrl } from "@haptic/render";
 import { deviceEnvironment } from "@haptic/vfs";
+import { engineParentOf } from "@haptic/editor-kit";
 import {
   useDocumentActions,
   useProjectState,
@@ -12,6 +13,7 @@ import { usePlayDiagnosticsActions } from "../context/play-context";
 import {
   createEditorUtilityDelays,
   createEditorUtilityObjects,
+  editorUtilityNotStartedMessage,
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
   editorUtilityBootEvents,
@@ -125,6 +127,9 @@ export function EditorUtilityRuntime() {
       if (cancelled) return;
       const objects = createEditorUtilityObjects(classes, scripts, registeredKey.split("|"));
       objectsRef.current = objects;
+      for (const classId of new Set(registeredKey.split("|"))) {
+        if (classId && !objects.has(classId) && engineParentOf(classId) === undefined) latestRef.current.appendLog(editorUtilityNotStartedMessage(classId));
+      }
       const hasOpenScene = latestRef.current.getOpenDocuments().some(
         (doc) => doc.ref.kind === "scene",
       );
