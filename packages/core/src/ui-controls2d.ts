@@ -151,11 +151,15 @@ export const UI_CONTROL_2D_RANGES = {
   selectedIndex: { min: -1, whole: true },
 } as const satisfies Record<string, ValueRange>;
 
+/** Min and Max as they were set, Min perhaps above Max: what the Inspector shows and graphs read. A control works in the range between the two (`parseUIControl2DProperties`). */
+export function authoredUIControl2DRange(classId: string, source: { readonly min?: unknown; readonly max?: unknown }): { min: number; max: number } {
+  return { min: finite(source.min, 0), max: finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1) };
+}
+
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
-  const authoredMin = finite(source.min, 0);
-  const authoredMax = finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1);
-  const min = Math.min(authoredMin, authoredMax);
-  const max = Math.max(authoredMin, authoredMax);
+  const authored = authoredUIControl2DRange(classId, source);
+  const min = Math.min(authored.min, authored.max);
+  const max = Math.max(authored.min, authored.max);
   const step = numberInRange(source.step, classId === "2DNumericInputComponent" ? 1 : classId === "2DProgressBarComponent" ? 0 : 0.01, UI_CONTROL_2D_RANGES.step);
   const range = { min, max, step };
   const lower = clampUIControl2DValue(finite(source.lowerValue, min), range);

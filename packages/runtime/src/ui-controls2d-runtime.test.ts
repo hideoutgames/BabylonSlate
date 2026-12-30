@@ -124,6 +124,20 @@ describe("SceneLayer control state", () => {
     expect(f.events.map((event) => event.args.value)).toEqual([0.75, 0.25, 0]);
   });
 
+  it("keeps a range as a graph sets it, Minimum before Maximum, and works in the range between the two", () => {
+    const f = fixture(), slider = f.add("2DSliderComponent", { value: 0.5, step: 0 }), range = f.add("2DRangeSliderComponent", { step: 0 });
+    const read = (component: ActorComponent, ...names: string[]) => names.map((name) => component.getVariable(name));
+    for (const component of [slider, range]) { component.setVariable("min", 100); f.runtime.refresh(component); }
+    // Between the two writes the range is 1 to 100, which a value set now is held to.
+    expect(read(slider, "min", "max", "value")).toEqual([100, 1, 1]);
+    expect(f.updates.find((update) => update.id === slider.guid)?.properties).toMatchObject({ min: 1, max: 100, value: 1 });
+    for (const component of [slider, range]) { component.setVariable("max", 200); f.runtime.refresh(component); }
+    expect(read(slider, "min", "max", "value")).toEqual([100, 200, 100]);
+    expect(read(range, "min", "max", "lowerValue", "upperValue")).toEqual([100, 200, 100, 100]);
+    f.input(slider, { value: 150 });
+    expect(read(slider, "min", "max", "value")).toEqual([100, 200, 150]);
+  });
+
   it("edits Unicode text, submits normalized text, and clamps selection when options change", () => {
     const f = fixture(), text = f.add("2DTextInputComponent", { maxLength: 3 }), dropdown = f.add("2DDropdownComponent", { options: ["Low", "High"] });
     f.input(text, { value: "😀\nABCD" });

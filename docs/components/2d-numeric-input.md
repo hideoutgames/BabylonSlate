@@ -16,7 +16,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
 | Width, Height | Size of the control in pixels. Default 400 by 60. |
-| Min, Max | The range. Default 0 to 100. If Min is above Max, the two swap. |
+| Min, Max | The range. Default 0 to 100. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. |
 | Step | Amount each plus or minus tap changes the value. Typed values snap to multiples of it from Min. 0 allows any typed value, and the buttons then change it by 1. Default 1. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Read Only | The player can focus the control but not change the value. Default off. |
