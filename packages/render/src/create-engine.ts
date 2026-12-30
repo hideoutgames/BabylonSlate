@@ -434,11 +434,11 @@ const RESTORED_CONTEXT_SETTLE_MS = 5000;
  */
 const RESTORED_FRAME_MAX_MS = 250;
 /**
- * The longest a loaded Play view keeps its last picture while it waits for its game to begin (`worldCover`), in
- * milliseconds. The first tick follows Begin Play within a few frames; one that takes longer waits for a load of its own,
- * whose loading screen has to draw.
+ * A loaded Play view keeps its last picture until its game has begun (`worldCover`) or says that a blocking load keeps it
+ * from beginning. This is only a guard against a case nobody thought of, in milliseconds: past it the view draws
+ * whatever it waits for, so no fault can leave the picture standing.
  */
-const WORLD_COVER_HOLD_MS = 1000;
+const WORLD_COVER_GUARD_MS = 3000;
 /**
  * A compile hold (`onCompileHold`) pauses Play only once the view has held its image this long, so a
  * brief wait costs no stop; the release is immediate.
@@ -632,9 +632,10 @@ function initializeEngine(
   /**
    * Play: the loaded world draws but does not show until its game has begun, so nobody sees it as the load left it (rest
    * poses, the default camera). `begun` once `sceneBegan` came for this load: the frame that applies the pose sent before
-   * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it. Until `holdUntil`
-   * (`performance.now()`, see `holdPictureForWorld`) the view draws no frame that could not lift the cover, unless one of
-   * the `layers` the load began with (the Scene's own, which the game waits for before it begins) still loads.
+   * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it. The view draws
+   * no frame that could not lift the cover, unless a blocking load holds the game, one of the `layers` the load began with
+   * (the Scene's own, which the game waits for before it begins) still loads, or it is past `holdUntil`
+   * (`performance.now()`, see `holdPictureForWorld`).
    */
   let worldCover: { sceneLoadId: number; begun: boolean; holdUntil: number; layers: Set<string> } | null = null;
   /**
@@ -1078,22 +1079,22 @@ function initializeEngine(
   let idleUntil = 0;
   /**
    * Play: the loaded world waits under its cover for the pose its game begins with, so a frame drawn now would take the
-   * shown picture (a loading screen its game already removed) away with no world in its place. For at most
-   * `WORLD_COVER_HOLD_MS`: a blocking load started in Begin Play keeps the game from beginning, and has a loading screen
-   * of its own to draw.
+   * shown picture (a loading screen its game already removed) away with no world in its place. A blocking load started in
+   * Begin Play keeps the game from beginning, and has a loading screen of its own to draw, so the picture waits only
+   * before and after it.
    */
-  const holdsPictureForWorld = () => worldCover !== null && !worldLoading &&
+  const holdsPictureForWorld = () => worldCover !== null && !worldLoading && !sceneStreamingPaused &&
     !(worldCover.begun && appliedSnapshotIdentity) && performance.now() < worldCover.holdUntil && !worldLayersLoading();
   const worldLayersLoading = () => {
     for (const layerId of worldCover?.layers ?? []) if (layerLoads.get(layerId)?.ready === false) return true;
     return false;
   };
   /**
-   * Starts the hold's time: as the world or a layer of its Scene presents, and as a Scene Layer goes while the world is
-   * still covered. That may be the loading screen of a load that kept the game from beginning for longer than the hold.
+   * Starts the guard's time, as the last thing known to keep the game from beginning ends: the world or a layer of its
+   * Scene presented, a blocking load settled, or the page, whose game stood still while hidden, shows again.
    */
   const holdPictureForWorld = () => {
-    if (worldCover && !worldLoading) worldCover.holdUntil = performance.now() + WORLD_COVER_HOLD_MS;
+    if (worldCover && !worldLoading) worldCover.holdUntil = performance.now() + WORLD_COVER_GUARD_MS;
   };
   const shouldRenderFrame = (now: number, loadingFrame?: boolean) => {
     if (now < idleUntil) return false;
@@ -3684,7 +3685,10 @@ function initializeEngine(
   const onVisibility = () => {
     const hidden = document.visibilityState === "hidden";
     // Shown again: the first game frame carries no elapsed time (the game did not run while hidden).
-    if (!hidden && !scheduler.gateState().documentVisible) gameFrames?.resetClock();
+    if (!hidden && !scheduler.gateState().documentVisible) {
+      gameFrames?.resetClock();
+      holdPictureForWorld();
+    }
     // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
     repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
@@ -4385,7 +4389,6 @@ function initializeEngine(
         layerLoads.delete(command.layerId);
         worldLayers.delete(command.layerId);
         sceneLayerCompositor?.remove(command.layerId);
-        holdPictureForWorld();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -4402,7 +4405,6 @@ function initializeEngine(
         particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
         for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
         sceneLayerCompositor?.clear(true);
-        holdPictureForWorld();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -4765,6 +4767,7 @@ function initializeEngine(
       return { accepted: true };
     },
     setSceneStreamingPaused: (paused: boolean) => {
+      if (sceneStreamingPaused && !paused) holdPictureForWorld();
       sceneStreamingPaused = paused;
       applyPause();
     },
