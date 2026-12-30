@@ -57,7 +57,7 @@ function editorHostServices(
 /** In-process ScriptHost for registered EditorUtilityObject classes. */
 export function EditorUtilityRuntime() {
   const actions = useDocumentActions();
-  const { collectEditorUtilityScripts, getOpenDocuments } = actions;
+  const { compileEditorUtilityScripts, getOpenDocuments } = actions;
   const { projectDocument, projectName } = useProjectState();
   const { projectGuid, assetRegistry } = useRegistryState();
   // What the data reader and authoring API read: actions and the registry.
@@ -69,7 +69,7 @@ export function EditorUtilityRuntime() {
     appendLog,
     metadata: projectDocument?.metadata,
     buildNumber: projectDocument?.settings.appIdentity?.buildNumber ?? 1,
-    collectScripts: collectEditorUtilityScripts,
+    collectScripts: compileEditorUtilityScripts,
     getOpenDocuments,
     documents,
   };

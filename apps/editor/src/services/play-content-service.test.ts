@@ -754,7 +754,7 @@ describe("createPlayContentService", () => {
   });
 });
 
-describe("collectEditorUtilityScripts", () => {
+describe("compileEditorUtilityScripts", () => {
   const position = { x: 0, y: 0 };
   const pins = [{ name: "exec", typeId: "exec", direction: "in" }, { name: "then", typeId: "exec", direction: "out" }];
   const wire = (id: string, source: string, target: string, sourceHandle = "execOut", targetHandle = "execIn") => ({ id, source, target, sourceHandle, targetHandle });
@@ -784,7 +784,7 @@ describe("collectEditorUtilityScripts", () => {
     utility("Hero", "Actor", logGraph("game")),
   ];
   const collect = (editorUtilityObjects: string[]) =>
-    createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
 
   it("loads a listed utility's graph parents and the Editor Function Libraries, and starts only the listed one", async () => {
     const scripts = await collect(["Tools"]);
@@ -830,7 +830,7 @@ describe("collectEditorUtilityScripts", () => {
       code("CodeCaller", "EditorUtilityObject", "export default class CodeCaller extends EditorUtilityObject {\n  override editorStartup() { ForCode.say(); }\n}\n"),
     ];
     const listed = ["Caller", "CodeCaller"];
-    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.collectEditorUtilityScripts();
+    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
     expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     const classes = new ClassRegistry();
     const printed: string[] = [];
@@ -881,7 +881,7 @@ describe("collectEditorUtilityScripts", () => {
     const settings = { settings: { editorUtilityObjects: ["Caller"], saveGame: { definitionGuid: "save" } } } as unknown as ProjectDocument;
     const { playContent } = createPlayContent(assets, undefined, settings);
     const { bundles } = await playContent.compileGameScripts(new Set(["guid-Shared"]));
-    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.collectEditorUtilityScripts();
+    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.compileEditorUtilityScripts();
     const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
     expect(compiled.source).toContain("points: 0, bonus: 0");
     expect(compiled.source).toContain('getSaveField("coins", "float"');

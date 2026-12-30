@@ -632,7 +632,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 
-  const collectEditorUtilityScripts = async (): Promise<
+  const compileEditorUtilityScripts = async (): Promise<
     ScriptBundleEntry[]
   > => {
     const assets = projectService.registry?.list() ?? [];
@@ -1411,7 +1411,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       animGraphChecks.clear();
     },
     compileGameScripts,
-    collectEditorUtilityScripts,
+    compileEditorUtilityScripts,
     collectEditorSpritePayloads,
     collectEditorWaterContent,
     collectEditorRenderTargets,
