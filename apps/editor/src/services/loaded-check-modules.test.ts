@@ -41,7 +41,7 @@ async function setup(open: OpenDocument[] = []) {
   } as unknown as DocumentService;
   return {
     graphChecks: createOpenGraphChecks({ documents, project, projectDocument: () => null }),
-    playContent: createPlayContentService({ documents, project, readAssetChunk: async () => null, projectDocument: () => null, onPreviewScriptsCompiled: () => {} }),
+    playContent: createPlayContentService({ documents, project, readAssetChunk: async () => null, projectDocument: () => null, onGameScriptsCompiled: () => {} }),
   };
 }
 
@@ -72,7 +72,7 @@ it("loads the graph checks once for two open-graph checks", async () => {
 it("loads the script and graph checks once for the open graphs and two Animation Graph checks", async () => {
   const open = [{ ...HERO }];
   const { graphChecks, playContent } = await setup(open);
-  const play = () => playContent.collectPlayPreviewScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
+  const play = () => playContent.compileGameScripts(new Set(["loco"]), undefined, undefined, { checkAnimGraphs: true });
   expect(await loadsOf(["openGraphDiagnostics", "scriptGraphRows"], async () => {
     await graphChecks.check();
     await play();
