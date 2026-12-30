@@ -145,6 +145,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     expect(faults, when).toEqual([]);
   };
   const settle = async (when?: string) => { for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => { setImmediate(resolve); }); check(when); };
+  /** The time after which commands left with what another loaded get their own load. */
+  const pass = async () => { vi.advanceTimersByTime(1000); await settle(); };
   const holdsNothing = () => { expect(stage.live()).toEqual([]); expect(drawn).toEqual([]); };
   const take = () => log.splice(0);
   const states = (guid: string) => worker().controls.flatMap((control) => control.type === "assetLoadStates" ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
@@ -250,6 +252,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     page = await start(stage);
     await settle();
     take();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     // What the page said as it started, such as the player's whole catalog, is no answer to what a case does.
     worker().controls.length = 0;
     worker().told.clear();
@@ -260,6 +263,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       await settle();
       holdsNothing();
     } finally {
+      vi.useRealTimers();
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
@@ -430,6 +434,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await drop("a");
+      await pass();
       expect(take()).toEqual(["load skin", "free enemy"]);
       expect(stage.live()).toEqual(["skin"]);
       expect(states("skin")).toEqual(["loading", "ready"]);
@@ -497,6 +502,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       // The game goes on to another Scene while an actor that outlives this one still shows its Texture.
       await releaseScene(1);
+      await pass();
       expect(take()).toEqual(["load skin", "free level"]);
       expect(stage.live()).toEqual(["skin"]);
       expect(drawn).toEqual([{ guids: ["skin"] }]);
@@ -558,6 +564,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await releaseScene(1);
+      await pass();
       expect(take()).toEqual(["load skin", "free level"]);
       expect(stage.live()).toEqual(["skin"]);
       expect(state("skin")).toBe("ready");
@@ -575,7 +582,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(stage.live()).toEqual(["cry", "near"]);
       const release = await command(["near"]);
       other();
-      await settle();
+      await pass();
       expect(stage.live()).toEqual(["near"]);
       expect(state("near")).toBe("ready");
       release();
@@ -588,6 +595,49 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const ENDS = [["stops", false], ["finishes all the same", true]] as const;
       const LOADS = GATES.flatMap(([where, hold]) => ENDS.map(([how, late]) => [where, how, hold, late] as const));
 
+      it.each([
+        ["in the same turn", async (end: () => void) => { end(); }],
+        ["in a later task", async (end: () => void) => { await settle(); end(); }],
+      ] as const)("is loaded for no actor that goes %s, whose Class load the game drops first", async (_when, goes) => {
+        await preload("a", "enemy", "prop");
+        const skin = await command(["skin"]), rock = await command(["rock"]);
+        take();
+        asked.delete("a");
+        say({ type: "assetPreloadRelease", preloadId: "a" });
+        await goes(() => { skin(); rock(); });
+        await pass();
+        expect(take()).toEqual(["free enemy+prop"]);
+        holdsNothing();
+      });
+
+      it("is loaded only for the command that outlives a Change Scene, not for those of the Scene's own actors", async () => {
+        await preload("a", "prop");
+        await requestScene(1, "level");
+        const actors = [await command(["skin"]), await command(["enemy"]), await command(["enemy", "skin"])], lasting = await command(["skin"]);
+        take();
+        asked.delete("scene 1");
+        say({ type: "sceneSourceReleased", requestId: 1 });
+        for (const end of actors) { await settle(); end(); }
+        expect(take()).toEqual([]);
+        await pass();
+        expect(take()).toEqual(["load skin", "free level"]);
+        expect(stage.live()).toEqual(["prop", "rock", "skin"]);
+        lasting();
+      });
+
+      it("is shared with a new command before it goes, which then gets its own load with the others", async () => {
+        await requestScene(1, "level");
+        const first = await command(["skin"]);
+        await releaseScene(1);
+        take();
+        const second = await command(["enemy", "skin"]);
+        expect(take()).toEqual([]);
+        first();
+        await pass();
+        expect(take()).toEqual(["load enemy+skin", "free level"]);
+        second();
+      });
+
       it.each(GATES)("stays whole until their own load is through %s", async (_where, hold) => {
         await requestScene(1, "level");
         const release = await command(["skin"]);
@@ -595,6 +645,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         take();
         const told = states("skin"), open = hold();
         await releaseScene(1);
+        await pass();
         expect(take()).toEqual(["load skin"]);
         // The page tells the game the states of all its assets as it lets go of any.
         await drop("other");
@@ -611,15 +662,28 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       it.each(LOADS)("is nothing after a Stop between the two, whose load in %s %s", async (_where, _how, hold, late) => {
         await requestScene(1, "level");
         await command(["skin"]);
+        take();
         const open = hold();
         finishesLate = late;
         await releaseScene(1);
-        take();
+        await pass();
+        expect(take()).toEqual(["load skin"]);
         stop();
         open();
         await settle();
         expect(log.filter((entry) => entry.startsWith("load"))).toEqual([]);
         expect(warned).not.toHaveBeenCalled();
+        holdsNothing();
+      });
+
+      it("is loaded for nobody when a Stop comes before their own load starts", async () => {
+        await requestScene(1, "level");
+        await command(["skin"]);
+        await releaseScene(1);
+        take();
+        stop();
+        await pass();
+        expect(take().filter((entry) => entry !== "free first")).toEqual(["free level"]);
         holdsNothing();
       });
 
@@ -630,7 +694,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         await command(["rock"]);
         take();
         stop();
-        await settle();
+        await pass();
         expect(take().filter((entry) => entry !== "free first").sort()).toEqual(["free level", "free prop"]);
         holdsNothing();
       });
@@ -647,6 +711,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const open = holdLoads();
         await leave();
         await drop("b");
+        await pass();
         expect(take()).toEqual(["load skin", "load rock"]);
         open();
         await settle();
@@ -662,6 +727,8 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const open = hold();
         finishesLate = late;
         await releaseScene(1);
+        await pass();
+        expect(loads.at(-1)!.name).toBe("skin");
         release();
         await settle();
         // Nothing waits for the load.
@@ -683,6 +750,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         take();
         fail();
         await releaseScene(1);
+        await pass();
         expect(take().filter((entry) => entry.startsWith("load"))).toEqual(["load skin"]);
         await drop("other");
         expect(take()).toEqual(["free cry"]);
@@ -693,7 +761,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         expect(String(warned.mock.calls[0])).not.toMatch(/\bskin\b/);
         const other = await command(["enemy"]);
         other();
-        await settle();
+        await pass();
         expect(take()).toEqual([]);
         release();
         await settle();
@@ -708,6 +776,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         take();
         const open = holdLoads();
         await releaseScene(1);
+        await pass();
         const coming = command(["skin"]);
         await settle();
         expect(take()).toEqual(["load skin", "load skin"]);
@@ -729,6 +798,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const skin = await command(["skin"]), rock = await command(["rock"]), again = await command(["skin"]);
         take();
         await drop("a");
+        await pass();
         expect(take()).toEqual(["load skin", "load rock", "free enemy+prop"]);
         skin();
         await settle();
@@ -747,8 +817,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         await requestScene(1, "level");
         take();
         await drop("a");
+        await pass();
         expect(take()).toEqual(["free enemy"]);
         await releaseScene(1);
+        await pass();
         expect(take()).toEqual(["load skin", "free level"]);
         release();
       });
@@ -758,9 +830,10 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const enemy = await command(["enemy"]), skin = await command(["skin"]);
         take();
         await drop("a");
+        await pass();
         expect(take()).toEqual([]);
         enemy();
-        await settle();
+        await pass();
         expect(take()).toEqual(["load skin", "free enemy"]);
         skin();
       });
@@ -769,7 +842,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
     it("holds what is in use and no more after each of many loads and releases, some at once, and nothing at the end", async () => {
       // The same run every time: a small generator draws it. Commands mostly use what a Scene, stream, preload or voice
       // holds, and those mostly leave first, so that a command is often left with what another loaded.
-      let seed = 31;
+      let seed = 3;
       const pick = (count: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * count); };
       type Owner = "preload" | "voice" | "scene" | "stream";
       type Entry = (typeof held)[number];
@@ -778,7 +851,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const users: User[] = [];
       const kinds: Owner[] = ["preload", "voice", "scene", "stream"];
       /** What came of the commands left with what an owner of each kind loaded. */
-      const outcomes = new Map(kinds.map((kind) => [kind, { loaded: 0, moved: 0, aborted: 0, failed: 0 }]));
+      const outcomes = new Map(kinds.map((kind) => [kind, { loaded: 0, moved: 0, aborted: 0, failed: 0, early: 0 }]));
       /** What stays whole because a load of the part in use failed. */
       const whole = new Set<Entry>();
       let id = 100, warnings = 0;
@@ -811,14 +884,17 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         const release = inGame([guid], await started);
         users.push({ kind: "command", uses: [guid], ...(itself ? { loaded: latest(guid) } : sure ? { shares: smallest } : {}), release });
       };
-      /** `user` leaves, and `meanwhile` runs before what that starts can end. */
-      const leave = async (user: User, meanwhile?: (started: typeof loads) => Promise<void>) => {
+      /** `user` leaves; `first` runs before its commands get their own loads, and `meanwhile` before those can end. */
+      const leave = async (user: User, { first, meanwhile }: { first?: () => Promise<void>; meanwhile?: (started: typeof loads) => Promise<void> } = {}) => {
         users.splice(users.indexOf(user), 1);
         const shared = user.loaded && users.some(({ shares }) => shares === user.loaded), before = loads.length;
         const open = meanwhile && [holdLoads, holdDrawing][pick(2)]!();
         await user.release();
         await settle();
-        const started = loads.slice(before);
+        await first?.();
+        const since = first ? loads.length : before;
+        await pass();
+        const started = loads.slice(since), left = users.some(({ shares }) => shares === user.loaded);
         await meanwhile?.(started);
         open?.();
         await settle();
@@ -826,7 +902,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
         if (!outcome) return;
         if (started.some(({ signal }) => signal.aborted)) outcome.aborted += 1;
         else if (started.length) outcome[warned.mock.calls.length > warnings ? "failed" : "loaded"] += 1;
-        else if (shared && !held.includes(user.loaded!)) outcome.moved += 1;
+        else if (shared && !held.includes(user.loaded!)) outcome[left ? "moved" : "early"] += 1;
       };
       const leaver = () => {
         const left = users.filter(({ kind, loaded }) => kind !== "command" && users.some(({ shares }) => shares && shares === loaded));
@@ -843,14 +919,25 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           await leave(user);
           drawFailure = null;
           failures.clear();
-        } else await leave(user, async (started) => {
+        } else await leave(user, { meanwhile: async (started) => {
           if (trouble === 1) for (const other of users.filter(({ kind, uses }) => kind === "command" && uses[0] === started[0]?.name)) await leave(other);
           else if (trouble === 2 && users.length) await leave(leaver());
           else coming = borrow();
-        });
+        } });
         await coming;
       };
-      for (let step = 0; step < 1200; step++) {
+      /** An owner leaves, and before its commands get their own loads they go too, as an actor that is destroyed, or others come. */
+      const leaveFirst = async () => {
+        const user = leaver();
+        await leave(user, { first: pick(3) ? async () => {
+          for (const other of users.filter(({ shares }) => shares && shares === user.loaded)) {
+            users.splice(users.indexOf(other), 1);
+            other.release();
+            if (pick(2)) await settle();
+          }
+        } : borrow });
+      };
+      for (let step = 0; step < 1500; step++) {
         const owners = users.filter(({ kind }) => kind !== "command").length;
         if (users.length && pick(6) === 0) {
           // A preload that is under way while another user leaves, and is itself dropped half the time.
@@ -864,7 +951,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
           open();
           await settle();
           if (!dropped) users.push({ kind: "preload", uses: [guid], loaded: latest(guid), release: () => drop(name) });
-        } else if (users.length > 2 && pick(5) < 3) await leaveInTrouble();
+        } else if (users.length > 2 && pick(5) < 4) await (pick(3) ? leaveInTrouble : leaveFirst)();
         else if (users.length > 6 || (users.length > 1 && pick(5) < 2)) await leave(leaver());
         else if (owners && pick(3)) await borrow();
         else await own(kinds[pick(4)]!);
@@ -900,6 +987,7 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       const release = await command(["skin"]);
       expect(take()).toEqual([]);
       await drop("a");
+      await pass();
       expect(stage.live()).toEqual(["skin"]);
       release();
       await settle();

@@ -7,6 +7,13 @@
  * keeps a whole Scene loaded.
  */
 
+/**
+ * How long the sharers of a scope whose last owner left stay on it before they are handed over. An actor's Class load is
+ * dropped before the actor itself goes, in messages of their own, so most sharers go right after the owner: only one that
+ * is still there after this wait gets a load. The storage keeps what is released about as long.
+ */
+const HAND_OVER_DELAY_MS = 1000;
+
 /** What one load holds: everything its assets require, prepared for the renderer and told to the game. */
 export interface SourceScope {
   readonly holds: ReadonlySet<string>;
@@ -48,6 +55,8 @@ interface Held<Scope extends SourceScope> extends LoadedSources<Scope> {
   readonly users: Set<User<Scope>>;
   /** The loads under way for its sharers since its last owner left. While there is one, no further load may share it. */
   readonly replacements: Set<Replacement<Scope>>;
+  /** Runs while its sharers wait for their hand-over. */
+  timer: ReturnType<typeof setTimeout> | undefined;
   /** A load for its sharers failed. They keep it until they leave, and it is not tried again. */
   failed: boolean;
 }
@@ -109,7 +118,7 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     return smallest;
   };
   const add = ({ scope, release }: LoadedSources<Scope>): Held<Scope> => {
-    const held: Held<Scope> = { scope, release, classes: options.classes(), users: new Set(), replacements: new Set(), failed: false };
+    const held: Held<Scope> = { scope, release, classes: options.classes(), users: new Set(), replacements: new Set(), timer: undefined, failed: false };
     scopes.add(held);
     return held;
   };
@@ -142,14 +151,22 @@ export function createSourceScopes<Scope extends SourceScope>(options: SourceSco
     settle(held);
   };
   /**
-   * What a scope comes to once a user left it: released after the last one, handed over once only sharers are left. The
+   * What a scope comes to once a user left it: released after the last one, handed over once only sharers are left and
+   * `HAND_OVER_DELAY_MS` has passed, by what it is then: until then it may be shared as any other. The
    * page's own calls in here may let further users go before they return, so each looks at the scope as it is by then.
    */
   const settle = (held: Held<Scope>) => {
-    if (!held.users.size) { if (scopes.delete(held)) held.release(); return; }
-    if (held.replacements.size || held.failed || options.stopped()) return;
+    if (!held.users.size) {
+      clearTimeout(held.timer);
+      if (scopes.delete(held)) held.release();
+      return;
+    }
+    if (held.timer !== undefined || held.replacements.size || held.failed) return;
     for (const { ids } of held.users) if (!ids) return;
-    handOver(held);
+    held.timer = setTimeout(() => {
+      held.timer = undefined;
+      if (!options.stopped()) handOver(held);
+    }, HAND_OVER_DELAY_MS);
   };
   /**
    * Takes the sharers of a scope without an owner to scopes of what they use: one that is held already, else a load of

@@ -1137,7 +1137,7 @@ describe("player startup and Stop ownership", () => {
     expect(game.audioPayloads.has("jump")).toBe(true);
     releaseSecond();
   });
-  it("shares a held preload for command source loads it covers, holding its sources until none of them uses it", async () => {
+  it("shares a held preload for command source loads it covers, holding its sources until the last of them goes", async () => {
     const { game, canvas, handle } = await fixture(false, undefined, "attenuated");
     sessions.push(startPlayer({ game, canvas }));
     const worker = TestWorker.instances[0]!;
@@ -1157,18 +1157,16 @@ describe("player startup and Stop ownership", () => {
     expect(acquireAssets).not.toHaveBeenCalled();
     expect(handle.acquireSceneSources).toHaveBeenCalledTimes(renderAcquires);
     expect(worker.messages.length).toBe(posted);
-    // The preload goes while an Item uses its sources: they stay until the Item has its own or goes, as here.
+    // The preload goes while an Item holds its sources: they stay until the Item goes.
     const releaseItem = await load(["near"], request());
     worker.command({ channel: "command", payload: { type: "assetPreloadRelease", preloadId: "class" } });
     expect(releasePreloadSources).not.toHaveBeenCalled();
     expect(publishedState(worker, "near")).toBe("ready");
-    expect(acquireAssets.mock.calls).toEqual([[["near"], expect.objectContaining({ priority: "background" })]]);
     releaseItem();
     expect(releasePreloadSources).toHaveBeenCalledTimes(1);
-    expect(acquireAssets.mock.calls[0]![1]!.signal!.aborted).toBe(true);
     // Nothing holds them now: the next Item loads its own.
     (await load(["near"], request()))();
-    expect(acquireAssets).toHaveBeenCalledTimes(2);
+    expect(acquireAssets).toHaveBeenCalledTimes(1);
   });
   it("brings a Custom falloff's Float Curve to the renderer with the Audio that uses it", async () => {
     const { game, canvas, handle } = await fixture(false, undefined, "attenuated");
