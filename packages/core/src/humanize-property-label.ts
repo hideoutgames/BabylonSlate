@@ -30,6 +30,8 @@ function titleCaseWord(word: string): string {
   const key = word.toLowerCase();
   if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
   // Capitals an author typed stay: an acronym this table lacks (`HRTF`) and a member named `HP` read as written.
+  // A lone letter outside the Latin alphabet is a symbol (`π`), which its capital would change.
+  if (/^\p{L}$/u.test(word) && !/^\p{Script=Latin}$/u.test(word)) return word;
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
