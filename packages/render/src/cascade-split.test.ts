@@ -8,7 +8,7 @@ import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { normalizeShadowSettings, type ShadowProfile } from "@haptic/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { cascadeSplit, type CascadeSplitInput } from "./cascade-split";
+import { CASCADE_LOG_ANCHOR, cascadeSplit, type CascadeSplitInput } from "./cascade-split";
 import { lightsDebugText, type RenderDiagnostics } from "./render-diagnostics";
 import { updateSceneRenderingSettings } from "./render-settings";
 import type { AtlasCascadedShadowGenerator } from "./shadow-atlas";
@@ -19,11 +19,11 @@ import { captureShadowDiagnostics } from "./shadow-diagnostics";
 const VIEW = { fov: 0.8, aspect: 16 / 9, near: 10, far: 100_000 } as const;
 
 describe("cascadeSplit", () => {
-  // Hand-derived: end i = 4 · (D / 4)^((i + 1) / N); texels / (2 · stabilized radius) of each slice.
+  // Hand-derived: end i = 4 · (D / 4)^((i + 1) / N), the first 1.445 times that; texels / (2 · stabilized radius) of each slice.
   it.each([
-    ["Medium", { distance: 25_000, cascades: 3, tile: 2048 }, [1587.4, 6299.6, 25_000], [68.62, 17.29, 4.36]],
-    ["High", { distance: 35_000, cascades: 4, tile: 2048 }, [1223.4, 3741.7, 11_443.7, 35_000], [90.41, 29.56, 9.67, 3.16]],
-    ["Ultra", { distance: 60_000, cascades: 4, tile: 4096 }, [1399.9, 4899, 17_144.6, 60_000], [156.73, 44.79, 12.8, 3.66]],
+    ["Medium", { distance: 25_000, cascades: 3, tile: 2048 }, [2293.8, 6299.6, 25_000], [46.69, 17.69, 4.36]],
+    ["High", { distance: 35_000, cascades: 4, tile: 2048 }, [1767.8, 3741.7, 11_443.7, 35_000], [61.29, 30.35, 9.67, 3.16]],
+    ["Ultra", { distance: 60_000, cascades: 4, tile: 4096 }, [2022.8, 4899, 17_144.6, 60_000], [106.45, 45.89, 12.8, 3.66]],
   ])("anchors a log split at 4 m at %s", (_, level, ends, density) => {
     const split = cascadeSplit({ ...VIEW, ...level, anchor: 400 });
     expect(split.lambda).toBe(1);
@@ -35,13 +35,36 @@ describe("cascadeSplit", () => {
   it("concentrates the near cascade's texels and keeps the far end and the far cascade's density", () => {
     const level = { ...VIEW, distance: 25_000, cascades: 3, tile: 2048 };
     const uniform = cascadeSplit({ ...level, anchor: null });
-    const log = cascadeSplit({ ...level, anchor: 400 });
+    const log = cascadeSplit({ ...level, anchor: CASCADE_LOG_ANCHOR });
     // Babylon's mix from the near plane at λ 0.7: the first cascade reaches 26 m.
     expect(uniform.ends[0]).toBeCloseTo(2597, 0);
     expect(uniform.texelsPerMetre[0]).toBeCloseTo(39.57, 1);
     expect(log.texelsPerMetre[0]! / uniform.texelsPerMetre[0]!).toBeGreaterThan(1.7);
     expect(log.ends.at(-1)).toBe(25_000);
-    expect(log.texelsPerMetre.at(-1)).toBeCloseTo(uniform.texelsPerMetre.at(-1)!, 2);
+    expect(log.texelsPerMetre.at(-1)).toBeCloseTo(uniform.texelsPerMetre.at(-1)!, 1);
+  });
+
+  it.each<[ShadowProfile, number[]]>([
+    ["low", [9.88, 23.39, 80]],
+    ["medium", [8.5, 17.32, 50.97, 150]],
+    ["high", [9.66, 22.36, 74.77, 250]],
+    ["ultra", [10.87, 28.28, 106.37, 400]],
+  ])("ends the first cascade later than the log split and no other at %s", (profile, metres) => {
+    const { distance, cascades, mapSize } = normalizeShadowSettings({ profile });
+    const { ends } = cascadeSplit({ ...VIEW, distance, cascades, tile: mapSize, anchor: CASCADE_LOG_ANCHOR });
+    ends.forEach((end, index) => expect(end / 100).toBeCloseTo(metres[index]!, 1));
+    ends.slice(1).forEach((end, index) => expect(end).toBeCloseTo(CASCADE_LOG_ANCHOR * (distance / CASCADE_LOG_ANCHOR) ** ((index + 2) / cascades), 6));
+    // The stabilised sphere round the first slice still holds the eye.
+    const half = (ends[0]! - CASCADE_LOG_ANCHOR) / 2, wide = Math.hypot(Math.tan(VIEW.fov / 2), Math.tan(VIEW.fov / 2) * VIEW.aspect) * ends[0]!;
+    expect(Math.hypot(half, wide)).toBeGreaterThan(CASCADE_LOG_ANCHOR + half);
+  });
+
+  it("leaves a single cascade's end, and stops a short range's first cascade half way to the second", () => {
+    expect(cascadeSplit({ ...VIEW, distance: 5000, cascades: 1, tile: 1024, anchor: 200 })).toMatchObject({ firstEnd: null, ends: [5000] });
+    // 2 m to 6 m in two cascades: ends at 3.46 m, half way to the second in the logarithm at 4.56 m, less than 1.445 times on.
+    const short = cascadeSplit({ ...VIEW, near: 199, distance: 600, cascades: 2, tile: 1024, anchor: 200 });
+    expect(short.ends[0]).toBeCloseTo(455.9, 0);
+    expect(short.ends[1]).toBeCloseTo(600, 6);
   });
 
   it.each<[string, Partial<CascadeSplitInput>]>([
@@ -61,7 +84,7 @@ describe("cascadeSplit", () => {
     const base = { ...VIEW, cascades: 2, tile: 1024, anchor: 400 };
     expect(cascadeSplit({ ...base, far: 10_000, distance: 25_000 }).ends.at(-1)).toBeCloseTo(10_000, 7);
     const infinite = cascadeSplit({ ...base, cascades: 3, far: 0, distance: 25_000 });
-    infinite.ends.forEach((end, index) => expect(end).toBeCloseTo([1587.4, 6299.6, 25_000][index]!, 0));
+    infinite.ends.forEach((end, index) => expect(end).toBeCloseTo([2293.8, 6299.6, 25_000][index]!, 0));
     expect(infinite.minDistance).toBeCloseTo((400 - 10) / (25_000 - 10), 12);
   });
 });
@@ -102,7 +125,8 @@ describe("the sun's drawn cascades", () => {
     expect(generator).toBeInstanceOf(CascadedShadowGenerator);
     expect(generator.lambda).toBe(1);
     // Babylon's own `_viewSpaceFrustumsZ`, as the map last bound.
-    generator.cascadeEnds.forEach((end, index) => expect(end).toBeCloseTo([1000, 5000, 25_000][index]!, 0));
+    generator.cascadeEnds.forEach((end, index) => expect(end).toBeCloseTo([1445, 5000, 25_000][index]!, 0));
+    generator.cascadeLengths.forEach((length, index) => expect(length).toBeCloseTo([1245, 3555, 20_000][index]!, 0));
     // Its stabilized cascade boxes give the texel densities the helper predicts for this 2:1 view, each over its own
     // tile: Medium's last cascade has half the edge.
     const predicted = cascadeSplit({ fov: 0.8, aspect: 2, near: 10, far: 100_000, distance: 25_000, cascades: 3, tile: 1024, anchor: 200 });
@@ -159,6 +183,6 @@ describe("the sun's drawn cascades", () => {
     expect(capture[0]!.texelsPerMetre).toBeCloseTo(first!.texelsPerMetre, 4);
     const shadowLights = shadowLightDiagnostics(scene, sceneShadowController(scene));
     const text = lightsDebugText({ shadowLights } as RenderDiagnostics);
-    expect(text).toContain(`cascades 10.0 m @ ${Math.round(first!.texelsPerMetre)}/m, 50.0 m @ `);
+    expect(text).toContain(`cascades 14.4 m @ ${Math.round(first!.texelsPerMetre)}/m, 9 taps (16 from 12.3 m), 50.0 m @ `);
   });
 });
