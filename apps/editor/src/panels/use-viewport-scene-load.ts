@@ -181,7 +181,7 @@ export function useViewportSceneLoad({
   setSceneLoad,
 }: ViewportSceneLoadDeps): { areaTextureGuids: readonly string[] } {
   const collectors = useViewportAssetCollectors();
-  const { collectPlayTextureBytes, getOpenDocuments } = collectors;
+  const { collectEditorTextureBytes, getOpenDocuments } = collectors;
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const contentScene = shownContent ?? scene;
@@ -377,7 +377,7 @@ export function useViewportSceneLoad({
           }
         }
         const { materials, textureBytes } = viewportAssets;
-        const fontCss = collectors.collectPlayFontCssStacks();
+        const fontCss = collectors.collectEditorFontCssStacks();
         if (!isCurrent()) return;
         await handle.registerFonts(viewportAssets.fontFaceEntries);
         if (!isCurrent()) return;
@@ -613,7 +613,7 @@ export function useViewportSceneLoad({
           const encodings = textureEncodingsRef.current;
           const guids = changedTextureEncodings(applied.textures, encodings);
           if (guids.length > 0) {
-            const bytes = await collectPlayTextureBytes(new Map(), new Map(), guids);
+            const bytes = await collectEditorTextureBytes(new Map(), new Map(), guids);
             if (!isCurrent()) return;
             // Only what the engine reports as now stored this way counts as applied.
             for (const guid of handle.replaceTextureBytes(bytes)) applied.textures.set(guid, encodings.get(guid) ?? "");
@@ -627,7 +627,7 @@ export function useViewportSceneLoad({
         state.running = false;
       }
     })();
-  }, [textureEncodingsKey, viewportAssetsKey, dropReady, engineEpoch, collectPlayTextureBytes, engineRef]);
+  }, [textureEncodingsKey, viewportAssetsKey, dropReady, engineEpoch, collectEditorTextureBytes, engineRef]);
 
   return { areaTextureGuids };
 }

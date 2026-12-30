@@ -234,7 +234,7 @@ export function ParticlePreviewCanvas({
   activeRef.current = active;
   const loopRef = useRef<PreviewFrameLoop | null>(null);
   const play = useOptionalPlay();
-  const { collectPlayMaterialLibrary, collectPlayTextureBytes, collectPlayModelBytes } = useDocumentActions();
+  const { collectEditorMaterialLibrary, collectEditorTextureBytes, collectEditorModelBytes } = useDocumentActions();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const textureByGuid = useCallback(
     (guid: string) => assetRegistry?.getByGuid(guid),
@@ -427,8 +427,8 @@ export function ParticlePreviewCanvas({
     loadedTexturesRef.current = null;
     void (async () => {
       const guids = materialKey ? materialKey.split(",") : [];
-      const docs = collectPlayMaterialLibrary
-        ? await collectPlayMaterialLibrary(undefined, [], guids)
+      const docs = collectEditorMaterialLibrary
+        ? await collectEditorMaterialLibrary(undefined, [], guids)
         : { documents: new Map(), functions: new Map(), textureGuids: [] };
       if (cancelled) return;
       // Keyed before the bytes load, so a header saved meanwhile still reloads.
@@ -439,14 +439,14 @@ export function ParticlePreviewCanvas({
       // Emitters have no Texture; Texture Sample nodes read the Material's textures.
       // Noise nodes read their Textures too.
       const textureGuids = [...new Set([...docs.textureGuids, ...(noiseKey ? noiseKey.split(",") : [])])];
-      const bytes = collectPlayTextureBytes
-        ? await collectPlayTextureBytes(new Map(), new Map(), textureGuids)
+      const bytes = collectEditorTextureBytes
+        ? await collectEditorTextureBytes(new Map(), new Map(), textureGuids)
         : new Map<string, Uint8Array>();
       if (cancelled) return;
       // Mesh Shapes with Source Model spawn on the Model's triangles.
       const modelGuids = modelKey ? modelKey.split(",") : [];
-      const modelBytes = modelGuids.length && collectPlayModelBytes
-        ? await collectPlayModelBytes(null, [], new Set(modelGuids))
+      const modelBytes = modelGuids.length && collectEditorModelBytes
+        ? await collectEditorModelBytes(null, [], new Set(modelGuids))
         : new Map<string, Uint8Array>();
       if (cancelled) return;
       const sources = installTextureBytes(bytes) ?? new Map();
@@ -537,15 +537,15 @@ export function ParticlePreviewCanvas({
     assign,
     attempt,
     replayFinishedRun,
-    collectPlayMaterialLibrary,
-    collectPlayTextureBytes,
+    collectEditorMaterialLibrary,
+    collectEditorTextureBytes,
     engine,
     evaluate,
     look,
     materialKey,
     noiseKey,
     modelKey,
-    collectPlayModelBytes,
+    collectEditorModelBytes,
     showSkybox,
   ]);
 

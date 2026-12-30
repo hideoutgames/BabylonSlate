@@ -11,7 +11,7 @@ const AUDIO_DRAFT_KINDS = ["audio", "sound-attenuation"] as const;
 
 /** Selection helpers need audio metadata only; source clips remain unloaded. */
 export function useEditorAudioDebug(enabled: boolean): PlayAudioLibrary | undefined {
-  const { collectPlayAudio } = useDocumentActions();
+  const { collectEditorAudio } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { registryEpoch } = useRegistryState();
   // Only audio drafts reload the metadata (and re-render this hook's caller);
@@ -19,13 +19,13 @@ export function useEditorAudioDebug(enabled: boolean): PlayAudioLibrary | undefi
   const audioDocuments = useOpenDocumentsOfKinds(AUDIO_DRAFT_KINDS);
   const [library, setLibrary] = useState<PlayAudioLibrary>();
   const draftKey = JSON.stringify(audioDocuments.map((doc) => [doc.id, doc.content]));
-  // collectPlayAudio keeps its identity and reads the project's mixer when it
+  // collectEditorAudio keeps its identity and reads the project's mixer when it
   // runs, so a Project Settings mixer change must reload the metadata itself.
   const audioMixerGuid = projectDocument?.settings.audio.audioMixerGuid ?? null;
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    void collectPlayAudio().then((result) => {
+    void collectEditorAudio().then((result) => {
       if (!cancelled) setLibrary(result.library);
     }).catch((error: unknown) => {
       if (!cancelled) {
@@ -34,6 +34,6 @@ export function useEditorAudioDebug(enabled: boolean): PlayAudioLibrary | undefi
       }
     });
     return () => { cancelled = true; };
-  }, [audioMixerGuid, collectPlayAudio, draftKey, enabled, registryEpoch]);
+  }, [audioMixerGuid, collectEditorAudio, draftKey, enabled, registryEpoch]);
   return enabled ? library : undefined;
 }
