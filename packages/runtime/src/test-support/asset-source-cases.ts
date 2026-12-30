@@ -261,6 +261,23 @@ export function describeAssetSources(kind: SourceHostKind, start: (stage: Source
       expect(take()).toEqual([]);
     });
 
+    it("stay loading while a newer load prepares an asset, whatever a stale one of it comes to", async () => {
+      const draw = holdDrawing();
+      await preload("a", "enemy");
+      const read = holdLoads();
+      await preload("b", "enemy");
+      failures.set("enemy", new Error("The file is damaged."));
+      await drop("a");
+      draw();
+      await settle();
+      expect(states("enemy")).toEqual(["loading"]);
+      expect(states("skin")).toEqual(["loading"]);
+      read();
+      await settle();
+      expect(states("enemy")).toEqual(["loading", "failed"]);
+      expect(states("skin")).toEqual(["loading", "unloaded"]);
+    });
+
     it("stay ready for an asset something holds while another load prepares it, and when that one fails", async () => {
       await preload("a", "enemy");
       await preload("b", "enemy");
