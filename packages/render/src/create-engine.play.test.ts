@@ -1459,11 +1459,11 @@ describe("Play createEngine view", () => {
     handles.push(handle);
     handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "hero", classId: "Actor" });
     handle.applyCommand({ type: "assignMesh", slotId: 1, actorGuid: "hero", meshAssetGuid: null, meshKind: "box", castShadows: false });
-    const pose = (x: number, frameId: number) => {
+    const pose = (x: number, frameId: number, controlVisible = true) => {
       const snapshot = new Float32Array(snapshotFloatCount(4));
       writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 2, scriptMs: 0, physicsMs: 0 });
       writeActorSlot(snapshot, 0, { slotId: 1, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE });
-      writeActorSlot(snapshot, 1, { slotId: 2, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE | SNAPSHOT_FLAG_OVERLAY });
+      writeActorSlot(snapshot, 1, { slotId: 2, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 }, flags: controlVisible ? SNAPSHOT_FLAG_VISIBLE | SNAPSHOT_FLAG_OVERLAY : SNAPSHOT_FLAG_OVERLAY });
       handle.pushSnapshot(snapshot);
     };
     /**
@@ -1675,6 +1675,48 @@ describe("Play createEngine view", () => {
     expect(events).toEqual([]);
     click();
     expect(events).toEqual(["onMouseEnter", "onPressStart", "onPressEnd", "onClick"]);
+  });
+
+  it.each(["removed", "hidden"] as const)("lets go of a loading screen's stick at once when the screen is %s while the picture is held", async (change) => {
+    const axes = new Map<string, number>();
+    const { canvas, handle, pose, frame, load, createLayer, presentLayer, control, begin } = loadedPlayView({ onTouchAxis: (id, value) => axes.set(id, value) });
+    await load(1, () => { createLayer("cover", 1, false); control("cover", { meshKind: "2djoystick", joystick: parseJoystick2DProperties({ radius: 200, joystickRadius: 100, deadZone: 0 }) }); pose(0, 1); });
+    // Loaded before the world presented, as a loading screen is: a blocked game lets it draw here.
+    handle.setSceneStreamingPaused(true);
+    await presentLayer("cover", 1);
+    handle.setSceneStreamingPaused(false);
+    expect((await frame()).drew).toBe(false);
+    canvas.emit("pointerdown", pointerAt(128, 128));
+    canvas.emit("pointermove", pointerAt(150, 128));
+    // It shows, so it still works in the held picture.
+    expect(axes.get("joystick-x")).toBeGreaterThan(0);
+    if (change === "removed") handle.applyCommand({ type: "sceneLayerRemove", layerId: "cover" });
+    else {
+      pose(0, 2, false);
+      expect((await frame()).drew).toBe(false);
+    }
+    // Before the first tick, which would read it.
+    expect(axes.get("joystick-x")).toBe(0);
+    canvas.emit("pointermove", pointerAt(160, 128));
+    expect(axes.get("joystick-x")).toBe(0);
+    begin(1);
+    expect((await frame()).shown).toBe(true);
+    expect(handle.ownsGamePointer(1)).toBe(false);
+  });
+
+  it("delivers a press and a release on a loading screen's control while the picture is held", async () => {
+    const actions: string[] = [];
+    const { canvas, handle, pose, frame, load, createLayer, presentLayer, control } = loadedPlayView({ onSceneLayerControl: ({ action }) => actions.push(action) });
+    const classId = "2DCheckboxComponent";
+    await load(1, () => { createLayer("cover", 1, false); control("cover", { meshKind: "2dcontrol", uiControl: { classId, properties: parseUIControl2DProperties(classId, { width: 400, height: 200 }) } }); pose(0, 1); });
+    handle.setSceneStreamingPaused(true);
+    await presentLayer("cover", 1);
+    handle.setSceneStreamingPaused(false);
+    canvas.emit("pointerdown", pointerAt(128, 128));
+    expect((await frame()).drew).toBe(false);
+    canvas.emit("pointerup", pointerAt(128, 128));
+    expect(actions).toEqual(["focus", "change", "commit"]);
+    expect(handle.ownsGamePointer(1)).toBe(false);
   });
 
   it.each(["a newer load", "its failure", "Stop"] as const)("waits for a covered world's first frame no longer than %s", async (ending) => {
