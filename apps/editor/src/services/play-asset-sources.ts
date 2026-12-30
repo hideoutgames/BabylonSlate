@@ -512,7 +512,7 @@ export async function acquirePlayAssetSources(
 
 /**
  * Play's startup sources: the startup Scene's set (the Scene and the project systems, `prepared`, released when the
- * session leaves that Scene) and the project systems' own set (`persistent`, held for the whole session; null without
+ * session goes to another Scene, or loads that one again after one of its assets was saved) and the project systems' own set (`persistent`, held for the whole session; null without
  * project systems). One compile serves both: the persistent set holds the scripts the Scene's set compiled for the
  * project systems' Classes, the very scripts the session boots with, whenever it read every one of its assets at the
  * revision the Scene's set read and the compile's project-wide inputs are unchanged; otherwise it compiles its own.
