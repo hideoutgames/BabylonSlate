@@ -63,7 +63,7 @@ import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
 import { captureDrawnCameraView } from "./drawn-camera-view";
 import {
-  createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, layerHostScreenView, layerQuadHit, nodeWorldPose,
+  createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, LayerComponentScreenBackground, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
 } from "./layer-component-hosts";
 import { compareSceneLayerStacking, layerComponentRayHit } from "@haptic/core";
@@ -220,6 +220,8 @@ type LayerHost = {
   props: LayerComponentHost;
   target: LayerHostTarget | null;
   quad: LayerComponentQuad | null;
+  /** Screen: its Background Color fill, while its Background Opacity is above 0. */
+  background: LayerComponentScreenBackground | null;
   /** World: the target holds a drawn frame. */
   drawn: boolean;
   /** World: Request Redraw (or a property change) asked for a draw. */
@@ -397,7 +399,7 @@ export class SceneLayerCompositor {
       retirements: new PostProcessRetirement(),
       probedReady: false,
       host: command.host ? {
-        props: { ...command.host }, target: null, quad: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
+        props: { ...command.host }, target: null, quad: null, background: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
       } : null,
     };
     // Bitmap 2D Text built in this Scene rasterises at the layer's scale; a World Layer Component's target is sized by
@@ -407,6 +409,7 @@ export class SceneLayerCompositor {
     layer.viewBounds = this.layerView(layer);
     if (layer.design.sizeMode === "desired") layer.contentChanges = watchContent(scene);
     this.bindHudCamera(layer);
+    this.syncScreenBackground(layer);
     this.byId.set(command.layerId, layer);
     this.sortedCache = null;
     if (isWorldHost(layer)) this.bindWorldHost(layer);
@@ -454,7 +457,27 @@ export class SceneLayerCompositor {
     }
     layer.viewBounds = this.layerView(layer);
     this.bindHudCamera(layer, true);
+    this.syncScreenBackground(layer);
     host.redraw = true;
+  }
+
+  /** A Screen host's Background Color fill under its canvas as it shows now; none for a World host or at opacity 0. */
+  private syncScreenBackground(layer: LayerRecord): void {
+    const host = layer.host;
+    if (!host) return;
+    if (isWorldHost(layer) || !(host.props.backgroundColor[3] > 0)) {
+      if (!host.background) return;
+      layer.depth.ignore(null);
+      host.background.dispose();
+      host.background = null;
+      return;
+    }
+    if (!host.background) {
+      host.background = new LayerComponentScreenBackground(layer.scene, `layerComponentBackground:${layer.layerId}`);
+      layer.depth.ignore(host.background.mesh);
+      host.background.placeBehind(layer.depth.range.hi);
+    }
+    host.background.sync(host.props.backgroundColor, layer.canvas, layer.viewBounds, layer.cameraState);
   }
 
   /** Request Redraw: a World Layer Component's target draws again on the next frame. */
@@ -1043,6 +1066,7 @@ export class SceneLayerCompositor {
         const home = this.layerView(record);
         record.viewBounds = { ...home, center: [home.center[0] + home.width * 4, home.center[1]] };
         this.bindHudCamera(record, true);
+        this.syncScreenBackground(record);
         parked.push(record);
         continue;
       }
@@ -1051,6 +1075,7 @@ export class SceneLayerCompositor {
       const moved = !sameRect(placed.view, record.viewBounds);
       record.viewBounds = placed.view;
       if (moved) this.bindHudCamera(record, true);
+      this.syncScreenBackground(record);
       band.push(record);
     }
     band.sort((a, b) => a.host!.props.zOrder - b.host!.props.zOrder || b.host!.distance - a.host!.distance ||
@@ -1653,6 +1678,7 @@ export class SceneLayerCompositor {
   /** Widens the camera's depth planes to hold what the layer Scene now holds (`OrthographicDepthFit`). */
   private fitDepth(layer: LayerRecord): void {
     layer.depth.update();
+    layer.host?.background?.placeBehind(layer.depth.range.hi);
     layer.depth.apply(layer.camera);
   }
 

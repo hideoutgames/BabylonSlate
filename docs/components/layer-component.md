@@ -23,7 +23,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Pixels per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. 0.01 or more. Default 1. |
 | Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** keeps only its solid parts and hides the rest. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn. Default Translucent. |
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
-| Background Color, Background Opacity | What the canvas shows where nothing is drawn. Default fully transparent. |
+| Background Color, Background Opacity | What the canvas shows where nothing is drawn, beneath the content. Default fully transparent. |
 | Receive Input | Taps, clicks and hover reach Buttons and other controls in the content. Default on. |
 | Max Draw Distance | Hidden beyond this distance from the camera. 0, the default, is no limit. |
 | Update Rate | World only. How often the panel redraws in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. Default Every Frame. |
