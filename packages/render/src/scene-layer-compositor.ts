@@ -1,6 +1,6 @@
 import { hasRenderTransform, renderLayoutWorldBounds, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 import { activeRenderFrameCapture } from "./render-frame-report";
-import { OrthographicDepthFit } from "./ortho-depth-fit";
+import { fitsOrthographicDepth, OrthographicDepthFit } from "./ortho-depth-fit";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { overlayClipAllowsPoint } from "./overlay-layout-render";
@@ -1010,8 +1010,8 @@ export class SceneLayerCompositor {
 
   /**
    * Places the Screen Layer Components for this frame: each one's view moves so its canvas shows where its node
-   * projects through the world camera, at one design pixel per output design pixel; one behind the camera, past its Max
-   * Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
+   * projects through the world camera, at one design pixel per output design pixel; one behind the camera (never in a 2D
+   * view), past its Max Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
    * is loading but not shown still draws once, looking away from its canvas, so its loading presentation completes and
    * its shaders are ready when it shows.
    */
@@ -1019,7 +1019,7 @@ export class SceneLayerCompositor {
     const band: LayerRecord[] = [];
     const parked: LayerRecord[] = [];
     const camera = this.worldCamera();
-    const view = camera ? captureDrawnCameraView(camera, -1) : null;
+    const view = camera ? { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) } : null;
     const output = { width: this.outputWidth, height: this.outputHeight };
     for (const record of this.byId.values()) {
       const host = record.host;

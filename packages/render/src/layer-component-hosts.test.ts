@@ -1,4 +1,5 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -11,6 +12,7 @@ import { layerHostScreenView } from "./layer-component-hosts";
 import { overlayHardCutouts } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { setSceneTwoD } from "./ortho-depth-fit";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 
@@ -324,6 +326,25 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.pickHits(200, 200)).toEqual([]);
     compositor.setHost("near", host({ space: "world" }));
     expect(near.camera.outputRenderTarget).not.toBeNull();
+  });
+
+  it("shows a Screen host in a 2D view wherever the camera stands, a higher Z-Order over a lower one, and not behind a 3D orthographic camera", () => {
+    const { compositor, create, camera, worldScene, node, nodes } = compositorWithWorld(new Vector3(0, 0, -1000));
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -200;
+    camera.orthoRight = camera.orthoTop = 200;
+    const level = new Mesh("actor-4", worldScene);
+    level.computeWorldMatrix(true);
+    nodes.set(4, level);
+    create("raised", host({ space: "screen" }));
+    create("level", host({ space: "screen", ownerSlotId: 4 }));
+    const shown = () => { compositor.render(); return compositor.sortedLayers().map((entry) => entry.layerId); };
+    expect(shown()).toEqual([]);
+    setSceneTwoD(worldScene, true);
+    expect(shown()).toEqual(["level", "raised"]);
+    node.position.z = 1000;
+    node.computeWorldMatrix(true);
+    expect(shown()).toEqual(["raised", "level"]);
   });
 
   it.each([
