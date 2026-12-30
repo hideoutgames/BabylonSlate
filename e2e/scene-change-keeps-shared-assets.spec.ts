@@ -203,8 +203,8 @@ const BACKGROUND_AT = layerPoint(-1400, 700);
 /** Points over the Keeper's box, 600 layer pixels wide. */
 const KEEPER_POINTS = [-200, 0, 200].flatMap((x) => [-200, 0, 200].map((y) => layerPoint(x, y)));
 
-/** Consecutive frames that showed the same: each of the Keeper's points, the background, and when they began and ended. */
-interface Shown { keeper: number[][]; background: number[]; frames: number; from: number; to: number }
+/** Consecutive frames that showed the same: each of the Keeper's points, the and the background. */
+interface Shown { keeper: number[][]; background: number[]; frames: number }
 type SamplingWindow = typeof globalThis & { __keeperSampling?: { runs: Shown[]; stop: boolean } };
 
 /** Reads the game's picture after every animation frame from here on. */
@@ -222,13 +222,19 @@ async function startSampling(canvas: Locator): Promise<void> {
       context.drawImage(element, 0, 0);
       const read = ({ x, y }: { x: number; y: number }) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data];
       const seen = { keeper: points.map(read), background: read(background) };
-      const last = sampling.runs.at(-1), now = performance.now();
-      if (last && JSON.stringify([last.keeper, last.background]) === JSON.stringify([seen.keeper, seen.background])) { last.frames += 1; last.to = now; }
-      else sampling.runs.push({ ...seen, frames: 1, from: now, to: now });
+      const last = sampling.runs.at(-1);
+      if (last && JSON.stringify([last.keeper, last.background]) === JSON.stringify([seen.keeper, seen.background])) last.frames += 1;
+      else sampling.runs.push({ ...seen, frames: 1 });
     };
     requestAnimationFrame(frame);
   }, { points: KEEPER_POINTS, background: BACKGROUND_AT });
 }
+
+/** What the game's renderer holds for the game, by the hook each host's test build has. */
+interface Held { textures: number; models: number; materials: number }
+const held = (canvas: Locator, host: "Play" | "a Preview Build") => canvas.evaluate((_canvas, name) =>
+  (globalThis as unknown as Record<string, { rendering(): { sources: Held } | null }>)[name]!.rendering()!.sources, host === "Play" ? "__hapticPlayTest" : "__hapticPlayerTest");
+const frameCount = (runs: readonly Shown[]) => runs.reduce((sum, run) => sum + run.frames, 0);
 
 const sampled = (canvas: Locator) => canvas.evaluate(() => (globalThis as SamplingWindow).__keeperSampling!.runs);
 
@@ -263,15 +269,20 @@ for (const host of ["Play", "a Preview Build"] as const) {
 
     await canvas.press("Enter");
     await expect.poll(showing, frames).toEqual({ keeper: "green", background: "red" });
+    // The Hall's own beside the Keeper's plain Material: the Banner, four Textures with their Materials, and the Model.
+    const inHall = await held(canvas, host);
+    expect(inHall.textures).toBeGreaterThanOrEqual(5);
+    expect(inHall.models).toBe(1);
+    expect(inHall.materials).toBeGreaterThanOrEqual(6);
 
     await startSampling(canvas);
-    await expect.poll(async () => (await sampled(canvas)).reduce((sum, run) => sum + run.frames, 0), frames).toBeGreaterThan(10);
+    await expect.poll(async () => frameCount(await sampled(canvas)), frames).toBeGreaterThan(10);
     await canvas.press("Enter");
-    // Long enough in the Yard that whatever the Hall alone held is gone: the loader keeps what nobody owns for a second.
-    await expect.poll(async () => {
-      const yard = (await sampled(canvas)).filter((run) => shows(run.background, BLUE));
-      return { frames: yard.reduce((sum, run) => sum + run.frames, 0) > 60, seconds: yard.length > 0 && yard.at(-1)!.to - yard[0]!.from > 5_000 };
-    }, frames).toEqual({ frames: true, seconds: true });
+    // The renderer lets go of what the Hall alone used, all but the Banner the actor still shows and its own plain
+    // Material, and goes on drawing without it.
+    await expect.poll(() => held(canvas, host), { timeout: 30_000 }).toEqual({ textures: 1, models: 0, materials: 2 });
+    const before = frameCount(await sampled(canvas));
+    await expect.poll(async () => frameCount(await sampled(canvas)), frames).toBeGreaterThan(before + 20);
 
     const runs = await sampled(canvas);
     expect(runs.filter((run) => !run.keeper.every((seen) => shows(seen, GREEN))), "frames in which the actor did not show its Texture").toEqual([]);
