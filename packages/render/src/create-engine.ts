@@ -634,13 +634,24 @@ function initializeEngine(
    * poses, the default camera). `begun` once `sceneBegan` came for this load: the frame that applies the pose sent before
    * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it. Until `holdUntil`
    * (`performance.now()`, see `holdPictureForWorld`) the view draws no frame that could not lift the cover, unless one of
-   * the load's own `layers` (the Scene's, which the game waits for before it begins) still loads.
+   * the `layers` the load began with (the Scene's own, which the game waits for before it begins) still loads.
    */
   let worldCover: { sceneLoadId: number; begun: boolean; holdUntil: number; layers: Set<string> } | null = null;
+  /**
+   * The Scene's own layers (its HUD, its Layer Components' layers), which show when its world does: while the world loads or
+   * waits under its cover they draw before the frame is cleared, so their programs are ready, and take no input until a
+   * frame that shows them was presented. Those of a Scene the game leaves go with its world.
+   */
+  const worldLayers = new Set<string>();
+  const worldLayersHidden = () => worldLoading || worldCover !== null;
+  const layerHidden = (layerId: string) => worldLayers.has(layerId) && worldLayersHidden();
   /** Whether a frame that shows the current world load was presented, or that load failed: nothing waits for it any more. */
   let worldShownSettled = false;
   /** `whenWorldShown` callers of the current world load. */
   const worldShownWaiters: Array<() => void> = [];
+  /** Whether a layer is there for the player to use: loaded, and in the presented picture where the Scene owns it. */
+  const layerTakesInput = (layerId: string) => layerLoads.get(layerId)?.ready !== false &&
+    !(worldLayers.has(layerId) && (worldLayersHidden() || !worldShownSettled));
   const settleWorldShown = () => {
     worldShownSettled = true;
     for (const resolve of worldShownWaiters.splice(0)) resolve();
@@ -1827,6 +1838,8 @@ function initializeEngine(
         // pixels instead, but not the world, nor a World Layer Component in it.
         enlargedPixels: (worldHost) => pixelatedUpscaling(playOutput) && (worldHost || lockedNativeScale === 1),
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
+        isLayerHidden: layerHidden,
+        takesInput: layerTakesInput,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
         preparePostProcessScene: (layerScene) => {
           followSceneRenderSettings(layerScene, scene);
@@ -1900,7 +1913,7 @@ function initializeEngine(
   };
   const overlayPointerState = createOverlayPointerState();
   const joysticks = new Joystick2DInput(
-    id => layerLoads.get(id)?.ready === false ? undefined : sceneLayerCompositor?.layers().find(layer => layer.layerId === id),
+    id => !layerTakesInput(id) ? undefined : sceneLayerCompositor?.layers().find(layer => layer.layerId === id),
     pointerCanvas,
     (controlId, value) => options.onTouchAxis?.(controlId, value),
   );
@@ -1911,6 +1924,7 @@ function initializeEngine(
     event => { options.onSceneLayerControl?.(event); scheduler.invalidate("selection"); },
     canvas,
     options.onSceneLayerFocusNavigate,
+    layerTakesInput,
   );
   onRollback(() => uiControls.reset());
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
@@ -3410,12 +3424,20 @@ function initializeEngine(
       // its output and then turned incoherent (readiness changed during the draw) shows that whole frame instead
       // (`registered-view-admission.ts`).
       if (!coherentFrame && !worldDrewOutput && registeredView) holdPresentedImage(engine, registeredView);
-      if (worldCover) {
-        // Under the cover the world only draws: the layers, a loading screen among them, show over the clear colour, as in
-        // the loading frames before.
-        if (worldCover.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
-        // Also a frame found incoherent once the world had drawn its output, which may reach the canvas.
-        else if (coherentFrame || worldDrewOutput) engine.clear(scene.clearColor, true, true, true);
+      if (worldCover?.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
+      if (worldLayersHidden()) {
+        // The Scene's own layers draw with its world, where neither shows: the clear takes both.
+        if (sceneLayerCompositor && !layersHidden) {
+          enterDrawPass(engine, "layers", true);
+          try {
+            sceneLayerCompositor.renderHidden(presentingLayers, (layerId, draw, fallback) => drawOwner(`layer:${layerId}`, draw, fallback));
+          } finally {
+            leaveDrawPass(engine);
+          }
+        }
+        // The other layers, a loading screen among them, show over the clear colour. Also in a frame found incoherent once
+        // the world had drawn its output, which may reach the canvas.
+        if (coherentFrame || worldDrewOutput) engine.clear(scene.clearColor, true, true, true);
       }
       joysticks.refresh();
       uiControls.refresh();
@@ -3734,7 +3756,7 @@ function initializeEngine(
     options,
     pointerCanvas,
     sceneLayerCompositor,
-    layerLoads,
+    layerTakesInput,
     overlayLayouts,
     acceptsGameInput,
     joysticks,
@@ -4332,7 +4354,10 @@ function initializeEngine(
       }
       if (command.type === "sceneLayerCreate") {
         // Those made once the world presented, in Begin Play, are none the game waits for.
-        if (worldLoading && command.ownerSceneGuid !== null && command.ownerSceneGuid === worldSceneAssetGuid) worldCover?.layers.add(command.layerId);
+        if (command.ownerSceneGuid !== null && command.ownerSceneGuid === worldSceneAssetGuid) {
+          worldLayers.add(command.layerId);
+          if (worldLoading) worldCover?.layers.add(command.layerId);
+        }
         const layer = sceneLayerCompositor?.create(command);
         // Layers follow the world view's project settings (Water) but keep full
         // quality whatever the tier (`pinFullRenderQuality`).
@@ -4358,6 +4383,7 @@ function initializeEngine(
         particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) === command.layerId);
         cancelPresentation(new Error("SceneLayer was removed."), `layer:${command.layerId}`);
         layerLoads.delete(command.layerId);
+        worldLayers.delete(command.layerId);
         sceneLayerCompositor?.remove(command.layerId);
         holdPictureForWorld();
         syncPlayComposition();
@@ -4371,6 +4397,7 @@ function initializeEngine(
           overlayLayouts.remove(layerId);
           cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
           layerLoads.delete(layerId);
+          worldLayers.delete(layerId);
         }
         particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
         for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
