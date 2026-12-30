@@ -31,7 +31,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 ## Notes
 
 - Scene Layers only.
-- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. Text that is not a number is ignored.
+- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. A comma counts as the decimal point. Text that is not a number is ignored.
 - Tap the + button at the upper right to add one Step, and the - button below it to subtract one.
 - With focus, left and right on the keyboard or a gamepad change the value by one Step, and up and down move the focus. <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
 - A **Focus Left** or **Focus Right** neighbor is only used while the control is Read Only.
