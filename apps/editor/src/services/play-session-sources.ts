@@ -408,9 +408,10 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     loaded: ({ preloadId, assetGuids }) => { preparingPreloads.delete(preloadId); publishAssetStates(assetGuids, "ready"); },
     failing: ({ assetGuids }) => { for (const guid of assetGuids) if (publishedAssetStates.get(guid) !== "ready") failedAssets.add(guid); },
     dropped: ({ preloadId, assetGuids }) => {
-      const prepared = preparingPreloads.get(preloadId) ?? [];
+      const prepared = [...new Set([...assetGuids, ...preparingPreloads.get(preloadId) ?? []])];
       preparingPreloads.delete(preloadId);
-      if (options.getAssetLoadState) publishAssetStates([...new Set([...assetGuids, ...prepared])], "unloaded", true);
+      if (options.getAssetLoadState) publishAssetStates(prepared, "unloaded", true);
+      else publishUnlessReady(prepared, "unloaded");
     },
     repeated: "ignore",
     waitersFirst: true,

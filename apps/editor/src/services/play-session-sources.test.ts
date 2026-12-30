@@ -191,6 +191,24 @@ describe("Play source tracker: asset load states", () => {
     expect(states("broken").at(-1)).toBe("failed");
   });
 
+  it("says that a preload failed, and that what it requires is unloaded, in a session that cannot ask the storage", async () => {
+    const posted: ControlMessage[] = [];
+    const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
+    const sources = createPlaySourceTracker({
+      options: { acquireAssetSources: vi.fn(async (_guids: readonly string[], { onRequired }: { onRequired?: (guids: ReadonlySet<string>) => void }) => {
+        onRequired?.(new Set(["enemy", "skin"]));
+        throw new Error("The file is damaged.");
+      }) } as unknown as PlaySessionOptions,
+      handle: {} as unknown as EngineHandle, worker: () => worker,
+      runtime: () => null, stopped: () => false, loadControl: () => { throw new Error("unused"); },
+    });
+    const states = (guid: string) => posted.flatMap((control) => control.type === "assetLoadStates"
+      ? control.states.filter((entry) => entry.guid === guid).map((entry) => entry.state) : []);
+    sources.receive({ type: "assetPreload", preloadId: "a", ownerId: "loader", assetGuids: ["enemy"], priority: "preload" });
+    await vi.waitFor(() => expect(posted.some((control) => control.type === "assetPreloadResult" && !control.success)).toBe(true));
+    expect([states("enemy"), states("skin")]).toEqual([["loading", "failed"], ["loading", "unloaded"]]);
+  });
+
   it("publishes no state a command source load or its release leaves as the runtime holds it", async () => {
     const posted: ControlMessage[] = [];
     const worker = { postControl: (control: ControlMessage) => posted.push(control) } as unknown as GameWorkerHost;
