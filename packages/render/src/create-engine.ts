@@ -3527,6 +3527,8 @@ function initializeEngine(
       // Nothing was submitted: the canvas already shows this frame, so there is nothing to copy or to wait for.
       presentationStats.repeated += 1;
       stepRepeated = true;
+      // The one it repeats may have shown the world without being presented (found incoherent after it drew).
+      if (frameShowsWorldLoad !== null) presentedWorldLoad = frameShowsWorldLoad;
       frameBackpressure.withdraw();
       framePresented = true;
     } else frameCopyReady = true;
