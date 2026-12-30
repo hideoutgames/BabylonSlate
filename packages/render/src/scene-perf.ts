@@ -164,7 +164,7 @@ function meshShaderVariantKey(mesh: Mesh, material: Material, useInstances: bool
   const flags =
     (useInstances ? 1 : 0) |
     (mesh.hasThinInstances ? 2 : 0) |
-    (mesh.instances.length > 0 ? 4 : 0) |
+    (mesh.hasInstances ? 4 : 0) |
     (mesh.receiveShadows ? 8 : 0) |
     (mesh.hasVertexAlpha ? 16 : 0) |
     (mesh.useVertexColors ? 32 : 0) |
@@ -795,7 +795,7 @@ export function isSceneFrameReady(
         // Start all consumers' compilation even when an earlier one is unready.
         if (!skipVariant?.(mesh) && !isMeshFrameReady(mesh)) { ready = false; continue; }
         const instanced = mesh.hasThinInstances || mesh.getClassName() === "InstancedMesh" ||
-          mesh.getClassName() === "InstancedLinesMesh" || Boolean(engine.getCaps().instancedArrays && mesh instanceof Mesh && mesh.instances.length);
+          mesh.getClassName() === "InstancedLinesMesh" || Boolean(engine.getCaps().instancedArrays && mesh.hasInstances);
         for (const step of scene._isReadyForMeshStage) {
           if (!step.action(mesh, instanced)) ready = unready(() => `mesh "${mesh.name}" (a scene component's mesh stage)`);
         }

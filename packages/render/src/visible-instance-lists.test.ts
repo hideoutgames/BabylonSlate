@@ -5,6 +5,7 @@ import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { drawnMaterialVariants } from "./drawn-variants";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // Registers `createInstance`.
@@ -151,6 +152,57 @@ describe("a visible source whose instance leaves", () => {
     for (let index = 0; index < 2; index++) expect(frame(() => [pass(), mask()])).toEqual([[1], [1]]);
     instance.isVisible = true;
     expect(frame(() => [pass(), mask()])).toEqual([[2], [2]]);
+  });
+
+  it("draws itself alone in renders that evaluate nothing after its instance is disposed, frame after frame", async () => {
+    // As a Scene Layer's retained draw list does, whose frames fill the queues without an evaluation.
+    const { scene, source, instance, copies, pass, frame } = await fixture();
+    const draw = () => copies(() => { scene.incrementRenderId(); source.render(source.subMeshes[0]!, false); });
+    frame(pass);
+    instance.dispose();
+    for (let index = 0; index < 3; index++) expect(frame(draw)).toEqual([1]);
+  });
+
+  it("asks for the program it draws with after its last instance is gone, another Material's too", async () => {
+    const context = await fixture();
+    const { engine, scene, source, pass, frame } = context;
+    endings["is disposed"]!(context);
+    expect(source.hasInstances).toBe(true);
+    expect(drawnMaterialVariants(source).instanced).toBe(true);
+    const material = new StandardMaterial("another", scene);
+    material.emissiveColor.set(1, 0, 0);
+    material.backFaceCulling = false;
+    // Another program than the first Material's.
+    material.linkEmissiveWithDiffuse = true;
+    source.material = material;
+    await vi.waitFor(() => expect(source.isReady(true)).toBe(true));
+    const programs = () => Object.keys((engine as unknown as { _compiledEffects: object })._compiledEffects).length, asked = programs();
+    expect(frame(pass)).toEqual([1]);
+    expect(programs()).toBe(asked);
+    expect(source.subMeshes[0]!.effect!.defines).toContain("#define INSTANCES");
+  });
+
+  it("says that it has no instances before one has shown, and draws plain", async () => {
+    const { scene } = await fixture();
+    const other = MeshBuilder.CreateBox("other", {}, scene);
+    expect([other.hasInstances, drawnMaterialVariants(other)]).toEqual([false, { plain: true, instanced: false }]);
+    const never = other.createInstance("never");
+    never.dispose();
+    expect([other.hasInstances, drawnMaterialVariants(other)]).toEqual([false, { plain: true, instanced: false }]);
+  });
+
+  it("leaves the list that frozen queues read, though a render evaluates the source without an instance", async () => {
+    const { scene, source } = await fixture();
+    const internals = source as unknown as {
+      _preActivateForIntermediateRendering(renderId: number): void;
+      _instanceDataStorage: { dataStorageRenderPass: { visibleInstances: { defaultRenderId: number } } };
+    };
+    // `RenderingManager` keys the batches of its frozen queues from -2 down.
+    const record = internals._instanceDataStorage.dataStorageRenderPass.visibleInstances;
+    record.defaultRenderId = -2;
+    scene.getEngine().beginFrame();
+    internals._preActivateForIntermediateRendering(scene.getRenderId());
+    expect(record.defaultRenderId).toBe(-2);
   });
 
   it("makes no list for a frame without instances", async () => {
