@@ -465,6 +465,8 @@ type EditorPlayGameSource = Omit<GameSourceContent, "textureBytes" | "modelBytes
 };
 
 type PlayAssetSourceOptions = {
+  /** The roots and what they require by the registry, before any file is read; a retry says so again. */
+  onRequired?: (guids: ReadonlySet<string>) => void;
   consumer: string;
   signal: AbortSignal;
   /** Scheduling order of this acquisition's source reads and decodes; default gameplay. */
@@ -607,6 +609,7 @@ async function acquirePlayAssetSourcesAttempt(
   const dependencies = new Map<string, readonly string[]>();
   const catalogRevisions = await currentRequiredPlayAssets(host, roots, options.signal, undefined, trust, referrers, dependencies);
   const required = new Set(catalogRevisions.keys());
+  options.onRequired?.(new Set(required));
   const scope = host.createScope(options.consumer);
   const project = host.project;
   const audioChunks = new Map<string, Map<string, Uint8Array>>();
