@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -26,6 +28,7 @@ import { disposeMeshLatticeDeformer, flushSceneLatticeDeformers, markLatticeComp
 import { bindMeshLatticeDeformer, hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { compileMaterialPlan } from "./material-compiler";
 import { applyMaterialBounds, setMaterialBoundsExpansion, updateDynamicMaterialBounds } from "./material-bounds";
+import { PickPassMaterials } from "./gpu-pick-materials";
 import { managedRenderReservations } from "./managed-render-resources";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
 
@@ -514,17 +517,22 @@ describe("the winding while a cage's program compiles", () => {
       effect.isReady = () => !waiting.has(effect) && ready();
       return effect;
     }) as typeof engine.createEffect);
-    const states = vi.spyOn(engine, "setState");
+    const states = vi.spyOn(engine, "setState"), drawn = vi.spyOn(engine, "drawElementsType");
+    /** What `render` did of a mesh: nothing, or whether it was told to turn the winding round. */
+    const reversedBy = (render: () => void) => {
+      states.mockClear(); drawn.mockClear();
+      scene.incrementRenderId();
+      render();
+      // A shadow map sets the state before it knows whether it draws.
+      return drawn.mock.calls.length ? states.mock.calls.map((call) => call[3]) : [];
+    };
     /** Draws `subMesh`: whether by a program that deforms, and with its winding turned from an unmirrored mesh's. */
     const draw = (subMesh: SubMesh, alone?: InstancedMesh) => {
-      states.mockClear();
-      scene.incrementRenderId();
-      subMesh.getRenderingMesh().render(subMesh, false, alone);
-      const reversed = states.mock.calls.map((call) => call[3]);
+      const reversed = reversedBy(() => subMesh.getRenderingMesh().render(subMesh, false, alone));
       if (!reversed.length) return "not drawn";
       return [subMesh.effect!.defines.includes("#define HAPTIC_LATTICE") ? "deformed" : "as it is", reversed.at(-1) ? "turned" : "own"].join(", ");
     };
-    return { ...context, draw, hold: () => { holding = true; }, release: (only: (effect: Effect) => boolean = () => true) => {
+    return { ...context, draw, reversedBy, hold: () => { holding = true; }, release: (only: (effect: Effect) => boolean = () => true) => {
       for (const effect of [...waiting]) if (only(effect)) waiting.delete(effect);
     } };
   }
@@ -585,6 +593,35 @@ describe("the winding while a cage's program compiles", () => {
     release();
     expect(draw(own, instance)).toMatch(/^deformed/);
     expect(draw(own, instance).split(", ")[1]).not.toBe(plain.split(", ")[1]);
+  });
+
+  it.each(["Standard", "authored"])("goes by each pass's own program for a %s Material: geometry, pick and shadow map", async (kind) => {
+    const { engine, root, mesh, scene, draw, reversedBy, hold, release } = held();
+    if (kind === "authored") mesh.material = await authored(scene);
+    const [part] = mesh.subMeshes as [SubMesh], main = engine.currentRenderPassId;
+    const geometry = engine.createRenderPassId("geometry"), picking = engine.createRenderPassId("pick");
+    const pick = new PickPassMaterials(picking);
+    pick.use([mesh]);
+    const within = <T>(pass: number, render: () => T) => {
+      engine.currentRenderPassId = pass;
+      try { return render(); } finally { engine.currentRenderPassId = main; }
+    };
+    const inPass = (pass: number) => within(pass, () => draw(part));
+    const generator = new ShadowGenerator(64, new DirectionalLight("sun", new Vector3(0, -1, 0), scene));
+    const depth = generator as unknown as { _renderSubMeshForShadowMap(subMesh: SubMesh): void };
+    const casting = engine.createRenderPassId("shadow");
+    const shadow = () => within(casting, () => reversedBy(() => depth._renderSubMeshForShadowMap(part)).at(-1));
+    await vi.waitFor(() => { draw(part); expect(shadow()).toBeTypeOf("boolean"); expect(inPass(picking)).toMatch(/^as it is/); });
+    const plain = inPass(geometry), cast = shadow();
+    expect(inPass(picking)).toBe(plain);
+    hold();
+    setMeshLatticeDeformer(root, MIRRORED);
+    // The engine's own program of a pick has no previous one to draw; a Standard Material picks by itself.
+    for (let frame = 0; frame < 2; frame++) expect([inPass(geometry), inPass(picking), shadow()]).toEqual([plain, kind === "authored" ? "not drawn" : plain, undefined]);
+    const deformed = `deformed, ${plain === "as it is, own" ? "turned" : "own"}`;
+    // A shadow map asks for its program only once the Material's own is ready.
+    await vi.waitFor(() => { release(); draw(part); expect([inPass(geometry), inPass(picking), shadow()]).toEqual([deformed, deformed, !cast]); });
+    pick.dispose();
   });
 
   it("tells a Standard Material's program of a cage that is gone, while the program without it compiles", () => {
