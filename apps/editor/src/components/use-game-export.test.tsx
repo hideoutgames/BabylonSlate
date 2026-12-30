@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { zipSync } from "fflate";
 import { createEmptyProject, ok, type ProjectDocument } from "@haptic/core";
 import type { SaveFileResult } from "@haptic/vfs";
 import type { PackagingTarget } from "../lib/packaging-targets";
@@ -82,6 +83,24 @@ describe("useGameExport", () => {
     });
     expect(actions.zipExportedGame).toHaveBeenCalledOnce();
     expect(actions.updateProjectSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the export refuses", () => actions.exportGameArtifact.mockResolvedValueOnce({ ok: false, error: "Project Settings > Game Instance names a Class that does not exist: Zipline." } as never),
+      "Project Settings > Game Instance names a Class that does not exist: Zipline."],
+    ["a packager gives", () => actions.zipExportedGame.mockRejectedValueOnce(new Error("The Windows player is damaged: its zip has no electron.exe.")),
+      "The Windows player is damaged: its zip has no electron.exe."],
+    ["the system gives for the save", () => actions.zipExportedGame.mockRejectedValueOnce(Object.assign(new Error("The disk is full."), { name: "QuotaExceededError", code: 22 })),
+      "The disk is full."],
+    ["the ZIP library gives", () => actions.zipExportedGame.mockImplementationOnce(async () => zipSync({ "game.json": [new Uint8Array(1), { mtime: new Date(1970, 5, 1) }] })),
+      "Could not build the zip. Try again."],
+    ["nothing gives", () => actions.exportGameArtifact.mockResolvedValueOnce({ ok: false, error: " " } as never), "Could not build the zip. Try again."],
+  ])("shows the reason %s, and the Packaging window's own words only for a ZIP that could not be written", async (_who, fail, shown) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fail();
+    const { result } = renderHook(() => useGameExport(project(7, true), { manifest: null, projectGuid: "project-a", log }));
+    await act(() => result.current.packageTarget(WEB));
+    expect(result.current.error).toBe(shown);
   });
 
   it("keeps the export's warnings when a later packaging step fails, and clears them when a new run starts", async () => {

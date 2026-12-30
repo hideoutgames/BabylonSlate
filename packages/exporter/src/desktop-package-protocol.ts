@@ -19,7 +19,21 @@ export interface DesktopPackageResult {
 
 export type DesktopPackageReply =
   | { ok: true; fileName: string; bytes: Uint8Array }
-  | { ok: false; error: string };
+  | DesktopPackageFailure;
+
+/** A failed package. `code` is the number the ZIP library (fflate) gives its own errors, which tells them from a packager's. */
+export interface DesktopPackageFailure {
+  ok: false;
+  error: string;
+  code?: number;
+}
+
+/** The reply for an error a packager threw: only its message and code cross from the worker. */
+export function desktopPackageFailure(error: unknown): DesktopPackageFailure {
+  if (!(error instanceof Error)) return { ok: false, error: String(error) };
+  const { code } = error as { code?: unknown };
+  return { ok: false, error: error.message, ...(error.name === "Error" && typeof code === "number" ? { code } : {}) };
+}
 
 /**
  * Makes the package, on the worker or in-process. Each packager is imported

@@ -1,4 +1,4 @@
-import { runDesktopPackage, type DesktopPackageReply, type DesktopPackageRequest } from "./desktop-package-protocol";
+import { desktopPackageFailure, runDesktopPackage, type DesktopPackageReply, type DesktopPackageRequest } from "./desktop-package-protocol";
 
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent<DesktopPackageRequest>) => void) | null;
@@ -12,6 +12,6 @@ scope.onmessage = async (event) => {
     // Nothing here keeps the package, so its buffer moves to the editor.
     scope.postMessage({ ok: true, fileName, bytes }, [bytes.buffer as ArrayBuffer]);
   } catch (error) {
-    scope.postMessage({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    scope.postMessage(desktopPackageFailure(error));
   }
 };
