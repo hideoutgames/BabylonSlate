@@ -656,3 +656,26 @@ export function rotateVector(
 ): Transform["position"] {
   return rotateVectorRawInto(quaternion, value.x, value.y, value.z, { x: 0, y: 0, z: 0 });
 }
+
+/**
+ * `(x, y, z)` of `transform`'s local space in its parent's (scale, then rotation, then position), into `out`. A rotation is
+ * taken as it is, so one of another length than 1 also scales the point. Each sum starts with the position, where the
+ * script host's `transformPoint` ends with it: the two round differently in the last bits, so a caller keeps its own.
+ */
+export function transformPointInto(
+  transform: Pick<Transform, "position" | "rotation" | "scale">,
+  x: number,
+  y: number,
+  z: number,
+  out: Transform["position"],
+): void {
+  const { position, rotation: q, scale } = transform;
+  const vx = x * scale.x, vy = y * scale.y, vz = z * scale.z;
+  const ix = q.w * vx + q.y * vz - q.z * vy;
+  const iy = q.w * vy + q.z * vx - q.x * vz;
+  const iz = q.w * vz + q.x * vy - q.y * vx;
+  const iw = -q.x * vx - q.y * vy - q.z * vz;
+  out.x = position.x + ix * q.w - iw * q.x - iy * q.z + iz * q.y;
+  out.y = position.y + iy * q.w - iw * q.y - iz * q.x + ix * q.z;
+  out.z = position.z + iz * q.w - iw * q.z - ix * q.y + iy * q.x;
+}
