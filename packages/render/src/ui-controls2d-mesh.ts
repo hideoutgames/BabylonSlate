@@ -4,8 +4,9 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
+import { FrameSet, parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -71,6 +72,11 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
   }
 }
 
+/** Writes `vector` where it differs: Babylon marks one written with the values it has as changed, and its mesh is posed again. */
+function setVector(vector: Vector3, x: number, y: number, z: number): void {
+  if (vector.x !== x || vector.y !== y || vector.z !== z) vector.set(x, y, z);
+}
+
 /** Native SceneLayer surfaces and Text2D glyphs, shared by authoring and Play. */
 export function createUIControl2DMesh(scene: Scene, name: string, source: UIControl2DSource, assets?: MeshAssetContext, componentId?: string): Mesh {
   const bundle = new VisualBundle();
@@ -115,6 +121,12 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     let selectionEnd = 0;
     let menu: Mesh[] = [];
     let menuKey = "";
+    /**
+     * The parts and labels the render under way shows: switched once they are all known, and only where that differs, so
+     * a value a game moves every frame leaves the parts that stay shown unasked (each switch has a mesh's readiness
+     * asked again).
+     */
+    const shown = new FrameSet<Mesh>();
     const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap") => {
       const p = visual.properties;
       const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
@@ -135,16 +147,22 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         entry = { mesh: next, key };
         labels.set(id, entry);
       }
-      entry.mesh.position.set(x, y, -0.02);
+      setVector(entry.mesh.position, x, y, -0.02);
       const measured = text2DMeshLayout(entry.mesh);
-      entry.mesh.scaling.setAll(fit === "shrink" && measured && measured.width > width ? width / measured.width : 1);
-      entry.mesh.setEnabled(true);
+      const scale = fit === "shrink" && measured && measured.width > width ? width / measured.width : 1;
+      setVector(entry.mesh.scaling, scale, scale, scale);
+      shown.add(entry.mesh);
       applyOverlayVisualStyle(entry.mesh, p);
     };
-    const place = (part: Mesh, width: number, height: number, x = 0, y = 0) => {
-      part.setEnabled(width > 0 && height > 0);
-      part.scaling.set(Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
-      part.position.x = x; part.position.y = y;
+    const place = (part: Mesh, width: number, height: number, x = 0, y = 0, z = part.position.z) => {
+      if (width > 0 && height > 0) shown.add(part);
+      setVector(part.scaling, Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
+      setVector(part.position, x, y, z);
+    };
+    const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption];
+    const showParts = () => {
+      for (const part of parts) if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part));
+      for (const { mesh: text } of labels.values()) if (text.isEnabled(false) !== shown.has(text)) text.setEnabled(shown.has(text));
     };
     const render = () => {
       const p = visual.properties;
@@ -164,8 +182,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         topLeftVertexData(discIndicator ? CreateDiscVertexData({ radius: 0.5, tessellation: 48 }) : CreatePlaneVertexData({ size: 1 })).applyToMesh(indicator);
         dimensions = shapeKey;
       }
-      for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);
-      for (const entry of labels.values()) entry.mesh.setEnabled(false);
+      shown.clear();
       const interactive = p.enabled && kind !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
       mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
@@ -229,7 +246,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
           if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
           else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
-          caret.position.z = -0.06; selection.position.z = -0.025;
+          setVector(caret.position, caret.position.x, caret.position.y, -0.06);
+          setVector(selection.position, selection.position.x, selection.position.y, -0.025);
           caret.alphaIndex = 24; selection.alphaIndex = 19;
         }
       }
@@ -254,14 +272,17 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           });
         }
       } else if (visual.expanded) {
-        p.options.forEach((_option, index) => labels.get(`option-label:${index}`)?.mesh.setEnabled(true));
+        p.options.forEach((_option, index) => {
+          const text = labels.get(`option-label:${index}`)?.mesh;
+          if (text) shown.add(text);
+        });
       }
       const selectedRow = menu[p.selectedIndex];
       if (selectedRow) {
-        place(selectedOption, p.width, p.height, 0, selectedRow.position.y);
-        selectedOption.position.z = -0.045;
+        place(selectedOption, p.width, p.height, 0, selectedRow.position.y, -0.045);
         applyOverlayVisualStyle(selectedOption, p);
-      } else selectedOption.setEnabled(false);
+      }
+      showParts();
       for (const row of menu) {
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };
