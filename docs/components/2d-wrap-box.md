@@ -33,7 +33,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - A child with **Fill Empty Space** in its Slot rows shares the space left at the end of its line.
 - A line is as tall as its tallest child; children fill that height by default. Set a child's Vertical Alignment to place it inside the line instead.
 - With Height Mode Content, the box grows by a line as text or children wrap.
-- Hidden children take no space.
+- Collapsed children take no space; Hidden ones keep theirs ([Visibility](../scenes/scene-layers.md#visibility)).
 
 ## Related
 

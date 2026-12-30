@@ -16,7 +16,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | --- | --- |
 | Enabled | Turns input on or off. Default on. |
 | Width, Height | Size of the control in pixels. Default 400 by 60. |
-| Min, Max | The range. Default 0 to 1. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. |
+| Min, Max | The range. Default 0 to 1. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. Their variables are **Minimum** and **Maximum**. |
 | Step | Snaps the value to multiples of this amount from Min. 0 allows any value. Default 0.01. |
 | Value | The current value, kept inside the range. Default is Min. |
 | Orientation | Horizontal or Vertical. A vertical slider rises upward. Default Horizontal. |
