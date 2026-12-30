@@ -319,7 +319,7 @@ describe("transformPointInto", () => {
       const turn = { ...vector(1), w: number(1) }, length = index % 2 ? Math.hypot(turn.x, turn.y, turn.z, turn.w) || 1 : 1;
       const through: Transform = { position: vector(5000), scale: vector(3), rotation: { x: turn.x / length, y: turn.y / length, z: turn.z / length, w: turn.w / length } };
       const point = vector(200), expected = before(through, point);
-      transformPointInto(through, point.x, point.y, point.z, point);
+      transformPointInto(through, point, point);
       if (![point.x, point.y, point.z].every((value, axis) => Object.is(value, expected[axis]))) throw new Error(`Point ${index} changed`);
     }
   });
@@ -327,7 +327,7 @@ describe("transformPointInto", () => {
   it("scales a point, then turns it, then moves it", () => {
     // A quarter turn about Y takes +X to -Z.
     const out = { x: 0, y: 0, z: 0 };
-    transformPointInto(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), 3, 4, 0, out);
+    transformPointInto(transform([10, 20, 30], { x: 0, y: S, z: 0, w: S }, [2, 1, 1]), { x: 3, y: 4, z: 0 }, out);
     expect(out.x).toBeCloseTo(10);
     expect(out.y).toBeCloseTo(24);
     expect(out.z).toBeCloseTo(24);

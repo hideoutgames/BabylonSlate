@@ -17,7 +17,7 @@ import { mayReflectNow } from "./reflective-materials";
 import { journalFollows } from "./render-change-journal";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
-import { allocatedBytesPerCall } from "./test-support/allocated-bytes";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const engines: NullEngine[] = [];
 afterEach(() => { for (const engine of engines.splice(0)) engine.dispose(); });

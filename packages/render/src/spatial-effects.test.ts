@@ -12,7 +12,7 @@ import { EffectCompileFailure } from "./effect-compile-failure";
 import { sceneRenderingSettings, setSceneReflectiveMaterials, updateSceneRenderingSettings } from "./render-settings";
 import { createSpatialStages, liveSceneEffectsKey, type SpatialStage } from "./spatial-effects";
 import { occlusionUpsampleGlsl } from "./spatial-compose-shader";
-import { allocatedBytesPerCall } from "./test-support/allocated-bytes";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); });

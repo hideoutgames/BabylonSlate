@@ -658,19 +658,18 @@ export function rotateVector(
 }
 
 /**
- * `(x, y, z)` of `transform`'s local space in its parent's (scale, then rotation, then position), into `out`. A rotation is
+ * `point` of `transform`'s local space in its parent's (scale, then rotation, then position), into `out`, which may be
+ * `point`. The point comes as an object since V8 allocates each number passed to a call it does not inline. A rotation is
  * taken as it is, so one of another length than 1 also scales the point. Each sum starts with the position, where the
  * script host's `transformPoint` ends with it: the two round differently in the last bits, so a caller keeps its own.
  */
 export function transformPointInto(
   transform: Pick<Transform, "position" | "rotation" | "scale">,
-  x: number,
-  y: number,
-  z: number,
+  point: Readonly<Transform["position"]>,
   out: Transform["position"],
 ): void {
   const { position, rotation: q, scale } = transform;
-  const vx = x * scale.x, vy = y * scale.y, vz = z * scale.z;
+  const vx = point.x * scale.x, vy = point.y * scale.y, vz = point.z * scale.z;
   const ix = q.w * vx + q.y * vz - q.z * vy;
   const iy = q.w * vy + q.z * vx - q.x * vz;
   const iz = q.w * vz + q.x * vy - q.y * vx;
