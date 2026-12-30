@@ -72,10 +72,11 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | **Volumetric Intensity** | 1 | Brightness of scattered light. 0 removes beams but keeps the darkening. |
 | **Volumetric Distance** | 5000 | How far from the camera scene-wide fog is sampled, in world units (50 m). Fog Volumes are fogged up to the nearest surface at any distance, and lights near them still light them. |
 | **Scattering Anisotropy** | 0.2 | Positive values strengthen beams when looking toward a light. |
-| **Volumetric Resolution Scale** | 0.5 | Lower values cost less and look softer. Every quality level draws fog at half this scale, unless you set **Volumetric Detail** to **Full** ([Quality](post-processing.md#quality)). |
+| **Volumetric Resolution Scale** | 0.5 | Lower values cost less and look softer. Every quality level draws fog at half this scale, unless you set **Volumetric Detail** to **Full** ([Quality](post-processing.md#quality)), and never below a quarter of the view's width and height. The default is therefore the lowest that changes anything: raise it for sharper fog. |
 | **Volumetric Steps** | 24 | More steps reduce banding, at a higher cost. In a scene with Fog Volumes and Scene-Wide Fog on, half the steps go to each. Every quality level takes half of the steps, unless **Volumetric Detail** is **Full**. |
 | **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4: the directional light, then the point and spot lights nearest the camera. Without Scene-Wide Fog, only those that reach a Fog Volume in view count. Fill and area lights never contribute. |
 
+- Fog shows only the light that reaches it: where no directional, point or spot light does, it darkens what is behind it and stays black.
 - Light colors tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.
 - Scene-wide fog runs only where the Post-Processing quality allows it: **Allow Volumetric Lighting** is on at High and Ultra, and off at Medium, the level a device starts at. Fog Volumes always render.
 - Distance fog and volumetric fog can be on together.
@@ -95,4 +96,4 @@ Up to eight nearby visible Fog Volumes contribute at once.
 
 ## From scripts
 
-[Set Post-Processing Quality](../scripting/class/set-post-processing-quality.md) changes whether scene-wide volumetric fog may run in the current session.
+[Set Scalability Preset](../scripting/class/set-scalability-preset.md) changes whether scene-wide volumetric fog may run in the current session: **High** and **Ultra** allow it, **Low** and **Medium** do not.
