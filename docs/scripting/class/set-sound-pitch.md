@@ -23,4 +23,5 @@ Changes the pitch of a playing sound.
 ## Notes
 
 - 2 plays an octave higher and twice as fast, 0.5 an octave lower and half as fast. The multiplier is kept between 0.25 and 4.
+- With the Audio asset's own pitch and any Doppler, a **Streamed** sound plays at least 1/16 and at most 16 times its normal speed.
 - A handle whose sound has ended or stopped does nothing.

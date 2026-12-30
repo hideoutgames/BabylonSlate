@@ -400,6 +400,25 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
+  it("keeps a streamed voice's rate within what a media element takes, which throws past it", async () => {
+    const rates: number[] = [];
+    vi.stubGlobal("Audio", class extends EventTarget {
+      crossOrigin = ""; loop = false; preload = ""; src = "";
+      pause = vi.fn(); removeAttribute = vi.fn(); load = vi.fn();
+      // Chromium's range.
+      set playbackRate(rate: number) {
+        if (rate < 0.0625 || rate > 16) throw new DOMException("The provided playback rate is not in the supported playback range.", "NotSupportedError");
+        rates.push(rate);
+      }
+    });
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play({ ...request, voiceId: "engine", playbackMode: "streamed", sourceUrl: "https://game.example/a.mp3" });
+    // An asset at a quarter pitch, played at a quarter, whose Doppler shift takes a quarter again; and four times each.
+    for (const rate of [0.25 ** 3, 4 ** 3, 2]) expect(backend.setVoicePlaybackRate("engine", rate)).toBe(true);
+    expect(rates).toEqual([0.0625, 16, 2]);
+    backend.dispose();
+  });
+
   it("releases a streamed media element and owned Blob URL when Stop arrives during creation", async () => {
     const createdElements: Array<{ pause: ReturnType<typeof vi.fn>; removeAttribute: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; src: string }> = [];
     class FakeAudioElement {

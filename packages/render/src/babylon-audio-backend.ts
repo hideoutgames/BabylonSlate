@@ -31,6 +31,10 @@ import {
 
 type LiveAudioSound = StaticSound | StreamingSound;
 
+/** The playback rates Chromium lets a media element take; setting one past them throws. */
+const MIN_ELEMENT_RATE = 0.0625;
+const MAX_ELEMENT_RATE = 16;
+
 /** The usual output rate, for an estimate made before the audio context exists. */
 const DEFAULT_OUTPUT_SAMPLE_RATE = 48_000;
 
@@ -497,7 +501,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     const element = this.voices.has(voiceId) ? this.streamedElements.get(voiceId) : undefined;
     if (element) {
       (element as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false;
-      element.playbackRate = rate;
+      element.playbackRate = Math.min(MAX_ELEMENT_RATE, Math.max(MIN_ELEMENT_RATE, rate));
       return true;
     }
     const sound = this.voices.get(voiceId);
