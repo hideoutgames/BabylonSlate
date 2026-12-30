@@ -346,8 +346,6 @@ export function usePreviewBuild({
         previewBuild: true,
         playerFiles,
         startupSceneGuid: effectiveStartup,
-        // Preview Build packs PNG/pixels, never KTX2, so a cold iframe matches overlay Play.
-        transcoderAvailable: false,
         onPhase: (phase) => {
           if (isCurrentRequest()) setPreviewPhase(phase);
         },
