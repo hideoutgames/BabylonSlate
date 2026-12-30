@@ -216,8 +216,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const thumbSize = Math.min(p.width, p.height) * 0.65;
         place(thumb, thumbSize, thumbSize, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
       } else if (kind === "2DTextInputComponent") {
-        const shown = editingText ?? p.text;
-        label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
+        const text = editingText ?? p.text;
+        label("label", text || editingText !== null ? uiControl2DDisplayText(text, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
       } else if (kind === "2DNumericInputComponent") {
         label("label", editingText ?? String(p.value), p.width * 0.78, p.height * 0.9, -p.width * 0.1, 0, "shrink");
         label("increment", "+", p.width * 0.2, p.height * 0.45, p.width * 0.4, p.height * 0.25);
