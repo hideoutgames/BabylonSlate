@@ -1584,6 +1584,22 @@ describe("Play createEngine view", () => {
     expect(shown.settled).toBe(true);
   });
 
+  it("keeps its picture after its page was hidden, while the game stood still", async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: "visible", hidden: false, documentElement: { classList: { contains: () => false } } });
+    vi.stubGlobal("document", page);
+    handles.push({ dispose: () => vi.unstubAllGlobals() });
+    const { clock, pose, frame, load } = loadedPlayView();
+    pose(0, 1);
+    await load(1);
+    const show = (visibilityState: "hidden" | "visible") => { Object.assign(page, { visibilityState, hidden: visibilityState === "hidden" }); page.dispatchEvent(new Event("visibilitychange")); };
+    show("hidden");
+    clock.advance(60_000);
+    show("visible");
+    expect((await frame()).drew).toBe(false);
+    clock.advance(3000);
+    expect((await frame()).drew).toBe(true);
+  });
+
   it("draws a blocking load's loading screen before the first tick at once, and keeps its picture from the load's end until the world shows", async () => {
     const { clock, handle, pose, frame, load, createLayer, presentLayer, begin } = loadedPlayView();
     pose(0, 1);
@@ -1675,6 +1691,29 @@ describe("Play createEngine view", () => {
     expect(events).toEqual([]);
     click();
     expect(events).toEqual(["onMouseEnter", "onPressStart", "onPressEnd", "onClick"]);
+  });
+
+  it("gives the Scene's own layers no input while the frame that would show its world is held", async () => {
+    const events: string[] = [];
+    const { canvas, handle, pose, frame, load, createLayer, presentLayer, control, begin, worldShown } = loadedPlayView({ onSceneLayerPointer: ({ event }) => events.push(event) });
+    const click = () => { canvas.emit("pointerdown", pointerAt(128, 128)); canvas.emit("pointerup", pointerAt(128, 128)); };
+    await load(1, () => { createLayer("hud", 1, true); control("hud", { meshKind: "2dbutton" }); pose(0, 1); });
+    await presentLayer("hud", 1);
+    const shown = worldShown(1);
+    // An Effect of the world still compiles: the frame is held, and the old picture stays.
+    let ready = false;
+    handle.scene.addIsReadyCheck({ isReady: () => ready });
+    markSceneReadinessDirty(handle.scene);
+    pose(0, 2);
+    begin(1);
+    expect(await frame()).toMatchObject({ drew: true, shown: false });
+    click();
+    expect({ settled: shown.settled, events }).toEqual({ settled: false, events: [] });
+    ready = true;
+    markSceneReadinessDirty(handle.scene);
+    for (let count = 0; count < 20 && !shown.settled; count++) await frame();
+    click();
+    expect(events).toContain("onClick");
   });
 
   it.each(["removed", "hidden"] as const)("lets go of a loading screen's stick at once when the screen is %s while the picture is held", async (change) => {
