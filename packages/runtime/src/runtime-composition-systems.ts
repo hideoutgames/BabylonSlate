@@ -571,6 +571,7 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     steer: (actor, map, yaw) => {
       rt.movement.carry(actor, map, yaw);
       rt.navigation.placeAgent(actor);
+      rt.tweens.carry(actor, map);
     },
     viewActor: () => rt.camera.cameraActor(),
     traveled: (actor, into, out, yaw) => {
