@@ -422,7 +422,7 @@ function follow2DLighting(scene: Scene): void {
  */
 function albedoUnlitBinding(texture: Texture | CubeTexture | null, alwaysBlend: boolean | undefined): UnlitBinding {
   return {
-    texture, color: [1, 1, 1], alpha: 1, cutoff: alwaysBlend ? 0 : 0.4, blend: alwaysBlend === true, textureAlpha: true, twoSided: false,
+    texture, color: [1, 1, 1], alpha: 1, cutoff: alwaysBlend ? 0 : 0.4, blend: alwaysBlend === true, textureAlpha: true,
   };
 }
 
@@ -621,7 +621,7 @@ export function applyTilemapAlbedoTextures(
       // Without an atlas image Babylon's lit default material would draw the
       // chunk black or grey; its vertex colours carry each tile's placeholder.
       setUnlitMaterial(child, TILEMAP_PLACEHOLDER, {
-        texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+        texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
       });
       continue;
     }

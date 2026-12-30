@@ -115,7 +115,7 @@ export async function runLargeWorldProof(options: LargeWorldProofOptions) {
     const pillar = MeshBuilder.CreateCylinder("pillar", { diameter: 50, height: 160, tessellation: 16 }, scene);
     pillar.position = at(20, 80, 240);
     setUnlitMaterial(pillar, { textured: false, backFaceCulling: true, fog: true, role: "world", lighting: "3d" }, {
-      texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+      texture: null, color: [0.9, 0.4, 0.2], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
     });
 
     const sun = new DirectionalLight("sun", new Vector3(0.45, -0.5, 0.6).normalize(), scene);

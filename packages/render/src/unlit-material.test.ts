@@ -48,7 +48,7 @@ function texture(target: Scene): Texture {
 }
 
 function binding(overrides: Partial<UnlitBinding> = {}): UnlitBinding {
-  return { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, twoSided: false, ...overrides };
+  return { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true, ...overrides };
 }
 
 /** The build finishes once its blocks' shader code has loaded. */

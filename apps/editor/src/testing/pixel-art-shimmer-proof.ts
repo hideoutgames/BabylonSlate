@@ -1029,7 +1029,7 @@ export async function runPixelArtOtherViews() {
       const screen = MeshBuilder.CreatePlane(`${quality} screen`, { size: 200 }, held.scene);
       screen.position.set(index ? -450 : -700, 900, 1500);
       setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
-        { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
+        { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
     }
     // Behind the lens, facing the camera: it reflects the ground and the strips behind and beside the camera.
     const glass = createMirrorSurfaceMesh(held.scene, "glass", parseMirrorProperties({ width: 500, height: 300 }));

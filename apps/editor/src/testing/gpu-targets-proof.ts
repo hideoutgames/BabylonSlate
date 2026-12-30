@@ -348,7 +348,7 @@ export async function runGpuTargetsProof(options: { world: GpuTargetsWorld; samp
       // that depends on the ones before it. The switched view must come back to its own, so it leaves the screens out.
       if (options.switches) screen.setEnabled(false);
       setUnlitMaterial(screen, { textured: true, backFaceCulling: true, fog: false, role: "world" },
-        { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
+        { texture: captures.acquireTexture(`${quality}Texture`)!.resource, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
     }
 
     const compositor = new SceneLayerCompositor({ engine });

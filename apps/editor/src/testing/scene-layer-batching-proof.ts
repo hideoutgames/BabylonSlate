@@ -87,7 +87,7 @@ function pastTheirImages(scene: Scene): void {
     // In a layer a Sprite draws one design pixel per texel.
     const mesh = createSpriteQuad(scene, `past:${name}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
     setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" },
-      { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false });
+      { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
     setSpriteQuadUvs(mesh, uvs);
     mesh.position.set(-500 + index * 250, 150, -0.3);
     mesh.scaling.setAll(scale);
@@ -231,7 +231,7 @@ function buildRandomLayer(scene: Scene, seed: number): void {
     const mesh = createSpriteQuad(scene, `image:${count}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
     const rule = whole(3);
     setUnlitMaterial(mesh, { textured: true, backFaceCulling: false, fog: false, role: "world" },
-      { texture: images[whole(3)]!, color: [1, 1, 1], alpha: 1, cutoff: rule === 0 ? 0 : 0.4, blend: rule === 0, textureAlpha: rule !== 2, twoSided: false });
+      { texture: images[whole(3)]!, color: [1, 1, 1], alpha: 1, cutoff: rule === 0 ? 0 : 0.4, blend: rule === 0, textureAlpha: rule !== 2 });
     mesh.scaling.set(box.width / 64, box.height / 64, 1);
     if (rng.nextFloat() < 0.3) applyOverlayVisualStyle(mesh, { opacity: between(0.2, 0.9) });
     add(mesh, box.x, box.y, clip);

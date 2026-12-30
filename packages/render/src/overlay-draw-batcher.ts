@@ -532,7 +532,7 @@ function sameBinding(entryA: Entry, entryB: Entry): boolean {
   if (entryA.ordered !== entryB.ordered) return false;
   if (!entryA.ordered && (a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || unlitAlphaUse(entryA.mesh!, a) !== unlitAlphaUse(entryB.mesh!, b)))
     return false;
-  if (sampled(entryA) !== sampled(entryB) || a.twoSided !== b.twoSided) return false;
+  if (sampled(entryA) !== sampled(entryB)) return false;
   if (!a.msdf || !b.msdf) return !a.msdf && !b.msdf;
   return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth &&
     a.msdf.distanceRange === b.msdf.distanceRange && a.msdf.weight === b.msdf.weight;
@@ -542,7 +542,7 @@ function sameBinding(entryA: Entry, entryB: Entry): boolean {
 function pageBinding(slot: Slot, binding: UnlitBinding, page: BaseTexture): UnlitBinding {
   const own = (slot.pageBinding ??= { ...binding });
   own.texture = page; own.color = binding.color; own.alpha = binding.alpha; own.cutoff = binding.cutoff; own.blend = binding.blend;
-  own.textureAlpha = binding.textureAlpha; own.twoSided = binding.twoSided; own.msdf = binding.msdf;
+  own.textureAlpha = binding.textureAlpha; own.msdf = binding.msdf;
   return own;
 }
 
@@ -659,7 +659,7 @@ function stampDraw(entry: Entry): boolean {
     const binding = entry.binding;
     stamp.put(binding !== null);
     if (binding) {
-      stamp.put(sampled(entry)); stamp.put(binding.twoSided); stamp.put(entry.ordered);
+      stamp.put(sampled(entry)); stamp.put(entry.ordered);
       if (!entry.ordered) { stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(unlitAlphaUse(mesh, binding)); }
       const msdf = binding.msdf;
       stamp.put(!!msdf);

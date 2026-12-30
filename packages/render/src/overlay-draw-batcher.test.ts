@@ -117,7 +117,7 @@ function quad(scene: Scene, name: string, x: number, y: number, options: { z?: n
 function sprite(scene: Scene, name: string, x: number, texture: RawTexture): Mesh {
   const mesh = createSpriteQuad(scene, name, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 100);
   setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" },
-    { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false });
+    { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
   mesh.position.x = x;
   return mesh;
 }
@@ -219,7 +219,7 @@ describe("Scene Layer draw batching", () => {
     const key = { textured: false, backFaceCulling: false, fog: true, role: "world" } as const;
     const quads = [-6, -3, 0, 3, 6].map((x, index) => quad(scene, `q${index}`, x, 0));
     applyOverlayVisualStyle(quads[1]!, { tint: [0.2, 0.3, 0.5, 0.6], opacity: 0.5 });
-    setUnlitMaterial(quads[3]!, key, { texture: null, color: [1, 0.5, 0.25], alpha: 0.75, cutoff: 0, blend: false, textureAlpha: false, twoSided: false });
+    setUnlitMaterial(quads[3]!, key, { texture: null, color: [1, 0.5, 0.25], alpha: 0.75, cutoff: 0, blend: false, textureAlpha: false });
     expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 5 });
     // Each vertex carries what its member's own draw binds: its colour with its alpha, and its tint, whose alpha is
     // multiplied by the opacity. Read by where the member stands (the translation its world rows end in).
@@ -239,7 +239,7 @@ describe("Scene Layer draw batching", () => {
     // What a draw binds once for all its vertices still tells draws apart: visibility, and the binding's alpha rules.
     quads[2]!.visibility = 0.5;
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 5 });
-    setUnlitMaterial(quads[4]!, key, { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true });
+    setUnlitMaterial(quads[4]!, key, { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
     expect(await drawsBothWays(context)).toEqual({ batched: 3, unbatched: 5 });
   });
 
@@ -937,15 +937,15 @@ describe("Scene Layer draw batching", () => {
     const values = (mesh: Mesh) => ({ ...unlitBinding(mesh), texture: unlitBinding(mesh).texture!.name });
     const cutout = drawnMeshes(() => layerDraws(engine, compositor, 1));
     expect(cutout.map(values)).toEqual([
-      { texture: "layer-image-atlas:alpha", color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false },
+      { texture: "layer-image-atlas:alpha", color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true },
     ]);
     // The sprites now blend, read no alpha from their textures and show both sides: the same batch mesh draws them so.
     for (const mesh of sprites)
-      setUnlitMaterial(mesh, key, { texture: unlitBinding(mesh).texture, color: [1, 0.5, 0.25], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false, twoSided: true });
+      setUnlitMaterial(mesh, key, { texture: unlitBinding(mesh).texture, color: [1, 0.5, 0.25], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false });
     const blended = drawnMeshes(() => layerDraws(engine, compositor, 1));
     expect(blended).toEqual(cutout);
     expect(blended.map(values)).toEqual([
-      { texture: "layer-image-atlas:alpha", color: [1, 0.5, 0.25], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false, twoSided: true },
+      { texture: "layer-image-atlas:alpha", color: [1, 0.5, 0.25], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false },
     ]);
     // The page is the batcher's: 512 × 512 texels of four bytes on the ledger while it batches.
     expect(managedRenderReservations(engine).reservedBytes - before).toBe(512 * 512 * 4);
@@ -1094,14 +1094,14 @@ describe("Scene Layer draw batching", () => {
       // Another texture (`setUnlitBinding`): the sprites draw on their own while the page does not hold it yet, then
       // every member is read again as the page draws it, and the sprites share a draw again.
       setUnlitMaterial(sprites[1]!, { textured: true, backFaceCulling: true, fog: true, role: "world" },
-        { texture: layerImage(scene, 8), color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: false });
+        { texture: layerImage(scene, 8), color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
       expect(await work(() => expect(frame()).toBe(3))).toEqual(counts(5, 1, 0, 1));
       expect(await work(frame)).toEqual(counts(0, 6, 0, 1));
       expect(await work(() => expect(frame()).toBe(2))).toEqual(unchanged);
       // Another binding and Material, ready after the layer prepares again: the quad draws on its own, the other three
       // share a new batch.
       setUnlitMaterial(quads[3]!, { textured: false, backFaceCulling: true, fog: true, role: "world" },
-        { texture: null, color: [1, 1, 1], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false, twoSided: false });
+        { texture: null, color: [1, 1, 1], alpha: 0.5, cutoff: 0, blend: true, textureAlpha: false });
       await compositor.prepare("hud", () => {});
       expect(await work(() => expect(frame()).toBe(3))).toEqual(counts(5, 1, 0, 1));
       expect(await work(frame)).toEqual(unchanged);
@@ -1210,7 +1210,7 @@ describe("Scene Layer draw batching", () => {
       const row = quad(scene, "row", -2, 0);
       shared.apply(row);
       // Two quads drawing a Material that holds its own binding.
-      const binding: UnlitBinding = { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false };
+      const binding: UnlitBinding = { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false };
       const owned = ownedUnlitMaterial(scene, { textured: false, backFaceCulling: false, fog: true, role: "world" }, binding);
       for (const x of [2, 4]) quad(scene, `owned${x}`, x, 0).material = owned;
       await compositor.prepare("hud", () => {});

@@ -10,7 +10,7 @@ import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./un
 /** Its vertex colours, front faces only; editor helpers draw without fog. */
 const CAMERA_MODEL_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling: true, fog: false, role: "helper" };
 const CAMERA_MODEL_BINDING: UnlitBinding = {
-  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+  texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
 };
 
 /** Outside Babylon's default camera mask; only the editor navigation camera opts in. */

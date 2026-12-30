@@ -45,7 +45,7 @@ export function attachSkeletonSocketPreview(
     const mesh = markers.get(name);
     if (!mesh) return;
     setUnlitMaterial(mesh, SOCKET_MATERIAL, {
-      texture: null, color: name === selected ? SELECTED_COLOR : SOCKET_COLOR, alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided: true,
+      texture: null, color: name === selected ? SELECTED_COLOR : SOCKET_COLOR, alpha: 1, cutoff: 0, blend: false, textureAlpha: false,
     });
   };
 

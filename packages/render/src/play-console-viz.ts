@@ -167,7 +167,7 @@ export function createPlayCollisionOverlay(scene: Scene): {
   const seen = new Set<string>();
   // Half-transparent green edges from both sides; debug overlays draw without fog.
   const drawCollider = (mesh: Mesh) => setUnlitMaterial(mesh, COLLISION_MATERIAL, {
-    texture: null, color: [0.2, 0.95, 0.35], alpha: 0.5, cutoff: 0, blend: false, textureAlpha: false, twoSided: false,
+    texture: null, color: [0.2, 0.95, 0.35], alpha: 0.5, cutoff: 0, blend: false, textureAlpha: false,
   });
   const lineColor = new Color3(0.2, 0.95, 0.35);
 

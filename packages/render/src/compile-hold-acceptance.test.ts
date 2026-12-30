@@ -1473,7 +1473,7 @@ describe("the lighting CI gate", () => {
     return texture;
   };
   const painting = (texture: Texture, overrides: Partial<UnlitBinding> = {}): UnlitBinding =>
-    ({ texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, twoSided: false, ...overrides });
+    ({ texture, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true, ...overrides });
   /** The gameplay script: Effects each step compiled. */
   /** A sprite: the unlit Material, cut out at 0.4, culled (`mesh-assets.ts`). */
   const spriteKey: UnlitMaterialKey = { textured: true, backFaceCulling: true, fog: true, role: "world" };

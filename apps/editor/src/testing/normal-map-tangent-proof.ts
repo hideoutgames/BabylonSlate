@@ -389,7 +389,7 @@ export async function runUnlitGeometryNormalProof(twoSided = true) {
       mesh.scaling.x = scale;
       mesh.rotation.set(0.35, behind ? Math.PI + 0.3 : 0.3, 0.5);
       setUnlitMaterial(mesh, { textured: false, backFaceCulling: !twoSided, fog: false, role: "world" },
-        { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false, twoSided });
+        { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
       if (turn) setMeshLatticeDeformer(mesh, cage(turn));
       mesh.computeWorldMatrix(true);
       return { name: `${by.replace(/^, /, "") || "as it is"}, ${behind ? "back" : "front"}`, mesh, behind };

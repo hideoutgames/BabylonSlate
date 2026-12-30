@@ -245,8 +245,7 @@ const TEXT_MSDF: UnlitMaterialKey = { textured: true, msdf: true, backFaceCullin
 /** An MSDF glyph style: its fill and outline over the atlas's distance field; coverage below 0.01 is discarded. */
 function msdfGlyphBinding(atlas: BaseTexture, style: RichTextStyle, field: MsdfField): UnlitBinding {
   return {
-    texture: atlas, color: [style.color[0], style.color[1], style.color[2]], alpha: 1, cutoff: 0.01, blend: true, textureAlpha: false,
-    twoSided: false, msdf: {
+    texture: atlas, color: [style.color[0], style.color[1], style.color[2]], alpha: 1, cutoff: 0.01, blend: true, textureAlpha: false, msdf: {
       strokeColor: [style.outlineColor[0], style.outlineColor[1], style.outlineColor[2]], strokeWidth: field.stroke,
       distanceRange: field.distanceRange, weight: field.weight,
     },
@@ -256,14 +255,14 @@ function msdfGlyphBinding(atlas: BaseTexture, style: RichTextStyle, field: MsdfF
 /** A bitmap glyph: its atlas's colour and coverage, cut out at 0.4 unless the text fades in. */
 function bitmapGlyphBinding(atlas: Texture, fade: boolean): UnlitBinding {
   atlas.hasAlpha = true;
-  return { texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: fade ? 0 : 0.4, blend: fade, textureAlpha: true, twoSided: false };
+  return { texture: atlas, color: [1, 1, 1], alpha: 1, cutoff: fade ? 0 : 0.4, blend: fade, textureAlpha: true };
 }
 
 /** A solid glyph, underline or image placeholder: its colour (display space), blended while the text fades in. */
 function solidGlyphBinding(color: readonly [number, number, number], fade: boolean): UnlitBinding {
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
   return {
-    texture: null, color: [clamp(color[0]), clamp(color[1]), clamp(color[2])], alpha: 1, cutoff: 0, blend: fade, textureAlpha: false, twoSided: false,
+    texture: null, color: [clamp(color[0]), clamp(color[1]), clamp(color[2])], alpha: 1, cutoff: 0, blend: fade, textureAlpha: false,
   };
 }
 

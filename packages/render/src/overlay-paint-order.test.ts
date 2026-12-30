@@ -45,7 +45,7 @@ function visual(scene: Scene, name: string, kind: Kind, parent: Mesh, group: num
   if (kind === "cutout") {
     const image = RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 4).fill(255), 4, 4, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
     setUnlitMaterial(mesh, { textured: true, backFaceCulling: false, fog: false, role: "world" },
-      { texture: image, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true, twoSided: true });
+      { texture: image, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
   } else {
     applyOverlayUnlitMaterial(mesh);
     applyOverlayVisualStyle(mesh, { tint: [0.2, 0.3, 0.5, kind === "blended" ? 0.8 : 1] });

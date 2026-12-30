@@ -75,7 +75,7 @@ describe("editor volume", () => {
     expect([extent.x, extent.y, extent.z]).toEqual([50, 50, 50]);
     const square = createTimelineProxyShapeMesh(handle.scene, "proxy2d", { color: "#22d3ee", twoD: true });
     expect(square.isVerticesDataPresent(VertexBuffer.ColorKind)).toBe(false);
-    expect(unlitBinding(square)).toMatchObject({ alpha: 1, twoSided: true });
+    expect(unlitBinding(square)).toMatchObject({ alpha: 1 });
     square.computeWorldMatrix(true);
     expect(square.getBoundingInfo().boundingBox.extendSize.x).toBeCloseTo(50);
     expect(timelineProxyShapeOptions({ color: "#ffffff", twoD: true })).toEqual({ color: "#ffffff", twoD: true });
