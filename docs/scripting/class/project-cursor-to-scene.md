@@ -37,3 +37,4 @@ Casts a ray from the active camera through the cursor and returns what it hits.
 - In a Scene with 2D physics, it hits the [collider](../../components/collider.md) under the cursor on the 2D plane (Z 0), whichever camera is in view.
 - On a miss, **Hit** is false and **Location** and **Normal** are zero.
 - Called from a Scene Layer, it uses that layer's own view, including its camera's location, rotation and zoom, and finds objects only when the layer has physics enabled.
+- Called from the content of a [Layer Component](../../components/layer-component.md), it starts from the point of the canvas under the cursor, on the panel in the world or on screen. Where the cursor is not on the canvas, or something hides the panel there, it is a miss, and **World Origin** and **World Direction** are zero.

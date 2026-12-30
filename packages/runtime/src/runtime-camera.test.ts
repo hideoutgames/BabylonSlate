@@ -29,7 +29,12 @@ function fixture(options: { physicsKind?: PhysicsWorldKind; canvas?: { width: nu
         return { actorIds: ["box"], bodyIds: [7] };
       },
     },
-    layer: () => undefined,
+    layer: () => ({
+      sphereOverlap: (center: unknown) => {
+        overlaps.push(center);
+        return { actorIds: ["button"], bodyIds: [3] };
+      },
+    }),
   };
   const camera = subsystems.register(new RuntimeCamera({
     world: () => world,
@@ -44,7 +49,7 @@ function fixture(options: { physicsKind?: PhysicsWorldKind; canvas?: { width: nu
     sceneTouches: () => [],
     overlay: () => ({
       canvasSize: () => options.canvas ?? { width: 1, height: 1 },
-      viewBounds: () => ({ width: 32, height: 18, center: [0, 0] }),
+      viewBounds: (layer) => layer?.ownerComponent ? { width: 4, height: 2, center: [0, 0] } : { width: 32, height: 18, center: [0, 0] },
       canvasRect: () => ({ width: 4, height: 2, center: [0, 0] }),
       pixelMatchContext: () => options.pixelMatched ?? { design: { width: 1920, height: 1080 }, output: { width: 1920, height: 1080 }, pixelsPerUnit: 100 },
     }),
@@ -514,6 +519,24 @@ describe("RuntimeCamera Layer Component projection", () => {
     f.cursor.x = 50;
     f.cursor.y = 50;
     expect(f.camera.projectCursorToLayerComponent(f.component, f.layer)).toMatchObject({ hit: true, canvasPosition: { x: 200, y: 100 } });
+  });
+
+  it.each([
+    // 10 px right of the centre: 57.7 of the 577 units the 60° view shows at 500 units, or 108 of 1080 design pixels.
+    // The 400 wide canvas is 4 layer units.
+    ["world", 0.577],
+    ["screen", 1.08],
+  ] as const)("casts Project Cursor to Scene from a %s component's content where the cursor is on its canvas", (space, x) => {
+    const f = layerFixture(space);
+    f.cursor.x = 60;
+    f.cursor.y = 50;
+    const hit = f.camera.projectCursorToSceneLayer(f.layer.guid);
+    expect(hit).toMatchObject({ hit: true, actorId: "button", location: { x: expect.closeTo(x, 2), y: expect.closeTo(0, 6) }, worldOrigin: { x: expect.closeTo(x, 2) } });
+    expect(f.overlaps).toHaveLength(1);
+    // Off the panel it meets nothing, though the content has a collider there.
+    f.cursor.x = 99;
+    expect(f.camera.projectCursorToSceneLayer(f.layer.guid)).toMatchObject({ hit: false, location: null, worldDirection: { x: 0, y: 0, z: 0 } });
+    expect(f.overlaps).toHaveLength(1);
   });
 
   it.each(["world", "screen"] as const)("misses a %s component while it or its actor is hidden", (space) => {
