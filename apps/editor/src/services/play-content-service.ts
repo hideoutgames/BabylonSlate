@@ -150,7 +150,7 @@ function fnv1a64(value: string): string {
 /** Every document kind `graphSignatureOf` reads: Classes, Animation Graphs, Code, and the asset catalogs they compile against. */
 export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
-/** How a Play compile differs from the default editor compile. */
+/** How one compile of the game's scripts differs from another. */
 export type GameScriptCompileOptions = {
   /** A Simulation compiles Class graphs and Animation Object graphs with the probes its graph debugger reads. */
   traceExecution?: boolean;

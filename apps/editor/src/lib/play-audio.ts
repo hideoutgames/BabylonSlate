@@ -47,7 +47,7 @@ export function attenuationCurveGuids(payloads: Iterable<unknown>): Set<string> 
 }
 
 /**
- * Build a Play audio library from registry/open-document payloads. Float Curve assets among them resolve the Custom
+ * Build an audio library from registry/open-document payloads. Float Curve assets among them resolve the Custom
  * falloff of the attenuations that name them.
  */
 export function audioLibraryFromAssets(options: {

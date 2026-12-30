@@ -86,7 +86,7 @@ export function collectAnimGraphCompileDocuments(
   }));
 }
 
-/** Parsed Sprites for Play and the viewports, each sized from its Texture. */
+/** Parsed Sprites for the editor's viewports, previews and thumbnails, each sized from its Texture. */
 export function spritePayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
@@ -193,7 +193,7 @@ export function postProcessMaterialGuidsFromScene(
   );
 }
 
-/** Surface plus post-process Material guids from every Play library scene. */
+/** Surface plus post-process Material guids from every one of `scenes`. */
 export function materialGuidsFromScenes(
   scenes: readonly (SerializedScene | null | undefined)[],
 ): string[] {
@@ -315,7 +315,7 @@ export function modelGuidsForRetarget(
   return [...guids];
 }
 
-/** Slot Material guids Play must compile so Model overrides are not pink. */
+/** Slot Material guids a viewport must compile so Model overrides are not pink. */
 export function modelSlotMaterialGuidsFromPayloads(
   payloads: ReadonlyMap<string, ModelPayload> | undefined,
 ): string[] {
