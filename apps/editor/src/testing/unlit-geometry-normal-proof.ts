@@ -11,16 +11,17 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile } from "@haptic/assets";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
-import { createDefaultRenderTargetCaptureProperties, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
-import { compileMaterialPlan, configureEditorRenderingGroups, MaterialLibrary, RenderTargetCaptures, setSceneRenderSettings } from "@haptic/render";
+import { createDefaultRenderTargetCaptureProperties, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings, parseLayerComponentProperties } from "@haptic/core";
+import { compileMaterialPlan, configureEditorRenderingGroups, createText2DMesh, MaterialLibrary, RenderTargetCaptures, setMeshLatticeDeformer, setSceneRenderSettings } from "@haptic/render";
 import "@haptic/render/babylon-registrations";
 import {
-  applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ResourceCache, setSceneWorldSpriteBatching,
+  applyAssignMesh, applySnapshotToScene, createPainter2DMesh, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, LayerComponentQuad, ResourceCache, setSceneWorldSpriteBatching,
   setUnlitMaterial, UnlitSurfaceBlock, worldSpriteBatchStats,
 } from "@haptic/render/editor-proofs";
 import { allowSceneScreenShadows } from "@haptic/render/render-settings";
@@ -213,11 +214,13 @@ export function runUnlitNormalCaptureProof() {
 export interface SurfaceNormals { name: string; side: "front" | "back"; pixels: number; least: number; most: number }
 
 /**
- * Scene Normal over the engine's own unlit surfaces, spawned as Play spawns them: a Sprite (in a batch and as a quad of
- * its own), a Tilemap and 3D Text, each as it is and mirrored by its scale, beside a lit quad. All face the camera in one row and turn their backs to it in the other.
+ * Scene Normal over the engine's own unlit surfaces: a Sprite (in a batch and as a quad of its own), a Tilemap and 3D
+ * Text, spawned as Play spawns them, each as it is and mirrored by its scale; a 2D Text, a Painter 2D surface and a Layer
+ * Component's quad placed in the world; and a one-sided unlit quad that a Lattice cage mirrors, beside a lit quad. All
+ * face the camera in one row and turn their backs to it in the other.
  */
 export function runUnlitSurfaceNormalsProof(orthographic: boolean) {
-  const width = 480, height = 160, step = 60;
+  const width = 960, height = 160, step = 60;
   return withEngine(width, height, false, async (engine, scene) => {
     configureEditorRenderingGroups(scene);
     const view = new SceneRenderCoordinator(scene);
@@ -249,23 +252,51 @@ export function runUnlitSurfaceNormalsProof(orthographic: boolean) {
       binding.tilemaps = new Map([["map", setTile(map, "layer-1", 0, 0, 1)]]);
       binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "image", atlasWidth: 16, atlasHeight: 16, tileWidth: 16, tileHeight: 16 })]]);
 
-      const kinds: { name: string; meshKind?: "sprite" | "tilemap" | "text3d"; scale: number; casts?: boolean }[] = [
+      const kinds: { name: string; meshKind?: "sprite" | "tilemap" | "text3d"; make?: (name: string) => Mesh; scale: number; casts?: boolean }[] = [
         { name: "Sprite", meshKind: "sprite", scale: 1 }, { name: "Sprite, scale -1", meshKind: "sprite", scale: -1 },
-        { name: "Sprite of its own", meshKind: "sprite", scale: 1, casts: true },
+        { name: "Sprite of its own", meshKind: "sprite", scale: 1, casts: true }, { name: "Sprite of its own, scale -1", meshKind: "sprite", scale: -1, casts: true },
         { name: "Tilemap", meshKind: "tilemap", scale: 1 }, { name: "Tilemap, scale -1", meshKind: "tilemap", scale: -1 },
         { name: "3D Text", meshKind: "text3d", scale: 1 }, { name: "3D Text, scale -1", meshKind: "text3d", scale: -1 },
-        { name: "lit", scale: 1 },
+        ...[1, -1].flatMap((scale) => ([
+          ["2D Text", (name) => createText2DMesh(scene, name, { text: "M", size: 40, color: [1, 1, 1], renderer: "bitmap" }, binding)],
+          ["Painter 2D", (name) => createPainter2DMesh(scene, name, { width: 40, height: 40, pixelsPerUnit: 1, commands: [{
+            kind: "draw", fill: true, stroke: false, fillRule: "nonzero", style: { fillColor: [1, 1, 1, 1] },
+            path: [[-20, -20], [20, -20], [20, 20], [-20, 20]].map(([x, y], index) => ({ kind: index ? "line" : "move", point: { x, y } })),
+          }] })],
+          ["Layer Component", (name) => layerComponent(name)],
+        ] as [string, (name: string) => Mesh][]).map(([name, make]) => ({ name: scale < 0 ? `${name}, scale -1` : name, make, scale }))),
+        { name: "one-sided, Lattice that mirrors", make: (name) => {
+          const quad = MeshBuilder.CreatePlane(name, { size: 40 }, scene);
+          setUnlitMaterial(quad, { textured: false, backFaceCulling: true, fog: false, role: "world" }, { texture: null, color: [0.8, 0.8, 0.8], alpha: 1, cutoff: 0, blend: false, textureAlpha: false });
+          // The ends of the cage change places along X.
+          setMeshLatticeDeformer(quad, { enabled: true, resolution: [2, 2, 2], strength: 1, offsets: [0, 1, 2, 3].flatMap(() => [60, 0, 0, -60, 0, 0]), fitToMesh: false, boundsMin: [-30, -30, -30], boundsMax: [30, 30, 30] });
+          return quad;
+        }, scale: 1 },
+        { name: "lit", make: (name) => {
+          const quad = MeshBuilder.CreatePlane(name, { size: 40 }, scene);
+          quad.material = lit;
+          return quad;
+        }, scale: 1 },
       ];
       const lit = await litMaterial(scene, "lit", [0.8, 0.8, 0.8]);
+      /** A World Layer Component's quad, following a node, over a canvas of one colour. */
+      const layerComponent = (name: string) => {
+        const node = new Mesh(name, scene), quad = new LayerComponentQuad(scene, `${name} quad`);
+        const canvas = new RenderTargetTexture(`${name} canvas`, 16, scene, false);
+        canvas.clearColor = new Color4(1, 1, 1, 1);
+        canvas.render();
+        scene.onBeforeRenderObservable.add(() => quad.sync(node, { ...parseLayerComponentProperties({ space: "world", drawSize: [40, 40], pixelsPerUnit: 1, blendMode: "masked", twoSided: true }), componentId: name, ownerActorGuid: name, ownerSlotId: null, visible: true }, canvas, true, null));
+        return node;
+      };
       const place = (column: number, behind: boolean) => new Vector3((column - (kinds.length - 1) / 2) * step, behind ? -40 : 40, 0);
       const actors: { slotId: number; position: Vector3; behind: boolean; scale: number }[] = [];
-      for (const behind of [false, true]) for (const [column, { meshKind, scale, casts }] of kinds.entries()) {
+      for (const behind of [false, true]) for (const [column, { name, meshKind, make, scale, casts }] of kinds.entries()) {
         const position = place(column, behind), slotId = 1 + column + (behind ? kinds.length : 0);
         if (!meshKind) {
-          const quad = MeshBuilder.CreatePlane("lit", { size: 40 }, scene);
-          quad.position.copyFrom(position);
-          if (behind) quad.rotation.y = Math.PI;
-          quad.material = lit;
+          const mesh = make!(name);
+          mesh.position.copyFrom(position);
+          mesh.scaling.x = scale;
+          if (behind) mesh.rotation.y = Math.PI;
           continue;
         }
         applyAssignMesh(scene, binding, {
