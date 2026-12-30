@@ -1,67 +1,57 @@
 # Report: a one-sided Material under a mirroring Lattice cage
 
-Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554` (reviewed before), then `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18`. The handoff commit between the first and the rest, and the commit of this report, are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the first report.
+Branch `agent/lattice-mirror-culling-s9c2`. Real work, in this order: `6a34e554`, `e9a67832`, `3d06c56f`, `7312412e`, `fef5545b`, `efc03a18` (reviewed before), then this round's `6b66dc40`, `7858c1fb`, `cd59a264`, `b343259d`, `c3c718a3`, `90a76f19`. The commits of the three reports are not to be merged. No pull request, no issue. **Nothing here is merged.** This replaces the report before it.
 
-A sub-agent implemented a written plan. Its code was read, and all the checks below were run again afterwards. Skills used: babylonjs, writing-tests, wait-efficiently.
+This round was written directly, without a sub-agent: the changes are small. Skills used: babylonjs, writing-tests.
 
-## The review's points
+## The second review's points
 
 | Point | Commit | Result |
 | --- | --- | --- |
-| 1. The winding turns before the program with the cage draws | `7312412e` | Fixed |
-| 2. A part that turns in the cage alternates | `3d06c56f` | Fixed |
-| 3. `delete` on a mesh; a part taken out without a refresh | `e9a67832` | Both fixed |
-| 4. The contract test | `fef5545b` | Pins that Babylon asks the mesh itself |
-| 5. Pixels | `efc03a18` | Three cases |
-| Twisted cages, on record | `3d06c56f` | Said in the reference row |
+| 1. The hold rule depends on history | `6b66dc40` | Replaced: the centre alone decides |
+| 2. Comments | `7858c1fb`, `b343259d` | Corrected |
+| 3. The parents walked on every ask | `cd59a264` | Resolved once, until a parent changes |
+| 4. The swap proof's twenty frames, and the other passes | `90a76f19`, `c3c718a3` | Waits for the program; three passes added |
 
-### 1. Frames while the program compiles
+### 1. One answer for one pose
 
-`Mesh.render` is the one path that draws a Material's previous program. There, each sub-mesh's draw now looks at the Effect it draws with: one compiled without the cage keeps the mesh's own winding. `_getWorldMatrixDeterminant` still answers by the cage alone, because Babylon also uses it to batch instances, which would otherwise part and join while programs compile. By reading, shadow maps, outlines and picks have no previous program: they draw a caged mesh only once the cage's program is ready.
+A part is held while the centre of its rest bounds lies in the cage's box, and not otherwise. Nothing is remembered. The test moves a part to seven poses, each reached from inside and from far out, after another box, by a new owner and after a spell with the Deformer off. It has one answer for each. Centres 0.01 inside and 0.01 outside the face are among them. The bar that turns in place stays turned.
 
-The mesh that draws gets two more shared stand-ins for this, `render` and `_getDrawSideOrientation`.
+**What a user sees of a one-sided mesh that stands half out of a mirroring cage.** One draw has one winding, so only one half can be right:
 
-**Pixels were possible.** With the new program held back, three steady frames were black before the fix: the quad was gone. Now they show the quad as it was, then mirrored, with no wrong frame between. Five unit cases hold a Standard and an authored Material, a mesh of two parts, an instance drawn alone and a cage that is removed. All five failed first.
-
-**Also found and fixed:** a Standard or PBR Material that still drew the cage's program after the cage was removed was not told that it had gone.
-
-### 2. A part that turns
-
-A part counts as held once its rest bounds lie wholly in the cage's box, and stays so until their centre leaves it. It is judged afresh when the box or its bounds change, not on every change of the cage: Strength and the offsets are such changes too, and animating them would have brought the alternation back. The tests, a full turn in place and a centre that leaves, failed first.
-
-A part that is first judged while its corners stand out starts unheld and becomes held as it turns: one change, then steady.
-
-### 3. The override's life
-
-The function stays on the mesh once it is set and answers by a map. A property taken off again is what slows an object, so nothing is taken off. It is one shared function, and the map gets an entry when a cage starts to turn a mesh, not per draw, so drawing allocates nothing.
-
-It also asks whether the mesh is still under that cage, so a part taken out of the subtree is right at once, without a refresh. Both tests failed first.
-
-### 4. What Babylon asks
-
-Three cases on Babylon's real classes give one mesh its own answer and check that it is followed: by `Mesh.render` with `_getDrawSideOrientation`, by the shadow generator and by the activation of an instance. They pass on today's Babylon. Each was seen to fail when that Babylon method was made to ignore the mesh's own answer.
-
-### 5. Pixels
-
-The code already did these right, so each case was checked against code broken on purpose.
-
-| Case | Held to | Seen to fail |
+| Centre | From the front | From behind |
 | --- | --- | --- |
-| Shadow of a one-sided triangle | The shadow of the same mesh mirrored by its scale | Without the turned winding: no shadow at all, against 854 pixels |
-| Geometry pass normal, one-sided | The outside is written and nothing on the inside | Without the turned winding: the reverse |
-| A mesh that reaches out of the cage | See below | With every part counted as held |
+| In the cage | The half in the cage shows; the half outside is missing | The half outside shows its inside; the half in the cage is culled |
+| Out of the cage | The half outside shows; the half in the cage is missing | The half in the cage shows its inside; the half outside is culled |
 
-**A mesh that reaches out of the cage, one-sided.** From the front, the half in the cage is missing and the half outside shows. From behind, the half in the cage shows its inside and the other half is culled.
+A mesh dragged through the face changes from one row to the other as its centre passes. A browser test holds both rows.
+
+### 2. Comments
+
+The three named are corrected. Writing the test of point 4 showed one more thing: only an authored Material has a pick program of its own, which draws nothing until it is ready. A Standard or PBR Material picks as it draws, with its previous program meanwhile. The comment and the reference row say so.
+
+### 3. The walk
+
+Each turned mesh keeps one small record: its cage, and whether it was under it when last resolved. It is made when a cage first turns the mesh and reused after that, so asking allocates nothing. The parents are walked again only if the mesh's own parent, its master or any cage's marks changed. A bind of a turned mesh uses the same record instead of two walks.
+
+**A mesh cannot see a group above it move.** The cage therefore keeps the nodes between its root and its parts, compares their parents once each frame, and has the records resolved again when one changed. A group that leaves is followed from the next frame, and a mesh moved itself at once.
+
+A unit test has a hundred instances in a group under one mirroring cage, each asked three times a frame (the determinant, the draw's side, the bind). The first frame walks 100 times, and those after it none. With the record ignored it reads 400 in the first frame. With the check of the groups taken out, the test of a group that leaves fails.
+
+### 4. The swap proof and the other passes
+
+- **The proof** goes on until every held program is ready and the view draws no previous one, for 60 seconds at most, then five frames more. With the release delayed by two seconds it still passed.
+- **The unit test** now follows the geometry pass, the engine's own pick pass and a shadow map through the same change, for a Standard and an authored Material. While the program is held, the geometry pass draws the previous one with the mesh's own winding, the shadow map draws nothing, and a pick does as said in point 2. Afterwards all three draw deformed and turned. This passed on the code as it was.
 
 ## Known limits
 
 - **A cage that folds only a part of a mesh** is not fixed, by the brief: a one-sided Material shows the inside of that part, and a two-sided Standard or PBR one is lit inward there.
+- **A mesh half out of the cage** has one half wrong, as above.
 - **A flat mesh with Fit to Mesh** has a cage only 0.0001 thick. Dragging the whole front layer of points behind the back one counts as mirroring, and a one-sided flat mesh would vanish from the front. From reading the code, not tested.
 - Only the corners of the cells are tested, so a strongly twisted cage can be judged wrongly in a patch.
 - **Instances in one batch, one in the cage and one out of it,** that share a winding only through the cage cannot both be right in the frames before the program links.
 - A level of detail added without a refresh lacks the stand-in for `render` and can show the old fault while programs compile.
-- The first cage on a Standard or PBR Material drops the programs the Material had: in a unit test the mesh was not drawn until the new one was ready. This was so before.
-- A Material that draws its predecessor should be covered, since the draw's own Effect is asked. There is no test of its own for it.
+- The first cage on a Standard or PBR Material drops the programs the Material had, so the mesh is not drawn until the new one is ready. This was so before.
 
 ## An older fault, for a task of its own
 
@@ -83,18 +73,19 @@ After a mesh's only instance is disposed and the mesh itself is shown, it can be
 
 **Suspected, not proven:** Babylon's `mesh.pure.js`. `_registerInstanceForRenderId` starts a new list only when an instance registers. With the last one gone, `_getInstancesRenderList` falls back to an older list that still holds the disposed instance, and the plane is drawn as a batch with that instance's matrix. `removeInstance` clears nothing there. Hiding the last instance instead of disposing it might do the same; that was not tried.
 
-## Checks, on `efc03a18`
+## Checks
+
+On `c3c718a3`; the commit after it changes only the swap proof, whose spec was run again on it.
 
 | Check | Result |
 | --- | --- |
-| Unit tests: 105 files, the three always run among them | 3117 passed |
-| Browser: `gpu-pick`, `two-sided-material`, `normal-map-tangents`, `lattice-deformer`, `render-targets`, `main-pass-exactness`, `geometry-pass-lighting`, `shared-outline` | 21 passed, 1 skipped |
+| Unit tests: 105 files, the three always run among them | 3121 passed |
+| Browser: `gpu-pick`, `two-sided-material`, `normal-map-tangents`, `lattice-deformer`, `render-targets`, `main-pass-exactness`, `geometry-pass-lighting`, `shared-outline` | 20 passed, 1 skipped, 1 failed: the swap proof |
+| Browser: `normal-map-tangents`, on `90a76f19` | 9 passed |
 | Type checks: the editor's four programs, render | Pass |
 | eslint on the changed files, `pnpm lint:promises` | No errors |
 | Policy tests (27), public hygiene | Pass |
 
-The skipped test is the Lattice cost measurement, which runs only on request. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for.
+The swap proof failed because its first version of the new wait looked for the program in the wrong render pass and ran into its own time limit; `90a76f19` corrects that. The skipped test is the Lattice cost measurement, which runs only on request. All browser runs were on software rendering, with a slightly older Chromium than the repository's Playwright asks for.
 
-New tests, locally: frames while compiling 1.5 s, geometry pass 2.7 s, shadow 3.4 s, reaching out of the cage 1.0 s; unit tests 3 to 47 ms each.
-
-`agent/unlit-geometry-normal-s9c4` was cut from `6a34e554` before this round and does not hold it. It changes `main.tsx` beside a line this round changes.
+New tests, locally: the unit tests 3 to 240 ms each, the swap proof 1.1 s, both rows of the half-out mesh 1.1 s.
