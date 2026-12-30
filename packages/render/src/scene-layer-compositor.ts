@@ -39,7 +39,7 @@ import {
   type MaterialParameterValue,
 } from "@haptic/core";
 import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
-import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, warmSceneDrawBatches, type OverlayBatchWork } from "./overlay-draw-batcher";
+import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, setSceneTextureMixing, warmSceneDrawBatches, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -348,6 +348,7 @@ export class SceneLayerCompositor {
     syncEngineDefaultMaterialEmission(scene, true);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
+    setSceneTextureMixing(scene, this.texturesMix);
     // Most of a HUD's meshes are hidden actor roots and disabled control parts: the mesh loop and the cull read only
     // those that can draw (`layer-drawable-meshes.ts`).
     keepLayerDrawableMeshes(scene);
@@ -545,6 +546,16 @@ export class SceneLayerCompositor {
    * same, with fewer clears. Off, every layer clears as `depthClears` says.
    */
   skipClears = true;
+  private texturesMix = true;
+  /**
+   * Debug (`layerdebug mixtextures off`): draws of a layer share a batch only where they sample one texture, or images of
+   * the shared page, to measure what batches of several textures save and cost. The picture is the same.
+   */
+  get mixTextures(): boolean { return this.texturesMix; }
+  set mixTextures(enabled: boolean) {
+    this.texturesMix = enabled;
+    for (const layer of this.byId.values()) setSceneTextureMixing(layer.scene, enabled);
+  }
   /** `engine`'s backbuffer depth tracker. */
   private readonly backbuffer: BackbufferDepthTracker;
   /** The backbuffer's clear counts as this frame's layer work started (`LayerFrameStats.backbuffer`). */

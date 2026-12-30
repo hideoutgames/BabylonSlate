@@ -1083,6 +1083,11 @@ describe("Scene Layer draw batching", () => {
     show(0, 1, 1);
     layerDraws(engine, compositor, 1);
     expect(batch()).toEqual({ textures: 2, samplers: 2 });
+    // `layerdebug mixtextures off`: one texture a draw, and back.
+    compositor.mixTextures = false;
+    expect(layerDraws(engine, compositor, 1)).toBe(2);
+    compositor.mixTextures = true;
+    expect([layerDraws(engine, compositor, 1), batch().textures]).toEqual([1, 2]);
     // A program asked for ahead binds the uniform buffers its member's does: one left out is an error at the draw.
     const named = vi.spyOn(drawnProgram(sprites[0]!.subMeshes[0]!)!.effect, "getUniformBuffersNames").mockReturnValue(["Scene", "Light0"]);
     const asked = vi.spyOn(engine, "createEffect");

@@ -1665,6 +1665,8 @@ function initializeEngine(
       "layers.clears": sceneLayerCompositor?.depthClears === false ? "off" : "on",
       // Whether a layer leaves out a depth-stencil clear the backbuffer already holds (`layerdebug skipclears`).
       "layers.skipclears": sceneLayerCompositor?.skipClears === false ? "off" : "on",
+      // Whether one draw of a layer samples several textures (`layerdebug mixtextures`).
+      "layers.mixtextures": sceneLayerCompositor?.mixTextures === false ? "off" : "on",
     };
   };
   // `postprocessing off` stops drawing the post-processing passes' programs and the Material variants they draw; they
@@ -4516,7 +4518,7 @@ function initializeEngine(
         if (command.enabled) probe?.start(); else probe?.stop();
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
-        const key = command.part === "clears" ? "depthClears" : "skipClears";
+        const key = command.part === "clears" ? "depthClears" : command.part === "skipclears" ? "skipClears" : "mixTextures";
         if (sceneLayerCompositor[key] !== command.enabled) {
           sceneLayerCompositor[key] = command.enabled;
           scheduler.invalidate("asset");

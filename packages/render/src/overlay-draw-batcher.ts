@@ -248,6 +248,7 @@ interface PassRecord {
   eyeZ: number;
   atlas: LayerImageAtlas | null;
   atlasRevision: number;
+  mixing: boolean;
   latticeRevision: number;
   readinessRevision: number;
   renderPassId: number;
@@ -690,7 +691,7 @@ function createBatch(): Batch {
 function createRecord(): PassRecord {
   return {
     transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, sets: [], uncovered: [], dirty: [], polled: [], tally: emptyTally(),
-    transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
+    transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, mixing: true, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
 }
@@ -950,6 +951,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.atlas = enabled ? new LayerImageAtlas(this.scene) : null;
   }
 
+  /** Debug (`layerdebug mixtextures`): whether a batch samples several textures (it does unless turned off); off, draws share a batch only on one. */
+  mixing = true;
+
   /** Copies the images the shared page was asked for into their cells now (`LayerImageAtlas.flush`). */
   flushImagePages(): void {
     this.atlas?.flush();
@@ -969,7 +973,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (!held) drawn.set(material, held = { subMesh, draws: 0, textures: new Set() });
       else if (!drawnProgram(held.subMesh)) held.subMesh = subMesh;
       held.draws += 1;
-      const texture = mixesBatchTextures(material) ? ((mesh instanceof Mesh ? textMaterialGlyphBinding(mesh)?.atlas : null) ?? unlitBinding(mesh).texture) : null;
+      const texture = this.mixing && mixesBatchTextures(material) ? ((mesh instanceof Mesh ? textMaterialGlyphBinding(mesh)?.atlas : null) ?? unlitBinding(mesh).texture) : null;
       if (texture) held.textures.add(texture);
     }
     for (const [material, { subMesh, draws, textures }] of drawn) {
@@ -1341,6 +1345,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     record.gridWidth = this.gridWidth; record.gridHeight = this.gridHeight;
     record.eyeX = eye.x; record.eyeY = eye.y; record.eyeZ = eye.z;
     record.atlas = this.atlas;
+    record.mixing = this.mixing;
     record.atlasRevision = this.atlas?.revision ?? -1;
     record.latticeRevision = latticeMarksRevision();
     record.readinessRevision = sceneUnscopedReadinessRevision(this.scene);
@@ -1359,7 +1364,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const transform = this.transform!.asArray();
     let moved = this.marginX !== record.marginX || this.marginY !== record.marginY || this.gridWidth !== record.gridWidth || this.gridHeight !== record.gridHeight;
     for (let index = 0; !moved && index < 16; index += 1) if (transform[index] !== record.transform[index]) moved = true;
-    const all = eye.x !== record.eyeX || eye.y !== record.eyeY || eye.z !== record.eyeZ || this.atlas !== record.atlas ||
+    const all = eye.x !== record.eyeX || eye.y !== record.eyeY || eye.z !== record.eyeZ || this.atlas !== record.atlas || this.mixing !== record.mixing ||
       (this.atlas?.revision ?? -1) !== record.atlasRevision || latticeMarksRevision() !== record.latticeRevision;
     // A readiness answer, and the Effect it leaves on the submesh, is the render pass's own.
     if (sceneUnscopedReadinessRevision(this.scene) !== record.readinessRevision || this.scene.getEngine().currentRenderPassId !== record.renderPassId)
@@ -1536,7 +1541,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
    * reads the size of its one atlas, so those keep to one texture. So does a texture still loading, which would hold up the whole batch.
    */
   private mixes(entry: Entry, texture: BaseTexture): boolean {
-    if (!mixesBatchTextures(entry.material!) || (entry.text ? entry.text.mode === "msdf" : !entry.ordered)) return false;
+    if (!this.mixing || !mixesBatchTextures(entry.material!) || (entry.text ? entry.text.mode === "msdf" : !entry.ordered)) return false;
     const internal = texture.getInternalTexture();
     return !!internal?.isReady && !internal.isCube && !internal.is3D && !internal.is2DArray && (entry.text !== null || keepsUvs(texture));
   }
@@ -2410,6 +2415,12 @@ export function setSceneImagePages(scene: Scene, enabled: boolean): void {
 export function flushSceneImagePages(scene: Scene): void {
   const batcher = sceneDrawBatcher(scene);
   if (batcher instanceof OverlayDrawBatcher) batcher.flushImagePages();
+}
+
+/** Debug (`layerdebug mixtextures`): whether one of `scene`'s batches may sample several textures. */
+export function setSceneTextureMixing(scene: Scene, enabled: boolean): void {
+  const batcher = sceneDrawBatcher(scene);
+  if (batcher instanceof OverlayDrawBatcher) batcher.mixing = enabled;
 }
 
 /** Asks for the programs `scene`'s batches can draw with (`OverlayDrawBatcher.warmPrograms`): once it is ready, before it shows. */
