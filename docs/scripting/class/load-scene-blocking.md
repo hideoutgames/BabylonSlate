@@ -22,5 +22,6 @@ Loads a Scene Streaming Actor's Scene and waits until it is ready, pausing the g
 ## Notes
 
 - Game simulation is paused until the Scene is fully ready, then **Then** runs. The Scene's actors are in the game by then, and their **Event Begin Play** has run.
+- A Scene that is already loading or loaded is not loaded again: the node waits for the load under way, or goes on at once. While it still unloads, the load fails with an error: wait until [**Get Scene State**](get-scene-state.md) reads Unloaded, or unload with [**Unload Scene (Blocking)**](unload-scene-blocking.md).
 - If the load fails, an error is logged and the graph stops at this node without running **Then**.
 - Latent: the nodes after it run once the Scene has loaded.
