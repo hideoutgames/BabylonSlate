@@ -1,8 +1,8 @@
-import { CableSimulation, cablePropertiesEqual, KeptVector, parseCableProperties, type CableProperties } from "@haptic/core";
+import { CableSimulation, cablePropertiesEqual, parseCableProperties, type CableProperties } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { PhysicsBackend, SphereSweepQuery, PhysicsTransform } from "@haptic/physics";
-import { transformPointInto } from "./actor-world-transform";
+import { transformPointInPlace } from "./actor-world-transform";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { springArmSocketOffset } from "./spring-arm-socket";
 
@@ -166,38 +166,35 @@ function findComponent(actor: Actor, id: string): ActorComponent | null {
   return null;
 }
 
-/**
- * The point a walk carries, written over at each step: a few hundred steps a second may never reach V8's top tier, and
- * below it an object made at each step is allocated. Its own class, whose numbers stay in place in any program.
- */
-const walked = new KeptVector();
+/** The finite numbers' ends: comparing with them, false for NaN too, allocates in no tier, where V8's middle one allocates what it hands to `Number.isFinite`. */
+const HIGHEST = Number.MAX_VALUE, LOWEST = -Number.MAX_VALUE;
 
 /**
  * Transform a point through actual TRS ancestry without per-tick matrix allocation: into `local` in the actor's space and
  * `out` in the world's. False where the chain is not live or not finite, and `out` then holds nothing to use.
  */
 export function cableWorldPoint(world: World, actor: Actor, component: ActorComponent | null, point: readonly number[], out: [number, number, number], local: [number, number, number]): boolean {
-  walked.x = point[0]!; walked.y = point[1]!; walked.z = point[2]!;
+  out[0] = point[0]!; out[1] = point[1]!; out[2] = point[2]!;
   let current = component;
   let depth = 0;
   while (current) {
     if (++depth > 128) return false;
-    transformPointInto(current.transform, walked, walked);
+    transformPointInPlace(current.transform, out);
     const parentId = current.parentId;
     current = parentId ? findComponent(actor, parentId) : null;
     const socket = current ? springArmSocketOffset(current) : null;
-    if (socket) walked.z += socket[2];
+    if (socket) out[2] += socket[2];
   }
-  local[0] = walked.x; local[1] = walked.y; local[2] = walked.z;
+  local[0] = out[0]; local[1] = out[1]; local[2] = out[2];
   let owner: Actor | undefined = actor;
   while (owner) {
     if (++depth > 256 || owner.destroyed) return false;
-    transformPointInto(owner.transform, walked, walked);
+    transformPointInPlace(owner.transform, out);
     const parentId = owner.getVariable("parentId");
     owner = typeof parentId === "string" ? world.findActor(parentId) : undefined;
   }
-  out[0] = walked.x; out[1] = walked.y; out[2] = walked.z;
-  return Number.isFinite(out[0]) && Number.isFinite(out[1]) && Number.isFinite(out[2]);
+  const x = out[0], y = out[1], z = out[2];
+  return x >= LOWEST && x <= HIGHEST && y >= LOWEST && y <= HIGHEST && z >= LOWEST && z <= HIGHEST;
 }
 
 const NO_TRIGGERS = { includeTriggers: false } as const;
