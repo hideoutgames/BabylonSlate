@@ -332,6 +332,66 @@ describe("cooperative runtime scene realization", () => {
     });
   });
 
+  describe("Change Scene to the Scene that is loading", () => {
+    /** A Game Instance that asks for Large on every Tick while `next` names it, over a host that hands out sources at once. */
+    async function asking(level = largeScene(4)) {
+      const loads: string[] = [], logs: string[] = [];
+      const runtime = makeRuntime({ seed: 1, playScene: { ...createDefaultScene(), name: "Title" }, playSceneGuid: "title", gameInstanceClass: "Game",
+        cooperativeSceneLoading: { stepsPerYield: 1, yieldControl: () => new Promise((resolve) => setTimeout(resolve, 0)) },
+        sceneGuidByKey: { level: "level", cave: "cave" },
+        acquireScene: async (guid) => {
+          loads.push(guid);
+          return { scene: guid === "level" ? level : { ...createDefaultScene(), name: "Cave" }, release() {} };
+        },
+        onCommand: (command) => { if (command.type === "log" && command.category === "Game") logs.push(command.message); } });
+      await runtime.loadScripts([{ assetGuid: "game", classId: "Game", parentClassId: "GameInstance", anchors: [],
+        source: `export function tick(ctx) { const next = ctx.self.getVariable("next"); if (next) ctx.changeScene(next); }
+          export function finish(ctx, name) { ctx.log("log", "Game", ctx.args.sceneName); ctx.self.setVariable("next", ""); }`,
+        entryPoints: [{ name: "tick", event: "onTick", isAsync: false }, { name: "finish", event: "onSceneFinishLoading", isAsync: false }] }]);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      const ask = (next: string) => runtime.getWorld().gameInstance!.setVariable("next", next);
+      const frames = async (count: number) => { for (let frame = 0; frame < count; frame++) { runtime.tick(); await new Promise((resolve) => setTimeout(resolve, 0)); } };
+      return { runtime, loads, logs, ask, frames };
+    }
+
+    it("keeps that load going however often it is asked, and reloads the Scene once it has loaded", async () => {
+      const { runtime, loads, logs, ask, frames } = await asking();
+      try {
+        ask("level");
+        await frames(30);
+        expect(logs).toEqual(["Title", "Large"]);
+        expect(loads).toEqual(["level"]);
+        ask("level");
+        await frames(30);
+        expect(logs).toEqual(["Title", "Large", "Large"]);
+        expect(loads).toEqual(["level", "level"]);
+      } finally { runtime.stop(); }
+    });
+
+    it("goes back to it when another Scene was asked for in between, and retries it after it failed", async () => {
+      const { runtime, loads, logs, ask, frames } = await asking();
+      try {
+        ask("level");
+        await vi.waitFor(async () => { await frames(1); expect(loads).toEqual(["level"]); });
+        await frames(1);
+        ask("");
+        expect(runtime.executeConsoleCommand("changescene cave").success).toBe(true);
+        expect(runtime.executeConsoleCommand("changescene level").success).toBe(true);
+        await frames(30);
+        expect(logs).toEqual(["Title", "Large"]);
+      } finally { runtime.stop(); }
+      const twins = largeScene(2);
+      twins.actors[1] = { ...twins.actors[1]!, id: twins.actors[0]!.id };
+      const failing = await asking(twins);
+      try {
+        await expect(failing.runtime.changeSceneAsync("level")).rejects.toThrow();
+        await expect(failing.runtime.changeSceneAsync("level")).rejects.toThrow();
+        expect(failing.loads).toEqual(["level", "level"]);
+      } finally { failing.runtime.stop(); }
+    });
+  });
+
   it("Stop from Game Instance ends the current driver tick without later frame commands", async () => {
     const commands: CommandMessage[] = [];
     let stoppedAt = 0;
