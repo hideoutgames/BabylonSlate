@@ -16,7 +16,7 @@ import { noteLayerUpload } from "./layer-frame-stats";
 
 /**
  * A Scene's small layer images on one shared page, so a batch can draw visuals that differ in image alone
- * (`overlay-draw-batcher.ts`): a draw binds one texture, and images of their own textures never shared a draw.
+ * (`overlay-draw-batcher.ts`): a draw samples few textures (`DRAW_BATCH_TEXTURES`), and here all of them are one.
  *
  * Only the batcher reads the page, and only for a batch: a visual drawn on its own samples its own texture as before.
  * Both read the same texel: the unlit graph finds the texel a UV falls in and samples its centre (`unlitTexelGrid`),

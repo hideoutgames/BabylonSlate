@@ -46,7 +46,7 @@ import {
 } from "./unlit-material-blocks";
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
-import { DrawBatchClipBlock, drawBatchWorld } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, drawBatchWorld, markMixesBatchTextures } from "./draw-batch-world-block";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 import { ViewVectorBlock } from "./view-vector-block";
@@ -131,6 +131,11 @@ function surfaceKind(key: UnlitMaterialKey): SurfaceKind {
   return { textured: key.textured, msdf: key.textured && key.msdf === true, lighting: key.lighting ?? null };
 }
 
+/** Whether a batch samples its members' own textures: an MSDF field binds more than its atlas, and 3D lighting needs the samplers. */
+function mixesTextures({ textured, msdf, lighting }: SurfaceKind): boolean {
+  return textured && !msdf && lighting !== "3d";
+}
+
 /**
  * The surface's colour graph: position, UV and colour; lattice-deformable through a constant normal, or, lit in 3D,
  * through the mesh's own.
@@ -182,6 +187,7 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   surface.coverage = true;
   surface.textured = textured;
   surface.msdf = msdf;
+  surface.mixes = mixesTextures({ textured, msdf, lighting });
   if (textured) {
     const uv = new InputBlock(`${NAME}_uv`, undefined, Types.Vector2);
     uv.setAsAttribute("uv");
@@ -499,6 +505,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   });
   instanceOf.set(material, instance);
   markPerMeshBindingMaterial(material);
+  if (mixesTextures(kind)) markMixesBatchTextures(material);
   return instance;
 }
 

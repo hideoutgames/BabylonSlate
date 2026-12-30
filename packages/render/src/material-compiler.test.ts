@@ -38,7 +38,7 @@ import {
   setMaterialDomain,
   type MaterialDocument,
 } from "@haptic/shader-graph";
-import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial } from "./draw-batch-world-block";
+import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial, mixesBatchTextures } from "./draw-batch-world-block";
 import { unlitMaterial } from "./unlit-material";
 import { acquireAuthoredMaterialVariant, compileMaterialPlan, isGpuTextureSampleReady, MATERIAL_BLOCK_PREFIX, NAMED_PROGRAM_CACHE_SIZE, prewarmMaterial } from "./material-compiler";
 import { fnv1a } from "@haptic/core";
@@ -1045,6 +1045,28 @@ describe("material compiler", () => {
       expect(glyphs[0]).toContain(`#ifdef HAPTIC_BATCH attribute vec4 ${kind}; #endif`);
       expect(glyphs[1]).toMatch(new RegExp(`#ifdef HAPTIC_BATCH vec4 (\\w+) = v_${kind}; #else vec4 \\1 = ${bound.source}; #endif`));
     }
+  });
+
+  it("lets a batch of glyphs sample several atlas pages, unless the Text Material's own textures need the samplers", async () => {
+    const scene = host();
+    const compiled = async (textureSamples: number) => {
+      const plan = planFor(createDefaultMaterialDocument("text", "text"));
+      const result = compileMaterialPlan({ ...plan, cost: { ...plan.cost, textureSamples } }, { scene, name: "text", overlay: true });
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      disposers.push(() => result.dispose());
+      expect(await result.ready).toEqual([]);
+      return { batches: isDrawBatchTextMaterial(result.material), mixes: mixesBatchTextures(result.material), fragment: result.material.compiledShaders.replace(/\s+/g, " ") };
+    };
+    const plain = await compiled(0), textured = await compiled(9);
+    expect({ batches: plain.batches, mixes: plain.mixes }).toEqual({ batches: true, mixes: true });
+    // Each page is read at the glyph's own UV as its own draw reads it, and the vertices' number picks one.
+    const [, own, uv] = plain.fragment.match(/vec4 (\w+) = texture2D\(textGlyphAtlas, (\w+)\); #ifdef HAPTIC_BATCH/)!;
+    for (const page of [1, 2, 3]) {
+      const other = plain.fragment.match(new RegExp(`vec4 (\\w+) = texture2D\\(textGlyphAtlasBatch${page}, ${uv}\\);`))?.[1];
+      expect(plain.fragment).toContain(`if (v_batchAlpha.w > ${page - 1}.5) { ${own} = ${other}; }`);
+    }
+    expect({ batches: textured.batches, mixes: textured.mixes }).toEqual({ batches: true, mixes: false });
+    expect(textured.fragment).not.toContain("textGlyphAtlasBatch");
   });
 
   it("reports deferred Babylon build failures through readiness", async () => {

@@ -18,7 +18,9 @@ import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppe
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surface-output-block";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
-import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
+import {
+  bindDrawBatchTextures, DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchSampled, drawBatchTextures, drawBatchValue,
+} from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
 import { surfaceFrontFacing } from "./surface-facing";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
@@ -222,11 +224,13 @@ export function unlitAlphaRule(mesh: AbstractMesh, binding: UnlitBinding, out: n
 const scratchRule = [0, 0, 0, 0];
 
 /** Every per-mesh uniform, bound by the surface block (and again by the frozen-material rebind hook). */
-function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean): void {
+function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean, mixes: boolean): void {
   const binding = unlitBinding(mesh);
   if (textured) {
     const texture = binding.texture ?? fallback;
-    effect.setTexture(U.sampler, texture);
+    const batch = mixes ? drawBatchTextures(mesh) : undefined;
+    if (batch) bindDrawBatchTextures(effect, U.sampler, batch, texture, fallback);
+    else effect.setTexture(U.sampler, texture);
     if (texture) effect.setMatrix(U.matrix, texture.getTextureMatrix());
     // The mesh's own grid, over the whole of its texture; a batch carries each member's per vertex.
     unlitTexelGrid(binding.texture, scratchGrid);
@@ -317,6 +321,8 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   textured = false;
   /** Build-time: the bound texture is an MSDF atlas (`UnlitMaterialKey.msdf`). */
   msdf = false;
+  /** Build-time: a draw batch samples its members' own textures, up to `DRAW_BATCH_TEXTURES` (not an MSDF atlas). */
+  mixes = false;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
   private fallback: BaseTexture | null = null;
@@ -339,12 +345,14 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   override getClassName(): string { return "UnlitSurfaceBlock"; }
 
   override isReady(mesh: AbstractMesh): boolean {
-    return !this.textured || (unlitBinding(mesh).texture?.isReady() ?? true);
+    if (!this.textured) return true;
+    if (!(unlitBinding(mesh).texture?.isReady() ?? true)) return false;
+    return !this.mixes || (drawBatchTextures(mesh)?.every((texture) => texture?.isReady() ?? true) ?? true);
   }
 
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     if (!mesh) return;
-    bindUnlitUniforms(effect, mesh, this.fallback, this.textured, this.msdf);
+    bindUnlitUniforms(effect, mesh, this.fallback, this.textured, this.msdf, this.mixes);
     if (this.coverage) effect.setFloat(ALPHA_COVERAGE_UNIFORM, drawsAlphaCoverage(material.getScene().getEngine(), material, mesh) ? 1 : 0);
   }
 
@@ -389,11 +397,12 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
       );
       const sampled = state._getFreeVariableName("unlitSampledSize"), size = state._getFreeVariableName("unlitGridSize");
       const texel = state._getFreeVariableName("unlitTexelIndex"), lookup = state._getFreeVariableName("unlitLookup");
-      const dimensions = `vec2(textureSize(${U.sampler}, 0))`;
+      const dimensions = (sampler: string) => `vec2(textureSize(${sampler}, 0))`;
       const whole = `${grid}.z < 0.0`;
       const centre = `(max(${grid}.zw, ${vec2}(0.0)) + ${texel} + ${vec2}(0.5)) / ${sampled}`;
-      state.compilationString += `${state._declareLocalVar(sampled, Types.Vector2)} = ${dimensions};\n`
-        + `${state._declareLocalVar(size, Types.Vector2)} = ${whole} ? ${sampled} : abs(${grid}.xy);\n`
+      state.compilationString += `${state._declareLocalVar(sampled, Types.Vector2)} = ${dimensions(U.sampler)};\n`;
+      if (this.mixes) drawBatchSampled(state, U.sampler, Types.Vector2, sampled, dimensions);
+      state.compilationString += `${state._declareLocalVar(size, Types.Vector2)} = ${whole} ? ${sampled} : abs(${grid}.xy);\n`
         + `${state._declareLocalVar(texel, Types.Vector2)} = floor(${uv} * ${size});\n`
         // Outside the image, as the texture's own sampler takes it: to the edge, or around where it repeats.
         + `${texel} = mix(clamp(${texel}, ${vec2}(0.0), ${size} - ${vec2}(1.0)), `
@@ -404,6 +413,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareLocalVar(sample, Types.Vector4)} = ${this.textured
       ? `texture2D(${U.sampler}, ${uv})`
       : `${vec4}(1.0)`};\n`;
+    if (this.mixes) drawBatchSampled(state, U.sampler, Types.Vector4, sample, (sampler) => `texture2D(${sampler}, ${uv})`);
     const rgb = this.rgb.associatedVariableName, a = this.a.associatedVariableName;
     if (this.msdf) {
       // Text2D's MSDF glyph (`msdfCoverage`): the fill in the colour, over the outline in the outline colour.

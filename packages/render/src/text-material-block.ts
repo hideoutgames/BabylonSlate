@@ -10,7 +10,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { DRAW_BATCH_TEXT_KINDS, drawBatchValue } from "./draw-batch-world-block";
+import { bindDrawBatchTextures, DRAW_BATCH_TEXT_KINDS, drawBatchSampled, drawBatchTextures, drawBatchValue } from "./draw-batch-world-block";
 import { noteRenderChange } from "./render-change-journal";
 import { msdfCoverage } from "./unlit-material-blocks";
 import { whiteTexelView } from "./engine-shared-textures";
@@ -43,6 +43,8 @@ export function textMaterialGlyphBinding(mesh: Mesh): TextMaterialBinding | unde
 
 /** Text owns coverage and span tint; the authored graph owns the fill effect. */
 export class TextMaterialBlock extends NodeMaterialBlock {
+  /** Build-time: a draw batch samples its glyphs' own atlas pages, up to `DRAW_BATCH_TEXTURES`. */
+  mixes = false;
   private fallback: BaseTexture | null = null;
   private sampler = "";
   private parameters = "";
@@ -64,12 +66,15 @@ export class TextMaterialBlock extends NodeMaterialBlock {
   override getClassName(): string { return "TextMaterialBlock"; }
 
   override isReady(mesh: AbstractMesh): boolean {
-    return bindings.get(mesh)?.atlas?.isReady() ?? true;
+    if (!(bindings.get(mesh)?.atlas?.isReady() ?? true)) return false;
+    return !this.mixes || (drawBatchTextures(mesh)?.every((texture) => texture?.isReady() ?? true) ?? true);
   }
 
   override bind(effect: Effect, _material: NodeMaterial, mesh?: Mesh): void {
     const binding = mesh ? bindings.get(mesh) : undefined;
-    effect.setTexture(this.sampler, binding?.atlas ?? this.fallback);
+    const atlas = binding?.atlas ?? this.fallback, batch = this.mixes && mesh ? drawBatchTextures(mesh) : undefined;
+    if (batch) bindDrawBatchTextures(effect, this.sampler, batch, atlas, this.fallback);
+    else effect.setTexture(this.sampler, atlas);
     effect.setFloat4(this.parameters, binding?.mode === "msdf" ? 2 : binding?.mode === "bitmap" ? 1 : 0, Math.max(0, binding?.stroke ?? 0),
       Math.max(1e-3, binding?.distanceRange || 1), Math.max(0, binding?.weight ?? 0));
     effect.setFloat3(this.tint, ...(binding?.color ?? [1, 1, 1] as const));
@@ -112,13 +117,14 @@ export class TextMaterialBlock extends NodeMaterialBlock {
     const tint = `${tinted}.rgb`;
     const sampled = state._getFreeVariableName("textGlyphSample");
     const uv = this.glyphUV.associatedVariableName;
-    const sample = `texture2D(${this.sampler}, ${uv})`;
+    const sample = (sampler: string) => `texture2D(${sampler}, ${uv})`;
     state._emitExtension("derivatives", "#extension GL_OES_standard_derivatives : enable");
     // The glyph's place in its rect counts up from its bottom (the atlas's V); the Material reads V = 0 at the top, as
     // on every surface, so it is turned over once here.
     state.compilationString += `${state._declareOutput(this.uv)} = ((${uv} - ${atlasRect}.xy) / ${atlasRect}.zw) * ${rect}.zw + ${rect}.xy;\n`;
     state.compilationString += `${this.uv.associatedVariableName}.y = 1.0 - ${this.uv.associatedVariableName}.y;\n`;
-    state.compilationString += `${state._declareLocalVar(sampled, Types.Vector4)} = ${sample};\n`;
+    state.compilationString += `${state._declareLocalVar(sampled, Types.Vector4)} = ${sample(this.sampler)};\n`;
+    if (this.mixes) drawBatchSampled(state, this.sampler, Types.Vector4, sampled, sample);
     state.compilationString += `${state._declareOutput(this.color)} = ${vec4}(${tint}, 1.0);\n`;
     state.compilationString += `if (${params}.x > 0.5) { ${this.color.associatedVariableName} = ${sampled}; }\n`;
     // The coverage (its derivative) is evaluated for every glyph, outside the per-glyph mode branch.

@@ -2,6 +2,7 @@ import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -14,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
-import { OVERLAY_SURFACE_SIZE } from "@haptic/core";
+import { createSeededRng, OVERLAY_SURFACE_SIZE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
   copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats, sceneDrawBatchWork, sceneImagePages, setSceneDrawBatching, setSceneImagePages,
@@ -23,7 +24,7 @@ import {
 import { setMeshShadowFlags } from "./instance-pool";
 import { managedRenderReservations } from "./managed-render-resources";
 import { createBackgroundBlurMesh, setBackgroundBlurSettings } from "./overlay-background-blur";
-import { OverlayLayoutRenderer } from "./overlay-layout-render";
+import { overlayClipPixels, OverlayLayoutRenderer } from "./overlay-layout-render";
 import { applyOverlayUnlitMaterial } from "./overlay-texture-quad";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
@@ -33,6 +34,7 @@ import { setSpriteTint } from "./sprite-tint";
 import { compileMaterialPlan } from "./material-compiler";
 import { setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
+import { drawBatchTextures, isDrawBatchMesh } from "./draw-batch-world-block";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -147,6 +149,12 @@ function carried(mesh: Mesh, kind: string): Record<string, number[]> {
 
 /** Each member's texel grid as a batch carries it. */
 const batchGrids = (mesh: Mesh) => carried(mesh, "batchTexel");
+
+/** The name of the texture a batch samples for each member, by where the member stands: the one its vertices' number says. */
+function sampledBy(mesh: Mesh): Record<string, string> {
+  const textures = drawBatchTextures(mesh)!;
+  return Object.fromEntries(Object.entries(carried(mesh, "batchAlpha")).map(([x, rule]) => [x, (textures[rule[3]!] ?? unlitBinding(mesh).texture)!.name]));
+}
 
 /** What a member no clip cuts carries for its clip. */
 const UNCUT = [0, 0, 2 ** 20, 2 ** 20];
@@ -794,15 +802,15 @@ describe("Scene Layer draw batching", () => {
     // The batch binds what its glyphs share (their atlas, mode and outline) as its first glyph does.
     expect(textMaterialGlyphBinding(batch)?.atlas).toBe(atlas);
     const at = (kind: string, vertex: number) => Array.from(batch.getVerticesData(kind)!.slice(vertex * 4, vertex * 4 + 4));
-    const carried = new Map<number, number[][]>();
+    const values = new Map<number, number[][]>();
     for (let vertex = 0; vertex < 12; vertex += 1)
-      carried.set(at("batchWorld0", vertex)[3]!, [at("batchTextAtlasRect", vertex), at("batchTextMaterialRect", vertex), at("batchTextTint", vertex)]);
-    expect(Object.fromEntries(carried)).toEqual({
+      values.set(at("batchWorld0", vertex)[3]!, [at("batchTextAtlasRect", vertex), at("batchTextMaterialRect", vertex), at("batchTextTint", vertex)]);
+    expect(Object.fromEntries(values)).toEqual({
       "-3": [[0, 0, 0.25, 0.5], [-3, 0, 1, 2], [1, 0, 0, 1]],
       "0": [[0.25, 0, 0.25, 0.5], [0, 0, 1, 2], [0, 1, 0, 0.5]],
       "3": [[0.5, 0.5, 0.125, 0.25], [3, 0, 1, 2], [0, 0, 1, 1]],
     });
-    // What a text binds once for a draw tells glyphs apart: another outline, bold weight, distance range, mode or atlas.
+    // What a text binds once for a draw tells glyphs apart: another outline, bold weight, distance range or mode.
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, stroke: 0.25 });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, stroke: 0, weight: 0.1 });
@@ -814,8 +822,17 @@ describe("Scene Layer draw batching", () => {
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, mode: "bitmap", outlineColor: [1, 1, 1] });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
     const other = RawTexture.CreateRGBATexture(new Uint8Array(64 * 64 * 4).fill(255), 64, 64, scene);
+    // Another atlas page does not: a batch samples both, and each glyph's vertices say which is its own.
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, outlineColor: [0, 0, 0], atlas: other });
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 3 });
+    setSceneDrawBatching(scene, true);
+    const paged = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!;
+    expect(drawBatchTextures(paged)).toEqual([atlas, other, null, null]);
+    expect(Object.fromEntries(Object.entries(carried(paged, "batchAlpha")).map(([x, rule]) => [x, rule[3]]))).toEqual({ "-3": 0, "0": 0, "3": 1 });
+    // An MSDF glyph's coverage reads the size of its one atlas: such glyphs of two atlases draw apart.
+    for (const mesh of glyphs) bindTextMaterialGlyph(mesh, { ...textMaterialGlyphBinding(mesh)!, mode: "msdf", distanceRange: 8 });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    for (const mesh of glyphs) bindTextMaterialGlyph(mesh, { ...textMaterialGlyphBinding(mesh)!, mode: "bitmap", distanceRange: 0 });
     // A mesh that draws the text's Material without a glyph's binding has nothing a batch could carry for it.
     const bare = MeshBuilder.CreatePlane("bare", { size: 1 }, scene);
     bare.material = compiled.material;
@@ -824,7 +841,7 @@ describe("Scene Layer draw batching", () => {
     await compositor.prepare("hud", () => {});
     const stats = emptyOverlayBatchStats();
     countOverlayBatches(stats, () => layerDraws(engine, compositor, 1));
-    expect(stats).toMatchObject({ visuals: 4, batched: 2, alone: { other: 1, unmatched: 1 } });
+    expect(stats).toMatchObject({ visuals: 4, batched: 3, alone: { other: 1, unmatched: 0 } });
     // The batch mesh that drew glyphs then draws other visuals without the glyphs' vertex data.
     const glyphBatch = drawnMeshes(() => layerDraws(engine, compositor, 1)).find((mesh) => mesh.name.startsWith("drawBatch"))!;
     expect(glyphBatch.isVerticesDataPresent("batchTextTint")).toBe(true);
@@ -855,7 +872,7 @@ describe("Scene Layer draw batching", () => {
     const unbatched = layerDraws(engine, compositor);
     // The unevenly scaled cards' and the turned widgets' unlit visuals batch with the rest, as do texts of different
     // colours: each visual carries its own pose, colour and tint.
-    expect({ batched, unbatched }).toEqual({ batched: 43, unbatched: 195 });
+    expect({ batched, unbatched }).toEqual({ batched: 35, unbatched: 195 });
     // Batch meshes join no Scene list: nothing culls, picks, probes or counts them.
     expect(scene.meshes).toHaveLength(meshes);
     await compositor.dispose();
@@ -870,19 +887,19 @@ describe("Scene Layer draw batching", () => {
     await compositor.prepare("hud", () => {});
     // The frame that first draws them asks for their cells, in its draw order: each still samples its own texture.
     const first = drawnMeshes(() => layerDraws(engine, compositor, 1));
-    expect(new Set(first)).toEqual(new Set(sprites));
-    expect(first).toHaveLength(3);
+    expect(first).toHaveLength(1);
+    expect(drawBatchTextures(first[0]!)).toEqual([...sprites.map((mesh) => unlitBinding(mesh).texture), null]);
     expect(sceneImagePages(scene)).toEqual({ images: 3, drawn: 0 });
     // From the next frame on, one draw samples the page.
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
     expect(drawn).toHaveLength(1);
     const batch = drawn[0]!;
     expect(sprites).not.toContain(batch);
-    expect(unlitBinding(batch).texture!.name).toBe("layer-image-atlas:alpha");
+    expect(sampledBy(batch)).toEqual({ "-2": "layer-image-atlas:alpha", "0": "layer-image-atlas:alpha", "2": "layer-image-atlas:alpha" });
     expect(sceneImagePages(scene)).toEqual({ images: 3, drawn: 3 });
     // Each member carries its image's size (negative: its texture repeats, as a loaded image's does) and where its
     // cell starts: cells sit side by side on the first shelf in the order asked for.
-    const order = first.map((mesh) => sprites.indexOf(mesh));
+    const order = [0, 1, 2];
     const starts = order.map((_sprite, index) => order.slice(0, index).reduce((sum, before) => sum + edges[before]!, 0));
     expect(batchGrids(batch)).toEqual(Object.fromEntries(order.map((index, place) => [String(-2 + index * 2), [-edges[index]!, -edges[index]!, starts[place]!, 0]])));
     // Its UVs are its own, a frame of its image included: the texel they fall in is found from them, as in its own draw.
@@ -933,29 +950,100 @@ describe("Scene Layer draw batching", () => {
     await compositor.prepare("hud", () => {});
     layerDraws(engine, compositor, 1);
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
-    // Three share the page, the tiled one among them; the others draw themselves, from their own textures.
-    expect(drawn).toHaveLength(4);
-    expect(drawn.filter((mesh) => sprites.includes(mesh)).map((mesh) => mesh.name).sort()).toEqual(["filtered", "mirrored", "moved"]);
+    // Three share the page, the tiled one among them; the filtered and the mirrored one draw with them, from their own
+    // textures. The moved one draws itself: a batch has no texture matrix a member.
+    expect(drawn).toHaveLength(2);
+    expect(drawn.filter((mesh) => sprites.includes(mesh))).toEqual([moved]);
     const batch = drawn.find((mesh) => !sprites.includes(mesh))!;
-    expect(unlitBinding(batch).texture!.name).toBe("layer-image-atlas:alpha");
-    expect(Object.keys(batchGrids(batch)).sort()).toEqual(["-3", "-5", "5"]);
+    unlitBinding(filtered).texture!.name = "filtered";
+    unlitBinding(mirrored).texture!.name = "mirrored";
+    expect(sampledBy(batch)).toEqual({ "-5": "layer-image-atlas:alpha", "-3": "layer-image-atlas:alpha", "1": "filtered", "3": "mirrored", "5": "layer-image-atlas:alpha" });
+    expect(batchGrids(batch)).toMatchObject({ "1": [0, 0, -1, -1], "3": [0, 0, -1, -1] });
     // The page holds the images that are drawn from it, and no other.
     expect(sceneImagePages(scene)).toEqual({ images: 3, drawn: 3 });
     await compositor.dispose();
   });
 
-  it("does not share a draw between images whose textures differ in alpha", async () => {
+  it("shares a draw between images whose textures differ in alpha, which goes with the vertices", async () => {
     const { engine, compositor, scene } = host({ webgl2: true });
     const sprites = [0, 1, 2, 3].map((index) => sprite(scene, `sprite${index}`, -3 + index * 2, layerImage(scene, 16)));
-    // The texture's alpha is bound with the texture: a draw has one value of it.
     for (const index of [1, 3]) unlitBinding(sprites[index]).texture!.hasAlpha = false;
     await compositor.prepare("hud", () => {});
     layerDraws(engine, compositor, 1);
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
-    expect(drawn.map((mesh) => unlitBinding(mesh).texture!.name).sort()).toEqual(["layer-image-atlas:alpha", "layer-image-atlas:opaque"]);
-    expect(drawn.map((mesh) => Object.keys(batchGrids(mesh)).sort())).toEqual(
-      drawn.map((mesh) => unlitBinding(mesh).texture!.hasAlpha ? ["-3", "1"] : ["-1", "3"]));
+    expect(drawn).toHaveLength(1);
+    // The shared page is one texture, however its images' own count their alpha (the third of the alpha rule).
+    expect(drawBatchTextures(drawn[0]!)!.map((texture) => texture?.name ?? null)).toEqual(["layer-image-atlas:alpha", null, null, null]);
+    expect(Object.fromEntries(Object.entries(carried(drawn[0]!, "batchAlpha")).map(([x, rule]) => [x, rule[2]]))).toEqual({ "-3": 1, "-1": 0, "1": 1, "3": 0 });
     await compositor.dispose();
+  });
+
+  /** A filtered texture of its own name, as a glyph page or a large image is. */
+  function filtered(scene: Scene, name: string): RawTexture {
+    const texture = RawTexture.CreateRGBATexture(new Uint8Array(8 * 8 * 4).fill(255), 8, 8, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+    texture.name = name;
+    return texture;
+  }
+
+  /** The members a frame's draws drew, in the order they drew, by where they stand: a batch's by its indices. */
+  function paintOrder(drawn: readonly Mesh[]): number[] {
+    return drawn.flatMap((mesh) => {
+      if (!isDrawBatchMesh(mesh)) return [Math.fround(mesh.position.x)];
+      const places = mesh.getVerticesData("batchWorld0")!, order: number[] = [];
+      for (const vertex of Array.from(mesh.getIndices()!).slice(0, mesh.subMeshes[0]!.indexCount)) {
+        const x = places[vertex * 4 + 3]!;
+        if (order.at(-1) !== x) order.push(x);
+      }
+      return order;
+    });
+  }
+
+  it("samples up to four textures in a draw, and splits more over draws that keep the paint order", async () => {
+    const { engine, compositor, scene } = host();
+    const textures = ["a", "b", "c", "d", "e"].map((name) => filtered(scene, name));
+    // Side by side, five textures take two draws.
+    const row = textures.map((texture, index) => sprite(scene, `row${index}`, -4 + index * 2, texture));
+    await compositor.prepare("hud", () => {});
+    const apart = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(apart).toHaveLength(2);
+    expect(sampledBy(apart[0]!)).toEqual({ "-4": "a", "-2": "b", "0": "c", "2": "d" });
+    expect(apart[1]).toBe(row[4]);
+    // Piled up, each over the one before, the last of the first's texture again: it draws after the fifth.
+    const places = [0, 0.125, 0.25, 0.375, 0.5, 0.625];
+    const pile = [...row, sprite(scene, "again", 0, textures[0]!)];
+    pile.forEach((mesh, index) => mesh.position.set(places[index]!, 0, 0.5 - index * 0.05));
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    const piled = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(piled).toHaveLength(3);
+    expect(paintOrder(piled)).toEqual(places);
+    // Without the fifth between them all share one draw, still in their order.
+    row[4]!.setEnabled(false);
+    const whole = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(whole).toHaveLength(1);
+    expect(paintOrder(whole)).toEqual([0, 0.125, 0.25, 0.375, 0.625]);
+    expect(sampledBy(whole[0]!)).toEqual({ "0": "a", "0.125": "b", "0.25": "c", "0.375": "d", "0.625": "a" });
+  });
+
+  it("draws visuals whose texture still loads, or that one draw cannot sample beside the others, apart", async () => {
+    const { engine, compositor, scene } = host();
+    const [a, b, loading] = ["a", "b", "loading"].map((name) => filtered(scene, name)) as [RawTexture, RawTexture, RawTexture];
+    // One GPU texture, repeated by one of its objects and clamped by the other: a draw samples it one way.
+    const clamped = new BaseTexture(engine, a.getInternalTexture());
+    clamped.name = "clamped";
+    a.wrapU = Texture.WRAP_ADDRESSMODE;
+    clamped.wrapU = Texture.CLAMP_ADDRESSMODE;
+    clamped.wrapV = a.wrapV;
+    [a, b, clamped, loading].forEach((texture, index) => { sprite(scene, texture.name, -3 + index * 2, texture as RawTexture); });
+    const frame = () => drawnMeshes(() => layerDraws(engine, compositor, 1)).map((mesh) => isDrawBatchMesh(mesh) ? sampledBy(mesh) : mesh.name);
+    await compositor.prepare("hud", () => {});
+    layerDraws(engine, compositor);
+    expect(frame()).toEqual([{ "-3": "a", "-1": "b", "3": "loading" }, "clamped"]);
+    // Loaded again, it holds up its own draw alone.
+    loading.getInternalTexture()!.isReady = false;
+    expect(frame()).toEqual([{ "-3": "a", "-1": "b" }, "clamped", "loading"]);
+    loading.getInternalTexture()!.isReady = true;
+    expect(frame()).toEqual([{ "-3": "a", "-1": "b", "3": "loading" }, "clamped"]);
   });
 
   it("draws each batch from its members' own textures while the shared page is off", async () => {
@@ -965,11 +1053,11 @@ describe("Scene Layer draw batching", () => {
     expect(layerDraws(engine, compositor)).toBe(1);
     setSceneImagePages(scene, false);
     expect(sceneImagePages(scene)).toEqual({ images: 0, drawn: 0 });
-    const own = drawnMeshes(() => layerDraws(engine, compositor, 1));
-    expect(new Set(own)).toEqual(new Set(sprites));
-    expect(layerDraws(engine, compositor)).toBe(3);
+    const batches = () => drawnMeshes(() => layerDraws(engine, compositor, 1)).map(drawBatchTextures);
+    expect(batches()).toEqual([[...sprites.map((mesh) => unlitBinding(mesh).texture), null]]);
     setSceneImagePages(scene, true);
-    expect(layerDraws(engine, compositor)).toBe(1);
+    layerDraws(engine, compositor);
+    expect(batches().map((textures) => textures!.map((texture) => texture?.name ?? null))).toEqual([["layer-image-atlas:alpha", null, null, null]]);
     await compositor.dispose();
   });
 
@@ -1160,6 +1248,134 @@ describe("Scene Layer draw batching", () => {
       // The clip goes away.
       applyClip(null);
       expect(await clips()).toEqual(uncut);
+    });
+
+    it("keeps each texture's place among a batch's while draws sample it, and samples a replaced or resized one in the frame it happens", async () => {
+      const { engine, compositor, scene } = host();
+      const names = ["a", "b", "c", "d"], textures = names.map((name) => filtered(scene, name));
+      const sprites = textures.map((texture, index) => sprite(scene, `sprite${index}`, -6 + index * 2, texture));
+      const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
+      const give = (mesh: Mesh, texture: RawTexture) => setUnlitMaterial(mesh, key, { ...unlitBinding(mesh), texture });
+      await compositor.prepare("hud", () => {});
+      layerDraws(engine, compositor, 2);
+      /** What the next frame's draws sample for each member, and the members its batches wrote anew. */
+      const frame = () => {
+        const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+        expect(sceneDrawBatchWork(scene)!.mismatchDetails).toEqual([]);
+        return drawn.map((mesh) => isDrawBatchMesh(mesh) ? sampledBy(mesh) : mesh.name);
+      };
+      const four = { "-6": "a", "-4": "b", "-2": "c", "0": "d" };
+      expect(frame()).toEqual([four]);
+      const batch = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!;
+      const buffers = new Set<unknown>(batch.getVerticesDataKinds().map((kind) => batch.getVertexBuffer(kind)!.getBuffer()));
+      const writes = vi.spyOn(engine, "updateDynamicVertexBuffer");
+      // A fifth texture takes a batch of its own and leaves the other's vertices as they are.
+      const added = [2, 4].map((x) => sprite(scene, `added${x}`, x, filtered(scene, "e")));
+      give(added[1]!, unlitBinding(added[0]).texture as RawTexture);
+      expect(frame()).toEqual([four, { "2": "e", "4": "e" }]);
+      expect(writes.mock.calls.filter(([buffer]) => buffers.has(buffer))).toEqual([]);
+      // A page made anew under its texture object (a canvas resized), then another object: each is what the batch samples.
+      const before = textures[1]!.getInternalTexture()!, resized = filtered(scene, "resized");
+      textures[1]!._texture = resized.getInternalTexture();
+      expect(frame()).toEqual([four, { "2": "e", "4": "e" }]);
+      expect(drawBatchTextures(drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!)!.map((texture) => texture?.getInternalTexture()))
+        .toEqual([textures[0], resized, textures[2], textures[3]].map((texture) => texture!.getInternalTexture()));
+      textures[1]!._texture = before;
+      give(sprites[1]!, filtered(scene, "replaced"));
+      expect(frame()).toEqual([{ ...four, "-4": "replaced" }, { "2": "e", "4": "e" }]);
+      // The one they let go of may go too.
+      textures[1]!.dispose();
+      expect(frame()).toEqual([{ ...four, "-4": "replaced" }, { "2": "e", "4": "e" }]);
+      // With a place free again the fifth joins the others.
+      sprites[2]!.dispose();
+      expect(frame()).toEqual([{ "-6": "a", "-4": "replaced", "0": "d", "2": "e", "4": "e" }]);
+      expect(frame()).toEqual([{ "-6": "a", "-4": "replaced", "0": "d", "2": "e", "4": "e" }]);
+      // Drawn apart for another reason, a batch of the same members is written anew where its texture's number changes.
+      sprite(scene, "third", -2, textures[2]!);
+      for (const mesh of added) { give(mesh, textures[0]!); mesh.visibility = 0.5; }
+      const faint = [6, 7].map((x) => sprite(scene, `faint${x}`, x, filtered(scene, "f")));
+      for (const mesh of faint) { give(mesh, unlitBinding(faint[0]).texture as RawTexture); mesh.visibility = 0.25; }
+      const rest = [{ "-6": "a", "-4": "replaced", "-2": "c", "0": "d" }, { "2": "a", "4": "a" }];
+      expect(frame()).toEqual([...rest, { "6": "f", "7": "f" }]);
+      const numbers = () => Object.values(carried(drawnMeshes(() => layerDraws(engine, compositor, 1)).at(-1)!, "batchAlpha")).map((rule) => rule[3]);
+      expect(numbers()).toEqual([0, 0]);
+      sprites[3]!.dispose();
+      expect(frame()).toEqual([{ "-6": "a", "-4": "replaced", "-2": "c" }, rest[1], { "6": "f", "7": "f" }]);
+      expect(numbers()).not.toContain(0);
+    });
+
+    it("draws each visual once, with its own texture and clip and over what it covers, through random moves, clips, textures, cameras and sizes", async () => {
+      const { engine, compositor, scene } = host();
+      const rng = createSeededRng(7), whole = (limit: number) => Math.floor(rng.nextFloat() * limit), pick = <T>(from: readonly T[]) => from[whole(from.length)]!;
+      const textures = ["a", "b", "c", "d", "e", "f"].map((name) => filtered(scene, name));
+      const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
+      const boxes = [null, { x: -3, y: 0, width: 5, height: 3 }, { x: 2.3, y: 0.7, width: 4.1, height: 2.7 }, { x: 0, y: -1, width: 9, height: 1.9 }];
+      const visuals = Array.from({ length: 24 }, (_, index) => {
+        const root = new Mesh(`actor-${index + 1}`, scene), mesh = sprite(scene, `actor-${index + 1}|image`, 0, pick(textures));
+        mesh.parent = root;
+        // Half as large again as a unit; drawn in order of its number.
+        mesh.scaling.setAll(1.5 / 0.64);
+        root.position.z = 0.5 - index * 0.01;
+        return { root, mesh, box: pick(boxes) };
+      });
+      const layout = new OverlayLayoutRenderer(() => scene);
+      // A place no other visual has names each visual in a batch.
+      const move = ({ root }: (typeof visuals)[number]) => { root.position.x = Math.fround(rng.nextFloat() * 12 - 6); root.position.y = rng.nextFloat() * 5 - 2.5; };
+      const clip = () => layout.apply({ type: "sceneLayerLayout", layerId: "hud",
+        entries: visuals.map(({ box }, index) => ({ slotId: index + 1, actorId: `actor-${index + 1}`, rect: box ?? boxes[1]!, clip: box && { ...box }, scrollAncestors: [] })) });
+      visuals.forEach(move);
+      clip();
+      /** What `visual` shows: its left, right, bottom and top end, its clip's where that is nearer. */
+      const shown = ({ root: { position: { x, y } }, box }: (typeof visuals)[number]) => {
+        const { x: middle, y: height, width, height: tall } = box ?? { x: 0, y: 0, width: 99, height: 99 };
+        return [Math.max(x - 0.75, middle - width / 2), Math.min(x + 0.75, middle + width / 2), Math.max(y - 0.75, height - tall / 2), Math.min(y + 0.75, height + tall / 2)] as const;
+      };
+      const cover = (one: (typeof visuals)[number], other: (typeof visuals)[number]) => {
+        const a = shown(one), b = shown(other);
+        return Math.min(a[1], b[1]) > Math.max(a[0], b[0]) && Math.min(a[3], b[3]) > Math.max(a[2], b[2]);
+      };
+      await compositor.prepare("hud", () => {});
+      let width = 1280, most = 0;
+      vi.spyOn(engine, "getRenderWidth").mockImplementation(() => width);
+      for (let step = 0; step < 80; step += 1) {
+        const change = whole(8), visual = pick(visuals);
+        if (change < 2) move(visual);
+        else if (change === 2) { visual.box = pick(boxes); clip(); }
+        else if (change === 3) setUnlitMaterial(visual.mesh, key, { ...unlitBinding(visual.mesh), texture: pick(textures) });
+        else if (change === 4) visual.mesh.setEnabled(!visual.mesh.isEnabled(false));
+        else if (change === 5) visual.mesh.visibility = pick([1, 1, 0.5]);
+        else if (change === 6) compositor.setCamera("hud", { x: rng.nextFloat() - 0.5, y: rng.nextFloat() - 0.5, rotation: 0, zoom: 1 });
+        else { width = pick([1280, 1000]); await compositor.prepare("hud", () => {}); }
+        const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
+        expect(sceneDrawBatchWork(scene)!.mismatchDetails).toEqual([]);
+        most = Math.max(most, drawn.length);
+        const seen: number[] = [];
+        for (const mesh of drawn) {
+          if (!isDrawBatchMesh(mesh)) { seen.push(visuals.findIndex((visual) => visual.mesh === mesh)); continue; }
+          const sampled = sampledBy(mesh), clips = carried(mesh, "batchClip");
+          const members = paintOrder([mesh]).map((x) => visuals.findIndex(({ root }) => root.position.x === x));
+          for (const member of members) {
+            const { mesh: own, root, box } = visuals[member]!, x = String(root.position.x);
+            expect(sampled[x], own.name).toBe(unlitBinding(own).texture!.name);
+            const pixels = { x: 0, y: 0, width: 0, height: 0 };
+            // What its own draw would scissor to; none only where that cuts nothing.
+            if (box) overlayClipPixels(scene, box, pixels);
+            if (box && clips[x]![2] !== UNCUT[2]) expect(clips[x]).toEqual([pixels.x, pixels.y, pixels.x + pixels.width, pixels.y + pixels.height]);
+            else if (box) {
+              const { minimumWorld: min, maximumWorld: max } = own.getBoundingInfo().boundingBox;
+              expect([min.x >= box.x - box.width / 2 - 0.05, max.x <= box.x + box.width / 2 + 0.05, min.y >= box.y - box.height / 2 - 0.05, max.y <= box.y + box.height / 2 + 0.05]).toEqual([true, true, true, true]);
+            } else expect(clips[x]).toEqual(UNCUT);
+          }
+          seen.push(...members);
+        }
+        expect(new Set(seen).size).toBe(seen.length);
+        // Those that are not drawn are off, or cut away whole.
+        visuals.forEach((visual, index) => { if (visual.mesh.isEnabled(false) && !visual.box) expect(seen).toContain(index); });
+        // Of two that cover each other, as far as their clips show them, the one behind drew first.
+        const behind = seen.flatMap((later, at) => seen.slice(0, at).filter((earlier) => later < earlier && cover(visuals[earlier]!, visuals[later]!)));
+        expect(behind, `step ${step}`).toEqual([]);
+      }
+      expect(most).toBeLessThan(16);
     });
 
     it("groups a pass again when a member is added, removed or reordered, or changes Material or texture", async () => {
@@ -1571,8 +1787,8 @@ describe("Scene Layer draw batching", () => {
     expect(sceneImagePages(scene)).toEqual({ images: 7, drawn: 7 });
     setSceneImagePages(scene, false);
     const own = layerDraws(engine, compositor);
-    // The row of turned widgets draws its seven icons in one draw in place of seven, as far as draw order allows.
-    expect({ shared, own }).toEqual({ shared: 5, own: 10 });
+    // The row of turned widgets draws its seven icons in one draw in place of two: a draw samples four textures.
+    expect({ shared, own }).toEqual({ shared: 5, own: 6 });
     await compositor.dispose();
   });
 });

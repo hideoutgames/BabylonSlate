@@ -1,11 +1,13 @@
 import type { InstancesBlock } from "@babylonjs/core/Materials/Node/Blocks/Vertex/instancesBlock";
 import { NodeMaterialBlockConnectionPointTypes as Types } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets as Targets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 
@@ -28,7 +30,9 @@ export const DRAW_BATCH_TINT_KIND = "batchTint";
 export const DRAW_BATCH_TEXEL_KIND = "batchTexel";
 /**
  * The vertex attribute a batch of the unlit Material carries each member's alpha rule in (`unlitAlphaRule`): cutouts,
- * opaque and blended draws of a Scene Layer's paint order, which all blend, share a draw.
+ * opaque and blended draws of a Scene Layer's paint order, which all blend, share a draw. Its last value, which says
+ * whether vertex colours count, stands in a batch, whose members have none, for which of its textures the member samples
+ * (`drawBatchSampled`), also in a text Material's.
  */
 export const DRAW_BATCH_ALPHA_KIND = "batchAlpha";
 /**
@@ -42,11 +46,35 @@ export const DRAW_BATCH_CLIP_KIND = "batchClip";
  */
 export const DRAW_BATCH_TEXT_KINDS = ["batchTextAtlasRect", "batchTextMaterialRect", "batchTextTint"] as const;
 
-const batchMeshes = new WeakSet<AbstractMesh>();
+/** The most textures one batch samples: with a Material's own, well inside the sixteen WebGL2 promises. */
+export const DRAW_BATCH_TEXTURES = 4;
+/** What a batch's members sample, by the number each vertex carries (null: none of them samples that one); empty while they share the one texture the batch's mesh binds as a member does. */
+export type DrawBatchTextures = ReadonlyArray<BaseTexture | null>;
 
-/** Marks `mesh` as a draw batch's: its Material draws it with each vertex's own world matrix (`DrawBatchWorldBlock`). */
-export function markDrawBatchMesh(mesh: AbstractMesh): void {
-  batchMeshes.add(mesh);
+const batchMeshes = new WeakMap<AbstractMesh, DrawBatchTextures>();
+
+/**
+ * Marks `mesh` as a draw batch's: its Material draws it with each vertex's own world matrix (`DrawBatchWorldBlock`). It
+ * samples `textures`, read at each draw.
+ */
+export function markDrawBatchMesh(mesh: AbstractMesh, textures: DrawBatchTextures = []): void {
+  batchMeshes.set(mesh, textures);
+}
+
+/** The textures `mesh` samples as a draw batch's; undefined for any other mesh. */
+export function drawBatchTextures(mesh: AbstractMesh): DrawBatchTextures | undefined {
+  return batchMeshes.get(mesh);
+}
+
+const mixingMaterials = new WeakSet<Material>();
+
+/** Marks a `material` whose draws may batch as one whose batches sample up to `DRAW_BATCH_TEXTURES` (its graph reads them through `drawBatchSampled`). */
+export function markMixesBatchTextures(material: Material): void {
+  mixingMaterials.add(material);
+}
+
+export function mixesBatchTextures(material: Material): boolean {
+  return mixingMaterials.has(material);
 }
 
 export function isDrawBatchMesh(mesh: AbstractMesh): boolean {
@@ -152,6 +180,32 @@ function drawBatchVarying(state: NodeMaterialBuildState, kind: string): string {
   shared.varyingDeclarationFragment = shared.varyingDeclarationFragment.replace(declaration, "$1flat varying $2");
   vertex.compilationString += `#ifdef HAPTIC_BATCH\n${varying} = ${kind};\n#endif\n`;
   return varying;
+}
+
+/** The samplers of a batch's textures after the first, which `sampler` reads. */
+export function drawBatchSamplers(sampler: string): string[] {
+  return Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `${sampler}Batch${index + 1}`);
+}
+
+/**
+ * Fragment: gives `value`, a local that holds `read(sampler)`, what the member's own texture answers under
+ * `HAPTIC_BATCH`. Every texture is read, outside any branch and as the member's own draw reads it, and the number each
+ * vertex carries picks one: a lookup takes its level and its anisotropic taps from the UV's derivatives, which have to be
+ * defined, and a lookup told either (`textureLod`, `textureGrad`) need not answer the same on every device.
+ */
+export function drawBatchSampled(state: NodeMaterialBuildState, sampler: string, type: Types, value: string, read: (sampler: string) => string): void {
+  const which = `${drawBatchVarying(state, DRAW_BATCH_ALPHA_KIND)}.w`;
+  const samplers = drawBatchSamplers(sampler), values = samplers.map(() => state._getFreeVariableName(`${value}Batch`));
+  for (const other of samplers) state._emit2DSampler(other, "defined(HAPTIC_BATCH)");
+  state.compilationString += `#ifdef HAPTIC_BATCH\n${samplers.map((other, index) => `${state._declareLocalVar(values[index]!, type)} = ${read(other)};\n`).join("")}`
+    + `${values.map((other, index) => `if (${which} > ${index}.5) { ${value} = ${other}; }\n`).join("")}#endif\n`;
+}
+
+/** Binds a batch's textures (`drawBatchTextures`), in place of the first member's own, and `fallback` where no member samples one. */
+export function bindDrawBatchTextures(effect: Effect, sampler: string, textures: DrawBatchTextures, own: BaseTexture | null, fallback: BaseTexture | null): void {
+  effect.setTexture(sampler, textures.length > 0 ? textures[0] ?? fallback : own);
+  // Bound though unread: a unit may still hold the target being drawn, or a texture of another kind.
+  drawBatchSamplers(sampler).forEach((other, index) => effect.setTexture(other, textures[index + 1] ?? fallback));
 }
 
 /**

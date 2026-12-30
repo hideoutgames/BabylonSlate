@@ -2,6 +2,7 @@ import { Buffer, VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Material } from "@babylonjs/core/Materials/material";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -14,7 +15,7 @@ import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import type { OverlayLayoutRect } from "@haptic/core";
 import {
   DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
-  isDrawBatchTextMaterial, markDrawBatchMesh,
+  DRAW_BATCH_TEXTURES, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
@@ -48,7 +49,7 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   draw whose bounds cannot be trusted (skinning, morphs, a lattice, instances, a vertex stage that moves vertices)
  *   overlaps everything.
  * - **Values.** A batch's members draw the same Material and Effect and bind the same values: the unlit binding's
- *   texture and alpha rules, visibility and side orientation, which the batch mesh binds as its first member. Each
+ *   alpha rules, visibility and side orientation, which the batch mesh binds as its first member. Each
  *   member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members that differ in those
  *   alone still share a draw. An authored Material's members share Receive Shadows, the one
  *   other value its lighting binds per mesh, and the batch carries their normals, tangents and second UVs too.
@@ -57,8 +58,13 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   go. Every batch's program has the test, also for members no clip cuts: a program of its own for clipped batches
  *   would be one more to link for each Material, in the frame a list first scrolls out of its box. Where the pass is not
  *   measured in its target's pixels (`measurePass`) a batch's members share one clip, which it scissors to.
+ * - **Textures.** A batch of the unlit Material or a text's samples up to `DRAW_BATCH_TEXTURES` textures (`mixes` says
+ *   which may): each vertex carries the number of its member's, and the program reads every one at the member's UV, as the
+ *   member's own draw reads it, and takes that one (`drawBatchSampled`). A pass's textures are in sets of as many, one
+ *   Material's each (`seatTextures`), and draws share a batch only within a set, so the order holds as it does between any
+ *   two kinds of draw.
  * - **Images.** Members whose small images sit on the Scene's shared page (`layer-image-atlas.ts`) sample the page in
- *   place of their own textures, so they share a draw whatever their images. Each vertex carries its member's texel
+ *   place of their own textures, so they share a draw however many their images. Each vertex carries its member's texel
  *   grid (`unlitTexelGrid`, with the size of its image's cell and where the cell starts on the page): the unlit graph
  *   finds the texel a member's own UV falls in and samples that texel's centre, on the page as on the image's own
  *   texture, so both read the same texel of the same values.
@@ -122,6 +128,11 @@ interface Entry {
   binding: UnlitBinding | null;
   /** Where the binding's image is on the Scene's shared page, when a batch may sample it there. */
   cell: LayerImageCell | null;
+  /** The texture it samples (`sampled`) where its batch may sample others beside it (`mixes`); null where its batch samples its texture alone. */
+  mixed: BaseTexture | null;
+  /** The textures it shares a batch with, as last grouped, and which of them is its own; none and 0 without `mixed`. */
+  set: TextureSet | null;
+  at: number;
   /** A text Material's glyph: what it binds for itself. */
   text: TextMaterialBinding | null;
   clip: OverlayLayoutRect | null;
@@ -150,8 +161,8 @@ interface Entry {
   filledVertices: number;
   filledIndices: number;
   unfilled: boolean;
-  /** Whether `cut` changed since its vertices were last written: a slot that holds them otherwise still needs it. */
-  recut: boolean;
+  /** Whether `cut` or `at` changed since its vertices were last written: a slot that holds them otherwise still needs them. */
+  restyled: boolean;
   /** Why the draw goes on its own, as last read; null when it may batch. */
   alone: ClassifiedReason | null;
   /** What `sameDraw` and `drawKey` compare, as last read (`stampDraw`): a re-read that changes it regroups. */
@@ -176,6 +187,12 @@ interface Entry {
   /** Whether it draws in its Scene's 2D paint order, where every draw blends: its alpha rule then goes with its vertices. */
   ordered: boolean;
 }
+
+/** A texture as the GPU samples it: Babylon keeps how it wraps and filters with the GPU's texture, whichever object draws it. */
+interface Sampling { internal: InternalTexture; wrapU: number; wrapV: number; anisotropy: number }
+
+/** Textures the draws of one Material may share a batch across, by their number in it (null: free). */
+interface TextureSet { material: Material; textures: Array<Sampling | null>; used: number }
 
 /** A pass's batch: its draws in order and a rectangle around what they cover. */
 interface Batch {
@@ -209,6 +226,8 @@ interface PassRecord {
   loosePasses: number;
   /** Where the order check of a pass whose draws are piled over each other goes on. */
   orderAt: number;
+  /** The textures its draws sample, in sets a batch holds (`seatTextures`), kept from grouping to grouping. */
+  sets: TextureSet[];
   /** Members that cover nothing, and are in no batch. */
   uncovered: Entry[];
   /** Members the journal named since the pass last drew. */
@@ -350,6 +369,8 @@ interface Slot {
   /** The members' Effect and the batch's last found to differ by the batch's define alone. */
   memberEffect: Effect | null;
   batchEffect: Effect | null;
+  /** What its members sample, by the number their vertices carry; empty while they share the one texture its first member binds. */
+  textures: Array<BaseTexture | null>;
   /** The binding a batch that samples the shared page draws: its first member's, with the page for its texture. */
   pageBinding: { -readonly [K in keyof UnlitBinding]: UnlitBinding[K] } | null;
   /** The batch whose fill (`serial`) the buffers hold; null while they hold no batch's whole fill. */
@@ -529,9 +550,38 @@ function sameColor(a: readonly number[], b: readonly number[]): boolean {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-/** The texture a batch of `entry` samples: the shared page its image is on, else its binding's own. */
+/** The texture a batch samples for `entry`: the shared page its image is on, else its binding's own, or its glyph's atlas. */
 function sampled(entry: Entry): BaseTexture | null {
-  return entry.cell?.page ?? entry.binding!.texture;
+  return entry.cell?.page ?? (entry.text ? entry.text.atlas : entry.binding?.texture ?? null);
+}
+
+/** Whether one batch can sample for both draws: their textures are in one set, or are the same. */
+function sampleTogether(a: Entry, b: Entry): boolean {
+  return a.set || b.set ? a.set === b.set : sampled(a) === sampled(b);
+}
+
+function samplingOf(texture: BaseTexture): Sampling {
+  return { internal: texture.getInternalTexture()!, wrapU: texture.wrapU, wrapV: texture.wrapV, anisotropy: texture.anisotropicFilteringLevel };
+}
+
+/** Whether the GPU samples `texture` as `sampling`. */
+function samplesAs(texture: BaseTexture | null | undefined, sampling: Sampling | null | undefined): boolean {
+  return !!texture && !!sampling && texture.getInternalTexture() === sampling.internal && texture.wrapU === sampling.wrapU && texture.wrapV === sampling.wrapV &&
+    texture.anisotropicFilteringLevel === sampling.anisotropy;
+}
+
+/** Where `sampling` can go in `set`: its first free place, or -1. One GPU texture cannot be sampled two ways in a draw. */
+function freePlace(set: TextureSet, sampling: Sampling): number {
+  return set.textures.some((held) => held?.internal === sampling.internal) ? -1 : set.textures.indexOf(null);
+}
+
+/** Gives `entry` its place among the textures of its batches. */
+function seat(entry: Entry, set: TextureSet | null, at: number): void {
+  entry.set = set;
+  if (set) set.used |= 1 << at;
+  if (entry.at === at) return;
+  entry.at = at;
+  entry.restyled = true;
 }
 
 /**
@@ -543,7 +593,7 @@ function sameBinding(entryA: Entry, entryB: Entry): boolean {
   if (entryA.ordered !== entryB.ordered) return false;
   if (!entryA.ordered && (a.cutoff !== b.cutoff || a.blend !== b.blend || a.textureAlpha !== b.textureAlpha || unlitAlphaUse(entryA.mesh!, a) !== unlitAlphaUse(entryB.mesh!, b)))
     return false;
-  if (sampled(entryA) !== sampled(entryB)) return false;
+  if (!sampleTogether(entryA, entryB)) return false;
   if (!a.msdf || !b.msdf) return !a.msdf && !b.msdf;
   return sameColor(a.msdf.strokeColor, b.msdf.strokeColor) && a.msdf.strokeWidth === b.msdf.strokeWidth &&
     a.msdf.distanceRange === b.msdf.distanceRange && a.msdf.weight === b.msdf.weight;
@@ -579,7 +629,7 @@ function sameDraw(a: Entry, b: Entry): boolean {
   if (meshA.sideOrientation !== meshB.sideOrientation) return false;
   // A glyph's visibility goes with its vertices; what its text binds once for a draw is its atlas, mode and field.
   if (a.text && b.text) {
-    if (a.text.atlas !== b.text.atlas || a.text.mode !== b.text.mode || a.text.stroke !== b.text.stroke ||
+    if (!sampleTogether(a, b) || a.text.mode !== b.text.mode || a.text.stroke !== b.text.stroke ||
       a.text.weight !== b.text.weight || a.text.distanceRange !== b.text.distanceRange ||
       !sameColor(a.text.outlineColor, b.text.outlineColor)) return false;
   } else if (meshA.visibility !== meshB.visibility) return false;
@@ -607,9 +657,9 @@ function sameBounds(a: Bounds, b: Bounds): boolean {
   return a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY;
 }
 
-/** What batches of one draw share, to find them quickly: the texture they sample or, untextured, their Material. */
+/** What batches of one draw share, to find them quickly: the textures they sample or, untextured, their Material. */
 function drawKey(entry: Entry): object {
-  return entry.cell?.page ?? entry.binding?.texture ?? entry.text?.atlas ?? entry.material!;
+  return entry.set ?? sampled(entry) ?? entry.material!;
 }
 
 function createBake(): Bake {
@@ -618,9 +668,9 @@ function createBake(): Bake {
 
 function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
-    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, scissor: null, cut: [...UNCUT], bake: null, ownBake: createBake(),
+    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, mixed: null, set: null, at: 0, text: null, clip: null, scissor: null, cut: [...UNCUT], bake: null, ownBake: createBake(),
     extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, index: -1, batch: -1,
-    vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, recut: false, ordered: false, alone: null, drawStamp: new Stamp(),
+    vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, restyled: false, ordered: false, alone: null, drawStamp: new Stamp(),
     ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
     style: new Float32Array(STYLE_FLOATS), glyph: new Float32Array(TEXT_FLOATS),
   };
@@ -632,7 +682,7 @@ function createBatch(): Batch {
 
 function createRecord(): PassRecord {
   return {
-    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, uncovered: [], dirty: [], polled: [], tally: emptyTally(),
+    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, sets: [], uncovered: [], dirty: [], polled: [], tally: emptyTally(),
     transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
@@ -648,7 +698,8 @@ function sameList(kept: readonly SubMesh[], sorted: readonly SubMesh[], count: n
 /**
  * Puts what grouping compares for `entry` into its draw stamp and says whether any of it changed since its last reading:
  * whether it may batch, and what `sameDraw` and `drawKey` compare (at full precision) but for its scissor, which its
- * bounds give (`bound`).
+ * bounds give (`bound`), and with the texture it samples for the set that texture is in, which grouping gives
+ * (`seatTextures`).
  */
 function stampDraw(entry: Entry): boolean {
   const stamp = entry.drawStamp;
@@ -660,9 +711,14 @@ function stampDraw(entry: Entry): boolean {
     stamp.put(entry.layout);
     stamp.put(mesh.sideOrientation);
     const text = entry.text;
+    // By how the GPU samples it, where another texture object that samples the same changes nothing.
+    const texture = entry.mixed;
+    stamp.put(texture !== null);
+    if (texture) { stamp.put(texture.getInternalTexture()); stamp.put(texture.wrapU); stamp.put(texture.wrapV); stamp.put(texture.anisotropicFilteringLevel); }
+    else stamp.put(sampled(entry));
     stamp.put(text !== null);
     if (text) {
-      stamp.put(text.atlas); stamp.put(text.mode); stamp.put(text.stroke); stamp.put(text.weight); stamp.put(text.distanceRange);
+      stamp.put(text.mode); stamp.put(text.stroke); stamp.put(text.weight); stamp.put(text.distanceRange);
       stamp.put(text.outlineColor[0]); stamp.put(text.outlineColor[1]); stamp.put(text.outlineColor[2]);
     } else {
       stamp.put(mesh.visibility);
@@ -670,7 +726,7 @@ function stampDraw(entry: Entry): boolean {
     const binding = entry.binding;
     stamp.put(binding !== null);
     if (binding) {
-      stamp.put(sampled(entry)); stamp.put(entry.ordered);
+      stamp.put(entry.ordered);
       if (!entry.ordered) { stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(unlitAlphaUse(mesh, binding)); }
       const msdf = binding.msdf;
       stamp.put(!!msdf);
@@ -681,7 +737,6 @@ function stampDraw(entry: Entry): boolean {
     } else {
       stamp.put(mesh.receiveShadows);
     }
-    stamp.put(drawKey(entry));
   }
   return stamp.end();
 }
@@ -707,6 +762,8 @@ function styleOf(entry: Entry): void {
   // The unlit graph alone has one.
   if (binding) unlitAlphaRule(entry.mesh!, binding, style, 12);
   else style.fill(0, 12, 16);
+  // No member has the vertex colours the last of the rule is for: a batch reads which texture is the member's there.
+  style[15] = entry.at;
   style.set(entry.cut, 16);
   if (entry.text) {
     const glyph = entry.glyph;
@@ -785,7 +842,7 @@ function pollValues(stamp: Stamp, object: object, texture: boolean): boolean {
     const value = object as BaseTexture;
     const internal = value.getInternalTexture();
     stamp.put(value.samplingMode); stamp.put(value.wrapU); stamp.put(value.wrapV); stamp.put(value.hasAlpha);
-    stamp.put(internal); stamp.put(internal?.isReady ?? false); stamp.put(keepsUvs(value));
+    stamp.put(internal); stamp.put(internal?.isReady ?? false); stamp.put(keepsUvs(value)); stamp.put(value.anisotropicFilteringLevel);
   } else {
     const material = object as Material;
     stamp.put(material.needDepthPrePass); stamp.put(material.separateCullingPass); stamp.put(isUnlitMaterial(material));
@@ -813,6 +870,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Puts the pass's draws into batches, with the draws it was given last, the kind of each and each kind's first. */
   private readonly schedule = new DrawSchedule();
   private readonly scheduled: Entry[] = [];
+  /** Draws whose texture is in no set yet (`seatTextures`). */
+  private readonly unseated: Entry[] = [];
   private readonly kinds: number[] = [];
   private readonly firsts: Entry[] = [];
   /** Per draw key, the kinds of draws that have it (empty between `plan` calls). */
@@ -1122,6 +1181,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     for (const entry of record.entries) this.forget(entry);
     record.batches.length = 0;
     record.batchCount = 0;
+    record.sets.length = 0;
     record.uncovered.length = 0;
     record.entries.length = 0;
     record.sorted.length = 0;
@@ -1164,7 +1224,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   }
 
   private release(entry: Entry): void {
-    entry.mesh = null; entry.material = null; entry.binding = null; entry.cell = null; entry.text = null; entry.clip = null; entry.scissor = null; entry.bake = null; entry.indices = null;
+    entry.mesh = null; entry.material = null; entry.binding = null; entry.cell = null; entry.mixed = null; entry.text = null; entry.clip = null; entry.scissor = null; entry.bake = null; entry.indices = null;
     entry.extras.fill(null);
     entry.layout = 0;
   }
@@ -1351,8 +1411,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         batch.slot = fill.slot;
         batch.serial = fill.serial;
         batch.unfilled.push(...fill.unfilled);
-        // The camera or the output's size moved what their clips leave.
-        for (const entry of members) if (entry.recut && !entry.unfilled) { entry.unfilled = true; batch.unfilled.push(entry); }
+        // The camera or the output's size moved what their clips leave, or their textures have other numbers.
+        for (const entry of members) if (entry.restyled && !entry.unfilled) { entry.unfilled = true; batch.unfilled.push(entry); }
         fill.slot.owner = batch;
       }
     } finally {
@@ -1415,7 +1475,92 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     entry.layout = layout;
     entry.indices = indices;
     entry.ordered = drawsInOverlayPaintOrder(mesh);
+    const texture = sampled(entry);
+    entry.mixed = texture && this.mixes(entry, texture) ? texture : null;
     return null;
+  }
+
+  /**
+   * Whether a batch may sample `texture` for `entry` beside others for its other members. What a draw binds with its
+   * texture has to go with the vertices or be the same: its texel grid and whether its alpha counts go with them; its
+   * matrix must leave the UVs as they are; how it wraps and filters is the GPU texture's own (`Sampling`). A draw
+   * outside the paint order binds alpha-to-coverage by its texture's filtering, and an MSDF glyph its field, so those
+   * keep to one texture. So does a texture still loading, which would hold up the whole batch.
+   */
+  private mixes(entry: Entry, texture: BaseTexture): boolean {
+    if (!mixesBatchTextures(entry.material!) || (entry.text ? entry.text.mode === "msdf" : !entry.ordered)) return false;
+    const internal = texture.getInternalTexture();
+    return !!internal?.isReady && !internal.isCube && !internal.is3D && !internal.is2DArray && (entry.text !== null || keepsUvs(texture));
+  }
+
+  /**
+   * Gives every draw's texture its place in a set of at most `DRAW_BATCH_TEXTURES` of one Material, which a batch can
+   * sample together: the set is part of what kind of draw it is. A texture keeps its place while any draw samples it, so
+   * a new one (a text on another glyph page) leaves every batch it does not join as it was; new ones take the first free
+   * places in the order their draws have in the list. Where the last set's textures fit in the places others left free,
+   * they move there.
+   */
+  private seatTextures(record: PassRecord): void {
+    const { sets, entries } = record, unseated = this.unseated;
+    unseated.length = 0;
+    for (const set of sets) set.used = 0;
+    for (const entry of entries) {
+      if (!entry.mixed) seat(entry, null, 0);
+      else if (!this.seatInSets(entry, sets)) unseated.push(entry);
+    }
+    for (const set of sets) for (let at = 0; at < set.textures.length; at += 1) if (!(set.used & (1 << at))) set.textures[at] = null;
+    for (const entry of unseated) {
+      if (this.seatInSets(entry, sets)) continue;
+      const sampling = samplingOf(entry.mixed!), material = entry.material!;
+      let set = sets.find((held) => held.material === material && freePlace(held, sampling) >= 0);
+      if (!set) sets.push(set = { material, textures: new Array<Sampling | null>(DRAW_BATCH_TEXTURES).fill(null), used: 0 });
+      const at = freePlace(set, sampling);
+      set.textures[at] = sampling;
+      seat(entry, set, at);
+    }
+    unseated.length = 0;
+    let moved = false;
+    for (let index = sets.length - 1; index >= 0; index -= 1) {
+      const set = sets[index]!;
+      if (this.moveTextures(set, sets, index)) moved = true;
+      else if (set.textures.some((sampling) => sampling !== null)) continue;
+      sets.splice(index, 1);
+    }
+    if (moved) for (const entry of entries) if (entry.mixed) this.seatInSets(entry, sets);
+  }
+
+  /** Seats `entry` where its texture is in one of `sets`; false when it is in none. */
+  private seatInSets(entry: Entry, sets: readonly TextureSet[]): boolean {
+    const { set: held, at, mixed, material } = entry;
+    if (held && held.material === material && sets.includes(held) && samplesAs(mixed, held.textures[at])) {
+      seat(entry, held, at);
+      return true;
+    }
+    for (const set of sets) {
+      if (set.material !== material) continue;
+      const found = set.textures.findIndex((sampling) => samplesAs(mixed, sampling));
+      if (found < 0) continue;
+      seat(entry, set, found);
+      return true;
+    }
+    return false;
+  }
+
+  /** Moves the textures of `set` into the free places of the sets of its Material before place `index` of `sets`; false, nothing moved, when they do not all fit (or there are none). */
+  private moveTextures(set: TextureSet, sets: readonly TextureSet[], index: number): boolean {
+    const moves: Array<{ into: TextureSet; at: number }> = [];
+    for (const sampling of set.textures) {
+      if (!sampling) continue;
+      const into = sets.find((held, place) => place < index && held.material === set.material && freePlace(held, sampling) >= 0);
+      if (!into) {
+        for (const move of moves) move.into.textures[move.at] = null;
+        return false;
+      }
+      const at = freePlace(into, sampling);
+      into.textures[at] = sampling;
+      moves.push({ into, at });
+    }
+    return moves.length > 0;
   }
 
   /**
@@ -1580,6 +1725,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       entry.batch = -1;
       if (bound) this.bound(entry);
     }
+    this.seatTextures(record);
     record.batchCount = this.plan(entries);
     record.loose = false;
     record.loosePasses = 0;
@@ -1746,9 +1892,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       mesh.doNotSyncBoundingInfo = true;
       // At the identity for good: every vertex carries its member's world matrix.
       mesh.freezeWorldMatrix();
-      markDrawBatchMesh(mesh);
+      const textures: Array<BaseTexture | null> = [];
+      markDrawBatchMesh(mesh, textures);
       slot = {
-        mesh, layout, vertexCapacity: 0, indexCapacity: 0, positions: new Float32Array(0), extras: EXTRA_KINDS.map(() => null), worlds: new Float32Array(0),
+        mesh, textures, layout, vertexCapacity: 0, indexCapacity: 0, positions: new Float32Array(0), extras: EXTRA_KINDS.map(() => null), worlds: new Float32Array(0),
         worldBuffer: null, styles: new Float32Array(0), styleBuffer: null, texts: new Float32Array(0), textBuffer: null, indices: new Uint16Array(0), vertexCount: 0, indexCount: 0, memberEffect: null, batchEffect: null,
         pageBinding: null, owner: null, serial: -1, usedFrame: -1, askedAt: 0, askedFor: null, askedPass: -1,
       };
@@ -1794,13 +1941,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       entry.indexAt = index;
       entry.filledVertices = entry.bake!.copy.length / 3;
       entry.filledIndices = entry.indices!.length;
-      entry.unfilled = entry.recut = false;
+      entry.unfilled = entry.restyled = false;
       styleOf(entry);
       writeMember(slot, entry, vertex, index, vertex, spans);
       vertex += entry.filledVertices;
       index += entry.filledIndices;
     }
     batch.unfilled.length = 0;
+    sampleFor(slot, members);
     slot.vertexCount = vertexCount;
     slot.indexCount = indexCount;
     if (grow) {
@@ -1845,11 +1993,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private refill(slot: Slot, batch: Batch): void {
     this.spans.clear();
     for (const entry of batch.unfilled) {
-      entry.unfilled = entry.recut = false;
+      entry.unfilled = entry.restyled = false;
       styleOf(entry);
       writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
     }
     batch.unfilled.length = 0;
+    sampleFor(slot, batch.entries);
     this.upload(slot);
   }
 
@@ -1920,6 +2069,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       entry.alone = this.classify(entry, eye);
       const found = differs(kept, entry);
       if (found) return { kind: found, where };
+      // Its texture's place in a set is grouping's to give: the one it has must hold that texture.
+      entry.at = kept.at;
+      if (kept.mesh && (entry.mixed ? !samplesAs(entry.mixed, kept.set?.textures[kept.at]) : kept.set !== null || kept.at !== 0)) return { kind: "textureSet", where };
       this.bound(entry);
       if (!sameBounds(kept, entry) || !sameClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
       if (kept.cut.some((value, index) => value !== entry.cut[index])) return { kind: "clipPixels", where };
@@ -2027,6 +2179,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (differ(slot.worlds, from * WORLD_FLOATS, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
     if (differ(slot.styles, from * STYLE_FLOATS, arrays.styles, vertices * STYLE_FLOATS)) return "style";
     if (differ(slot.indices, kept.indexAt, arrays.indices, count)) return "indices";
+    const bound = slot.textures[kept.at];
+    if (entry.mixed ? !bound || !samplesAs(entry.mixed, samplingOf(bound)) : slot.textures.length > 0) return "textures";
     if (entry.text && differ(slot.texts, from * TEXT_FLOATS, arrays.texts, vertices * TEXT_FLOATS)) return "glyph";
     for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1)
       if (arrays.extras[kind] && differ(slot.extras[kind]!, from * EXTRA_SIZES[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
@@ -2064,6 +2218,7 @@ function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.material !== fresh.material) return "material";
   if (kept.binding !== fresh.binding) return "binding";
   if (kept.cell !== fresh.cell) return "cell";
+  if (kept.mixed !== fresh.mixed) return "texture";
   if (kept.text !== fresh.text) return "glyphBinding";
   if (!sameClip(kept.clip, fresh.clip)) return "clip";
   if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || kept.extras.some((data, kind) => data !== fresh.extras[kind])) return "vertexData";
@@ -2074,6 +2229,15 @@ function differs(kept: Entry, fresh: Entry): string | null {
   stampDraw(fresh);
   if (!kept.drawStamp.equals(fresh.drawStamp)) return "drawValues";
   return null;
+}
+
+/** Has `slot`'s mesh sample the textures of `members`, by the number each carries; as its first member does, where they share one. */
+function sampleFor(slot: Slot, members: readonly Entry[]): void {
+  const { textures } = slot;
+  textures.length = 0;
+  if (!members[0]!.set) return;
+  for (let at = 0; at < DRAW_BATCH_TEXTURES; at += 1) textures.push(null);
+  for (const entry of members) textures[entry.at] ??= entry.mixed;
 }
 
 const BATCH_DEFINE = "#define HAPTIC_BATCH\n";
@@ -2124,7 +2288,7 @@ function cutTo(entry: Entry, left: number, bottom: number, right: number, top: n
   const cut = entry.cut;
   if (cut[0] === left && cut[1] === bottom && cut[2] === right && cut[3] === top) return;
   cut[0] = left; cut[1] = bottom; cut[2] = right; cut[3] = top;
-  entry.recut = true;
+  entry.restyled = true;
 }
 
 /** Bounds that overlap nothing, for a draw that covers no pixel. */

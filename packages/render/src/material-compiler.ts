@@ -97,7 +97,7 @@ import { WaterCoverageBlock, WaterCutBlock, WaterNodeBlock } from "./water-node-
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
-import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial, markMixesBatchTextures } from "./draw-batch-world-block";
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
@@ -427,6 +427,9 @@ function bindsAsABatchDoes(block: NodeMaterialBlock): boolean {
   return block.bind === NodeMaterialBlock.prototype.bind || batchBindings.some((known) => block instanceof known);
 }
 
+/** The most texture samples a Text Material's graph may take for its batches to sample glyph pages of their own (`TextMaterialBlock.mixes`): the pages' samplers and its own then fit the sixteen WebGL2 promises. */
+const MIXED_TEXT_SAMPLES = 8;
+
 /**
  * Compile a lowered plan into a real Babylon NodeMaterial.
  *
@@ -582,6 +585,7 @@ export function compileMaterialPlan(
     }
     if (plan.domain === "text") {
       textGlyph = new TextMaterialBlock(`${MATERIAL_BLOCK_PREFIX}_textGlyph`);
+      textGlyph.mixes = plan.cost.textureSamples <= MIXED_TEXT_SAMPLES;
       const uv = new InputBlock(`${MATERIAL_BLOCK_PREFIX}_glyphUV`, undefined, NodeMaterialBlockConnectionPointTypes.Vector2);
       uv.setAsAttribute("uv");
       uv.output.connectTo(textGlyph.glyphUV);
@@ -1307,6 +1311,7 @@ export function compileMaterialPlan(
   const markDraws = (material: NodeMaterial) => {
     if (bounded) markBoundedMaterial(material);
     if (batches) markDrawBatchMaterial(material, plan.domain === "text");
+    if (batches && textGlyph?.mixes) markMixesBatchTextures(material);
   };
   markDraws(material);
   // The light block rebinds only its receiver terms.

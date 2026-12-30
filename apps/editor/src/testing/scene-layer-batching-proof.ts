@@ -9,7 +9,8 @@
  * page must undercut. Sprites that read past their images join them (`pastTheirImages`): what a cell answers there
  * must be what the image's own sampler answers.
  *
- * Both add piles of visuals of one kind under other clips (`cutPiles`), which share a draw.
+ * Both add piles of visuals of one kind under other clips and with other textures (`cutPiles`), and lines of text on more
+ * than one glyph page (`pagedText`), which share draws.
  *
  * `runSceneLayerBatchingRandom` does the same with layers made at random of what a grouping can get wrong: rows whose
  * backgrounds and labels meet at whole pixels, between them and at their centres, boxes that cut, hide or hold what is in
@@ -32,7 +33,7 @@ import { compileMaterialPlan } from "@haptic/render/editor-proofs";
 import { sceneImagePages, setSceneDrawBatching, setSceneImagePages } from "@haptic/render/editor-proofs";
 import { SceneLayerCompositor } from "@haptic/render/editor-proofs";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "@haptic/render/editor-proofs";
-import { createSpriteQuad, setSpriteQuadUvs } from "@haptic/render/editor-proofs";
+import { createSpriteQuad, createText2DMesh, setSpriteQuadUvs } from "@haptic/render/editor-proofs";
 import { setUnlitMaterial } from "@haptic/render/editor-proofs";
 import { applyOverlayUnlitMaterial, applyOverlayVisualStyle, createBackgroundBlurMesh, OverlayLayoutRenderer } from "@haptic/render/editor-proofs";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -98,20 +99,31 @@ function pastTheirImages(scene: Scene): void {
 
 /**
  * Quads and images piled up in three boxes that cut them, two of which cover each other, with edges anywhere in a pixel
- * and some turned: draws of a kind under other clips, over each other and over one that no clip cuts.
+ * and some turned: draws of a kind under other clips, over each other and over one that no clip cuts. The images are of
+ * more textures than a batch samples, filtered with and without mips (and taps along the longer side, as they are
+ * stretched) and mirrored, none of them on the shared page.
  */
 function cutPiles(scene: Scene): void {
-  const image = RawTexture.CreateRGBATexture(iconPixels(21), 64, 64, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
-  image.hasAlpha = true;
+  const images = [
+    [Texture.BILINEAR_SAMPLINGMODE, false], [Texture.BILINEAR_SAMPLINGMODE, false], [Texture.TRILINEAR_SAMPLINGMODE, true],
+    [Texture.NEAREST_SAMPLINGMODE, false], [Texture.BILINEAR_SAMPLINGMODE, false], [Texture.TRILINEAR_SAMPLINGMODE, true],
+  ] as const;
+  const textures = images.map(([sampling, mips], index) => {
+    const texture = RawTexture.CreateRGBATexture(iconPixels(21 + index), 64, 64, scene, mips, false, sampling);
+    texture.hasAlpha = index !== 4;
+    if (sampling === Texture.NEAREST_SAMPLINGMODE) texture.wrapU = texture.wrapV = Texture.MIRROR_ADDRESSMODE;
+    return texture;
+  });
   const boxes = [{ x: -420.3, y: -140, width: 231.7, height: 97.1 }, { x: 60.4, y: -140, width: 180.9, height: 120.3 }, { x: 131.8, y: -171.2, width: 210.5, height: 71.9 }];
   const entries: Parameters<OverlayLayoutRenderer["apply"]>[0]["entries"] = [];
-  for (let index = 0; index < 24; index += 1) {
+  for (let index = 0; index < 36; index += 1) {
     // Slots far past the HUD's own.
-    const slotId = 9000 + index, box = boxes[index % 3]!, root = new Mesh(`actor-${slotId}`, scene), pictured = index % 4 === 1;
+    const slotId = 9000 + index, box = boxes[index % 3]!, root = new Mesh(`actor-${slotId}`, scene), pictured = index % 2 === 1;
     root.position.set(box.x + ((index * 7) % 5 - 2) * box.width / 4.3, box.y + ((index * 5) % 3 - 1) * box.height / 2.2, -0.31 - index * 0.001);
     if (index % 5 === 3) root.rotation.z = 0.21 * index;
     const mesh = pictured ? createSpriteQuad(scene, `cut:${index}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1) : MeshBuilder.CreatePlane(`cut:${index}`, { size: 70 }, scene);
-    if (pictured) setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" }, { texture: image, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true });
+    if (pictured) setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" }, { texture: textures[(index >> 1) % textures.length]!, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true });
+    if (pictured) mesh.scaling.set(index % 3 ? 0.37 : 1.4, index % 4 === 1 ? 1.3 : 0.55, 1);
     else {
       applyOverlayUnlitMaterial(mesh);
       applyOverlayVisualStyle(mesh, { tint: [(index % 3) / 2, (index % 7) / 6, 1 - (index % 5) / 4, 0.7] });
@@ -121,6 +133,15 @@ function cutPiles(scene: Scene): void {
     entries.push({ slotId, actorId: `actor-${slotId}`, rect: box, clip, scrollAncestors: [] });
   }
   new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "piles", entries });
+}
+
+/** Large lines of text over each other, whose letters fill more than one page of the glyph atlas. */
+function pagedText(scene: Scene): void {
+  ["ABCDEFGHIJ", "KLMNOPQRST", "abcdefghij", "uvwxyzUVWX"].forEach((text, index) => {
+    const mesh = createText2DMesh(scene, `paged:${index}`, { text, size: 150, outline: index % 2 ? 3 : 0, color: [1, 1 - index * 0.2, index * 0.3] });
+    mesh.position.set(-60 + index * 37.3, 300 - index * 41.7, -0.36 - index * 0.001);
+    mesh.scaling.setAll(index === 2 ? 0.61 : 1);
+  });
 }
 
 export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" = "filtered") {
@@ -171,6 +192,7 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
     });
     if (images === "nearest") pastTheirImages(layer.scene);
     cutPiles(layer.scene);
+    pagedText(layer.scene);
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
     const compiling = () => pendingDriverEffects(engine).length > 0;
     /**
@@ -232,8 +254,10 @@ const RANDOM_CANVAS = { width: 1437, height: 811 };
 function buildRandomLayer(scene: Scene, seed: number): void {
   const rng = createSeededRng(seed), between = (from: number, to: number) => from + rng.nextFloat() * (to - from), whole = (limit: number) => Math.floor(rng.nextFloat() * limit);
   const { width, height } = RANDOM_CANVAS;
-  const images = [1, 2, 3].map((index) => {
-    const texture = RawTexture.CreateRGBATexture(iconPixels(seed + index), 64, 64, scene, false, false, index === 3 ? Texture.BILINEAR_SAMPLINGMODE : Texture.NEAREST_SAMPLINGMODE);
+  // Two the shared page takes, and more filtered ones than a batch samples.
+  const images = [1, 2, 3, 4, 5, 6, 7].map((index) => {
+    const mips = index === 5, sampling = index < 3 ? Texture.NEAREST_SAMPLINGMODE : mips ? Texture.TRILINEAR_SAMPLINGMODE : Texture.BILINEAR_SAMPLINGMODE;
+    const texture = RawTexture.CreateRGBATexture(iconPixels(seed + index), 64, 64, scene, mips, false, sampling);
     texture.hasAlpha = true;
     return texture;
   });
@@ -261,7 +285,7 @@ function buildRandomLayer(scene: Scene, seed: number): void {
     const mesh = createSpriteQuad(scene, `image:${count}`, { pivot: { x: 0.5, y: 0.5 }, width: 64, height: 64 }, 1);
     const rule = whole(3);
     setUnlitMaterial(mesh, { textured: true, backFaceCulling: false, fog: false, role: "world" },
-      { texture: images[whole(3)]!, color: [1, 1, 1], alpha: 1, cutoff: rule === 0 ? 0 : 0.4, blend: rule === 0, textureAlpha: rule !== 2 });
+      { texture: images[whole(images.length)]!, color: [1, 1, 1], alpha: 1, cutoff: rule === 0 ? 0 : 0.4, blend: rule === 0, textureAlpha: rule !== 2 });
     mesh.scaling.set(box.width / 64, box.height / 64, 1);
     if (rng.nextFloat() < 0.3) applyOverlayVisualStyle(mesh, { opacity: between(0.2, 0.9) });
     add(mesh, box.x, box.y, clip);
