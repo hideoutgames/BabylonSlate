@@ -1,0 +1,46 @@
+diff --git a/packages/render/src/scene-brush-input.ts b/packages/render/src/scene-brush-input.ts
+index 275ec50f72..4d521f6e89 100644
+--- a/packages/render/src/scene-brush-input.ts
++++ b/packages/render/src/scene-brush-input.ts
+@@ -46,6 +46,8 @@ type Sculpt = {
+ type Stroke = { pointerId: number; before: SerializedScene; next: SerializedScene; state: SceneBrushState; last: Vector3 | null; foliage: FoliageProperties; actorId: string; componentId: string;
+   /** Painted and existing instances by spacing cell; built when the first dab places foliage, since erasing never reads it. */
+   occupied: Map<string, Vector3[]> | null;
++  /** Where the paint stroke's dabs fell: ground one of them covered takes no more instances. */
++  painted: Vector3[];
+   sculpts: Sculpt[] | null;
+   /** Erase sessions by the component object they were created from; `null` for a component without a visual, which is left as is. */
+   erasing: Map<SerializedComponent, FoliageEraseSession | null> | null;
+@@ -207,10 +209,14 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
+       }) };
+     } else if (state.group) {
+       const brush = state.foliageBrush;
+-      const count = Math.min(256, Math.max(1, Math.round(Math.PI * brush.radius ** 2 * brush.density)));
++      // As many as the whole disc takes; those over ground an earlier dab covered are left out, so a drag plants Density.
++      const share = Math.PI * brush.radius ** 2 * brush.density;
++      const count = Math.min(256, current.painted.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)));
++      const covered = (x: number, z: number) => current.painted.some((dab) => (dab.x - x) ** 2 + (dab.z - z) ** 2 < brush.radius ** 2);
+       const surface = predicate(state);
+       for (let i = 0; i < count; i++) {
+         const angle = random() * Math.PI * 2; const radius = Math.sqrt(random()) * brush.radius;
++        if (covered(point.x + Math.cos(angle) * radius, point.z + Math.sin(angle) * radius)) continue;
+         // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
+         const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
+         const hit = handle.scene.pickWithRay(new Ray(new Vector3(point.x + Math.cos(angle) * radius, point.y + height, point.z + Math.sin(angle) * radius), Vector3.Down(), height * 2), surface);
+@@ -223,6 +229,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
+         current.foliage = appendFoliageInstance(current.foliage, model, { position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
+         occupy(occupancy(current), brush.spacing, position);
+       }
++      current.painted.push(point.clone());
+       if (current.foliage.batches.length) current.next = { ...current.before, actors: [...current.before.actors, createActor(current.actorId, `${state.group.name} Stroke`, {
+         components: [{ id: current.componentId, classId: "FoliageComponent", transform: identitySerializedTransform(), properties: { ...current.foliage } }],
+       })] };
+@@ -313,7 +320,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
+     if (pointers.size > 1) { finish(true); return; }
+     if (pending || !state.scene || (state.mode === "foliage" && state.foliageTool === "paint" && !state.group?.models.length)) return;
+     const hit = pick(event, state); if (!hit?.pickedPoint) return;
+-    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), foliage: { groupId: state.group?.id ?? "", batches: [] }, actorId: crypto.randomUUID(), componentId: crypto.randomUUID(), occupied: null, sculpts: null, erasing: null, unshown: false };
++    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), foliage: { groupId: state.group?.id ?? "", batches: [] }, actorId: crypto.randomUUID(), componentId: crypto.randomUUID(), occupied: null, painted: [], sculpts: null, erasing: null, unshown: false };
+     canvas.setPointerCapture(event.pointerId);
+     dab(stroke, hit.pickedPoint);
+     show(stroke);
