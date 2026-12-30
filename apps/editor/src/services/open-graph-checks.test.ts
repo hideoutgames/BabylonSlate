@@ -242,6 +242,31 @@ describe("a check with nothing changed since the last one", () => {
     expect(checked).toHaveBeenCalledTimes(2);
   });
 
+  it("drops its result once no graph is open", async () => {
+    const documents = [hero()], tabs = [...documents];
+    const checks = setup(documents);
+    await checks.check();
+    documents.length = 0;
+    expect(await checks.check()).toEqual([]);
+    documents.push(...tabs);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps nothing of a check that was under way when its result was dropped", async () => {
+    const wave = createDefaultMaterialFunctionDocument("Wave");
+    let answer: ((content: unknown) => void) | undefined;
+    // Only the first read is held.
+    const checks = setup([rock()], [WAVE], { [WAVE.path]: () => answer ? wave : new Promise((resolve) => { answer = resolve; }) });
+    const underWay = checks.check();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    checks.forget();
+    answer!(wave);
+    expect(await underWay).toHaveLength(1);
+    await checks.check();
+    expect(checked).toHaveBeenCalledTimes(2);
+  });
+
   it("checks again after a closed document it reads failed to load", async () => {
     const stored: Record<string, () => unknown> = {};
     const checks = setup([rock()], [WAVE], stored);
