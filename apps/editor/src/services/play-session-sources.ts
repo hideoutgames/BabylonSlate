@@ -6,6 +6,7 @@ import {
   createScriptUnion,
   createSourceScopes,
   type AcquireRuntimeScene,
+  type LoadedSources,
   type RuntimeDriver,
   type SourceScope,
 } from "@haptic/runtime";
@@ -20,6 +21,8 @@ import type {
   PlaySourceCoverage,
   PlaySourcePreparation,
 } from "./play-session-types";
+
+type PlaySourceScope = SourceScope & { coverage: PlaySourceCoverage };
 
 /** What a Play session's source tracker reads from the session. */
 export interface PlaySourceTrackerContext {
@@ -224,7 +227,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
    * which is enough: a sound requires only what is heard (its mixer, attenuation and curves), so that is all a command can
    * share of it.
    */
-  const sourceScopes = createSourceScopes<SourceScope & { coverage: PlaySourceCoverage }>({
+  const sourceScopes = createSourceScopes<PlaySourceScope>({
     closure: (ids, { coverage }) => {
       const closure = new Set<string>();
       const visit = (guid: string) => { if (!closure.has(guid)) { closure.add(guid); coverage.dependencies.get(guid)?.forEach(visit); } };
@@ -265,11 +268,12 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
     });
     if (options.getAssetLoadState) publishAssetStates([...knownAssetGuids], "unloaded", true);
   };
-  const prepareSources = async (
+  /** Prepares what was read for the renderer and the game. Nothing holds it yet. */
+  const loadSources = async (
     prepared: PlaySourcePreparation, signal: AbortSignal, prepare = false,
     priority: import("@haptic/core").RuntimeAssetSchedulerPriority = "gameplay", warm = false,
     onProgress?: (progress: number) => void,
-  ) => {
+  ): Promise<LoadedSources<PlaySourceScope>> => {
     let releaseRender: (() => void) | undefined;
     const scope = { guids: [...(prepared.required ?? [])], ready: false };
     preparedSourceScopes.set(prepared, scope);
@@ -289,13 +293,13 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       signal.throwIfAborted();
       if (prepare) markSourceReady(prepared);
       const { required: holds = new Set<string>(), coverage } = prepared;
-      return sourceScopes.hold({ holds, coverage, current: coverage.current }, () => {
+      return { scope: { holds, coverage, current: coverage.current }, release: () => {
         releaseRender?.();
         releaseRender = undefined;
         prepared.release();
         releaseState();
         publishReleasedSources(prepared.controlsAfterRelease);
-      });
+      } };
     } catch (error) {
       releaseRender?.();
       prepared.release();
@@ -305,6 +309,7 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       throw error;
     }
   };
+  const prepareSources = async (...load: Parameters<typeof loadSources>) => sourceScopes.hold(await loadSources(...load));
   const acquireScene: AcquireRuntimeScene | undefined = options.acquireSceneSources ? async (guid, request) => {
     publishAssetStates([guid], "loading");
     if (request.stream) streamSceneAssets.set(request.stream.actorGuid, { guid, loadId: request.stream.streamLoadId });

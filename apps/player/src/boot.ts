@@ -1,6 +1,6 @@
 import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveStorageServer, newGuid, newSessionSeed, resolvePlayFrameCap, risingProgress, sourceFilesProgress, sourcePreparationProgress, text2DLayoutTexts } from "@haptic/core";
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
-import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings } from "@haptic/core";
+import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetSchedulerPriority } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
@@ -24,6 +24,7 @@ import {
   readinessToRuntime,
   runtimePort,
   viewToRuntimeCallbacks,
+  type LoadedSources,
   type RuntimeDriver,
 } from "@haptic/runtime";
 import {
@@ -38,6 +39,7 @@ import {
   publishGameSceneLoading,
   selectedAudioMixerVolumes,
   waitForGameLoadingPaint,
+  type CommandFontModes,
   type EngineHandle,
   type SceneLoadProgress,
 } from "@haptic/render";
@@ -949,25 +951,30 @@ function initializePlayer(
       return classes;
     },
   });
-  const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ holds: requiredClosure(ids) }, release);
-  if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
-    // Sources a held scope covers stay loaded, prepared and published while it is held: share it.
-    request.signal.throwIfAborted();
-    const shared = sourceScopes.share(ids, request.fontModes);
-    if (shared) return shared;
-    const source = await game.acquireAssets!([...ids], { ...request, priority: "gameplay" });
+  const holdSources = (ids: readonly string[], release: () => void) => sourceScopes.hold({ scope: { holds: requiredClosure(ids) }, release });
+  /** Loads `ids` for the renderer and the game to use as what they name is drawn. Nothing holds it yet. */
+  const loadSources = async (
+    ids: readonly string[],
+    request: { consumer: string; signal: AbortSignal; priority: RuntimeAssetSchedulerPriority; fontModes?: CommandFontModes },
+  ): Promise<LoadedSources> => {
+    const source = await game.acquireAssets!([...ids], request);
     let releaseRender: (() => void) | undefined;
     try {
       request.signal.throwIfAborted();
-      releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, signal: request.signal });
+      releaseRender = await handle.acquireSceneSources(renderSources(gameSourceSubset(game, source.assetGuids ?? requiredGameAssets(manifest, ids))), { prepare: true, signal: request.signal, priority: request.priority });
       request.signal.throwIfAborted();
       clearResourceFailures(requiredGameAssets(manifest, ids));
       await refreshSourceContent();
       await measureLayoutFonts();
       request.signal.throwIfAborted();
       publishAssetStates();
-      return holdSources(ids, () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } });
+      return { scope: { holds: requiredClosure(ids) }, release: () => { releaseRender?.(); source.release(); if (!halted) { refreshSourceContent(); publishAssetStates(); } } };
     } catch (error) { releaseRender?.(); source.release(); throw error; }
+  };
+  if (game.acquireAssets) handle.setCommandSourceLoader?.(async (ids, request) => {
+    // Sources a held scope covers stay loaded, prepared and published while it is held: share it.
+    request.signal.throwIfAborted();
+    return sourceScopes.share(ids, request.fontModes) ?? sourceScopes.hold(await loadSources(ids, { ...request, priority: "gameplay" }));
   });
   const systemAssets = game.systemAssetGuids ?? requiredGameAssets(manifest, manifest.assets.filter(entry => entry.startupRequired).map(entry => entry.guid));
   // Startup-required render sources outlive the startup Scene's initial
