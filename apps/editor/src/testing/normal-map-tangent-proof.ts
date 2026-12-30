@@ -685,15 +685,16 @@ export function runLatticeShadowProof() {
 
 /**
  * Which halves show of a one-sided mesh of two quads, one in a cage that mirrors it and one out of the cage, seen from
- * the front and from behind. One draw has one winding, which stays the mesh's own: the half in the cage shows its inside.
+ * the front and from behind. One draw has one winding, which is right for the half that holds the centre of the mesh's
+ * bounds: the cage ends just short of the centre or just past it, between the two quads.
  */
 export function runHalfCagedProof() {
   return withView(async (scene, draw, read) => {
     scene.clearColor = new Color4(0, 0, 0, 1);
     const surface = material(scene, "none", false, { twoSided: false });
     await surface.ready;
-    const results: { side: "front" | "back"; caged: boolean; out: boolean }[] = [];
-    for (const side of ["front", "back"] as const) {
+    const results: { centre: "in" | "out"; side: "front" | "back"; caged: boolean; out: boolean }[] = [];
+    for (const centre of ["out", "in"] as const) for (const side of ["front", "back"] as const) {
       const halves = [-25, 25].map((x) => {
         const half = MeshBuilder.CreatePlane("half", { size: 40 }, scene);
         half.position.x = x;
@@ -703,11 +704,12 @@ export function runHalfCagedProof() {
       mesh.rotation.y = side === "back" ? Math.PI : 0;
       mesh.material = surface.material;
       // Its controls change places from side to side: the half stays where it is, mirrored about its own middle.
-      const offsets = [-60, 60].flatMap(() => [-60, 60].flatMap(() => [50, 0, 0, -50, 0, 0]));
-      setMeshLatticeDeformer(mesh, { enabled: true, resolution: [2, 2, 2], strength: 1, offsets, fitToMesh: false, boundsMin: [-50, -60, -60], boundsMax: [0, 60, 60] });
-      await draw(side);
+      const end = centre === "in" ? 2 : -2, width = end + 50;
+      const offsets = [-60, 60].flatMap(() => [-60, 60].flatMap(() => [width, 0, 0, -width, 0, 0]));
+      setMeshLatticeDeformer(mesh, { enabled: true, resolution: [2, 2, 2], strength: 1, offsets, fitToMesh: false, boundsMin: [-50, -60, -60], boundsMax: [end, 60, 60] });
+      await draw(`${side}, centre ${centre}`);
       const lit = async (x: number) => Math.max(...await read(side === "back" ? -x : x, 0)) > 0.02;
-      results.push({ side, caged: await lit(-25), out: await lit(25) });
+      results.push({ centre, side, caged: await lit(-25), out: await lit(25) });
       disposeMeshLatticeDeformer(mesh);
       mesh.dispose();
     }
