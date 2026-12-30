@@ -1193,6 +1193,18 @@ describe("Spawn Emitter", () => {
     expect(spawnedNodes(scene)).toHaveLength(2);
   });
 
+  it("emits a spawned Emitter's burst when one frame is longer than its Duration", async () => {
+    const flash = basic({ emitter: { loop: "once", duration: 0.05 }, initialize: { lifetime: { mode: "constant", value: 9 } },
+      spawn: { rate: { mode: "constant", value: 0 }, bursts: { enabled: true, entries: [{ time: 0, count: 12 }] } } });
+    const { scene, frame } = spawnService(firing({ limit: 1 }), { spark: flash });
+    await vi.waitFor(() => expect(scene.particleSystems[0]!.isStarted()).toBe(true));
+    scene.getAnimationRatio = () => 6;
+    const spawned = () => scene.particleSystems[1] as ParticleSystem | undefined;
+    await until(scene, frame, () => (spawned()?.getActiveCount() ?? 0) > 0);
+    expect(spawned()!.getActiveCount()).toBe(12);
+    await until(scene, frame, () => spawned()!.isStopping());
+  });
+
   it("plays a spawned Emitter at the scale of the slot that spawned it", async () => {
     const { scene, frame } = spawnService(firing({ limit: 1 }));
     const parent = scene.particleSystems[0] as ParticleSystem;
