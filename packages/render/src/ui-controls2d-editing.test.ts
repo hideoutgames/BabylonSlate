@@ -354,6 +354,13 @@ it("keeps the editor a held Enter opened open until Enter is pressed again", () 
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
 });
 
+it.each([["1,5", 1.5], ["-0,25", -0.25], ["2.5", 2.5], ["1,000.5", 12], ["1,2,3", 12], ["two", 12]])("reads %s typed into a Numeric Input as %d", (typed, value) => {
+  const { native, visual } = editing("2DNumericInputComponent", undefined, { min: -10, step: 0 });
+  native.value = typed;
+  native.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  expect(visual.properties.value).toBe(value);
+});
+
 it("steps a Numeric Input from the value typed so far", () => {
   const field = editing("2DNumericInputComponent");
   const press = playPointer(field);

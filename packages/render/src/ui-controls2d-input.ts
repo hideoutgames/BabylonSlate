@@ -482,7 +482,7 @@ export class UIControls2DInput {
     if (target && this.usable(target)) {
       const text = !commit ? this.editorValue : overruled ? target.visual.properties.text : input.value;
       if (target.visual.classId === "2DNumericInputComponent") {
-        const value = Number(text);
+        const value = Number(text.replace(",", ".")); // Many phone keyboards offer a comma and no point.
         if (text.trim() && Number.isFinite(value)) this.change(target, clampUIControl2DValue(value, target.visual.properties));
       } else this.change(target, normalizeUIControl2DText(text, target.visual.properties));
       if (commit) this.commit(target);
