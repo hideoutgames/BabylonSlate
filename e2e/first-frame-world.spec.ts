@@ -218,15 +218,34 @@ const sampleFrames = (page: Page) => page.addInitScript((points) => {
   });
 }, AT);
 
+/**
+ * Workers hear the page a few frames late, as on a machine with too much to do: the game's first tick then mostly comes
+ * frames after its Event On Scene Finish Loading, where a view that does not keep its picture shows neither.
+ */
+const slowWorkers = (page: Page) => page.addInitScript(() => {
+  const post = Worker.prototype.postMessage as (this: Worker, message: unknown, transfer?: unknown) => void;
+  Worker.prototype.postMessage = function (this: Worker, message: unknown, transfer?: unknown) {
+    // A transferred buffer is the message's alone; anything else may change before it leaves.
+    const sent = transfer === undefined ? structuredClone(message) : message;
+    setTimeout(() => post.call(this, sent, transfer), 100);
+  };
+});
+
 const showsWorld = ({ world: [red, green, blue] }: Shown) => green! > 200 && red! < 80 && blue! < 80;
 const showsCover = ({ cover: [red, green, blue] }: Shown) => red! > 200 && green! > 200 && blue! < 80;
 const showsHud = ({ hud: [red, green, blue] }: Shown) => red! > 200 && green! < 80 && blue! < 80;
+/**
+ * How long a view keeps its picture for a world that does not come, whatever its game does, before it draws without one. A
+ * machine that stalls for as long between the loading screen's end and the game's first tick shows that, rightly.
+ */
+const PICTURE_GUARD_MS = 3000;
 const describe = (shown: Shown[]) => shown.map(({ world, hud, cover, loading, frames, from, to }) =>
   `${from} to ${to} ms, ${frames} frames, loading ${loading}: world ${world.slice(0, 3)}, HUD ${hud.slice(0, 3)}, loading screen ${cover.slice(0, 3)}`).join("\n");
 
 /** Plays the game in `host` until its world is in the picture, with no loading screen and the load reported as over. */
 async function playedFrames(page: Page, host: typeof HOSTS[number], loadingScreen: LoadingScreen, baseURL: string | undefined): Promise<Shown[]> {
   await sampleFrames(page);
+  if (loadingScreen === "change") await slowWorkers(page);
   let canvas = page.getByTestId("player-canvas");
   let close = async () => {};
   if (host === "an exported game") {
@@ -253,7 +272,7 @@ async function playedFrames(page: Page, host: typeof HOSTS[number], loadingScree
       shown = await canvas.evaluate(() => (globalThis as Sampled).__shown!);
       const last = shown.at(-1);
       return last !== undefined && last.loading === "false" && showsWorld(last) && !showsCover(last);
-    }, { timeout: 60_000 }).toBe(true);
+    }, { timeout: 90_000 }).toBe(true);
   } catch (error) {
     throw new Error(`The world did not come into the picture without the loading screen:\n${describe(shown)}`, { cause: error });
   } finally { await close(); }
@@ -279,7 +298,8 @@ for (const host of HOSTS) {
       const shown = await playedFrames(page, host, loadingScreen, baseURL);
       const first = shown.findIndex((run) => showsCover(run) || showsWorld(run)), covered = shown.slice(first);
       expect(showsCover(shown[first]!), `the loading screen in the picture before the world\n${describe(shown)}`).toBe(true);
-      const empty = covered.filter((run) => !showsCover(run) && !showsWorld(run));
+      // A picture that is kept does not change, so an empty one is a fault unless the one before it stood for as long as the guard.
+      const empty = covered.filter((run, index) => !showsCover(run) && !showsWorld(run) && run.from - covered[index - 1]!.from < PICTURE_GUARD_MS);
       // The HUD is the level's: neither under the loading screen nor beside it, but with the level's world.
       const early = shown.filter((run) => showsHud(run) && !showsWorld(run));
       expect({ empty, early }, describe(shown)).toEqual({ empty: [], early: [] });
