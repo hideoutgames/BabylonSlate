@@ -767,7 +767,8 @@ export class PhysicsWorldSync {
    */
   private moveKinematics(): void {
     for (const [actor, placement] of this.placements) {
-      if (placement.jump || this.isStaticBody(placement.actorId)) continue;
+      // One about to be let go (its Rigid Body turned Dynamic in the same event) is put there, and falls from there.
+      if (placement.jump || this.isStaticBody(placement.actorId) || !this.staysKinematic(actor)) continue;
       this.placements.delete(actor);
       this.placementPool.push(placement);
       this.dirtyTransforms.add(actor);
@@ -775,7 +776,7 @@ export class PhysicsWorldSync {
     if (this.kinematicOrigins.size === 0) return;
     const back: BodyPlacement[] = [];
     for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
-      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
+      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor || !this.staysKinematic(actor)) continue;
       back.push({ bodyId, transform: pose });
       this.kinematicTargets.delete(actor.guid);
       this.placed.delete(actor);
@@ -801,6 +802,12 @@ export class PhysicsWorldSync {
       this.backend.setBodyTargetTransform(bodyId, stepsLeft > 1 ? posePart(from, goal, 1 / stepsLeft) : goal);
     }
     if (stepsLeft <= 1) this.kinematicGoals.clear();
+  }
+
+  /** Whether the coming pass leaves `actor`'s body Kinematic. */
+  private staysKinematic(actor: Actor): boolean {
+    const rigid = this.classifier.rigidComponent(actor);
+    return rigid !== undefined && this.classifier.rigidProps(rigid).motionType === "kinematic";
   }
 
   /** Whether a runtime mesh of `actor` that collides got new geometry since its colliders were published. */
@@ -1587,7 +1594,14 @@ export class PhysicsWorldSync {
     this.backend.updateBody(bodyId, lockRotation === (applied?.lockRotation ?? false) ? value : { ...value, lockRotation });
     this.appliedBodyProperties.set(actorId, { component, value, lockRotation });
     const owner = this.bodyOwnerByActor.get(actorId);
-    if (owner) this.recordBodyMotion(owner, bodyId, value.motionType);
+    if (owner) {
+      this.recordBodyMotion(owner, bodyId, value.motionType);
+      // No longer Kinematic, it is let go where the script last put it: no step takes it back or further.
+      if (value.motionType !== "kinematic") {
+        this.kinematicOrigins.delete(owner);
+        this.kinematicGoals.delete(owner);
+      }
+    }
     this.staticPoses.delete(actorId);
   }
 
