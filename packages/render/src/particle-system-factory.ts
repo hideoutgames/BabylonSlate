@@ -31,6 +31,7 @@ import type {
 } from "@haptic/assets";
 import { prewarmMaterial } from "./material-compiler";
 import { applyBasicGravity, turnWorldGravity } from "./particle-world-gravity";
+import { faceParticlesToView } from "./particle-facing";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
 import { creatingParticleTextures } from "./particle-own-textures";
@@ -604,6 +605,7 @@ export function bindParticleMaterial(system: IParticleSystem, material: NodeMate
 function createParticleEffects(system: IParticleSystem, material: NodeMaterial): void {
   prepareNodeMaterialParticleBindings(material);
   material.createEffectForParticles(system);
+  faceParticlesToView(system);
   // Only now: before its Material's effect exists, a ready system would compile Babylon's default particle program.
   adoptLoadedParticleShaders(system);
 }
