@@ -743,7 +743,7 @@ export function SkyboxCreatorEditor({
     else onChange(normalized);
   };
   // Before the image is first moved it sits contain-fitted; the Texture's own size gives that fit.
-  const sourceSize = texturePixelSizeFromHeader(assets.find((asset) => asset.header.guid === helper.sourceTextureGuid));
+  const sourceSize = texturePixelSizeFromHeader(assetRegistry?.list().find((asset) => asset.header.guid === helper.sourceTextureGuid));
   const placement = helper.sourcePlacement ??
     (sourceSize ? defaultSkyboxCreatorSourcePlacement(sourceSize.width, sourceSize.height) : null);
   const place = (next: SkyboxCreatorSourcePlacement, field: string) =>
