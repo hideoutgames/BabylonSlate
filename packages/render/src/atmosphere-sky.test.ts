@@ -99,6 +99,38 @@ it("colours the fog that matches it like its horizon, brighter towards the sun, 
   expect(scene.fogColor.equals(authored)).toBe(true);
 });
 
+it("tints the sun and the fog from the Atmosphere that shows, not from a hidden one, with one or two of them", () => {
+  const { scene, sun, mesh, sky } = skyScene();
+  const authored = new Color3(0.2, 0.9, 0.1);
+  setSceneFogColor(scene, authored, true);
+  lift(sun, -10);
+  sky.follow();
+  expect(sunTint(sun)).toEqual([0, 0, 0]);
+  // As a hidden actor and Set Visibility hide it: a night's sky left nothing of the sun that rose after it.
+  mesh.isVisible = false;
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  lift(sun, 45);
+  expect(sunTint(sun)).toEqual([1, 1, 1]);
+  expect(scene.fogColor.equals(authored)).toBe(true);
+  expect(skyFogGlow(scene)).toBeNull();
+  // A second one, made after it, is the one that counts.
+  const second = createSkyboxMeshFor(scene, "second", parseSkyboxProperties({ clouds: 0, haze: 8 })) as Mesh;
+  lift(sun, 3);
+  atmosphereSkyOf(second)!.follow();
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  const low = [...sunTint(sun)];
+  expect(low[0]).toBeGreaterThan(low[2]!);
+  expect(low[0]).toBeLessThan(0.9);
+  expect(scene.fogColor.equals(authored)).toBe(false);
+  // Hidden by an ancestor, it leaves the fog to the first, which shows again.
+  second.setEnabled(false);
+  mesh.isVisible = true;
+  sky.follow();
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  expect(sunTint(sun)[2]).toBeGreaterThan(low[2]!);
+  expect(skyFogGlow(scene)).not.toBeNull();
+});
+
 it("fades the drawn sky into the fog surfaces take, only while there is such a fog in the view", () => {
   const { scene, sun, sky } = skyScene();
   const fogs = (mode: number, density: number) => { scene.fogEnabled = true; scene.fogMode = mode; scene.fogDensity = density; };

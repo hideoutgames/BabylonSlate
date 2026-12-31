@@ -25,6 +25,8 @@ const RIGHTING_SPEED = Math.PI / 2;
 
 interface PortalTravelHost {
   world: World;
+  /** The frame under way, or the next one between frames. */
+  frame(): number;
   eligible(actor: Actor): boolean;
   /** The render slot this actor's commands target. */
   slot(actor: Actor): number | undefined;
@@ -36,7 +38,7 @@ interface PortalTravelHost {
   heldElsewhere(actor: Actor): boolean;
   /** The middle of the actor's collision in its own axes: what goes through first counts, whatever its origin is. */
   middle(actor: Actor): Vec3;
-  /** Turns what steers the actor (Movement's velocity and input, its Nav Agent) by the passage. */
+  /** Turns what steers the actor (Movement's velocity and input, its Nav Agent, its tweens) by the passage. */
   steer(actor: Actor, map: PortalMap, yaw: number): void;
   /** The actor whose camera the game looks through. */
   viewActor(): Actor | null;
@@ -55,6 +57,9 @@ type Traveler = {
   righting: { axis: Vec3; angle: number } | null;
 };
 
+/** An actor's own pose as the last frame ended, and the frame that placed it: what scripts write in that one is no path. */
+type Stood = { position: Vec3; rotation: Quat; placedIn: number };
+
 type SentTravelers = Extract<CommandMessage, { type: "portalTravelers" }>["travelers"];
 
 /**
@@ -62,7 +67,8 @@ type SentTravelers = Extract<CommandMessage, { type: "portalTravelers" }>["trave
  * that moved is followed from where its middle was to where it is, relative to portals that move too: where that path
  * enters an opening from its front, the actor continues out of the portal it links to. Whatever moved it (Movement,
  * a Rigid Body, a Nav Agent, a script, a tween) goes on: its pose, step history, velocity and steering turn with it in
- * the same frame, and what is attached to it follows. Teleport puts an actor elsewhere, so it is no path.
+ * the same frame, and what is attached to it follows. Teleport puts an actor elsewhere, so it is no path, and neither is
+ * what scripts write in the frame that spawned an actor or changed its parent; what physics moves it by in that frame is.
  *
  * An actor with Movement stands upright: out of a portal that turned it over, it rights itself about its middle.
  *
@@ -73,6 +79,8 @@ export class PortalTravel implements RuntimeSubsystem {
   private readonly host: PortalTravelHost;
   private readonly travelers = new Map<Actor, Traveler>();
   private readonly moved = new Set<Actor>();
+  /** Where every actor stood as the last frame ended, while the world has portals: its first movement starts there. */
+  private readonly stood = new Map<Actor, Stood>();
   private readonly jumped = new Set<Actor>();
   /** Portals as the last frame saw them, by component: a moving one is crossed by a path relative to it. */
   private last = new Map<ActorComponent, LivePortal["frame"]>();
@@ -84,9 +92,14 @@ export class PortalTravel implements RuntimeSubsystem {
   private sentTravelers = "[null,[]]";
   private readonly unsubscribe: () => void;
   private readonly observer: WorldChangeObserver = {
-    onActorTransformChanged: (actor) => { if (this.watching) this.moved.add(actor); },
+    onActorSpawned: (actor) => this.place(actor),
+    onActorTransformChanged: (actor, source) => {
+      if (!this.watching) return;
+      this.moved.add(actor);
+      if (source === "script" && this.stood.get(actor)?.placedIn === this.host.frame()) this.place(actor);
+    },
     onActorDestroyed: (actor) => this.retireActor(actor),
-    onActorParentChanged: (actor) => { this.travelers.delete(actor); },
+    onActorParentChanged: (actor) => { this.travelers.delete(actor); this.place(actor); },
   };
 
   constructor(host: PortalTravelHost) {
@@ -105,6 +118,7 @@ export class PortalTravel implements RuntimeSubsystem {
    */
   announce(): void {
     const links = portalLinks(this.host.world), sent = JSON.stringify(links);
+    this.watch(links.length > 0);
     if (sent === this.sentLinks) return;
     this.sentLinks = sent;
     this.host.emit({ type: "portalLinks", links });
@@ -112,20 +126,19 @@ export class PortalTravel implements RuntimeSubsystem {
 
   step(dt: number, frameId: number): void {
     const portals = this.portals = livePortals(this.host.world, this.host.eligible);
-    this.watching = portals.length > 0;
     if (!portals.length) {
       if (this.opened) this.host.open([]);
       this.opened = false;
       if (this.travelers.size) this.travelers.clear();
-      this.moved.clear();
+      this.settle();
       this.jumped.clear();
       this.last.clear();
       this.sendTravelers([], frameId);
       return;
     }
+    this.watch(true);
     for (const actor of this.moved) if (!this.travelers.has(actor) && this.follows(actor)) {
-      // What it did before anyone followed it is no path.
-      this.travelers.set(actor, { at: this.middleOf(actor), arrival: null, trail: new Map(), righting: null });
+      this.travelers.set(actor, { at: this.middleOf(actor, this.stood.get(actor)), arrival: null, trail: new Map(), righting: null });
     }
     const portalMoved = portals.some(({ component, frame }) => !sameFrame(this.last.get(component), frame));
     for (const [actor, traveler] of this.travelers) {
@@ -139,10 +152,39 @@ export class PortalTravel implements RuntimeSubsystem {
       if (portalMoved || this.moved.has(actor)) this.follow(actor, traveler, portals, frameId);
     }
     this.open(portals);
-    this.moved.clear();
+    this.settle();
     this.jumped.clear();
     this.last = new Map(portals.map(({ component, frame }) => [component, frame]));
     this.sendTravelers(portals, frameId);
+  }
+
+  /** Follows every actor from here on, or none while the world has no portal. */
+  private watch(on: boolean): void {
+    if (on === this.watching) return;
+    this.watching = on;
+    if (on) for (const actor of this.host.world.getActors()) this.place(actor);
+    else this.stood.clear();
+  }
+
+  /** The actor stands where it is: how it came there is no path, nor what scripts write in the rest of this frame. */
+  private place(actor: Actor): void {
+    if (this.watching) this.keep(actor).placedIn = this.host.frame();
+  }
+
+  private keep(actor: Actor): Stood {
+    const { position: p, rotation: r } = actor.transform;
+    let stood = this.stood.get(actor);
+    if (!stood) this.stood.set(actor, stood = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, placedIn: -1 });
+    const { position, rotation } = stood;
+    position.x = p.x; position.y = p.y; position.z = p.z;
+    rotation.x = r.x; rotation.y = r.y; rotation.z = r.z; rotation.w = r.w;
+    return stood;
+  }
+
+  /** The frame's movement is done: where it left each actor is where the next one starts. */
+  private settle(): void {
+    for (const actor of this.moved) if (!actor.destroyed) this.keep(actor);
+    this.moved.clear();
   }
 
   /**
@@ -218,6 +260,7 @@ export class PortalTravel implements RuntimeSubsystem {
 
   retireActor(actor: Actor): void {
     this.travelers.delete(actor);
+    this.stood.delete(actor);
     this.moved.delete(actor);
     this.jumped.delete(actor);
   }
@@ -228,6 +271,7 @@ export class PortalTravel implements RuntimeSubsystem {
     this.jumped.clear();
     this.last.clear();
     this.portals = [];
+    this.watch(false);
   }
 
   dispose(): void {
@@ -241,8 +285,9 @@ export class PortalTravel implements RuntimeSubsystem {
       !actor.components.some((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed);
   }
 
-  private middleOf(actor: Actor): Vec3 {
-    const { position, rotation } = actor.transform, middle = this.host.middle(actor);
+  /** The middle of the actor's collision in the world, at its own pose or at `pose`. */
+  private middleOf(actor: Actor, { position, rotation }: { position: Vec3; rotation: Quat } = actor.transform): Vec3 {
+    const middle = this.host.middle(actor);
     const turned = quatRotateVector(rotation, middle);
     return { x: position.x + turned.x, y: position.y + turned.y, z: position.z + turned.z };
   }

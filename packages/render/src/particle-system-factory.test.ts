@@ -10,6 +10,7 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import type { Scene } from "@babylonjs/core/scene";
+import { gpuRenderParticlesVertexShader } from "@babylonjs/core/Shaders/gpuRenderParticles.vertex";
 import { gpuUpdateParticlesVertexShader } from "@babylonjs/core/Shaders/gpuUpdateParticles.vertex";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -410,6 +411,39 @@ describe("particle-system-factory", () => {
         }
       }
     }
+  });
+
+  it("draws a CPU Stretched particle along its way through the world when its Local Space actor is turned", () => {
+    for (const space of ["local", "world"] as const) {
+      const { scene } = host();
+      const emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+      // On its side: what goes up the actor goes along the world's -X.
+      emitter.rotation.z = Math.PI / 2;
+      emitter.computeWorldMatrix(true);
+      const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+        shape: { kind: "point" }, spawn: { rate: { mode: "constant", value: 60 } }, render: { billboard: "stretched" },
+        initialize: { lifetime: { mode: "constant", value: 9 }, speed: { mode: "constant", value: 100 } },
+      }), { backend: "cpu", space });
+      const system = createBabylonParticleSystem("basic", scene, plan.capacity, false) as ParticleSystem;
+      system.emitter = emitter;
+      applyBasicEmitterPlan(system, plan, "create");
+      system.start(0);
+      step(system, 2);
+      const drawn = system as unknown as { _vertexData: Float32Array; _appendParticleVertices(offset: number, particle: Particle): void };
+      drawn._appendParticleVertices(0, system.particles[0]!);
+      // The direction follows position, color, angle and size.
+      expect(Vector3.FromArray(drawn._vertexData, 10).equalsWithEpsilon(new Vector3(-100, 0, 0), 1e-3), space).toBe(true);
+    }
+  });
+
+  // Upstream takes a Local Space particle's position and direction as the world's: its quad faces as if the emitter
+  // stood unturned at the world's origin.
+  it("rests on the patched GPU program, which faces Y Axis and Stretched quads from where a Local Space particle is", () => {
+    const source = gpuRenderParticlesVertexShader.shader;
+    expect(source).toContain("vec3 yaxis=particleBasePosition()-eyePosition;");
+    expect(source).toContain("vec3 toCamera=particleBasePosition()-eyePosition;");
+    expect(source).toContain("return mat3(emitterWM)*direction;");
+    expect(source).toContain("vec3 stretchDirection=particleWorldDirection();");
   });
 
   it("spawns Hemisphere particles on the upper half of the authored radius", () => {

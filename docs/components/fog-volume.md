@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Rendering > Fog Volume**. You can
 
 - World scenes only.
 - Actor and component scale also change the size.
-- The fog shows only the light of directional, point and spot lights, in their colors. In a place that only the sky, a fill light or an area light lights, it darkens what is behind it and stays black: put a light in it or near it. The directional light and then the lights nearest the camera count, up to the **Volumetric Light Limit** ([Volumetric fog](../graphics/sky-and-fog.md#volumetric-fog)).
+- The fog shows only the light of directional, point and spot lights, in their colors. In a place that only the sky, a fill light or an area light lights, it darkens what is behind it and stays black: put a light in it or near it.
 - Overlapping volumes add their density. Up to eight nearby visible volumes contribute at once.
 - A Fog Volume works without Scene-Wide Fog. Shared quality settings are in **Project Settings > Rendering > Post-Processing**.
 

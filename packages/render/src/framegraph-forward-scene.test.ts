@@ -2264,7 +2264,8 @@ async function fogHost(
   upsertFogVolumes(scene, "fog", root, fogVolumeBindings([{ id: "fog", classId: "FogVolumeComponent", properties: {} }]));
   new PointLight("near", new Vector3(0, 200, 0), scene);
   const far = new PointLight("far", new Vector3(50_000, 200, 0), scene);
-  far.range = 100;
+  // Far enough to light the Fog Volume from beside the camera: one that does not reach it takes no slot.
+  far.range = 1_000;
   setup?.(scene);
   const graph = new ForwardSceneFrameGraph(scene, options);
   await graph.prepare(camera);
