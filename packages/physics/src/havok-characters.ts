@@ -270,7 +270,9 @@ export class HavokCharacters implements CharacterQueries {
     // Filter the controller's capsule using the actor's own solid collider layer & mask (cached to skip redundant WASM calls).
     let layer = 0xffffffff;
     let mask = 0xffffffff;
-    for (const c of body.colliders.values()) {
+    const { filterColliderId } = character.desc;
+    const named = filterColliderId === undefined ? undefined : body.colliders.get(filterColliderId);
+    for (const c of named ? [named] : body.colliders.values()) {
       if (!c.desc.isTrigger && (c.desc.actorId ?? body.desc.actorId) === body.desc.actorId) {
         layer = c.desc.layer >>> 0;
         mask = c.desc.mask >>> 0;

@@ -232,6 +232,11 @@ export type CharacterControllerDesc = {
    * backend that moves the body's own solid collider (Rapier, the software backend) reads that collider's offset.
    */
   center?: Vec3;
+  /**
+   * The body's collider whose layer and mask a capsule of the controller's own takes (Havok); the actor's first solid one
+   * when left out.
+   */
+  filterColliderId?: string;
   maxSlopeAngle?: number;
   groundSnapDistance?: number;
   /**

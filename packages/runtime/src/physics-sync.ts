@@ -127,6 +127,8 @@ export class PhysicsWorldSync {
   /** Reused linear velocity scratch for `movementBody`. */
   private readonly linearVelocityScratch: Vec3 = new KeptVector();
   private readonly characterByActor = new Map<string, string>();
+  /** The controllers of `characterByActor` that Move Character made: the gap each keeps, and the capsule it moves. */
+  private readonly scriptedCharacters = new Map<string, { skin: number; descriptor: readonly unknown[] }>();
   private readonly movementControllerDescriptors = new Map<string, readonly unknown[]>();
   private readonly bodyOwnerByActor = new Map<string, Actor>();
   private readonly appliedBodyProperties = new Map<
@@ -664,6 +666,7 @@ export class PhysicsWorldSync {
     this.putBodies.clear();
     this.kinematicTargets.clear();
     this.characterByActor.clear();
+    this.scriptedCharacters.clear();
     this.movementControllerDescriptors.clear();
     this.bodyOwnerByActor.clear();
     this.collisionOff.clear();
@@ -1814,6 +1817,7 @@ export class PhysicsWorldSync {
     this.publishedScales.delete(actorId);
     this.appliedBodyProperties.delete(actorId);
     this.characterByActor.delete(actorId);
+    this.scriptedCharacters.delete(actorId);
     this.movementControllerDescriptors.delete(actorId);
     this.colliders.forgetActor(actorId, owner);
   }
@@ -2103,12 +2107,15 @@ export class PhysicsWorldSync {
    * The solve starts from the actor's composed pose at call time, as Movement's
    * does, and converts back against the parent's pose at call time: scripts,
    * readback and navigation may have moved either since the last pre-step pass.
+   * In 3D the actor moves as `collider`, a solid capsule Collider of its own, else as the only one it has, else as the
+   * default capsule about its origin; in 2D as the body's own shape.
    */
   moveCharacter(
     actor: Actor,
     translation: Vec3,
     dt: number,
     offset?: number,
+    collider: ActorComponent | null = null,
   ): void {
     this.passStale = true;
     this.flushPlacements();
@@ -2122,15 +2129,25 @@ export class PhysicsWorldSync {
     }
     const bodyId = this.bodyByActor.get(actor.guid);
     if (!bodyId) return;
-    if (!this.characterByActor.has(actor.guid)) {
-      const skin = offset != null && offset > 0 ? offset : CHARACTER_SKIN;
-      this.backend.createCharacterController({
-        id: actor.guid,
-        bodyId,
-        offset: skin,
-        groundSnapDistance: CHARACTER_GROUND_SNAP,
-      });
-      this.characterByActor.set(actor.guid, actor.guid);
+    // Movement's controller, where the actor has one, stays Movement's.
+    const scripted = this.scriptedCharacters.get(actor.guid);
+    if (scripted || !this.characterByActor.has(actor.guid)) {
+      const capsules = this.backend.kind === "3d" ? this.colliders.capsuleColliders(actor) : [];
+      const taken = collider && capsules.includes(collider) ? collider : capsules.length === 1 ? capsules[0]! : null;
+      const capsule = taken && this.colliders.colliderCapsule(taken, current().get(actor.guid)!.scale);
+      const descriptor = capsule ? [taken.guid, capsule.radius, capsule.height, capsule.center.x, capsule.center.y, capsule.center.z] : [];
+      if (!scripted || !sameDescriptor(scripted.descriptor, descriptor)) {
+        const skin = scripted?.skin ?? (offset != null && offset > 0 ? offset : CHARACTER_SKIN);
+        this.backend.createCharacterController({
+          id: actor.guid,
+          bodyId,
+          offset: skin,
+          groundSnapDistance: CHARACTER_GROUND_SNAP,
+          ...(capsule ? { ...capsule, filterColliderId: componentColliderPhysicsId(actor.guid, taken.guid) } : {}),
+        });
+        this.scriptedCharacters.set(actor.guid, { skin, descriptor });
+        this.characterByActor.set(actor.guid, actor.guid);
+      }
     }
     const startPose = physicsPose(current().get(actor.guid)!);
     const moved = this.solveCharacterMove(actor, translation, dt, startPose);
@@ -2150,6 +2167,11 @@ export class PhysicsWorldSync {
     actor.transform.rotation.z = localTransform.rotation.z;
     actor.transform.rotation.w = localTransform.rotation.w;
     actor.notePhysicsPose();
+  }
+
+  /** Whether Move Character can move `actor` as `collider`: in 3D a solid capsule of its own. In 2D its body's shape moves anyway. */
+  movesAsCollider(actor: Actor, collider: ActorComponent): boolean {
+    return this.backend.kind === "2d" || this.colliders.capsuleColliders(actor).includes(collider);
   }
 
   /** The backend's character solve from `startPose`, whose depth (an actor's Z-Order) a 2D world's result keeps. */
@@ -2196,6 +2218,7 @@ export class PhysicsWorldSync {
         maxSlopeAngle: props.maxSlopeAngle, groundSnapDistance: free ? 0 : props.groundSnapDistance, free,
       });
       this.characterByActor.set(actor.guid, actor.guid);
+      this.scriptedCharacters.delete(actor.guid);
       this.movementControllerDescriptors.set(actor.guid, descriptor);
     }
     // Parent transforms are authored repositioning, separate from the motor's

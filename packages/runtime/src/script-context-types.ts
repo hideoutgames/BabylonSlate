@@ -884,6 +884,7 @@ export interface ScriptContext {
     actor: EngineObject | null | undefined,
     translation: Vec3,
     offset?: number,
+    collider?: EngineObject | null,
   ): void;
   /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
   playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };

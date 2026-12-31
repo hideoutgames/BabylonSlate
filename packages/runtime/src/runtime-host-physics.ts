@@ -206,10 +206,15 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
     },
     setActorCollisionEnabled: (actor, enabled) => deps.physicsFor(actor)?.setActorCollisionEnabled(actor, enabled),
     isActorCollisionEnabled: (actor) => deps.physicsFor(actor)?.isActorCollisionEnabled(actor) ?? true,
-    moveCharacter: (actor, translation, dt, offset) => {
+    moveCharacter: (actor, translation, dt, offset, collider) => {
       const target = actor;
       if (!target || !isPlace(translation)) return;
-      deps.physicsFor(target)?.moveCharacter(target, translation, dt, offset);
+      const sync = deps.physicsFor(target);
+      if (collider && sync && !sync.movesAsCollider(target, collider)) {
+        deps.warnActor(target, "physics.move_character_collider",
+          `Move Character on "${deps.actorName(target)}" does not use the Collider its Collider pin gives: it takes only a capsule Collider of the actor itself that is not a trigger.`);
+      }
+      sync?.moveCharacter(target, translation, dt, offset, collider);
       deps.navigation().placeAgent(target);
     },
     teleportActor: (actor, options) => {
