@@ -23,6 +23,7 @@ Double-tap the asset to open it. The window has **Methods**, **Preview** and **I
 | Setting | Description |
 | --- | --- |
 | Name | The method's name. It cannot be empty or the same as another method's name (capitals count), and names that differ only in characters other than letters, digits, `_` and `$`, such as `Hit/Me` and `Hit_Me`, count as the same; a refused name is not applied, and the reason shows under it. Any other characters are allowed. |
+| Require Implementation | On by default. Off lets a class that implements the interface leave the method out, with a warning; calling it there returns each output's default. |
 | Pins | The method's inputs and outputs. Choose **Add Input** or **Add Output**, then set each pin's name and type. A pin's name cannot be empty or the same as another pin's of the method; a refused name stays in the field with the reason. |
 
 An interface has no logic. Each class that implements it builds the method's graph.

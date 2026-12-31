@@ -392,9 +392,13 @@ const slotsDrained = (records: readonly SlotRecord[]): boolean => records.every(
   (record.kind === "basic" && record.gpu
     ? record.system.getActiveCount() === 0 || record.drainedTime > record.lifetime
     : record.system.getActiveCount() === 0 && !(record.kind === "graph" && record.triggers.some((trigger) => trigger.queued.length))));
+/** The next frame of a running slot emits nothing: neither what is queued nor its rate. */
+const muteRecord = (record: SlotRecord): void => {
+  if (!record.stopped) record.system.manualEmitCount = 0;
+};
 /** A frame of a hidden effect: nothing new comes out, and a GPU slot's clocks run on without the draws that step it. */
 const stepHidden = (record: SlotRecord): void => {
-  if (!record.stopped) record.system.manualEmitCount = 0;
+  muteRecord(record);
   if (record.kind !== "basic" || !record.gpu) return;
   const dt = particleSimulationDelta(record.system);
   record.hiddenTime += dt;
@@ -710,12 +714,14 @@ export class ParticleService {
       if (entry.warm) continue;
       const hidden = entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
       if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
+      // Babylon steps a hidden CPU slot too, and would emit what the last frame queued, or a new run's first rate, unseen.
+      if (hidden) visitRecords(entry, undefined, muteRecord);
     }
   }
 
   /**
    * A hidden effect draws nothing (the view's cull drops a hidden emitter) and emits nothing new
-   * (`stepHidden`). Its run and the particles already out go on unseen, so one that finishes still reports.
+   * (`muteRecord`). Its run and the particles already out go on unseen, so one that finishes still reports.
    */
   private setHidden(entry: LiveComponent, hidden: boolean): void {
     entry.hidden = hidden;
@@ -1352,7 +1358,7 @@ export class ParticleService {
 
   /**
    * Each frame: starts a ready spawned emitter (not while halted), moves it with its inherited
-   * velocity, advances Basic emission, stops emitting after its run and disposes it once drained.
+   * velocity, advances Basic emission, stops emitting once its run and its last bursts are out and disposes it once drained.
    * Times are simulated seconds, so pause and time dilation hold it like any slot.
    */
   private advanceSpawned(entry: LiveComponent, spawned: Spawned): void {
@@ -1367,9 +1373,15 @@ export class ParticleService {
     const dt = (spawned.records[0]?.system.updateSpeed ?? 0) * ratio;
     spawned.elapsed += dt;
     if (spawned.velocity) spawned.velocity.scaleAndAddToRef(dt, spawned.node.position);
-    for (const record of spawned.records) if (record.kind === "basic" && !record.stopped) record.driver.advance(dt);
+    const ends = spawned.elapsed >= spawned.run;
+    for (const record of spawned.records) {
+      if (record.kind !== "basic" || record.stopped) continue;
+      if (ends) record.driver.finish(dt);
+      else record.driver.advance(dt);
+    }
     if (entry.hidden) for (const record of spawned.records) stepHidden(record);
-    if (!spawned.stopped && spawned.elapsed >= spawned.run) {
+    // Its last bursts come out in the next frame.
+    if (!spawned.stopped && ends && !spawned.records.some((record) => record.system.manualEmitCount > 0)) {
       spawned.stopped = true;
       for (const record of spawned.records) {
         if (record.kind === "basic") record.driver.halt();
@@ -1527,6 +1539,7 @@ export class ParticleService {
             record.lifetime = Math.max(record.lifetime, particleLifetimeBound(record.system));
             record.lifetimeSeen = record.driver.lifetimeWrites;
           }
+          if (entry.state === "playing" && !this.halted) this.finishOnceRuns(entry, host.getAnimationRatio() || 1);
         } catch (error) { this.fail(entry, generation, error); }
       });
       const after = host.onAfterRenderObservable.add(() => {
@@ -1535,7 +1548,8 @@ export class ParticleService {
           // The driver runs on the simulation clock, so pause (updateSpeed 0) holds it.
           const ratio = host.getAnimationRatio() || 1;
           for (const record of entry.systems) {
-            if (record.stopped) continue;
+            // A slot that waits to become ready has not begun: neither its clock nor its schedule runs (`startSystems`).
+            if (record.stopped || !record.started) continue;
             const dt = record.system.updateSpeed * ratio;
             if (record.kind === "basic") {
               if (!record.prewarmPending) record.driver.advance(dt);
@@ -1569,6 +1583,18 @@ export class ParticleService {
       }
       this.startIfReady(entry);
     } catch (error) { this.fail(entry, generation, error); }
+  }
+
+  /**
+   * Before a frame: a Once emitter whose run ends in it emits every burst still due, and stops in the next frame when
+   * there was one (`BasicEmissionDriver.finishing`). A hidden one emits none and stops in it.
+   */
+  private finishOnceRuns(entry: LiveComponent, ratio: number): void {
+    for (const record of entry.systems) {
+      if (record.kind !== "basic" || !record.once || !record.started || record.stopped) continue;
+      const waits = !entry.hidden && record.driver.finishing(record.system.updateSpeed * ratio);
+      record.system.targetStopDuration = waits ? Number.POSITIVE_INFINITY : record.appliedPlan.targetStopDuration;
+    }
   }
 
   /** Brings an entry's slots to its emitter node's current scale and its written parameters. */

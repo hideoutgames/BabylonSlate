@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns buoyancy on or off. Default on. |
-| Volume | Floating volume in cubic metres, scaled with the component, 0 to 100,000. 0 sizes it automatically so the body floats about half submerged. In default water, 0.002 floats 1 kg halfway. Default 0. |
+| Volume | Floating volume in cubic metres, scaled with the component, 0 to 100,000. 0 sizes it automatically so the body floats about half submerged, whatever its Mass and Gravity Scale; a body with Gravity Scale 0 gets no lift. In default water, 0.002 floats 1 kg halfway. Default 0. |
 | Width | Size of the floating box along local X, in centimetres, 1 to 1,000,000. Default 100. |
 | Length | Size along local Z, 1 to 1,000,000. Default 100. |
 | Height | Size along local Y, 1 to 1,000,000. Default 100. |
@@ -29,7 +29,7 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 - One Water Buoyancy per actor: only the first enabled one floats it.
 - Add it alone and the actor floats as a physical body. If the actor has a [Rigid Body](rigid-body.md) and [Collider](collider.md), those set its mass and collisions instead.
 - A larger Volume floats higher. Extra weight pushes it deeper. Too small a Volume sinks.
-- Objects rock in place with the waves. Only the current carries them along.
+- Objects rock in place with the waves. Only the current carries them along. On water without waves, a slow current barely moves them: use waves, a faster **Flow Speed** or a higher **Drag**.
 - Disabled water and water inside a [Water Removal Volume](water-removal-volume.md) give no lift.
 - A [Movement](movement.md) component does not work on an actor that also has Water Buoyancy.
 

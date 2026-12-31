@@ -81,6 +81,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 - **Bucket** with an autotile fills the connected tiles of the autotile you tap, whatever their pieces.
 - Painting single tiles never changes the tiles around them, so you can place a special piece by hand. It stays until one of its Tileset's autotiles changes.
 - Changing an autotile in its Tileset repicks the autotile cells of every map that uses it, on every layer. The open Tilemap shows the new pieces at once and saves them with your next edit; the viewport, Play and exported games show them too.
+- Tiles you add to a Tileset, by importing a larger sheet, opening the Tileset so that it takes the new size, and saving it, are there for every map that uses it without opening the map: autotiles pick them, and [Set Tile](../scripting/class/set-tile.md) places them.
 
 ## Map and layer settings
 
@@ -131,7 +132,7 @@ Each layer with **Collision** on becomes solid ground from its tiles' shapes tha
 - **Bucket** stops at the edge of the map. On an empty layer it fills the whole map. On an unbounded map it stops 16 cells past the layer's painted tiles and the cell you tap.
 - Removing a Tileset from a map erases its tiles from every layer. The editor asks first, and you can undo it.
 - Animated tiles play in Play, Simulate and Preview Build, and pause when the game pauses. The editor viewport shows each animated tile's first frame.
-- Parallax applies only in Play, not in the editor viewport.
+- Parallax applies only in Play, not in the editor viewport, and only in a scene: on a [Scene Layer](../scenes/scene-layers.md), every layer of the map stays fixed.
 
 ## Related
 

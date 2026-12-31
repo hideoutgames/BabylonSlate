@@ -1,5 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
-import { overlayInheritedOpacity, supportsOverlayVisualStyle, type OverlayOpacityActor } from "@haptic/core";
+import { normalizeOverlayLayoutSlot, overlayInheritedOpacity, supportsOverlayVisualStyle, type OverlayOpacityActor } from "@haptic/core";
 import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
 import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
@@ -44,7 +44,7 @@ export class SceneLayerOpacity {
     this.written.add(actor);
   }
 
-  /** A component of `actor` had its Opacity written. */
+  /** A component of `actor` had its Opacity or Slot Name written, or `actor` asked for another Named Slot. */
   noteOpacity(actor: Actor): void {
     if (actor.sceneLayerId) this.written.add(actor);
   }
@@ -176,7 +176,9 @@ function opacityActor(actor: Actor): OverlayOpacityActor {
     id: actor.guid,
     parentId: actorParentGuid(actor),
     containerComponentId: typeof container === "string" ? container : null,
+    slotName: normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"))?.slotName,
     components: actor.components.filter((component) => !component.destroyed)
-      .map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId, opacity: component.getVariable("opacity") })),
+      .map((component) => ({ id: component.guid, classId: component.classId, parentId: component.parentId, opacity: component.getVariable("opacity"),
+        properties: { slotName: component.getVariable("slotName") } })),
   };
 }

@@ -12,6 +12,11 @@ export function requireSaveGameService(services: ScriptHostServices): SaveGameSe
   return services.saveGame;
 }
 
+/** A Class, Asset or (in a migration) actor id pin holds "" for none, and an unset reference variable nothing; a save field holds null. */
+export function saveFieldReference(value: unknown, type?: string): unknown {
+  return (value === "" || value === undefined) && (type === "class" || type === "asset" || type === "actor") ? null : value;
+}
+
 /** The result of a save operation on a project with no default Save Game. */
 export async function saveGameUnavailable<T>(): Promise<SaveGameResult<T>> {
   return { ok: false, error: { code: "unavailable", message: "Select a default Save Game in Project Settings before using saves." } };

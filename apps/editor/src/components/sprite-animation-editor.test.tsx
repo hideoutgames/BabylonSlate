@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AssetOpenProvider } from "@haptic/editor-kit";
 import { tapAtlasTile } from "@haptic/editor-kit/test-support/atlas-tile-grid";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
@@ -9,9 +9,13 @@ import {
   projectContentRoot,
 } from "@haptic/assets";
 import { MemoryStorageAdapter } from "@haptic/vfs";
+import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
+import type { OpenDocument } from "../services/document-service";
 import {
   SpriteAnimationDetails,
+  SpriteAnimationDetailsPanel,
   SpriteAnimationPreview,
+  SpriteAnimationPreviewPanel,
 } from "./sprite-animation-editor";
 
 if (typeof window !== "undefined") {
@@ -46,6 +50,7 @@ const heroSprite = {
 };
 const loadAssetDocument = vi.fn(async (_kind: string, path: string) => (path.includes("Hero.sprite") ? heroSprite : null));
 let assetRegistry: AssetRegistry;
+const openDocuments: OpenDocument[] = [];
 
 beforeAll(async () => {
   const storage = new MemoryStorageAdapter("documents");
@@ -69,6 +74,7 @@ beforeAll(async () => {
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
   assetRegistry,
+  openDocuments,
   readAssetChunk,
   loadAssetDocument,
 })));
@@ -381,6 +387,34 @@ describe("SpriteAnimation editor", () => {
     release();
     const frames = onChange.mock.lastCall![0].frames as Array<{ collision: Array<{ x: number }> }>;
     expect(frames.map((entry) => entry.collision[0]!.x.toFixed(2))).toEqual(["0.25", "0.35"]);
+  });
+
+  it("picks a collision shape on the image and in the Inspector together, for its own document only", () => {
+    const box = (x: number) => ({ kind: "box", x, y: 0.25, width: 0.25, height: 0.5, blocks: "physicsAndLight" });
+    const content = { frames: [{ textureGuid: "tex-1", durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [box(0), box(0.5)] }] };
+    openDocuments.push(...["walk", "run"].map((id) => ({ id, ref: { kind: "sprite-animation", path: `${id}.hasset`, label: id }, content }) as unknown as OpenDocument));
+    const panel = { api: { isVisible: true, onDidVisibilityChange: () => ({ dispose() {} }) } } as unknown as Parameters<typeof SpriteAnimationPreviewPanel>[0];
+    render(<>{["walk", "run"].map((id) => (
+      <div key={id} data-testid={id}>
+        <DocumentWorkspaceProvider documentId={id}>
+          <SpriteAnimationPreviewPanel {...panel} />
+          <SpriteAnimationDetailsPanel {...panel} />
+        </DocumentWorkspaceProvider>
+      </div>
+    ))}</>);
+    const walk = within(screen.getByTestId("walk"));
+    const shape = (index: number) => walk.getByTestId(`sprite-animation-collision-shape-${index}`);
+    const row = (index: number) => walk.getByTestId(`sprite-animation-collision-shapes-row-${index}`);
+    fireEvent.click(row(1));
+    expect(shape(1).getAttribute("data-selected")).toBe("true");
+    walk.getByTestId("sprite-animation-collision").getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
+    act(() => dispatchPointerEvent(shape(0), "pointerdown", { clientX: 10, clientY: 50 }));
+    expect(row(0).getAttribute("aria-selected")).toBe("true");
+    expect(row(1).getAttribute("aria-selected")).toBe("false");
+    // Another open Sprite Animation keeps its own selection.
+    const run = within(screen.getByTestId("run"));
+    expect(run.queryAllByRole("option", { selected: true })).toEqual([]);
+    expect(run.getByTestId("sprite-animation-collision-shape-0").getAttribute("data-selected")).toBeNull();
   });
 
   it("keeps the playback position on one line", () => {

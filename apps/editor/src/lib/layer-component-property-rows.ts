@@ -5,7 +5,6 @@ import {
   LAYER_COMPONENT_BLEND_MODES,
   LAYER_COMPONENT_SPACE_LABELS,
   LAYER_COMPONENT_SPACES,
-  normalizeSceneLayerFrameDesign,
   parseLayerComponentProperties,
   UPDATE_RATE_LABELS,
   UPDATE_RATES,
@@ -14,6 +13,7 @@ import {
 } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import { engineClassDisplayName } from "./code-members";
+import { customFrameSize, SCENE_LAYER_CANVAS_HEADER_META, sceneLayerDocumentCanvas } from "./scene-layer-canvas-header";
 import { rowId, type ComponentPropertyContext, type ComponentPropertyUpdate } from "./component-property-row-helpers";
 
 const CLASS_PREFIX = "class:";
@@ -168,23 +168,23 @@ export function layerComponentPropertyRows(
 
 /**
  * The Layer Component parts of a component row context: the project's Scene Layer assets, and the Draw Size a source
- * offers, a Class's Custom Prefab frame (its open tab's, else its saved one) or an open Scene Layer's Custom canvas.
+ * offers, a Class's Custom Prefab frame or a Scene Layer's Custom canvas (its open tab's, else its saved one).
  */
 export function layerComponentRowContext(
-  assets: readonly { header: { guid: string; name: string; type: string } }[],
+  assets: readonly { path: string; header: { guid: string; name: string; type: string; payload?: Record<string, unknown> } }[],
   classGraphs: Readonly<Record<string, { overlayDesign?: unknown }>>,
-  openLayers: Readonly<Record<string, { settings?: { canvas?: unknown } }>> = {},
+  openLayers: readonly { ref: { path: string }; content: unknown }[],
 ): Pick<ComponentPropertyContext, "sceneLayerAssets" | "layerSourceDrawSize"> {
-  const customSize = (design: unknown): readonly [number, number] | null => {
-    const frame = normalizeSceneLayerFrameDesign(design);
-    return frame.sizeMode === "custom" ? [Math.round(frame.customSizePx.width), Math.round(frame.customSizePx.height)] : null;
+  const layers = assets.filter((asset) => asset.header.type === "SceneLayer");
+  const layerCanvas = (guid: string): unknown => {
+    const asset = layers.find((entry) => entry.header.guid === guid);
+    const open = asset && openLayers.find((doc) => doc.ref.path === asset.path && doc.content);
+    return open ? sceneLayerDocumentCanvas(open.content) : asset?.header.payload?.[SCENE_LAYER_CANVAS_HEADER_META];
   };
   return {
-    sceneLayerAssets: assets.filter((asset) => asset.header.type === "SceneLayer")
-      .map((asset) => ({ guid: asset.header.guid, name: asset.header.name }))
+    sceneLayerAssets: layers.map((asset) => ({ guid: asset.header.guid, name: asset.header.name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    layerSourceDrawSize: (source) => source.kind === "class"
-      ? customSize(classGraphs[source.classId]?.overlayDesign)
-      : customSize(openLayers[source.assetGuid]?.settings?.canvas),
+    layerSourceDrawSize: (source) =>
+      customFrameSize(source.kind === "class" ? classGraphs[source.classId]?.overlayDesign : layerCanvas(source.assetGuid)),
   };
 }

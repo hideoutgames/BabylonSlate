@@ -67,13 +67,14 @@ export class GamePauseVoices {
   started(host: GamePauseHost, command: CommandMessage): void {
     if (command.type !== "playSound" || !command.voiceId || !command.assetGuid) return;
     if (!host.world.gamePaused) return;
+    // A voice id played again: the host drops the hold with the sound it stops, so the new one takes its own.
+    this.held.delete(command.voiceId);
     this.holdUnlessTicking(host, command.voiceId, command.emitterActorGuid ?? null);
   }
 
   private holdUnlessTicking(host: GamePauseHost, voiceId: string, ownerGuid: string | null): void {
     const world = host.world;
     if (ticksWhilePaused(world, voiceOwner(world, ownerGuid))) return;
-    if (this.held.has(voiceId)) return;
     this.held.add(voiceId);
     host.emit({ type: "setVoicePaused", voiceId, paused: true });
   }

@@ -60,6 +60,7 @@ Hold or right-click an asset or folder, in the grid or the folder tree, to open 
 | Move… / Copy to Folder… | Move or copy the selection to a folder you pick. |
 | Copy Asset Reference | Copy a reference to the asset: its path and its ID, such as `assets/Textures/Rock.texture.hasset#3f2a…`. Paste it into [Code](../scripting/code.md#using-assets-in-code) or a 2D Rich Text `[img=…]`. The ID finds the asset after you rename or move it. If the clipboard refuses the copy, the Content Browser says so. |
 | Show References | Open the references graph (below). |
+| Open Documentation | Open the page of the asset's type in this documentation. |
 | Source Control | While [Source Control](../projects/source-control.md) is on: who holds the asset's lock, and lock actions such as **Lock** and **Release Lock** (see [Source Control in the Content Browser](#source-control-in-the-content-browser)). |
 | Delete | Delete the selection. |
 

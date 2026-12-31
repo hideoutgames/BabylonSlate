@@ -1,12 +1,16 @@
 import {
   normalizeSceneLayerCanvasDesign,
   overlayCanvasLine,
+  pixelatedExtend,
+  playFramebufferSize,
   resolveOverlayCanvasSlot,
+  sceneLayerDesignResolution,
   sceneLayerFitToAspect,
   sceneLayerLayoutCanvas,
+  sceneLayerOutputDesignSize,
   sceneLayerPlayCanvas,
   type OverlayLayoutCanvas,
-  type SceneLayerCanvasContext,
+  type PlayOutputSettings,
   type SceneLayerRect,
   type SerializedActor,
   type SerializedScene,
@@ -26,30 +30,31 @@ export const SCENE_LAYER_PREVIEW_PRESETS: ReadonlyArray<{ id: SceneLayerPreviewP
 ];
 
 /**
- * The screen a Preview Size shows the layer on, in design pixels: an aspect preset widens or heightens the canvas's own
- * pixel size to its shape (so the canvas stays whole, as Fit to Screen shows it), Custom is its pixels; Canvas is none.
+ * What Play shows on a Preview Size's screen, in design pixels (`sceneLayerOutputDesignSize` of `playFramebufferSize`,
+ * so Black Bars and Pixelated upscaling count as `render` has them): Custom is a window of that many device pixels, an
+ * aspect preset the design resolution widened or heightened to its shape. Canvas is no screen (null).
  */
-export function sceneLayerPreviewScreenPx(size: SceneLayerPreviewSize, canvasPx: { width: number; height: number }): { width: number; height: number } | null {
-  if (size.preset === "canvas") return null;
-  if (size.preset === "custom") return { width: Math.max(1, size.custom.width), height: Math.max(1, size.custom.height) };
+export function sceneLayerPreviewScreenPx(size: SceneLayerPreviewSize, render: PlayOutputSettings | null | undefined): { width: number; height: number } | null {
+  const resolution = sceneLayerDesignResolution(render);
   const aspect = SCENE_LAYER_PREVIEW_PRESETS.find((entry) => entry.id === size.preset)?.aspect;
-  if (!aspect) return null;
-  const fitted = sceneLayerFitToAspect(canvasPx, aspect);
-  return { width: Math.round(fitted.width), height: Math.round(fitted.height) };
+  const screen = size.preset === "custom"
+    ? { width: Math.max(1, size.custom.width), height: Math.max(1, size.custom.height) }
+    : aspect ? sceneLayerFitToAspect(resolution, aspect) : null;
+  if (!screen) return null;
+  return sceneLayerOutputDesignSize(resolution, playFramebufferSize(render, null, screen) ?? screen, pixelatedExtend(render));
 }
 
 /**
  * What a Scene Layer tab lays its layer out for at a Preview Size (`resolveOverlayLayout`'s `canvas`), or null for the
- * canvas itself: the view Play shows on that screen (`sceneLayerLayoutCanvas`). A Desired canvas measures its content,
- * so it previews only itself.
+ * canvas itself: the view Play shows on that screen with the project's `render` settings (`sceneLayerLayoutCanvas`). A
+ * Desired canvas measures its content, so it previews only itself.
  */
-export function sceneLayerPreviewCanvas(scene: Pick<SerializedScene, "settings">, context: SceneLayerCanvasContext, size: SceneLayerPreviewSize): OverlayLayoutCanvas | null {
+export function sceneLayerPreviewCanvas(scene: Pick<SerializedScene, "settings">, render: PlayOutputSettings | null | undefined, size: SceneLayerPreviewSize): OverlayLayoutCanvas | null {
   const design = normalizeSceneLayerCanvasDesign(scene.settings.layerCanvas);
   if (design.sizeMode === "desired") return null;
-  const canvas = sceneLayerPlayCanvas(design, context, null);
-  const screen = sceneLayerPreviewScreenPx(size, { width: canvas.width, height: canvas.height });
+  const screen = sceneLayerPreviewScreenPx(size, render);
   if (!screen) return null;
-  return sceneLayerLayoutCanvas(canvas, design, screen);
+  return sceneLayerLayoutCanvas(sceneLayerPlayCanvas(design, { resolution: sceneLayerDesignResolution(render) }, null), design, screen);
 }
 
 /**

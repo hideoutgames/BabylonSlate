@@ -170,7 +170,7 @@ function conversation(text: string, extra: Record<string, unknown> = {}) {
     },
     say(next: string, answers?: number, properties: Record<string, unknown> = {}) {
       visual.update({ classId: visual.classId, properties: { ...visual.properties, ...properties, text: next } });
-      input.syncText(visual.mesh, answers);
+      input.syncValue(visual.mesh, answers);
     },
     key: (key: string) => native.dispatchEvent(new KeyboardEvent("keydown", { key })),
     caretAt: () => [native.selectionStart, native.selectionEnd],
@@ -342,6 +342,25 @@ it("moves the caret on a tap inside the field being edited and submits nothing u
   expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"], ["blur", undefined]]);
 });
 
+it("keeps the editor a held Enter opened open until Enter is pressed again", () => {
+  const { native, input } = editing();
+  const enter = (repeat: boolean) => native.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat, cancelable: true }));
+  enter(true);
+  expect(native.isConnected).toBe(true);
+  enter(false);
+  expect(native.isConnected).toBe(false);
+  // The same press, still held, does not open it again.
+  input.keyDown({ key: "Enter", shiftKey: false, repeat: true, preventDefault() {}, stopPropagation() {} });
+  expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
+});
+
+it.each([["1,5", 1.5], ["-0,25", -0.25], ["2.5", 2.5], ["1,000.5", 12], ["1,2,3", 12], ["two", 12]])("reads %s typed into a Numeric Input as %d", (typed, value) => {
+  const { native, visual } = editing("2DNumericInputComponent", undefined, { min: -10, step: 0 });
+  native.value = typed;
+  native.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+  expect(visual.properties.value).toBe(value);
+});
+
 it("steps a Numeric Input from the value typed so far", () => {
   const field = editing("2DNumericInputComponent");
   const press = playPointer(field);
@@ -373,12 +392,24 @@ it("opens the editor for a script without a tap, with the caret at the end, so t
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBe(opened);
   expect(opened.selectionStart).toBe(1);
   // End Editing confirms as Enter does: one commit, the canvas takes the keys back and the field stays focused.
-  input.syncFocus(visual.mesh, true, "end");
+  input.endEditing(visual.mesh);
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
   expect(events.slice(1)).toEqual([{ layerId: "controls", actorGuid: "actor", componentId: "field", action: "commit", value: "ABCDE", serial: expect.any(Number) }]);
   expect([document.activeElement, visual.focused]).toEqual([canvas, true]);
-  input.syncFocus(visual.mesh, true, "end");
+  input.endEditing(visual.mesh);
   expect(events).toHaveLength(2);
+});
+
+it("edits a tapped field that may not take the focus until End Editing, then leaves the keys to the game", () => {
+  const { native, visual, input, events, caret, canvas } = editing();
+  input.refuseFocus(visual.mesh);
+  expect([visual.focused, caret.isEnabled(), document.activeElement]).toEqual([false, true, native]);
+  native.value = "ABCDE"; native.dispatchEvent(new InputEvent("input"));
+  events.length = 0;
+  input.endEditing(visual.mesh);
+  expect(events.map(({ action, value }) => [action, value])).toEqual([["commit", "ABCDE"]]);
+  expect(document.activeElement).toBe(canvas);
+  expect(input.keyDown({ key: "Enter", shiftKey: false, preventDefault() {}, stopPropagation() {} })).toBe(false);
 });
 
 it("shows a Set Text in a field a script began editing, and confirms for the script what was typed on from it", () => {
@@ -389,8 +420,9 @@ it("shows a Set Text in a field a script began editing, and confirms for the scr
   // One `setUIControl2D`, applied in the order Play applies it: the properties, the text, then the focus and the editor.
   const command = (text: string, sent: { answers?: number; editing?: "caret" | "end" } = {}) => {
     visual.update({ classId: visual.classId, properties: { ...visual.properties, text } });
-    input.syncText(visual.mesh, sent.answers);
-    if (sent.editing) input.syncFocus(visual.mesh, true, sent.editing);
+    input.syncValue(visual.mesh, sent.answers);
+    if (sent.editing === "end") input.endEditing(visual.mesh);
+    else if (sent.editing) input.syncFocus(visual.mesh, true, sent.editing);
   };
   command("ABCD", { editing: "caret" });
   const opened = document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]")!;
@@ -483,7 +515,8 @@ it("keeps a control focused over a blur, with its list closed, and moves on from
   expect([visual.focused, events.at(-1)?.action]).toEqual([false, "blur"]);
 });
 
-it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
+/** A field whose layer is not in the picture until `show`. */
+function hiddenField() {
   const { visual, input: shownInput, canvas, scene } = editing();
   shownInput.reset();
   const mesh = scene.getMeshByName("control") as Parameters<UIControls2DInput["syncFocus"]>[0];
@@ -494,6 +527,11 @@ it("keeps the focus and the edit the game gives a control whose layer is not in 
   dispose.push(() => input.reset());
   const key = (name: string) => input.keyDown({ key: name, shiftKey: false, preventDefault() {}, stopPropagation() {} });
   const native = () => document.querySelector("[data-testid=scene-layer-native-input]");
+  return { visual, mesh, input, events, navigated, key, native, show() { shown = true; input.refresh(); } };
+}
+
+it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
+  const { visual, mesh, input, events, navigated, key, native, show } = hiddenField();
   input.focusTargets = true;
   input.syncFocus(mesh, true, "caret");
   input.refresh();
@@ -502,10 +540,32 @@ it("keeps the focus and the edit the game gives a control whose layer is not in 
   expect([key("Enter"), key("Tab")]).toEqual([false, false]);
   expect(navigated).toEqual([]);
   expect(native()).toBeNull();
-  shown = true;
-  input.refresh();
+  show();
   expect(native()).not.toBeNull();
   expect(visual.focused).toBe(true);
   expect(key("Tab")).toBe(true);
   expect(navigated).toEqual([false]);
+});
+
+it("opens no edit with a layer whose field the game stopped editing before it came into the picture", () => {
+  const { mesh, input, native, show } = hiddenField();
+  input.syncFocus(mesh, true, "caret");
+  input.endEditing(mesh);
+  show();
+  expect(native()).toBeNull();
+});
+
+it("opens with its layer the edit the game asked for after it heard that the field lost the focus, not the one from before", () => {
+  for (const heard of [false, true]) {
+    const { visual, mesh, input, events, native, show } = hiddenField();
+    input.syncFocus(mesh, true);
+    visual.mesh.setEnabled(false); input.refresh(); visual.mesh.setEnabled(true);
+    const blur = events.at(-1)!;
+    expect(blur.action).toBe("blur");
+    if (heard) input.syncValue(mesh, blur.serial);
+    input.syncFocus(mesh, true, "caret");
+    show();
+    expect(native() !== null).toBe(heard);
+    input.reset();
+  }
 });

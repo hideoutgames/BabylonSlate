@@ -13,6 +13,7 @@ import {
   toolCli,
 } from "./process-runner.mjs";
 import { cachedVerificationPhase } from "./verification-cache.mjs";
+import { verificationPolicy } from "./verification-policy.mjs";
 
 let reporting = false;
 /** A reader that closes early (`| head`) must not kill this owner before it releases. */
@@ -225,12 +226,27 @@ function lintArguments(args, plan, cwd) {
   ];
 }
 
-async function editorTests(options = {}) {
+/**
+ * Every package's tests in one instrumented Vitest run, with no editor tests: a package's coverage gate counts what the
+ * other packages' tests reach in it too, so the run is never split without merging its parts' coverage.
+ */
+async function packageCoverage(options = {}) {
+  await vitest(["--coverage"], {
+    ...options,
+    profile: "coverage",
+    env: { VITEST_COVERAGE: "1", NODE_DISABLE_COMPILE_CACHE: "1" },
+  });
+}
+
+async function editorLogicTests(options = {}) {
   await vitest(["--project", "node", "apps/editor"], {
     ...options,
     profile: "unit",
     env: { VITEST_COVERAGE: "0" },
   });
+}
+
+async function editorDomTests(options = {}) {
   const listed = await runStage(
     "dom",
     process.execPath,
@@ -264,6 +280,33 @@ async function editorTests(options = {}) {
       env: { VITEST_COVERAGE: "0" },
     });
   }
+}
+
+async function editorTests(options = {}) {
+  await editorLogicTests(options);
+  await editorDomTests(options);
+}
+
+/** What each part of the unit work runs (`unitParts` in verification-policy.mjs names and orders them). */
+const UNIT_PART_STAGES = {
+  packages: packageCoverage,
+  "editor-logic": editorLogicTests,
+  "editor-dom": editorDomTests,
+};
+
+/**
+ * `pnpm test:coverage` is the whole unit work, one part after the other. `--part=<name>` runs that part alone, as each
+ * of Verify's unit jobs does, so the parts together are the whole and no other argument can leave tests out.
+ */
+export function selectedUnitParts(args) {
+  const { unitParts } = verificationPolicy;
+  if (!args.length) return unitParts;
+  const part = args.length === 1 ? /^--part=(.*)$/.exec(args[0])?.[1] : undefined;
+  if (!unitParts.includes(part))
+    throw new Error(
+      `coverage accepts only --part=<${unitParts.join("|")}> and no filters; use pnpm test for focused checks`,
+    );
+  return [part];
 }
 
 async function fullVerification(options = {}) {
@@ -355,19 +398,17 @@ export async function runTests(mode, args, options = {}) {
           ];
     return runPnpm(mode === "lint" ? "unit" : "build", command, options);
   }
-  if (args.length && ["coverage", "editor", "verify"].includes(mode))
+  if (mode === "coverage") {
+    // Resolved before any stage starts, so a wrong argument runs nothing.
+    for (const part of selectedUnitParts(args))
+      await UNIT_PART_STAGES[part](options);
+    return;
+  }
+  if (args.length && ["editor", "verify"].includes(mode))
     throw new Error(
       `${mode} does not accept filters; use pnpm test for focused checks`,
     );
   if (mode === "editor") return editorTests(options);
-  if (mode === "coverage") {
-    await vitest(["--coverage"], {
-      ...options,
-      profile: "coverage",
-      env: { VITEST_COVERAGE: "1", NODE_DISABLE_COMPILE_CACHE: "1" },
-    });
-    return editorTests(options);
-  }
   if (mode === "verify") return fullVerification(options);
   if (mode === "e2e" || mode === "build") {
     const { runBrowserTests, buildTestArtifact } =

@@ -414,7 +414,7 @@ export class RenderTargetCaptures {
     const interval = updateRateInterval(settings.updateRate);
     this.captures.set(actorId, {
       camera, settings, includeIds: new Set(settings.actorIds), root, local, fallback,
-      requested: previous?.requested ?? false,
+      requested: settings.enabled && (previous?.requested ?? false),
       interval, phase: previous && previous.interval === interval ? previous.phase : takeUpdateRatePhase(this.scene, interval),
       due: !previous || previous.due || !sameCaptureSettings(previous.settings, settings), skipping: false,
     });
@@ -452,9 +452,10 @@ export class RenderTargetCaptures {
     }
     for (const actorId of this.captures.keys()) if (!live.has(actorId)) this.configure(actorId, null, () => null);
   }
+  /** Asks for one capture: none of one that is off, now or once it is on. One without a Render Target, as while it loads, waits for it. */
   request(actorId: string): void {
     const capture = this.captures.get(actorId);
-    if (capture) capture.requested = true;
+    if (capture?.settings.enabled) capture.requested = true;
   }
   acquireTexture(guid: string, consumerScene: Scene = this.scene): ResourceLease<Texture> | null {
     if (!this.textureDefinitions.has(guid) || this.disposed || consumerScene.isDisposed || consumerScene.getEngine() !== this.scene.getEngine()) return null;

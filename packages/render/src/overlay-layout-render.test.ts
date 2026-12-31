@@ -192,6 +192,8 @@ describe("SceneLayer layout rendering", () => {
     expect(renderer.scrollAt("hud", 1.5, 0)?.actorId).toBe("outer");
     renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [outer, { ...inner, interactive: false }] });
     expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("outer");
+    renderer.apply({ type: "sceneLayerLayout", layerId: "hud", entries: [outer, { ...inner, hitTestable: false }] });
+    expect(renderer.scrollAt("hud", 0, 0)?.actorId).toBe("outer");
   });
 
   it("gives a scroll two boxes take as well to the first in layout order, though its actor came later", () => {

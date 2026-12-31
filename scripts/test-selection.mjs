@@ -36,6 +36,16 @@ const RELATED_TESTS = new Map([
       "scripts/distribution/workflow.test.mjs",
     ],
   ],
+  // The runner, the unit gate, the wait helper and distribution preflight read the unit parts and required jobs.
+  [
+    "scripts/verification-policy.mjs",
+    [
+      "scripts/test-runner.test.mjs",
+      "scripts/verify-unit-gate.test.mjs",
+      "scripts/agent-wait.test.mjs",
+      "scripts/distribution/preflight.test.mjs",
+    ],
+  ],
   ["scripts/test-selection.mjs", ["scripts/preflight-selection.test.mjs"]],
   ["scripts/browser-session.mjs", ["scripts/test-build.test.mjs"]],
   ["scripts/build-test-artifact.mjs", ["scripts/test-build.test.mjs"]],

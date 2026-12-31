@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Water > Water River**. You can al
 
 | Setting | Description |
 | --- | --- |
-| Water | The [Water](../assets/water.md) asset that sets the look and waves. Empty uses the Realistic defaults. |
+| Water | The [Water](../assets/water.md) asset that sets the look and waves. Empty draws the default water in the project's [Water Style](../graphics/water.md#water-style). |
 | Enabled | Draws the water and includes it in water queries and buoyancy. Default on. |
 | Width | River width in centimetres, 10 to 1,000,000. Default 600. |
 | Depth | Depth of the water below the surface, in centimetres, 1 to 1,000,000. Default 500. |

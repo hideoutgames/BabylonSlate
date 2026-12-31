@@ -9344,6 +9344,10 @@ describe("Play createEngine view", () => {
     canvas.emit("pointerup", pointerAt(128, 128));
     expect(actions).toEqual(["focus"]);
     expect(handle.ownsGamePointer(1)).toBe(false);
+    const visual = uiControl2DMesh(handle.sceneLayerScenes().find(layer => layer.layerId === "hud")!.scene.getMeshByName("actor-1|control")!)!;
+    expect(visual.focused).toBe(true);
+    handle.applyCommand({ type: "setUIControl2D", slotId: 1, componentId: "control", focusRefused: true, uiControl: { classId, properties: visual.properties } });
+    expect(visual.focused).toBe(false);
   });
 
   it("reports a SceneLayer joystick's finger as owned until it lifts, and leaves other fingers to the game", () => {

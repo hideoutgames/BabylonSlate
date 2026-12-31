@@ -66,6 +66,8 @@ export function createAudioParticles(rt: RuntimeComposition): AudioParticleEmitt
     slot: (actor) => rt.actorSlot(actor),
     frameId: () => rt.frameId,
     emit: (command) => rt.emit(command),
+    isParticlePlaying: (actor, component) => rt.particles.isPlaying(actor.guid, component.guid),
+    arrivesStopped: (actor) => rt.particleEffects.takeStopped(actor),
   });
 }
 
@@ -549,6 +551,7 @@ export function createSpringArmProbes(rt: RuntimeComposition): SpringArmProbeSyn
 export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
   return new PortalTravel({
     world: rt.world,
+    frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
     carry: (actor, map, turnsVelocity) => {
@@ -568,6 +571,7 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     steer: (actor, map, yaw) => {
       rt.movement.carry(actor, map, yaw);
       rt.navigation.placeAgent(actor);
+      rt.tweens.carry(actor, map);
     },
     viewActor: () => rt.camera.cameraActor(),
     traveled: (actor, into, out, yaw) => {
@@ -684,6 +688,7 @@ export function createParticleEffects(rt: RuntimeComposition, options: RuntimeDr
     findActor: (guid) => rt.world.findActor(guid),
     knowsParticleSystem: (guid) => catalog.length === 0 || systems.has(guid),
     spawnEngineActor: (spawn) => rt.actors.spawnEngine(spawn),
+    hasEnded: (actorGuid, componentGuid) => rt.particles.hasEnded(actorGuid, componentGuid),
     destroyActor: (actor) => {
       const world = rt.world;
       const queued = world.isSpawnQueued(actor);

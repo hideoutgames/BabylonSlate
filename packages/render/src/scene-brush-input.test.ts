@@ -217,6 +217,23 @@ it("paints mixed Models as one component per stroke and erases them together wit
   expect(f.sync.meshForComponent(painted.actors[1]!.id, components[0]!.id)).not.toBeNull();
 });
 
+it.each([
+  ["FogVolumeComponent", { size: [6 * M, 6 * M, 6 * M] }],
+  ["WaterRemovalVolumeComponent", { width: 6 * M, height: 6 * M, length: 6 * M }],
+  ["ReflectionProbeComponent", {}],
+  ["DecalComponent", {}],
+])("paints the ground inside a %s, whose guide is only the editor's", async (classId, properties) => {
+  const f = fixture("foliage");
+  f.state.scene = { ...f.initial, actors: [...f.initial.actors, createActor("volume", "Volume", { components: [{ id: "guide", classId, properties }] })] };
+  f.sync.apply(f.state.scene); f.scene.render();
+  f.pointer("pointerdown"); f.pointer("pointerup");
+  await Promise.resolve();
+  const batches = f.committed[0]!.actors.find((actor) => actor.name === "Trees Stroke")!.components.flatMap((component) => parseFoliageProperties(component.properties).batches);
+  const heights = batches.flatMap(({ transforms }) => Array.from({ length: transforms.length / FOLIAGE_FLOATS_PER_INSTANCE }, (_, i) => transforms[i * FOLIAGE_FLOATS_PER_INSTANCE + 1]!));
+  expect(heights.length).toBeGreaterThan(5);
+  expect(heights.every((height) => Math.abs(height) < 0.01)).toBe(true);
+});
+
 it("shows a stroke painted beyond its group's Cull Distance in the viewport, every cell drawn and casting", async () => {
   const f = fixture("foliage");
   const model = () => installAssetBytes(encodeTriangleGlb(), "model/gltf-binary");

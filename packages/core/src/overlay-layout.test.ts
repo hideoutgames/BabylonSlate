@@ -74,6 +74,15 @@ describe("nested SceneLayer layout", () => {
     expect(source).toEqual(before);
   });
 
+  it.each([[undefined, true], ["hitTestInvisible", true], ["hidden", false], ["collapsed", false]])("clips by a 2D Mask of Visibility %s, its own or its helper actor's: %s", (visibility, clips) => {
+    const clip = (helper: Partial<SerializedActor>, mask: Record<string, unknown>) => resolveOverlayLayout([
+      actor("root", [component("image", "2DMaterialComponent")]),
+      { ...actor("helper", [component("mask", "2DMaskComponent", { width: 50, height: 60, ...mask })], "root"), ...helper },
+    ]).entries.get("root/image")!.clip;
+    const shape = clips ? expect.objectContaining({ width: 50, height: 60 }) : null;
+    expect([clip({ visibility } as Partial<SerializedActor>, {}), clip({}, { visibility })]).toEqual([shape, shape]);
+  });
+
   it("keeps interaction-only sibling components and helper actors out of a box's flow", () => {
     const source = [
       actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 800, gap: 100 }), component("focus", "2DFocusTargetComponent", {}, "column")]),

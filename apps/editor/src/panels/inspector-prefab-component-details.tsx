@@ -71,6 +71,7 @@ import { layerComponentRowContext } from "../lib/layer-component-property-rows";
 import {
   MATERIAL_DOCUMENT_KINDS,
   useOpenDocumentsOfKinds,
+  SCENE_LAYER_DOCUMENT_KINDS,
 } from "../lib/use-open-documents-of-kinds";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
 import { ComponentSectionRows } from "../components/component-section-rows";
@@ -149,10 +150,11 @@ function usePrefabRowContext(props: PrefabDetailsSharedProps): {
     void registryEpoch;
     return classAssetGuidLookup(assetRegistry?.list() ?? []);
   }, [assetRegistry, registryEpoch]);
+  const layerDocuments = useOpenDocumentsOfKinds(SCENE_LAYER_DOCUMENT_KINDS);
   const layerRows = useMemo(() => {
     void registryEpoch;
-    return layerComponentRowContext(assetRegistry?.list() ?? [], classGraphs);
-  }, [assetRegistry, classGraphs, registryEpoch]);
+    return layerComponentRowContext(assetRegistry?.list() ?? [], classGraphs, layerDocuments);
+  }, [assetRegistry, classGraphs, layerDocuments, registryEpoch]);
   // The stand-ins the Prefab preview lays out, for the sizes Fill and Size to Content decide.
   const { documentId } = useDocumentWorkspace();
   const layer = walkAncestry(actorClassId, parentOf).includes("SceneLayerActor");

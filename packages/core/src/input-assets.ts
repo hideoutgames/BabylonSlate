@@ -68,6 +68,8 @@ export interface InputValueState {
   started: boolean;
   held: boolean;
   released: boolean;
+  /** With `released`: the control was let go for the game (the window lost focus, the gamepad went), not by the player. */
+  cancelled?: true;
   value: boolean | number | { x: number; y: number };
   /** Last nonzero axis sample this tick, including a complete between-tick tap. */
   activeValue?: number | { x: number; y: number };

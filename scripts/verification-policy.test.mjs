@@ -9,6 +9,7 @@ import { parse } from "yaml";
 import {
   verificationPolicy,
   requiredVerifyJobs,
+  unitPartJobs,
 } from "./verification-policy.mjs";
 
 test("workflow admission and required-check policy agree on every browser partition", async () => {
@@ -30,9 +31,72 @@ test("workflow admission and required-check policy agree on every browser partit
   );
   assert.deepEqual(requiredVerifyJobs, [
     "static",
+    "unit-packages",
+    "unit-editor-logic",
+    "unit-editor-dom",
     "unit",
     ...ids.map((id) => `e2e (${id})`),
   ]);
+  // Every check a ready pull request's run shows is waited for: a job has its id for a name, a matrix job one name
+  // per value.
+  const { jobs } = parse(workflow);
+  const checks = Object.entries(jobs).flatMap(([id, job]) => {
+    assert.equal(job.name, undefined, `${id} is named by its id`);
+    const values = job.strategy?.matrix?.shard;
+    return values ? values.map((value) => `${id} (${value})`) : [id];
+  });
+  assert.deepEqual([...requiredVerifyJobs].sort(), checks.sort());
+});
+
+const notDraft = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+
+test("the unit work runs as one job per part, and the required unit check passes only when every part did", async () => {
+  const { jobs } = parse(
+    await readFile(
+      new URL("../.github/workflows/verify.yml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(unitPartJobs, ["unit-packages", "unit-editor-logic", "unit-editor-dom"]);
+  const commands = (job) => job.steps.map((step) => step.run).filter(Boolean);
+  for (const part of verificationPolicy.unitParts) {
+    const job = jobs[`unit-${part}`];
+    assert.ok(job, `unit-${part} is a job`);
+    // The parts start at once, with nothing before them that could skip one.
+    assert.equal(job.needs, undefined, part);
+    assert.equal(job.if, notDraft, part);
+    assert.ok(commands(job).includes(`pnpm test:coverage --part=${part}`), `unit-${part} runs its part`);
+  }
+  // No job runs a part twice or the whole work besides, and each part's command is in one job only.
+  const unitRuns = Object.values(jobs).flatMap(commands).filter((run) => run.startsWith("pnpm test:coverage"));
+  assert.deepEqual(unitRuns.sort(), verificationPolicy.unitParts.map((part) => `pnpm test:coverage --part=${part}`).sort());
+  // The split kept the compile-hold gate under hardware instancing: one job runs it.
+  const instancing = Object.values(jobs)
+    .flatMap((job) => job.steps)
+    .filter((step) => step.env?.HAPTIC_GATE_INSTANCING !== undefined);
+  assert.deepEqual(
+    instancing.map((step) => [step.run, step.env.HAPTIC_GATE_INSTANCING, step.if]),
+    [["pnpm test packages/render/src/compile-hold-acceptance.test.ts", "1", undefined]],
+  );
+
+  const gate = jobs.unit;
+  assert.deepEqual(gate.needs, unitPartJobs);
+  // Without always() GitHub skips a job whose needs failed or were cancelled, and a skipped required check counts as
+  // passed. On a draft the parts skip by the same condition, so the gate skips with them, as every job does.
+  assert.equal(gate.if, `always() && (${notDraft})`);
+  for (const [name, job] of Object.entries(jobs))
+    if (job !== gate) assert.equal(job.if, notDraft, name);
+  // The decision is the script's alone: it gets every need's result and no step may pass in its place.
+  const decide = gate.steps.filter((step) => step.run?.includes("verify-unit-gate"));
+  assert.deepEqual(
+    decide.map((step) => [step.run, step.env, step.if, step["continue-on-error"]]),
+    [["node scripts/verify-unit-gate.mjs", { NEEDS: "${{ toJSON(needs) }}" }, undefined, undefined]],
+  );
+  assert.equal(gate.steps.at(-1), decide[0]);
+  assert.ok(gate.steps.every((step) => step["continue-on-error"] === undefined));
+  assert.equal(gate["continue-on-error"], undefined);
+  // It needs no install: the runner's own Node runs it, so the check answers seconds after the last part.
+  assert.ok(!gate.steps.some((step) => step.run === "pnpm install"));
 });
 
 const mergeCommand = [

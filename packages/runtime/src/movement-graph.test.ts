@@ -4,6 +4,7 @@ import { engineScriptApiFor } from "@haptic/object-model";
 import { compileGraph, type GraphNode } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
+import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 const inputAssets: InputAssetDefinition[] = [{
   guid: "move", name: "Move", type: "InputAxis", valueType: "2d",
@@ -99,6 +100,82 @@ describe("Movement input graphs", () => {
       expect(hero.transform.position.x).toBeCloseTo(releasedAt.x);
       expect(hero.transform.position.z).toBeCloseTo(releasedAt.z);
       expect(hero.components[0]!.getVariable("speed")).toBe(0);
+    } finally {
+      runtime.stop();
+    }
+  });
+});
+
+describe("Movement event graphs", () => {
+  /** Event On Movement Started, Stopped, Jumped, Left Ground and Landed, each logging its Velocity. */
+  function eventsScript() {
+    const registry = createDefaultNodeRegistry();
+    const events = ["Started", "Stopped", "Jumped", "LeftGround", "Landed"];
+    return compileClassScript({ registry, classId: "Hero", graph: {
+      id: "movement-events", kind: "event",
+      nodes: events.flatMap((event) => [
+        graphNode(registry, event, `flow.event.movement${event}`, { componentId: "motor" }),
+        graphNode(registry, `${event}-log`, "debug.log", { category: event }),
+      ]),
+      edges: events.flatMap((event) => [wire(event, "execOut", `${event}-log`, "execIn"), wire(event, "velocity", `${event}-log`, "message")]),
+    } });
+  }
+
+  it.each([
+    ["3d", "its own capsule"], ["2d", "its own capsule"], ["3d", "a dynamic Rigid Body"], ["2d", "a dynamic Rigid Body"],
+  ] as const)("runs each event once as a %s actor moved by %s lands, runs, jumps, walks off a ledge and stops", async (kind, mover) => {
+    const box = (hx: number, hy: number) => kind === "2d"
+      ? { kind: "box2d", halfExtents: { x: hx, y: hy } } : { kind: "box", halfExtents: { x: hx, y: hy, z: 500 } };
+    const block = (id: string, x: number, y: number, hx: number) => createActor(id, id, {
+      transform: { position: [x, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [
+        { id: `${id}-body`, classId: "RigidBodyComponent", properties: { motionType: "static" } },
+        { id: `${id}-shape`, classId: "ColliderComponent", properties: { shape: box(hx, 50) } },
+      ],
+    });
+    const seen: Array<{ category: string; message: string }> = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, dt: 1 / 60, physicsWorld: kind,
+      onCommand: (command) => { if (command.type === "log") seen.push({ category: command.category ?? "", message: command.message }); },
+      playScene: {
+        name: "Events", viewportMode: kind, folders: [], settings: { ...createDefaultSceneSettings(), physicsWorld: kind },
+        actors: [
+          block("ledge", 0, -50, 1000), block("low", 3000, -350, 4000),
+          createActor("hero", "Hero", { classId: "Hero", transform: { position: [0, 92, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
+            { id: "motor", classId: "MovementComponent", properties: {} },
+            ...(mover === "a dynamic Rigid Body" ? [{ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } }] : []),
+          ] }),
+        ],
+      },
+    });
+    try {
+      await runtime.loadScripts([eventsScript()]);
+      await runtime.realizePlayWorld();
+      await runtime.loadPhysics();
+      runtime.start();
+      const hero = runtime.getWorld().findActor("hero")!;
+      const motor = hero.components.find((component) => component.classId === "MovementComponent")!;
+      const send = (name: string, args: Record<string, unknown> = {}) =>
+        (runtime as unknown as { movement: { invoke(...call: unknown[]): unknown } }).movement.invoke(motor, name, args);
+      const tick = (count: number) => { for (let i = 0; i < count; i++) runtime.tick(); };
+      const events = () => seen.splice(0).filter((line) => /^(Started|Stopped|Jumped|LeftGround|Landed)$/.test(line.category)).map((line) => line.category);
+
+      tick(20);
+      // An actor that starts on the ground lands in the first moments of Play.
+      expect(events()).toEqual(["Landed"]);
+      send("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
+      tick(20);
+      expect(events()).toEqual(["Started"]);
+      send("jumpMovement");
+      tick(90);
+      expect(events()).toEqual(["Jumped", "LeftGround", "Landed"]);
+      // Off the ledge at x = 1000, 300 units down.
+      tick(100);
+      expect(hero.transform.position.y).toBeLessThan(-200);
+      expect(events()).toEqual(["LeftGround", "Landed"]);
+      send("setMovementInput", { direction: { x: 0, y: 0, z: 0 } });
+      tick(30);
+      expect(events()).toEqual(["Stopped"]);
     } finally {
       runtime.stop();
     }

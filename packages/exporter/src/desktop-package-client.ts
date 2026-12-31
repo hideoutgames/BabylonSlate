@@ -45,7 +45,7 @@ export function packageDesktopGameInBackground(
       const reply = event.data;
       settle();
       if (reply.ok) resolve({ fileName: reply.fileName, bytes: reply.bytes });
-      else reject(new Error(reply.error));
+      else reject(Object.assign(new Error(reply.error), reply.code === undefined ? {} : { code: reply.code }));
     };
     // A worker that fails to load or crashes never replies.
     worker.onerror = (event: ErrorEvent) => {

@@ -139,7 +139,7 @@ export class InputSideGate {
     switch (event.kind) {
       case "key":
         if (!this.keys.has(event.code)) return event;
-        if (event.phase === "up") this.keys.delete(event.code);
+        if (event.phase !== "down") this.keys.delete(event.code);
         return null;
       case "pointer": {
         const buttons = this.pointers.get(event.pointerId);

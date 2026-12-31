@@ -7,7 +7,7 @@ import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/obje
 import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
 import { isInWorld, SceneLayerStructureChanges } from "./scene-layer-structure-changes";
-import { layerVisibilityOf } from "./scene-layer-visibility";
+import { layerParentHoldsInput, layerVisibilityOf } from "./scene-layer-visibility";
 import { sceneLayerActors } from "./world-layer-index";
 
 /** x/y are the rectangle center in the owning layer's design coordinates. */
@@ -259,11 +259,12 @@ export class SceneLayerFocusNavigation {
     if (!available(actor) || !takesFocus(actor) || !this.host.canRun(actor)) return;
     const byGuid = this.actors;
     const visited = new Set<string>([actor.guid]);
-    let parentId = actorParentGuid(actor);
+    let parentId = actorParentGuid(actor), child = actor;
     while (parentId) {
       const parent = byGuid.get(parentId);
-      if (!parent || visited.has(parentId) || !available(parent) || !holdsFocus(parent) || parent.sceneLayerId !== actor.sceneLayerId) return;
+      if (!parent || visited.has(parentId) || !available(parent) || !layerParentHoldsInput(parent, child) || parent.sceneLayerId !== actor.sceneLayerId) return;
       visited.add(parentId);
+      child = parent;
       parentId = actorParentGuid(parent);
     }
     const actorTransform = actorWorldTransform(actor, byGuid);
@@ -477,7 +478,7 @@ export class SceneLayerFocusNavigation {
     // A release and repress between ticks ends the previous press first.
     // Keep a final held press pending; a completed tap still ends this tick.
     const releaseBeforeStart = activate?.started && activate.released && (activate.held || this.pressed !== null);
-    if (releaseBeforeStart) this.releaseActivation();
+    if (releaseBeforeStart) this.releaseActivation(activate.cancelled);
     if (activate?.started) {
       this.refresh();
       if (!this.focused) this.transition(this.initial(this.candidates()) ?? null);
@@ -485,7 +486,7 @@ export class SceneLayerFocusNavigation {
       if (this.pressed) this.host.activation?.(this.pressed.component, true);
       if (this.pressed?.component.classId === "2DButtonComponent") this.emit(this.pressed, "onPressStart");
     }
-    if (activate?.released && (!releaseBeforeStart || !activate.held)) this.releaseActivation();
+    if (activate?.released && (!releaseBeforeStart || !activate.held)) this.releaseActivation(activate.cancelled);
   }
 
   private hasCandidate(layerId: string): boolean {
@@ -548,13 +549,15 @@ export class SceneLayerFocusNavigation {
   /** One actor's candidates, collected by an idle tick (`revalidateFocusedAlone`, `unfocusedOwnerHolds`) or in Scene Only (`hasCandidate`). */
   private readonly focusedScratch: Candidate[] = [];
 
-  private releaseActivation(): void {
+  /** `cancelled`: the window lost focus or the gamepad went while the press was held, so it ends without an activation. */
+  private releaseActivation(cancelled = false): void {
     this.refresh();
     const pressed = this.pressed;
     this.pressed = null;
     if (!pressed) return;
     this.host.activation?.(pressed.component, false);
     if (pressed.component.classId === "2DButtonComponent") this.emit(pressed, "onPressEnd");
+    if (cancelled) return;
     this.refresh();
     if (pressed.component !== this.focused?.component) return;
     this.emit(pressed, "onFocusActivate");

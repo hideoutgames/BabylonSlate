@@ -1615,7 +1615,7 @@ export class PhysicsWorldSync {
           if (!bodyId) continue;
           const tuning = this.appliedBodyProperties.get(actorId)?.value;
           if (tuning?.motionType === "dynamic")
-            this.water.applyBuoyancy(actor, bodyId, this.backend, tuning.mass, gravity, dt);
+            this.water.applyBuoyancy(actor, bodyId, this.backend, tuning.mass, gravity, tuning.gravityScale, dt);
         }
       }
     }
@@ -1992,7 +1992,8 @@ export class PhysicsWorldSync {
    * The normal of the ground within Ground Snap Distance below the body: its
    * own solid shapes swept down, starting a little above their pose so a body
    * resting in contact is not an initial overlap. Hosted shapes, triggers and
-   * surfaces steeper than Max Slope Angle never count.
+   * surfaces steeper than Max Slope Angle never count, and a wall the body
+   * presses into does not hide the ground beside it.
    */
   private groundUnder(actor: Actor, bodyId: string, props: MovementProperties): Vec3 | null {
     const colliders = this.colliders.publishedColliders(actor);
@@ -2007,11 +2008,19 @@ export class PhysicsWorldSync {
       const rotation = collider.rotation ? multiplyQuatsRaw(pose.rotation, collider.rotation) : pose.rotation;
       const x = pose.position.x + (offset?.x ?? 0), y = pose.position.y + (offset?.y ?? 0), z = pose.position.z + (offset?.z ?? 0);
       ignore ??= [actor.guid, ...(this.hosting.hostedChildren(actor.guid)?.map((child) => child.guid) ?? [])];
-      const hit = this.backend.shapeSweep(collider.shape,
-        { position: { x, y: y + GROUND_PROBE_LIFT, z }, rotation },
-        { position: { x, y: y - props.groundSnapDistance - GROUND_PROBE_MARGIN, z }, rotation },
-        { ignoreActorIds: ignore, includeTriggers: false });
-      if (hit.hit && hit.normal && hit.normal.y >= walkable) return { ...hit.normal };
+      let dx = 0, dz = 0;
+      for (let attempt = 0; attempt < GROUND_PROBE_ATTEMPTS; attempt++) {
+        const hit = this.backend.shapeSweep(collider.shape,
+          { position: { x: x + dx, y: y + GROUND_PROBE_LIFT, z: z + dz }, rotation },
+          { position: { x: x + dx, y: y - props.groundSnapDistance - GROUND_PROBE_MARGIN, z: z + dz }, rotation },
+          { ignoreActorIds: ignore, includeTriggers: false });
+        if (!hit.hit || !hit.normal) break;
+        if (hit.normal.y >= walkable) return { ...hit.normal };
+        // A wall the body presses into stops the sweep before it is under the body, and hides the floor: look again from beside it.
+        const across = Math.hypot(hit.normal.x, hit.normal.z);
+        if (hit.distance > GROUND_PROBE_LIFT + GROUND_PROBE_MARGIN || across < 1e-6) break;
+        dx += (hit.normal.x / across) * GROUND_PROBE_STEP_ASIDE; dz += (hit.normal.z / across) * GROUND_PROBE_STEP_ASIDE;
+      }
     }
     return null;
   }
@@ -2158,6 +2167,9 @@ function physicsPoseInto(world: Transform, out: PhysicsTransform): PhysicsTransf
 /** Ground probe: shapes start this far above their pose and reach Ground Snap Distance plus the margin below it. */
 const GROUND_PROBE_LIFT = 0.05 * UNITS_PER_METRE;
 const GROUND_PROBE_MARGIN = 0.02 * UNITS_PER_METRE;
+/** A probe that a wall stops beside the body steps this far away from it and looks again, for up to two walls. */
+const GROUND_PROBE_STEP_ASIDE = 0.05 * UNITS_PER_METRE;
+const GROUND_PROBE_ATTEMPTS = 3;
 /** A character controller's skin (1 cm) and a scripted character's ground snap (10 cm), in world units. */
 const CHARACTER_SKIN = 0.01 * UNITS_PER_METRE;
 const CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;

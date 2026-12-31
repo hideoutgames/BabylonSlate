@@ -147,3 +147,20 @@ test("root build configuration and truly unknown paths retain conservative stati
     );
   }
 });
+
+test("a change to the verification policy selects the contracts of everything that reads it", () => {
+  const readers = [
+    "scripts/agent-wait.test.mjs",
+    "scripts/test-runner.test.mjs",
+    "scripts/verification-policy.test.mjs",
+    "scripts/verify-unit-gate.test.mjs",
+  ];
+  const result = selectChecks(
+    ["scripts/verification-policy.mjs"],
+    packages,
+    [...readers, "scripts/browser-server.test.mjs", "scripts/distribution/preflight.test.mjs"],
+  );
+  assert.deepEqual(result.toolingTests, readers);
+  assert.deepEqual(result.distributionTests, ["scripts/distribution/preflight.test.mjs"]);
+  assert.deepEqual(result.packages, []);
+});

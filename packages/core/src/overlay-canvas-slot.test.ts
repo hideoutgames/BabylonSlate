@@ -154,6 +154,19 @@ describe("Canvas slots in the layout", () => {
     expect(rect(atTall, "bar")).toEqual({ x: 0, y: round(110 + drop), width: 360, height: 40 });
   });
 
+  it("keeps a stretched element mirrored, and what it holds as it was", () => {
+    const at = (view: SceneLayerRect) => {
+      const result = resolve([panel("bar", [0, 110], [-3.6, -0.4], anchors([0, 0], [1, 0])), panel("icon", [0, 0], [0.5, 0.2], undefined, "bar"),
+        actor("slider", [component("slider", "2DSliderComponent", { width: 360, height: 40 })], { scale: [-1, 1], canvasSlot: anchors([0, 0], [1, 0]) })], view);
+      const scaleOf = (id: string) => result.actors.find((entry) => entry.id === id)!.transform.scale.slice(0, 2).map(round);
+      return { rect: rect(result, "bar"), bar: scaleOf("bar"), slider: scaleOf("slider"), icon: scaleOf("icon").map(Math.sign) };
+    };
+    const still = at(same), stretched = at(wide);
+    expect(still).toMatchObject({ rect: { width: 360 }, bar: [-3.6, -0.4], slider: [-1, 1] });
+    expect(stretched).toMatchObject({ rect: { width: round(360 + 400 / 3) }, bar: [round(-3.6 - 4 / 3), -0.4], slider: [-1, 1] });
+    expect(stretched.icon).toEqual(still.icon);
+  });
+
   it("moves nothing without a canvas, or for a view equal to it, and leaves the source alone", () => {
     const source = [panel("button", [130, -105], [1, 0.5], anchors([1, 1])), actor("sprite", [component("sprite", "SpriteComponent")], { canvasSlot: anchors([0, 0]) })];
     const before = structuredClone(source);

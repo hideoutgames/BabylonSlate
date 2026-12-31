@@ -361,14 +361,16 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       input?.enableMotion();
     },
     ...viewCallbacks,
-    // A Simulation in Edit mode or paused hands the game no scroll and no control value.
+    // A Simulation in Edit mode or paused hands the game no scroll and no control value. The game still hears of the
+    // value, as refused: the control waits for its answer. Not once the final capture began, which takes no more commands.
     onSceneLayerScroll: (event) => {
       if (options.mode === "simulate" && suppressGameInput()) return;
       viewCallbacks.onSceneLayerScroll(event);
     },
     onSceneLayerControl: (event) => {
-      if (options.mode === "simulate" && suppressGameInput()) return;
-      viewCallbacks.onSceneLayerControl(event);
+      const refused = options.mode === "simulate" && suppressGameInput();
+      if (refused && captureRequested) return;
+      viewCallbacks.onSceneLayerControl(refused ? { ...event, refused: true } : event);
     },
     onSharedSnapshotTick: (tickIndex) => snapshots.noteTick(tickIndex),
     onRuntimeOutputChanged: (settings) => {

@@ -34,6 +34,8 @@ interface SceneRealization {
   sceneInstance: Scene | null;
   promise: Promise<void> | null;
   finished: boolean;
+  /** Its steps threw: the Scene never loads, and another request for it starts over. */
+  failed: boolean;
   departure: SceneDeparture | null;
   painted: (() => void) | null;
   refreshNavigation: boolean;
@@ -284,7 +286,7 @@ export class SceneRealizer implements RuntimeSubsystem {
     const work: SceneRealization = {
       controller: new AbortController(), scene: this.host.playScene(), guid: this.host.playSceneGuid(),
       loadId: ++this.sceneLoadId, actors: [], layers: [], sceneInstance: null,
-      promise: null, finished: false, departure, painted: null,
+      promise: null, finished: false, failed: false, departure, painted: null,
       refreshNavigation: departure !== null,
     };
     this.realization = work;
@@ -421,6 +423,7 @@ export class SceneRealizer implements RuntimeSubsystem {
 
   private failRealization(work: SceneRealization): void {
     if (this.realization !== work) return;
+    work.failed = true;
     // Keep the failed promise/gate attached: a later ready acknowledgement must
     // never turn a partial scene into a successful load.
     this.pendingSceneFinish = null;
@@ -513,6 +516,24 @@ export class SceneRealizer implements RuntimeSubsystem {
     else this.sceneWorkBlocked = false;
   }
 
+  /**
+   * The load of the Scene `guid` already under way, for a request that asks for it again: its files are being fetched,
+   * or it is being realized and not presented yet, which the Game Instance ticks through. Restarting it would never
+   * finish for a caller that asks again before it is ready, such as a script on Tick. Null when no such load is.
+   */
+  private joinSceneLoad(guid: string): Promise<void> | null {
+    const pending = this.pendingSceneSource;
+    if (pending?.guid === guid) return pending.change;
+    const work = this.realization;
+    if (!work || work.failed || work.guid !== guid || (work.finished && !this.pendingSceneFinish)) return null;
+    // The latest request wins over a fetch of another Scene.
+    pending?.controller.abort(sceneRealizationCancelled());
+    this.pendingSceneSource = undefined;
+    const loading = this.waitForSceneRealization();
+    void loading.catch(() => { /* The request that began the load reports its failure. */ });
+    return loading;
+  }
+
   /** Change Scene (scripts and console): false when no loaded scene matches, so the console can report it. */
   change(sceneKey: string): boolean {
     if (this.host.acquireScene()) {
@@ -523,7 +544,7 @@ export class SceneRealizer implements RuntimeSubsystem {
         return false;
       }
       // The Scene is already on its way: the request that started it reports its failure.
-      if (this.pendingSceneSource?.guid === this.host.sceneGuid(key)) return true;
+      if (this.joinSceneLoad(this.host.sceneGuid(key))) return true;
       // Prepared transitions resolve asynchronously and report their own failures.
       void this.changeAsync(sceneKey).catch((error: unknown) => {
         if (!this.host.stopped() && (error as { name?: string })?.name !== "AbortError") this.host.reportError(error);
@@ -544,9 +565,8 @@ export class SceneRealizer implements RuntimeSubsystem {
       return;
     }
     const guid = this.host.sceneGuid(key);
-    // A request for the Scene already being fetched joins it. Restarting the fetch would never
-    // finish for a caller that asks again before it is ready, such as a script on Tick.
-    if (this.pendingSceneSource?.guid === guid) return this.pendingSceneSource.change;
+    const joined = this.joinSceneLoad(guid);
+    if (joined) return joined;
     this.pendingSceneSource?.controller.abort(sceneRealizationCancelled());
     const controller = new AbortController();
     const change = this.changeToAcquiredScene(key, guid, controller);

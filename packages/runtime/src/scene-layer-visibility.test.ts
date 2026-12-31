@@ -89,6 +89,56 @@ describe("Scene Layer Visibility in Play", () => {
     expect(focusable("hitTestInvisible")).toEqual([]);
   });
 
+  it("keeps taps and focus off what a Not Hit-Testable actor or component covers: itself, and with All Children the actors its box holds", () => {
+    const element = (id: string, parentId: string | null, components: SerializedActor["components"], extra: Partial<SerializedActor> = {}) => ({ ...createActor(id, id, { classId: "SceneLayerActor", ...(parentId ? { parentId } : {}), components }), ...extra });
+    const document = createDefaultSceneLayer();
+    document.actors = [
+      element("list", null, [
+        { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 400, height: 400 } },
+        { id: "slot", classId: "2DNamedSlotComponent", parentId: "box", properties: { slotName: "Footer" } },
+      ]),
+      element("play", "list", [{ id: "play-panel", classId: "2DPanelComponent", properties: { layoutSize: { minWidth: 50, minHeight: 50 } } }, { id: "play-hit", classId: "2DButtonComponent", properties: {} }]),
+      element("volume", "list", [{ id: "volume-slider", classId: "2DSliderComponent", properties: { value: 0 } }]),
+      element("stick", "list", [{ id: "stick-control", classId: "2DJoystickComponent", properties: {} }]),
+      element("quit", "list", [{ id: "quit-hit", classId: "2DButtonComponent", properties: { layoutSize: { minWidth: 50, minHeight: 50 } } }], { layoutSlot: { slotName: "Footer" } }),
+      element("card", null, [{ id: "back", classId: "2DPanelComponent", properties: { hitTest: "block" } }, { id: "front", classId: "2DTextureComponent", properties: {} }]),
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("hud")!; runtime.start();
+      const find = (id: string) => runtime.getWorld().getActors().flatMap((actor) => actor.components).find((component) => (component.sourceId ?? component.guid) === id)!;
+      /** The actors pointers find, a form control or stick by what has no Hit Test of its own, and what Tab reaches. */
+      const taken = (state?: [id: string, visibility: string]) => {
+        runtime.getWorld().findActor(`${live.guid}:list`)!.setVariable("visibility", state?.[0] === "list" ? state[1] : undefined);
+        for (const id of ["box", "slot", "back", "volume-slider"]) find(id).setVariable("visibility", state?.[0] === id ? state[1] : undefined);
+        runtime.applySceneLayerFocusNavigate(false); runtime.tick();
+        const tapped = ["play", "volume", "stick", "quit", "card"].filter((id) => {
+          const sent = commands.flatMap((command) => command.type === "assignMesh" && command.actorGuid === `${live.guid}:${id}` ? [command] : []).at(-1)!;
+          const pick = sent.parts?.[0]?.pick ?? sent;
+          return pick.hitTest === "block" && !pick.notHitTestable;
+        });
+        const focused = new Set<string>();
+        for (const back of [true, true, true, false, false, false]) {
+          runtime.applySceneLayerFocusNavigate(back);
+          for (const actor of runtime.getWorld().getActors()) for (const component of actor.components) if (component.getVariable("focused") === true) focused.add(component.sourceId ?? component.guid);
+        }
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: `${live.guid}:volume`, componentId: "volume-slider", action: "change", value: 1 });
+        const moved = find("volume-slider").getVariable("value") === 1;
+        find("volume-slider").setVariable("value", 0);
+        return [tapped.join(), [...focused].sort().join(), moved];
+      };
+      expect(taken()).toEqual(["play,volume,stick,quit,card", "play-hit,quit-hit,volume-slider", true]);
+      expect(taken(["box", "selfHitTestInvisible"])).toEqual(["play,volume,stick,quit,card", "play-hit,quit-hit,volume-slider", true]);
+      expect(taken(["box", "hitTestInvisible"])).toEqual(["card", "", false]);
+      expect(taken(["list", "hitTestInvisible"])).toEqual(["card", "", false]);
+      expect(taken(["list", "selfHitTestInvisible"])).toEqual(["play,volume,stick,quit,card", "play-hit,quit-hit,volume-slider", true]);
+      expect(taken(["slot", "hitTestInvisible"])).toEqual(["play,volume,stick,card", "play-hit,volume-slider", true]);
+      expect(taken(["volume-slider", "selfHitTestInvisible"])).toEqual(["play,stick,quit,card", "play-hit,quit-hit", false]);
+      expect(taken(["back", "selfHitTestInvisible"])).toEqual(["play,volume,stick,quit", "play-hit,quit-hit,volume-slider", true]);
+    } finally { runtime.stop(); }
+  });
+
   it("reads and writes Visibility through the script nodes, the Bool ones as Visible and Collapsed", () => {
     const { runtime, actor } = layer({ middle: "hidden" });
     try {

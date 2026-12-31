@@ -28,7 +28,7 @@ The box arranges its actor's child actors and any components attached beneath it
 - Scene Layers only.
 - The box sets its children's positions; reorder them in the Outliner. Each child has a **Size** (Auto or Fill), a **Fill Weight**, alignments and Padding in its Slot rows ([Elements inside elements](../scenes/scene-layers.md#elements-inside-elements)). By default children fill the box's width and take the height they ask for.
 - A child whose Size is **Fill** shares the height the other children leave, divided by Fill Weight. In a box sized to its content, Fill children take the size they ask for.
-- Hidden children take no space.
+- Collapsed children take no space; Hidden ones keep theirs ([Visibility](../scenes/scene-layers.md#visibility)).
 - Boxes can be nested. Animate the size with [Tween Layout Size](../scripting/class/tween-layout-size.md) when the mode is Fixed.
 
 ## Related
