@@ -624,9 +624,12 @@ export class SceneLayerOverlay {
     const answer = (state = {}) => { if (!answered) { answered = true; say({ answers: message.serial, ...state }); } };
     if (message.action === "focus") {
       const before = this.focusCount;
-      if (takes && this.focus.setFocus(component) && this.focusCount > before) this.pressedFocusCount = this.focusCount;
+      if (takes) this.focus.setFocus(component);
       // The view drew it as focused at the press.
       if (!this.focus.holds(component)) say({ focusRefused: true });
+      else if (this.focusCount > before) this.pressedFocusCount = this.focusCount;
+      // It had the focus already, of which the view may not have heard.
+      else say(this.focusedState());
     } else if (message.action === "blur") {
       // A focus the game gave that the view had not heard of, as after a short Scene Only, is not the one the player left.
       const newer = this.focusCount > Math.max(message.focusCount ?? 0, this.pressedFocusCount);

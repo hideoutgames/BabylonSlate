@@ -280,6 +280,7 @@ describe("SceneLayer control runtime integration", () => {
       runtime.applySceneLayerFocusNavigate(true);
       expect(focused()).toEqual(["button"]);
       // A press focuses a control too; the view hears of one that may not take the focus: Focus Enabled off, or a layer above that has targets.
+      // It also hears of one that has the focus already, as it asks only where it does not know.
       const press = (id: string) => {
         const component = runtime.getWorld().getActors().flatMap((actor) => actor.components).find((entry) => (entry.sourceId ?? entry.guid) === id)!;
         commands.length = 0;
@@ -287,7 +288,7 @@ describe("SceneLayer control runtime integration", () => {
         return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.componentId, command.focused, command.focusRefused]] : []);
       };
       expect(["excluded", "background-input", "input", "input"].map(press)).toEqual([
-        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], []]);
+        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], [["input", true, undefined]]]);
     } finally { runtime.stop(); }
   });
 
