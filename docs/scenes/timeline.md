@@ -57,7 +57,7 @@ A track follows a Class variable through a rename, so renaming the variable keep
 The ruler above the tracks shows seconds, and frames when you zoom in. The playhead marks the current time, and each track shows its value there.
 
 - Drag along the ruler to move the playhead. With the ruler focused, the arrow keys step one frame and <kbd>Home</kbd> and <kbd>End</kbd> go to the start and end.
-- Tap the diamond at the end of a track's row to set a key at the playhead with the value shown; tap it again to remove that key. **Set Key** (<kbd>K</kbd>) keys the selected track, or every track of the selected actor.
+- Tap the diamond at the end of a track's row to set a key at the playhead with the value shown; tap it again to remove that key. **Set Key** (<kbd>K</kbd>) keys the selected track, every track of the selected actor, or the tracks of the selected keys: whichever you chose last.
 - **Previous Key** (<kbd>[</kbd>) and **Next Key** (<kbd>]</kbd>), and the buttons beside **Play**, move the playhead to the nearest key.
 - Tap a key to select it; <kbd>Shift</kbd> adds to the selection and <kbd>Ctrl</kbd> or <kbd>Command</kbd> toggles a key. Drag across empty space to select the keys inside, or on a touch screen hold, then drag. The empty space below the last track counts, so you can start a selection there. A key on an actor's row stands for all of that actor's keys at that time.
 - Drag selected keys to move them. With **Snap to Frames** on, they land on whole frames; hold <kbd>Alt</kbd> to place them between frames. A key moved onto another key replaces it, and keys stay within the clip.
