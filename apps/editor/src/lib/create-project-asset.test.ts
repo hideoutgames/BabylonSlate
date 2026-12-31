@@ -372,6 +372,8 @@ describe("createProjectAsset for Code", () => {
     expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
     expect(result.payload).toEqual({
       source: "export default class SlidingDoor extends Door {\n  constructor() {\n    super();\n    this.tickEnabled = true;\n  }\n\n  override beginPlay() {\n    super.beginPlay();\n  }\n\n  override tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  override destroyed() {\n    super.destroyed();\n  }\n}\n",
+      // Its header names the class from the start, so other Code finds it, and does after a rename, before its first edit.
+      codeClassName: "SlidingDoor",
     });
   });
 
@@ -379,6 +381,7 @@ describe("createProjectAsset for Code", () => {
     const registry = await registryWith([]);
     const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     expect(registry.isUnsaved(created.path)).toBe(true);
+    expect(created.header.payload).toMatchObject({ codeClassName: "Door" });
     // The settings from the unsaved `.code.hasset`, the source from its unsaved `.ts`.
     const read = await readCodeAsset(registry.storageFor("project"), created.path);
     expect(read.source).toContain("export default class Door extends Actor");

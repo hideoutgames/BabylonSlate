@@ -18,9 +18,9 @@ import {
   normalizeMaterialFunctionDocument,
   normalizeMaterialInstanceDocument,
 } from "@haptic/shader-graph";
-import { isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import { defaultNodeRegistry } from "../services/graph-validation";
-import { classIdFromClassAsset, type ClassAssetRef } from "./class-asset-lookup";
+import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 
 /**
  * Textures, called functions and the preview mesh a material references.
@@ -63,7 +63,7 @@ export function assetHeaderDependencyMetadata(
       classId: classIdFromClassAsset(asset),
       parentClassId: asset.header.parentClass,
       requiredVariableNames: asset.header.requiredVariableNames,
-      ...(typeof asset.header.payload?.codeClassName === "string" ? { codeClassName: asset.header.payload.codeClassName } : {}),
+      ...(asset.header.type === CODE_ASSET_TYPE ? { codeClassName: codeClassNameFromAsset(asset) } : {}),
       // Saved Class headers carry `classHeaderMeta` variables, not graph members. A variable's default is a reference
       // of the Class that declares it, which every holder of an object of the Class already depends on: only an Expose
       // on Spawn input's default counts for the holder too. A Code field's default is a plain value, never a reference.
