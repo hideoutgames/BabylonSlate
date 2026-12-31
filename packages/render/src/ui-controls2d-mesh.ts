@@ -7,6 +7,7 @@ import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuil
 import type { Scene } from "@babylonjs/core/scene";
 import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
+import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { sceneOverlayPaintOrder } from "./overlay-paint-order";
@@ -18,17 +19,25 @@ import { VisualBundle } from "./visual-bundle";
 
 type Surface = { mesh: Mesh; role: "background" | "track" | "fill" | "thumb" | "indicator"; fallback: OverlayUnlitFallback };
 export type UIControl2DSource = { classId: string; properties: Record<string, unknown> | UIControl2DProperties };
+export interface UIControl2DList { first: number; count: number; up: boolean }
 export interface UIControl2DMesh {
   mesh: Mesh;
   classId: string;
   properties: UIControl2DProperties;
   surfaces: Surface[];
   expanded: boolean;
+  /** An open Dropdown list: which options show (`count` from `first` on), and whether it stands above the control. */
+  readonly list: Readonly<UIControl2DList>;
   focused: boolean;
   /** False while its Visibility, or that of something holding it, is Not Hit-Testable: pointers pass it. */
   hitTestable: boolean;
   update(source: UIControl2DSource): void;
-  setExpanded(expanded: boolean): void;
+  /** Opens the list where `room` says, all options below the control without it, at the selected one. */
+  setExpanded(expanded: boolean, room?: Pick<UIControl2DList, "count" | "up">): void;
+  /** Shows the options of an open list from `first` on, as far as it has more. */
+  scrollList(first: number): void;
+  /** The option an open list shows at `y` from the control's middle; null beside it. */
+  optionAt(y: number): number | null;
   setFocused(focused: boolean): void;
   setHitTestable(hitTestable: boolean): void;
   setEditing(text: string | null, start?: number, end?: number): void;
@@ -122,6 +131,27 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     let selectionEnd = 0;
     let menu: Mesh[] = [];
     let menuKey = "";
+    /** Marks how much of a long list shows, and where. */
+    const listBar = bundle.ownRenderUser(createEnginePlane(`${name}:list-bar`, { size: 1 }, scene));
+    applyUserInterfaceFallback(listBar, Color3.White().asArray() as [number, number, number], 0.5);
+    listBar.parent = mesh;
+    listBar.isPickable = false;
+    listBar.alphaIndex = 33;
+    listBar.metadata = { uiControl2DDecoration: true };
+    listBar.setEnabled(false);
+    drawUnclipped(listBar); drawUnclipped(selectedOption);
+    /** The options an open list shows, kept inside what there is. */
+    const shownList = (): UIControl2DList => {
+      const { list, properties: { options } } = visual, count = Math.min(list.count, options.length);
+      return { up: list.up, count, first: Math.max(0, Math.min(options.length - count, list.first)) };
+    };
+    /** Scrolls an open list to the selected option. */
+    const revealSelected = () => {
+      const { first, count } = shownList(), { selectedIndex } = visual.properties;
+      if (selectedIndex >= 0) list.first = Math.max(selectedIndex - count + 1, Math.min(selectedIndex, first));
+    };
+    /** The middle of an open list's row, `row` counted from its top. */
+    const rowY = (row: number) => (list.up ? shownList().count - row : -(row + 1)) * visual.properties.height;
     const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap") => {
       const p = visual.properties;
       const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
@@ -248,36 +278,45 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
-      const nextMenuKey = visual.expanded ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor]) : "";
+      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = shownList();
+      const nextMenuKey = open ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor, first, count, list.up]) : "";
       if (nextMenuKey !== menuKey) {
         for (const part of menu) part.dispose();
         menu = []; menuKey = nextMenuKey;
-        if (visual.expanded && kind === "2DDropdownComponent") {
-          p.options.forEach((option, index) => {
-            const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
-            row.parent = mesh; background.fallback.apply(row);
-            // An open list is nearer than the layer's elements at its Z-Order: it stays above those placed after the control.
-            row.position.set(0, -(index + 1) * p.height, -0.04);
-            row.alphaIndex = 30;
-            row.isPickable = interactive;
-            row.metadata = { ...mesh.metadata, uiControl2DOption: true };
-            applyOverlayVisualStyle(row, p);
-            menu.push(row);
-            label(`option-label:${index}`, option, p.width * 0.94, p.height * 0.9, 0, -(index + 1) * p.height, "ellipsis");
-            const text = labels.get(`option-label:${index}`)!.mesh;
-            text.position.z = -0.05;
-            for (const child of text.getChildMeshes()) child.alphaIndex = 32;
-          });
+        for (let at = 0; open && at < count; at++) {
+          const index = first + at;
+          const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
+          row.parent = mesh; background.fallback.apply(row);
+          drawUnclipped(row);
+          // An open list is nearer than the layer's elements at its Z-Order: it stays above those placed after the control.
+          row.position.set(0, rowY(at), -0.04);
+          row.alphaIndex = 30;
+          row.isPickable = interactive;
+          row.metadata = { ...mesh.metadata, uiControl2DOption: true };
+          applyOverlayVisualStyle(row, p);
+          menu.push(row);
         }
-      } else if (visual.expanded) {
-        p.options.forEach((_option, index) => labels.get(`option-label:${index}`)?.mesh.setEnabled(true));
       }
-      const selectedRow = menu[p.selectedIndex];
+      for (let at = 0; open && at < count; at++) {
+        const index = first + at;
+        label(`option-label:${index}`, p.options[index]!, p.width * 0.94, p.height * 0.9, 0, rowY(at), "ellipsis");
+        const text = labels.get(`option-label:${index}`)!.mesh;
+        drawUnclipped(text);
+        text.position.z = -0.05;
+        for (const child of text.getChildMeshes()) child.alphaIndex = 32;
+      }
+      const selectedRow = menu[p.selectedIndex - first];
       if (selectedRow) {
         place(selectedOption, p.width, p.height, 0, selectedRow.position.y);
         selectedOption.position.z = -0.045;
         applyOverlayVisualStyle(selectedOption, p);
       } else selectedOption.setEnabled(false);
+      if (open && count < p.options.length) {
+        const width = Math.min(p.width * 0.03, p.height * 0.12), whole = count * p.height, share = whole / p.options.length;
+        place(listBar, width, share * count, p.width / 2 - width, rowY(0) + p.height / 2 - share * (first + count / 2));
+        listBar.position.z = -0.055;
+        applyOverlayVisualStyle(listBar, p);
+      } else listBar.setEnabled(false);
       for (const row of menu) {
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };
@@ -286,11 +325,32 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       applyOverlayVisualStyle(mesh, p);
       refreshUIControl2DMaterials(mesh, assets);
     };
+    const list: UIControl2DList = { first: 0, count: Number.POSITIVE_INFINITY, up: false };
     const visual: UIControl2DMesh = {
       mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
-      expanded: false, focused: false, hitTestable: true,
-      update(next) { visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties); render(); },
-      setExpanded(expanded) { if (visual.expanded !== expanded) { visual.expanded = expanded; render(); } },
+      expanded: false, list, focused: false, hitTestable: true,
+      update(next) {
+        const { selectedIndex } = visual.properties;
+        visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties);
+        if (visual.expanded && visual.properties.selectedIndex !== selectedIndex) revealSelected();
+        render();
+      },
+      setExpanded(expanded, room = { count: Number.POSITIVE_INFINITY, up: false }) {
+        if (visual.expanded === expanded) return;
+        visual.expanded = expanded;
+        if (expanded) { Object.assign(list, room, { first: 0 }); revealSelected(); }
+        render();
+      },
+      scrollList(first) {
+        const before = shownList().first;
+        list.first = first; list.first = shownList().first;
+        if (visual.expanded && list.first !== before) render();
+      },
+      optionAt(y) {
+        const { height } = visual.properties, { first, count, up } = shownList();
+        const row = Math.floor(up ? count + 0.5 - y / height : -y / height - 0.5);
+        return visual.expanded && row >= 0 && row < count ? first + row : null;
+      },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
       setHitTestable(hitTestable) { visual.hitTestable = hitTestable; stampPick(); },
       setEditing(text, start = 0, end = start) {

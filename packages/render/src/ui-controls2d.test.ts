@@ -16,6 +16,7 @@ import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 import { text2DMeshLayout } from "./text2d-mesh";
+import { OverlayLayoutRenderer, overlayClipOf } from "./overlay-layout-render";
 
 describe("SceneLayer controls", () => {
   const engines: NullEngine[] = [];
@@ -250,6 +251,62 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.selectedIndex).toBe(1);
     expect(visual.expanded).toBe(false);
     expect(events.filter(event => event.action === "change").at(-1)?.value).toBe(1);
+  });
+
+  describe("a Dropdown's list with too little room", () => {
+    const options = ["a", "b", "c", "d", "e", "f"];
+    /** A Dropdown `y` units above the middle of a view 18 high, whose rows are 1 high, with its list open. */
+    const opened = (y: number, extra: Record<string, unknown> = {}) => {
+      const set = setup("2DDropdownComponent", { options, ...extra });
+      set.visual.mesh.position.y = y;
+      const at = (row: number) => 225 - (y + row) * 25;
+      const tap = (row: number, pointer: number) => { set.input.down(pointer, set.hits(400, at(row)), 400, at(row)); set.input.release(pointer); };
+      const rows = () => set.visual.mesh.getChildMeshes().flatMap((mesh) => {
+        const index = /:option:(\d+)$/.exec(mesh.name)?.[1];
+        return index && mesh.isEnabled() ? [[options[Number(index)], Math.round(mesh.position.y)] as const] : [];
+      });
+      tap(0, 1);
+      return { ...set, at, tap, rows };
+    };
+
+    it("opens below where it fits, and above in the same order where only that has room", () => {
+      expect(opened(0).rows()).toEqual([["a", -1], ["b", -2], ["c", -3], ["d", -4], ["e", -5], ["f", -6]]);
+      const { rows, tap, visual } = opened(-6);
+      expect(rows()).toEqual([["a", 6], ["b", 5], ["c", 4], ["d", 3], ["e", 2], ["f", 1]]);
+      tap(4, 2);
+      expect([visual.properties.selectedIndex, visual.expanded]).toEqual([2, false]);
+    });
+
+    it("shows as many rows as fit where neither side has room for all, and scrolls to the others by wheel, by drag and to the one selected by key", () => {
+      const { rows, tap, input, hits, at, key, visual } = opened(0.5, { height: 3 });
+      // Two rows of 3 fit above and below; it opens below.
+      const shown = () => rows().map(([option]) => option);
+      expect(shown()).toEqual(["a", "b"]);
+      expect(input.scrollList(400, at(-3), 75)).toBe(true);
+      expect(shown()).toEqual(["b", "c"]);
+      expect(input.scrollList(400, at(0), 75)).toBe(false);
+      input.down(2, hits(400, at(-3)), 400, at(-3)); input.move(2, 400, at(0.5)); input.release(2, false, 400, at(0.5));
+      expect([shown(), visual.expanded, visual.properties.selectedIndex]).toEqual([["c", "d"], true, 0]);
+      input.syncFocus(visual.mesh, true);
+      key("End");
+      expect(shown()).toEqual(["e", "f"]);
+      key("ArrowUp"); key("ArrowUp");
+      expect([shown(), visual.properties.selectedIndex]).toEqual([["d", "e"], 3]);
+      tap(-6, 3);
+      expect([visual.properties.selectedIndex, visual.expanded]).toEqual([4, false]);
+    });
+
+    it("draws and takes taps outside a Scroll Box or Clip that cuts its control", () => {
+      const { layer, hits, input, visual } = setup("2DDropdownComponent", { options });
+      const layouts = new OverlayLayoutRenderer(() => layer.scene);
+      layouts.apply({ type: "sceneLayerLayout", layerId: "controls", entries: [{ actorId: "control-actor", componentId: "control", slotId: 1, rect: { x: 0, y: 0, width: 4, height: 1 }, clip: { x: 0, y: 0, width: 6, height: 2 }, scrollAncestors: [] }] });
+      input.down(1, hits(), 400, 225); input.release(1);
+      layer.scene.onBeforeRenderObservable.notifyObservers(layer.scene);
+      expect(hits(400, 300)).toHaveLength(1);
+      const third = visual.mesh.getChildMeshes().find((mesh) => mesh.name.endsWith(":option:2"))!;
+      expect([overlayClipOf(third), overlayClipOf(visual.mesh)]).toEqual([null, { x: 0, y: 0, width: 6, height: 2 }]);
+      layouts.dispose();
+    });
   });
 
   it("cuts a long Dropdown option, and the one selected, to one line with an ellipsis inside the control", () => {

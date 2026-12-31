@@ -80,6 +80,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
   const uiControls = {
     owns: (id: number) => controlPointers.has(id),
     allowsScroll: () => true,
+    scrollList: () => false,
     move: () => false,
     release: vi.fn(() => false),
     reset: vi.fn(), deactivate: vi.fn(),

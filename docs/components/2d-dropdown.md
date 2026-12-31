@@ -32,6 +32,8 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 
 - Scene Layers only.
 - Tapping the control opens the list below it, with the selected option marked in blue. Tapping a row selects it and closes the list.
+- Where the list does not fit below, it opens above if there is more room. A list too long for either shows as many options as fit, with a bar at its right edge: scroll it with the mouse wheel or by dragging it. It opens at the selected option and follows the selection.
+- The open list shows whole over a [2D Scroll Box](2d-scroll-box.md) or a clipping container that holds the control.
 - Each option takes one line. Text too long for the control ends with an ellipsis (…), in the list and in the closed control.
 - With focus, <kbd>Space</kbd>, <kbd>Enter</kbd> or the bottom face button of a gamepad (the project's **Activate Input**) opens and closes the list, once per press however long it is held. While the list is open, up and down on the keyboard or a gamepad change the selection. While it is closed, left and right on the keyboard or a gamepad change it, and up and down move the focus. The selection stops at the first and last option. <kbd>Home</kbd> and <kbd>End</kbd> pick the first and last option. <kbd>Escape</kbd> closes the list.
 - Change the choice from a graph with **Set Selected Index**.

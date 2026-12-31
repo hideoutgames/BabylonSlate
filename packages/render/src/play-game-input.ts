@@ -134,11 +134,12 @@ export function createPlayGameInput({
     // horizontal jitter still scrolls by deltaY.
     const scrollsSideways = (scroll: OverlayScroll | undefined) => event.shiftKey || scroll?.axis === "horizontal";
     const dominant = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+    if (uiControls.scrollList(event.clientX - rect.left, event.clientY - rect.top, dominant * factor)) { event.preventDefault(); return; }
     const hit = scrollTargetAt(event.clientX - rect.left, event.clientY - rect.top, (scroll) =>
       scrollsSideways(scroll) ? overlayScrollFit(scroll, dominant, 0) : overlayScrollFit(scroll, event.deltaX, event.deltaY));
     if (!hit) return;
     event.preventDefault();
-    const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
     const deltaX = scrollsSideways(hit.target.scroll) ? dominant : event.deltaX;
     options.onSceneLayerScroll?.({ layerId: hit.layer.layerId, actorId: hit.target.actorId, componentId: hit.target.componentId!, deltaX: deltaX * factor * hit.scaleX, deltaY: event.shiftKey ? 0 : event.deltaY * factor * hit.scaleY });
   };

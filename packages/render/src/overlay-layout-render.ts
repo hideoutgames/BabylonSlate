@@ -71,6 +71,9 @@ function watchedInheritedClip(
   for (const node of path) { resolved.set(node, clip); watched.set(node, node.parent); }
   return clip;
 }
+/** No clip bounds `mesh`, nor what stands under it, whatever holds it: an open list, as Unreal's, is a window over its layer. */
+export function drawUnclipped(mesh: AbstractMesh): void { clips.set(mesh, null); }
+
 /** The clip that bounds what `mesh` draws (its own layout entry's, else its nearest ancestor's); null for none. */
 export function overlayClipOf(mesh: AbstractMesh): OverlayLayoutRect | null {
   return inheritedClip(mesh);

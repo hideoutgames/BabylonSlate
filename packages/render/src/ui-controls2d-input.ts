@@ -21,7 +21,9 @@ export type SceneLayerControlEvent = {
   focusCount?: number;
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
-type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "press" | "drag" | "edit"; x: number; y: number; startX: number; startY: number; selectionAnchor?: number };
+type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "press" | "drag" | "edit"; x: number; y: number; startX: number; startY: number; selectionAnchor?: number;
+  /** A press on an open list that has more options than it shows: a drag of a row or more scrolls it, and then picks none. */
+  list?: { y: number; first: number; scrolled: boolean } };
 
 /** SceneLayer control capture plus an invisible native editor for IME/mobile keyboards. */
 export class UIControls2DInput {
@@ -56,6 +58,8 @@ export class UIControls2DInput {
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
+  /** Rows the wheel has turned of an open list, less than one. */
+  private listWheel = 0;
   /** Whether focus navigation has anything to move to, as the simulation last said (`sceneLayerFocusTargets`). */
   focusTargets = false;
   private readonly layers: () => readonly SceneLayerView[];
@@ -122,7 +126,8 @@ export class UIControls2DInput {
       visual.update({ classId: visual.classId, properties: { ...visual.properties, ...proposed?.shown, ...(text !== undefined ? { text } : {}) } });
     }
     if (!focused) return;
-    visual.setExpanded(old.expanded);
+    visual.setExpanded(old.expanded, old.list);
+    visual.scrollList(old.list.first);
     visual.setFocused(this.holdsFocus);
     if (this.editor) this.showEditing(visual, this.editor);
   }
@@ -167,8 +172,43 @@ export class UIControls2DInput {
   /** Opens or closes a Dropdown's list, and tells the simulation, whose focus navigation walks an open one. */
   private expand(target: Target, expanded: boolean): void {
     if (target.visual.mesh.isDisposed() || target.visual.expanded === expanded) return;
-    target.visual.setExpanded(expanded);
+    target.visual.setExpanded(expanded, this.listRoom(target));
     this.event(target, expanded ? "expand" : "collapse");
+  }
+
+  /**
+   * Where a Dropdown's list opens, as Unreal's combo box: below the control, or above where that has more room for a list
+   * that does not fit below; as many options as fit there show.
+   */
+  private listRoom(target: Target): { count: number; up: boolean } {
+    const { layer, visual: { mesh, properties: { height, options } } } = target;
+    const world = mesh.computeWorldMatrix(true), at = (y: number) => Vector3.TransformCoordinates(new Vector3(0, y, 0), world).y;
+    const row = Math.abs(at(height) - at(0)), size = this.size(), { viewBounds: view } = layer;
+    // A control turned on its side opens to the left or right, where nothing is measured.
+    if (row < height * 1e-3) return { count: options.length, up: false };
+    // What the player sees of the layer: a panel in the world shows its canvas, any other the screen through its camera.
+    const edges = layer.canvasToLayer ? [view.center[1] - view.height / 2, view.center[1] + view.height / 2]
+      : [[0, 0], [size.width, 0], [0, size.height], [size.width, size.height]].map(([x, y]) => sceneLayerCanvasToLayer(x!, y!, size.width, size.height, view, layer.cameraState).y);
+    const ends = [at(height / 2), at(-height / 2)], below = Math.min(...ends) - Math.min(...edges), above = Math.max(...edges) - Math.max(...ends);
+    const up = options.length * row > below + row * 1e-3 && above > below;
+    return { up, count: Math.max(1, Math.floor((up ? above : below) / row + 1e-3)) };
+  }
+
+  /**
+   * The wheel, `delta` canvas pixels down, over the open list: whether it has more options than it shows, and so takes
+   * the wheel from what is behind it.
+   */
+  scrollList(x: number, y: number, delta: number): boolean {
+    const target = this.focused, visual = target?.visual;
+    if (!visual?.expanded || !this.usable(target!)) return false;
+    const local = this.local(target!, x, y), { width, height, options } = visual.properties;
+    if (!local || Math.abs(local.x) > width / 2 || visual.optionAt(local.y) === null || options.length <= visual.list.count) return false;
+    const down = this.local(target!, x, y + 1);
+    this.listWheel += down ? (local.y - down.y) * delta / height : 0;
+    const rows = Math.trunc(this.listWheel + Math.sign(this.listWheel) * 1e-6);
+    this.listWheel -= rows;
+    visual.scrollList(visual.list.first + rows);
+    return true;
   }
 
   private value(target: Target): { value: number | boolean | string; secondaryValue?: number } {
@@ -226,7 +266,8 @@ export class UIControls2DInput {
         : Math.abs(sampled - p.lowerValue) <= Math.abs(sampled - p.upperValue) ? "lower" : "upper";
       const drag = visual.classId === "2DSliderComponent" || visual.classId === "2DRangeSliderComponent";
       const edit = visual.classId === "2DTextInputComponent" || (visual.classId === "2DNumericInputComponent" && local.x < p.width * 0.3);
-      const capture: Capture = { ...target, rangeThumb, interaction: p.readOnly ? "press" : drag ? "drag" : edit ? "edit" : "press", x, y, startX: x, startY: y };
+      const list = visual.optionAt(local.y) !== null && p.options.length > visual.list.count ? { y: local.y, first: visual.list.first, scrolled: false } : undefined;
+      const capture: Capture = { ...target, rangeThumb, interaction: list ? "drag" : p.readOnly ? "press" : drag ? "drag" : edit ? "edit" : "press", x, y, startX: x, startY: y, ...(list ? { list } : {}) };
       this.captures.set(pointerId, capture);
       if (drag) this.move(pointerId, x, y);
       const focused = this.focused;
@@ -253,6 +294,12 @@ export class UIControls2DInput {
     const local = this.local(capture, x, y);
     if (!local) { this.release(pointerId, true); return true; }
     const p = capture.visual.properties;
+    if (capture.list) {
+      const rows = Math.round((local.y - capture.list.y) / p.height);
+      if (rows !== 0) capture.list.scrolled = true;
+      if (capture.list.scrolled) capture.visual.scrollList(capture.list.first + rows);
+      return true;
+    }
     if (this.editor && this.focused?.visual === capture.visual && capture.selectionAnchor !== undefined) {
       const offset = capture.visual.textOffsetAt(local.x, local.y);
       this.editor.setSelectionRange(Math.min(offset, capture.selectionAnchor), Math.max(offset, capture.selectionAnchor), offset < capture.selectionAnchor ? "backward" : "forward");
@@ -285,10 +332,9 @@ export class UIControls2DInput {
     if (visual.classId === "2DSliderComponent" || visual.classId === "2DRangeSliderComponent") { this.commit(capture); return true; }
     const inside = (Math.abs(local.x) <= p.width / 2 && Math.abs(local.y) <= p.height / 2)
       || Math.hypot((x ?? capture.x) - capture.startX, (y ?? capture.y) - capture.startY) < 8;
-    if (visual.classId === "2DDropdownComponent" && visual.expanded && Math.abs(local.x) <= p.width / 2 && local.y < -p.height / 2) {
-      const index = Math.floor((-local.y - p.height / 2) / p.height);
-      if (index >= 0 && index < p.options.length) { this.change(capture, index); this.commit(capture); this.expand(capture, false); }
-    } else if (inside) {
+    if (capture.list?.scrolled) return true;
+    const option = visual.classId === "2DDropdownComponent" && Math.abs(local.x) <= p.width / 2 ? visual.optionAt(local.y) : null;
+    if (option !== null) { this.change(capture, option); this.commit(capture); this.expand(capture, false); } else if (inside) {
       if (visual.classId === "2DCheckboxComponent" || visual.classId === "2DToggleComponent" || visual.classId === "2DRadioButtonComponent") {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
       } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
@@ -386,7 +432,7 @@ export class UIControls2DInput {
 
   /** The simulation opened or closed the focused Dropdown's list. */
   syncExpanded(mesh: Mesh, expanded: boolean): void {
-    if (this.focused?.visual.mesh === mesh && this.live(this.focused)) this.focused.visual.setExpanded(expanded);
+    if (this.focused?.visual.mesh === mesh && this.live(this.focused)) this.focused.visual.setExpanded(expanded, this.listRoom(this.focused));
   }
 
   /** The simulation sent `mesh`'s control state; `answers` is the serial of the value, text or `blur` it replies to. */
