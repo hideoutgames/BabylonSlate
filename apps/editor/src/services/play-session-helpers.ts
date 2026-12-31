@@ -96,7 +96,7 @@ export function applyPlayHudConsoleCommand(
     return true;
   }
   if (command.type === "setStat") {
-    handlers.onShowFps?.(true);
+    if (command.enabled) handlers.onShowFps?.(true);
     handlers.onStat?.(command.name, command.enabled);
     return true;
   }
