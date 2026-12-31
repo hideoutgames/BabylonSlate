@@ -258,6 +258,13 @@ describe("content-browser-helpers", () => {
     expect(items.map((item) => item.header.guid)).toEqual(["z", "a", "b"]);
   });
 
+  it("counts numbers in names, of assets and folders, as Create Animation orders its frames", () => {
+    const run = (n: number) => asset({ guid: `r${n}`, name: `Run_${n}` });
+    expect(sortAssets([run(10), run(2), run(1)], "name-asc").map((item) => item.header.name)).toEqual(["Run_1", "Run_2", "Run_10"]);
+    expect(sortAssets([run(2), run(10), run(1)], "name-desc").map((item) => item.header.name)).toEqual(["Run_10", "Run_2", "Run_1"]);
+    expect(sortChildFolders([{ name: "Level 12" }, { name: "Level 3" }], "name-asc").map((folder) => folder.name)).toEqual(["Level 3", "Level 12"]);
+  });
+
   it("sorts and finds assets by the type their tile shows", () => {
     const shown: Record<string, string> = { hero: "Actor", flame: "Basic Particle Emitter", rock: "Material" };
     const items = [

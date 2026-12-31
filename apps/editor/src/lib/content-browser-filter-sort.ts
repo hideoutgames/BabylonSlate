@@ -95,10 +95,10 @@ export const CONTENT_BROWSER_SORT_OPTIONS: ReadonlyArray<{
 ];
 
 /**
- * Same ordering as `localeCompare(b, undefined, { sensitivity: "base" })`,
+ * Same ordering as `localeCompare(b, undefined, { numeric: true, sensitivity: "base" })`, so Run_2 comes before Run_10,
  * without building a collator per comparison.
  */
-const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const compareNames = NAME_COLLATOR.compare;
 
 function compareAssetNames(a: IndexedAsset, b: IndexedAsset): number {
