@@ -126,6 +126,7 @@ function sunScene(profile: ShadowProfile, mode = Camera.PERSPECTIVE_CAMERA, firs
   engines.push(engine);
   Object.assign(engine.getCaps(), { maxTexturesImageUnits: 16, maxTextureSize: 4096, textureHalfFloatRender: true });
   engine._features.supportCSM = true;
+  engine._features.supportShadowSamplers = true;
   const scene = new Scene(engine);
   const camera = new UniversalCamera("camera", new Vector3(0, 200, -1000), scene);
   camera.fov = 0.8;
@@ -217,7 +218,11 @@ describe("the sun's drawn cascades", () => {
   it("are reported per cascade in the Lights debug text and the shadow capture", () => {
     const { scene, generator } = sunScene("medium");
     const [first] = generator.cascadeDensity;
-    const capture = captureShadowDiagnostics(scene).lights[0]!.generator!.projections;
+    const { projections: capture, textureFetches } = captureShadowDiagnostics(scene).lights[0]!.generator!;
+    // From 85% of the first two's ends (1445 and 5000 cm) on; the last never widens.
+    expect(textureFetches).toEqual([9, 4, 4]);
+    [1228.3, 4250].forEach((depth, index) => expect(capture[index]!.widensAt).toBeCloseTo(depth, 0));
+    expect(capture[2]!.widensAt).toBeNull();
     expect(capture.map((projection) => projection.cascadeEnd)).toEqual([...generator.cascadeEnds]);
     expect(capture[0]!.texelsPerMetre).toBeCloseTo(first!.texelsPerMetre, 4);
     const shadowLights = shadowLightDiagnostics(scene, sceneShadowController(scene));
@@ -226,5 +231,8 @@ describe("the sun's drawn cascades", () => {
     // Contact Hardening's search and compare taps, which do not widen.
     Object.defineProperty(generator, "useContactHardeningShadow", { value: true });
     expect(shadowLightDiagnostics(scene, sceneShadowController(scene))[0]!.cascades.map(({ taps, widensAt }) => [taps, widensAt])).toEqual([[48, null], [48, null], [48, null]]);
+    const contact = captureShadowDiagnostics(scene).lights[0]!.generator!;
+    expect(contact.textureFetches).toEqual([48, 48, 48]);
+    expect(contact.projections.map(({ widensAt }) => widensAt)).toEqual([null, null, null]);
   });
 });

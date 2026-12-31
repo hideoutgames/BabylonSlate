@@ -120,6 +120,20 @@ export function shadowContactFetches(quality: "low" | "medium" | "high"): number
 export const SHADOW_SOFTENED_FETCHES = 16;
 
 /**
+ * Per view of `shadow` as last drawn, its filter's texture fetches (`shadowFilterFetches`; Contact Hardening's at most,
+ * `shadowContactFetches`) and the view depth from which a cascade's widens to `SHADOW_SOFTENED_FETCHES`, null where it does not.
+ */
+export function shadowViewFetches(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator): { taps: number; widensAt: number | null }[] {
+  const ratios = shadowViewTexelRatios(shadow);
+  const softening = shadow instanceof AtlasCascadedShadowGenerator ? shadowCascadeSoftening(shadow, ratios, []) : [];
+  const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low" : shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
+  return ratios.map((ratio, index) => ({
+    taps: shadow.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratio),
+    widensAt: softening[index * 2]! > 0 ? softening[index * 2 + 1]! : null,
+  }));
+}
+
+/**
  * How far the widest kernel reads from the position, in texels: its outer taps lie up to 3.2 texels out and each
  * compares the texels within one of it. A receiver-plane comparison extrapolates the receiver's plane that far. A
  * cascade's widened filter reads farther (`shadowCascadeReach`).
