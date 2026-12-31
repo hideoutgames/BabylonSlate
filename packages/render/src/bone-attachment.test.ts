@@ -69,6 +69,26 @@ describe("render bone attachment", () => {
     }
   });
 
+  it("leaves an actor let go in place where it was last drawn, through later snapshots and its bone's actor going", () => {
+    const { scene, binding, child, target, childSlot, targetSlot, attach, apply } = fixture();
+    const hand = new TransformNode("Hand", scene);
+    hand.parent = target;
+    hand.position.y = 2;
+    targetSlot.position.x = childSlot.position.x = 10;
+    attach("Hand");
+    apply();
+    expect(child.getAbsolutePosition().asArray()).toEqual([10, 2, 0]);
+    snapshot.applyAttachToBone(binding, { type: "attachToBone", slotId: 1, targetSlotId: null, boneName: "", keepPlace: true });
+    snapshot.retirePlaySlot(binding, 2);
+    childSlot.position.x = 10.5;
+    snapshot.applySnapshotToScene(scene, binding, { actors: [childSlot], actorCount: 1, frameId: 2, tickIndex: 2 });
+    expect(child.computeWorldMatrix(true).getTranslation().asArray()).toEqual([10, 2, 0]);
+    // Let go the plain way, it goes where its snapshot has it.
+    snapshot.applyAttachToBone(binding, { type: "attachToBone", slotId: 1, targetSlotId: null, boneName: "" });
+    snapshot.applySnapshotToScene(scene, binding, { actors: [childSlot], actorCount: 1, frameId: 3, tickIndex: 3 });
+    expect(child.computeWorldMatrix(true).getTranslation().asArray()).toEqual([10.5, 0, 0]);
+  });
+
   it("updates spatial audio poses from animated attachments while keeping other emitters unchanged", () => {
     const { scene, binding, target, childSlot, targetSlot, attach, apply } = fixture();
     const hand = new TransformNode("Hand", scene);

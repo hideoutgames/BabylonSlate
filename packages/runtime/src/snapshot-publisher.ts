@@ -377,8 +377,9 @@ export class SnapshotPublisher {
       const slotId = retiring[index]!;
       const owner = this.slots.owner(slotId);
       if (!owner) continue;
-      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial });
+      // What the actor leaves behind (its effects) is told first, while the renderer still draws it.
       this.slots.release(slotId);
+      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial });
     }
     this.host.removedActors();
   }

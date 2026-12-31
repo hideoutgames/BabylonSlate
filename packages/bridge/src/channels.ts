@@ -921,11 +921,12 @@ export type CommandMessage =
       }>;
     }
   | {
-      /** Render the actor's local TRS relative to a target bone; null clears it. */
+      /** Render the actor's local TRS relative to a target bone; null clears it, or with `keepPlace` leaves the actor where it was last drawn. */
       type: "attachToBone";
       slotId: number;
       targetSlotId: number | null;
       boneName: string;
+      keepPlace?: true;
     }
   | {
       type: "assignMesh";

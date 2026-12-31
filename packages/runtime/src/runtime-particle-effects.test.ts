@@ -127,6 +127,10 @@ export function ${event}(ctx) {
     expect(commands).toEqual(expect.arrayContaining([
       { type: "setParticlePlaying", actorGuid: guid, componentId: assignment.componentId, playing: false },
     ]));
+    // Only the renderer knows where the bone is: it keeps the effect there, told before the parent's visual goes.
+    const letGo = commands.findIndex((command) => command.type === "attachToBone");
+    expect(commands[letGo]).toEqual({ type: "attachToBone", slotId: assignment.slotId, targetSlotId: null, boneName: "", keepPlace: true });
+    expect(commands.findIndex((command) => command.type === "despawn")).toBeGreaterThan(letGo);
     runtime.applyParticlePlaybackEnded({ type: "particlePlaybackEnded", actorGuid: guid!, componentId: assignment.componentId,
       generation, reason: "stopped" });
     runtime.tick();

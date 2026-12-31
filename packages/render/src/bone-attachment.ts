@@ -12,7 +12,8 @@ import type { SampledAudioPose } from "./snapshot-sync";
 
 type BoneAttachmentCommand = Extract<CommandMessage, { type: "attachToBone" }>;
 export interface BoneAttachment {
-  targetSlotId: number;
+  /** Null once let go in place: the slot stays where it was last drawn. */
+  targetSlotId: number | null;
   boneName: string;
   world: Matrix;
   visualWorld: Matrix;
@@ -62,14 +63,19 @@ function restoreSnapshotPose(binding: BoneAttachmentBinding, slotId: number): vo
 /** Store intent before the model exists; resolving each frame also handles replacements. */
 export function applyAttachToBone(binding: BoneAttachmentBinding, command: BoneAttachmentCommand): void {
   if (command.targetSlotId === null) {
+    const attachment = command.keepPlace && binding.boneAttachments.get(command.slotId);
+    if (attachment && attachment.applied) {
+      attachment.targetSlotId = null;
+      return;
+    }
     restoreSnapshotPose(binding, command.slotId);
     binding.boneAttachments.delete(command.slotId);
     return;
   }
   if (!command.boneName.trim()) return;
   const visited = new Set<number>([command.slotId]);
-  let target: number | undefined = command.targetSlotId;
-  while (target !== undefined) {
+  let target: number | null | undefined = command.targetSlotId;
+  while (target != null) {
     if (visited.has(target)) return;
     visited.add(target);
     target = binding.boneAttachments.get(target)?.targetSlotId;
@@ -150,6 +156,12 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   const attachment = binding.boneAttachments.get(slotId);
   if (!attachment || attachment.frame === frame) return;
   attachment.frame = frame;
+  if (attachment.targetSlotId === null) {
+    // The snapshot's TRS writes made the visual compute its own matrix again, into `visualWorld`.
+    const child = binding.meshes.get(slotId);
+    if (child) drawAt(child, attachment);
+    return;
+  }
   restoreSnapshotPose(binding, slotId);
   attachment.applied = false;
   updateAttachedSlot(binding, attachment.targetSlotId, frame);
@@ -204,13 +216,18 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
   attachment.inverseRotation.multiplyToRef(childRotation, attachment.rotation);
   Matrix.ComposeToRef(attachment.scale, attachment.rotation, attachment.position, attachment.local);
   attachment.local.multiplyToRef(attachment.boneWorld, attachment.world);
-  // Avoid Babylon parenting: disposing a character must not dispose another actor.
-  // Each attachment owns its frozen matrix; snapshot TRS stays unchanged.
-  // A singleton's component pretransform affects only its visual, while the
-  // actor attachment pose remains the source for spatial audio and helpers.
+  drawAt(child, attachment);
+  attachment.applied = true;
+}
+
+/**
+ * Draw `child` at the attachment's world pose. Avoid Babylon parenting: disposing a character must not dispose another
+ * actor. Each attachment owns its frozen matrix; snapshot TRS stays unchanged. A singleton's component pretransform
+ * affects only its visual, while the actor attachment pose remains the source for spatial audio and helpers.
+ */
+function drawAt(child: Mesh, attachment: BoneAttachment): void {
   child.getPivotMatrix().multiplyToRef(attachment.world, attachment.visualWorld);
   child.freezeWorldMatrix(attachment.visualWorld);
-  attachment.applied = true;
 }
 
 const attachPoint = new Vector3();

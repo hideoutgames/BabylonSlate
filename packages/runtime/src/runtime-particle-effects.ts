@@ -42,7 +42,7 @@ interface ParticleEffectsHost {
   destroyActor(actor: Actor): void;
   /** Whether the component's playback is over and reported (`RuntimeParticles.hasEnded`). */
   hasEnded(actorGuid: string, componentGuid: string): boolean;
-  /** `bone` empty detaches from any bone. */
+  /** With no `target`, lets the actor go from its bone, drawn where it was. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
   emit(command: CommandMessage): void;
   reportLog(message: string, severity: LogSeverity, category: string): void;
