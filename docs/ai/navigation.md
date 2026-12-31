@@ -46,7 +46,7 @@ See [NavMesh](../components/nav-mesh.md) for every setting.
 2. Set its **Radius** (default 50), **Height** (default 200), **Max Speed** (default 350 units per second) and **Max Acceleration** (default 800).
 3. Move it from a graph with [Move to](../scripting/class/move-to.md), or from a Behaviour Tree with the [Move to](../scripting/behaviour-tree/move-to.md) or [Move to Blackboard Key](../scripting/behaviour-tree/move-to-blackboard-key.md) task.
 
-Agents steer around each other and face the direction they move. A scene holds up to 128 agents.
+Agents steer around each other and face the direction they move. A scene holds up to 128 agents; one more does not move, and its first move warns.
 
 | Node | Use |
 | --- | --- |

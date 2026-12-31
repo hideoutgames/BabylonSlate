@@ -821,6 +821,15 @@ describe("runtime navmesh import and crowd", () => {
       ]);
     });
 
+    it("warns once per actor beyond the 128 Nav Agents that can walk at once", async () => {
+      const walkers = Array.from({ length: 129 }, (_, i) => hero(`Walker ${i}`, true));
+      const { commands } = await play(walkers, bytes, undefined, 2);
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.too_many_agents [nav-scene] Move to: "Walker 128" does not move because the scene already has 128 Nav Agents, the most that can walk at once.',
+      ]);
+    });
+
     it("warns once when no route connects the actor's part of the NavMesh to the destination", async () => {
       const { commands } = await play([hero("Walker", true, -6 * M)], islands, { x: 6 * M, z: 0 });
 

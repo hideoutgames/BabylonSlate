@@ -600,10 +600,14 @@ class RecastNavigationBackend implements NavigationBackend {
     return ground && Math.hypot(ground.x - position.x, ground.z - position.z) <= radius && Math.abs(ground.y - feet) <= FEET_MARGIN ? ground : null;
   }
 
+  crowdFull(): boolean {
+    return this.agents.size >= CROWD_MAX_AGENTS;
+  }
+
   addAgent(position: NavPoint, params?: NavAgentParams): string {
     this.flushPendingChanges();
     // Detour has no slot for another agent once the crowd is full.
-    if (!this.crowd || this.agents.size >= CROWD_MAX_AGENTS) return "";
+    if (!this.crowd || this.crowdFull()) return "";
     const height = params?.height ?? DEFAULT_NAV_AGENT_PARAMS.height;
     const place = (height / 2 > CROWD_PLACEMENT.y && this.agentGround(position, params)) || position;
     const agent = addCrowdAgent(this.crowd, place, {

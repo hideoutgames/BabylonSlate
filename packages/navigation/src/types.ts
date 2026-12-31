@@ -114,6 +114,8 @@ export type NavigationBackend = {
   agentVelocityInto(id: string, out: NavPoint): boolean;
   /** Actual crowd state and corridor corners; never a fresh path query. */
   agentDebugState(id: string): NavAgentDebugState | null;
+  /** The crowd holds as many agents as it can, so `addAgent` adds no other until one leaves. */
+  crowdFull(): boolean;
   /** The agent is on its way to a target, or at it; Detour drops one that an obstacle covered with no ground near. */
   agentHasTarget(id: string): boolean;
   /** The agent stands on a NavMesh polygon; Detour adds one placed off the mesh, but it never moves. */
