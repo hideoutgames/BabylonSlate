@@ -132,8 +132,9 @@ export class UIControls2DInput {
   /** Whether the control can have the focus, also while its layer is not in the picture yet. */
   private live(target: Target): boolean {
     const { mesh, properties } = target.visual;
+    // A faded one still can, at Opacity 0 too, as a button or a control that its box fades: Visibility is what takes input away.
     return properties.enabled && target.visual.hitTestable && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
-      && properties.opacity * properties.tint[3] > 0 && this.layers().includes(target.layer);
+      && this.layers().includes(target.layer);
   }
 
   private local(target: Target, x: number, y: number): Vector3 | null {

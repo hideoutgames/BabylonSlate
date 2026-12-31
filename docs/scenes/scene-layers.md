@@ -127,6 +127,7 @@ A [2D Panel](../components/2d-panel.md) with no Texture or no User Interface Mat
 - Opaque, cut-out and translucent content fades the same way. A cut-out icon keeps its cut, and its edges fade with the rest.
 - A 2D Mask or 2D Mask Panel still clips what it holds. A Mask Panel's Opacity fades what it clips.
 - A [Post-Processing Panel](../components/post-processing-panel.md)'s content draws faded into the panel's image, so its Material reads the faded content in Scene Color. Its result is drawn as the Material leaves it.
+- Fading changes only what is drawn, as in Unreal: a button or form control at Opacity 0 still takes taps and focus. Set the [Visibility](#visibility) of a menu that has faded out to **Collapsed** or **Hidden**.
 - A script's **Opacity** variable is the element's own value, never the faded result. [Tween 2D Opacity](../scripting/class/tween-2d-opacity.md) animates any element with an Opacity, so tweening a box fades all it holds.
 
 ## Visibility
