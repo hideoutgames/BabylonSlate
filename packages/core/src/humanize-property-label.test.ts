@@ -85,6 +85,11 @@ describe("humanizePropertyLabel", () => {
     expect(["скорость", "ταχύτητα", "élan", "ходьба и бег"].map(humanizePropertyLabel)).toEqual(["Скорость", "Ταχύτητα", "Élan", "Ходьба и Бег"]);
   });
 
+  it("writes iOS and macOS as one word, as the platform lists do", () => {
+    expect(["iOS", "macOS", "macOS Signing", "Notarized macOS game"].map(humanizePropertyLabel)).toEqual(["iOS", "macOS", "macOS Signing", "Notarized macOS Game"]);
+    expect(formatMemberName("onIOS")).toBe("On iOS");
+  });
+
   it("leaves a name typed all in capitals as it was typed, its short words included", () => {
     for (const name of ["GO TO DOOR", "HP PER HIT", "SRGB", "BY", "ÉCRAN À GAUCHE"]) {
       expect(humanizePropertyLabel(name)).toBe(name);
