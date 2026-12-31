@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
+import { createDefaultBehaviourTree, type BtNode } from "@haptic/behaviour-tree";
 import {
   createActor,
   createDefaultSceneLayer,
@@ -105,6 +105,46 @@ describe("runtime behaviour tree evaluation", () => {
     expect(graphState).toMatchObject({ type: "btState", blackboard: { preserved: true } });
     expect(() => JSON.stringify(graphState)).not.toThrow();
     runtime.stop();
+  });
+
+  /** Plays a Selector of a task of `classId` and one that logs "next", for a few updates, with what `scripts` log. */
+  async function playTask(classId: string, scripts: Array<[classId: string, parentClassId: string, source: string]>, node: Partial<BtNode> = {}): Promise<string[]> {
+    const log: string[] = [], tree = createDefaultBehaviourTree("Custom");
+    (globalThis as { __bt?: string[] }).__bt = log;
+    const task = { ...tree.nodes.find((entry) => entry.kind === "task")!, classId };
+    tree.nodes = [{ ...tree.nodes.find((entry) => entry.id === tree.rootId)!, children: ["task", "next"] }, { ...task, id: "task", ...node }, { ...task, id: "next", classId: "Next" }];
+    const runtime = createInProcessRuntime({ seed: 1, dt: 0.1, playScene: aiScene({ treeGuid: "tree" }), behaviourTrees: { tree } });
+    await runtime.loadScripts([...scripts, ["Next", "BTTask", 'export function onActivate(ctx) { globalThis.__bt.push("next"); }']].map(([id, parentClassId, source]) => ({
+      assetGuid: id!, classId: id!, parentClassId: parentClassId!, source: source!, anchors: [],
+      entryPoints: [...source!.matchAll(/export function (\w+)/g)].map(([, event]) => ({ name: event!, event: event!, isAsync: false })),
+    })));
+    runtime.start();
+    runtime.realizePlayWorld();
+    for (let i = 0; i < 3; i++) runtime.tick();
+    runtime.stop();
+    return log;
+  }
+  const logs = (event: string, text = event) => `export function ${event}(ctx) { globalThis.__bt.push("${text}"); }`;
+
+  it.each([
+    ["no event", ""], ["On Abort alone", logs("onAbort")], ["a function alone", "export function reload(ctx) { globalThis.__bt.push('reload'); }"],
+  ])("fails a custom task that has neither On Activate nor On Tick at once, as Unreal does: %s", async (_what, source) => {
+    expect(await playTask("Idle", [["Idle", "BTTask", source]])).toEqual(["next"]);
+  });
+
+  it("runs a custom task that has only On Tick until it finishes", async () => {
+    expect(await playTask("Ticks", [["Ticks", "BTTask", logs("onBtTick")]])).toEqual(["onBtTick", "onBtTick", "onBtTick"]);
+  });
+
+  it("runs the events a custom task, decorator or service inherits from the one it is based on", async () => {
+    const base: [string, string, string] = ["Base", "BTTask", `${logs("onActivate", "base")}\n${logs("onBtTick", "base tick")}`];
+    expect(await playTask("Child", [base, ["Child", "Base", ""]])).toEqual(["base", "base tick", "base tick", "base tick"]);
+    // Its own event stands in for its parent's.
+    expect(await playTask("Child", [base, ["Child", "Base", logs("onActivate", "child")]])).toEqual(["child", "base tick", "base tick", "base tick"]);
+    const no: [string, string, string] = ["No", "BTDecorator", 'export function onEvaluate(ctx) { ctx.returnCondition?.(false); globalThis.__bt.push("no"); }'];
+    expect(await playTask("Base", [base, no, ["StillNo", "No", ""]], { decorators: [{ id: "gate", classId: "StillNo", abort: "none", properties: {} }] as never })).toContain("no");
+    const service: [string, string, string] = ["Looks", "BTService", logs("onBtTick", "looks")];
+    expect(await playTask("Base", [base, service, ["StillLooks", "Looks", ""]], { services: [{ id: "service", classId: "StillLooks", interval: 100, properties: {} }] as never })).toContain("looks");
   });
 
   it("does not give a newly spawned tree the completed state of a despawned actor", async () => {

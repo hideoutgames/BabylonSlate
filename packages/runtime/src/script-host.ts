@@ -1575,6 +1575,12 @@ export class ScriptHost {
   /** Tracks whether the most recent `dispatchEvent` call retained a latent continuation (saved per call via local flag). */
   private lastDispatchLatent = false;
 
+  /** Whether a Behaviour Tree task, decorator or service class has `event`, its own or inherited. */
+  hasBtEvent(classId: string, event: string): boolean {
+    return this.lifecycleScriptsFor(classId, event) !== undefined;
+  }
+
+  /** Runs a Behaviour Tree class's `event`: its own, or the one of the nearest class it is based on. */
   invokeBtEvent(
     classId: string,
     event: string,
@@ -1582,8 +1588,8 @@ export class ScriptHost {
     deltaSeconds: number,
     extras: BtScriptExtras,
   ): boolean {
-    const loaded = this.byClassId.get(classId);
-    if (!loaded || loaded.length === 0) return false;
+    const loaded = this.lifecycleScriptsFor(classId, event);
+    if (!loaded) return false;
     this.dispatchEvent(loaded, event, self, deltaSeconds, 0, undefined, extras);
     return this.lastDispatchLatent;
   }
