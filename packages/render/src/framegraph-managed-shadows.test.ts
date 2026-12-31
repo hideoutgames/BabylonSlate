@@ -10,7 +10,7 @@ import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { normalizeShadowSettings, UNITS_PER_METRE } from "@haptic/core";
+import { normalizeShadowSettings, UNITS_PER_METRE, type ShadowSettings } from "@haptic/core";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { afterEach, expect, it, vi } from "vitest";
 import { setTileBasedGpu } from "./device-profile";
@@ -30,7 +30,7 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
-async function fixture(kind: "point" | "spot" | "sun" = "point", shadows: Parameters<typeof normalizeShadowSettings>[0] = {}) {
+async function fixture(kind: "point" | "spot" | "sun" = "point", shadows: Partial<ShadowSettings> = {}) {
   const engine = new NullEngine();
   engines.push(engine);
   // A shipped Engine's texture limit holds a point light's six tiles in the atlas, and it draws cascades: the sun's
