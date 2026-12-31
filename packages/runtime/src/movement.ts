@@ -89,11 +89,12 @@ function publishValue(component: ActorComponent, name: string, value: number | b
  * Ground that rises adds its speed, but no more than Jump Speed: faster ground outruns the jump, so it is a piston
  * and not a lift, and what is left of its push would hurl the actor away. The actor's own climb up a slope adds to a
  * jump as energy, not as speed, so a ramp helps a jump a little without being a launch ramp. A velocity that a script
- * added upwards adds to the climb as it is. Ground that goes down never takes anything away.
+ * added upwards adds to the climb as it is, and a jump never takes from it: the faster of the two counts. Ground that
+ * goes down never takes anything away.
  */
 function takeOff({ velocity, climb, lift }: MovementState, { jumpSpeed }: MovementProperties, jumped: boolean): number {
-  if (jumped) return Math.hypot(jumpSpeed, climb) + Math.min(lift, jumpSpeed);
-  return velocity.y > 0 ? velocity.y + climb + Math.min(lift, jumpSpeed) : 0;
+  const raised = Math.min(lift, jumpSpeed), launched = velocity.y > 0 ? velocity.y + climb + raised : 0;
+  return jumped ? Math.max(launched, Math.hypot(jumpSpeed, climb) + raised) : launched;
 }
 
 /**

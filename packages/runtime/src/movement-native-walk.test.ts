@@ -219,6 +219,26 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into
 });
 
 describe.each(["3d", "2d"] as const)("Movement without a Rigid Body that is launched or placed in the air on the native %s backend", (kind) => {
+  const LAUNCH = 1225;
+  const apex = async (jumpAt: number, launchAt: number) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 200, {
+      start: Infinity, jumpAt, each: `if (frame === ${launchAt}) ctx.callComponentFunction(motor, "addMovementVelocity", { velocity: { x: 0, y: ${LAUNCH}, z: 0 } });`,
+    });
+    return Math.max(...track.map((sample) => sample.y)) - STAND[1];
+  };
+
+  it("keeps the height of a launch that is faster than a jump when Jump is pressed with it or just after it", async () => {
+    const launched = await apex(-1, 30);
+    // 12.25 m/s upward reach 7.6 m, a jump at the default 6 m/s 1.8 m.
+    expect(launched).toBeGreaterThan(7 * M);
+    expect(await apex(30, 30)).toBeCloseTo(launched, 0);
+    expect(await apex(33, 30)).toBeCloseTo(launched, 0);
+    // A jump alone is still one.
+    const jumped = await apex(30, 1000);
+    expect(jumped).toBeGreaterThan(1.7 * M);
+    expect(jumped).toBeLessThan(1.9 * M);
+  });
+
   it.each([[true, 0], [false, 1]])("falls on from a Teleport with Reset Velocity %s at %s times its speed", async (reset, kept) => {
     const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 50 * M, 0], 80, {
       start: Infinity, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${40 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset});`,
