@@ -89,14 +89,14 @@ describe("Two Bone IK", () => {
 });
 
 describe("Spring Bones", () => {
-  it("sends its Root Bone, cleaned settings and the tick's time step, at Alpha", () => {
+  it("sends its Root Bone, cleaned settings, the tick's time step and the game's time, at Alpha", () => {
     const state = evaluateAnimGraph(controlled(ANIM_CONTROL_SPRING_BONES_TYPE, {
       bone: "Tail1", stiffness: 2, gravity: [0, -9.8], excludeBones: ["Tail5", "", "Tail5"],
       colliders: [{ kind: "capsule", bone: "Hips", length: 0.5 }, { kind: "sphere" }],
       stiffnessCurve: [{ t: 1, value: 0.5 }, { t: 0, value: 1 }], "default:alpha": 0.5,
-    }), null, 1 / 60, {});
+    }), null, 1 / 60, { timeSeconds: 12 });
     const change = state.boneModifiers?.[0];
-    expect(change).toMatchObject({ kind: "springBones", bone: "Tail1", alpha: 0.5, dtSeconds: 1 / 60 });
+    expect(change).toMatchObject({ kind: "springBones", bone: "Tail1", alpha: 0.5, dtSeconds: 1 / 60, timeSeconds: 12 });
     if (change?.kind !== "springBones") throw new Error("expected Spring Bones");
     expect(change.settings).toMatchObject({
       stiffness: 1, damping: 0.1, gravity: [0, -9.8, 0], excludeBones: ["Tail5"], tipLength: 0, planarConstraint: "none",

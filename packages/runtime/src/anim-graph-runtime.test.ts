@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ANIM_CONTROL_LOOK_AT_TYPE,
+  ANIM_CONTROL_SPRING_BONES_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
   ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   createDefaultAnimGraph,
@@ -81,6 +82,23 @@ describe("AnimGraphRuntime", () => {
     // Render holds the bone in place.
     const state = [...emitted].reverse().find((command: CommandMessage) => command.type === "animState");
     expect(state?.type === "animState" ? state.layers?.[0]?.rootMotionBone : undefined).toBe("hips");
+  });
+
+  it("gives the Spring Bones of every actor the game's time, by which their wind gusts, whenever the graph began", () => {
+    const document = createDefaultAnimGraph();
+    const graph = document.stateMachine.states[0]!.stateGraph, output = graph.edges.find((edge) => edge.target === ANIM_POSE_OUTPUT_NODE_ID)!;
+    graph.nodes.push({ id: "tail", type: ANIM_CONTROL_SPRING_BONES_TYPE, position: { x: 0, y: 0 }, data: { bone: "Tail1", windStrength: 100 } });
+    graph.edges.push({ ...output, id: "tail-in", target: "tail", targetHandle: "sourcePose" });
+    Object.assign(output, { source: "tail" });
+    const { actors, emitted, runtime } = setup(document, 2);
+    actors[1]!.components[0]!.setVariable("tickMode", "never");
+    for (let i = 0; i < 3; i++) runtime.tick(0.5);
+    actors[1]!.components[0]!.setVariable("tickMode", "always");
+    emitted.length = 0;
+    runtime.tick(0.5);
+    const times = emitted.flatMap((command) => command.type === "animState" ? command.boneModifiers ?? [] : [])
+      .map((change) => change.kind === "springBones" ? change.timeSeconds : null);
+    expect(times).toEqual([2, 2]);
   });
 
   it("empties no Map of the graphs it runs at each tick", () => {

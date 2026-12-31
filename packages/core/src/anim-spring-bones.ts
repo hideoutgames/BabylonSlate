@@ -108,6 +108,8 @@ export interface AnimSpringBonesChange {
   bone: string;
   alpha: number;
   dtSeconds: number;
+  /** The game's time as the tick ends, by which the wind gusts so that every chain gusts together; the chain's own without it. */
+  timeSeconds?: number;
   settings: AnimSpringBoneSettings;
   masks?: AnimLayerMaskRef[];
   sides?: AnimChangeSide[];
