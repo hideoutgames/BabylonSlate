@@ -506,10 +506,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return next;
   }
 
-  /** A frame runs `steps` fixed steps now: what its scripts moved until here shares them (`PhysicsWorldSync.beginSteps`). */
-  beginSteps(steps: number): void {
-    this.mainSync.beginSteps(steps);
-    for (const { sync } of this.layerWorlds.values()) sync?.beginSteps(steps);
+  /** A frame runs `steps` fixed steps of `stepSeconds` now: what its scripts moved until here shares them (`PhysicsWorldSync.beginSteps`). */
+  beginSteps(steps: number, stepSeconds: number): void {
+    this.mainSync.beginSteps(steps, stepSeconds);
+    for (const { sync } of this.layerWorlds.values()) sync?.beginSteps(steps, stepSeconds);
   }
 
   /** One fixed main-Scene step, the water evaluated at physics water time `waterTime`; Movement motors run inside it. */

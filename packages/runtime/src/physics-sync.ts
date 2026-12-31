@@ -54,6 +54,16 @@ export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTrueP
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
 
+/**
+ * How fast a step takes a kinematic body to where a script moved it, and turns it there: beyond either it is put there.
+ * Both are within what Havok allows a body (`HAVOK_MAX_LINEAR_SPEED`, `HAVOK_MAX_ANGULAR_SPEED`); the Physics page names them.
+ */
+const KINEMATIC_MAX_SPEED = 200 * UNITS_PER_METRE;
+const KINEMATIC_MAX_TURN = 15 * 2 * Math.PI;
+/** What the limits forgive, so a body at just that speed is not put there for the rounding of its pose. */
+const LIMIT_SLACK = 1 + 1e-4;
+const NOTHING_MOVED: ReadonlyMap<Actor, PhysicsTransform> = new Map();
+
 /** The pose `share` of the way from `from` to `to`, turning the shorter way. */
 function posePart({ position: p, rotation }: PhysicsTransform, to: PhysicsTransform, share: number): PhysicsTransform {
   return {
@@ -172,6 +182,7 @@ export class PhysicsWorldSync {
   private readonly poseScratch: unknown[] = [];
   /** The kinematic target each sync writes; backends copy a target, never keep it. */
   private readonly targetScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
+  private readonly standingScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
   /** Reused by every pre-step composition; readback recomposes into its own. */
   private readonly composition = new PhysicsCompositionScratch();
   /** Reused by every dirty pass's chain composition; its poses are copied into `composition`. */
@@ -212,8 +223,9 @@ export class PhysicsWorldSync {
    * so whatever moves the parent meanwhile takes them along.
    */
   private readonly kinematicGoals = new Map<Actor, { bodyId: string; from: PhysicsTransform | null; goal: PhysicsTransform }>();
-  /** The running frame's steps still to come (`beginSteps`). */
+  /** The running frame's steps still to come (`beginSteps`), and how long each is. */
   private stepsLeft = 0;
+  private stepSeconds = 1 / 60;
   private readonly placementBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
   private readonly placed = new FrameMap<Actor, number>();
@@ -750,10 +762,11 @@ export class PhysicsWorldSync {
   /**
    * A frame's `steps` begin. The kinematic bodies its scripts moved until now go there over all of them: the first step
    * alone would hurl what a body carries, and the others leave it hanging. A body that Event Physics Tick or a contact
-   * moves between them goes the whole way in the step that follows.
+   * moves between them goes the whole way in the step that follows, and one too far to reach in them is put there by it.
    */
-  beginSteps(steps: number): void {
+  beginSteps(steps: number, stepSeconds: number): void {
     this.stepsLeft = steps;
+    this.stepSeconds = stepSeconds;
     if (steps <= 1) return;
     /** Where each moved body stands before the first step. */
     const starts = new Map<Actor, PhysicsTransform>();
@@ -769,8 +782,24 @@ export class PhysicsWorldSync {
       const from = parent
         ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]]))
         : pose;
-      if (!samePose(from, goal)) this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, goal });
+      if (samePose(from, goal) || this.outrunsStep(pose, posePart(pose, this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
+      this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, goal });
     }
+  }
+
+  /** Whether a body would have to go or turn faster than a kinematic one may to get from `from` to `to` in one step. */
+  private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position: q, rotation: t }: PhysicsTransform): boolean {
+    const { stepSeconds } = this;
+    if (Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > KINEMATIC_MAX_SPEED * stepSeconds * LIMIT_SLACK) return true;
+    const halfTurn = Math.min(KINEMATIC_MAX_TURN * stepSeconds * LIMIT_SLACK, Math.PI) / 2;
+    return Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) < Math.cos(halfTurn);
+  }
+
+  /** Puts a kinematic body at `pose`, at rest there. */
+  private placeKinematic(bodyId: string, pose: PhysicsTransform): void {
+    if (this.backend.placeBodies) { this.backend.placeBodies([{ bodyId, transform: pose }]); return; }
+    this.backend.teleportBody(bodyId, pose, { velocity: "reset" });
+    this.backend.setBodyTargetTransform(bodyId, pose);
   }
 
   private parentOf(actor: Actor): Actor | undefined {
@@ -1660,12 +1689,13 @@ export class PhysicsWorldSync {
 
   /**
    * Sends a kinematic target when the actor moved or is completing its 1-tick settle
-   * (zeroing Havok's internal kinematic velocity), then skips stationary ticks.
+   * (zeroing Havok's internal kinematic velocity), then skips stationary ticks. One too far to reach is put there.
    */
   private syncKinematicTarget(actorId: string, bodyId: string, world: Transform): void {
     const p = world.position;
     const r = world.rotation;
     const prev = this.kinematicTargets.get(actorId);
+    const pose = physicsPoseInto(world, this.targetScratch);
     if (
       prev &&
       Object.is(prev.px, p.x) && Object.is(prev.py, p.y) && Object.is(prev.pz, p.z) &&
@@ -1673,6 +1703,10 @@ export class PhysicsWorldSync {
     ) {
       if (prev.settleTicks <= 0) return;
       prev.settleTicks--;
+    } else if (this.backend.readBodyTransform(bodyId, this.standingScratch) && this.outrunsStep(this.standingScratch, pose)) {
+      this.placeKinematic(bodyId, pose);
+      this.recordKinematicTargetWritten(actorId, pose);
+      return;
     } else if (prev) {
       prev.px = p.x; prev.py = p.y; prev.pz = p.z;
       prev.rx = r.x; prev.ry = r.y; prev.rz = r.z; prev.rw = r.w;
@@ -1682,7 +1716,7 @@ export class PhysicsWorldSync {
         px: p.x, py: p.y, pz: p.z, rx: r.x, ry: r.y, rz: r.z, rw: r.w, settleTicks: 1,
       });
     }
-    this.backend.setBodyTargetTransform(bodyId, physicsPoseInto(world, this.targetScratch));
+    this.backend.setBodyTargetTransform(bodyId, pose);
   }
 
   private recordKinematicTargetWritten(actorId: string, pose: PhysicsTransform): void {
@@ -1738,6 +1772,7 @@ export class PhysicsWorldSync {
    * are skipped: they would change nothing.
    */
   step(dt: number, world: World, time = 0, gravity = STANDARD_GRAVITY, beforeStep?: () => unknown): void {
+    this.stepSeconds = dt;
     this.moveKinematics();
     if (this.kinematicGoals.size > 0) this.shareKinematicMoves();
     this.syncFromWorld(world);

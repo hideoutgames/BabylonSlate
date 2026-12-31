@@ -99,7 +99,7 @@ A shape that is only for show, or one that others should pass through, needs no 
 A script moves a Kinematic body with a node such as [Set Actor Location](../scripting/class/set-actor-location.md) or [Tween Actor Location](../scripting/class/tween-actor-location.md), a little every frame. The next physics step takes the body to its new place at the speed that needs, so a lift carries the Dynamic bodies on it and a door pushes those in its way. Nothing stops the body itself, not even a wall.
 
 - A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, use [Teleport](../scripting/class/teleport.md), which pushes nothing and leaves what stood on the body behind.
-- In 3D a body moved further than 200 meters per second allows (about 3.3 meters in one step) is put at its new place, as a Teleport does.
+- A body that would have to go faster than 200 meters per second to get to its new place, or turn faster than 15 turns per second, is put there instead, as a Teleport does. At the default **Physics Rate** of 60, that is further than 3.33 meters or more than 90 degrees in one step.
 
 ## Scene Layers
 
