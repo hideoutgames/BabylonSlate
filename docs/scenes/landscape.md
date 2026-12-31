@@ -52,7 +52,7 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 | Setting | Description |
 | --- | --- |
 | Radius | Brush size, in centimetres. Default 400. |
-| Density | Instances per square metre. Default 0.25. |
+| Density | How many of the group's instances the painted ground holds per square metre, counting those already there: painting over it again fills only what is missing. **Minimum Spacing** can keep it lower. Default 1. |
 | Minimum Spacing | Closest distance between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface, in degrees, that receives foliage. Default 60. |
 | Align to Surface | Tilts instances to match the ground. On by default. |

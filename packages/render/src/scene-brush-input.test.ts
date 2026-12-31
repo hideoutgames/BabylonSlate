@@ -44,7 +44,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
   const state: SceneBrushState = {
     scene: initial, mode, enabled: true, landscapeSelection: "land/surface", landscapeTool: "raise",
     landscapeBrush: { tool: "raise", radius: 4 * M, strength: options.strength ?? 1, falloff: 0.5, height: 0, layer: 0 },
-    foliageTool: "paint", foliageBrush: { radius: 3 * M, density: 1, spacing: 0.5 * M, maxSlope: 60, alignToNormal: true, randomYaw: true },
+    foliageTool: "paint", foliageBrush: { radius: 3 * M, density: 1 / (M * M), spacing: 0.5 * M, maxSlope: 60, alignToNormal: true, randomYaw: true },
     group: { id: "trees", name: "Trees", models: ["oak", "pine"].map((modelGuid) => ({ modelGuid, materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120 * M, fadeRange: 15 * M, shadowDistance: 45 * M })) },
   };
   const committed: SerializedScene[] = [];
@@ -215,6 +215,45 @@ it("paints mixed Models as one component per stroke and erases them together wit
   expect(f.state.scene!.actors).toHaveLength(1);
   f.state.scene = painted; f.sync.apply(painted);
   expect(f.sync.meshForComponent(painted.actors[1]!.id, components[0]!.id)).not.toBeNull();
+});
+
+/** The painted instances' places in metres, every stroke's. */
+const plantsOf = (scene: SerializedScene) => scene.actors.flatMap((actor) => actor.components).filter((component) => component.classId === "FoliageComponent")
+  .flatMap((component) => parseFoliageProperties(component.properties).batches).flatMap(({ transforms }) => Array.from({ length: transforms.length / FOLIAGE_FLOATS_PER_INSTANCE }, (_, i) =>
+    [transforms[i * FOLIAGE_FLOATS_PER_INSTANCE]! / M, transforms[i * FOLIAGE_FLOATS_PER_INSTANCE + 2]! / M] as const));
+
+it.each([[0.5, 32], [1, 64], [2, 128]])("plants a drag's ground at %s instances per square metre, and a second drag over it hardly any more", async (density, expected) => {
+  const f = fixture("foliage");
+  f.state.foliageBrush.density = density / (M * M);
+  const drag = async () => {
+    f.pointer("pointerdown", -9, 0);
+    for (let x = -8; x <= 9; x += 1) f.pointer("pointermove", x, 0);
+    f.pointer("pointerup", 9, 0);
+    await Promise.resolve();
+    // Of the painted strip, the 16 m by 4 m every part of which the brush passed over whole.
+    return plantsOf(f.state.scene!).filter(([x, z]) => Math.abs(x) <= 8 && Math.abs(z) <= 2).length;
+  };
+  const first = await drag();
+  expect(Math.abs(first - expected)).toBeLessThan(expected * 0.25);
+  await Promise.resolve(); await Promise.resolve();
+  expect(await drag()).toBeLessThan(expected * 1.35);
+});
+
+it("plants a click at its Density, keeping Minimum Spacing, and one instance at least", async () => {
+  const f = fixture("foliage");
+  f.state.foliageBrush.density = 2 / (M * M);
+  f.pointer("pointerdown"); f.pointer("pointerup");
+  await Promise.resolve();
+  // 28.3 square metres.
+  const plants = plantsOf(f.state.scene!);
+  expect(Math.abs(plants.length - 57)).toBeLessThanOrEqual(2);
+  for (const [i, [x, z]] of plants.entries()) for (const [ox, oz] of plants.slice(0, i)) expect(Math.hypot(x - ox, z - oz)).toBeGreaterThan(0.49);
+  f.state.scene = f.initial; f.sync.apply(f.initial);
+  await Promise.resolve(); await Promise.resolve();
+  f.state.foliageBrush = { ...f.state.foliageBrush, density: 0.01 / (M * M) };
+  f.pointer("pointerdown", 5, 0); f.pointer("pointerup", 5, 0);
+  await Promise.resolve();
+  expect(plantsOf(f.state.scene!)).toHaveLength(1);
 });
 
 it.each([
