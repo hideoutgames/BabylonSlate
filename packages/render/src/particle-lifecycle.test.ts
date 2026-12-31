@@ -1205,6 +1205,18 @@ describe("Spawn Emitter", () => {
     await until(scene, frame, () => spawned()!.isStopping());
   });
 
+  it("emits none of a spawned Emitter's burst once its component is hidden", async () => {
+    const flash = basic({ emitter: { loop: "once", duration: 0.5 }, initialize: { lifetime: { mode: "constant", value: 9 } },
+      spawn: { rate: { mode: "constant", value: 0 }, bursts: { enabled: true, entries: [{ time: 0, count: 12 }] } } });
+    const { service, scene, frame } = spawnService(firing({ limit: 1 }), { spark: flash });
+    await vi.waitFor(() => expect(scene.particleSystems[0]!.isStarted()).toBe(true));
+    const spawned = () => scene.particleSystems[1] as ParticleSystem | undefined;
+    // Its burst waits for the frame that hides it.
+    await until(scene, frame, () => (spawned()?.manualEmitCount ?? 0) > 0);
+    service.handleCommand({ type: "setParticleHidden", slotId: 1, actorGuid: "actor", componentId: "particle", hidden: true });
+    expect(births(scene, spawned()!, 5)).toEqual([0, 0, 0, 0, 0]);
+  });
+
   it("plays a spawned Emitter at the scale of the slot that spawned it", async () => {
     const { scene, frame } = spawnService(firing({ limit: 1 }));
     const parent = scene.particleSystems[0] as ParticleSystem;

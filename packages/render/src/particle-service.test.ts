@@ -1117,6 +1117,41 @@ describe("ParticleService", () => {
         expect(frames).toBeLessThanOrEqual(Math.ceil(duration / seconds) + 1);
       });
 
+    // A run of three frames with bursts due in its first and its last, hidden from its first, second or last frame on.
+    it.each([false, true].flatMap((gpu) => [1, 2, 3].map((from) => [gpu, from] as const)))(
+      "emits nothing of a Once run while it is hidden, and ends it on time (GPU %s, hidden from frame %s)", async (gpu, from) => {
+        let hidden = false;
+        const { scene, service, assign, frame, state } = host({ gpu, slotHidden: () => hidden });
+        service.setLibrary(library({ "em-1": basic({ emitter: { loop: "once", duration: 0.25 }, initialize: { lifetime: { mode: "constant", value: 9 } },
+          spawn: { rate: { mode: "constant", value: 60 }, bursts: { enabled: true, entries: [{ time: 0, count: 10 }, { time: 0.2, count: 7 }] } } }) }));
+        scene.getAnimationRatio = () => 6;
+        assign();
+        const system = scene.particleSystems[0] as ParticleSystem | GPUParticleSystem;
+        await vi.waitFor(() => expect(system.isStarted()).toBe(true));
+        let frameId = 1;
+        scene.getFrameId = () => frameId;
+        const unseen: { waiting: number; born: number }[] = [], stopped = vi.fn();
+        system.onStoppedObservable.add(stopped);
+        const draw = scene.onBeforeRenderObservable.add(() => {
+          frameId += 1;
+          const waiting = system.manualEmitCount, out = system.getActiveCount();
+          // Babylon steps a hidden emitter's system too; a GPU one takes its count only when it is drawn.
+          system.animate();
+          if (hidden) unseen.push({ waiting, born: system.getActiveCount() - out });
+          else if (gpu) system.manualEmitCount = waiting > -1 ? 0 : -1;
+        });
+        for (let at = 1; at <= 3; at += 1) {
+          hidden = at >= from;
+          expect(stopped).not.toHaveBeenCalled();
+          frame();
+        }
+        scene.onBeforeRenderObservable.remove(draw);
+        // A waiting count of -1 would emit at the Spawn Rate.
+        expect(unseen).toEqual(Array.from({ length: 4 - from }, () => ({ waiting: 0, born: 0 })));
+        expect(stopped).toHaveBeenCalledTimes(1);
+        expect(["draining", "ready-stopped"]).toContain(state());
+      });
+
     it("bursts a Particle Graph slot through the same manual emission and resumes its Emit Rate", async () => {
       const { scene, service, assign, frame } = host();
       service.setLibrary(library({ graph: graph() }));
