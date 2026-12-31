@@ -4170,8 +4170,9 @@ function initializeEngine(
           uiControls.syncValue(mesh, command.answers);
           if (command.focusRefused) uiControls.refuseFocus(mesh);
           if (command.editing === "end") uiControls.endEditing(mesh);
-          else if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
-          if (command.expanded !== undefined && acceptsGameInput()) uiControls.syncExpanded(mesh, command.expanded);
+          // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.
+          else if (command.focused !== undefined) uiControls.syncFocus(mesh, command.focused, acceptsGameInput() ? command.editing : undefined);
+          if (command.expanded !== undefined) uiControls.syncExpanded(mesh, command.expanded);
         }
         scheduler.invalidate("asset");
       }

@@ -115,7 +115,12 @@ const SCRIPT = `
   export function Hide(ctx) { ctx.setElementVisibility(find(ctx, "field"), "hidden"); }
   export function Show(ctx) { ctx.setElementVisibility(find(ctx, "field"), "visible"); }
 `;
+const LABEL_SCRIPT = `${SCRIPT}
+  export function Rebuild(ctx) { const label = find(ctx, "label"); ctx.setVariableOn(label, "size", ctx.getVariableFrom(label, "size") + 1); }
+  export function FocusList(ctx) { call(ctx, "list", "setFocusTarget"); }
+`;
 const NUMBER: More = ["number", "2DNumericInputComponent", 0, { value: 7, max: 100, step: 1 }];
+const LIST: More = ["list", "2DDropdownComponent", 0, { options: ["a", "b", "c"], selectedIndex: 0 }];
 
 describe("controls and a game that hear each other late", () => {
   it("opens a chat field again whose submit gave the input to the Scene", async () => {
@@ -164,6 +169,19 @@ describe("controls and a game that hear each other late", () => {
     game.deliver();
     expect(game.component("field").getVariable("focused")).toBe(true);
     expect(game.editor()).not.toBeNull();
+  });
+
+  it("works the control the game focused and the list it opened while the view was paused", async () => {
+    const game = await conversation(LABEL_SCRIPT, [], [LIST]);
+    const activate = () => { for (const held of [1, 0]) { game.runtime.pushInput([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0, 0], buttons: [held] }]); game.runtime.tick(); } };
+    game.run("FocusSlider"); game.tick();
+    game.handle.setPaused(true);
+    game.run("FocusList"); activate();
+    game.handle.setPaused(false); game.tick();
+    game.key("ArrowDown"); game.deliver();
+    expect([game.visual("list").expanded, game.component("list").getVariable("selectedIndex"), game.component("slider").getVariable("value")]).toEqual([true, 1, 0]);
+    activate();
+    expect(game.visual("list").expanded).toBe(false);
   });
 });
 
