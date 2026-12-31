@@ -85,6 +85,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Arctangent 2 (Radians)](arctangent-2.md) | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
 | [Ceiling](ceiling.md) | Rounds the input up to the nearest whole number. |
 | [Clamp](clamp.md) | Limits a value so that it stays between a minimum and a maximum. |
+| [Constant Bias Scale](constant-bias-scale.md) | Adds Bias to Value, then multiplies by Scale. |
 | [Cosine (Degrees)](cosine-degrees.md) | Returns the cosine of an angle in degrees. |
 | [Cosine (Radians)](cosine.md) | Returns the cosine of an angle in radians. |
 | [Degrees to Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
@@ -95,6 +96,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Fraction](fraction.md) | Returns the part of the input after the decimal point. |
 | [Inverse Square Root](inverse-square-root.md) | Returns 1 divided by the square root of Value. |
 | [Logarithm](logarithm.md) | Returns the natural logarithm of the input. |
+| [Logarithm (Base 10)](logarithm-base-10.md) | Returns the base-10 logarithm of Value. |
 | [Logarithm (Base 2)](logarithm-base-2.md) | Returns the base-2 logarithm of Value. |
 | [Maximum](maximum.md) | Returns the larger of two values, component by component. |
 | [Minimum](minimum.md) | Returns the smaller of two values, component by component. |
@@ -145,6 +147,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Equal](equal.md) | Returns 1 where A equals B and 0 where it does not. |
 | [Greater or Equal](greater-or-equal.md) | Returns 1 where A is greater than or equal to B and 0 otherwise. |
 | [Greater Than](greater-than.md) | Returns 1 where A is greater than B and 0 otherwise. |
+| [If](if.md) | Compares A and B, and returns the value given for greater, equal or less. |
 | [Less or Equal](less-or-equal.md) | Returns 1 where A is less than or equal to B and 0 otherwise. |
 | [Less Than](less-than.md) | Returns 1 where A is less than B and 0 otherwise. |
 | [Not](not.md) | Returns 0 where Value is true and 1 where it is not. |

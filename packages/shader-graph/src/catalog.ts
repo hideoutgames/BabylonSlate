@@ -138,6 +138,8 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "math.exp2": ["exp2","exp2(x)","2^x"],
   "math.log": ["log","ln","log(x)","ln(x)"],
   "math.log2": ["log2","log2(x)"],
+  "math.log10": ["log10","log10(x)","decimal logarithm"],
+  "math.biasScale": ["bias","scale and bias","(x + bias) * scale","pack normal"],
   "math.sqrt": ["√","sqrt","sqrt(x)","√x"],
   "math.inverseSqrt": ["inversesqrt","rsqrt","1/sqrt(x)","1/√x"],
   "math.abs": ["abs","abs(x)","|x|"],
@@ -171,6 +173,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "vector.length": ["magnitude","length(x)"],
   "vector.cross": ["cross","cross(a,b)","a × b"],
   "logic.select": ["if","branch","ternary","switch","condition ? a : b"],
+  "logic.if": ["compare","branch","switch","a > b","a = b","a < b"],
   "logic.equal": ["=","==","===","a == b","compare"],
   "logic.notEqual": ["!=","!==","≠","a != b","compare"],
   "logic.lessThan": ["<","a < b","compare"],
@@ -746,6 +749,7 @@ const MATH_NODES: MaterialNodeDefinition[] = [
   unaryGeneric("math.exp2", "Exponential (Base 2)", "Math", 2),
   unaryGeneric("math.log", "Logarithm", "Math", 2, 1),
   unaryGeneric("math.log2", "Logarithm (Base 2)", "Math", 2, 1),
+  unaryGeneric("math.log10", "Logarithm (Base 10)", "Math", 2, 1),
   unaryGeneric("math.sqrt", "Square Root", "Math", 2),
   unaryGeneric("math.inverseSqrt", "Inverse Square Root", "Math", 2, 1),
   unaryGeneric("math.abs", "Absolute"),
@@ -772,6 +776,8 @@ const MATH_NODES: MaterialNodeDefinition[] = [
     3,
     { edgeB: 1 },
   ),
+  // Its defaults turn -1 to 1 into 0 to 1.
+  generic("math.biasScale", "Constant Bias Scale", "Math", ["value", "bias", "scale"], 1, { bias: 1, scale: 0.5 }),
   generic("math.remap", "Remap", "Math", ["value", "fromMin", "fromMax", "toMin", "toMax"], 3, { fromMax: 1, toMax: 1 }),
   {
     // Unreal's SphereMask with Hardness 0 to 1: saturate((1 - |A - B| / Radius) / (1 - Hardness)), 1 at B, 0 at Radius.
@@ -957,6 +963,21 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
       { id: "condition", name: "Condition", type: GENERIC, defaultValue: [0] },
       { id: "whenTrue", name: "When True", type: GENERIC, defaultValue: [0] },
       { id: "whenFalse", name: "When False", type: GENERIC, defaultValue: [0] },
+    ],
+    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+  },
+  {
+    type: "logic.if",
+    title: "If",
+    category: "Logic",
+    cost: 1,
+    inputs: [
+      { id: "a", name: "A", type: FLOAT, defaultValue: [0] },
+      { id: "b", name: "B", type: FLOAT, defaultValue: [0] },
+      { id: "greater", name: "A > B", type: GENERIC, defaultValue: [0] },
+      // No default: unwired, A = B gives what A > B does.
+      { id: "equal", name: "A = B", type: GENERIC },
+      { id: "less", name: "A < B", type: GENERIC, defaultValue: [0] },
     ],
     outputs: [{ id: "out", name: "Out", type: GENERIC }],
   },

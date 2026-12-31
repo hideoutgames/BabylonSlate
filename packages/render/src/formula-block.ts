@@ -1,0 +1,53 @@
+import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
+import type { NodeMaterialBlockConnectionPointTypes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
+import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
+import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
+
+/** GLSL for one output over the inputs' variable names, in pin order. */
+export type Formula = (...inputs: string[]) => string;
+
+/** GLSL functions a formula calls: a name of its own for each, and the source. */
+export interface FormulaHelper { name: string; source: string }
+
+/** A node that is one formula, in whichever stage reads it. */
+export class FormulaBlock extends NodeMaterialBlock {
+  private readonly formula: Formula;
+  private readonly helper: FormulaHelper | undefined;
+  constructor(
+    name: string,
+    inputs: Readonly<Record<string, NodeMaterialBlockConnectionPointTypes>>,
+    output: NodeMaterialBlockConnectionPointTypes,
+    formula: Formula,
+    helper?: FormulaHelper,
+  ) {
+    super(name, NodeMaterialBlockTargets.Neutral);
+    this.formula = formula;
+    this.helper = helper;
+    for (const [pin, type] of Object.entries(inputs)) this.registerInput(pin, type);
+    // Its variable takes this name, and `out` is a word GLSL keeps for itself.
+    this.registerOutput("result", output);
+  }
+  get output() { return this._outputs[0]!; }
+  override getClassName(): string { return "FormulaBlock"; }
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    super._buildBlock(state);
+    if (this.helper) state._emitFunction(this.helper.name, `${this.helper.source}\n`, `// ${this.name}`);
+    state.compilationString += `${state._declareOutput(this.output)} = ${this.formula(...this._inputs.map((input) => input.associatedVariableName))};\n`;
+    return this;
+  }
+}
+
+/**
+ * Formulas whose GLSL reads the same for a Float and for each channel of a vector, by node type. A Float stands for
+ * every channel of a wider value, so every operand has the output's width.
+ */
+export const CHANNEL_FORMULAS = {
+  // ln(v) / ln(10).
+  "math.log10": { pins: ["value"], formula: (v) => `log(${v}) * 0.4342944819` },
+  "math.biasScale": { pins: ["value", "bias", "scale"], formula: (v, bias, scale) => `(${v} + ${bias}) * ${scale}` },
+} as const satisfies Record<string, { pins: readonly string[]; formula: Formula }>;
+
+/** If: `equal` where A and B are within 0.00001 of each other, else `greater` or `less`; without `equal`, `greater` too where they are the same. */
+export const ifFormula = (equalWired: boolean): Formula => equalWired
+  ? (a, b, greater, equal, less) => `(abs(${a} - ${b}) > 0.00001 ? (${a} >= ${b} ? ${greater} : ${less}) : ${equal})`
+  : (a, b, greater, less) => `(${a} >= ${b} ? ${greater} : ${less})`;

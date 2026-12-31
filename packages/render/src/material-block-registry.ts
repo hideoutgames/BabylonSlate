@@ -3,6 +3,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
+import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, type Formula, type FormulaHelper } from "./formula-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -532,6 +533,25 @@ const blendOverlayAdapter = componentwise(({ name }) => {
   };
 });
 
+/** A node that is one formula over `pins`, each of the type given for it. */
+function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helper?: FormulaHelper): BlockRealization {
+  const types = Object.fromEntries(Object.entries(pins).map(([pin, type]) => [pin, babylonTypeFor(type)]));
+  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helper);
+  return single(block, Object.fromEntries(Object.keys(pins).map((pin) => [pin, block.getInputByName(pin)!])), { out: block.output });
+}
+
+/** The nodes that are one formula per channel, each operand at the node's resolved width. */
+const CHANNEL_FORMULA_ADAPTERS = Object.fromEntries(Object.entries(CHANNEL_FORMULAS).map(([type, { pins, formula }]): [string, BlockAdapter] => [
+  type,
+  ({ name, operation }) => formulaBlock(name, Object.fromEntries(pins.map((pin) => [pin, operation.resolvedType])), operation.resolvedType, formula),
+]));
+
+/** If leaves its A = B pin out where nothing sets it: A counts as the greater then. */
+const ifAdapter: BlockAdapter = ({ name, operation }) => {
+  const type = operation.resolvedType, equal = operation.inputs.equal !== undefined;
+  return formulaBlock(name, { a: "float", b: "float", greater: type, ...(equal ? { equal: type } : {}), less: type }, type, ifFormula(equal));
+};
+
 const dotAdapter: BlockAdapter = (context) =>
   binary(context.operation.resolvedType === "float" ? MultiplyBlock : DotBlock)(context);
 
@@ -834,6 +854,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.exp2": trigonometry(TrigonometryBlockOperations.Exp2),
   "math.log": trigonometry(TrigonometryBlockOperations.Log),
   "math.log2": log2Adapter,
+  ...CHANNEL_FORMULA_ADAPTERS,
   "math.sqrt": trigonometry(TrigonometryBlockOperations.Sqrt),
   "math.inverseSqrt": inverseSqrtAdapter,
   "math.abs": trigonometry(TrigonometryBlockOperations.Abs),
@@ -964,6 +985,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return { blocks: test.blocks, inputs: { value: test.input }, outputs: { out: test.output } };
   }),
   "logic.select": selectAdapter,
+  "logic.if": ifAdapter,
   "derivative.ddx": ({ name }) => {
     const block = new DerivativeBlock(name);
     return single(block, { value: block.input }, { out: block.dx });
