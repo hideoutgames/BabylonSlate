@@ -1,3 +1,4 @@
+import type { ScriptBundleEntry } from "@haptic/bridge";
 import { isEditorOnlyAsset, isFunctionLibraryClass, type SerializedGraph } from "@haptic/core";
 import { EngineObject, hydrateClassVariableValue, type ClassRegistry } from "@haptic/object-model";
 import type { CompiledScript, ScriptHost } from "@haptic/runtime";
@@ -98,11 +99,22 @@ export function createEditorUtilityObjects(
 }
 
 /**
+ * What the compiled `scripts` run, as text: equal for two compiles that would run the same. Left out is what only
+ * names their authoring for diagnostics: the class, the anchors and each entry's node and title.
+ */
+export function editorUtilityScriptsKey(scripts: readonly ScriptBundleEntry[]): string {
+  return JSON.stringify(scripts.map((script) => ({
+    ...script, className: undefined, anchors: undefined,
+    entryPoints: script.entryPoints?.map((entry) => ({ ...entry, nodeId: undefined, graphId: undefined, title: undefined })),
+  })));
+}
+
+/**
  * What the Output Log says of a listed class that has no script to run: one that does not compile, and one whose asset is
  * gone or no longer an Editor Utility Object.
  */
 export const editorUtilityNotStartedMessage = (classId: string) =>
-  `Editor Utility Object ${classId} did not start: it is missing or does not compile. Open it to see its errors and reopen the project, or remove it from the list in Project Settings > General.`;
+  `Editor Utility Object ${classId} did not start: it is missing or does not compile. Open it to fix its errors and choose Restart Tools in the toolbar, or remove it from the list in Project Settings > General.`;
 
 /** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(

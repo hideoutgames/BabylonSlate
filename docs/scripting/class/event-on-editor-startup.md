@@ -14,6 +14,6 @@ Runs when the editor starts the project's Editor Utility Objects.
 
 ## Notes
 
-- Runs each time the project opens, and again when the list of Editor Utility Objects changes.
+- Runs each time the project opens, and again when the list of Editor Utility Objects changes or you choose [Restart Tools](../editor-scripting.md#create-an-editor-utility-object).
 - Only in Editor Utility Object classes. It never runs in Play or in exported games.
 - Editor Utility graphs only.
