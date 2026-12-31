@@ -281,10 +281,12 @@ function sameButText(previous: AssignMeshCommand, next: AssignMeshCommand): bool
     sameJsonObject(part, after[index]!, partTextCarrier) && sameButTextContent(part.text2d, after[index]!.text2d));
 }
 
-const visibilityCarriers: ReadonlySet<string> = new Set(["hidden", "parts"]);
-const partVisibility: ReadonlySet<string> = new Set(["hidden"]);
+/** How an assignment's visual takes pointers (`stampOverlayPick`), which Visibility changes with what it hides. */
+const pickFields = ["hitTest", "hasButton", "buttonComponentId", "notHitTestable"] as const;
+const visibilityCarriers: ReadonlySet<string> = new Set(["hidden", "parts", ...pickFields]);
+const partVisibility: ReadonlySet<string> = new Set(["hidden", "pick"]);
 
-/** Whether two assignments ask for the same visual but for which of its components are hidden. */
+/** Whether two assignments ask for the same visual but for which of its components are hidden and how they take pointers. */
 function sameButVisibility(previous: AssignMeshCommand, next: AssignMeshCommand): boolean {
   if (!sameJsonObject(previous, next, visibilityCarriers)) return false;
   const before = previous.parts, after = next.parts;
@@ -293,8 +295,8 @@ function sameButVisibility(previous: AssignMeshCommand, next: AssignMeshCommand)
 }
 
 /**
- * A command that only hides or shows components (Set Visibility) does so in the visual the slot shows or is preparing,
- * whose preparation goes on. False when it asks for more.
+ * A command that only hides or shows components or changes how they take pointers (Set Visibility) does so in the
+ * visual the slot shows or is preparing, whose preparation goes on. False when it asks for more.
  */
 function showComponentsInPlace(scene: Scene, binding: SnapshotSceneBinding, command: AssignMeshCommand): boolean {
   const { slotId } = command;
@@ -304,10 +306,24 @@ function showComponentsInPlace(scene: Scene, binding: SnapshotSceneBinding, comm
   const next = componentAssignmentsOf(command);
   for (const [componentId, assigned] of componentAssignmentsOf(current)) assigned.hidden = next.get(componentId)!.hidden;
   const prepared = pendingVisualReplacement(binding, slotId);
+  if (writePicks(current, command)) {
+    for (const root of new Set([binding.meshes.get(slotId), prepared])) if (root && !root.isDisposed()) stampOverlayPick(root, current);
+  }
   const loadsInto = !prepared && materialPreparationRestarts(binding).has(slotId);
   if (prepared || loadsInto) hideWaitingComponents(binding, current);
   if (!loadsInto) applyComponentVisibility(binding, prepared ?? binding.meshes.get(slotId)!, current);
   return true;
+}
+
+/** Writes how `next` and its parts take pointers into `current`, which has the same parts; whether that changed it. */
+function writePicks(current: AssignMeshCommand, next: AssignMeshCommand): boolean {
+  let changed = false;
+  for (const field of pickFields) if (current[field] !== next[field]) { Object.assign(current, { [field]: next[field] }); changed = true; }
+  for (const [index, part] of (current.parts ?? []).entries()) {
+    const pick = next.parts![index]!.pick;
+    if (!sameJson(part.pick, pick)) { part.pick = pick; changed = true; }
+  }
+  return changed;
 }
 
 const sortingFields = ["sortingLayer", "orderInLayer"] as const;

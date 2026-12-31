@@ -367,7 +367,7 @@ describe("SceneLayer controls", () => {
     applyAssignMesh(layer.scene, binding, { ...command, hitTest: "ignore", notHitTestable: true });
     applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, selectedIndex: 1 } } });
     expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([0, 0]);
-    applyAssignMesh(layer.scene, binding, command);
+    applyAssignMesh(layer.scene, binding, { ...command, hitTest: "block", notHitTestable: undefined });
     expect(hits()).toHaveLength(1);
   });
 
