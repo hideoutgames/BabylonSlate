@@ -71,7 +71,7 @@ Without a Rigid Body, or with a Kinematic one:
 - A slope steeper than Max Slope Angle stops the actor like a wall. In 3D and 2D, an actor that lands on one slides down it and cannot jump. Where steep surfaces hold it between them, as in a notch or a narrow shaft, it stands and can jump out.
 - The actor walks up steps of up to about 15 cm at the default settings. The limit grows with **Radius** and **Max Slope Angle**: it is roughly Radius × (1 − cos Max Slope Angle). A higher step stops it like a wall.
 - The actor fits through a passage exactly as high or as wide as its capsule.
-- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop of more than about 25 cm at the default settings makes it fall: that is **Ground Snap Distance** and the height of a step it walks up, together.
+- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. At the default settings a drop of up to about 25 cm keeps it on the ground: that is **Ground Snap Distance** and the height of a step it walks up, together. A drop of 30 cm makes it fall.
 - When input stops, the actor stands still on the slope.
 - **Velocity** has no Y part while the actor is on the ground, even on a slope.
 
