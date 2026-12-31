@@ -20,6 +20,7 @@ const blend = (mode: string, value: number, expected: (a: number, b: number) => 
 /** The linear sRGB of a published point of the Planckian locus (CIE 1931 x, y), as bright as a black body is at `kelvin`. */
 const glowing = (kelvin: number, x: number, y: number) => [[3.2404542, -1.5371385, -0.4985314], [-0.969266, 1.8760108, 0.041556], [0.0556434, -0.2040259, 1.0572252]]
   .map(([r, g, b]) => (r! * x / y + g! + b! * (1 - x - y) / y) * (0.0004 * kelvin) ** 4);
+const turned = Math.PI / 6;
 
 const ROWS: Row[] = [
   ["Logarithm (Base 10)", wide("math.log10", "value", [0.01, 1, 1000], {}, [-4, 4]), [-2, 0, 3]],
@@ -54,6 +55,15 @@ const ROWS: Row[] = [
     blend("blendLinearLight", value, (a, b) => b > 0.5 ? a + 2 * (b - 0.5) : a + 2 * b - 1),
     blend("blendPinLight", value, (a, b) => b > 0.5 ? Math.max(a, 2 * (b - 0.5)) : Math.min(a, 2 * b)),
   ]),
+  ["Two Sided Sign outside", one("input.twoSidedSign", {}, [-1, 1], "sign"), [1, 1, 1]],
+  ["Two Sided Sign inside", one("input.twoSidedSign", {}, [-1, 1], "sign", { rotation: [0, Math.PI, 0] }), [-1, -1, -1]],
+  ["Two Sided Sign outside, mirrored", one("input.twoSidedSign", {}, [-1, 1], "sign", { scale: [-1, 1, 1] }), [1, 1, 1]],
+  ["Object Orientation", one("input.objectOrientation", {}, [-1, 1], "up", { rotation: [turned, 0, 0], scale: [1, 3, 1], position: [0, 4, 0] }), [0, Math.cos(turned), Math.sin(turned)]],
+  ["Object Scale", one("input.objectScale", {}, [0, 4], "scale", { rotation: [turned, 0.4, 0], scale: [1, 3, 2] }), [1, 3, 2]],
+  // The camera looks along +Z at a plane that faces it: the view comes straight back.
+  ["Reflection Vector", one("input.reflectionVector", {}, [-1, 1], "direction"), [0, 0, -1]],
+  ["Reflection Vector off a tilted plane", one("input.reflectionVector", {}, [-1, 1], "direction", { rotation: [turned, 0, 0] }), [0, Math.sin(2 * turned), -Math.cos(2 * turned)]],
+  ["Reflection Vector off a Normal of its own", one("input.reflectionVector", { normal: [0, 2, -2] }, [-1, 1], "direction"), [0, 1, 0]],
 ];
 
 test("the maths, blend, color and object nodes give the values their pages say", async ({ page }) => {

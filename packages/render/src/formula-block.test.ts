@@ -4,6 +4,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, type MaterialDomain } from "@haptic/shader-graph";
 import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, type Formula } from "./formula-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 
 const dispose: Array<() => void> = [];
 afterEach(() => { while (dispose.length) dispose.pop()!(); });
@@ -94,5 +95,17 @@ describe("nodes of one formula", () => {
   it("declares the turn once for a Material that shifts two hues", async () => {
     const material = await compile("color.hueShift", "postProcess", "out", "color", true);
     expect(material.compiledShaders.split("vec3 hapticRotateAboutAxis(").length - 1).toBe(1);
+  });
+
+  it("works an object's axes out per vertex, where an instance has its own matrix, and its side per pixel", async () => {
+    for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
+      const material = await compile(type, "surface", output);
+      const block = material.attachedBlocks.find((entry): entry is MeshAxesBlock => entry instanceof MeshAxesBlock)!;
+      const [vertex, fragment] = material.compiledShaders.split("// Fragment shader") as [string, string];
+      const assigned = `${block[output].associatedVariableName} = `;
+      expect([vertex.includes(assigned), fragment.includes(`world[`)], type).toEqual([true, false]);
+    }
+    const material = await compile("input.twoSidedSign", "surface", "sign");
+    expect(material.attachedBlocks.some((entry) => entry instanceof TwoSidedSignBlock)).toBe(true);
   });
 });

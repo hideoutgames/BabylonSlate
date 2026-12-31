@@ -4,6 +4,7 @@ import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality"
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, type Formula, type FormulaHelper } from "./formula-block";
+import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -1649,6 +1650,30 @@ ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
   blocks.push(split, direction, world, unit);
   return { blocks, inputs: {}, outputs: { tangent: unit.output } };
 };
+
+/** The view direction turned round and mirrored by Normal, or by the surface's own normal where nothing sets it. */
+ADAPTERS["input.reflectionVector"] = ({ name, plumbing, operation }) => {
+  if (!plumbing.viewDirection || !plumbing.worldNormal) throw new Error("Reflection Vector requires surface plumbing");
+  const mirrored = formulaBlock(name, { view: "vec3", normal: "vec3" }, "vec3",
+    (view, normal) => `reflect(-${view}, ${normal} / max(length(${normal}), 1e-9))`);
+  plumbing.viewDirection.connectTo(mirrored.inputs.view!);
+  if (!operation.inputs.normal) plumbing.worldNormal.connectTo(mirrored.inputs.normal!);
+  return { ...mirrored, inputs: { normal: mirrored.inputs.normal! }, outputs: { direction: mirrored.outputs.out! } };
+};
+
+ADAPTERS["input.twoSidedSign"] = ({ name }) => {
+  const block = new TwoSidedSignBlock(name);
+  return single(block, {}, { sign: block.sign });
+};
+
+for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
+  ADAPTERS[type] = ({ name, plumbing }) => {
+    if (!plumbing.meshWorld) throw new Error(`${type} is only available in a Surface material`);
+    const block = new MeshAxesBlock(name);
+    plumbing.meshWorld.connectTo(block.world);
+    return single(block, {}, { [output]: block[output] });
+  };
+}
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
   if (!plumbing.viewDirection) {

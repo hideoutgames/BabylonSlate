@@ -22,15 +22,19 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Depth Fade](depth-fade.md) | Returns 0 where the surface touches what is behind it, rising to 1 once that is Distance behind. |
 | [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
+| [Object Orientation](object-orientation.md) | Returns the direction the mesh's own up axis (Y) points in the world. |
 | [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
+| [Object Scale](object-scale.md) | Returns the scale of the mesh in the world along its own X, Y and Z axes. |
 | [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
 | [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
+| [Reflection Vector](reflection-vector.md) | Returns the direction the camera sees mirrored in the surface. |
 | [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |
 | [Scene Depth](scene-depth.md) | Returns how deep into the view the rendered scene is: behind a surface, or at a position on the screen. |
 | [Scene Normal](scene-normal.md) | Returns the world-space normal of the scene geometry at a position on the screen. |
 | [Screen Size](screen-size.md) | Returns the width and height of the screen in pixels. |
 | [Screen UV](screen-uv.md) | Returns where the current pixel sits on the screen, from 0 to 1 on each axis. |
 | [Time](time.md) | Returns the elapsed time in seconds, for animating a material. |
+| [Two Sided Sign](two-sided-sign.md) | Returns 1 on the outside of the mesh and -1 on its inside. |
 | [UV](uv.md) | Returns the texture coordinates of the surface, particle quad, text glyph or 2D element being drawn. |
 | [Vertex Color](vertex-color.md) | Returns the vertex color painted on the mesh, including alpha. |
 | [Vertex Normal (Local)](vertex-normal-local.md) | Returns the vertex normal in the mesh's local space, including morph target changes. |
