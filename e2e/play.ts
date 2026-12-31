@@ -27,8 +27,10 @@ export async function openPlayTool(page: Page, tool: "console" | "inspector" | "
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   await expect(panel).toBeVisible();
   if ((await panel.getAttribute("data-tool")) !== tool) await page.getByTestId(`play-panel-tab-${tool}`).click();
-  await expect(page.locator(`[data-tool="${tool}"]`)).toBeVisible();
-  const half = page.getByRole("button", { name: "Half Height" });
+  const opened = page.locator(`[data-tool="${tool}"]`);
+  await expect(opened).toBeVisible();
+  // In this panel only: the one its tab took the place of has the same button until it is gone.
+  const half = opened.getByRole("button", { name: "Half Height" });
   if (!fullScreen && (await half.isVisible())) await half.click();
 }
 
