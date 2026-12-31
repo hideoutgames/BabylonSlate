@@ -612,6 +612,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         next[axis] = value;
     }
     record.body.setLinvel(next, true);
+    this.stopLockedAxes(record);
     this.markBodyAwake(record);
   }
 
@@ -640,6 +641,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const record = this.bodies.get(bodyId);
     if (!record || record.desc.motionType !== "dynamic") return;
     record.body.setAngvel(velocity.z, true);
+    this.stopLockedAxes(record);
     this.markBodyAwake(record);
   }
 
@@ -674,6 +676,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       const locks = record.desc.axisLocks;
       record.body.lockRotations(record.desc.lockRotation === true || locks?.rotationZ === true, true);
       record.body.setEnabledTranslations(locks?.positionX !== true, locks?.positionY !== true, true);
+      this.stopLockedAxes(record);
     }
     if (typeof tuning.mass === "number" && Number.isFinite(tuning.mass)) {
       record.desc.mass = tuning.mass;
@@ -701,6 +704,16 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       record.body.setGravityScale(tuning.gravityScale, true);
     }
     this.markBodyAwake(record);
+  }
+
+  /** Rapier takes no impulse along a locked axis but keeps, and moves by, the velocity a body has there. */
+  private stopLockedAxes({ body, desc }: BodyRecord): void {
+    const { axisLocks: locks } = desc;
+    if (locks?.positionX || locks?.positionY) {
+      const { x, y } = body.linvel();
+      body.setLinvel({ x: locks.positionX ? 0 : x, y: locks.positionY ? 0 : y }, true);
+    }
+    if (desc.lockRotation || locks?.rotationZ) body.setAngvel(0, true);
   }
 
   setContactReporting(actorId: string, enabled: boolean): void {

@@ -9,7 +9,7 @@ import {
   type TouchType,
 } from "@haptic/core";
 import { inputMappingKey } from "./input-assets";
-import type { PointerKind, RawInputEvent } from "./ring-buffer";
+import { cancelsControl, type PointerKind, type RawInputEvent } from "./ring-buffer";
 import { GestureRecognizer, TOUCH_PULSE_GESTURES } from "./gestures";
 import { MOTION_CODES, MotionInput } from "./motion";
 import { PAD_REST, type HeldControls } from "./input-side-gate";
@@ -438,6 +438,8 @@ export class InputResolver {
       if (key) pressedKeys.push(key);
     };
     const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+    /** The event being sampled lets go of its control for the game, not for the player. */
+    let cancelling = false;
     const recordInput = (
       mapping: ActionMapping | AxisMapping,
       valueType: InputValueState["valueType"],
@@ -462,6 +464,7 @@ export class InputResolver {
           !held && previous?.held
             ? previous.heldSeconds
             : (previous?.lastHeldSeconds ?? 0),
+        ...(accumulated?.cancelled || (cancelling && !held && previous?.held) ? { cancelled: true as const } : {}),
       };
     };
     const connections: GamepadConnectionEvent[] = [];
@@ -589,6 +592,7 @@ export class InputResolver {
     let keysShared: boolean | undefined;
     const movement = { x: 0, y: 0 };
     for (const event of events) {
+      cancelling = cancelsControl(event);
       switch (event.kind) {
         case "key": {
           const down = event.phase === "down";
@@ -728,6 +732,7 @@ export class InputResolver {
       }
     }
 
+    cancelling = false;
     this.settleTouchVelocities();
     const touches = [...this.state.contacts.values(), ...this.state.liftedContacts]
       .map((contact) => copyTouch(contact.touch))

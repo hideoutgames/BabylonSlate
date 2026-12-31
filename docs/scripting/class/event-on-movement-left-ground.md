@@ -16,5 +16,5 @@ Runs when the actor's Movement component stops being on the ground.
 
 ## Notes
 
-- Fires when the actor walks off an edge or jumps, or when its gravity turns off while it stands (Gravity Scale 0).
+- Fires when the actor walks off an edge or jumps, when a script launches it or places it in the air, or when its gravity turns off while it stands (Gravity Scale 0).
 - Belongs to a **Movement** component on an Actor.

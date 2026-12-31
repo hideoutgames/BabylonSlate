@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const audio = vi.hoisted(() => {
   class Context extends EventTarget {
     state = "suspended";
+    currentTime = 0;
     resume = vi.fn(async () => { this.setState("running"); });
     suspend = vi.fn(async () => { this.setState("suspended"); });
     setState(state: string) {
@@ -399,6 +400,25 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
+  it("keeps a streamed voice's rate within what a media element takes, which throws past it", async () => {
+    const rates: number[] = [];
+    vi.stubGlobal("Audio", class extends EventTarget {
+      crossOrigin = ""; loop = false; preload = ""; src = "";
+      pause = vi.fn(); removeAttribute = vi.fn(); load = vi.fn();
+      // Chromium's range.
+      set playbackRate(rate: number) {
+        if (rate < 0.0625 || rate > 16) throw new DOMException("The provided playback rate is not in the supported playback range.", "NotSupportedError");
+        rates.push(rate);
+      }
+    });
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play({ ...request, voiceId: "engine", playbackMode: "streamed", sourceUrl: "https://game.example/a.mp3" });
+    // An asset at a quarter pitch, played at a quarter, whose Doppler shift takes a quarter again; and four times each.
+    for (const rate of [0.25 ** 3, 4 ** 3, 2]) expect(backend.setVoicePlaybackRate("engine", rate)).toBe(true);
+    expect(rates).toEqual([0.0625, 16, 2]);
+    backend.dispose();
+  });
+
   it("releases a streamed media element and owned Blob URL when Stop arrives during creation", async () => {
     const createdElements: Array<{ pause: ReturnType<typeof vi.fn>; removeAttribute: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn>; src: string }> = [];
     class FakeAudioElement {
@@ -486,6 +506,50 @@ describe("Babylon audio backend lifecycle", () => {
     audio.context.setState("running");
     expect(resumedIn).toHaveLength(2);
     audio.context.resume.mockImplementation(async () => { audio.context.setState("running"); });
+    backend.dispose();
+  });
+
+  it("resumes a pitched or looped sound where it stopped, not after the seconds it played", async () => {
+    // Stands in for AudioV2's sound: `currentTime` counts seconds played, whatever the pitch, until it is set.
+    const pausable = (duration: number, loop: boolean) => {
+      const instance = { state: 3, onStateChangedObservable: { add: vi.fn() }, play: vi.fn() };
+      const made = { ...audio.sound(), currentTime: -1, loop, buffer: { duration }, _getNewestInstance: () => instance };
+      made.pause.mockImplementation(() => { instance.state = 5; });
+      made.resume.mockImplementation(() => { instance.state = 3; });
+      return made;
+    };
+    const elements: Array<{ currentTime: number }> = [];
+    vi.stubGlobal("Audio", class extends EventTarget {
+      crossOrigin = ""; loop = false; preload = ""; src = ""; currentTime = 0;
+      pause = vi.fn(); removeAttribute = vi.fn(); load = vi.fn();
+      constructor() { super(); elements.push(this); }
+    });
+    const [hit, hum, music] = [pausable(10, false), pausable(3, true), pausable(60, true)];
+    audio.createSound.mockImplementationOnce(async () => hit).mockImplementationOnce(async () => hum);
+    audio.createStreamingSound.mockImplementationOnce(async () => music);
+    audio.context.state = "running";
+    audio.context.currentTime = 100;
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play({ ...request, voiceId: "hit" });
+    await backend.play({ ...request, voiceId: "hum", loop: true });
+    await backend.play({ ...request, voiceId: "music", loop: true, playbackMode: "streamed", sourceUrl: "https://game.example/a.mp3" });
+    backend.setVoicePlaybackRate("hit", 2);
+    backend.setVoicePlaybackRate("hum", 0.5);
+    audio.context.currentTime = 102;
+    backend.setVoicePlaybackRate("hum", 4);
+    audio.context.currentTime = 103;
+    // The media element knows its own place: 30 s into the second pass of the music.
+    elements[0]!.currentTime = 30;
+    backend.setPaused(true);
+    audio.context.currentTime = 150;
+    backend.setPaused(false);
+    // 3 s at double speed; 2 s at half and 1 s at four times speed is 5 s, 2 s into the loop's second pass.
+    expect([hit.currentTime, hum.currentTime, music.currentTime]).toEqual([6, 2, 30]);
+    audio.context.currentTime = 151;
+    backend.setVoicePaused("hit", true);
+    backend.setVoicePaused("hit", false);
+    expect(hit.currentTime).toBe(8);
+    audio.context.currentTime = 0;
     backend.dispose();
   });
 

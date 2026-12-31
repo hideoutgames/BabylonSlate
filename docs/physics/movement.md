@@ -71,11 +71,11 @@ Without a Rigid Body, or with a Kinematic one:
 - A slope steeper than Max Slope Angle stops the actor like a wall. In 3D and 2D, an actor that lands on one slides down it and cannot jump. Where steep surfaces hold it between them, as in a notch or a narrow shaft, it stands and can jump out.
 - The actor walks up steps of up to about 15 cm at the default settings. The limit grows with **Radius** and **Max Slope Angle**: it is roughly Radius × (1 − cos Max Slope Angle). A higher step stops it like a wall.
 - The actor fits through a passage exactly as high or as wide as its capsule.
-- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. A drop deeper than **Ground Snap Distance** makes it fall.
+- The actor stays on the ground at the foot and the top of a slope and over small steps, so Left Ground and Landed do not run there. At the default settings a drop of up to about 25 cm keeps it on the ground: that is **Ground Snap Distance** and the height of a step it walks up, together. A drop of 30 cm makes it fall.
 - When input stops, the actor stands still on the slope.
 - **Velocity** has no Y part while the actor is on the ground, even on a slope.
 
-A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope.
+A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can slide down slowly when it stands on a slope. A small step bumps it up, so Left Ground and Landed can run there.
 
 ### Jumps from slopes and lifts
 
@@ -137,7 +137,7 @@ A [Ragdoll](../components/ragdoll.md) may sit on the same actor. While it is act
 - Do not combine Movement with a Nav Agent, Water Buoyancy, a second Movement or a Static Rigid Body on the same actor; **Compiler Results** warns that Movement cannot simulate.
 - Without a Rigid Body, or with a Kinematic one, Colliders and Mesh collision on the same actor do not change the capsule. Actor scale does not resize it either; set **Radius** and **Height**.
 - Movement covers walking and jumping, and free movement without gravity. Moving platforms do not reliably carry the character.
-- For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a collider.
+- For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a Kinematic Rigid Body and a Collider.
 
 ## Related
 

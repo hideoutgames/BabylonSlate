@@ -22,8 +22,8 @@ Double-tap the asset to open it.
 | Setting | Description |
 | --- | --- |
 | Parent Channel | Another channel this one sits under. A channel's volume is multiplied by its parents' volumes. None by default. |
-| Environment Reverb | Gives the channel's sounds the echo of the space around the listener. Off by default. |
-| Muffle Through Walls | Muffles 3D sounds when static geometry lies between the sound and the listener. Off by default. |
+| Environment Reverb | For this channel and every channel under it. Gives the channel's sounds the echo of the space around the listener. Off by default. |
+| Muffle Through Walls | For this channel and every channel under it. Muffles 3D sounds when static geometry lies between the sound and the listener. Off by default. |
 
 A channel has no volume of its own. Set it on the mixer.
 

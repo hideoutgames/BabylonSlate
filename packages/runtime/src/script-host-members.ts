@@ -115,6 +115,7 @@ import {
   requireSaveGameService,
   sceneLayerGuidOf,
   setActorLink,
+  saveFieldReference,
 } from "./script-host-helpers";
 import { actorsOfClass as actorsOfClassIn } from "./script-class-queries";
 import type { ScriptMaterialOwnership } from "./script-material-ownership";
@@ -285,7 +286,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     if (container === "map" && value instanceof Map) {
       return [...value].map(([key, entry]) => ({ key: cloneSaveGameValue(key), value: writeField(entry, type) }));
     }
-    return cloneSaveGameValue(type === "actor" && value instanceof Actor ? services.getSaveActorId?.(value) ?? value.guid : value);
+    return cloneSaveGameValue(type === "actor" && value instanceof Actor ? services.getSaveActorId?.(value) ?? value.guid : saveFieldReference(value, type));
   };
   const breakpoints = () => {
     const current = host.breakpoints();

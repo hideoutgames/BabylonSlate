@@ -199,3 +199,53 @@ describe("Get and Set Blackboard Value", () => {
     } finally { scenario.stop(); }
   });
 });
+
+describe("A custom Task's Event On Abort", () => {
+  it("runs once, writes to the Blackboard before the next branch starts, and cannot finish the task", async () => {
+    const line = (id: string, message: string) => graphNode(registry, id, "debug.log", { category: "Task", "default:message": message });
+    const taskGraph: LogicGraph = {
+      id: "task", kind: "event",
+      nodes: [
+        graphNode(registry, "activate", "bt.event.activate"), line("activated", "activate"),
+        graphNode(registry, "abort", "bt.event.abort"), line("aborted", "abort"),
+        graphNode(registry, "finish", "bt.finish", { "default:success": true }),
+        graphNode(registry, "write", "bt.blackboard.set", { "default:key": "speed", "default:value": 7 }),
+      ],
+      edges: [
+        wire("activate", "execOut", "activated", "execIn"), wire("abort", "execOut", "aborted", "execIn"),
+        wire("aborted", "execOut", "finish", "execIn"), wire("finish", "execOut", "write", "execIn"),
+      ],
+    };
+    const readGraph: LogicGraph = {
+      id: "read", kind: "event",
+      nodes: [graphNode(registry, "activate", "bt.event.activate"), graphNode(registry, "get", "bt.blackboard.get", { "default:key": "speed" }), log("read")],
+      edges: [wire("activate", "execOut", "read", "execIn"), wire("get", "out", "read", "message")],
+    };
+    const guarded = btNode("chase", "task", "Chase");
+    guarded.decorators.push({ id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "self", properties: { key: "alert" } });
+    const scenario = await startGraphScenario({
+      dt: 0.1,
+      scripts: [
+        compileClassScript({ registry, classId: "Chase", parentClassId: "BTTask", graph: taskGraph }),
+        compileClassScript({ registry, classId: "Read", parentClassId: "BTTask", graph: readGraph }),
+      ],
+      actors: [createActor("guard", "Guard", { components: [{ id: "bt-1", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } }] })],
+      runtime: {
+        behaviourTrees: { "tree-1": { name: "T", rootId: "root", blackboardGuid: "board-1", nodes: [
+          btNode("root", "selector", "bt.composite.selector", ["chase", "next"]), guarded, btNode("next", "task", "Read"),
+        ] } },
+        blackboards: { "board-1": { ...guardBoard, keys: [{ name: "alert", type: { kind: "bool" }, defaultValue: true }, guardBoard.keys[1]!] } },
+      },
+    });
+    try {
+      await scenario.tick(2);
+      expect(scenario.logs("Task")).toEqual(["activate"]);
+      const { behaviourTrees } = scenario.runtime as unknown as { behaviourTrees: BehaviourTreeRuntime };
+      behaviourTrees.setBlackboardValue(scenario.runtime.getWorld().findActor("guard")!.components[0]!, "alert", false);
+      await scenario.tick(3);
+      expect(scenario.logs("Task")).toEqual(["activate", "abort"]);
+      // Had the abort finished Chase as a success, the Selector would never have come to Read.
+      expect(scenario.logs("Probe")).toEqual(["7"]);
+    } finally { scenario.stop(); }
+  });
+});

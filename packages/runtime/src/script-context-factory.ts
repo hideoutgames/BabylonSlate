@@ -86,6 +86,7 @@ import {
   resolveLiveActors,
   transformTarget,
   writeParentId,
+  saveFieldReference,
 } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import type { ScriptMaterialOwnership } from "./script-material-ownership";
@@ -746,10 +747,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             ? new Map(value.map((entry) => [(entry as { key: SaveGameValue }).key, (entry as { value: SaveGameValue }).value]))
             : value;
         },
-        setSaveMigrationField(id, value, _type, container) {
+        setSaveMigrationField(id, value, type, container) {
           const { commandArgs } = this;
           const extras = this.#extras;
-          const stored = container === "map" && value instanceof Map ? [...value].map(([key, entry]) => ({ key, value: entry })) : value;
+          const stored = container === "map" && value instanceof Map ? [...value].map(([key, entry]) => ({ key, value: saveFieldReference(entry, type) }))
+            : container === "array" && Array.isArray(value) ? value.map((entry) => saveFieldReference(entry, type)) : saveFieldReference(value, type);
           const fields = cloneSaveGameValue({ [id]: stored }) as Record<string, SaveGameValue>;
           Object.assign(migrationData(extras, commandArgs).fields, fields);
         },

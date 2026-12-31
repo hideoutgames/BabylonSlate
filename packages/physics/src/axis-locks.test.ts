@@ -99,4 +99,26 @@ describe.each(BACKENDS)("$label axis locks", (setup) => {
       expect(at(backend, "held").y).toBeLessThan(4 * M);
     } finally { backend.dispose(); }
   });
+
+  it("stops a body along the axes locked while it moves and spins, and a velocity set on a locked axis moves nothing", async () => {
+    const backend = await world();
+    try {
+      backend.setGravity({ x: 0, y: 0, z: 0 });
+      box(backend, "crate", 0, 0, "dynamic");
+      backend.setBodyLinearVelocity("crate", { x: 3 * M, y: 2 * M });
+      backend.setBodyAngularVelocity("crate", { x: 0, y: 0, z: 2 });
+      run(backend, 10);
+      backend.updateBody("crate", { axisLocks: locks({ positionX: true, rotationZ: true }) });
+      const held = { ...at(backend, "crate") }, turned = turnZ(backend, "crate");
+      run(backend, 30);
+      expect(at(backend, "crate").x).toBeCloseTo(held.x, 0);
+      expect(at(backend, "crate").y).toBeCloseTo(held.y + 1 * M, -1);
+      expect(turnZ(backend, "crate")).toBeCloseTo(turned, 2);
+      backend.setBodyLinearVelocity("crate", { x: 5 * M });
+      backend.setBodyAngularVelocity("crate", { x: 0, y: 0, z: 3 });
+      run(backend, 30);
+      expect(at(backend, "crate").x).toBeCloseTo(held.x, 0);
+      expect(turnZ(backend, "crate")).toBeCloseTo(turned, 2);
+    } finally { backend.dispose(); }
+  });
 });

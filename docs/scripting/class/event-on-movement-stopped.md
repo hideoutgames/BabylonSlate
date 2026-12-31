@@ -17,4 +17,5 @@ Runs when the actor's Movement component stops moving horizontally, or in every 
 ## Notes
 
 - Fires when horizontal speed falls back to the small threshold or below. Vertical movement is ignored, except without gravity, where the speed includes it.
+- Also fires when a wall stops the actor while its input is held, and when Movement's **Enabled** is turned off while it moves.
 - Belongs to a **Movement** component on an Actor.

@@ -406,7 +406,7 @@ export class MovementWorldSync {
     // In free movement Y is steered like the other axes.
     let jumped = false, vertical = written || (free && target.y !== read.y);
     if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
-    else if (state.jumpRequested && (supported || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
+    else if (state.jumpRequested && ((supported && state.grounded) || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       target.y = Math.max(target.y, 0) + props.jumpSpeed;
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = vertical = true; supported = false;
@@ -418,7 +418,8 @@ export class MovementWorldSync {
       physics.setActorLinearVelocity(actor.guid, vertical || free ? target : { x: target.x, z: target.z });
     if (supported) state.sinceGround = 0;
     else state.sinceGround += dt;
-    if (state.jumpRequested) {
+    // A jump pressed for the step that lands waits for the next one: the actor lands first, then jumps from the ground.
+    if (state.jumpRequested && (!supported || state.grounded)) {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }

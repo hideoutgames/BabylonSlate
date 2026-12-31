@@ -74,6 +74,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     world: () => rt.world,
     worldKind: () => rt.physics.kind,
     physics: () => rt.physics.main,
+    gravityY: () => rt.physics.gravity[1],
     streamActorReady: (actor) => rt.streams.actorReady(actor),
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     actorName: (actor) => debugActorName(actor),

@@ -1,5 +1,6 @@
 export type PointerPhase = "down" | "move" | "up" | "cancel";
-export type KeyPhase = "down" | "up";
+/** `cancel`: the key was let go for the game (the page lost focus), not by the player. */
+export type KeyPhase = "down" | "up" | "cancel";
 /** `PointerEvent.pointerType` for the devices the game distinguishes. */
 export type PointerKind = "mouse" | "touch" | "pen";
 
@@ -29,6 +30,8 @@ export type RawInputEvent =
       gamepadIndex: number;
       axes: number[];
       buttons: number[];
+      /** The pad was let go for the game (the page lost focus), not by the player. */
+      cancelled?: true;
     }
   | {
       /** Touch control (joystick / button) contributing a normalised axis. */
@@ -178,7 +181,7 @@ export function encodeInputEvents(events: readonly RawInputEvent[]): ArrayBuffer
       o += 1;
       o += writeStringSinglePass(o, event.code);
     } else if (event.kind === "gamepad") {
-      ensureEncodeScratch(o + 3 + 4 * (event.axes.length + event.buttons.length));
+      ensureEncodeScratch(o + 4 + 4 * (event.axes.length + event.buttons.length));
       const view = encodeScratchView;
       view.setUint8(o, event.gamepadIndex);
       o += 1;
@@ -194,6 +197,8 @@ export function encodeInputEvents(events: readonly RawInputEvent[]): ArrayBuffer
         view.setFloat32(o, event.buttons[b]!, true);
         o += 4;
       }
+      view.setUint8(o, event.cancelled ? 1 : 0);
+      o += 1;
     } else if (event.kind === "touchAxis") {
       o += writeStringSinglePass(o, event.controlId);
       ensureEncodeScratch(o + 4);
@@ -284,7 +289,9 @@ export function decodeInputEvents(
         buttons.push(view.getFloat32(o, true));
         o += 4;
       }
-      events.push({ kind: "gamepad", tick, gamepadIndex, axes, buttons });
+      const cancelled = view.getUint8(o) !== 0;
+      o += 1;
+      events.push({ kind: "gamepad", tick, gamepadIndex, axes, buttons, ...(cancelled ? { cancelled } : {}) });
     } else if (kindByte === KIND.touchAxis) {
       const controlId = readString(view, o);
       o += controlId.size;
@@ -327,10 +334,20 @@ export function decodeInputEvents(
   return events;
 }
 
+/** Whether the event lets go of its control for the game (the page lost focus, the device took the touch, the pad went), not by the player. */
+export function cancelsControl(event: RawInputEvent): boolean {
+  switch (event.kind) {
+    case "key": case "pointer": return event.phase === "cancel";
+    case "gamepad": return event.cancelled === true;
+    case "gamepadDisconnect": return true;
+    default: return false;
+  }
+}
+
 /** True for events that end a press or deflection; overflow and ownership boundaries keep them. */
 export function isInputReleaseEvent(event: RawInputEvent): boolean {
   switch (event.kind) {
-    case "key": return event.phase === "up";
+    case "key": return event.phase !== "down";
     case "pointer": return event.phase === "up" || event.phase === "cancel";
     case "touchAxis": return event.value === 0;
     case "gamepad": return event.axes.every(value => value === 0) && event.buttons.every(value => value === 0);
@@ -372,7 +389,7 @@ function supersededBy(sample: RawInputEvent, next: RawInputEvent): boolean {
   if (sample.kind === "touchAxis" && next.kind === "touchAxis") return level(sample.value) === level(next.value);
   if (sample.kind === "motion") return next.kind === "motion";
   if (sample.kind === "mouseLock") return next.kind === "mouseLock";
-  if (sample.kind !== "gamepad" || next.kind !== "gamepad") return false;
+  if (sample.kind !== "gamepad" || next.kind !== "gamepad" || sample.cancelled !== next.cancelled) return false;
   return sameLevels(sample.axes, next.axes) && sameLevels(sample.buttons, next.buttons);
 }
 
