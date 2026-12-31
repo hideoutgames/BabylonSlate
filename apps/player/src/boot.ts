@@ -1281,6 +1281,11 @@ function initializePlayer(
     ownsPointer: (pointerId) => handle.ownsGamePointer(pointerId),
     locksMouse: () => handle.locksMouse(),
   });
+  // A page around this one that takes the keyboard (Preview Build's console) takes the focus off the canvas too, and
+  // gives it back to this page alone: nothing but a field in use keeps it from the game.
+  const focusGame = () => { if (document.activeElement === document.body) canvas.focus({ preventScroll: true }); };
+  window.addEventListener("focus", focusGame);
+  own(() => window.removeEventListener("focus", focusGame));
   if (deviceMotionRequested) input.enableMotion();
   if (options.previewDiagnostics) applyInputOwnership();
   own(() => input?.dispose());

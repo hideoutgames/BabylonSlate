@@ -191,6 +191,24 @@ describe("player startup and Stop ownership", () => {
     expect(loads(TestWorker.instances[2]!)).toBe(1);
   });
 
+  it("puts the keyboard back on the game when the page around its frame returns it, but not over a text field in use", async () => {
+    const { game, canvas } = await fixture();
+    const session = startPlayer({ game, canvas, previewDiagnostics: true });
+    sessions.push(session);
+    // The browser takes the focus off a frame's element as the page around the frame takes the keyboard (the console).
+    canvas.blur();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(canvas);
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(field);
+    field.remove();
+    session.stop();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it.each([
     ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["a Mac", "Macintosh; Intel Mac OS X 10_15_7", 0, "automatic", { frameCap: 0, frameCapAutomatic: true }],

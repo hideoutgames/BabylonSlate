@@ -37,6 +37,16 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await waitForPreviewBuildBoot(page);
   // The player declares no colour scheme, so a frame that took the editor's dark one would start on a white backdrop.
   await expect(page.getByTestId("preview-build-iframe")).toHaveCSS("color-scheme", "normal");
+  // The game has the keyboard without a press in it, and gets it back from the console.
+  const frame = page.getByTestId("preview-build-iframe");
+  const canvas = frame.contentFrame().getByTestId("player-canvas");
+  await expect(frame).toBeFocused();
+  await expect(canvas).toBeFocused();
+  await page.getByTestId("preview-build-tools-open").click();
+  await expect(page.getByRole("combobox", { name: /Console Command/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(frame).toBeFocused();
+  await expect(canvas).toBeFocused();
   await page.getByTestId("preview-build-close").click();
   await expect(page.getByTestId("play-preview")).toBeEnabled();
 });
