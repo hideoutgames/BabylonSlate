@@ -1016,6 +1016,31 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("saves a child of a spawned actor without a Save Game component where it stands, without a parent", async () => {
+      const storage = new MemoryStorage();
+      const scripts = [beginning("Player", ""), beginning("Saver", `const player = ctx.spawnActor("Player"); ctx.attachActor(ctx.getAllActorsOfClass("Sword")[0], player);`)];
+      const actors = () => [createActor("sword", "Sword", { classId: "Sword", transform: { position: [5, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, ...actorSaving({}) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), [beginning("Sword", ""), ...scripts], storage);
+      try {
+        const sword = first.runtime.getWorld().findActor("sword")!;
+        expect(sword.getVariable("parentId")).toEqual(expect.any(String));
+        const player = first.runtime.getWorld().findActor(sword.getVariable("parentId") as string)!;
+        Object.assign(player.transform.position, { x: 100 });
+        Object.assign(player.transform.scale, { x: 2 });
+        Object.assign(sword.transform.position, { x: 5, y: 1 });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        expect(sword.getVariable("parentId")).toEqual(expect.any(String));
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [beginning("Sword", ""), beginning("Saver", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const sword = next.runtime.getWorld().findActor("sword")!;
+        expect(sword.getVariable("parentId")).toBeNull();
+        expect(sword.transform.position).toMatchObject({ x: 110, y: 1, z: 0 });
+        expect(sword.transform.scale.x).toBe(2);
+      } finally { next.runtime.stop(); }
+    });
+
     it("saves a child whose parent actor was destroyed, as an actor without a parent", async () => {
       const storage = new MemoryStorage();
       const actors = () => [createActor("crate", "Crate"),

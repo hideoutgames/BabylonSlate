@@ -3,6 +3,7 @@ import {
   Actor, ActorComponent, EngineObject, classVariableValuesByName, hydrateClassVariableValue, isLockedEngineClassId,
   type VariableDef, type World,
 } from "@haptic/object-model";
+import { composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
 import type { PhysicsPose } from "./physics-interpolation";
 import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
 
@@ -371,9 +372,12 @@ export class SaveGameWorld {
       // A physics body shown between two steps saves where the latest step left it, not its blended display pose.
       this.host.copyTruePose?.(actor, saved.transform);
       const parentGuid = actor.getVariable("parentId");
-      const parent = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
-      if (parent && !this.identity.has(parent) && this.host.isSpawned(parent)) {
-        throw new SaveGameError("incompatible", "Register spawned parents before saving their children.");
+      let parent = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
+      if (parent && !this.nameable(parent)) {
+        // A spawned parent the save does not hold is gone when it loads, as a destroyed one: the child stands where it is.
+        const world = composeActorWorldTransforms((guid) => this.host.world.findActor(guid), [parent]).get(parent.guid);
+        if (world) saved.transform = composeParentChildTransform(world, saved.transform);
+        parent = undefined;
       }
       // Placed actors are registered as they realize, before all parents have spawned. Later, a guid no live actor has
       // is a destroyed parent's: the child stands where it is without one.
@@ -471,7 +475,7 @@ export class SaveGameWorld {
         else {
           const parentGuid: unknown = targets.get(id)?.getVariable("parentId");
           const parent: Actor | undefined = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
-          id = parent ? this.persistentId(parent) : null;
+          id = parent && this.nameable(parent) ? this.persistentId(parent) : null;
         }
       }
     }
