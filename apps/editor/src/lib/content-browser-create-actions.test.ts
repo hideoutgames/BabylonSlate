@@ -84,6 +84,10 @@ describe("Content Browser Create actions", () => {
       "normal ← shading.normalMap",
       "roughness ← texture.sample",
     ]);
+    // Directions and amounts are read as they are stored; only colors convert from sRGB.
+    expect(Object.fromEntries(rock.nodes.filter((node) => node.type === "texture.sample").map((node) => [node.id, node.properties.colorSpace ?? "color"]))).toEqual({
+      "baseColor-sample": "color", "normal-sample": "data", "roughness-sample": "data", "metallic-sample": "data", "emissive-sample": "color",
+    });
     // Materials have no occlusion input: the AO Texture is not sampled.
     expect(rock.nodes.filter((node) => node.type === "param.texture").map((node) => node.properties.textureGuid).sort())
       .toEqual(["ra", "re", "rm", "rn", "rr"]);
