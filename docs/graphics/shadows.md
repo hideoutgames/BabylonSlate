@@ -115,9 +115,13 @@ Cascades get longer with distance: the first ends 8 to 11 metres from the camera
 | High | 9.7 | 22.4 | 74.8 | 250 |
 | Ultra | 10.9 | 28.3 | 106 | 400 |
 
-Each next cascade has less detail, so shadows change where one hands over to the next. To make that hard to see as the camera moves, edges soften gradually as a cascade nears its end (from 7.2 metres on for Medium's first) toward the softness of the next one, and over the last tenth of a cascade's length the two are mixed. Where the next cascade has far less detail, the change is softened but can still be seen: past Medium's second cascade, 17 metres away, a shadow's edge is up to three times as wide as just before it. High's third changes about as much, and Ultra's second, 28 metres away, more. With **Low** shadow filter quality or **Contact Hardening (PCSS)**, and on water, the two are mixed without the softening. In CEL the shadow's hard edge passes from one to the next the same way.
+Each next cascade has less detail, so shadows change where one hands over to the next. To make that hard to see as the camera moves, edges soften gradually as a cascade nears its end (from 7.2 metres on for Medium's first) toward the softness of the next one, and over the last tenth of a cascade's length the two are mixed along those edges. Where the next cascade has far less detail, the change is softened but can still be seen: past Medium's second cascade, 17 metres away, a shadow's edge is up to three times as wide as just before it. High's third changes about as much, and Ultra's second, 28 metres away, more. With **Low** shadow filter quality or **Contact Hardening (PCSS)**, and on water, the two are mixed without the softening. In CEL the shadow's hard edge passes from one to the next the same way.
 
-Cascades split the distance more evenly when the **Shadow Distance** is short for its number of cascades, as Low's 80 metres is, or the camera's far clip is, when the camera's field of view is narrow, and for orthographic cameras.
+Cascades split the distance more evenly in three cases:
+
+- The **Shadow Distance**, or the distance the camera sees to, is short for the number of cascades. Low's 80 metres is.
+- The camera's field of view is narrow.
+- The camera is orthographic.
 
 With **Contact Hardening (PCSS)**, the sun's penumbrae near the camera are narrower than with an even split, because each texel covers less ground.
 
