@@ -2043,7 +2043,10 @@ describe("GraphEditor", () => {
     { zoom: 0.5, radius: "48" },
     { zoom: 1.5, radius: "48" },
     { zoom: 0.1, radius: "120" },
-  ])("sets the wire's pin snap radius for zoom $zoom", ({ zoom, radius }) => {
+    // Where a whole node takes the wire: not from the middle of a state card (88 high) to its top or bottom.
+    { zoom: 0.5, radius: "20", ofNodes: " between whole nodes" },
+    { zoom: 0.1, radius: "20", ofNodes: " between whole nodes" },
+  ])("sets the wire's pin snap radius$ofNodes for zoom $zoom", ({ zoom, radius, ofNodes }) => {
     function RadiusProbe() {
       const value = useStore((state) => state.connectionRadius);
       return <span data-testid="connection-radius">{String(Math.round(value))}</span>;
@@ -2053,6 +2056,7 @@ describe("GraphEditor", () => {
         initialGraph={singleLogGraph()}
         sessionViewport={{ x: 0, y: 0, zoom }}
         toolbarExtra={<RadiusProbe />}
+        connectDraggedToNode={ofNodes ? () => null : undefined}
       />,
     );
     expect(screen.getByTestId("connection-radius").textContent).toBe(radius);

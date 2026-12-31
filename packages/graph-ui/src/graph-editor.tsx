@@ -167,7 +167,7 @@ import {
   type GraphViewport,
 } from "./graph-viewport";
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
-import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
+import { GRAPH_WHOLE_NODE_PIN_SNAP, graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
 import { freeColumnPosition, freeNodePosition } from "./graph-placement";
 import {
@@ -1245,11 +1245,12 @@ function withoutEdgeSelection(edges: Edge[]): Edge[] {
 /**
  * Keeps XYFlow's `connectionRadius` (graph units, read when a wire drag starts) at the scaled on-screen pin snap
  * (`graphConnectionRadius`). Written to the store from here rather than passed as a prop, so a zoom that changes it
- * renders only this component; between zoom 0.25 and the ceiling it does not change at all.
+ * renders only this component; between zoom 0.25 and the ceiling it does not change at all. `wholeNodes`: a wire goes
+ * onto a whole node, so pins snap only from close by.
  */
-function ConnectionRadiusSync() {
+function ConnectionRadiusSync({ wholeNodes }: { wholeNodes: boolean }) {
   const storeApi = useStoreApi();
-  const radius = useStore((state) => graphConnectionRadius(state.transform[2]));
+  const radius = useStore((state) => wholeNodes ? GRAPH_WHOLE_NODE_PIN_SNAP : graphConnectionRadius(state.transform[2]));
   useEffect(() => {
     storeApi.setState({ connectionRadius: radius });
   }, [radius, storeApi]);
@@ -6162,7 +6163,7 @@ function GraphEditorCanvas({
             color="var(--input)"
             bgColor="var(--graph-canvas)"
           />
-          <ConnectionRadiusSync />
+          <ConnectionRadiusSync wholeNodes={connectDraggedToNode !== undefined} />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <SelectionInViewSync />
