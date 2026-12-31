@@ -52,6 +52,7 @@ Below the settings are collapsible sections:
 | Post-Processing | Overrides of the project's post-processing effects for this Scene. |
 | CEL Shading | Overrides for this Scene. Shown only when the project uses the CEL render mode. |
 | Pixel Art | Overrides for this Scene: whether its world draws as [Pixel Art](../graphics/pixel-art.md), the picture's height and its outlines. |
+| Water | This Scene's **Water Style** and **Waves From Style**. See [Water Style](../graphics/water.md#water-style). |
 | Scene Layers | **Add Layer** picks a [Scene Layer](scene-layer.md) to show with this Scene. Each entry has an enable switch and a **Z-Order**; higher values draw on top. |
 
 ## Related
