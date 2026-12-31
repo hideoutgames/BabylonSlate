@@ -763,7 +763,7 @@ describe("createPlayContentService", () => {
     const scene = { ...createDefaultScene(), actors: [createActor("map", "Map", {
       components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: "level" } }],
     })] };
-    const { tilesets } = await playContent.collectPlayTilemapContent(scene);
+    const { tilesets } = await playContent.collectEditorTilemapContent(scene);
     expect(tilesets.get("ground")).toMatchObject({ atlasWidth: 32, atlasHeight: 32 });
   });
 });
