@@ -34,7 +34,7 @@ A small toolbar over the game has these buttons. Hover or long-press one to see 
 
 There is no Pause or Step button and no Inspector. Use the `pause`, `resume` and `step` commands in the console instead.
 
-If the game stops with an error while it runs, the preview shows the same error screen and **Copy Error Details** button as a packaged game ([When the game stops with an error](index.md#when-the-game-stops-with-an-error)). A script caught in an infinite loop closes the preview instead, and the **Preview Session Report** names the node or the line ([Runaway loops](../debugging/index.md#runaway-loops)).
+If the game stops with an error while it runs, the preview shows the same error screen and **Copy Error Details** button as a packaged game ([When the game stops with an error](index.md#when-the-game-stops-with-an-error)).
 
 When you stop a preview that reported errors or warnings, the **Preview Session Report** lists them and opens the asset behind each one. See [After Play](../debugging/index.md).
 

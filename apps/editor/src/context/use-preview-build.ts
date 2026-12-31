@@ -27,10 +27,7 @@ import { createSaveGameStorage } from "@haptic/vfs";
 import type { PreviewPreparePhase } from "../components/preparing-preview-dialog";
 import { playerPreviewSrc } from "../lib/player-host-url";
 import { canSendPreviewPack, isExpectedPreviewMessage, previewTargetFromSrc } from "../lib/preview-build-handoff";
-import {
-  sessionEntriesFromPreviewDiagnostics,
-  shouldClosePreviewOnDiagnostics,
-} from "../lib/preview-diagnostics";
+import { sessionEntriesFromPreviewDiagnostics } from "../lib/preview-diagnostics";
 import { attachPreviewLifecycle } from "../lib/preview-lifecycle";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
@@ -236,13 +233,7 @@ export function usePreviewBuild({
         return;
       }
       if (!isPreviewDiagnosticsMessage(event.data)) return;
-      const entries = sessionEntriesFromPreviewDiagnostics(
-        event.data.diagnostics,
-      );
-      previewDiagnosticsRef.current = entries;
-      if (shouldClosePreviewOnDiagnostics(entries) && !previewClosingRef.current) {
-        closePreview();
-      }
+      previewDiagnosticsRef.current = sessionEntriesFromPreviewDiagnostics(event.data.diagnostics);
     };
     const lifecycle = attachPreviewLifecycle(() => {
       if (previewClosingRef.current || previewOriginRef.current !== window.location.origin) return null;
@@ -262,7 +253,7 @@ export function usePreviewBuild({
       lifecycle.dispose();
       window.removeEventListener("message", onMessage);
     };
-  }, [appendLog, closePreview, sendPreviewPack]);
+  }, [appendLog, sendPreviewPack]);
 
   const requestPreviewBuild = useCallback(async (saveConfirmed = false) => {
     if (!sessionOwner.canStart() || preparingRef.current) return;

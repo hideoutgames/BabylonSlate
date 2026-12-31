@@ -1,5 +1,4 @@
 import type { SessionReportEntry } from "@haptic/runtime";
-import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
 import type { PreviewDiagnosticsMessage } from "@haptic/exporter";
 
 export function sessionEntriesFromPreviewDiagnostics(
@@ -21,10 +20,4 @@ export function sessionEntriesFromPreviewDiagnostics(
     firstFrameId: 0,
     lastFrameId: 0,
   }));
-}
-
-export function shouldClosePreviewOnDiagnostics(
-  entries: ReadonlyArray<{ code?: string }>,
-): boolean {
-  return entries.some((entry) => entry.code === INFINITE_LOOP_DIAGNOSTIC_CODE);
 }
