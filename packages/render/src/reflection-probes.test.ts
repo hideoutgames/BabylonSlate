@@ -383,7 +383,7 @@ it("captures the sky without the haze that distance fog lays over it in a view",
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogDensity = 0.000015;
   setSceneFogColor(scene, Color3.Black(), true);
-  setSkyFog(scene, scene, { color: Color3.White(), glow: Color3.White(), toSun: Vector3.Up() });
+  setSkyFog(scene, { drawn: true }, { color: Color3.White(), glow: Color3.White(), toSun: Vector3.Up() });
   const hazes: unknown[] = [];
   vi.mocked(drawOutsideSceneView).mockImplementation(() => { hazes.push(skyHaze(scene)); return true; });
   await publish([800, 400, 800]);
