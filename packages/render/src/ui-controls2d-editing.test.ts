@@ -515,7 +515,8 @@ it("keeps a control focused over a blur, with its list closed, and moves on from
   expect([visual.focused, events.at(-1)?.action]).toEqual([false, "blur"]);
 });
 
-it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
+/** A field whose layer is not in the picture until `show`. */
+function hiddenField() {
   const { visual, input: shownInput, canvas, scene } = editing();
   shownInput.reset();
   const mesh = scene.getMeshByName("control") as Parameters<UIControls2DInput["syncFocus"]>[0];
@@ -526,6 +527,11 @@ it("keeps the focus and the edit the game gives a control whose layer is not in 
   dispose.push(() => input.reset());
   const key = (name: string) => input.keyDown({ key: name, shiftKey: false, preventDefault() {}, stopPropagation() {} });
   const native = () => document.querySelector("[data-testid=scene-layer-native-input]");
+  return { visual, mesh, input, events, navigated, key, native, show() { shown = true; input.refresh(); } };
+}
+
+it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
+  const { visual, mesh, input, events, navigated, key, native, show } = hiddenField();
   input.focusTargets = true;
   input.syncFocus(mesh, true, "caret");
   input.refresh();
@@ -534,10 +540,32 @@ it("keeps the focus and the edit the game gives a control whose layer is not in 
   expect([key("Enter"), key("Tab")]).toEqual([false, false]);
   expect(navigated).toEqual([]);
   expect(native()).toBeNull();
-  shown = true;
-  input.refresh();
+  show();
   expect(native()).not.toBeNull();
   expect(visual.focused).toBe(true);
   expect(key("Tab")).toBe(true);
   expect(navigated).toEqual([false]);
+});
+
+it("opens no edit with a layer whose field the game stopped editing before it came into the picture", () => {
+  const { mesh, input, native, show } = hiddenField();
+  input.syncFocus(mesh, true, "caret");
+  input.endEditing(mesh);
+  show();
+  expect(native()).toBeNull();
+});
+
+it("opens with its layer the edit the game asked for after it heard that the field lost the focus, not the one from before", () => {
+  for (const heard of [false, true]) {
+    const { visual, mesh, input, events, native, show } = hiddenField();
+    input.syncFocus(mesh, true);
+    visual.mesh.setEnabled(false); input.refresh(); visual.mesh.setEnabled(true);
+    const blur = events.at(-1)!;
+    expect(blur.action).toBe("blur");
+    if (heard) input.syncValue(mesh, blur.serial);
+    input.syncFocus(mesh, true, "caret");
+    show();
+    expect(native() !== null).toBe(heard);
+    input.reset();
+  }
 });
