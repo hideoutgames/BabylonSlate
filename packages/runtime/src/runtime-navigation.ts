@@ -101,6 +101,7 @@ export type MoveFailure =
   | "nav.no_navmesh"
   | "nav.destination_off_navmesh"
   | "nav.agent_off_navmesh"
+  | "nav.too_many_agents"
   | "nav.unreachable";
 
 const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
@@ -109,6 +110,8 @@ const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
   "nav.destination_off_navmesh": (name) =>
     `Move to: "${name}" does not move because its destination is more than 400 units (4 m) from the NavMesh.`,
   "nav.agent_off_navmesh": (name) => `Move to: "${name}" does not move because it is not standing on the NavMesh.`,
+  "nav.too_many_agents": (name) =>
+    `Move to: "${name}" does not move because the scene already has 128 Nav Agents, the most that can walk at once.`,
   "nav.unreachable": (name) =>
     `Move to: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
 };
@@ -366,6 +369,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const dynamic = this.isDynamicNavActor(actor);
     if (!dynamic) this.returnToGround(nav, actor);
     const agentId = this.navAgentByActor.get(actorGuid);
+    if (!agentId && nav.crowdFull()) this.warnMove(actor, "nav.too_many_agents");
     if (!agentId && !dynamic) return false;
     // Detour places a crowd agent off the mesh as invalid, and an invalid agent never moves. A physical
     // agent's pose follows its body instead, which may still fall onto the mesh.
