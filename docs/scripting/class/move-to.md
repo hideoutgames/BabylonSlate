@@ -40,7 +40,12 @@ Sends an actor toward a destination along the navigation mesh.
   - The scene has no baked navigation mesh.
   - The destination is farther from the mesh than 400 units (4 m).
   - The actor is not standing on the mesh.
-- An actor with a Dynamic [Rigid Body](../../components/rigid-body.md) that is still falling onto the destination has not arrived: **On Finished** runs once it is within its Nav Agent's **Height** of the ground, or within 75 units when Height is smaller. An actor that hovers over the mesh, such as a drone with a **Gravity Scale** of 0, arrives as soon as it is over the destination. One that gravity pulls but that has stopped coming down, for example on a ledge over the destination, arrives half a second (30 ticks) after it stopped.
+- An actor with a Dynamic [Rigid Body](../../components/rigid-body.md) that falls or jumps onto the destination arrives when it lands: **On Finished** runs once it is within its Nav Agent's **Height** of the ground, or within 75 units when Height is smaller. An actor that stays higher up arrives over the destination:
+  - At once when nothing pulls it down, such as a drone with a **Gravity Scale** of 0.
+  - Once it has kept its height for a quarter of a second, for example on a ledge or held up by a script: it moves less than 5 units a second up or down. A flight that was level before it got there counts.
+  - When it bobs up and down, once it has come no lower for as long as a jump 400 units (4 m) high takes: 1.8 seconds at normal gravity, longer when gravity is weaker, and never less than half a second.
+
+  These are seconds of game time, so an actor that falls in slow motion, or while [**Set Time Dilation**](set-time-dilation.md) stops time, still arrives when it lands.
 - A scene holds up to 128 Nav Agents. For one more, **On Finished** runs with **Failed** too, without a warning.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops. When you repeat **Move to** toward a moving target, the warning can come up to 30 ticks (half a second) after the target loses its route.
 - The same happens when a Dynamic [NavMesh Blocker](../../components/nav-mesh-blocker.md) or [Add Obstacle](add-obstacle.md) closes the way, or the destination itself, while the actor walks. If the way opens again within half a second after the actor stopped, it goes on instead. After **Failed**, it stays where it is until the next Move to, even when the way opens.

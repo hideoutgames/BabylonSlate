@@ -176,6 +176,9 @@ export type NavMeshGenerateInput = {
  */
 export const NAV_UNITS_PER_METRE = 100;
 
+/** How far from the navmesh along each axis (4 m) a point still finds it: destinations, path ends, agents of bodies. */
+export const NAV_QUERY_REACH = 4 * NAV_UNITS_PER_METRE;
+
 export const DEFAULT_NAV_MESH_SETTINGS: NavMeshSettings = {
   plane: "xz",
   cellSize: 0.2 * NAV_UNITS_PER_METRE,

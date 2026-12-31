@@ -87,6 +87,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
       warnAsset(rt, sceneGuid, "nav.unreadable_navmesh", message, cause instanceof Error ? cause.stack : undefined);
     },
     tickIndex: () => rt.world.clock.tickIndex,
+    deltaSeconds: () => rt.world.clock.dt,
     seed: () => rt.seed,
   }, nowMs);
 }

@@ -19,6 +19,7 @@ import { obstaclePieces, sameObstaclePieces, type ObstaclePiece, type ObstacleVo
 import { DEFAULT_NAV_AGENT_PARAMS, SURFACE_ROUNDING } from "./settings";
 import { TileCacheLayers } from "./tile-cache-layers";
 import {
+  NAV_QUERY_REACH,
   NAV_UNITS_PER_METRE,
   type NavAgentParams,
   type NavAgentDebugState,
@@ -30,7 +31,7 @@ import {
   type NavigationBackend,
 } from "./types";
 
-const QUERY_EXTENTS = { x: 4 * NAV_UNITS_PER_METRE, y: 4 * NAV_UNITS_PER_METRE, z: 4 * NAV_UNITS_PER_METRE };
+const QUERY_EXTENTS = { x: NAV_QUERY_REACH, y: NAV_QUERY_REACH, z: NAV_QUERY_REACH };
 /** A vertical column one unit wide: the polygon straight below or above a point, within the query reach. */
 const COLUMN_EXTENTS = { x: 1, y: QUERY_EXTENTS.y, z: 1 };
 /** Draws `randomPointInRadius` tries before the point under its centre stands in. */

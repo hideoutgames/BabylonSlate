@@ -9,6 +9,7 @@ import {
   facingYawFromVelocity,
   NAV_2D_WALL_HEIGHT,
   NAV_BLOCKER_UNIT_SIZE,
+  NAV_QUERY_REACH,
   navigationLoaded,
   parseNavAgentParams,
   parseNavMeshBlockerProperties,
@@ -30,6 +31,7 @@ import {
   WorldTransformComposer,
   type ActorTransformMap,
 } from "./actor-world-transform";
+import { moveBodyFall, startBodyFall, type BodyFall } from "./body-fall";
 import { ParsedComponentProperties } from "./parsed-component-properties";
 import { actorLocalPhysicsTransform, type PhysicsWorldSync } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -57,6 +59,8 @@ interface RuntimeNavigationHost {
   navMeshUnreadable(sceneGuid: string, cause: unknown): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
+  /** The running tick's simulated seconds: 0 while time stands still. */
+  deltaSeconds(): number;
   /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
   seed(): number;
 }
@@ -96,10 +100,17 @@ interface AgentWalk extends NavPoint {
   /** The Behaviour Tree task run that walks it (its memory's `__moveRequested`) and decides itself when it arrived; else 0. */
   task: number;
   /**
-   * While a dynamic body is at its destination but off the ground (`fallingToGround`): the height nearest the ground it
-   * has reached, the ticks since it last came closer, and the tick that counted last. Null until then.
+   * The fall of the actor's dynamic body (`trackFall`), kept from the walk's first tick on and handed to the next walk,
+   * so a target that moves every tick does not start it over. Null before that tick and without such a body.
    */
-  fall: { y: number; still: number; tick: number } | null;
+  fall: BodyFall | null;
+}
+
+/** A Rigid Body as navigation reads it, and the variables that was parsed from. */
+interface NavRigidBody {
+  readonly source: { readonly motionType: unknown; readonly gravityScale: unknown };
+  readonly dynamic: boolean;
+  readonly gravityScale: number;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -222,8 +233,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** The crowd tick's frame index, which `navFrameLookup` resolves through. */
   private navFrameIndex: ReadonlyMap<string, Actor> = NO_ACTORS;
   private readonly navFrameLookup = (guid: string): Actor | undefined => this.navFrameActor(this.navFrameIndex, guid);
-  /** Rigid Body → whether its `motionType` parses as dynamic; re-parsed only when that variable changes. */
-  private readonly dynamicRigidBodies = new WeakMap<ActorComponent, { motionType: unknown; dynamic: boolean }>();
+  /** Rigid Body → what navigation reads of it; re-parsed only when one of those variables changes. */
+  private readonly navRigidBodies = new WeakMap<ActorComponent, NavRigidBody>();
   /** Nav Agent → its parsed `height`; re-parsed only when that variable changes. */
   private readonly navAgentHeights = new WeakMap<ActorComponent, { height: unknown; value: number }>();
   private showNav = false;
@@ -386,7 +397,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // request until physics brings it within reach of the mesh.
     this.navTargetByActor.set(actorGuid, {
       x: destination.x, y: destination.y, z: destination.z,
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0, fall: null,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
+      fall: this.navTargetByActor.get(actorGuid)?.fall ?? null,
     });
     this.emitDebug(true);
     return true;
@@ -528,7 +540,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   settleMoves(): void {
     const { nav } = this;
     if (nav) for (const [actorGuid, walk] of this.navTargetByActor) {
-      const outcome = walk.ended ? null : this.walkOutcome(nav, actorGuid, walk);
+      const outcome = this.walkOutcome(nav, actorGuid, walk);
       if (!outcome) continue;
       // Without an On Finished to tell, a stranded agent goes on should a way open later.
       walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
@@ -551,6 +563,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const actor = this.host.world().findActor(actorGuid);
     const position = this.navAgentPoint;
     if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
+    if (this.isDynamicNavActor(actor)) this.trackFall(actor, walk, position.y);
+    if (walk.ended) return null;
     // Height counts, or the agent would arrive under a destination on the floor above.
     if (Math.hypot(position.x - walk.x, position.y - walk.y, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS &&
       !this.fallingToGround(actor, position.y, DEFAULT_MOVE_TO_ACCEPT_RADIUS, walk)) return "Success";
@@ -589,33 +603,38 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * Whether physics still has the actor falling to the ground at height `ground` its agent stands for, so that it has
    * not arrived: the crowd walks the surface, and its agent may be there long before a body that drops onto it. Root
    * pivots can be at the feet or inside the collider, so within the agent's height of the ground the actor stands on it.
-   * Further off it is falling only while gravity pulls its body toward that ground and it keeps coming closer, by
-   * `MOVE_FALL_STEP` within every `MOVE_STILL_TICKS` (`walk.fall`, counted once a tick whoever asks). A body gravity
-   * leaves alone hovers, and so does one that stopped coming closer (it rests on something higher, is held up or
-   * floats): both have arrived, so no move waits for a landing that never comes. With no `walk` to watch it over, a
-   * body gravity pulls toward the ground counts as falling.
+   * Further off it is falling only while gravity pulls its body toward that ground and `trackFall` has it on its way
+   * down. A body nothing pulls there, at rest or bobbing has arrived, so no move waits for a landing that never comes.
+   * With no `walk` to watch it over, a body gravity pulls toward the ground counts as falling.
    */
   private fallingToGround(actor: Actor, ground: number, accept: number, walk: AgentWalk | undefined): boolean {
     if (!this.isDynamicNavActor(actor)) return false;
-    const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
-    const { y } = this.navActorWorldPosition(actor);
-    const over = y - ground;
-    if (Math.abs(over) <= Math.max(this.navAgentHeight(component), accept)) return false;
+    const over = this.navActorWorldPosition(actor).y - ground;
+    if (Math.abs(over) <= this.standingReach(actor, accept)) return false;
     // The pull along world Y has the sign of the way to the ground, or the body never comes down to it.
-    if (!(this.host.gravityY() * this.navBodyGravityScale(actor) * over < 0)) return false;
-    if (!walk) return true;
+    if (!(this.bodyPull(actor) * over < 0)) return false;
+    return walk ? this.trackFall(actor, walk, ground).falling : true;
+  }
+
+  /** How far from the ground an actor still stands on it: its agent's height, or `accept` when that is larger. */
+  private standingReach(actor: Actor, accept: number): number {
+    const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
+    return Math.max(this.navAgentHeight(component), accept);
+  }
+
+  /**
+   * The record of how the actor's dynamic body falls, moved on by this tick: once, by whoever asks first. `ground` is
+   * the height of the ground its agent stands for.
+   */
+  private trackFall(actor: Actor, walk: AgentWalk, ground: number): BodyFall {
+    const { y } = this.navActorWorldPosition(actor);
     const tick = this.host.tickIndex();
-    const fall = walk.fall ??= { y, still: 0, tick };
-    if (fall.tick !== tick) {
-      fall.tick = tick;
-      if (Math.abs(over) <= Math.abs(fall.y - ground) - MOVE_FALL_STEP) {
-        fall.y = y;
-        fall.still = 0;
-      } else {
-        fall.still += 1;
-      }
-    }
-    return fall.still < MOVE_STILL_TICKS;
+    const fall = walk.fall ??= startBodyFall(y, tick);
+    if (fall.tick === tick) return fall;
+    fall.tick = tick;
+    const stands = Math.abs(y - ground) <= this.standingReach(actor, DEFAULT_MOVE_TO_ACCEPT_RADIUS);
+    moveBodyFall(fall, y, this.host.deltaSeconds(), this.bodyPull(actor), NAV_QUERY_REACH, stands);
+    return fall;
   }
 
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
@@ -773,24 +792,30 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    */
   private isDynamicNavActor(actor: Actor): boolean {
     if (this.plane !== "xz" || this.host.worldKind() !== "3d" || actor.sceneLayerId) return false;
+    return this.navRigidBody(actor)?.dynamic === true;
+  }
+
+  /** Gravity along world Y on the actor's Rigid Body, in world units per second squared: 0 when nothing pulls it. */
+  private bodyPull(actor: Actor): number {
+    return this.host.gravityY() * (this.navRigidBody(actor)?.gravityScale ?? 0);
+  }
+
+  /** What navigation reads of the actor's Rigid Body, parsed anew only when it changed; every agent asks every tick. */
+  private navRigidBody(actor: Actor): NavRigidBody | undefined {
     const rigid = actor.components.find(
       (component) => component.classId === "RigidBodyComponent" && !component.destroyed,
     );
-    if (!rigid) return false;
-    // The parse reads only `motionType` for this answer; every agent asks every tick.
+    if (!rigid) return undefined;
     const motionType = rigid.getVariable("motionType");
-    let cached = this.dynamicRigidBodies.get(rigid);
-    if (!cached || !Object.is(cached.motionType, motionType)) {
-      cached = { motionType, dynamic: parseRigidBodyProperties({ motionType }).motionType === "dynamic" };
-      this.dynamicRigidBodies.set(rigid, cached);
+    const gravityScale = rigid.getVariable("gravityScale");
+    let cached = this.navRigidBodies.get(rigid);
+    if (!cached || !Object.is(cached.source.motionType, motionType) || !Object.is(cached.source.gravityScale, gravityScale)) {
+      const source = { motionType, gravityScale };
+      const parsed = parseRigidBodyProperties(source);
+      cached = { source, dynamic: parsed.motionType === "dynamic", gravityScale: parsed.gravityScale };
+      this.navRigidBodies.set(rigid, cached);
     }
-    return cached.dynamic;
-  }
-
-  /** The Gravity Scale of the actor's Rigid Body, as physics applies it; asked only for a body off the ground at its destination. */
-  private navBodyGravityScale(actor: Actor): number {
-    const rigid = actor.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
-    return parseRigidBodyProperties({ gravityScale: rigid?.getVariable("gravityScale") }).gravityScale;
+    return cached;
   }
 
   /** The Nav Agent's height, parsed as `parseNavAgentParams` does; Behaviour Tree Move to asks each tick. */
@@ -1487,13 +1512,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 /** Below this horizontal speed (world units per second) an agent on a partial path has stopped at its end. */
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
-/**
- * An agent with no route that has not started moving after this many ticks never will, and one that stands this long
- * asks for its route again. A body off the ground that came no closer to it for this long is not falling to it.
- */
+/** An agent with no route that has not started moving after this many ticks never will, and one that stands this long asks for its route again. */
 const MOVE_STILL_TICKS = 30;
-/** How much closer to the ground (1 cm) a falling body comes within `MOVE_STILL_TICKS`; less is the jitter of one at rest. */
-const MOVE_FALL_STEP = 0.01 * UNITS_PER_METRE;
 /** How often a Move to that follows a moving target asks whether a route still leads there. */
 const ROUTE_CHECK_TICKS = 30;
 

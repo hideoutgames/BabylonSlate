@@ -631,17 +631,22 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       return walker;
     };
     /** Ticks the task with an Accept Radius of 50 until it ends: its result, the ticks it ran and the actor's height before each. */
-    const run = async (actors: SerializedActor[], goal: { x: number; y: number; z: number }, limit: number) => {
+    const run = async (
+      actors: SerializedActor[], goal: { x: number; y: number; z: number }, limit: number,
+      each?: (runtime: Awaited<ReturnType<typeof play>>, tick: number, goal: { x: number; y: number; z: number }) => void,
+    ) => {
       const runtime = await play(actors, await generateNavMesh(ground));
       try {
         const actor = runtime.getWorld().findActor("walker")!;
         const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
         const memory: Record<string, unknown> = {};
-        const move = () => navigation.tickMoveTo(actor, { properties: { acceptRadius: 50 } }, memory, goal);
+        const to = { ...goal };
+        const move = () => navigation.tickMoveTo(actor, { properties: { acceptRadius: 50 } }, memory, to);
         const y: number[] = [];
         let result = move();
         while (result === "running" && y.length < limit) {
           y.push(actor.transform.position.y);
+          each?.(runtime, y.length - 1, to);
           runtime.tick();
           result = move();
         }
@@ -674,6 +679,43 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       expect(fall.ticks).toBeGreaterThan(30);
       expect(fall.y.at(-1)! - fall.bakedGround).toBeGreaterThan(0.5 * M);
       expect(fall.end - fall.bakedGround).toBeLessThanOrEqual(0.5 * M);
+    });
+
+    it("keeps running while a launch carries a body over its destination, and succeeds as it lands", async () => {
+      let launched = -1;
+      const leap = await run([ball([-4 * M, 20, 0], 1, 0.5 * M), floor], { x: 0, y: 0, z: 0 }, 300, (runtime, tick) => {
+        if (launched >= 0 || runtime.getWorld().findActor("walker")!.transform.position.x < -2 * M) return;
+        launched = tick;
+        runtime.getPhysicsSync()!.setActorLinearVelocity("walker", { y: 7 * M });
+      });
+      expect(leap.result).toBe("success");
+      // Over the destination a third of a second after the launch, and 1.4 s in the air.
+      expect(leap.ticks - launched).toBeGreaterThan(70);
+      expect(leap.y.at(-1)! - leap.bakedGround).toBeGreaterThan(0.5 * M);
+      expect(leap.end - leap.bakedGround).toBeLessThanOrEqual(0.5 * M);
+    });
+
+    it("keeps running while Time Dilation 0 stops a fall, and succeeds as the body lands once time runs again", async () => {
+      const fall = await run([ball([0, 3.5 * M, 0], 1, 0.5 * M), floor], { x: 0.3 * M, y: 0, z: 0 }, 300, (runtime, tick) => {
+        if (tick === 20) runtime.setTimeDilation(0);
+        if (tick === 140) runtime.setTimeDilation(1);
+      });
+      expect(fall.result).toBe("success");
+      expect(fall.y[140]! / M).toBeGreaterThan(2.5);
+      expect(fall.ticks).toBeGreaterThan(150);
+      expect(fall.end - fall.bakedGround).toBeLessThanOrEqual(0.5 * M);
+    });
+
+    it("succeeds for a body at rest on a shelf over a target that moves every tick", async () => {
+      const chase = await run(
+        [ball([0, 3 * M, 0], 1), floor, solid("shelf", 2.9 * M, [2, 0.2, 2])], { x: 0.1 * M, y: 0, z: 0 }, 300,
+        (_runtime, _tick, goal) => { goal.x += 0.1; },
+      );
+      expect(chase.result).toBe("success");
+      // A quarter of a second at rest, from the walk's first tick.
+      expect(chase.ticks).toBeGreaterThanOrEqual(15);
+      expect(chase.ticks).toBeLessThanOrEqual(20);
+      expect(chase.end / M).toBeCloseTo(3, 1);
     });
   });
 

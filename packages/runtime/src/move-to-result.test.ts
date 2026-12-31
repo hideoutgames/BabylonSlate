@@ -272,6 +272,100 @@ describe("Move to's On Finished and Result", () => {
       expect(lines[1]!.tick).toBeGreaterThan(20);
       expect(y.at(-1)! / M).toBeCloseTo(3, 1);
     });
+
+    /** Where the baked ground lies: a little over the floor. */
+    const BAKED_GROUND = 20;
+    /** The tick On Finished ran in, once it ran exactly once, with Success. */
+    const finishedAt = (lines: readonly Line[]): number => {
+      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
+      return lines[1]!.tick;
+    };
+    /** That tick brought the body within its standing height, 0.75 m, of the ground: it landed. `y` is its height before each tick. */
+    const expectLandingAt = (y: readonly number[], finished: number) => {
+      expect(y[finished]! - BAKED_GROUND).toBeGreaterThan(0.75 * M);
+      expect(y[finished + 1]! - BAKED_GROUND).toBeLessThanOrEqual(0.75 * M);
+    };
+
+    it("does not finish a body that a launch carries over its destination until it lands there", async () => {
+      const y: number[] = [];
+      let launched = -1;
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", at(0), "Finished")]), navmesh: ground, ticks: 250,
+        start: { x: -4 * M, y: BAKED_GROUND, z: 0 }, components: body(1), agentHeight: 0.5 * M, actors: [floor],
+        during: (runtime, tick) => {
+          heights(y)(runtime, tick);
+          if (launched >= 0 || runtime.getWorld().findActor("walker")!.transform.position.x < -2 * M) return;
+          launched = tick;
+          runtime.getPhysicsSync()!.setActorLinearVelocity("walker", { y: 7 * M });
+        },
+      });
+      const finished = finishedAt(lines);
+      // It is over the destination a third of a second after the launch, and 1.4 s in the air.
+      expect(finished - launched).toBeGreaterThan(70);
+      expectLandingAt(y, finished);
+    });
+
+    it.each([0, 0.005])("does not finish a falling body while Time Dilation is %f, but as it lands once time runs again", async (dilation) => {
+      const y: number[] = [];
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", at(0.3 * M), "Finished")]), navmesh: ground, ticks: 250,
+        start: { x: 0, y: 3.5 * M, z: 0 }, components: body(1), agentHeight: 0.5 * M, actors: [floor],
+        during: (runtime, tick) => {
+          heights(y)(runtime, tick);
+          if (tick === 20) runtime.setTimeDilation(dilation);
+          if (tick === 140) runtime.setTimeDilation(1);
+        },
+      });
+      const finished = finishedAt(lines);
+      // Still 2.7 m up when time runs again, two seconds later.
+      expect(y[140]! / M).toBeGreaterThan(2.5);
+      expect(finished).toBeGreaterThan(150);
+      expectLandingAt(y, finished);
+    });
+
+    it("does not finish a body that starts to fall under a hundredth of gravity until it lands", async () => {
+      const y: number[] = [];
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", at(0.3 * M), "Finished")]), navmesh: ground, ticks: 550,
+        start: { x: 0, y: 3.5 * M, z: 0 }, components: body(0.01), agentHeight: 0.5 * M, actors: [floor], during: heights(y),
+      });
+      expectLandingAt(y, finishedAt(lines));
+    });
+
+    /** Flies 4 m at 3 m up; each tick, before physics, `lift` is the vertical speed a script gives the body. */
+    const flight = async (gravityScale: number, lift?: (tick: number) => number) => {
+      const y: number[] = [];
+      const lines = await play({
+        graph: beginPlayGraph([moveTo("move", at(0), "Finished")]), navmesh: ground, ticks: 300,
+        start: { x: -4 * M, y: 3 * M, z: 0 }, components: body(gravityScale), actors: [floor],
+        during: (runtime, tick) => {
+          heights(y)(runtime, tick);
+          if (lift) runtime.getPhysicsSync()!.setActorLinearVelocity("walker", { y: lift(tick) });
+        },
+      });
+      return { finished: finishedAt(lines), y };
+    };
+    /** What gravity takes from a body's vertical speed in one step: a script that gives it back holds the body level. */
+    const STEP_OF_GRAVITY = 981 / 60;
+
+    it("finishes a body its script holds level against gravity in the same tick as one without gravity", async () => {
+      const free = await flight(0);
+      const held = await flight(1, () => STEP_OF_GRAVITY);
+      expect(held.y[held.finished]! / M).toBeCloseTo(3, 1);
+      expect(held.finished).toBe(free.finished);
+    });
+
+    it("finishes a body that bobs over its destination after the longest arc it could still fall from", async () => {
+      // Down and up again by 13 cm, every 0.8 s.
+      const bobbing = await flight(1, (tick) => STEP_OF_GRAVITY - 100 * Math.sin((2 * Math.PI * tick) / 48));
+      const lowest = bobbing.y.findIndex((height, tick) => tick > 0 && bobbing.y[tick + 1]! > height && height < 3 * M - 20);
+      expect(lowest).toBeGreaterThan(20);
+      // An arc 4 m high (the navmesh's reach) takes 1.81 s, 108 ticks, from the last new lowest point: up to a
+      // centimetre, 4 ticks, short of the very lowest.
+      expect(bobbing.finished - lowest).toBeGreaterThan(103);
+      expect(bobbing.finished - lowest).toBeLessThanOrEqual(110);
+      expect(bobbing.y[bobbing.finished]! / M).toBeGreaterThan(2.5);
+    });
   });
 
   it("finishes the first move Aborted when a second Move to supersedes it, and the second with Success", async () => {
