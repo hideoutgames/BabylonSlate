@@ -73,3 +73,20 @@ export function endPremultipliedLayerContent(engine: AbstractEngine): void {
   const state = premultiplying.get(engine);
   if (state) state.active = false;
 }
+
+/**
+ * Draws part of a layer's content into a target of its own (a Post-Processing Panel's), inside the layer's frame: `draw`
+ * blends as a targeted layer does, whatever the layer itself is, which goes on as it was afterwards.
+ */
+export function drawIntoLayerTarget<T>(scene: Scene, draw: () => T): T {
+  const engine = scene.getEngine();
+  const targeted = targetedScenes.has(scene), active = premultiplying.get(engine)?.active === true;
+  setTargetedLayerScene(scene, true);
+  beginPremultipliedLayerContent(engine);
+  try {
+    return draw();
+  } finally {
+    setTargetedLayerScene(scene, targeted);
+    if (!active) endPremultipliedLayerContent(engine);
+  }
+}

@@ -90,7 +90,7 @@ const changedPixels = (page: Page, frame: string, reference: string, region: { w
   }, [frame, reference, region] as const);
 
 // Layer pixels: a Custom 3200 × 1800 canvas fitted to the screen, so x -1600..1600 spans the width of any screen at
-// least 16:9 wide. The panel covers x -800..0 and y -300..300 (width fractions 0.25..0.5). Its child, a blue quad,
+// least 16:9 wide. The panel covers x -800..0 and y -300..300 (width fractions 0.25..0.5). Its child, a blue quad at Opacity 0.8,
 // covers x -280..120: inside the panel at INSIDE, past its right edge at PAST_EDGE, where the panel cuts it off. A
 // green quad beside it, under no panel, covers x 200..600 (SIDE). Everything right of RIGHT is outside the panel and its child.
 const INSIDE = 0.45, PAST_EDGE = 0.52, SIDE = 0.62, RIGHT = 0.545, MIDDLE = 0.5;
@@ -129,8 +129,8 @@ test("A Post-Processing Panel without a Material draws as a plain parent; with o
     guid: GAIN_GUID, type: "Material", name: "Gain", version: versions.currentVersion("Material"), payload: gain as unknown as Record<string, unknown>,
   }));
 
-  const quad = (id: string, materialGuid: string, scale: [number, number]): SerializedComponent =>
-    ({ id, classId: "2DMaterialComponent", properties: { materialGuid }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } });
+  const quad = (id: string, materialGuid: string, scale: [number, number], opacity = 1): SerializedComponent =>
+    ({ id, classId: "2DMaterialComponent", properties: { materialGuid, opacity }, transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [scale[0], scale[1], 1] } });
   const placed = (position: [number, number], scale: [number, number]) =>
     ({ position: [position[0], position[1], 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [scale[0], scale[1], 1] as [number, number, number] });
   // The panel actor's Class: a Post-Processing Panel without a Material, which its graph reaches, and the steps graph.
@@ -154,7 +154,7 @@ test("A Post-Processing Panel without a Material draws as a plain parent; with o
       // Its Min Width keeps it past the panel's right edge (a placed child is otherwise at most its cell), and Center its own height.
       layoutSlot: { horizontalAlignment: "left", verticalAlignment: "center", paddingLeft: 520, paddingRight: 0, paddingTop: 0, paddingBottom: 0 },
       layoutSize: { minWidth: 400 },
-      components: [quad("blue", BLUE_GUID, [1, 1])] }),
+      components: [quad("blue", BLUE_GUID, [1, 1], 0.8)] }),
     createActor("side", "Side", { classId: "SceneLayerActor", transform: placed([400, 0], [1, 1]), components: [quad("green", GREEN_GUID, [4, 3])] }),
     // Editor Play loads the Materials a layer's components name, not one a script names first: a switched-off panel
     // with nothing under it names Gain in both layers, so the script's Material is loaded. It draws nothing.
@@ -188,7 +188,7 @@ test("A Post-Processing Panel without a Material draws as a plain parent; with o
   await openMainScene(page);
   await clickPlayAndWaitForOverlay(page);
   const canvas = page.getByTestId("play-canvas");
-  const isBlue = (rgb: number[]) => rgb[2]! > 200 && rgb[0]! < 40 && rgb[1]! < 40;
+  const isBlue = (rgb: number[]) => rgb[2]! > 200 && rgb[0]! < 70 && rgb[1]! < 70;
   const isGreen = (rgb: number[]) => rgb[1]! > 200 && rgb[0]! < 40 && rgb[2]! < 40;
   await expect.poll(async () => {
     await capture(page, "plain");
@@ -251,6 +251,8 @@ test("A Post-Processing Panel without a Material draws as a plain parent; with o
   const written = await settledFrame(page, "written", graded);
   const writtenInside = await sample(page, "written", INSIDE, MIDDLE);
   expect(writtenInside[2]! - gradedInside[2]!).toBeGreaterThan(40);
+  // As see-through as without the panel: its image is composited once, not by its alpha twice.
+  expect(near(writtenInside, plainInside), `${writtenInside} against ${plainInside}`).toBe(true);
   await worldUnchanged("written");
   await rightUnchanged("written");
 

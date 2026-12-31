@@ -57,7 +57,7 @@ import {
 } from "./overlay-paint-order";
 import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
-import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
+import { beginPremultipliedLayerContent, drawIntoLayerTarget, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
@@ -692,7 +692,8 @@ export class SceneLayerCompositor {
       throw new Error("its Material cannot run as a pass here");
     }
     return {
-      render: () => renderer.render(false).rendered,
+      // Its output holds premultiplied colour and coverage, which its result quad composites as such.
+      render: () => drawIntoLayerTarget(layer.scene, () => renderer.render(false).rendered),
       setParameter: (name, value) => { attached?.setParameter?.(POST_PROCESS_PANEL_ENTRY_ID, name, value); },
       retire: () => {
         const retired = new PostProcessRetirement();

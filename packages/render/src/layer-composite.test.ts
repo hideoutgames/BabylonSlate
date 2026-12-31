@@ -5,7 +5,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Scene } from "@babylonjs/core/scene";
 import { AlphaState } from "@babylonjs/core/States/alphaCullingState";
 import {
-  beginPremultipliedLayerContent, endPremultipliedLayerContent, followLayerMultiplyAlphaMode, isTargetedLayerScene,
+  beginPremultipliedLayerContent, drawIntoLayerTarget, endPremultipliedLayerContent, followLayerMultiplyAlphaMode, isTargetedLayerScene,
   layerMultiplyAlphaMode, setTargetedLayerScene,
 } from "./layer-composite";
 
@@ -104,6 +104,20 @@ describe("Scene Layer composite", () => {
     engine.setAlphaMode(Constants.ALPHA_COMBINE);
     expect(engine.getAlphaMode()).toBe(Constants.ALPHA_LAYER_ACCUMULATE);
     endPremultipliedLayerContent(engine);
+  });
+
+  it.each([false, true])("draws a panel's content as a targeted layer does, on a layer that is direct or targeted (%s), and leaves the layer as it was", (targeted) => {
+    const host = scene(), engine = host.getEngine();
+    const ordinary = () => { engine.setAlphaMode(Constants.ALPHA_DISABLE); engine.setAlphaMode(Constants.ALPHA_COMBINE); return [engine.getAlphaMode(), isTargetedLayerScene(host)]; };
+    setTargetedLayerScene(host, targeted);
+    if (targeted) beginPremultipliedLayerContent(engine);
+    const before = ordinary();
+    expect(before).toEqual([targeted ? Constants.ALPHA_LAYER_ACCUMULATE : Constants.ALPHA_COMBINE, targeted]);
+    // A panel in a panel ends first, and the outer one goes on into its own target.
+    expect(drawIntoLayerTarget(host, () => [ordinary(), drawIntoLayerTarget(host, ordinary), ordinary()])).toEqual(Array(3).fill([Constants.ALPHA_LAYER_ACCUMULATE, true]));
+    expect(ordinary()).toEqual(before);
+    expect(() => drawIntoLayerTarget(host, () => { throw new Error("no draw"); })).toThrow("no draw");
+    expect(ordinary()).toEqual(before);
   });
 
   it("blends a Multiply Material by its Scene's layer kind at every draw and ignores writes", () => {
