@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
+import { Sheet, SheetContent } from "@haptic/ui/components/sheet";
 import { TimelineChart, type TimelineSelection } from "./timeline-chart";
 import type { TimelineDomain, TimelineTrack } from "./timeline-chart-model";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
@@ -77,6 +78,22 @@ describe("TimelineChart", () => {
     expect(screen.getByText("10.5 ms – 60.5 ms")).toBeTruthy();
     fireEvent.keyDown(plot, { key: "Escape" });
     expect(onRange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps the Escape that clears a range from the panel around it, which the next one closes", () => {
+    const onOpenChange = vi.fn(), onRange = vi.fn();
+    render(<Sheet open onOpenChange={onOpenChange} modal={false}><SheetContent side="bottom"><Harness onRange={onRange} /></SheetContent></Sheet>);
+    const plot = screen.getByRole("group", { name: "Timeline" });
+    act(() => {
+      dispatchPointerEvent(plot, "pointerdown", { clientX: x(10), clientY: 20 });
+      dispatchPointerEvent(plot, "pointermove", { clientX: x(60), clientY: 20 });
+      dispatchPointerEvent(plot, "pointerup", { clientX: x(60), clientY: 20 });
+    });
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(onRange).toHaveBeenLastCalledWith(null);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(plot, { key: "Escape" });
+    expect(onOpenChange.mock.calls.map(([open]) => open)).toEqual([false]);
   });
 
   it("lets a finger reach further for the nearest bar than a mouse", () => {

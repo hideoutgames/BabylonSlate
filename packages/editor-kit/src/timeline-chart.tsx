@@ -271,6 +271,8 @@ export function TimelineChart({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && range) {
       event.preventDefault();
+      // The panel or dialog around the chart closes on the next one.
+      event.stopPropagation();
       onRangeChange?.(null);
       return;
     }
