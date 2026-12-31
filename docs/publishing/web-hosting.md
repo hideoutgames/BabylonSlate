@@ -6,7 +6,7 @@ The web package is a folder of static files: `index.html` at its root, the game'
 
 | Need | Why |
 | --- | --- |
-| HTTPS | Browsers offer what the game uses to check its files, keep saves and get cross-origin isolation only to secure pages, so over plain HTTP the game does not start. `localhost` counts as secure while you test. |
+| HTTPS | Browsers offer what the game uses to check its files, keep saves and get cross-origin isolation only to secure pages, so over plain HTTP the game does not start, and its error screen says so. `localhost` counts as secure while you test. |
 | The whole folder, as packaged | The game reads its files by paths relative to `index.html`. Keep every file and subfolder in place. |
 | JavaScript files served as JavaScript | Browsers refuse to run the game's `.js` files under any other type. Use `text/javascript`. |
 | `.wasm` files served as `application/wasm` | Recommended. With another type the game still runs, but the physics and decoder runtimes start more slowly and the browser console shows warnings. |

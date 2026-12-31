@@ -179,6 +179,17 @@ describe("loadGameFromFiles", () => {
     expect(game.fontFacetypeBytes.size).toBe(0);
     game.dispose!();
   });
+  it("says that it needs HTTPS where the browser keeps what checks its files from a plain HTTP page", async () => {
+    vi.stubGlobal("crypto", {});
+    const asked = vi.fn();
+    try {
+      await expect(loadGameFromHttp("http://games.example/space-game/", asked)).rejects.toThrow(
+        "Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it.",
+      );
+      expect(asked).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("overlaps asset HTTP requests with a bounded pool", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: Array.from({ length: 15 }, (_, index) => ({ guid: `texture-${index}`, type: "Texture", startupRequired: true, sceneGuid: "scene", bytes: new Uint8Array([index]) })) });
