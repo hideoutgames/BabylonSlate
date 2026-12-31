@@ -48,6 +48,14 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(game.focus("list")).toEqual([true, true]);
   });
 
+  it("opens the field on the first tap when its Event On Focus Enter has the actor drawn anew", async () => {
+    const game = await conversation(LABEL_SCRIPT, [{ name: "Rebuild", event: "onFocusEnter", componentId: "field" }], [LABEL], atOnce);
+    game.tap(60); game.deliver(); game.tick();
+    expect(game.editor()).not.toBeNull();
+    game.type("typed"); game.deliver(); game.tick();
+    expect([game.component("field").getVariable("text"), game.visual("field").properties.text]).toEqual(["typed", "typed"]);
+  });
+
 });
 
 describe("controls and a game that hear each other late", () => {

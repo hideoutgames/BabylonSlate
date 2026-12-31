@@ -256,17 +256,20 @@ export class UIControls2DInput {
       if (!hit.controlMeshName || !hit.componentId) continue;
       const layer = this.layers().find(entry => entry.layerId === hit.layerId);
       const mesh = layer?.scene.getMeshByName(hit.controlMeshName);
-      const visual = mesh && uiControl2DMesh(mesh);
-      if (!layer || !visual) continue;
-      const target = { visual, layer, actorGuid: hit.actorGuid, componentId: hit.componentId };
+      const pressed = mesh && uiControl2DMesh(mesh);
+      if (!layer || !pressed) continue;
+      const target: Target = { visual: pressed, layer, actorGuid: hit.actorGuid, componentId: hit.componentId };
       if (!this.usable(target)) continue;
-      if ([...this.captures.values()].some(capture => capture.visual === visual)) {
+      if ([...this.captures.values()].some(capture => capture.visual === pressed)) {
         this.ignoredPointers.add(pointerId); return true;
       }
       this.focus(target);
+      // A game in the page may have had the actor drawn anew for it.
+      this.renewTarget(target);
       if (!this.usable(target)) return true;
       const local = this.local(target, x, y);
       if (!local) return true;
+      const { visual } = target;
       const p = visual.properties;
       const sampled = uiControl2DValueAt(local.x, local.y, p);
       // Coincident handles have no nearest thumb. Leave an exact hit undecided
@@ -280,15 +283,15 @@ export class UIControls2DInput {
       const capture: Capture = { ...target, rangeThumb, interaction: list ? "drag" : p.readOnly ? "press" : drag ? "drag" : edit ? "edit" : "press", x, y, startX: x, startY: y, ...(list ? { list } : {}) };
       this.captures.set(pointerId, capture);
       if (drag) this.move(pointerId, x, y);
-      const focused = this.focused;
-      if (edit && focused?.visual === visual) {
+      const focused = this.focused?.visual === capture.visual ? this.focused : null;
+      if (edit && focused) {
         this.openEditor(focused);
         if (this.editor) {
-          capture.selectionAnchor = visual.textOffsetAt(local.x, local.y);
+          capture.selectionAnchor = capture.visual.textOffsetAt(local.x, local.y);
           this.editor.setSelectionRange(capture.selectionAnchor, capture.selectionAnchor);
           this.updateEditing(focused);
         }
-      } else if (!edit) this.closeEditor("commit"); // A Numeric Input's step buttons change the value being typed.
+      } else if (focused) this.closeEditor("commit"); // A Numeric Input's step buttons change the value being typed.
       return true;
     }
     this.focus(null);
