@@ -65,6 +65,20 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(document.activeElement).toBe(game.editor());
   });
 
+  it("goes on in a field whose submit begins the next edit", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function again(ctx) { count(ctx); call(ctx, "field", "beginTextEditing"); }`,
+      [{ name: "again", event: "onUITextSubmitted", componentId: "field" }], [], atOnce);
+    game.tap(60); game.deliver();
+    game.key("Enter"); game.deliver();
+    expect(game.actor.getVariable("count")).toBe(1);
+    expect(document.activeElement).toBe(game.editor());
+    game.key("a"); game.deliver();
+    expect(game.component("field").getVariable("text")).toBe("hia");
+    // A tap elsewhere ends it all the same.
+    game.tap(0); game.deliver(); game.tick(); game.deliver();
+    expect(game.editor()).toBeNull();
+    expect(game.focus("field")).toEqual([false, false]);
+  });
 });
 
 describe("controls and a game that hear each other late", () => {

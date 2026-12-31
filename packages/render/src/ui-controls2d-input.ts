@@ -370,7 +370,7 @@ export class UIControls2DInput {
       return;
     }
     this.pendingEdit = null;
-    this.closeEditor("commit");
+    this.leaveEditor();
     const left = this.focused;
     if (left && !left.visual.mesh.isDisposed()) { this.expand(left, false); left.visual.setFocused(false); }
     // Before the `blur`: a game in the page answers it within the call, and may give that control the focus again.
@@ -516,7 +516,7 @@ export class UIControls2DInput {
         event.preventDefault();
         return false;
       }
-      this.closeEditor("commit");
+      this.leaveEditor();
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
@@ -652,6 +652,9 @@ export class UIControls2DInput {
     const overruled = this.overruled;
     this.editor = null; this.composing = this.overruled = false;
     this.removeSelectionListener?.(); this.removeSelectionListener = null;
+    // Before the simulation hears of it: one in the page may begin the next edit within the call.
+    if (target && !target.visual.mesh.isDisposed()) target.visual.setEditing(null);
+    input.remove();
     const number = target?.visual.classId === "2DNumericInputComponent";
     // The simulation has its own number still, perhaps a newer one: without one typed there is nothing to say.
     if (target && this.usable(target) && (number ? end === "commit" && this.typedNumber(input) : end !== "keep")) {
@@ -662,9 +665,10 @@ export class UIControls2DInput {
       } else this.change(target, normalizeUIControl2DText(text, target.visual.properties));
       if (end === "commit") this.commit(target);
     }
-    if (target && !target.visual.mesh.isDisposed()) target.visual.setEditing(null);
-    input.remove();
   }
+
+  /** Confirms the edit as the player goes elsewhere, and ends one that a game in the page began again as it heard the text. */
+  private leaveEditor(): void { this.closeEditor("commit"); this.closeEditor("keep"); }
 
   refresh(): void {
     this.renew();
