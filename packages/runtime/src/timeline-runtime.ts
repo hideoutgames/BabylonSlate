@@ -79,6 +79,9 @@ const NO_TARGETS: readonly TrackTarget[] = [];
 const boundTargetGone = ({ target }: TimelineProxyBinding): boolean =>
   target.destroyed || (target instanceof ActorComponent && target.owner?.destroyed === true);
 
+/** Whether two values a track can animate (plain data) are the same. */
+const sameData = (a: unknown, b: unknown): boolean => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+
 const CHANNEL = { location: "position", rotation: "rotation", scale: "scale" } as const;
 
 /** The playback at another time, whose event keys have not fired. */
@@ -330,6 +333,7 @@ export class TimelineRuntime {
     if (clip.destroyed) return;
     clip.generation += 1;
     this.captureRestore(clip);
+    clip.resting = false;
     clip.started = true;
     const playback = clip.playback;
     const direction = reverse ? -1 : 1;
@@ -360,7 +364,9 @@ export class TimelineRuntime {
     clip.started = true;
     const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
     clip.playback = { ...at(clip.playback, time), playing: false };
+    clip.resting = true;
     this.apply(clip);
+    this.leaveRestore(clip);
   }
 
   /**
@@ -377,6 +383,7 @@ export class TimelineRuntime {
     const fired = fireEvents || (to === from && keysFired);
     clip.playback = { ...at(clip.playback, to), ...(fired ? { keysFired: true } : {}) };
     this.apply(clip);
+    if (clip.resting) this.leaveRestore(clip);
     if (fireEvents && (to !== from || !keysFired)) this.fireStep(clip, [{ from, to, includeFrom: !keysFired, includeTo: true }], 0, false);
   }
 
@@ -566,7 +573,8 @@ export class TimelineRuntime {
 
   /**
    * The animated properties' values when Play starts, for When Finished: Restore State. Until a finish restores them,
-   * a later start keeps what an object still bound had and captures the objects bound since.
+   * a later start keeps what an object still bound had and captures the objects bound since, and what the game changed
+   * while the clip lay at rest.
    */
   private captureRestore(clip: TimelineClipObject): void {
     if (clip.clip.whenFinished !== "restore") return;
@@ -585,12 +593,18 @@ export class TimelineRuntime {
     for (const track of tracks) {
       const { target } = track;
       const key = `${owner.guid}:${actorId}:${target.kind}:${target.componentId ?? ""}:${target.property}`;
-      if (restore.has(key)) continue;
+      const kept = restore.get(key);
+      if (kept) {
+        const { left } = kept;
+        delete kept.left;
+        if (!left || sameData(left.value, kept.read())) continue;
+      }
       if (target.kind === "transform") {
         const channel = CHANNEL[target.property as keyof typeof CHANNEL];
         if (!channel) continue;
-        const saved = structuredClone(scriptPose(owner)[channel]);
-        restore.set(key, { binding, apply: () => {
+        const read = () => scriptPose(owner)[channel];
+        const saved = structuredClone(read());
+        restore.set(key, { binding, read, apply: () => {
           if (owner.destroyed) return;
           if (owner instanceof Actor) owner.restoreLayoutDesign();
           if (channel === "position") {
@@ -612,8 +626,9 @@ export class TimelineRuntime {
       if (!component) continue;
       const name = target.kind === "visible" ? hasLayerVisibility(component) ? "visibility" : "visible" : target.property;
       // A size layout gave the component is captured and restored as its authored value.
-      const saved = structuredClone(scriptValue(component, name));
-      restore.set(key, { binding, apply: () => {
+      const read = () => scriptValue(component, name);
+      const saved = structuredClone(read());
+      restore.set(key, { binding, read, apply: () => {
         if (component.destroyed) return;
         if (component instanceof ActorComponent) component.releaseLayoutSize(name);
         component.setVariable(name, structuredClone(saved));
@@ -622,10 +637,16 @@ export class TimelineRuntime {
     }
   }
 
+  /** The clip came to rest, or moved while it was: what it left its properties at tells what the game sets from here on. */
+  private leaveRestore(clip: TimelineClipObject): void {
+    for (const restore of clip.restore?.values() ?? []) restore.left = { value: structuredClone(restore.read()) };
+  }
+
   /** Puts the values from when Play started back; the next Play captures them again. */
   private restoreValues(clip: TimelineClipObject): void {
     for (const restore of clip.restore?.values() ?? []) restore.apply();
     clip.restore = null;
+    clip.resting = true;
   }
 }
 

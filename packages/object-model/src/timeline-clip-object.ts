@@ -32,6 +32,10 @@ export const TIMELINE_CLIP_BUILT_IN_DISPATCHERS = ["On Finished", "On Looped"] a
 export interface TimelineRestore {
   binding?: TimelineProxyBinding;
   apply: () => void;
+  /** The property's value now. */
+  read: () => unknown;
+  /** What the clip left the property at as it came to rest (`TimelineClipObject.resting`). */
+  left?: { value: unknown };
 }
 
 /**
@@ -48,6 +52,8 @@ export class TimelineClipObject extends EngineObject {
   started = false;
   /** Values the animated properties had when Play started, for When Finished: Restore State. */
   restore: Map<string, TimelineRestore> | null = null;
+  /** No play is under way, not even a paused one: the next takes what the game set meanwhile as what to restore. */
+  resting = true;
   /** Counts playback changes, so a key's listener that moves the clip ends that step's firing. */
   generation = 0;
 
