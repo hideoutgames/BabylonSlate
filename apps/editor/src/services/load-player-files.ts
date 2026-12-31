@@ -1,16 +1,7 @@
-import { defaultPlayerIndexHtml } from "@haptic/exporter";
-import { KTX2_TRANSCODER_RELATIVE_FILES, GLTF_MESH_DECODER_RELATIVE_FILES } from "@haptic/assets";
 import { playerHostBase } from "../lib/player-host-base";
 
-const PLAYER_CANDIDATES = [
-  "player-files.json",
-  "index.html",
-  "player.js",
-  "coi-serviceworker.js",
-  "havok/HavokPhysics.wasm",
-  ...KTX2_TRANSCODER_RELATIVE_FILES,
-  ...GLTF_MESH_DECODER_RELATIVE_FILES,
-];
+/** The player build's list of its own files, several of which have a hash in their name. */
+const PLAYER_FILE_LIST = "player-files.json";
 
 function originBase(): string {
   return typeof globalThis.location?.origin === "string"
@@ -26,7 +17,7 @@ function originBase(): string {
  */
 function isPlayerFileName(name: string): boolean {
   return (
-    name !== "player-files.json" &&
+    name !== PLAYER_FILE_LIST &&
     !name.startsWith("/") &&
     !name.includes("\\") &&
     !/^[a-z][a-z\d+.-]*:/i.test(name) &&
@@ -34,53 +25,39 @@ function isPlayerFileName(name: string): boolean {
   );
 }
 
-async function fetchBytes(
-  url: string,
+async function fetchPlayerFile<T>(
+  name: string,
+  root: string,
   fetchImpl: typeof fetch,
-): Promise<Uint8Array | null> {
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   try {
-    const response = await fetchImpl(url);
-    if (!response.ok) return null;
-    return new Uint8Array(await response.arrayBuffer());
+    const response = await fetchImpl(new URL(name, root).href);
+    if (response.ok) return await read(response);
   } catch {
-    return null;
+    /* reported below */
   }
+  throw new Error(`The player file "${name}" could not be downloaded, so the game cannot be built. Check your connection and try again.`);
 }
 
-/**
- * The built player's files. A file `player-files.json` lists is part of the game, so one that does not download throws
- * and names it. Without a readable list the names are a guess, and a missing one is left out.
- */
+/** The list as an array; a host that answers a missing file with its own page gives none. */
+async function readFileList(response: Response): Promise<unknown[]> {
+  const parsed: unknown = await response.json();
+  if (!Array.isArray(parsed)) throw new TypeError("not a list");
+  return parsed;
+}
+
+/** The built player's files. Each is part of the game, so one that does not download throws and names it, the list of them included. */
 export async function loadPlayerDistFiles(
   base: string = playerHostBase(),
   fetchImpl: typeof fetch = fetch,
 ): Promise<Map<string, Uint8Array>> {
-  const files = new Map<string, Uint8Array>();
   const root = new URL(base, originBase()).href;
-  const listBytes = await fetchBytes(new URL("player-files.json", root).href, fetchImpl);
-  let names = [...PLAYER_CANDIDATES];
-  let listed = false;
-  if (listBytes) {
-    try {
-      const parsed = JSON.parse(new TextDecoder().decode(listBytes)) as unknown;
-      if (Array.isArray(parsed)) {
-        names = parsed.filter(
-          (entry): entry is string =>
-            typeof entry === "string" && isPlayerFileName(entry),
-        );
-        listed = true;
-      }
-    } catch {
-      /* fall back to candidates */
-    }
-  }
-  for (const name of names) {
-    const bytes = await fetchBytes(new URL(name, root).href, fetchImpl);
-    if (bytes) files.set(name, bytes);
-    else if (listed) throw new Error(`The player file "${name}" could not be downloaded, so the game cannot be built. Check your connection and try again.`);
-  }
-  if (!files.has("index.html")) {
-    files.set("index.html", new TextEncoder().encode(defaultPlayerIndexHtml()));
+  const listed = await fetchPlayerFile(PLAYER_FILE_LIST, root, fetchImpl, readFileList);
+  const files = new Map<string, Uint8Array>();
+  for (const name of listed) {
+    if (typeof name !== "string" || !isPlayerFileName(name)) continue;
+    files.set(name, await fetchPlayerFile(name, root, fetchImpl, async (response) => new Uint8Array(await response.arrayBuffer())));
   }
   return files;
 }
