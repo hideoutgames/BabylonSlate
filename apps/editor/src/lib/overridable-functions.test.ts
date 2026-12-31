@@ -16,7 +16,7 @@ describe("collectOverridableFunctionRows", () => {
       id: "function:RichText2DLetterEffect:Get Keys",
       kind: "function",
       name: "Get Keys",
-      description: "Parent: RichText2DLetterEffect",
+      description: "Parent: Rich Text 2D Letter Effect",
       overwritten: false,
       pins: [
         { name: "exec", typeId: "exec", direction: "in" },
@@ -39,13 +39,13 @@ describe("collectOverridableFunctionRows", () => {
     expect(rows("ItemTag")).toEqual([
       {
         id: "function:RichText2DDecorator:Get Tag", kind: "function", name: "Get Tag",
-        description: "Parent: RichText2DDecorator", overwritten: false,
+        description: "Parent: Rich Text 2D Decorator", overwritten: false,
         pins: [...exec, { name: "Tag", typeId: "string", direction: "out" }],
         overrides: { classId: "RichText2DDecorator", memberId: "engine:RichText2DDecorator:function:Get Tag" },
       },
       {
         id: "function:RichText2DDecorator:Decorate", kind: "function", name: "Decorate",
-        description: "Parent: RichText2DDecorator", overwritten: false,
+        description: "Parent: Rich Text 2D Decorator", overwritten: false,
         pins: [...exec,
           { name: "Value", typeId: "string", direction: "in" },
           { name: "Content", typeId: "string", direction: "in" },
@@ -68,7 +68,7 @@ describe("collectOverridableFunctionRows", () => {
       id: "function:CustomEasingCurve:Evaluate",
       kind: "function",
       name: "Evaluate",
-      description: "Parent: CustomEasingCurve",
+      description: "Parent: Custom Easing Curve",
       overwritten: false,
       pins: [
         { name: "exec", typeId: "exec", direction: "in" },

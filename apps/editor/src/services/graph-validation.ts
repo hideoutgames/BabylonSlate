@@ -85,7 +85,7 @@ import {
   lineageNativeEventBases,
   nativeEventTitle,
 } from "../lib/class-members";
-import { engineClassDisplayName } from "../lib/code-members";
+import { classLabel } from "../lib/code-members";
 import type { SubsystemClassEntry } from "../lib/logic-graph-document";
 import type { GlobalEventCatalogEntry } from "../lib/global-event-catalog";
 import { missingAssetLocation, type AssetLocations } from "../lib/asset-locations";
@@ -460,11 +460,6 @@ function missingParentDiagnostics(options: ValidateSerializedGraphOptions, graph
     assetGuid: options.assetGuid,
     graphId,
   })];
-}
-
-/** A Class as messages name it: an engine Class by its display name (`Game Subsystem`), a project Class by its id. */
-function classLabel(classId: string): string {
-  return isLockedEngineClassId(classId) ? engineClassDisplayName(classId) : classId;
 }
 
 function joinClassIds(classIds: readonly string[]): string {
