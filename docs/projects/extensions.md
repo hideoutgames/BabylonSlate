@@ -11,7 +11,7 @@ For editor tools built with visual scripting instead of code, see [Editor Script
 | Project extensions | **Project Settings > Project Extensions** | Live in the project. You can edit, enable and export them. |
 | Engine extensions | **Engine Settings > Engine Extensions** | Copied into every new project. Existing projects keep their own copies. |
 
-With a project open, turning **Enable *Extension Name* By Default** on or off in **Engine Settings > Engine Extensions** asks where the change applies:
+With a project open, turning **Enable *Extension Name* by Default** on or off in **Engine Settings > Engine Extensions** asks where the change applies:
 
 | Choice | Changes |
 | --- | --- |
@@ -122,7 +122,7 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 | Extension ID | Permanent ID. Read-only. |
 | Display Name, Version, Author, Category, Description, Icon | How the extension is listed. |
 | Experimental, Beta | Maturity badges. |
-| Enabled by Default | Whether new projects turn it on. |
+| Enabled by Default | Whether a project has the extension on until you use its switch there. |
 | Editor Only | On by default. Turn it off to add a game library and content to Play and packaged games. See [Gameplay extensions](#gameplay-extensions). |
 | Library Name | Shown when Editor Only is off. The name games use to reach the game library. |
 | Appear in Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
