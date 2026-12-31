@@ -457,6 +457,26 @@ describe("AudioService", () => {
     expect(backend.plays).toHaveLength(AUDIO_PRE_UNLOCK_QUEUE_CAP);
   });
 
+  it("keeps the music waiting though every sound after it was also turned down and stopped: a dropped play takes those with it", async () => {
+    const backend = new FakeAudioPlaybackBackend(), service = new AudioService({ backend });
+    service.setLibrary(library({ audio: { music: { ...createDefaultAudioPayload(), loop: true }, blip: createDefaultAudioPayload() } }));
+    for (const guid of ["music", "blip"]) service.setSourceBytes(guid, new Uint8Array([1]));
+    const play = (assetGuid: string, voiceId: string) => service.handleCommand({ type: "playSound", assetGuid, volume: 1, frameId: 0, voiceId });
+    play("music", "music");
+    service.handleCommand({ type: "setVoiceGain", voiceId: "music", volume: 0.5 });
+    for (let i = 0; i < 2 * AUDIO_PRE_UNLOCK_QUEUE_CAP; i++) {
+      play("blip", `v${i}`);
+      service.handleCommand({ type: "setVoiceGain", voiceId: `v${i}`, volume: 0.5 });
+      // Its play may have been dropped long before.
+      if (i >= AUDIO_PRE_UNLOCK_QUEUE_CAP) service.handleCommand({ type: "stopSound", voiceId: `v${i - AUDIO_PRE_UNLOCK_QUEUE_CAP}` });
+    }
+    expect(service.stats().queued).toBeLessThanOrEqual(AUDIO_PRE_UNLOCK_QUEUE_CAP);
+    await service.unlockAsync();
+    expect(backend.plays[0]?.voiceId).toBe("music");
+    // The latest ones, each with its volume: two commands a sound.
+    expect(backend.plays.map(({ voiceId }) => voiceId)).toEqual(["music", ...Array.from({ length: 15 }, (_, i) => `v${2 * AUDIO_PRE_UNLOCK_QUEUE_CAP - 15 + i}`)]);
+  });
+
   it("keeps the music waiting for the first gesture when more sounds wait than it can hold, and drops the least important", async () => {
     const backend = new FakeAudioPlaybackBackend(), ended: Array<[string, boolean | undefined]> = [];
     const service = new AudioService({ backend, onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
