@@ -305,7 +305,12 @@ export class UIControls2DInput {
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
     const left = visual && this.left.get(visual);
-    if (left) { left.editing = focused ? editing ?? left.editing : undefined; return; }
+    if (left) {
+      left.editing = focused ? editing ?? left.editing : undefined;
+      // The command drew it as the simulation has it.
+      visual.setFocused(this.holdsFocus && this.focused?.visual === visual);
+      return;
+    }
     if (!visual || !layer) return;
     if (focused) this.refused.delete(visual);
     if (focused === (this.focused?.visual === visual)) {

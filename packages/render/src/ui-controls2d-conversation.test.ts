@@ -225,6 +225,15 @@ describe("controls and a game that hear each other late", () => {
     expect(game.focus("field")).toEqual([true, true]);
   });
 
+  it("never draws a field the player left as focused again while the game still answers the tap on it", async () => {
+    const game = await conversation(SCRIPT);
+    game.tap(60); game.tap(-60);
+    game.deliver(1);
+    expect([game.visual("field").focused, game.visual("slider").focused]).toEqual([false, true]);
+    game.deliver();
+    expect([...game.focus("field"), ...game.focus("slider")]).toEqual([false, false, true, true]);
+  });
+
   it("goes on editing a field whose Event On Focus Leave begins to edit it again", async () => {
     const game = await conversation(SCRIPT, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }]);
     game.tap(60); game.deliver();
