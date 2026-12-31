@@ -24,6 +24,8 @@ const ACRONYMS: Record<string, string> = {
   js: "JS",
   msdf: "MSDF",
   lut: "LUT",
+  ios: "iOS",
+  macos: "macOS",
 };
 
 function titleCaseWord(word: string): string {
@@ -54,8 +56,8 @@ function splitIdentifier(token: string): string {
     .replace(/([A-Za-z])(?=2[Dd]|3[Dd])/g, "$1 ")
     .replace(/(\p{Ll}\p{M}*)(\p{Lu})/gu, "$1 $2")
     .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2")
-    // One word, whatever its capitals: the color space.
-    .replace(/\bs RGB\b/g, "sRGB")
+    // One word each, whatever their capitals: the color space and the two platforms.
+    .replace(/\b(s RGB|i OS|mac OS)\b/g, (name) => name.replace(" ", ""))
     .replace(/[._-]+/g, " ");
 }
 
