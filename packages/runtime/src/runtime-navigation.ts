@@ -369,7 +369,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const dynamic = this.isDynamicNavActor(actor);
     if (!dynamic) this.returnToGround(nav, actor);
     const agentId = this.navAgentByActor.get(actorGuid);
-    if (!agentId && nav.crowdFull()) this.warnMove(actor, "nav.too_many_agents");
+    if (!agentId && nav.crowdFull()) {
+      this.warnMove(actor, "nav.too_many_agents");
+      return false;
+    }
     if (!agentId && !dynamic) return false;
     // Detour places a crowd agent off the mesh as invalid, and an invalid agent never moves. A physical
     // agent's pose follows its body instead, which may still fall onto the mesh.
