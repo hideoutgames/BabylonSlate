@@ -759,19 +759,25 @@ type OverlayPick = NonNullable<NonNullable<Extract<CommandMessage, { type: "assi
 function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | undefined; actor: OverlayPick; parts: ReadonlyMap<string, OverlayPick>; state: string } {
   const buttons = actorOverlayButtons(actor, world), own = liveOverlayButtons(actor);
   const takesPointer = layerActorTakesPointer(actor, (guid) => world.findActor(guid));
-  const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId });
+  const off = (component: ActorComponent | undefined) => component?.getVariable("enabled") === false;
+  // A disabled button and all in it leave the tap to the button that holds it, as Unreal cuts a disabled widget from the path.
+  const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
+    (id) => off(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // Own buttons take precedence over child actors'.
     const list = ownList.length ? ownList : overlayButtonHelpers(world, actor);
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
+    // A disabled control in a button is one with it for the pointer.
+    const disabledInButton = !!component && !!ownList.length && click?.holds === true && off(component) && (component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId));
     // Beside buttons, a visual none makes clickable, or one in front of its button, takes a hit only as its own Hit Test says.
-    const visualHitTest = component && click && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
+    const visualHitTest = component && click && !disabledInButton && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
     return {
       hitTest: !takes || visualHitTest === "ignore" ? "ignore" : !list.length && visualHitTest ? visualHitTest : overlayHitTestOf(actor, list[0]),
       hasButton: list.length > 0,
       ...(list.length === 1 ? { buttonComponentId: list[0]!.guid } : {}),
+      ...(disabledInButton ? { disabledInButton } : {}),
     };
   };
   const drawn = playRenderablesOf(actor.components, buttons).filter((component) => !isOverlayLayoutClass(component.classId));
@@ -783,7 +789,7 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
     const pick = own.length ? pickOf(component) : base;
     return [component.guid, passes(component) ? passed(pick) : pick] as const;
   }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
-    pick.notHitTestable !== whole.notHitTestable));
+    pick.notHitTestable !== whole.notHitTestable || pick.disabledInButton !== whole.disabledInButton));
   return { buttons, actor: whole, parts, state: JSON.stringify([whole, [...parts], [...buttons?.drawn ?? []]]) };
 }
 

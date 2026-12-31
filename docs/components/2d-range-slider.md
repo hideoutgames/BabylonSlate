@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the control in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. Their variables are **Minimum** and **Maximum**. |
 | Step | Snaps both values to multiples of this amount from Min. 0 allows any value. Default 0.01. |

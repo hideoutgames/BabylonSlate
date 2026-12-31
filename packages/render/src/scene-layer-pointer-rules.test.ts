@@ -54,6 +54,27 @@ describe("what a tap or click on a Scene Layer reaches", () => {
   });
 });
 
+it.each([{}, undefined])("gives a tap on something disabled in a button to that button, and lets nothing through to what is behind it (mouse: %o)", async (mouse) => {
+  const switching = `${CLICKED}
+    const enable = (ctx, id, on) => ctx.setVariableOn(ctx.getComponentById(ctx.self, id), "enabled", on);
+    export function On(ctx) { enable(ctx, "check", true); enable(ctx, "second", true); }
+    export function Off(ctx) { enable(ctx, "check", false); enable(ctx, "second", false); }`;
+  const inFirst = (part: ReturnType<typeof layerPart>) => ({ ...part, parentId: "first" });
+  const game = await layerGame([...button("first", "block", 100), inFirst(checkbox({ enabled: false, layoutSlot: { horizontalAlignment: "left" } })),
+    inFirst(layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false, layoutSize: { minWidth: 40, minHeight: 40 }, layoutSlot: { horizontalAlignment: "right" } })), layerPart("second-look", "2DPanelComponent", {}, { parentId: "second" }),
+    layerPart("alone", "2DCheckboxComponent", { width: 20, height: 20, enabled: false }, { x: 100 })], switching, { handlers: clicks });
+  const at = (x: number) => { for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0, mouse); game.deliver(); game.tick(); };
+  const said = () => { const clicked = game.actor.getVariable("clicked") ?? []; game.actor.setVariable("clicked", undefined); return [clicked, game.component("check").getVariable("checked") === true]; };
+  at(-40); expect(said()).toEqual([["first"], false]);
+  at(30); expect(said()).toEqual([["first"], false]);
+  at(100); expect(said()).toEqual([[], false]);
+  game.run("On"); game.tick();
+  at(-40); expect(said()).toEqual([[], true]);
+  at(30); expect(said()).toEqual([["second"], true]);
+  game.run("Off"); game.tick();
+  at(-40); at(30); expect(said()).toEqual([["first", "first"], true]);
+});
+
 describe("what the wheel scrolls on a Scene Layer", () => {
   /** A 200 by 200 list of one tall panel that blocks, with what `over` puts after it. */
   const list = (...over: ReturnType<typeof layerPart>[]) => [

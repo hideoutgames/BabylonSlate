@@ -16,7 +16,7 @@ Add one radio button per choice and give them the same Group.
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the button in pixels. Default 60 by 60. |
 | Checked | Whether this button is the chosen one. Default off. |
 | Group | The name of the group. Buttons with the same Group form one set. Default empty. |

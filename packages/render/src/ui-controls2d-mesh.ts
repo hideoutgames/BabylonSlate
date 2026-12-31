@@ -5,7 +5,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
@@ -39,7 +39,8 @@ export interface UIControl2DMesh {
   /** The option an open list shows at `y` from the control's middle; null beside it. */
   optionAt(y: number): number | null;
   setFocused(focused: boolean): void;
-  setHitTestable(hitTestable: boolean): void;
+  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a disabled control in one. */
+  setHitTestable(hitTestable: boolean, button?: SceneLayerHitTest): void;
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
@@ -185,13 +186,15 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     };
     /**
      * Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's.
-     * A disabled one takes none of them and lets none through (`UIControls2DInput.live`), as a disabled 2D Button.
+     * A disabled one takes none of them and lets none through (`UIControls2DInput.live`), as a disabled 2D Button; one in
+     * a 2D Button gives them to that button, as Unreal cuts a disabled widget from the path and goes on with its parents.
      */
+    let button: SceneLayerHitTest | undefined;
     const stampPick = () => {
       const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
       mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
-        overlayHitTest: interactive ? "block" : "ignore", overlayHasButton: false };
+        overlayHitTest: interactive ? button ?? "block" : "ignore", overlayHasButton: button !== undefined };
       return interactive;
     };
     const render = () => {
@@ -352,7 +355,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         return visual.expanded && row >= 0 && row < count ? first + row : null;
       },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
-      setHitTestable(hitTestable) { visual.hitTestable = hitTestable; stampPick(); },
+      setHitTestable(hitTestable, inButton) { visual.hitTestable = hitTestable; button = inButton; stampPick(); },
       setEditing(text, start = 0, end = start) {
         if (editingText === text && selectionStart === start && selectionEnd === end) return;
         editingText = text; selectionStart = start; selectionEnd = end; render();

@@ -1550,10 +1550,7 @@ export class SceneLayerCompositor {
         actorGuid,
         hitTest,
         metadata?.overlayHasButton === true,
-        metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
-          metadata.overlayButtonComponentId
-          ? metadata.overlayButtonComponentId
-          : undefined),
+        metadata ? hitComponentId(metadata) : undefined,
         metadata?.overlayJoystickMeshName,
         metadata?.overlayControlMeshName,
       );
@@ -1597,10 +1594,7 @@ export class SceneLayerCompositor {
         actorGuid,
         hitTest,
         metadata.overlayHasButton === true,
-        metadata.overlayControlComponentId ?? (typeof metadata.overlayButtonComponentId === "string" &&
-          metadata.overlayButtonComponentId
-          ? metadata.overlayButtonComponentId
-          : undefined),
+        hitComponentId(metadata),
         metadata.overlayJoystickMeshName,
         metadata.overlayControlMeshName,
       );
@@ -2070,6 +2064,11 @@ function overlayMetadataOf(
 ): OverlayMeshMetadata | null {
   if (!mesh?.metadata || typeof mesh.metadata !== "object") return null;
   return mesh.metadata as OverlayMeshMetadata;
+}
+
+/** What a hit on the mesh goes to: a form control or joystick, or the 2D Button it is part of, one that is disabled in it included. */
+function hitComponentId({ overlayControlComponentId, overlayButtonComponentId, overlayHasButton }: OverlayMeshMetadata): string | undefined {
+  return (overlayHasButton ? undefined : overlayControlComponentId) ?? (typeof overlayButtonComponentId === "string" && overlayButtonComponentId ? overlayButtonComponentId : undefined);
 }
 
 /** Buttons, joysticks and controls get their pick area widened to the touch floor. */

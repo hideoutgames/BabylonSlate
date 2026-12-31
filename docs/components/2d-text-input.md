@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the field in pixels. Default 400 by 60. |
 | Text | The current text. Line breaks become spaces. |
 | Placeholder | Shown while Text is empty and the field is not being edited. |

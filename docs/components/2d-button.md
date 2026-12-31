@@ -62,7 +62,7 @@ With **Is Enabled** off, the button:
 - runs no On Mouse Enter, On Mouse Leave, On Press Start, On Press End or On Click;
 - cannot take focus: navigation skips it, and it loses focus if it had it;
 - reads false for **Hovered** and **Pressed**, and draws its Disabled Material (or the Normal Material);
-- still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal. With Pass Through or Ignore, taps go on as usual;
+- still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal; inside another button, a tap on it goes to that button. With Pass Through or Ignore, taps go on as usual;
 - keeps its place in the layout, and the elements it holds still draw.
 
 A script that turns it off while it is held ends the press without On Click.
