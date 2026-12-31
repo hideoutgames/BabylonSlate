@@ -127,7 +127,7 @@ In Play and in a build, each clip plays on the actors of its Scene or Scene Laye
 - With **Auto Play** on, the clip starts on the first step after its Scene or layer begins play, so its script's **Begin Play** runs first. Otherwise a script starts it.
 - **Play Rate** sets the speed: 2 plays twice as fast.
 - **Loop Mode**: **Once** stops at the end, **Loop** starts over and **Ping Pong** turns around at each end.
-- **When Finished** applies when a **Once** clip reaches its end: **Keep State** leaves the last values, and **Restore State** puts every animated property back as it was when the clip started playing. A clip that was stopped, or moved with **Set Timeline Clip Position**, before that puts back what was there before it first touched the property, unless the game changed it since. A pause does not count as a new start.
+- **When Finished** applies when a **Once** clip reaches its end: **Keep State** leaves the last values, and **Restore State** puts every animated property back as it was when the clip started playing. A clip that **Stop Timeline Clip** or **Set Timeline Clip Position** moved before that puts back what was there before it first touched the property, unless the game changed it since. A pause does not count as a new start.
 - Clips follow the game's time, so they pause with the game. Muted tracks do not play, and **Location**, **Rotation** and **Scale** are relative to the actor's parent.
 
 A clip moves before actors tick, so an actor's **Tick** sees the clip's values for that step and can override them.

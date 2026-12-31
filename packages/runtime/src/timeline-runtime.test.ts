@@ -198,6 +198,24 @@ describe("TimelineRuntime", () => {
     expect(light.getVariable("color")).toEqual([1, 1, 1]);
   });
 
+  it.each(["never played", "ended and restored"] as const)("restores what was there before a Stop of a clip that %s", (before) => {
+    const { runtime, owner, clip, door, light } = setup({ whenFinished: "restore" });
+    door.transform.position = { x: 9, y: 0, z: 0 };
+    if (before === "ended and restored") {
+      runtime.play(clip);
+      runtime.advance(2, [owner], () => true);
+      expect(door.transform.position.x).toBe(9);
+    }
+    // It shows the clip's start, which is not what was there before the clip.
+    runtime.stop(clip);
+    expect(door.transform.position.x).toBe(0);
+    runtime.play(clip);
+    runtime.advance(2, [owner], () => true);
+    expect(door.transform.position.x).toBe(9);
+    expect(door.getVariable("Glow")).toBe(1);
+    expect(light.getVariable("color")).toEqual([1, 1, 1]);
+  });
+
   it("stops at the start once a reverse play has ended or is paused, and holds an Auto Play clip paused before its first step", () => {
     const { runtime, owner, clip, door } = setup();
     runtime.setPosition(clip, 1);
