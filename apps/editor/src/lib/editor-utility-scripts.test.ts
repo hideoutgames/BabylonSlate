@@ -6,6 +6,7 @@ import {
   createEditorUtilityObjects,
   EDITOR_UTILITY_EVENTS,
   editorUtilityBootEvents,
+  editorUtilityScriptsKey,
   fireEditorUtilityEvent,
   selectEditorUtilityGraphs,
   shutdownEditorUtilityHost,
@@ -240,4 +241,20 @@ describe("editor utility ScriptHost events", () => {
     shutdownEditorUtilityHost({ invokeEvent }, objects, false);
     expect(invokeEvent).not.toHaveBeenCalled();
   });
+});
+
+it("compares compiled tools by what they run, not by where their code was authored or what its nodes are titled", () => {
+  const entry = { name: "onEditorStartup", event: "onEditorStartup", isAsync: false, nodeId: "startup", graphId: "event-graph", title: "Event Editor Startup" };
+  const tool = {
+    assetGuid: "tools", classId: "Tools", className: "Tools", parentClassId: "EditorUtilityObject", source: "log(1)",
+    anchors: [{ nodeId: "startup", line: 1 }], entryPoints: [entry], variables: [{ id: "v", name: "title", type: "string", defaultValue: "A" }],
+  } as unknown as Parameters<typeof editorUtilityScriptsKey>[0][number];
+  const key = (change: object = {}) => editorUtilityScriptsKey([{ ...tool, ...change } as typeof tool]);
+  // The first edit after an engine update can retitle a stored node.
+  expect(key({ anchors: [], className: "My Tools", entryPoints: [{ ...entry, title: "Event On Editor Startup" }] })).toBe(key());
+  for (const change of [
+    { source: "log(2)" }, { parentClassId: "BaseTools" }, { entryPoints: [{ ...entry, isAsync: true }] }, { entryPoints: [] },
+    { variables: [{ id: "v", name: "title", type: "string", defaultValue: "B" }] },
+  ]) expect(key(change)).not.toBe(key());
+  expect(editorUtilityScriptsKey([])).not.toBe(key());
 });

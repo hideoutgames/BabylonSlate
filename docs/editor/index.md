@@ -40,7 +40,7 @@ Focus is not available in the phone layout.
 
 ## Narrow toolbars
 
-The toolbar measures the room it has. When it cannot show everything, controls move into the **More Actions** menu (the ⋮ button), in this order: **Focus**, **Windows**, **Search Project**, **Settings**, **Undo** and **Redo**, **Return to Scene**, the scene mode picker, **Debug Instance**, the compilation error indicator, then **Compile** or **Render**. **Save All**, **Play** or **Simulate**, the Simulation's **Pause**, **Stop** and **Game** / **Edit** input toggle and the **Debug** menu always stay. Menu entries keep their shortcuts and disabled state, and the controls come back when the window widens.
+The toolbar measures the room it has. When it cannot show everything, controls move into the **More Actions** menu (the ⋮ button), in this order: **Focus**, **Windows**, **Search Project**, **Settings**, **Undo** and **Redo**, **Return to Scene**, the scene mode picker, **Debug Instance**, the compilation error indicator, then **Compile** or **Render** and [Restart Tools](../scripting/editor-scripting.md#create-an-editor-utility-object). **Save All**, **Play** or **Simulate**, the Simulation's **Pause**, **Stop** and **Game** / **Edit** input toggle and the **Debug** menu always stay. Menu entries keep their shortcuts and disabled state, and the controls come back when the window widens.
 
 ## Phone layout
 

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { DocumentKind } from "@haptic/core";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { ClassRegistry, type EngineObject } from "@haptic/object-model";
 import { applyClipboardWrite, applyOpenUrl } from "@haptic/render";
@@ -6,9 +7,11 @@ import { deviceEnvironment } from "@haptic/vfs";
 import { engineParentOf } from "@haptic/editor-kit";
 import {
   useDocumentActions,
+  useDocumentKindsRevision,
   useProjectState,
   useRegistryState,
 } from "../context/document-context";
+import { useEditorTools } from "../context/editor-tools-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import {
   createEditorUtilityDelays,
@@ -17,6 +20,7 @@ import {
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
   editorUtilityBootEvents,
+  editorUtilityScriptsKey,
   fireEditorUtilityEvent,
   shutdownEditorUtilityHost,
 } from "../lib/editor-utility-scripts";
@@ -29,6 +33,11 @@ import { useRegisteredEditorUtilities } from "./use-registered-editor-utilities"
 /** What the Output Log says when a registered Editor Utility is held back by Workspace Trust. */
 export const UNTRUSTED_EDITOR_UTILITIES_MESSAGE =
   "Editor Utilities did not start: this project is not trusted on this computer. Turn on Trust This Project in Project Settings to run them.";
+
+/** The documents a tool's code comes from: its Class or Code, and the types they use. */
+const TOOL_SOURCE_KINDS: readonly DocumentKind[] = ["graph", "code", "enum", "structure", "data-definition", "script-interface"];
+/** How long editing pauses before the tools are compiled to see whether they changed. */
+const CHANGE_CHECK_DELAY_MS = 500;
 
 function editorHostServices(
   appendLog: (line: string) => void,
@@ -61,7 +70,10 @@ export function EditorUtilityRuntime() {
   const actions = useDocumentActions();
   const { compileEditorUtilityScripts, getOpenDocuments } = actions;
   const { projectDocument, projectName } = useProjectState();
-  const { projectGuid, assetRegistry } = useRegistryState();
+  const { projectGuid, assetRegistry, registryEpoch } = useRegistryState();
+  const { offerRestart } = useEditorTools();
+  /** What a tool's code can change with: an edit of an open document, or a file saved, pulled or moved. */
+  const sourceRevision = `${useDocumentKindsRevision(TOOL_SOURCE_KINDS)}:${registryEpoch}`;
   // What the data reader and authoring API read: actions and the registry.
   const documents = useMemo(() => ({ ...actions, assetRegistry }), [actions, assetRegistry]);
   const { appendLog } = usePlayDiagnosticsActions();
@@ -74,6 +86,7 @@ export function EditorUtilityRuntime() {
     compileScripts: compileEditorUtilityScripts,
     getOpenDocuments,
     documents,
+    sourceRevision,
   };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {
@@ -85,6 +98,10 @@ export function EditorUtilityRuntime() {
   const startedRef = useRef(false);
   /** Stops the host's Delays (`createEditorUtilityDelays`). */
   const stopDelaysRef = useRef<() => void>(() => {});
+  /** Counts the restarts asked for. */
+  const [restarts, setRestarts] = useState(0);
+  /** What the running tools were compiled from and to (`editorUtilityScriptsKey`); null while none run. */
+  const [running, setRunning] = useState<{ revision: string; scripts: string } | null>(null);
   const registeredKey = useRegisteredEditorUtilities().join("|");
   // Workspace Trust: Editor Utility graphs run project code in the editor, so they start only in a trusted project.
   const { ready: trustReady, trusted } = useProjectTrust();
@@ -118,6 +135,8 @@ export function EditorUtilityRuntime() {
       openUrl: (url) => applyOpenUrl({ url }),
     });
     hostRef.current = host;
+    // An edit made while these compile is a change to what then runs.
+    const revision = latestRef.current.sourceRevision;
     void latestRef.current.compileScripts().then(async (scripts) => {
       for (const script of scripts) {
         // A replaced or unmounted host loads nothing further.
@@ -137,8 +156,12 @@ export function EditorUtilityRuntime() {
         fireEditorUtilityEvent(host, objects, event);
       }
       startedRef.current = true;
+      if (registeredKey) setRunning({ revision, scripts: editorUtilityScriptsKey(scripts) });
     }).catch((error: unknown) => {
-      if (!cancelled) latestRef.current.appendLog(`Editor utility scripts could not start: ${error instanceof Error ? error.message : String(error)}`);
+      if (cancelled) return;
+      latestRef.current.appendLog(`Editor utility scripts could not start: ${error instanceof Error ? error.message : String(error)}`);
+      // Whatever compiles after the next edit differs from nothing.
+      if (registeredKey) setRunning({ revision, scripts: "" });
     });
     return () => {
       cancelled = true;
@@ -147,8 +170,27 @@ export function EditorUtilityRuntime() {
       hostRef.current = null;
       objectsRef.current = new Map();
       startedRef.current = false;
+      setRunning(null);
+      offerRestart(null);
     };
-  }, [projectName, projectGuid, registeredKey, trustReady, trusted]);
+  }, [projectName, projectGuid, registeredKey, trustReady, trusted, restarts, offerRestart]);
+
+  // Nothing restarts by itself: a tool may hold work its graph set up. Once editing pauses, tools whose code came out
+  // different are offered a restart, and an edit taken back takes the offer back.
+  useEffect(() => {
+    if (!running || running.revision === sourceRevision) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void latestRef.current.compileScripts().then((scripts) => {
+        if (cancelled) return;
+        offerRestart(editorUtilityScriptsKey(scripts) === running.scripts ? null : () => setRestarts((count) => count + 1));
+      }, () => { /* A source that cannot be read now is looked at again after the next change. */ });
+    }, CHANGE_CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [running, sourceRevision, offerRestart]);
 
   useEffect(() => {
     const onLifecycle = (event: Event) => {

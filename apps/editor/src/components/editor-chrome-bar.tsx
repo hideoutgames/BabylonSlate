@@ -139,6 +139,7 @@ import { useExtensionAssetTypes } from "./use-extension-asset-types";
 const noMenuContext = () => ({});
 import { useDiagnosticResultsStore } from "../context/diagnostic-results-context";
 import { useMaterialRenderControl } from "../context/material-render-control-context";
+import { RestartToolsButton } from "./restart-tools-button";
 import {
   playChromeLaunchAriaLabel,
   playChromeLaunchLabel,
@@ -1104,6 +1105,7 @@ export function EditorChromeBar({
             </ActionFeedbackButton>
             </ToolbarOverflowItem>
           ) : null}
+          <RestartToolsButton />
         </ToolbarOverflowTrack>
 
         <ToolbarOverflowTrack className="editor-global-toolbar-center">

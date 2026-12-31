@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { EngineObject } from "@haptic/object-model";
+import { EditorToolsProvider } from "../context/editor-tools-context";
 import { EditorUtilityRuntime, UNTRUSTED_EDITOR_UTILITIES_MESSAGE } from "./editor-utility-runtime";
+import { RestartToolsButton } from "./restart-tools-button";
 import {
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
@@ -27,7 +30,9 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
     openDocuments: [] as Array<{ ref: { kind: string } }>,
-    compileEditorUtilityScripts: vi.fn(async () => [{ classId: "Tools" }]),
+    compileEditorUtilityScripts: vi.fn(async (): Promise<Array<{ classId: string; source?: string }>> => [{ classId: "Tools" }]),
+    registryEpoch: 0,
+    documentRevisions: {} as Record<string, number>,
     pluginDescriptors: [] as Array<{
       pluginGuid: string;
       settings: { editorUtilityObjects: string[]; enabledByDefault: boolean };
@@ -88,7 +93,9 @@ afterEach(() => {
     settings: { editorUtilityObjects: ["Tools"] },
   };
   docs.openDocuments = [];
-  docs.compileEditorUtilityScripts.mockClear();
+  docs.registryEpoch = 0;
+  docs.documentRevisions = {};
+  docs.compileEditorUtilityScripts.mockReset().mockImplementation(async () => [{ classId: "Tools" }]);
   docs.pluginDescriptors = [];
   docs.assetRegistry.getRoot.mockReset();
   docs.assetRegistry.list.mockReset().mockReturnValue([]);
@@ -304,6 +311,90 @@ describe("EditorUtilityRuntime", () => {
     });
     expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(loads);
     expect(invokeEvent).not.toHaveBeenCalled();
+  });
+
+  describe("Restart Tools", () => {
+    const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /></EditorToolsProvider></TooltipProvider>;
+    const button = () => screen.queryByRole("button", { name: /^Restart Tools/ });
+    const events = () => invokeEvent.mock.calls.map((call) => call[1]);
+    /** The tools compiled as they are now, with `source` for the listed one. */
+    const compileAs = (source: string) => docs.compileEditorUtilityScripts.mockImplementation(async () => [{ classId: "Tools", source }]);
+    /** Starts the tools; the returned `edit` changes a document or the registry and waits until it was looked at. */
+    async function start(source = "print(1)") {
+      compileAs(source);
+      const view = render(editor());
+      await waitFor(() => expect(events()).toContain(EDITOR_UTILITY_EVENTS.startup));
+      invokeEvent.mockClear();
+      const edit = async (next: string, what: "document" | "registry" = "document") => {
+        compileAs(next);
+        const looked = docs.compileEditorUtilityScripts.mock.calls.length;
+        if (what === "registry") docs.registryEpoch += 1;
+        else docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+        view.rerender(editor());
+        await waitFor(() => expect(docs.compileEditorUtilityScripts.mock.calls.length).toBeGreaterThan(looked), { timeout: 3000 });
+        await act(async () => { await docs.compileEditorUtilityScripts.mock.results.at(-1)!.value; });
+      };
+      return { view, edit };
+    }
+
+    it("is offered once a running tool's code differs from what runs, restarts nothing by itself, and restarts every tool when pressed", async () => {
+      const { edit } = await start();
+      expect(button()).toBeNull();
+      // An edit that leaves the code as it is, such as a moved node, changes no tool.
+      await edit("print(1)");
+      expect(button()).toBeNull();
+      await edit("print(2)");
+      await waitFor(() => expect(button()).toBeTruthy());
+      expect(events()).toEqual([]);
+      expect(hostServices).toHaveLength(1);
+      fireEvent.click(button()!);
+      await waitFor(() => expect(events()).toEqual([EDITOR_UTILITY_EVENTS.shutdown, EDITOR_UTILITY_EVENTS.beginPlay, EDITOR_UTILITY_EVENTS.startup]));
+      expect(hostServices).toHaveLength(2);
+      await waitFor(() => expect(button()).toBeNull());
+      // The new version is what runs now, so going back to the old one is a change again.
+      await edit("print(1)", "registry");
+      await waitFor(() => expect(button()).toBeTruthy());
+    });
+
+    it("goes away when the change is undone", async () => {
+      const { edit } = await start();
+      await edit("print(2)");
+      await waitFor(() => expect(button()).toBeTruthy());
+      await edit("print(1)");
+      await waitFor(() => expect(button()).toBeNull());
+      expect(events()).toEqual([]);
+    });
+
+    it("is offered when a listed tool that did not compile compiles now", async () => {
+      docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "Broken"] } };
+      const { view } = await start();
+      expect(trust.appendLog).toHaveBeenCalledWith(editorUtilityNotStartedMessage("Broken"));
+      docs.compileEditorUtilityScripts.mockImplementation(async () => [{ classId: "Tools", source: "print(1)" }, { classId: "Broken", source: "" }]);
+      docs.documentRevisions = { code: 1 };
+      view.rerender(editor());
+      await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
+    });
+
+    it("looks at nothing while no tool is listed or the project is not trusted", async () => {
+      vi.useFakeTimers();
+      try {
+        for (const [trusted, list] of [[true, []], [false, ["Tools"]]] as const) {
+          trust.trusted = trusted;
+          docs.projectDocument = { settings: { editorUtilityObjects: [...list] } };
+          const view = render(editor());
+          await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+          const before = docs.compileEditorUtilityScripts.mock.calls.length;
+          docs.documentRevisions = { graph: before + 1 };
+          view.rerender(editor());
+          await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+          expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(before);
+          expect(button()).toBeNull();
+          view.unmount();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("re-fires startup after the Project Settings list changes", async () => {
