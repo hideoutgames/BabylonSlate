@@ -66,7 +66,7 @@ The ruler above the tracks shows seconds, and frames when you zoom in. The playh
 - Right-click empty space, or hold a finger on it and lift it without dragging, for **Paste**, which pastes the copied keys at the playhead.
 - <kbd>Ctrl</kbd>+scroll or <kbd>Command</kbd>+scroll, or a pinch, zooms the time scale; <kbd>Shift</kbd>+scroll pans it, and **Zoom to Fit** shows the whole clip again. On a touch screen, drag empty space to scroll the tracks.
 - The row at the bottom of the **Timeline** pans and zooms the time scale too. **Zoom Out** and **Zoom In** zoom around the playhead, beside the zoom as a percentage of the whole clip. Under the tracks, drag the scroll bar's handle to move along the clip, drag either end of the handle to zoom, or tap beside the handle to move it there.
-- Drag the clip's end on the ruler, where the hatching starts, to change its **Length**.
+- Drag the clip's end on the ruler, where the hatching starts, to change its **Length**. Keys past the new end stay with the clip: they come back when you make it longer, and the value still moves towards the next of them until the clip ends.
 
 Keys are drawn by how the value moves to the next key: a circle eases smoothly (**Auto**), a diamond moves in a straight line (**Linear**), a square holds until the next key (**Constant**), and an hourglass follows an easing curve. True or false values, whole numbers, text, enums and assets always hold. Color tracks show their colors across the clip.
 
