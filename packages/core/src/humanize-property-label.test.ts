@@ -74,6 +74,18 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("hp")).toBe("Hp");
   });
 
+  it("leaves a name typed all in capitals as it was typed, its short words included", () => {
+    for (const name of ["GO TO DOOR", "HP PER HIT", "SRGB", "BY", "ÉCRAN À GAUCHE"]) {
+      expect(humanizePropertyLabel(name)).toBe(name);
+      expect(formatMemberName(name)).toBe(name);
+    }
+    expect(humanizePropertyLabel("GO_TO_DOOR")).toBe("GO TO DOOR");
+    expect(formatEventTitle("GO TO DOOR")).toBe("Event GO TO DOOR");
+    // One capitalized word in a name is no reason to: the rest is Title Case.
+    expect(humanizePropertyLabel("Go TO Door")).toBe("Go to Door");
+    expect(humanizePropertyLabel("HP To Restore")).toBe("HP to Restore");
+  });
+
   it("formats an event's title the same way", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
