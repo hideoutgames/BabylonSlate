@@ -60,7 +60,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
     if (frame >= ${start}) ctx.callComponentFunction(motor, "setMovementInput", { direction: ${JSON.stringify(input)} });
     if (${JSON.stringify([jumpAt].flat())}.includes(frame)) ctx.callComponentFunction(motor, "jumpMovement", {});
     ${each}
-    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded") });`;
+    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded"), moving: motor.getVariable("isMoving") });`;
   return {
     assetGuid: "Walker-asset", classId: "Walker", parentClassId: "Actor", anchors: [],
     source: `export function onTick(ctx) { ${body} }
@@ -74,7 +74,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
   } as CompiledScript;
 }
 
-type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean };
+type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean; moving: boolean };
 type Walk = { track: Sample[]; events: string[]; frame?: number };
 
 async function record(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number,
@@ -215,6 +215,16 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into
     // Held there, it reads as still.
     expect(track.slice(-30).filter((sample) => sample.speed > 0.01 || !sample.grounded)).toEqual([]);
     expect(hits).toEqual([]);
+  });
+
+  it("reads as standing still, without starting and stopping again, while it jumps against the wall", async () => {
+    // 200 m from the origin, where a position rounds to a hundredth of a millimetre and more.
+    const at = 200, wall = solid("wall", kind, [(at + 3.513) * M, 3 * M, 0], 0.5 * M, 3 * M);
+    const { track } = await record(kind, [ground("floor", kind, at - 10, at + 10), wall], [at * M, STAND[1], 0], 240, { jumpAt: [100, 170] });
+    // It is at the wall well before the first jump, and jumps twice there.
+    const held = track.slice(90);
+    expect(Math.max(...held.map((sample) => sample.y))).toBeGreaterThan(2 * M);
+    expect(held.filter((sample) => sample.moving).map((sample) => sample.speed)).toEqual([]);
   });
 });
 
