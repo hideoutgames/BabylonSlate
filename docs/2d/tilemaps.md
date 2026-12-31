@@ -98,7 +98,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 
 | Setting | Description |
 | --- | --- |
-| Layer Name | The layer's name. |
+| Layer Name | The layer's name, by which scripts find it ([Set Tile](../scripting/class/set-tile.md)). Each layer has its own: a name another layer has gets a number. |
 | Visible | Hidden layers keep their tiles but do not draw, in the editor or the game. |
 | Collision | Makes this layer's tile shapes that block physics collide. On for new layers. |
 | Blocks Light | Makes this layer's tile shapes that block light cast 2D light shadows. On for new layers. |

@@ -15,6 +15,7 @@ import {
   normalizeTilemapPayload,
   rechunkTilemap,
   removeTilemapTileset,
+  renameTilemapLayer,
   reorderTilemapLayers,
   resizeTilemap,
   setTile,
@@ -133,6 +134,20 @@ describe("tilemap payload", () => {
     map = resizeTilemap(map, 0, -3);
     expect(map.width).toBe(1);
     expect(map.height).toBe(1);
+  });
+
+  it("gives a renamed or added layer a name no other has, as scripts find a layer by its name", () => {
+    let map = addTilemapLayer(addTilemapLayer(createDefaultTilemapPayload(), "Props"), "Props");
+    const names = () => map.layers.map((layer) => layer.name);
+    expect(names()).toEqual(["Ground", "Props", "Props 2"]);
+    map = renameTilemapLayer(map, "layer-3", "Ground");
+    expect(names()).toEqual(["Ground", "Props", "Ground 2"]);
+    map = renameTilemapLayer(map, "layer-2", "Ground");
+    expect(names()).toEqual(["Ground", "Ground 3", "Ground 2"]);
+    // Its own name is free to it.
+    expect(renameTilemapLayer(map, "layer-2", "Ground 3")).toBe(map);
+    map = renameTilemapLayer(map, "layer-1", "Floor");
+    expect(names()).toEqual(["Floor", "Ground 3", "Ground 2"]);
   });
 
   it("returns a normalized payload as itself and keeps every untouched layer, chunk and tiles array", () => {

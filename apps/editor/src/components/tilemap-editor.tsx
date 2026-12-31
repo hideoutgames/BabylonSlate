@@ -115,6 +115,7 @@ import {
   pickTileId,
   rechunkTilemap,
   removeTilemapTileset,
+  renameTilemapLayer,
   reorderTilemapLayers,
   resizeTilemap,
   setTilemapPivot,
@@ -454,7 +455,7 @@ export function TilemapDetails({
         value: layer.name,
         // One edit when the name is committed (Enter, leaving the field, or Save All's draft flush).
         onChange: () => {},
-        onCommit: (name) => patchLayer({ name }),
+        onCommit: (name) => commit(renameTilemapLayer(tilemap, layer.id, name)),
       },
       {
         id: "layer-visible",

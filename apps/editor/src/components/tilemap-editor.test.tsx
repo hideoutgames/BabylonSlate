@@ -1521,6 +1521,13 @@ describe("Tilemap editor views", () => {
     act(() => { flushTextDrafts(); });
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Rocks"]);
+
+    // Another layer has that name.
+    fireEvent.focus(name());
+    fireEvent.change(name(), { target: { value: "Ground" } });
+    fireEvent.blur(name());
+    expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Ground 2"]);
+    expect(name().value).toBe("Ground 2");
   });
 
   it("re-cuts the painted cells on a new Chunk Size without moving them", () => {
