@@ -1067,7 +1067,7 @@ function springBonesModifier(node: GraphNode, alpha: number, dtSeconds: number, 
     settings = normalizeAnimSpringBoneSettings(node.data);
     springSettings.set(node, settings);
   }
-  return { kind: "springBones", bone, alpha: Math.min(1, alpha), dtSeconds: Math.max(0, dtSeconds), ...(timeSeconds === undefined ? {} : { timeSeconds }), settings };
+  return { kind: "springBones", bone, alpha: Math.min(1, alpha), dtSeconds: Math.max(0, dtSeconds), timeSeconds, settings };
 }
 
 /**
