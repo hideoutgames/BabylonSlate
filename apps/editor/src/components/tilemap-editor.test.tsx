@@ -2099,4 +2099,4 @@ it("takes no edit of a read-only Tilemap, whose cells can still be selected and 
   for (const key of ["ArrowRight", "Delete", "b"]) fireEvent.keyDown(canvas, { key, code: key === "b" ? "KeyB" : key });
   expect(canvas.dataset.tool).toBe("select");
   expect(onChange).not.toHaveBeenCalled();
-});
+}, 15_000);

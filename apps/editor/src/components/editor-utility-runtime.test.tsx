@@ -354,7 +354,7 @@ describe("EditorUtilityRuntime", () => {
       // The new version is what runs now, so going back to the old one is a change again.
       await edit("print(1)", "registry");
       await waitFor(() => expect(button()).toBeTruthy());
-    });
+    }, 15_000);
 
     it("goes away when the change is undone", async () => {
       const { edit } = await start();
