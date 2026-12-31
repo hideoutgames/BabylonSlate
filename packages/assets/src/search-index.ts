@@ -69,6 +69,8 @@ export interface ProjectSearchIndexOptions {
   nodeTypeTitle?: (typeId: string) => string;
   /** A component class's name, such as `2D Text`; its id without this. */
   componentLabel?: (classId: string) => string;
+  /** A class's name as the editor shows it (`Save Game Component`), an engine class's included; its id without this. */
+  classLabel?: (classId: string) => string;
   /** The title an enabled extension declares for its asset type, so a row names it as the editor does. */
   extensionAssetTypeTitle?: (type: string) => string | undefined;
   limit?: number;
@@ -99,6 +101,7 @@ export class ProjectSearchIndex {
   private readonly nodeTitle: (typeId: string, data: Record<string, unknown>) => string;
   private readonly nodeTypeTitle: (typeId: string) => string;
   private readonly componentLabel: (classId: string) => string;
+  private readonly classLabel: (classId: string) => string;
   private readonly extensionAssetTypeTitle: ((type: string) => string | undefined) | undefined;
   private readonly limit: number;
   private records: SearchRecord[] = [];
@@ -112,6 +115,7 @@ export class ProjectSearchIndex {
     this.nodeTitle = options.nodeTitle ?? ((typeId) => typeId);
     this.nodeTypeTitle = options.nodeTypeTitle ?? (() => "");
     this.componentLabel = options.componentLabel ?? ((classId) => classId);
+    this.classLabel = options.classLabel ?? ((classId) => classId);
     this.extensionAssetTypeTitle = options.extensionAssetTypeTitle;
     this.limit = options.limit ?? DEFAULT_SEARCH_LIMIT;
   }
@@ -137,6 +141,7 @@ export class ProjectSearchIndex {
       nodeTitle: this.nodeTitle,
       nodeTypeTitle: this.nodeTypeTitle,
       componentLabel: this.componentLabel,
+      classLabel: this.classLabel,
       extensionAssetTypeTitle: this.extensionAssetTypeTitle,
       limit: this.limit,
     });
@@ -282,7 +287,7 @@ export class ProjectSearchIndex {
       kind: "class",
       label: header.name,
       description: header.parentClass
-        ? `extends ${header.parentClass}`
+        ? `extends ${this.classLabel(header.parentClass)}`
         : "Class",
       keywords: [header.parentClass ?? "", path, header.guid],
       target: {
@@ -402,7 +407,7 @@ export class ProjectSearchIndex {
         id: `actor:${asset.header.guid}:${actorId}`,
         kind: "actor",
         label: name,
-        description: `${classId || "Actor"}, ${asset.path}`,
+        description: `${this.classLabel(classId || "Actor")}, ${asset.path}`,
         keywords: [actorId, classId, asset.path, asset.header.name],
         target: {
           kind: "scene-actor",
@@ -518,10 +523,10 @@ export class ProjectSearchIndex {
       this.add({
         id: `class:${classId}`,
         kind: "class",
-        label: classId,
+        label: this.classLabel(classId),
         description: "Engine class",
-        // The name its component goes by (`2D Text`), for the ones that are components.
-        keywords: ["engine", this.componentLabel(classId)],
+        // Its id, and the name its component goes by (`2D Text`), for the ones that are components.
+        keywords: ["engine", classId, this.componentLabel(classId)],
         target: { kind: "class", classId },
       });
       existing.add(classId);
