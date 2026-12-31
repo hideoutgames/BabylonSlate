@@ -1019,21 +1019,38 @@ describe("runtime Save Game", () => {
       } finally { next.runtime.stop(); }
     });
 
-    it("says at Set Save why an Actor Reference field cannot name such an actor, and runs the rest of the event", async () => {
+    it("says at Set Save why an Actor Reference field cannot name a spawned actor, and runs the rest of the event", async () => {
       const commands: CommandMessage[] = [];
-      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" })] },
-        playSceneGuid: "level", onCommand: (command) => commands.push(command) });
+      const area = createActor("area", "Area", { classId: "SceneStreamingActor", components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "child", sceneName: "Child" } }] });
+      const scene = { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" }), area] };
+      scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level",
+        sceneLibrary: { child: { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] } },
+        sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("menu", "Menu", { classId: "Menu" })] } }, onCommand: (command) => commands.push(command) });
       const service = runtime.configureSaveGame({ projectId: "project", storage: new MemoryStorage(),
         definition: { id: "progress", schemaVersion: 1, fields: [{ id: "boss", name: "Boss", type: "actor", defaultValue: null }] } });
+      const set = (spawn: string) => `const spawned = ${spawn}; ctx.setSaveField("boss", spawned, "actor", "single"); ctx.log("log", "After", ctx.self.classId);`;
+      const label: CompiledScript = { ...beginning("Label", ""), parentClassId: "SceneLayerActor", ...actorSaving({}) };
+      const menu: CompiledScript = { ...beginning("Menu", set(`ctx.spawnActor("Label")`)), parentClassId: "SceneLayerActor" };
       try {
-        await runtime.loadScripts([beginning("Enemy", ""), beginning("Saver", `ctx.setSaveField("boss", ctx.spawnActor("Enemy"), "actor", "single"); ctx.log("log", "After", "after");`)]);
+        await runtime.loadScripts([beginning("Enemy", ""), { ...beginning("Guard", ""), ...actorSaving({}) }, label, menu,
+          beginning("Saver", `${set(`ctx.spawnActor("Enemy")`)} { ${set(`ctx.beginDeferredSpawnActorAsync("Guard")`)} } { ${set(`ctx.spawnActor("Guard")`)} }`), beginning("Door", set(`ctx.spawnActor("Guard")`))]);
         await runtime.realizePlayWorld();
         runtime.start();
         runtime.tick();
-        expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : [])).toEqual([
-          "A save cannot name this Enemy: it was spawned during play and has no Save Game component, so no load finds it again. The field keeps its value."]);
-        expect(commands.some((command) => command.type === "log" && command.category === "After")).toBe(true);
-        expect(service.getSaveData()).toEqual({ Boss: null });
+        await runtime.loadSceneStream(runtime.getWorld().findActor("area")!);
+        runtime.tick();
+        const why = (classId: string, reason: string) => `A save cannot name this ${classId}, so no load finds it again: ${reason} The field keeps its value.`;
+        expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []).sort()).toEqual([
+          why("Enemy", "it was spawned during play and has no Save Game component."),
+          why("Guard", "it was spawned in a streamed Scene, whose actors are not saved."),
+          why("Guard", "its spawn is not finished (Finish Deferred Spawn Actor)."),
+          why("Label", "it was spawned in a Scene Layer, whose actors are not saved."),
+        ].sort());
+        expect(commands.flatMap((command) => command.type === "log" && command.category === "After" ? [command.message] : []).sort()).toEqual(["Door", "Menu", "Saver", "Saver", "Saver"]);
+        // The Guard that the Saver spawned in the main Scene, in the same event.
+        const { Boss } = service.getSaveData() as { Boss: string };
+        expect(runtime.getWorld().getActors().find((actor) => actor.classId === "Guard" && Boss.startsWith("spawn:"))).toBeDefined();
       } finally { runtime.stop(); }
     });
 
