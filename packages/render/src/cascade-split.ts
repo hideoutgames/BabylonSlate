@@ -10,9 +10,9 @@ import { UNITS_PER_METRE } from "@haptic/core";
  *
  * Cascade 0 is drawn for the slice [anchor, end 0], not from the near plane; a stabilized cascade's bounding sphere
  * still covers everything nearer when it contains the camera's eye, which holds when k² · q ≥ 1 (k: the frustum's
- * corner slope, hypot(tanX, tanY); q: end 0 / anchor). Below LOG_SPLIT_MARGIN, for orthographic cameras, and where the
- * anchored first cascade would end later than the mix's (a short shadow range), the split stays Babylon's mix from the
- * near plane.
+ * corner slope, hypot(tanX, tanY); q: the log split's end 0 / anchor, before the stretch, which only adds room). Below
+ * LOG_SPLIT_MARGIN, for orthographic cameras, and where the first cascade, stretched, would end later than the mix's (a
+ * range short for its number of cascades, as Low's 80 m is for three), the split stays Babylon's mix from the near plane.
  */
 
 /**
