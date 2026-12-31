@@ -171,9 +171,16 @@ export class SaveGameWorld {
 
   persistentId(actor: Actor): string {
     if (!this.nameable(actor)) {
-      throw new SaveGameError("incompatible", `A save cannot name this ${actor.classId}: it was spawned during play and has no Save Game component, so no load finds it again.`);
+      throw new SaveGameError("incompatible", `A save cannot name this ${actor.classId}, so no load finds it again: ${this.unnamedReason(actor)}`);
     }
     return this.identity.get(actor) ?? actor.guid;
+  }
+
+  /** Why a save does not hold a spawned actor (`nameable`). */
+  private unnamedReason(actor: Actor): string {
+    if (!this.host.eligible(actor)) return `it was spawned in a ${actor.sceneLayerId ? "Scene Layer" : "streamed Scene"}, whose actors are not saved.`;
+    if (!hasSaveGameComponent(actor)) return "it was spawned during play and has no Save Game component.";
+    return "its spawn is not finished (Finish Deferred Spawn Actor).";
   }
 
   /**
