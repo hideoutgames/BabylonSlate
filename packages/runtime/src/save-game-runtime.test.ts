@@ -265,6 +265,23 @@ describe("runtime Save Game", () => {
     } finally { next.runtime.stop(); }
   });
 
+  it("recreates a spawned actor that nobody registered, and replaces the one the next session spawned itself", async () => {
+    const storage = new MemoryStorage();
+    const first = await boot(storage);
+    try {
+      first.runtime.spawnScriptedActor({ classId: "Hero" })!.setVariable("health", 18);
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await boot(storage);
+    try {
+      const own = next.runtime.spawnScriptedActor({ classId: "Hero" })!;
+      expect((await next.service.loadGame()).ok).toBe(true);
+      expect(own.destroyed).toBe(true);
+      const heroes = next.runtime.getWorld().getActors().filter((actor) => actor.classId === "Hero" && actor.guid !== "hero");
+      expect(heroes.map((actor) => actor.getVariable("health"))).toEqual([18]);
+    } finally { next.runtime.stop(); }
+  });
+
   it("registers the actor Spawn Actor returned in the same Event Tick, so the next session finds it by its Persistent ID", async () => {
     const storage = new MemoryStorage(), registry = createDefaultNodeRegistry();
     const loot: CompiledScript = { assetGuid: "loot-asset", classId: "Loot", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
