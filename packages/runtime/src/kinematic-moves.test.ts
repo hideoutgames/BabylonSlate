@@ -103,6 +103,22 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
     } finally { game.runtime.stop(); }
   });
 
+  // Held until 0.3 s, then put 2 m up and let go in the same event: by Set Motion Type, or by writing the Rigid Body's Motion Type itself.
+  it.each([
+    ["Set Motion Type", 60, `ctx.setMotionType(ctx.self, "Dynamic");`], ["Set Motion Type after a trace", 60, `ctx.lineTrace({ x: 0, y: 9000, z: 0 }, { x: 0, y: -9000, z: 0 }); ctx.setMotionType(ctx.self, "Dynamic");`],
+    ["Set Motion Type in a slow frame", 20, `ctx.setMotionType(ctx.self, "Dynamic");`], ["its component's variable", 60, `ctx.self.components[0].setVariable("motionType", "dynamic");`],
+  ])("falls from where the script put it when it turns Dynamic in the same event, by %s", async (_how, fps, letGo) => {
+    const game = await play(kind, [block("ball", kind, [0, 0], "kinematic", [0.25, 0.25], { classId: "Mover" })],
+      moving(`if (t < 0.3 || globalThis.__letGo === ctx.self) return; globalThis.__letGo = ctx.self; ctx.setActorLocation(ctx.self, { x: 0, y: ${2 * M}, z: 0 }); ${letGo}`), fps);
+    try {
+      const heights: number[] = [];
+      game.run(0.6, () => heights.push(game.place("ball").y / M));
+      expect(Math.max(...heights)).toBeGreaterThan(1.9);
+      expect(heights.at(-1)).toBeLessThan(1.8);
+      expect(heights.at(-1)).toBeGreaterThan(1);
+    } finally { game.runtime.stop(); }
+  });
+
   it("carries what stands on it when a Tween moves it", async () => {
     const to = { x: 0, y: 3 * M, z: 0 };
     const script = compileClassScript({ registry, classId: "Mover", graph: { id: "event-graph", kind: "event",
