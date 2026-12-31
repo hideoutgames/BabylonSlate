@@ -71,9 +71,14 @@ async function simulate() {
     await new Promise((resolve) => setTimeout(resolve, 2));
   };
   const mesh = () => view.sceneLayerScenes()[0]?.scene.meshes.find((entry) => entry.name.endsWith("|number"));
-  // The Scene's own layers show, and take input, with its world.
-  await vi.waitFor(async () => { await frame(); expect(mesh()?.isVisible).toBe(true); }, { timeout: 20_000, interval: 1 });
-  for (let count = 0; count < 5; count += 1) await frame();
+  const editor = () => document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]");
+  const tap = (y: number) => {
+    for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true, bubbles: true }),
+      { pointerId: 1, clientX: SIZE / 2, clientY: SIZE / 2 + y, pointerType: "touch", button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+  };
+  // The Scene's own layers take input with its world, a few frames after they are drawn: until a tap opens the number.
+  await vi.waitFor(async () => { await frame(); tap(0); expect(editor()).not.toBeNull(); }, { timeout: 20_000, interval: 1 });
+  tap(100);
   const runtime = game.runtime as RuntimeDriver;
   const form = runtime.getWorld().getActors().find((actor) => actor.classId === "Form")!;
   const visual = () => uiControl2DMesh(mesh() as never)!;
@@ -85,12 +90,11 @@ async function simulate() {
     key: (key: string) => canvas.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true })),
     /** Taps the number and types into it. */
     type(text: string, confirm = false) {
-      for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true, bubbles: true }),
-        { pointerId: 1, clientX: SIZE / 2, clientY: SIZE / 2, pointerType: "touch", button: 0, buttons: type === "pointerup" ? 0 : 1 }));
-      const editor = document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]")!;
-      editor.value = text;
-      editor.dispatchEvent(new InputEvent("input"));
-      if (confirm) editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      tap(0);
+      const input = editor()!;
+      input.value = text;
+      input.dispatchEvent(new InputEvent("input"));
+      if (confirm) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     },
   };
 }
