@@ -377,7 +377,7 @@ export class UIControls2DInput {
     this.focused = target; this.unanswered = null;
     this.holdsFocus = target !== null && !this.refused.has(target.visual);
     if (left) this.event(left, "blur");
-    if (target) { target.visual.setFocused(this.holdsFocus); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
+    if (target) { target.visual.setFocused(this.holdsFocus && this.focused === target); this.event(target, "focus"); this.focusCanvas(); }
   }
 
   /** What the simulation says of `mesh`'s control. `takesInput`: the view takes input for the game now, so a field may open. */
@@ -435,6 +435,7 @@ export class UIControls2DInput {
     const visual = uiControl2DMesh(mesh);
     if (!visual) return;
     this.refused.add(visual);
+    visual.setFocused(false);
     if (this.focused?.visual !== visual) return;
     this.holdsFocus = false;
     visual.setFocused(false);
@@ -445,8 +446,11 @@ export class UIControls2DInput {
     if (this.focused?.visual.mesh !== mesh) return;
     this.pendingEdit = null;
     if (!this.editor) return;
-    this.closeEditor("commit"); this.canvas?.focus({ preventScroll: true });
+    this.closeEditor("commit"); this.focusCanvas();
   }
+
+  /** The keys go to the canvas after an edit, but for one that a game in the page began anew within the call. */
+  private focusCanvas(): void { if (!this.editor) this.canvas?.focus({ preventScroll: true }); }
 
   /** The simulation opened or closed the focused Dropdown's list. */
   syncExpanded(mesh: Mesh, expanded: boolean): void {
@@ -604,15 +608,15 @@ export class UIControls2DInput {
       // Held since before, as the key that opened the field or a composition it confirmed: it types and submits nothing
       // until it is pressed again. A held Tab still goes from field to field.
       else if (!pressed.has(key) && event.key !== "Tab") { event.preventDefault(); return; }
-      if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); this.canvas?.focus({ preventScroll: true }); }
-      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); this.canvas?.focus({ preventScroll: true }); }
+      if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); this.focusCanvas(); }
+      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); this.focusCanvas(); }
       else if (event.key === "Tab") this.keyDown(event);
     });
     input.addEventListener("blur", (event) => {
       if (this.editor !== input) return;
       this.deactivate();
       // Nothing else on the page took the focus (another app or tab, a dismissed on-screen keyboard): the keys are the game's again.
-      if (!event.relatedTarget) this.canvas?.focus({ preventScroll: true });
+      if (!event.relatedTarget) this.focusCanvas();
     });
     doc.body.append(input);
     input.focus({ preventScroll: true });
@@ -667,7 +671,7 @@ export class UIControls2DInput {
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.live(this.focused)) this.focus(null);
     // A Read Only field has no editor. What was typed since the simulation made it one is not taken.
-    if (this.editor && this.focused?.visual.properties.readOnly) { this.closeEditor("keep"); this.canvas?.focus({ preventScroll: true }); }
+    if (this.editor && this.focused?.visual.properties.readOnly) { this.closeEditor("keep"); this.focusCanvas(); }
     if (this.focused && this.pendingEdit && this.shown(this.focused.layer.layerId)) this.syncEditing(this.focused, this.pendingEdit);
   }
 

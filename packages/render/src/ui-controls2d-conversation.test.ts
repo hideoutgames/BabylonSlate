@@ -56,6 +56,15 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect([game.component("field").getVariable("text"), game.visual("field").properties.text]).toEqual(["typed", "typed"]);
   });
 
+  it("leaves one control with the look of focus when a field's Event On Focus Leave takes the focus back from the next one", async () => {
+    const game = await conversation(SCRIPT, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }], [], atOnce);
+    game.tap(60); game.deliver();
+    game.tap(-60); game.deliver(); game.tick();
+    expect([...game.focus("field"), ...game.focus("slider")]).toEqual([true, true, false, false]);
+    expect(game.editor()).not.toBeNull();
+    expect(document.activeElement).toBe(game.editor());
+  });
+
 });
 
 describe("controls and a game that hear each other late", () => {
