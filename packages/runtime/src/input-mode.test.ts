@@ -494,7 +494,7 @@ describe("Set Input Mode", () => {
       run.runtime.stop();
     }
   });
-  it("keeps a direction held when Scene Only ends from focus navigation until released, while a fresh Activate works at once", async () => {
+  it("keeps a direction held when Scene Only ends from focus navigation until released, while a fresh Activate works at once on what has the focus", async () => {
     const run = await play();
     const arrow = (phase: "down" | "up") => key("ArrowUp", phase);
     const enter = (phase: "down" | "up") => key("Enter", phase);
@@ -509,7 +509,12 @@ describe("Set Input Mode", () => {
       run.step();
       run.step();
       expect(state()).toEqual([false, false, false]);
-      // A fresh Enter activates at once: the first button takes focus and is pressed, though Up is still held.
+      // Nothing has the focus, so Enter is the game's alone.
+      run.step(enter("down"));
+      expect(state()).toEqual([false, false, false]);
+      run.step(enter("up"));
+      // Tab gives it: a fresh Enter presses the first button at once, though Up is still held.
+      run.runtime.applySceneLayerFocusNavigate(false);
       run.step(enter("down"));
       expect(state()).toEqual([true, true, false]);
       run.step(enter("up"));

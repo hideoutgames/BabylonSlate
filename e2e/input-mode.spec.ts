@@ -19,7 +19,7 @@ type PlayHost = { __hapticPlayTest: { tickIndex(): number; problemLogs(): Array<
 
 /** The minimal project's starter Jump (Space) Input Action. */
 const JUMP = { Name: "Jump", Asset: "10000000-0000-4000-8000-000000000001" };
-/** L gives input to Scene Layers alone for a while, O silences Scene Layer controls for a while (Enter and Space activate focus). */
+/** L gives input to Scene Layers alone for a while, O silences Scene Layer controls for a while (Enter and Space activate what has the focus). */
 const LAYERS_KEY = { Name: "Layers Key", Asset: "20000000-0000-4000-8000-000000000003" };
 const SCENE_KEY = { Name: "Scene Key", Asset: "20000000-0000-4000-8000-000000000004" };
 const LAYER_GUID = "20000000-0000-4000-8000-000000000010";
@@ -318,7 +318,7 @@ test("a finger put down while the Scene has no input and held as it gets input b
   await session.detach();
 });
 
-test("a direction held as Scene Layer controls get input back moves focus only when pressed again, while a fresh Enter activates at once", async ({ page }) => {
+test("a direction held as Scene Layer controls get input back moves focus only when pressed again, and Enter activates nothing until then", async ({ page }) => {
   test.setTimeout(180_000);
   await play(page);
   const lines = (since: number) => linesSince(page, since, LAYER_LINES);
@@ -327,15 +327,16 @@ test("a direction held as Scene Layer controls get input back moves focus only w
   // Up, pressed while Scene Layer controls take no input, is still held as they get it back.
   await page.keyboard.down("ArrowUp");
   const back = await waitForSceneInput(page, begin + 1, LAYER_LINES);
-  // A fresh Enter activates the first button at once, though Up is still held.
+  // Nothing has the focus, neither with Up still held nor after its release, so Enter clicks nothing.
   await page.keyboard.press("Enter");
-  await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
-  // Up's release moves nothing: Enter still clicks A.
   await page.keyboard.up("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click A"]);
-  // Pressed again, Up moves focus to B above.
+  // Pressed again, Up gives it, to the Initial Focus: only this Enter clicks A.
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click A", "LAYER click B"]);
+  await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
+  // Once more, it moves the focus to B above.
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click B"]);
 });

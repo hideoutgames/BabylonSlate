@@ -49,13 +49,16 @@ interface ParsedFocusProperties { values: unknown[]; properties: FocusTargetProp
 /** The parser reads exactly the keys it returns, so `focused` and other writes never invalidate. */
 const FOCUS_PROPERTY_KEYS = Object.keys(parseFocusTargetProperties());
 
+/**
+ * The keys and buttons of a project that names none. `focusNavigate` moves the focus; of it `focusReach` also gives the
+ * first one: not W, A, S and D, with which a player walks under a HUD.
+ */
 function fallbackResolver(): InputResolver {
-  const directions: AxisBinding[] = [
-    ...["ArrowLeft", "KeyA"].map((code): AxisBinding => ({ device: "key", code, component: "x", digitalValue: -1 })),
-    ...["ArrowRight", "KeyD"].map((code): AxisBinding => ({ device: "key", code, component: "x", digitalValue: 1 })),
-    ...["ArrowUp", "KeyW"].map((code): AxisBinding => ({ device: "key", code, component: "y", digitalValue: 1 })),
-    ...["ArrowDown", "KeyS"].map((code): AxisBinding => ({ device: "key", code, component: "y", digitalValue: -1 })),
+  const keys = (left: string, right: string, up: string, down: string): AxisBinding[] => [
+    { device: "key", code: left, component: "x", digitalValue: -1 }, { device: "key", code: right, component: "x", digitalValue: 1 },
+    { device: "key", code: up, component: "y", digitalValue: 1 }, { device: "key", code: down, component: "y", digitalValue: -1 },
   ];
+  const directions = keys("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown");
   for (let pad = 0; pad < 4; pad++) {
     directions.push(
       { device: "gamepadAxis", code: `${pad}:0`, component: "x", deadZone: 0.5 },
@@ -69,7 +72,10 @@ function fallbackResolver(): InputResolver {
       { device: "key", code: "Enter" }, { device: "key", code: "Space" },
       ...Array.from({ length: 4 }, (_, pad) => ({ device: "gamepadButton" as const, code: `${pad}:0` })),
     ] }],
-    axes: [{ name: "focusNavigate", kind: "2d", bindings: directions }],
+    axes: [
+      { name: "focusNavigate", kind: "2d", bindings: [...directions, ...keys("KeyA", "KeyD", "KeyW", "KeyS")] },
+      { name: "focusReach", kind: "2d", bindings: directions },
+    ],
   });
 }
 
@@ -384,11 +390,12 @@ export class SceneLayerFocusNavigation {
     return candidates.find((entry) => entry.properties.focusInitial) ?? [...candidates].sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x)[0];
   }
 
-  move(direction: FocusDirection): void {
+  /** `reaches`: whether the input also gives the focus while nothing has it. */
+  move(direction: FocusDirection, reaches = true): void {
     const candidates = this.refreshed();
     if (this.hidden(this.focused)) return;
     const current = this.focused;
-    if (!current) { this.transition(this.initial(candidates) ?? null); return; }
+    if (!current) { if (reaches) this.transition(this.initial(candidates) ?? null); return; }
     const horizontal = direction === "left" || direction === "right";
     const sign = direction === "right" || direction === "up" ? 1 : -1;
     // Before an authored neighbor, as an arrow key on the focused control in the view never reaches navigation.
@@ -466,15 +473,16 @@ export class SceneLayerFocusNavigation {
     }
     const direction = directionOf(navigate?.held ? navigate.value : undefined);
     const pulse = !navigate?.held && navigate?.started ? directionOf(navigate.activeValue) : null;
-    if (pulse) this.move(pulse);
+    const reach = this.settings.navigationInputGuid ? navigate : defaults?.inputs.focusReach, reaches = !!reach?.held || !!reach?.started;
+    if (pulse) this.move(pulse, reaches);
     if (direction !== this.direction || direction !== null && navigate?.started) {
       this.direction = direction;
       this.repeatRemaining = this.settings.repeatDelay;
-      if (direction) this.move(direction);
+      if (direction) this.move(direction, reaches);
     } else if (direction) {
       this.repeatRemaining -= dt;
       if (this.repeatRemaining <= 0) {
-        this.move(direction);
+        this.move(direction, reaches);
         this.repeatRemaining = this.settings.repeatInterval;
       }
     }
@@ -483,8 +491,8 @@ export class SceneLayerFocusNavigation {
     const releaseBeforeStart = activate?.started && activate.released && (activate.held || this.pressed !== null);
     if (releaseBeforeStart) this.releaseActivation(activate.cancelled);
     if (activate?.started) {
+      // While nothing has the focus the press is the game's alone, as in Unreal: a jump with Space clicks nothing in a HUD.
       this.refresh();
-      if (!this.focused) this.transition(this.initial(this.candidates()) ?? null);
       this.pressed = this.hidden(this.focused) ? null : this.focused;
       if (this.pressed) this.host.activation?.(this.pressed.component, true);
       if (this.pressed?.component.classId === "2DButtonComponent") this.emit(this.pressed, "onPressStart");
