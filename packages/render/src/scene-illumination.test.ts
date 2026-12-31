@@ -1076,4 +1076,24 @@ describe("syncAuthoredIllumination", () => {
       update.mockRestore();
     }
   });
+
+  it("holds no 2D shadow caster of an actor hidden in the editor", () => {
+    const { scene } = createHandle();
+    const dispose = vi.spyOn(Occluder2DGroup.prototype, "dispose"), update = vi.spyOn(Occluder2DGroup.prototype, "update");
+    const lit = (visible: boolean) => sceneWith([
+      createActor("lamp", "Lamp", { components: [{ id: "light", classId: "Light2DComponent", properties: {} }] }),
+      { ...createActor("crate", "Crate", { components: [{ id: "box", classId: "ColliderComponent", properties: { shape: { kind: "box2d", halfExtents: { x: 10, y: 10 } } } }] }), visible },
+    ], { physicsWorld: "2d" }, "2d");
+    try {
+      const casters = [false, true, false].map((visible) => {
+        const sceneData = lit(visible);
+        applySceneEnvironment(scene, sceneData);
+        syncAuthoredIllumination(scene, sceneData, { stealActiveCamera: false });
+        return update.mock.calls.length - dispose.mock.calls.length;
+      });
+      expect(casters).toEqual([0, 1, 0]);
+    } finally {
+      dispose.mockRestore(); update.mockRestore();
+    }
+  });
 });

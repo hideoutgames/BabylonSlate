@@ -5,8 +5,9 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { FromHalfFloat } from "@babylonjs/core/Misc/textureTools";
 import { createDefaultSpritePayload } from "@haptic/assets";
-import { parseLight2DProperties, type Light2DProperties } from "@haptic/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
+import { identityTransform, parseLight2DProperties, type Light2DProperties } from "@haptic/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HapticLightingBlock } from "./haptic-lighting-block";
 import { Light2DGroup } from "./light-2d-group";
 import {
@@ -16,6 +17,7 @@ import {
 import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
 import { ResourceCache } from "./resource-cache";
 import { Occluder2DGroup } from "./light-2d-group";
+import { applySnapshotToScene, createSnapshotSceneBinding } from "./snapshot-apply";
 import { createSpriteQuad } from "./sprite-quad";
 import { Light2DBlock } from "./unlit-lighting-blocks";
 
@@ -123,6 +125,23 @@ describe("2D shadow casters", () => {
     walls.dispose();
     scene.dispose();
     engine.dispose();
+  });
+
+  it("casts nothing while its actor is hidden, and again once it shows, wherever it moved meanwhile", () => {
+    const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+    const scene = new Scene(engine);
+    add2DLight(scene, record({ radius: 10 }, 0, 0));
+    const wall = new Occluder2DGroup(scene), map = shadowRowReader(scene);
+    wall.update([{ closed: true, points: [-1, -1, 1, -1, 1, 1, -1, 1] }]);
+    bind2DLights(scene, { bindUniformBuffer: () => {} } as unknown as Effect);
+    const lit = (x: number, hidden: boolean) => {
+      wall.setWorld(Matrix.Translation(x, 0, 0)); wall.setHidden(hidden);
+      write2DLights(scene);
+      return Number(map(256).toFixed(1));
+    };
+    // How far the light reaches to its right, of its radius: to the back of the wall.
+    expect([lit(4, false), lit(4, true), lit(6, true), lit(6, false)]).toEqual([0.5, 1, 1, 0.7]);
+    wall.dispose(); scene.dispose(); engine.dispose();
   });
 
   it("poses again only the casters that changed, and redraws the shadows they reach", () => {
@@ -279,4 +298,16 @@ describe("2D light posing and 2D surfaces", () => {
     setScene2DLighting(scene, true);
     expect(threeD.material).toBe(material);
   });
+});
+
+it("hides an actor's 2D shadow casters with it in Play", () => {
+  const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+  const scene = new Scene(engine), binding = createSnapshotSceneBinding(), group = new Occluder2DGroup(scene);
+  const hidden = vi.spyOn(group, "setHidden");
+  binding.occluders2D.set(0, group);
+  for (const [frameId, flags] of [SNAPSHOT_FLAG_VISIBLE, 0, SNAPSHOT_FLAG_VISIBLE].entries()) {
+    applySnapshotToScene(scene, binding, { frameId, tickIndex: frameId, actorCount: 1, actors: [{ slotId: 0, flags, ...identityTransform() }] });
+  }
+  expect(hidden.mock.calls).toEqual([[false], [true], [false]]);
+  scene.dispose(); engine.dispose();
 });

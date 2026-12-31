@@ -449,7 +449,9 @@ export function applySnapshotToScene(
       const lights2D = binding.lights2D.get(actor.slotId);
       lights2D?.setWorld(mesh.getWorldMatrix());
       lights2D?.setHidden(!visible);
-      binding.occluders2D.get(actor.slotId)?.setWorld(mesh.getWorldMatrix());
+      const occluders = binding.occluders2D.get(actor.slotId);
+      occluders?.setWorld(mesh.getWorldMatrix());
+      occluders?.setHidden(!visible);
     }
     setPlayVisualVisibility(binding, mesh, visible);
     if (!hasUnheldIllumination || !unheldIllumination.has(actor.slotId)) continue;
