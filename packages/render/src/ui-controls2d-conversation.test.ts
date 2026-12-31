@@ -217,6 +217,24 @@ describe("a number the game sets while its field is open", () => {
   });
 });
 
+it.each(["field", "number"])("opens the focused %s for a gamepad's activate button, as Enter does, and confirms the edit with the next press", async (id) => {
+  const game = await conversation(`${SCRIPT}
+    export function FocusNumber(ctx) { call(ctx, "number", "setFocusTarget"); }
+    export function FocusText(ctx) { call(ctx, "field", "setFocusTarget"); }
+    export function submitted(ctx) { ctx.self.setVariable("submitted", [...(ctx.self.getVariable("submitted") || []), ctx.args.text]); }`,
+  [{ name: "submitted", event: "onUITextSubmitted", componentId: "field" }], [NUMBER]);
+  const activate = () => { for (const held of [1, 0]) { game.runtime.pushInput([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0, 0], buttons: [held] }]); game.tick(); } };
+  game.run(id === "field" ? "FocusText" : "FocusNumber");
+  activate(); game.deliver();
+  expect([game.editor()?.value, game.actor.getVariable("submitted")]).toEqual([id === "field" ? "hi" : "7", undefined]);
+  game.key("4");
+  activate();
+  expect(game.editor()).toBeNull();
+  game.deliver();
+  expect([game.component("field").getVariable("text"), game.component("number").getVariable("value"), game.actor.getVariable("submitted")]).toEqual(id === "field" ? ["4", 7, ["4"]] : ["hi", 4, undefined]);
+  expect(game.focus(id)).toEqual([true, true]);
+});
+
 describe("the key that opens a field", () => {
   it.each(["field", "number"].flatMap((id) => [" ", "Enter"].map((key) => ({ id, key }))))(
     "types nothing into the $id while $key is held, and types again once it is pressed anew", async ({ id, key }) => {

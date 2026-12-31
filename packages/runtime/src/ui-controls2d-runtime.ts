@@ -22,6 +22,8 @@ type ControlHost = {
   event(component: ActorComponent, name: string, args: Record<string, unknown>): void;
   /** Opens or closes a Dropdown's list in the view. */
   expand(component: ActorComponent, expanded: boolean): void;
+  /** Opens the native editor of a text or number in the view, or confirms the one that is open. */
+  edit(component: ActorComponent): void;
 };
 
 const numericClasses = new Set(["2DSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"]);
@@ -221,10 +223,7 @@ export class UIControls2DRuntime {
       this.host.expand(component, expanded);
       return true;
     }
-    if (component.classId === "2DTextInputComponent") {
-      this.host.event(component, "onUITextSubmitted", { text: properties.text });
-      return true;
-    }
+    if (component.classId === "2DTextInputComponent" || component.classId === "2DNumericInputComponent") { this.host.edit(component); return true; }
     return false;
   }
 

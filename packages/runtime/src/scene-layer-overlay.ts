@@ -771,13 +771,16 @@ export class SceneLayerOverlay {
     if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && !target.destroyed) this.emitEditing(target, "end");
   }
 
+  /** Focus navigation activated the focused text or number: the host opens its editor, as Enter does, or confirms the one that is open. */
+  toggleEditing(component: ActorComponent): void { this.emitEditing(component, "toggle"); }
+
   /** What the view is told of the form control that has the focus. */
   private focusedState(): { focused: true; focusCount: number } { return { focused: true, focusCount: this.focusCount }; }
 
-  private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
+  private emitEditing(component: ActorComponent, editing: "caret" | "end" | "toggle"): void {
     const slotId = component.owner ? this.host.slot(component.owner) : undefined;
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? this.focusedState() : {}), editing });
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "end" ? {} : this.focusedState()), editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */

@@ -13,6 +13,7 @@ function fixture() {
     event: (component, name, args) => events.push({ id: component.guid, name, args }),
     update: (component, properties) => updates.push({ id: component.guid, properties }),
     expand: (component, expanded) => events.push({ id: component.guid, name: "expand", args: { expanded } }),
+    edit: (component) => events.push({ id: component.guid, name: "edit", args: {} }),
   });
   const add = (classId: string, variables: Record<string, unknown> = {}, layerId: string | null = "layer") => {
     const actor = new Actor({ guid: `actor-${actors.length}`, classId: "SceneLayerActor", sceneLayerId: layerId });

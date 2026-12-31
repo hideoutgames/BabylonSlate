@@ -322,11 +322,13 @@ export class UIControls2DInput {
     if (said.focusCount !== undefined) this.heardFocusCount = said.focusCount;
     this.syncValue(mesh, said.answers);
     if (said.focusRefused) this.refuseFocus(mesh);
-    if (said.editing === "end") this.endEditing(mesh);
+    const open = this.editor !== null && this.focused?.visual === visual;
+    const editing = said.editing === "toggle" ? open ? "end" : "select" : said.editing;
+    if (editing === "end") this.endEditing(mesh);
     else if (said.focused !== undefined) {
       const kept = left !== undefined && left.serial === said.answers;
       // It kept the focus the player left. The view goes back to it, but not from what the player has gone on to since.
-      if (!kept || !this.focused) this.syncFocus(mesh, said.focused, takesInput ? said.editing ?? (kept ? left.editing : undefined) : undefined);
+      if (!kept || !this.focused) this.syncFocus(mesh, said.focused, takesInput ? editing ?? (kept ? left.editing : undefined) : undefined);
     }
     if (said.expanded !== undefined) this.syncExpanded(mesh, said.expanded);
   }
