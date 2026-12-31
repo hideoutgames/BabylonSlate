@@ -65,7 +65,7 @@ export function createJoystick2DMesh(
     thumb.position.z = sceneOverlayPaintOrder(scene) ? 0 : -0.01;
     thumb.isPickable = false;
     thumb.metadata = { joystick2DThumb: true };
-    mesh.metadata = { overlayJoystickMeshName: name, overlayHitTest: properties.enabled ? "block" : "ignore" };
+    mesh.metadata = { overlayJoystickMeshName: name, overlayHitTest: "block" };
     mesh.isPickable = true;
     joysticks.set(mesh, { mesh, thumb, properties, fallbacks: { background: background.fallback, joystick: joystick.fallback } });
     refreshJoystick2DMaterials(mesh, assets);

@@ -112,6 +112,8 @@ describe("SceneLayer joystick", () => {
   it("keeps a joystick behind a blocking layer inactive and rejects disabled and Not Hit-Testable controls", () => {
     const disabled = setup({ enabled: false });
     expect(disabled.input.down(1, disabled.hits(), 400, 225)).toBe(false);
+    // It still keeps the tap from what is behind it.
+    expect(disabled.hits().map(({ hitTest }) => hitTest)).toEqual(["block"]);
     const passed = setup();
     applyAssignMesh(passed.layer.scene, passed.binding, { ...passed.command, hitTest: "ignore", notHitTestable: true });
     expect(passed.input.down(1, passed.hits(), 400, 225)).toBe(false);

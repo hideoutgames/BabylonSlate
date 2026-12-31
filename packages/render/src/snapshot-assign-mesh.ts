@@ -885,10 +885,10 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     }
     const joystick = joystick2DMesh(target);
     if (joystick) {
-      const takes = joystick.properties.enabled && !notHitTestable;
-      target.metadata.overlayHitTest = takes ? "block" : "ignore";
+      // A disabled one still keeps the tap from what is behind it.
+      target.metadata.overlayHitTest = notHitTestable ? "ignore" : "block";
       target.metadata.overlayHasButton = false;
-      target.isPickable = takes;
+      target.isPickable = !notHitTestable;
     } else if (target.metadata?.joystick2DThumb) {
       target.isPickable = false;
     } else if (hitTest) {

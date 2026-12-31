@@ -346,6 +346,15 @@ describe("SceneLayer controls", () => {
     }
   });
 
+  it("keeps taps from what is behind a disabled control, as a disabled 2D Button does, also after a script switches it off", () => {
+    const { binding, visual, compositor } = setup("2DCheckboxComponent");
+    const blocked = () => walkOverlayPointerHits(compositor.pickHits(400, 225)).blocked;
+    expect(blocked()).toBe(true);
+    applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, enabled: false } } });
+    expect(blocked()).toBe(true);
+    expect(walkOverlayPointerHits(setup("2DCheckboxComponent", { enabled: false }).compositor.pickHits(400, 225)).blocked).toBe(true);
+  });
+
   it("accepts graph focus without echoing navigation and edits numeric values through keyboard and spinner buttons", () => {
     const { visual, input, key, events, hits } = setup("2DNumericInputComponent", { value: 3 });
     input.syncFocus(visual.mesh, true);

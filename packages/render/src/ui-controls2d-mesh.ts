@@ -153,9 +153,12 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       part.scaling.set(Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
       part.position.x = x; part.position.y = y;
     };
-    /** Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's. */
+    /**
+     * Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's.
+     * A disabled one takes none of them and lets none through (`UIControls2DInput.live`), as a disabled 2D Button.
+     */
     const stampPick = () => {
-      const interactive = visual.properties.enabled && visual.hitTestable && visual.classId !== "2DProgressBarComponent";
+      const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
       mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
         overlayHitTest: interactive ? "block" : "ignore", overlayHasButton: false };

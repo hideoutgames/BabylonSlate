@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it. Default on. |
 | Width, Height | Size of the box in pixels. Default 60 by 60. |
 | Checked | Whether the box is checked. Default off. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |

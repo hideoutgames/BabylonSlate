@@ -16,7 +16,7 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it. Default on. |
 | Width, Height | Size of the closed control, and of each row in the open list, in pixels. Default 400 by 60. |
 | Placeholder | Shown while nothing is selected. |
 | Selected Index | The chosen option, counting from 0. -1 selects nothing and shows the Placeholder. Default -1. |

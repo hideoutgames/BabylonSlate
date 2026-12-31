@@ -9,6 +9,7 @@ import {
   isUIControl2DClass,
   isVirtualizedOverlayClass,
   OVERLAY_NAMED_SLOT_CLASS_ID,
+  overlayComponentOff,
   overlayLayoutKey,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
@@ -245,7 +246,7 @@ export class SceneLayerOverlay {
       bounds: (actor, component) => {
         const entry = focusLayoutEntry(this.layout, world, actor, component);
         const visual = entry?.componentId ? world.findActor(entry.actorId)?.components.find((target) => target.guid === entry.componentId) : undefined;
-        if (visual?.getVariable("visible") === false || visual?.getVariable("enabled") === false) return null;
+        if (visual && (visual.getVariable("visible") === false || overlayComponentOff(visual.classId, visual.getVariable("enabled")))) return null;
         return entry?.rect;
       },
       activation: (component, held) => this.buttons.activation(component, held),
