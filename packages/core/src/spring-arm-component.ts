@@ -100,10 +100,25 @@ export interface SpringArmPose {
   rotation: [number, number, number, number];
 }
 
+/** A lagged arm pivot, and the target it lagged toward then. */
+export interface SpringArmLag extends SpringArmPose {
+  target: SpringArmPose;
+}
+
 /** Fraction of the remaining gap closed in `dtSeconds` by an exponential approach at `speed`. */
 function springArmLagAlpha(speed: number, dtSeconds: number): number {
   if (!(dtSeconds > 0) || !(speed > 0)) return 0;
   return 1 - Math.exp(-speed * Math.min(dtSeconds, SPRING_ARM_MAX_LAG_STEP_SECONDS));
+}
+
+/**
+ * How far back along a step's own path the target of `springArmLagAlpha` lies, for a target that kept moving during it:
+ * approaching where it ends would trail it by less the longer the step is.
+ */
+function springArmLagBehind(speed: number, dtSeconds: number): number {
+  const gone = speed * Math.min(dtSeconds, SPRING_ARM_MAX_LAG_STEP_SECONDS);
+  // Half the path for a short step, where the exact term loses its digits.
+  return gone > 1e-4 ? 1 / gone - 1 / Math.expm1(gone) : 0.5;
 }
 
 /**
@@ -124,26 +139,28 @@ export function stepSpringArmProbeLength(
   return target - next < 1e-4 ? target : next;
 }
 
-function clonePose(pose: SpringArmPose): SpringArmPose {
-  return { position: [...pose.position], rotation: [...pose.rotation] };
-}
+const quatOf = ([x, y, z, w]: SpringArmPose["rotation"]) => ({ x, y, z, w });
 
 /**
  * Advance the lagged arm pivot toward its target world pose. The first step
  * (no previous pose) snaps to the target; disabled channels follow exactly.
+ * The target is taken to have moved evenly since the previous step, so an arm
+ * trails a moving actor as far at any frame rate, and evenly when frames are not.
  */
 export function stepSpringArmLag(
-  previous: SpringArmPose | null,
+  previous: SpringArmLag | null,
   target: SpringArmPose,
   dtSeconds: number,
   properties: SpringArmProperties,
-): SpringArmPose {
-  if (!previous) return clonePose(target);
+): SpringArmLag {
+  if (!previous) return { position: [...target.position], rotation: [...target.rotation], target };
   const position: [number, number, number] = [...target.position];
   if (properties.enableLocationLag) {
     const alpha = springArmLagAlpha(properties.locationLagSpeed, dtSeconds);
+    const behind = springArmLagBehind(properties.locationLagSpeed, dtSeconds);
     for (let axis = 0; axis < 3; axis++) {
-      position[axis] = previous.position[axis]! + (target.position[axis]! - previous.position[axis]!) * alpha;
+      const to = target.position[axis]!, toward = to + (previous.target.position[axis]! - to) * behind;
+      position[axis] = previous.position[axis]! + (toward - previous.position[axis]!) * alpha;
     }
     const max = properties.maxLocationLagDistance;
     if (max > 0) {
@@ -161,14 +178,13 @@ export function stepSpringArmLag(
   }
   let rotation: [number, number, number, number] = [...target.rotation];
   if (properties.enableRotationLag) {
-    const [px, py, pz, pw] = previous.rotation;
-    const [tx, ty, tz, tw] = target.rotation;
-    const q = normalizeQuat(slerpQuats(
-      { x: px, y: py, z: pz, w: pw },
-      { x: tx, y: ty, z: tz, w: tw },
-      springArmLagAlpha(properties.rotationLagSpeed, dtSeconds),
-    ));
+    const toward = slerpQuats(
+      quatOf(target.rotation),
+      quatOf(previous.target.rotation),
+      springArmLagBehind(properties.rotationLagSpeed, dtSeconds),
+    );
+    const q = normalizeQuat(slerpQuats(quatOf(previous.rotation), toward, springArmLagAlpha(properties.rotationLagSpeed, dtSeconds)));
     rotation = [q.x, q.y, q.z, q.w];
   }
-  return { position, rotation };
+  return { position, rotation, target };
 }
