@@ -16,7 +16,7 @@ Runs on a Rich Text 2D Appear Mode for one letter of a 2D Rich Text as the text 
 
 ## Notes
 
-- Belongs to Classes whose parent is **RichText2DAppearMode**. Choose the Class in a 2D Rich Text's **Appear Modes**, where it is listed as its name followed by **(Custom)**.
+- Belongs to Classes whose parent is **Rich Text 2D Appear Mode**. Choose the Class in a 2D Rich Text's **Appear Modes**, where it is listed as its name followed by **(Custom)**.
 - Runs once for every letter each time the reveal moves, forwards or backwards. It does not run while the reveal stands still.
 - Each run starts with the letter at rest. Set the letter's **Offset**, **Scale**, **Rotation**, **Opacity** and **Tint** from Alpha; what you leave unset stays at rest.
 - Back and Elastic transitions pass an Alpha a little below 0 or above 1.
