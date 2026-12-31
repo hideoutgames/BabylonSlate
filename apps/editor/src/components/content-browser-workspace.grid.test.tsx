@@ -3049,6 +3049,16 @@ describe("ContentBrowserWorkspace Select mode", () => {
     expect(selectMode().textContent).toBe("Select");
   });
 
+  it("leaves Select mode when an asset's menu opens it", async () => {
+    installRegistry([texture(0)]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.contextMenu(tile(0));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledOnce());
+    expect(selectMode().textContent).toBe("Select");
+  });
+
   it("offers Select, Select All and Delete on phones, with Select as an icon in the toolbar", () => {
     layout.phone = true;
     installRegistry([texture(0), texture(1)]);

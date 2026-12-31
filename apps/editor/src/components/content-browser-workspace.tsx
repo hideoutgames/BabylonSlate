@@ -533,6 +533,7 @@ function ContentBrowserWorkspaceBody({
 
   const openOrFocusDocument = useCallback(
     async (asset: IndexedAsset) => {
+      setSelecting(false);
       try {
         await openOrFocusAssetDocument({
           guid: asset.header.guid,
