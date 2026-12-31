@@ -57,9 +57,9 @@ export const DRAW_BATCH_MSDF_KINDS = ["batchMsdf", "batchMsdfField"] as const;
 export const DRAW_BATCH_TEXTURES = 4;
 /**
  * A batch's defines, by the number of textures it samples at least, less one: the first is every batch's, and each other
- * declares and reads one sampler more. So a batch of one texture reads one, as its members do, and one of two reads two,
- * and for one vertex layout a Material whose batches mix has five programs at most (its own and a batch's of one to four
- * textures), any other batching Material two.
+ * declares and reads one sampler more. So a batch of one texture reads one, as its members do, and one of two reads two.
+ * For one vertex layout a batching Material has two programs, its own and a batch's; only where batches may mix textures
+ * (`layerdebug mixtextures on`) has one that does five at most (its own and a batch's of one to four).
  */
 const DRAW_BATCH_DEFINES = Array.from({ length: DRAW_BATCH_TEXTURES }, (_, index) => index === 0 ? "HAPTIC_BATCH" : `HAPTIC_BATCH_TEXTURES_${index + 1}`);
 /**

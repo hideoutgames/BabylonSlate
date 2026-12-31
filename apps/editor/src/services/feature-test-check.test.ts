@@ -230,7 +230,7 @@ function replayFingerprint(
     "upscale.output": fsrOutput,
     "layers.clears": layerClears,
     "layers.skipclears": layerSkipClears,
-    "layers.mixtextures": "on",
+    "layers.mixtextures": "off",
   };
 }
 

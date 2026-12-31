@@ -2,7 +2,9 @@
  * Test-build-only oracle for Scene Layer draw batching: a HUD made like the Feature Test's (`buildSceneLayerHud`, every
  * second tinted background with an authored Material, and a line of text with an authored Text Material) drawn
  * by a Play compositor over a cleared backbuffer, with batching on and off, under the default layer camera, a panned
- * and zoomed one and a turned one. Each pair of images must match exactly; the batched draws are fewer.
+ * and zoomed one and a turned one. Each image must match the one drawn without batching exactly; the batched draws are
+ * fewer. It draws batched twice: as a layer does, with one texture a draw, and with up to four (`layerdebug mixtextures
+ * on`), whose draws are fewer again where the images are not on the shared page.
  *
  * With `images` "nearest" the icons are sampled as a layer's images are (nearest, no mips), so the batcher puts them on
  * the Scene's shared page (`layer-image-atlas.ts`): each case also draws batched with the page off, whose draws the
@@ -258,9 +260,13 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
       // The same batches from their members' own textures: what the page saves.
       setSceneImagePages(layer.scene, false);
       const ownTextures = (await draw()).draws;
+      setSceneImagePages(layer.scene, true);
+      compositor.mixTextures = true;
+      const mixed = await draw();
+      compositor.mixTextures = false;
       setSceneDrawBatching(layer.scene, false);
       const unbatched = await draw();
-      cases.push({ name, batched, unbatched, pages, ownTextures });
+      cases.push({ name, batched, mixed, unbatched, pages, ownTextures });
     }
     return { width: WIDTH, height: HEIGHT, cases, pageImages: images === "nearest" ? textures.size + PAST_IMAGES : 0 };
   } finally {
@@ -346,7 +352,7 @@ function buildRandomLayer(scene: Scene, seed: number): void {
   new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "random", entries });
 }
 
-/** Draws the random layers of `seeds`, each under three cameras, batched and one by one: what differed, and the draws of each. */
+/** Draws the random layers of `seeds`, each under three cameras, batched (with one texture a draw and with several) and one by one: what differed, and the draws of each. */
 export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -357,7 +363,7 @@ export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
   const compositor = new SceneLayerCompositor({ engine });
   const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
   try {
-    const cases: Array<{ seed: number; camera: string; batched: number; unbatched: number; differing: number; first: string | null }> = [];
+    const cases: Array<{ seed: number; camera: string; mixing: boolean; batched: number; unbatched: number; differing: number; first: string | null }> = [];
     for (const seed of seeds) {
       const layerId = `random-${seed}`, presenting: ReadonlySet<string> = new Set([layerId]);
       const layer = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: "random", zOrder: 0, ownerSceneGuid: null,
@@ -389,16 +395,21 @@ export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
       for (const [name, camera] of [["as authored", { x: 0, y: 0, rotation: 0, zoom: 1 }], ["whole pixels", { x: 0, y: 0, rotation: 0, zoom: RANDOM_CANVAS.width / WIDTH }], ["turned", { x: 31.4, y: -12.7, rotation: 7, zoom: 1.13 }]] as const) {
         compositor.setCamera(layerId, camera);
         setSceneDrawBatching(layer.scene, true);
-        const batched = await draw();
+        const single = await draw();
+        compositor.mixTextures = true;
+        const several = await draw();
+        compositor.mixTextures = false;
         setSceneDrawBatching(layer.scene, false);
         const unbatched = await draw();
-        let differing = 0, first: string | null = null;
-        for (let pixel = 0; pixel < batched.pixels.length; pixel += 1) {
-          if (batched.pixels[pixel] === unbatched.pixels[pixel]) continue;
-          differing += 1;
-          first ??= `(${pixel % WIDTH}, ${Math.floor(pixel / WIDTH)}): ${batched.pixels[pixel]!.toString(16)} for ${unbatched.pixels[pixel]!.toString(16)}`;
+        for (const [mixing, batched] of [[false, single], [true, several]] as const) {
+          let differing = 0, first: string | null = null;
+          for (let pixel = 0; pixel < batched.pixels.length; pixel += 1) {
+            if (batched.pixels[pixel] === unbatched.pixels[pixel]) continue;
+            differing += 1;
+            first ??= `(${pixel % WIDTH}, ${Math.floor(pixel / WIDTH)}): ${batched.pixels[pixel]!.toString(16)} for ${unbatched.pixels[pixel]!.toString(16)}`;
+          }
+          cases.push({ seed, camera: name, mixing, batched: batched.draws, unbatched: unbatched.draws, differing, first });
         }
-        cases.push({ seed, camera: name, batched: batched.draws, unbatched: unbatched.draws, differing, first });
       }
       compositor.remove(layerId);
     }

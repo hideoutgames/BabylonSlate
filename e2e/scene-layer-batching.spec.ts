@@ -41,9 +41,9 @@ for (const images of ["filtered", "nearest"] as const) {
     const result = await page.evaluate(async (images) => {
       const proof = await (window as unknown as { __sceneLayerBatchingProof: Proof }).__sceneLayerBatchingProof(images);
       const held: number[][] = [];
-      for (const entry of proof.cases) held.push(entry.batched.pixels, entry.unbatched.pixels);
+      for (const entry of proof.cases) held.push(entry.batched.pixels, entry.mixed.pixels, entry.unbatched.pixels);
       Object.assign(window, { __sceneLayerBatchingImages: held });
-      return { ...proof, cases: proof.cases.map((entry) => ({ ...entry, batched: { ...entry.batched, pixels: [] as number[] }, unbatched: { ...entry.unbatched, pixels: [] as number[] } })) };
+      return { ...proof, cases: proof.cases.map((entry) => ({ ...entry, batched: { ...entry.batched, pixels: [] as number[] }, mixed: { ...entry.mixed, pixels: [] as number[] }, unbatched: { ...entry.unbatched, pixels: [] as number[] } })) };
     }, images);
     const imageAt = async (index: number) => Array.from(Buffer.from(await page.evaluate((at) => {
       const bytes = (window as unknown as { __sceneLayerBatchingImages: number[][] }).__sceneLayerBatchingImages[at];
@@ -52,16 +52,18 @@ for (const images of ["filtered", "nearest"] as const) {
       return btoa(binary);
     }, index), "base64"));
     for (const [index, entry] of result.cases.entries()) {
-      entry.batched.pixels = await imageAt(index * 2);
-      entry.unbatched.pixels = await imageAt(index * 2 + 1);
+      entry.batched.pixels = await imageAt(index * 3);
+      entry.mixed.pixels = await imageAt(index * 3 + 1);
+      entry.unbatched.pixels = await imageAt(index * 3 + 2);
     }
-    const report = result.cases.map(({ name, batched, unbatched, pages, ownTextures }) => ({
-      name, draws: { batched: batched.draws, ownTextures, unbatched: unbatched.draws }, pages, differences: differences(unbatched.pixels, batched.pixels, result.width),
+    const report = result.cases.map(({ name, batched, mixed, unbatched, pages, ownTextures }) => ({
+      name, draws: { batched: batched.draws, mixed: mixed.draws, ownTextures, unbatched: unbatched.draws }, pages,
+      differences: differences(unbatched.pixels, batched.pixels, result.width), mixedDifferences: differences(unbatched.pixels, mixed.pixels, result.width),
       drawn: unbatched.pixels.filter((value, index) => index % 4 === 0 && value > 40).length,
     }));
     await testInfo.attach(`scene-layer-batching-${images}`, { body: JSON.stringify(report, null, 2), contentType: "application/json" });
-    for (const { name, batched, unbatched } of result.cases) {
-      for (const [label, image] of [["batched", batched], ["unbatched", unbatched]] as const) {
+    for (const { name, batched, mixed, unbatched } of result.cases) {
+      for (const [label, image] of [["batched", batched], ["mixed", mixed], ["unbatched", unbatched]] as const) {
         await testInfo.attach(`${images}-${name}-${label}.png`, {
           body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(image.pixels))), contentType: "image/png",
         });
@@ -73,6 +75,9 @@ for (const images of ["filtered", "nearest"] as const) {
       expect(entry.drawn, entry.name).toBeGreaterThan(result.width * result.height / 20);
       // Exactly the same image, every channel of every pixel.
       expect(entry.differences, entry.name).toEqual({ count: 0, first: [] });
+      expect(entry.mixedDifferences, entry.name).toEqual({ count: 0, first: [] });
+      // Draws that may sample several textures are fewer: the piles' images and the glyph pages are on no shared page.
+      expect(entry.draws.mixed, entry.name).toBeLessThan(entry.draws.batched);
       expect(entry.draws.batched, entry.name).toBeLessThan(entry.draws.unbatched * 0.7);
       if (images === "nearest") {
         // Every icon and sprite image that has a texel grid is on the page and drawn there, and batches that sample it
@@ -100,10 +105,14 @@ test("batched random layers of lists, grids, clips and blurs draw the same image
   const cases = await page.evaluate((seeds) =>
     (window as unknown as { __sceneLayerBatchingRandom: typeof runSceneLayerBatchingRandom }).__sceneLayerBatchingRandom(seeds), seeds);
   expect(errors).toEqual([]);
-  expect(cases).toHaveLength(seeds.length * 3);
+  // Three cameras each, with one texture a draw and with several.
+  expect(cases).toHaveLength(seeds.length * 6);
   expect(cases.filter((entry) => entry.differing > 0)).toEqual([]);
-  const draws = cases.reduce((sum, entry) => ({ batched: sum.batched + entry.batched, unbatched: sum.unbatched + entry.unbatched }), { batched: 0, unbatched: 0 });
-  expect(draws.batched).toBeLessThan(draws.unbatched * 0.5);
-  test.info().annotations.push({ type: "draws", description: `${draws.batched} batched, ${draws.unbatched} one by one` });
+  const [single, several] = [false, true].map((mixing) => cases.filter((entry) => entry.mixing === mixing)
+    .reduce((sum, entry) => ({ batched: sum.batched + entry.batched, unbatched: sum.unbatched + entry.unbatched }), { batched: 0, unbatched: 0 }));
+  test.info().annotations.push({ type: "draws", description: `${single!.batched} batched, ${several!.batched} with several textures a draw, ${single!.unbatched} one by one` });
+  expect(several!.batched).toBeLessThan(single!.batched);
+  expect(several!.batched).toBeLessThan(several!.unbatched * 0.5);
+  expect(single!.batched).toBeLessThan(single!.unbatched * 0.5);
 });
 

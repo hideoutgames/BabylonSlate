@@ -1727,7 +1727,7 @@ function initializeEngine(
       // Whether a layer leaves out a depth-stencil clear the backbuffer already holds (`layerdebug skipclears`).
       "layers.skipclears": sceneLayerCompositor?.skipClears === false ? "off" : "on",
       // Whether one draw of a layer samples several textures (`layerdebug mixtextures`).
-      "layers.mixtextures": sceneLayerCompositor?.mixTextures === false ? "off" : "on",
+      "layers.mixtextures": sceneLayerCompositor?.mixTextures ? "on" : "off",
     };
   };
   // `postprocessing off` stops drawing the post-processing passes' programs and the Material variants they draw; they

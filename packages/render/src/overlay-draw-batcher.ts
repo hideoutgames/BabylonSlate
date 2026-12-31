@@ -60,8 +60,8 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   go. Every batch's program has the test, also for members no clip cuts: a program of its own for clipped batches
  *   would be one more to link for each Material, in the frame a list first scrolls out of its box. Where the pass is not
  *   measured in its target's pixels (`measurePass`) a batch's members share one clip, which it scissors to.
- * - **Textures.** A batch of the unlit Material or a text's samples up to `DRAW_BATCH_TEXTURES` textures (`mixes` says
- *   which may): each vertex carries the number of its member's, and the program, one for each number of textures a batch
+ * - **Textures.** A batch samples one texture, its members' own or the shared page. With `layerdebug mixtextures on` one
+ *   of the unlit Material or a text's samples up to `DRAW_BATCH_TEXTURES` (`mixes` says which may): each vertex carries the number of its member's, and the program, one for each number of textures a batch
  *   has, reads every one at the member's UV, as the member's own draw reads it, and takes that one (`drawBatchSampled`). A pass's textures are in sets of as many, one
  *   Material's each (`seatTextures`), and draws share a batch only within a set, so the order holds as it does between any
  *   two kinds of draw.
@@ -708,7 +708,7 @@ function createBatch(): Batch {
 function createRecord(): PassRecord {
   return {
     transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, sets: [], uncovered: [], dirty: [], polled: [], tally: emptyTally(),
-    transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, mixing: true, latticeRevision: -1,
+    transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, mixing: false, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
 }
@@ -998,8 +998,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.atlas = enabled ? new LayerImageAtlas(this.scene) : null;
   }
 
-  /** Debug (`layerdebug mixtextures`): whether a batch samples several textures (it does unless turned off); off, draws share a batch only on one. */
-  mixing = true;
+  /**
+   * Debug (`layerdebug mixtextures`): whether a batch may sample several textures. Off, the default, draws share a batch
+   * only on one texture or the shared page, and no program of more than one is ever asked for.
+   */
+  mixing = false;
 
   /** Copies the images the shared page was asked for into their cells now (`LayerImageAtlas.flush`). */
   flushImagePages(): void {

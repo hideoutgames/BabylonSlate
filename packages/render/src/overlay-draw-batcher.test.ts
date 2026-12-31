@@ -21,7 +21,7 @@ import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFra
 import { createSeededRng, OVERLAY_SURFACE_SIZE, TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
-  copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats, sceneDrawBatchWork, sceneImagePages, setSceneDrawBatching, setSceneImagePages,
+  copyOverlayBatchStats, countOverlayBatches, emptyOverlayBatchStats, sceneDrawBatchWork, sceneImagePages, setSceneDrawBatching, setSceneImagePages, setSceneTextureMixing,
   verifyRetainedOverlayBatches,
 } from "./overlay-draw-batcher";
 import { setMeshShadowFlags } from "./instance-pool";
@@ -53,9 +53,10 @@ afterEach(() => {
 
 /**
  * A Play compositor with one Scene Layer, on a NullEngine whose draws count as WebGL2's do (one per draw call). With
- * `webgl2` it also reads texels by index as WebGL2 does, which the layer's shared page of small images needs.
+ * `webgl2` it also reads texels by index as WebGL2 does, which the layer's shared page of small images needs. With
+ * `mixing` a draw may sample several textures (`layerdebug mixtextures on`), which it may not unless asked.
  */
-function host(options: { webgl2?: boolean; canvas?: { width: number; height: number } } = {}) {
+function host(options: { webgl2?: boolean; mixing?: boolean; canvas?: { width: number; height: number } } = {}) {
   const engine = adaptNullEngineFrameGraph(new NullEngine({
     renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1,
   }));
@@ -64,6 +65,7 @@ function host(options: { webgl2?: boolean; canvas?: { width: number; height: num
   engine.drawElementsType = function (this: NullEngine) { this._reportDrawCall(); };
   engine.drawArraysType = function (this: NullEngine) { this._reportDrawCall(); };
   const compositor = new SceneLayerCompositor({ engine });
+  if (options.mixing) compositor.mixTextures = true;
   const layer = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(options.canvas?.width ?? 32, options.canvas?.height ?? 18) });
   return { engine, compositor, layer, scene: layer.scene };
 }
@@ -179,11 +181,17 @@ async function authoredOverlay(scene: Scene, edit: (document: MaterialDocument) 
   return result.material;
 }
 
+/** Batches the layer's draws again after a comparison with them one by one, by the compositor's own rule for textures. */
+function batchAgain({ compositor, scene }: ReturnType<typeof host>): void {
+  setSceneDrawBatching(scene, true);
+  setSceneTextureMixing(scene, compositor.mixTextures);
+}
+
 /** The layer's draws batched, then one by one. */
 async function drawsBothWays(context: ReturnType<typeof host>): Promise<{ batched: number; unbatched: number }> {
   const { engine, compositor, scene } = context;
   await compositor.prepare("hud", () => {});
-  setSceneDrawBatching(scene, true);
+  batchAgain(context);
   const batched = layerDraws(engine, compositor);
   setSceneDrawBatching(scene, false);
   const unbatched = layerDraws(engine, compositor);
@@ -825,10 +833,12 @@ describe("Scene Layer draw batching", () => {
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, mode: "bitmap", outlineColor: [1, 1, 1] });
     expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
     const other = RawTexture.CreateRGBATexture(new Uint8Array(64 * 64 * 4).fill(255), 64, 64, scene);
-    // Another atlas page does not: a batch samples both, and each glyph's vertices say which is its own.
+    // So does another atlas page, unless a draw may sample several: each glyph's vertices then say which is its own.
     bindTextMaterialGlyph(glyphs[2]!, { ...textMaterialGlyphBinding(glyphs[2]!)!, outlineColor: [0, 0, 0], atlas: other });
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 3 });
+    compositor.mixTextures = true;
     expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 3 });
-    setSceneDrawBatching(scene, true);
+    batchAgain(context);
     const paged = drawnMeshes(() => layerDraws(engine, compositor, 1))[0]!;
     expect(drawBatchTextures(paged)).toEqual([atlas, other]);
     expect(Object.fromEntries(Object.entries(carried(paged, "batchAlpha")).map(([x, rule]) => [x, rule[3]]))).toEqual({ "-3": 0, "0": 0, "3": 1 });
@@ -840,7 +850,7 @@ describe("Scene Layer draw batching", () => {
     const bare = MeshBuilder.CreatePlane("bare", { size: 1 }, scene);
     bare.material = compiled.material;
     bare.position.set(0, 3, 0);
-    setSceneDrawBatching(scene, true);
+    batchAgain(context);
     await compositor.prepare("hud", () => {});
     const stats = emptyOverlayBatchStats();
     countOverlayBatches(stats, () => layerDraws(engine, compositor, 1));
@@ -857,8 +867,11 @@ describe("Scene Layer draw batching", () => {
     expect(["batchTextAtlasRect", "batchTextMaterialRect", "batchTextTint"].map((kind) => glyphBatch.isVerticesDataPresent(kind))).toEqual([false, false, false]);
   });
 
-  it("draws the Feature Test HUD in far fewer draws", async () => {
-    const { engine, compositor, scene } = host({ canvas: SCENE_LAYER_HUD_CANVAS });
+  it.each([
+    { mixing: false, batched: 43 },
+    { mixing: true, batched: 35 },
+  ])("draws the Feature Test HUD in far fewer draws (several textures a draw: $mixing)", async ({ mixing, batched: expected }) => {
+    const { engine, compositor, scene } = host({ mixing, canvas: SCENE_LAYER_HUD_CANVAS });
     const textures = new Map<string, RawTexture>();
     const texture = (guid: string) => {
       let found = textures.get(guid);
@@ -875,7 +888,7 @@ describe("Scene Layer draw batching", () => {
     const unbatched = layerDraws(engine, compositor);
     // The unevenly scaled cards' and the turned widgets' unlit visuals batch with the rest, as do texts of different
     // colours: each visual carries its own pose, colour and tint.
-    expect({ batched, unbatched }).toEqual({ batched: 35, unbatched: 195 });
+    expect({ batched, unbatched }).toEqual({ batched: expected, unbatched: 195 });
     // Batch meshes join no Scene list: nothing culls, picks, probes or counts them.
     expect(scene.meshes).toHaveLength(meshes);
     await compositor.dispose();
@@ -889,9 +902,7 @@ describe("Scene Layer draw batching", () => {
     setSpriteQuadUvs(sprites[1]!, { u0: 0.5, v0: 0.25, u1: 0.75, v1: 0.5 });
     await compositor.prepare("hud", () => {});
     // The frame that first draws them asks for their cells, in its draw order: each still samples its own texture.
-    const first = drawnMeshes(() => layerDraws(engine, compositor, 1));
-    expect(first).toHaveLength(1);
-    expect(drawBatchTextures(first[0]!)).toEqual([...sprites.map((mesh) => unlitBinding(mesh).texture)]);
+    expect(new Set(drawnMeshes(() => layerDraws(engine, compositor, 1)))).toEqual(new Set(sprites));
     expect(sceneImagePages(scene)).toEqual({ images: 3, drawn: 0 });
     // From the next frame on, one draw samples the page.
     const drawn = drawnMeshes(() => layerDraws(engine, compositor, 1));
@@ -938,7 +949,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("keeps a visual on its own texture when a lookup on the page would not read what its own texture gives", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     const names = ["plain", "tiled", "moved", "filtered", "mirrored", "other"];
     const sprites = names.map((name, index) => sprite(scene, name, -5 + index * 2, layerImage(scene, 16)));
     const [, tiled, moved, filtered, mirrored] = sprites as [Mesh, Mesh, Mesh, Mesh, Mesh, Mesh];
@@ -968,7 +979,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("shares a draw between images whose textures differ in alpha, which goes with the vertices", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     const sprites = [0, 1, 2, 3].map((index) => sprite(scene, `sprite${index}`, -3 + index * 2, layerImage(scene, 16)));
     for (const index of [1, 3]) unlitBinding(sprites[index]).texture!.hasAlpha = false;
     await compositor.prepare("hud", () => {});
@@ -1002,7 +1013,7 @@ describe("Scene Layer draw batching", () => {
   }
 
   it("samples up to four textures in a draw, and splits more over draws that keep the paint order", async () => {
-    const { engine, compositor, scene } = host();
+    const { engine, compositor, scene } = host({ mixing: true });
     const textures = ["a", "b", "c", "d", "e"].map((name) => filtered(scene, name));
     // Side by side, five textures take two draws.
     const row = textures.map((texture, index) => sprite(scene, `row${index}`, -4 + index * 2, texture));
@@ -1029,7 +1040,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("draws visuals whose texture still loads, or that one draw cannot sample beside the others, apart", async () => {
-    const { engine, compositor, scene } = host();
+    const { engine, compositor, scene } = host({ mixing: true });
     const [a, b, loading] = ["a", "b", "loading"].map((name) => filtered(scene, name)) as [RawTexture, RawTexture, RawTexture];
     // One GPU texture, repeated by one of its objects and clamped by the other: a draw samples it one way.
     const clamped = new BaseTexture(engine, a.getInternalTexture());
@@ -1050,7 +1061,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("draws each batch from its members' own textures while the shared page is off", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     const sprites = [0, 1, 2].map((index) => sprite(scene, `sprite${index}`, -2 + index * 2, layerImage(scene, 16)));
     await compositor.prepare("hud", () => {});
     expect(layerDraws(engine, compositor)).toBe(1);
@@ -1065,7 +1076,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("shares a draw between images and compressed textures, whose rows are stored from the top, with their UVs turned over", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     const flip = (texture: RawTexture) => { texture.vScale = -1; texture.vOffset = 1; return texture; };
     const sprites = [layerImage(scene, 512), flip(layerImage(scene, 512)), flip(layerImage(scene, 16))].map((image, index) => sprite(scene, `sprite${index}`, -2 + index * 2, image));
     await compositor.prepare("hud", () => {});
@@ -1087,7 +1098,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it("draws an inventory of twelve compressed icons in three", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     for (let index = 0; index < 12; index += 1) {
       const icon = layerImage(scene, 16);
       icon.vScale = -1; icon.vOffset = 1;
@@ -1100,7 +1111,7 @@ describe("Scene Layer draw batching", () => {
 
   it("draws with the program of as many textures as a batch samples, asked for before the layer first shows", async () => {
     const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
     const images = [0, 1, 2].map(() => layerImage(scene, 16));
     setSceneImagePages(scene, false);
@@ -1130,6 +1141,53 @@ describe("Scene Layer draw batching", () => {
     await compositor.dispose();
   });
 
+  it("reads one texture a draw unless told otherwise, and asks for no program of more, whatever the layer comes to show", async () => {
+    const { engine, compositor, scene } = host();
+    engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
+    const create = vi.spyOn(engine, "createEffect");
+    /** How many textures each batch program asked for since the last call samples. */
+    const asked = () => create.mock.calls.splice(0).map(([, options]) => drawBatchDefined((options as { defines: string }).defines)).filter((count) => count > 0);
+    const textures = ["a", "b", "c", "d"].map((name) => filtered(scene, name));
+    const row = Array.from({ length: 8 }, (_, index) => sprite(scene, `row${index}`, -7 + index * 2, textures[index % 4]!));
+    row.slice(4).forEach((mesh) => mesh.setEnabled(false));
+    await compositor.prepare("hud", () => {});
+    expect(compositor.mixTextures).toBe(false);
+    // Four images, a draw each.
+    expect(layerDraws(engine, compositor)).toBe(4);
+    // More visuals of each, an authored Material's and a text's on two pages: two to a draw, whatever their number.
+    row.slice(4).forEach((mesh) => mesh.setEnabled(true));
+    expect(layerDraws(engine, compositor)).toBe(4);
+    const panels = await authoredOverlay(scene);
+    for (const x of [-4, 4]) {
+      const panel = MeshBuilder.CreatePlane(`panel${x}`, { size: 1 }, scene);
+      panel.material = panels;
+      panel.position.set(x, 4, 0);
+    }
+    const lowered = lowerMaterialDocument(createDefaultMaterialDocument("text", "text"));
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const text = compileMaterialPlan(lowered.plan, { scene, name: "authoredText", overlay: true });
+    if (!text.ok) throw new Error(JSON.stringify(text.diagnostics));
+    expect(await text.ready).toEqual([]);
+    for (let index = 0; index < 4; index += 1) {
+      const glyph = MeshBuilder.CreatePlane(`glyph${index}`, { size: 1 }, scene);
+      glyph.material = text.material;
+      glyph.position.set(-6 + index * 4, -4, 0);
+      bindTextMaterialGlyph(glyph, { atlas: textures[index % 2]!, mode: "bitmap", color: [1, 1, 1], outlineColor: [0, 0, 0], stroke: 0, weight: 0, distanceRange: 0, atlasRect: [0, 0, 1, 1], materialRect: [0, 0, 1, 1] });
+    }
+    await compositor.prepare("hud", () => {});
+    expect(layerDraws(engine, compositor)).toBe(4 + 1 + 2);
+    row.forEach((mesh, index) => { setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: true, role: "world" }, { ...unlitBinding(mesh), texture: textures[index % 3]! }); });
+    expect(layerDraws(engine, compositor)).toBe(3 + 1 + 2);
+    const alone = asked();
+    expect(alone.length).toBeGreaterThan(2);
+    expect(new Set(alone)).toEqual(new Set([1]));
+    // `layerdebug mixtextures on`: now they do.
+    compositor.mixTextures = true;
+    expect(layerDraws(engine, compositor)).toBe(3);
+    expect(new Set(asked())).toEqual(new Set([2, 3]));
+    await compositor.dispose();
+  });
+
   it("asks ahead for the very program Babylon's gate asks for at the first shared draw, a lit Material's uniform buffers with it", async () => {
     const { engine, compositor, scene } = host();
     engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -1155,7 +1213,7 @@ describe("Scene Layer draw batching", () => {
   });
 
   it.each([true, false])("asks for its batches' programs behind what the Engine compiles already, as it has room (a driver that compiles in parallel: %s)", async (parallel) => {
-    const { engine, compositor, scene } = host({ webgl2: true });
+    const { engine, compositor, scene } = host({ webgl2: true, mixing: true });
     if (parallel) engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
     const ready = Effect.prototype.isReady;
     let linking = /LEVEL_PROGRAM|HAPTIC_BATCH/;
@@ -1391,7 +1449,7 @@ describe("Scene Layer draw batching", () => {
     });
 
     it("keeps each texture's place among a batch's while draws sample it, and samples a replaced or resized one in the frame it happens", async () => {
-      const { engine, compositor, scene } = host();
+      const { engine, compositor, scene } = host({ mixing: true });
       const names = ["a", "b", "c", "d"], textures = names.map((name) => filtered(scene, name));
       const sprites = textures.map((texture, index) => sprite(scene, `sprite${index}`, -6 + index * 2, texture));
       const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
@@ -1953,8 +2011,12 @@ describe("Scene Layer draw batching", () => {
     expect(sceneDrawBatchWork(scene)!.missedKinds).toEqual(["batchReadiness"]);
   });
 
-  it("draws the Feature Test HUD in fewer draws when its icons share a page", async () => {
-    const { engine, compositor, scene } = host({ webgl2: true, canvas: SCENE_LAYER_HUD_CANVAS });
+  it.each([
+    { mixing: false, draws: { shared: 5, own: 10 } },
+    // A page is one texture either way; of the images' own a draw then samples four.
+    { mixing: true, draws: { shared: 5, own: 6 } },
+  ])("draws the Feature Test HUD in fewer draws when its icons share a page (several textures a draw: $mixing)", async ({ mixing, draws }) => {
+    const { engine, compositor, scene } = host({ webgl2: true, mixing, canvas: SCENE_LAYER_HUD_CANVAS });
     const textures = new Map<string, RawTexture>();
     buildSceneLayerHud(scene, {
       texture: (guid) => {
@@ -1968,8 +2030,7 @@ describe("Scene Layer draw batching", () => {
     expect(sceneImagePages(scene)).toEqual({ images: 7, drawn: 7 });
     setSceneImagePages(scene, false);
     const own = layerDraws(engine, compositor);
-    // The row of turned widgets draws its seven icons in one draw in place of two: a draw samples four textures.
-    expect({ shared, own }).toEqual({ shared: 5, own: 6 });
+    expect({ shared, own }).toEqual(draws);
     await compositor.dispose();
   });
 });

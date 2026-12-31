@@ -351,7 +351,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "layerdebug",
       tier: "debug",
       category: "engine",
-      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture; or let one draw of a layer read up to four textures (mixtextures on, the default) or a single one (mixtextures off), to measure what sharing draws across images saves, with the same picture",
+      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture; or have one draw of a layer read a single texture (mixtextures off, the default) or up to four (mixtextures on), to measure what sharing draws across images saves and costs, with the same picture",
       parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears", "mixtextures"] }, FLAG],
       run(args, host) {
         const enabled = Boolean(args.enabled);

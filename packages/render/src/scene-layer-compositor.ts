@@ -578,10 +578,11 @@ export class SceneLayerCompositor {
    * same, with fewer clears. Off, every layer clears as `depthClears` says.
    */
   skipClears = true;
-  private texturesMix = true;
+  private texturesMix = false;
   /**
-   * Debug (`layerdebug mixtextures off`): draws of a layer share a batch only where they sample one texture, or images of
-   * the shared page, to measure what batches of several textures save and cost. The picture is the same.
+   * Debug (`layerdebug mixtextures on`): a batch of a layer's draws may sample up to four textures, to measure what that
+   * saves and costs. Off, the default, draws share a batch only where they sample one texture, or images of the shared
+   * page. The picture is the same.
    */
   get mixTextures(): boolean { return this.texturesMix; }
   set mixTextures(enabled: boolean) {
