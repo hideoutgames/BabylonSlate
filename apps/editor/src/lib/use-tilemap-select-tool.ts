@@ -57,6 +57,8 @@ export interface TilemapSelectToolOptions {
   tilesets: ReadonlyMap<string, TilesetPayload>;
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
   newId: () => string;
+  /** The map takes no edit: cells are still selected and copied. */
+  readOnly?: boolean;
 }
 
 const inside = (rect: TilemapCellRect, cell: TileCell) =>
@@ -77,7 +79,7 @@ const clipRect = (clip: TilemapClip, origin: TileCell): TilemapCellRect => ({
  * drag's tiles preview from the map's own chunks at an offset
  * (`TilemapPaintFloat`), so moving even the whole map writes nothing until release.
  */
-export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tilesets, onChange, newId }: TilemapSelectToolOptions) {
+export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tilesets, onChange, newId, readOnly = false }: TilemapSelectToolOptions) {
   const [state, setStateValue] = useState<TilemapSelectState>(EMPTY);
   const stateRef = useRef(state);
   const setState = (next: TilemapSelectState) => {
@@ -93,7 +95,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
 
   /** Commit `next` as one edit, when it changes the map. */
   const commit = (next: TilemapPayload, operation: string, id: string) => {
-    if (next === latestRef.current) return;
+    if (readOnly || next === latestRef.current) return;
     latestRef.current = next;
     onChange(next as unknown as Record<string, unknown>, tilemapSelectionMergeKey(operation, id));
   };
@@ -125,7 +127,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
     cancelGesture();
     const { rect, paste } = stateRef.current;
     if (paste) gestureRef.current = { kind: "paste", pointerId, start: cell, origin: paste.origin, moved: false };
-    else if (rect && inside(rect, cell)) gestureRef.current = { kind: "lift", pointerId, start: cell, rect, layerId: scope(), clip: null, id: newId() };
+    else if (rect && !readOnly && inside(rect, cell)) gestureRef.current = { kind: "lift", pointerId, start: cell, rect, layerId: scope(), clip: null, id: newId() };
     else gestureRef.current = { kind: "marquee", pointerId, start: cell, moved: false, before: rect };
   };
 
@@ -226,7 +228,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
       setState(EMPTY);
       return;
     }
-    if (!rect) return;
+    if (!rect || readOnly) return;
     copy();
     commit(eraseTilemapCells(latestRef.current, rect, scope(), tilesets), "cut", newId());
   };
@@ -245,7 +247,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
    */
   const paste = (at: TileCell): boolean => {
     const copied = tilemapClipboard.read();
-    if (!copied || !paintLayerId) return false;
+    if (!copied || !paintLayerId || readOnly) return false;
     cancelGesture();
     place();
     const target = retargetTilemapClip(copied, latestRef.current, paintLayerId);
@@ -268,7 +270,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
       setState({ ...current, paste: { ...current.paste, origin: { x: origin.x + dx, y: origin.y + dy } } });
       return;
     }
-    if (!current.rect) return;
+    if (!current.rect || readOnly) return;
     if (!repeat || !nudgeIdRef.current) nudgeIdRef.current = newId();
     commit(moveTilemapCells(latestRef.current, current.rect, scope(), { x: dx, y: dy }, tilesets), "nudge", nudgeIdRef.current);
     setState({ ...current, rect: clampTilemapCellRect(latestRef.current, offsetTilemapCellRect(current.rect, dx, dy)) });
@@ -328,7 +330,7 @@ export function useTilemapSelectTool({ tilemap, latestRef, paintLayerId, tileset
     lost,
     /** Something is selected or waiting to be placed, so Cut, Copy and Delete act. */
     hasSelection: state.rect !== null || state.paste !== null,
-    canPaste: clip !== null && paintLayerId !== null,
+    canPaste: clip !== null && paintLayerId !== null && !readOnly,
     /** Whether a cell is inside the selection or the waiting paste: where a press drags. */
     grabs: (cell: TileCell) => (state.paste ? true : state.rect ? inside(state.rect, cell) : false),
     press,

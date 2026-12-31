@@ -52,6 +52,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
   };
   useKeybindCommand("edit.duplicate", duplicateSelected, {
     focusWithinRef: listRef,
+    edits: true,
     enabled: () => selectedIndex !== null,
   });
 
@@ -61,6 +62,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
       toolbar={
         <>
           <IconActionButton
+            edits
             label="Add Method"
             onClick={() => {
               const next = addScriptInterfaceMethod(asset);
@@ -72,6 +74,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
             <PlusIcon />
           </IconActionButton>
           <IconActionButton
+            edits
             label="Duplicate Method"
             {...(duplicateChord ? { shortcut: duplicateChord } : {})}
             disabled={selectedIndex === null}
@@ -81,6 +84,7 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
             <CopyPlusIcon />
           </IconActionButton>
           <IconActionButton
+            edits
             label="Remove Method"
             disabled={selectedIndex === null}
             onClick={() => {

@@ -52,6 +52,7 @@ import { useOptionalSpriteAnimationEditing } from "../context/sprite-animation-e
 import { objectContainRect } from "../lib/object-contain";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { PlaybackScrubber } from "./playback-controls";
 import { TexturePreviewStatus, useTexturePreviews } from "./texture-preview-status";
 import { AnimationEventsEditor } from "./animation-events-editor";
@@ -820,7 +821,7 @@ export function SpriteAnimationDetails({
                 <span className="whitespace-nowrap text-xs font-normal tabular-nums text-muted-foreground" data-testid="sprite-animation-cell-count">
                   {cellCount === 1 ? "1 Cell" : `${cellCount} Cells`}
                 </span>
-                <Button
+                <EditButton
                   type="button"
                   size="sm"
                   variant="ghost"
@@ -830,7 +831,7 @@ export function SpriteAnimationDetails({
                   onClick={useAllCells}
                 >
                   Use All Cells
-                </Button>
+                </EditButton>
               </span>
             }
           >
@@ -842,7 +843,7 @@ export function SpriteAnimationDetails({
       <PropertySectionTitle
         aside={
           <span className="flex flex-wrap items-center gap-1">
-            <Button
+            <EditButton
               type="button"
               size="sm"
               variant="ghost"
@@ -857,8 +858,9 @@ export function SpriteAnimationDetails({
             >
               <PlusIcon />
               Add Frame
-            </Button>
+            </EditButton>
             <IconActionButton
+              edits
               label="Duplicate Frame"
               variant="ghost"
               className={cn("size-6", TOOL_ITEM)}
@@ -871,6 +873,7 @@ export function SpriteAnimationDetails({
               <CopyPlusIcon className="icon-sm" />
             </IconActionButton>
             <IconActionButton
+              edits
               label="Remove Frame"
               variant="ghost"
               className={cn("size-6", TOOL_ITEM)}

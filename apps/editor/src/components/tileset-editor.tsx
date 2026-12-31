@@ -21,6 +21,7 @@ import {
   type PropertyRow,
   TablerHandStopIcon,
   TablerPointer2Icon,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -48,6 +49,7 @@ import {
   useDocumentActions,
   useOpenDocument,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { TexturePreviewStatus, useTexturePreview } from "./texture-preview-status";
 import { useOptionalTilesetEditing } from "../context/tileset-editing-context";
@@ -106,6 +108,7 @@ export function TilesetPreview({
   /** A collision paint drag passes one merge key so the stroke is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const tileset = useMemo(
     () => ensureTilesetTiles(normalizeTilesetPayload(payload)),
     [payload],
@@ -158,14 +161,14 @@ export function TilesetPreview({
     onSelectRef.current = (id) => {
       if (editing) editing.setSelectedTileId(id);
       else setLocalSelectedIds([id]);
-      if (editing?.paintCollision && selected) {
+      if (editing?.paintCollision && selected && !readOnly) {
         patchTiles([id], { collision: selected.collision }, "tileset:paintCollision");
       }
     };
     onSelectionRef.current = (ids) => {
       if (editing) editing.setSelectedTileIds(ids);
       else setLocalSelectedIds(ids);
-      if (editing?.paintCollision && selected) {
+      if (editing?.paintCollision && selected && !readOnly) {
         // The selection grows on every pointer move of a paint drag.
         patchTiles(ids, { collision: selected.collision }, "tileset:paintCollision");
       }
@@ -228,6 +231,7 @@ export function TilesetPreview({
             if (!next || !selected) return;
             patchTiles(selectedIds, { collision: collisionPreset(next) });
           }}
+          disabled={readOnly}
           aria-label="Tile Collision"
           data-testid="tileset-collision-tools"
         >
@@ -244,7 +248,8 @@ export function TilesetPreview({
           variant="outline"
           size="sm"
           className={TOOL_ITEM}
-          pressed={editing?.paintCollision ?? false}
+          disabled={readOnly}
+          pressed={(editing?.paintCollision ?? false) && !readOnly}
           onPressedChange={(pressed) => editing?.setPaintCollision(pressed)}
           data-testid="tileset-paint-collision"
         >
@@ -271,7 +276,7 @@ export function TilesetPreview({
             ? "The assigned Texture is no longer in the project."
             : undefined}
         emptyAction={preview.status === "empty" || preview.status === "missing" ? (
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             size="sm"
@@ -279,7 +284,7 @@ export function TilesetPreview({
             onClick={() => setPickerOpen(true)}
           >
             Pick Texture
-          </Button>
+          </EditButton>
         ) : undefined}
         data-testid="tileset-preview"
         onSelect={onSheetSelect}

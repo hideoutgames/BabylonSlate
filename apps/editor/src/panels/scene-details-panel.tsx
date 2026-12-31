@@ -1243,6 +1243,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             data-testid="details-component-search"
           />
           <PanelHeaderAction
+            edits
             label={addComponentLabel}
             onClick={(event) => setAddComponentAnchor(anchorBelow(event.currentTarget))}
             data-testid="details-add-component"

@@ -35,6 +35,7 @@ import {
   TilemapPaint,
   TilemapPalette,
 } from "./tilemap-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -2082,4 +2083,20 @@ describe("Tilemap document empty state", () => {
     );
     expect(screen.queryByTestId("tilemap-paint-canvas")).toBeNull();
   });
+});
+
+it("takes no edit of a read-only Tilemap, whose cells can still be selected and copied", async () => {
+  const onChange = vi.fn();
+  const map = mapWithGround();
+  render(<ReadOnlyEditor><TilemapHarness initial={{ ...map, layers: [map.layers[0]!, { ...map.layers[0]!, id: "top", name: "Top" }] } as unknown as Record<string, unknown>} onChange={onChange} /></ReadOnlyEditor>);
+  await screen.findByTestId("tilemap-paint-canvas");
+  await tryEveryCommand();
+  // The paint tools are off, by button and by key.
+  expect(["brush", "eraser", "rect", "bucket", "stamp"].filter((tool) => !(screen.getByTestId(`tilemap-tool-${tool}`) as HTMLButtonElement).disabled)).toEqual([]);
+  const canvas = screen.getByTestId("tilemap-paint-canvas");
+  fireEvent.click(screen.getByTestId("tilemap-tool-select"));
+  fireEvent.click(screen.getByTestId("tilemap-select-all"));
+  for (const key of ["ArrowRight", "Delete", "b"]) fireEvent.keyDown(canvas, { key, code: key === "b" ? "KeyB" : key });
+  expect(canvas.dataset.tool).toBe("select");
+  expect(onChange).not.toHaveBeenCalled();
 });

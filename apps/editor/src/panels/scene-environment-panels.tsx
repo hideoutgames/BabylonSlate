@@ -6,11 +6,11 @@ import { AssetPicker, PanelFrame, PropertyGrid, PropertySectionTitle, ToolbarStr
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
 import { Badge } from "@haptic/ui/components/badge";
-import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { CopyPlusIcon, MountainIcon, PlusIcon, ScanIcon, Trash2Icon, TreesIcon } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
+import { EditButton } from "../components/edit-button";
 import { withoutSceneActors } from "../lib/place-actors";
 import { foliageBrushRows, foliagePlacementRows, landscapeBrushRows } from "../lib/scene-brush-rows";
 import { LANDSCAPE_TOOL_LABELS, FOLIAGE_TOOL_LABELS } from "../lib/scene-brush-tools";
@@ -104,11 +104,11 @@ function EnvironmentOutliner({ classId }: { classId: string }) {
     <div className="flex h-full min-h-0 flex-col">
       <ToolbarStrip data-testid={landscape ? "landscape-outliner-toolbar" : "foliage-outliner-toolbar"}>
         {landscape
-          ? <Button size="sm" variant="ghost" disabled={!scene} onClick={createLandscape}><PlusIcon data-icon="inline-start" />Create Landscape</Button>
+          ? <EditButton size="sm" variant="ghost" disabled={!scene} onClick={createLandscape}><PlusIcon data-icon="inline-start" />Create Landscape</EditButton>
           : <span className="min-w-0 flex-1 truncate px-1 text-xs text-muted-foreground" data-testid="foliage-outliner-count">{plural(entries.length, "Stroke")}{entries.length ? `, ${plural(entries.reduce((sum, entry) => sum + foliageInstances(entry.component), 0), "Instance")}` : ""}</span>}
         {landscape && <span className="flex-1" />}
         <IconActionButton label="Frame" variant="ghost" disabled={!selection} onClick={() => { if (selection) frameActor(selection.actor.id); }}><ScanIcon /></IconActionButton>
-        <IconActionButton label="Delete Component" variant="ghost" disabled={!selection || selection.actor.locked} onClick={deleteSelection}><Trash2Icon /></IconActionButton>
+        <IconActionButton edits label="Delete Component" variant="ghost" disabled={!selection || selection.actor.locked} onClick={deleteSelection}><Trash2Icon /></IconActionButton>
       </ToolbarStrip>
       {entries.length ? <div className="min-h-0 flex-1 py-1">
         <TreeView aria-label={landscape ? "Landscape Components" : "Foliage Components"}
@@ -223,15 +223,15 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
         <SelectContent><SelectGroup>{groups.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.name}</SelectItem>)}</SelectGroup></SelectContent>
       </Select> : null}
       {groups.length
-        ? <IconActionButton label="New Group" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon /></IconActionButton>
-        : <Button size="sm" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon data-icon="inline-start" />New Group</Button>}
+        ? <IconActionButton edits label="New Group" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon /></IconActionButton>
+        : <EditButton size="sm" variant="ghost" disabled={!scene} onClick={createGroup}><PlusIcon data-icon="inline-start" />New Group</EditButton>}
       {!groups.length && <span className="flex-1" />}
-      <IconActionButton label="Duplicate Group" variant="ghost" disabled={!scene || !group} onClick={duplicateGroup}><CopyPlusIcon /></IconActionButton>
-      <IconActionButton label="Delete Group" variant="ghost" disabled={!group} onClick={() => { setGroups(groups.filter((entry) => entry.id !== group?.id)); tools.setGroupId(null); }}><Trash2Icon /></IconActionButton>
+      <IconActionButton edits label="Duplicate Group" variant="ghost" disabled={!scene || !group} onClick={duplicateGroup}><CopyPlusIcon /></IconActionButton>
+      <IconActionButton edits label="Delete Group" variant="ghost" disabled={!group} onClick={() => { setGroups(groups.filter((entry) => entry.id !== group?.id)); tools.setGroupId(null); }}><Trash2Icon /></IconActionButton>
     </ToolbarStrip>
     {group ? <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PropertyGrid title="Group" rows={[{ id: "name", label: "Name", kind: "text", value: group.name, onChange: (name) => update({ ...group, name }) }]} />
-      <PropertySectionTitle aside={<Button size="xs" variant="ghost" onClick={() => setPicker("model")}><PlusIcon data-icon="inline-start" />Add Model</Button>}>
+      <PropertySectionTitle aside={<EditButton size="xs" variant="ghost" onClick={() => setPicker("model")}><PlusIcon data-icon="inline-start" />Add Model</EditButton>}>
         Models <span className="font-normal text-muted-foreground" data-testid="foliage-group-model-count">{group.models.length}</span>
       </PropertySectionTitle>
       {group.models.length ? <ul className="flex flex-col" data-testid="foliage-group-models">
@@ -243,7 +243,7 @@ export function FoliageGroupsPanel(_props: IDockviewPanelProps) {
               <TypeVisualIcon visual={MODEL_VISUAL} />
               <span className={name ? "min-w-0 flex-1 truncate text-sm" : "min-w-0 flex-1 truncate text-sm text-destructive"} data-testid={`foliage-model-${index}-name`}>{name ?? "Missing Model"}</span>
               {group.models.length > 1 && <span className="text-xs text-muted-foreground tabular-nums" title="Share of placed instances">{share}%</span>}
-              <IconActionButton label="Remove Model" variant="ghost" onClick={() => update({ ...group, models: group.models.filter((_, i) => i !== index) })}><Trash2Icon /></IconActionButton>
+              <IconActionButton edits label="Remove Model" variant="ghost" onClick={() => update({ ...group, models: group.models.filter((_, i) => i !== index) })}><Trash2Icon /></IconActionButton>
             </div>
             <PropertyGrid rows={[
               { id: "weight", label: "Weight", kind: "number", value: model.weight, min: 0, max: 100, onChange: (weight) => updateModel(index, { weight }) },

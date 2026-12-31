@@ -32,7 +32,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { NestedMenu, prefersReducedMotion, ValueButton, type NestedMenuItem } from "@haptic/editor-kit";
+import { NestedMenu, prefersReducedMotion, ValueButton, type NestedMenuItem, useEditorReadOnly } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { Toggle } from "@haptic/ui/components/toggle";
 import {
@@ -76,6 +76,7 @@ export function ModelPreviewCanvas({
   /** Whether the preview is on screen (`usePreviewLoopActive`); it requests no frames otherwise. */
   active?: boolean;
 }) {
+  const readOnly = useEditorReadOnly();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -354,7 +355,7 @@ export function ModelPreviewCanvas({
     const selected = selectedColliderId
       ? colliderVisualsRef.current.get(selectedColliderId)
       : undefined;
-    gizmos.attachTo(selected ?? null);
+    gizmos.attachTo(readOnly ? null : selected ?? null);
     if (selected) gizmos.setTool(gizmoTool);
     presenterRef.current?.present({ force: true });
     return () => gizmos.attachTo(null);
@@ -362,6 +363,7 @@ export function ModelPreviewCanvas({
     colliderKey,
     gizmoTool,
     previewGeneration,
+    readOnly,
     selectedColliderId,
     showCollision,
   ]);
