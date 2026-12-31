@@ -250,14 +250,16 @@ function missingRequiredAsset(owner: string, guid: string): string {
 
 /**
  * References that would only be missing from the game. A Project Setting naming what the export cannot pack, and a
- * Class or asset of a left-out plugin that a packed asset needs to load, fail the export; any other reference into a
- * left-out plugin is a warning. `leftOut` holds the assets of the plugins the export leaves out, which `assets` lacks;
- * an editor-only one would not ship either way. `setting` is the Project Settings row naming a reference.
+ * left-out Class or asset that a packed asset needs to load, fail the export; any other reference to a left-out asset
+ * is a warning. `leftOut` holds the assets of the plugins the export leaves out and the new ones no save has written
+ * (`unsavedPaths`), which `assets` lacks; an editor-only one would not ship either way. `setting` is the Project
+ * Settings row naming a reference.
  */
 export function leftOutReferenceProblems(options: {
   reachability: Pick<ExportReachability, "guids" | "unresolvedRefs">;
   assets: readonly ExportIndexedAsset[];
   leftOut: readonly ExportIndexedAsset[];
+  unsavedPaths: ReadonlySet<string>;
   plugins: readonly ExportPluginDescriptor[];
   parentOf: (classId: string) => string | null | undefined;
   setting: (ref: string) => { label: string; what: string } | null;
@@ -272,6 +274,7 @@ export function leftOutReferenceProblems(options: {
     if (isClassAssetType(asset.type) && asset.path) leftOut.set(classIdForAssetPath(asset.path), asset);
   }
   const reason = (asset: ExportIndexedAsset) => {
+    if (asset.path && options.unsavedPaths.has(asset.path)) return "it is not saved yet. Save All to include it";
     const plugin = options.plugins.find((entry) => asset.rootId === `plugin:${entry.pluginGuid}`);
     return `its plugin "${plugin?.settings.displayName ?? "Plugin"}" is disabled`;
   };

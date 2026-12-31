@@ -5,7 +5,7 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs; while something is unsaved, the **Packaging** window says so and lists it. Project Settings are packaged as they are, saved or not.
+2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved; while something is unsaved, the **Packaging** window says so and lists it. Project Settings are packaged as they are, saved or not.
 3. Bake each NavMesh your scenes use. Packaging does not bake navigation.
 4. Try a [Preview Build](preview-build.md) to check the packaged game.
 

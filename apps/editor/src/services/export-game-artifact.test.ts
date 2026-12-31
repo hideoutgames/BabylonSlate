@@ -519,16 +519,17 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
   ];
-  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = []) {
+  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. */
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = []) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
     edit(project.settings);
-    const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others];
+    const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others, ...unsaved];
     const document = createDefaultScene("3d");
     const projectService = {
       guid: "project-guid",
+      unsavedAssetPaths: unsaved.map((asset) => asset.path),
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
       registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
@@ -578,6 +579,25 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     ]);
     const unused = indexedAsset("unused", "Scene", "Workshop", "assets/Workshop.scene.hasset", { classReferences: ["Lever"], requiredClassReferences: ["Lever"] });
     expect(await exportArena({}, undefined, [unused])).toEqual([]);
+  });
+
+  it("leaves out a new asset that was never saved, as the Packaging window says", async () => {
+    const action = (name: string) => indexedAsset(name, "InputAction", name, `assets/${name}.inputaction.hasset`);
+    const game = await arenaArtifact({}, undefined, [action("Jump")], [action("Dash")]);
+    if (!game.ok) throw new Error(game.error);
+    expect(game.value.manifest.assets.flatMap((entry) => entry.type === "InputAction" ? [entry.name] : [])).toEqual(["Jump"]);
+    expect(game.value.warnings).toEqual([]);
+  });
+
+  it("says that what the game needs is only unsaved, and how to include it", async () => {
+    const crate = indexedAsset("crate", "Texture", "Crate", "assets/Crate.hasset");
+    const boss = indexedAsset("boss", "Class", "Boss Game", "assets/BossGame.class.hasset", { parentClass: "GameInstance" });
+    expect(await exportArena({ dependencies: ["crate"], requiredDependencies: ["crate"] }, undefined, [], [crate])).toBe(
+      'Scene "Arena" requires Texture "Crate" (assets/Crate.hasset), which the export could not pack: it is not saved yet. Save All to include it.');
+    expect(await exportArena({}, (settings) => { settings.gameInstanceClass = "BossGame"; }, [], [boss])).toBe(
+      'Project Settings > Game Instance names Class "Boss Game" (assets/BossGame.class.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    expect(await exportArena({ dependencies: ["crate"] }, undefined, [], [crate])).toEqual([
+      'Scene "Arena" uses Texture "Crate" (assets/Crate.hasset), which the export left out: it is not saved yet. Save All to include it.']);
   });
 });
 

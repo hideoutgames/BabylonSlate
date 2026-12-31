@@ -103,7 +103,11 @@ export async function exportProjectGameArtifact(
     };
   }
   const pluginEnabledGuids = new Set(pluginGraph.order.map((plugin) => plugin.pluginGuid));
-  const list = await projectService.listExportAssets(pluginEnabledGuids);
+  const available = await projectService.listExportAssets(pluginEnabledGuids);
+  // A new asset no save has written yet is in the editor's registry and can be read from memory, but it is not in the
+  // saved project, which is what an export packages.
+  const unsavedPaths = new Set(projectService.unsavedAssetPaths);
+  const list = available.filter((asset) => !unsavedPaths.has(asset.path));
   let indexedAssets = assetsFromIndexed(list);
   /** `asset` with what `payload`, its document as the game takes it, depends on beside what its header lists. */
   const withDocumentDependencies = (asset: ExportIndexedAsset, payload: unknown): ExportIndexedAsset => {
@@ -221,11 +225,12 @@ export async function exportProjectGameArtifact(
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
   const everyPlugin = namesOutside && leftOutRoots.size > 0
-    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : list;
+    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : available;
   const references = leftOutReferenceProblems({
     reachability,
     assets: indexedAssets,
-    leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId))),
+    leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId) || unsavedPaths.has(asset.path))),
+    unsavedPaths,
     plugins,
     parentOf: classParentLookup(everyPlugin),
     setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
