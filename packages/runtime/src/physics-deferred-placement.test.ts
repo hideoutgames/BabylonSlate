@@ -40,6 +40,23 @@ function countPlacements(backend: PhysicsBackend) {
   return counts;
 }
 
+type Overlap = [kind: string, tick: number];
+/**
+ * Whether a pair's begins and ends are those of a run that placed each move at once. A body the step takes out of an
+ * overlap ends it a tick later than one a query had put outside before, and not at all when it is back by then: an end
+ * that the next tick takes back may be missing here, and nothing more may be there.
+ */
+function sameOverlaps(events: readonly Overlap[], placed: readonly Overlap[]): boolean {
+  let at = 0;
+  for (let i = 0; i < placed.length; i++) {
+    const [kind, tick] = placed[i]!, event = events[at], next = placed[i + 1];
+    if (event?.[0] === kind && Math.abs(event[1] - tick) <= 1) at++;
+    else if (kind === "overlapEnd" && next && next[1] - tick <= 1) i++;
+    else return false;
+  }
+  return at === events.length;
+}
+
 describe("scripted moves of kinematic and static bodies", () => {
   it.each([["kinematic", 0, 1], ["static", 1, 0]])("moves a %s body natively once for every move of a tick, and not again while it rests", async (motionType, placed, sent) => {
     const backend = await havok(), native = countPlacements(backend);
@@ -238,7 +255,7 @@ describe("scripted moves of kinematic and static bodies", () => {
     const run = async (seed: number, atOnce: boolean) => {
       const { spawn, sync, step, move } = setup(kind === "software" ? createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }) : await createPhysicsBackend({ kind: planar ? "2d" : "3d", gravity: { x: 0, y: 0, z: 0 } }));
       const rng = createSeededRng(seed), int = (count: number) => Math.floor(rng.nextFloat() * count), place = () => (int(13) - 6) * 0.5 * M;
-      const seen: unknown[] = [];
+      const seen: unknown[] = [], overlaps = new Map<string, Overlap[]>();
       try {
         const shape = { shape: planar ? { kind: "box2d", halfExtents: { x: 40, y: 40 } } : { kind: "box", halfExtents: { x: 40, y: 40, z: 40 } } };
         const actors = Array.from({ length: 9 }, (_, index) => spawn(`body-${index}`, place(), index % 3 === 0 ? "static" : "kinematic", { ...shape, isTrigger: index % 3 === 1 }));
@@ -251,25 +268,30 @@ describe("scripted moves of kinematic and static bodies", () => {
           else seen.push(["velocity", Math.round(sync.actorBodyVelocity(actor.guid)!.linear.x)]);
           if (atOnce) sync.getBackend();
         };
-        const open = new Set<string>();
         step();
         for (let tick = 0; tick < 30; tick++) {
           if (tick % 5 < 4) for (let count = int(7); count > 0; count--) op();
           step(tick % 3 ? undefined : () => { op(); return true; });
           for (const { kind: event, actorAId, actorBId } of sync.getBackend().pollContacts()) {
+            if (event === "hit") continue;
             const pair = [actorAId, actorBId].sort().join(" ");
-            if (event === "overlapBegin") open.add(pair);
-            else if (event === "overlapEnd") open.delete(pair);
+            overlaps.set(pair, [...(overlaps.get(pair) ?? []), [event, tick]]);
             contacts++;
           }
-          // A body on its way out of an overlap ends it a step later than one a query had put outside before.
-          if (tick % 5 === 4 && tick % 3 !== 0) seen.push([tick, [...open].sort()]);
           seen.push(actors.map((actor) => [actor.transform.position.x, actor.transform.position.y, actor.transform.rotation.z].map((value) => Math.round(value * 100) + 0)));
         }
       } finally { sync.dispose(); }
-      return seen;
+      return { seen, overlaps };
     };
-    for (let seed = 1; seed <= 12; seed++) expect(await run(seed, false), `seed ${seed}`).toEqual(await run(seed, true));
+    for (let seed = 1; seed <= 12; seed++) {
+      const queued = await run(seed, false), placed = await run(seed, true);
+      expect(queued.seen, `seed ${seed}`).toEqual(placed.seen);
+      expect([...queued.overlaps.keys()].sort(), `pairs of seed ${seed}`).toEqual([...placed.overlaps.keys()].sort());
+      for (const [pair, events] of queued.overlaps) {
+        const others = placed.overlaps.get(pair)!;
+        expect(sameOverlaps(events, others), `${pair} of seed ${seed}: ${JSON.stringify([events, others])}`).toBe(true);
+      }
+    }
     expect(contacts).toBeGreaterThan(200);
   }, 20_000);
 });
