@@ -1111,24 +1111,26 @@ RegisterClass("BABYLON.WaterColorsBlock", WaterColorsBlock);
 /** A blending surface's ownership margin in world units (`hapticWaterBlend.z`), for the cut. */
 const CUT_MARGIN_VARYING = "vHapticWaterNodeMargin";
 const FULL_VIEWPORT = { x: 0, y: 0, width: 1, height: 1 };
-const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; selected: WaterRemovalCandidate[]; gaps: Float64Array; bounds: Float64Array }>();
-/** The removal volumes `mesh` cuts this render (`selectWaterRemovals`) and the box around them, chosen at its first draw of the render. */
+const cutRemovals = new WeakMap<AbstractMesh, { frame: number; render: number; view: number; selected: WaterRemovalCandidate[]; gaps: Float64Array; bounds: Float64Array }>();
+/** The removal volumes `mesh` cuts in this view (`selectWaterRemovals`) and the box around them, chosen at its first draw of it. */
 function meshRemovals(scene: Scene, mesh: AbstractMesh): { readonly selected: readonly WaterRemovalCandidate[]; readonly bounds: Float64Array } {
   const data = sceneWaterBindingData(scene);
   let cache = cutRemovals.get(mesh);
-  if (!cache) cutRemovals.set(mesh, cache = { frame: -1, render: -1, selected: [], gaps: new Float64Array(WATER_REMOVAL_SLOTS + 1), bounds: new Float64Array(6) });
-  if (cache.frame !== data.frame || cache.render !== data.render) {
-    selectWaterRemovals(data.removals, mesh, cache.selected, cache.gaps);
+  if (!cache) cutRemovals.set(mesh, cache = { frame: -1, render: -1, view: -1, selected: [], gaps: new Float64Array(WATER_REMOVAL_SLOTS + 1), bounds: new Float64Array(6) });
+  const view = data.removals.length ? scene.getTransformMatrix().updateFlag : -1;
+  if (cache.frame !== data.frame || cache.render !== data.render || cache.view !== view) {
+    selectWaterRemovals(scene, data.removals, mesh, cache.selected, cache.gaps);
     waterRemovalBounds(cache.selected, cache.bounds);
     cache.frame = data.frame;
     cache.render = data.render;
+    cache.view = view;
   }
   return cache;
 }
 
 /**
  * Water Cut: removes water for whatever Material a water mesh draws; the compiler adds one to every
- * Surface Material, and on any other mesh it compiles away. Removed water is inside one of the nearest removal volumes
+ * Surface Material, and on any other mesh it compiles away. Removed water is inside one of the removal volumes nearest the eye
  * (`selectWaterRemovals`), over known terrain above the geometry's waterline (Wave Height: the Water Waves node's
  * vertex height on the GPU path, the displaced vertices' own otherwise), or, on a blending surface, water a neighbour
  * owns. The depth pre-pass (colour writes off, under its own render pass: `WATER_DEPTH_PRE_PASS_DEFINE`) discards it at

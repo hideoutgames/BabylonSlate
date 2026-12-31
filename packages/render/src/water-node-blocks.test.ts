@@ -22,7 +22,7 @@ import { bindSurface, materialSceneCopyUse, meshWaterNodeSurface, setMeshWaterNo
 import { WaterWavesBlock } from "./water-waves-block";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
 import type { WaterField } from "./water-field";
-import { contactRange, placeholderField, sceneWaterBodyLight, waterGridOffset } from "./water-material";
+import { contactRange, placeholderField, sceneWaterBindingData, sceneWaterBodyLight, selectWaterRemovals, waterGridOffset, type WaterRemovalCandidate } from "./water-material";
 import { registerSpatialGeometryPass, unregisterSpatialGeometryPass } from "./spatial-geometry-passes";
 import { builtInWaterMaterial } from "./water-template";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -827,6 +827,29 @@ describe("Water Cut", () => {
     expect(vectors.get("hapticWaterRemovalShape0")).toEqual([0, 0, 0, 0]);
     bind(box);
     expect([...vectors.keys(), ...matrices.keys()].filter((name) => name.startsWith("hapticWater"))).toEqual([]);
+  });
+
+  it("cuts the holes nearest the camera of those in its sight, where more volumes reach a water body than it can cut", () => {
+    const scene = host();
+    const lake = createWaterMesh(scene, "lake", normalizeWaterBody({ width: 20_000, length: 20_000, resolution: 8 }), createDefaultWaterDefinition(), builtInWaterMaterial(scene));
+    lake.computeWorldMatrix(true);
+    // Eight hulls in a row along Z, 20 m apart, the water's centre between the fourth and the fifth.
+    for (let i = 0; i < 8; i++) createWaterRemovalMesh(scene, `hull ${i}`, { shape: "sphere", width: 400 }, { editor: false }).position.z = (i - 3.5) * 2_000;
+    const camera = new FreeCamera("camera", Vector3.Zero(), scene), selected: WaterRemovalCandidate[] = [], gaps = new Float64Array(5);
+    camera.maxZ = 100_000;
+    const seenFrom = (z: number, towards: number) => {
+      camera.position.set(0, 300, z);
+      camera.setTarget(new Vector3(0, 300, z + towards));
+      camera.computeWorldMatrix();
+      scene.updateTransformMatrix(true);
+      scene.incrementRenderId();
+      selectWaterRemovals(scene, sceneWaterBindingData(scene).removals, lake, selected, gaps);
+      return selected.map((entry) => entry.mesh.name);
+    };
+    expect(seenFrom(-9_000, 1_000)).toEqual(["hull 0", "hull 1", "hull 2", "hull 3"]);
+    expect(seenFrom(9_000, -1_000)).toEqual(["hull 7", "hull 6", "hull 5", "hull 4"]);
+    // Between the fifth and the sixth, looking on: those behind take no place.
+    expect(seenFrom(2_000, 1_000)).toEqual(["hull 5", "hull 6", "hull 7"]);
   });
 });
 
