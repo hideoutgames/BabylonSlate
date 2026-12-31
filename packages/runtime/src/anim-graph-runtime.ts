@@ -418,6 +418,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       key,
       classId: objectClassId,
       self: actor,
+      exact: true,
       extras: () => ({ variableStore: component, animFacts: this.evalByComponent.get(evalKey)?.facts }),
       alive: () => !component.destroyed && this.initializedGraphByComponent.get(evalKey) === guid,
     });
