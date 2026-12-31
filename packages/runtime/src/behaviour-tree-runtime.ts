@@ -124,7 +124,7 @@ interface BehaviourTreeRuntimeHost {
   seed(): number;
   frameId(): number;
   tickIndex(): number;
-  scripts(): Pick<ScriptHost, "hasClass" | "hasBtEvent" | "invokeBtEvent" | "teleportActor"> &
+  scripts(): Pick<ScriptHost, "hasClass" | "btTaskCanFinish" | "invokeBtEvent" | "teleportActor"> &
     Partial<Pick<ScriptHost, "registerGlobalEventReceiver" | "forgetGlobalEventReceiver">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   actorName(actor: Actor): string;
@@ -437,7 +437,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     let activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
     if (!activation) {
       // Nothing could ever finish it, so it fails at once, as Unreal's does without an Execute or a Tick event.
-      if (!scripts.hasBtEvent(node.classId, "onActivate") && !scripts.hasBtEvent(node.classId, "onBtTick")) return "failure";
+      if (!scripts.btTaskCanFinish(node.classId)) return "failure";
       const created: BtTaskActivation = {
         active: true,
         blackboard,

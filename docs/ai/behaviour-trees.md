@@ -52,7 +52,7 @@ Create a Class whose parent is **BT Task**, **BT Decorator** or **BT Service**. 
 
 | Parent class | Events and nodes |
 | --- | --- |
-| BTTask | [Event On Activate](../scripting/class/event-on-activate.md), [Event On Tick](../scripting/class/event-on-tick.md) and [Event On Abort](../scripting/class/event-on-abort.md). Call [Finish Execute](../scripting/class/finish-execute.md) to end the task. One with neither On Activate nor On Tick fails at once. |
+| BTTask | [Event On Activate](../scripting/class/event-on-activate.md), [Event On Tick](../scripting/class/event-on-tick.md) and [Event On Abort](../scripting/class/event-on-abort.md). Call [Finish Execute](../scripting/class/finish-execute.md) to end the task. One with neither On Activate nor On Tick, nor a [Global Event](../assets/global-event.md) that could end it, fails at once. |
 | BTDecorator | [Event On Evaluate](../scripting/class/event-on-evaluate.md), answered with [Return Condition](../scripting/class/return-condition.md). |
 | BTService | [Event On Tick](../scripting/class/event-on-tick.md). |
 

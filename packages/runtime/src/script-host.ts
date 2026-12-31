@@ -14,7 +14,7 @@ import {
   type TickContext,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
-import { camelCaseName, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
+import { camelCaseName, GLOBAL_EVENT_ENTRY_PREFIX, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { CodeClassTable, engineDispatcherSpec } from "./code-classes";
 import type { CodeDispatcherSpec } from "./code-dispatchers";
@@ -830,7 +830,7 @@ export class ScriptHost {
    * `releaseObject(key)` or when `alive` turns false.
    */
   registerGlobalEventReceiver(spec: GlobalEventReceiverSpec): void {
-    this.globalEvents.register({ ...spec, exact: true });
+    this.globalEvents.register(spec);
   }
 
   forgetGlobalEventReceiver(key: object): void {
@@ -1576,9 +1576,10 @@ export class ScriptHost {
   /** Tracks whether the most recent `dispatchEvent` call retained a latent continuation (saved per call via local flag). */
   private lastDispatchLatent = false;
 
-  /** Whether a Behaviour Tree task, decorator or service class has `event`, its own or inherited. */
-  hasBtEvent(classId: string, event: string): boolean {
-    return this.lifecycleScriptsFor(classId, event) !== undefined;
+  /** Whether a Behaviour Tree task class has an event that could finish it, its own or inherited: On Activate, On Tick or a Global Event. */
+  btTaskCanFinish(classId: string): boolean {
+    return this.lifecycleScriptsFor(classId, "onActivate") !== undefined || this.lifecycleScriptsFor(classId, "onBtTick") !== undefined ||
+      this.scriptLineage(classId).some((loaded) => loaded.some(({ script }) => script.entryPoints.some(({ event }) => event?.startsWith(GLOBAL_EVENT_ENTRY_PREFIX))));
   }
 
   /** Runs a Behaviour Tree class's `event`: its own, or the one of the nearest class it is based on. */
