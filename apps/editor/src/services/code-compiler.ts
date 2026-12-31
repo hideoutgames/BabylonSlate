@@ -20,7 +20,7 @@ import {
   compileCodeAsset,
   type CodeAncestor,
 } from "../lib/code-compile";
-import { codeHeaderWith, isEngineClassName, resolveCodeParent, type CodeHeader, type CodeParentCatalog } from "../lib/code-header";
+import { codeHeaderWith, codeParentName, isEngineClassName, resolveCodeParent, type CodeHeader, type CodeParentCatalog } from "../lib/code-header";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
@@ -131,13 +131,14 @@ export function compileCodeDocumentsWith(
   options: CodeCompileOptions,
 ): { bundles: ScriptBundleEntry[]; diagnostics: Diagnostic[] } {
   const byClassId = new Map(documents.map((doc) => [classIdForGraphPath(doc.path), doc]));
+  const baseCatalog = options.parentCatalog ?? { codeClasses: new Map([...options.codeClassIds].map((id) => [id, [{ classId: id, path: id }]])), graphClasses: new Set<string>() };
   const analyses = new Map<string, CodeSourceAnalysis>();
   const analysisOf = (classId: string): CodeSourceAnalysis | null => {
     const doc = byClassId.get(classId);
     if (!doc) return null;
     let analysis = analyses.get(classId);
     if (!analysis) {
-      analysis = tools.analyze(normalizeCodeAsset(doc.content).source, doc.parentClassId?.trim() || "Object");
+      analysis = tools.analyze(normalizeCodeAsset(doc.content).source, codeParentName(doc.parentClassId?.trim() || "Object", baseCatalog));
       analyses.set(classId, analysis);
     }
     return analysis;
@@ -145,7 +146,6 @@ export function compileCodeDocumentsWith(
   const bundles: ScriptBundleEntry[] = [];
   const diagnostics: Diagnostic[] = [];
   // Each class's parent is what its `extends` names, resolved against the catalog with the compiled sources' own names.
-  const baseCatalog = options.parentCatalog ?? { codeClasses: new Map([...options.codeClassIds].map((id) => [id, [{ classId: id, path: id }]])), graphClasses: new Set<string>() };
   const ownNames = new Map<string, string>();
   for (const doc of documents) {
     if (normalizeCodeAsset(doc.content).sourceMissing) continue;

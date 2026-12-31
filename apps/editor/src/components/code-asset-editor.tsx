@@ -18,7 +18,7 @@ import { useDocumentActions, useOpenDocument, useRegistryState } from "../contex
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { asRecord } from "../lib/as-record";
 import { useAuthoringLock } from "../lib/use-authoring-lock";
-import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset } from "../lib/class-asset-lookup";
 import { scheduleCodeNodeApiBuild } from "../lib/code-api";
 import { codeCompletionSource } from "../lib/code-completions";
 import { codeExternalEditorHost, openCodeSourceExternally } from "../lib/code-external-editor";
@@ -29,7 +29,7 @@ import { loadCodeTools, type CodeTools } from "../lib/code-tools";
 import { useGlobalEventCatalog } from "../lib/use-global-event-catalog";
 import { CODE_OVERRIDE_KEYWORD, codeOverrideFix } from "../lib/code-validation";
 import { compileCodeDocumentsWith } from "../services/code-compiler";
-import { codeParentCatalog, resolveCodeParent } from "../lib/code-header";
+import { codeParentCatalog, codeParentName, resolveCodeParent } from "../lib/code-header";
 import { defaultNodeRegistry } from "../services/graph-validation";
 import { KeyboardAwareEditorArea } from "./keyboard-aware-editor-area";
 import { LazyCodeBodyEditor } from "./lazy-code-editors";
@@ -88,19 +88,20 @@ function useCodeDiagnostics(source: string, path: string, parentClass: string, p
   return useMemo(() => {
     if (!tools || !path) return { analysis: null as CodeSourceAnalysis | null, diagnostics: [] as Diagnostic[], liveParent: parentClass };
     const codeAssets = new Map(assets.filter((entry) => entry.header.type === CODE_ASSET_TYPE).map((entry) => [classIdFromClassAsset(entry), entry]));
+    const parentCatalog = codeParentCatalog(assets);
     const { diagnostics } = compileCodeDocumentsWith(tools, [{ path, content: { ...payload, source }, parentClassId: parentClass }], {
       parentOf: classParentLookup(assets),
       codeClassIds: new Set(codeAssets.keys()),
       // Code ancestors are not compiled with the tab; their saved headers list their methods.
       headerMethods: (classId) => headerCodeMethods(codeAssets.get(classId)),
       headerDispatchers: (classId) => headerDispatcherNames(codeAssets.get(classId)),
-      parentCatalog: codeParentCatalog(assets),
+      parentCatalog,
       assetOf: (guid) => assetTypes.get(guid),
       globalEvents,
     });
-    const analysis = tools.analyze(source, parentClass);
+    const analysis = tools.analyze(source, codeParentName(parentClass, parentCatalog));
     // The parent the source names, for completion: the saved one while `extends` names nothing it resolves to.
-    const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, codeParentCatalog(assets), classIdFromClassAsset({ path, header: { type: CODE_ASSET_TYPE, name: "" } })) : null;
+    const named = analysis.extendsName ? resolveCodeParent(analysis.extendsName, parentCatalog, classIdFromClassAsset({ path, header: { type: CODE_ASSET_TYPE, name: "" } })) : null;
     const liveParent = named && "parentClassId" in named ? named.parentClassId : parentClass;
     return { analysis, diagnostics, liveParent };
   }, [assets, assetTypes, globalEvents, parentClass, path, payload, source, tools]);
@@ -273,9 +274,10 @@ function CodeSourceMissing({ documentId, path, parentClass, assets }: {
   const [error, setError] = useState<string | null>(null);
   const asset = assets.find((entry) => entry.path === path);
   const create = () => {
-    const className = asset ? classIdFromClassAsset(asset) : "MyCode";
+    // The names the project's other Code knows it and its Parent by.
+    const className = asset ? codeClassNameFromAsset(asset) : "MyCode";
     // Written at once: it restores the missing file, so the asset is whole on disk and in an external editor.
-    restoreCodeSource(documentId, codeTemplateSource(className, parentClass, classParentLookup(assets)))
+    restoreCodeSource(documentId, codeTemplateSource(className, parentClass, classParentLookup(assets), codeParentName(parentClass, codeParentCatalog(assets))))
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
   };
   return (
