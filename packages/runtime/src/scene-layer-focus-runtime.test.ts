@@ -170,12 +170,12 @@ describe("SceneLayer focus runtime integration", () => {
       press(up);
       expect(focused()).toBe("count");
       press(down);
-      // One the player opened or closed in the view counts as well.
-      const list = (action: "expand" | "collapse") => runtime.applySceneLayerControl({ type: "sceneLayerControl", action, componentId: "level",
+      // One the player opened or closed in the view counts as well, also one that closed there as a pause took the input.
+      const list = (action: "expand" | "collapse", host: { refused?: true } = {}) => runtime.applySceneLayerControl({ type: "sceneLayerControl", action, componentId: "level", ...host,
         layerId: components.get("level")!.owner!.sceneLayerId!, actorGuid: components.get("level")!.owner!.guid });
       list("expand");
       expect(values("level", [down], ["selectedIndex"])).toEqual(["2"]);
-      list("collapse");
+      list("collapse", { refused: true });
       press(down);
       expect(values("locked", [right])).toEqual(["5"]);
       expect(focused()).toBe("beside");

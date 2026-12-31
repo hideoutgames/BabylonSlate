@@ -31,7 +31,7 @@ export class UIControls2DInput {
   /** Controls whose last press the simulation gave no focus: the next one waits for its answer, so that they never flash as focused. */
   private readonly refused = new WeakSet<UIControl2DMesh>();
   /** Controls the player left for another, with the number of their `blur`: what the simulation says of their focus until it answers is older. */
-  private readonly left = new WeakMap<UIControl2DMesh, number>();
+  private left = new WeakMap<UIControl2DMesh, number>();
   private editor: HTMLInputElement | null = null;
   private composing = false;
   /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
@@ -42,7 +42,7 @@ export class UIControls2DInput {
   /** The focused field's newest sent text while the simulation has not answered it: anything it says until then is older. */
   private unanswered: { serial: number; text: string } | null = null;
   /** The same for every other control's newest sent value, as the properties it shows. */
-  private readonly proposed = new WeakMap<UIControl2DMesh, { serial: number; shown: Partial<UIControl2DProperties> }>();
+  private proposed = new WeakMap<UIControl2DMesh, { serial: number; shown: Partial<UIControl2DProperties> }>();
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
@@ -528,8 +528,16 @@ export class UIControls2DInput {
     if (this.focused) this.expand(this.focused, false);
   }
 
+  /**
+   * Scene Layers lost the input (Scene Only), or the view ends: what is held lets go, an edit is dropped and nothing keeps
+   * the focus. The simulation takes the focus away itself, so it hears of no `blur`: one that came late would end a focus
+   * it gave since. Nothing waits for an answer any more, as all it says from now on is newer than what was sent.
+   */
   reset(): void {
     for (const id of this.captures.keys()) this.release(id, true);
-    this.ignoredPointers.clear(); this.closeEditor(false); this.focus(null);
+    this.ignoredPointers.clear(); this.closeEditor(false);
+    if (this.focused && !this.focused.visual.mesh.isDisposed()) { this.expand(this.focused, false); this.focused.visual.setFocused(false); }
+    this.focused = this.unanswered = this.pendingEdit = null; this.holdsFocus = false;
+    this.left = new WeakMap(); this.proposed = new WeakMap();
   }
 }

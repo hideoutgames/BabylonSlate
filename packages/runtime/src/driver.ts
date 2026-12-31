@@ -798,7 +798,6 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerControl(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
-    if (!this.inputMode.layersTakeInput()) return;
     this.overlay.control(message);
   }
 

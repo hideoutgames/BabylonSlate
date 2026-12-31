@@ -473,4 +473,43 @@ describe("SceneLayer control runtime integration", () => {
       expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
     } finally { runtime.stop(); }
   });
+
+  it.each(["Scene Only", "a host that takes no input"])("answers all that a control waits for while %s refuses it, and lets nothing come of it", async (refuses) => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "Form", components: [
+      { id: "slider", classId: "2DSliderComponent", properties: { min: 0, max: 10, step: 1 } }, { id: "field", classId: "2DTextInputComponent", properties: { text: "was" } },
+    ] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
+        source: `export function Mode(ctx) { ctx.setInputMode("Scene Only"); }
+          export function heard(ctx) { ctx.self.setVariable("heard", true); }`,
+        entryPoints: [{ name: "Mode", event: "Mode", isAsync: false },
+          ...["slider", "field"].flatMap((componentId) => ["onUIValueChanged", "onUITextChanged", "onUITextSubmitted", "onFocusEnter", "onFocusLeave", "onFocusActivate"]
+            .map((event) => ({ name: "heard", event, componentId, isAsync: false })))],
+      }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start(); runtime.tick();
+      const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      if (refuses === "Scene Only") { runtime.invokeScriptEvent("Form", "Mode", actor); runtime.tick(); }
+      type Sent = Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "componentId" | "action" | "value" | "serial">;
+      const say = (message: Sent) => {
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, ...message, ...(refuses === "Scene Only" ? {} : { refused: true as const }) });
+        return commands.map((command) => {
+          if (command.type !== "setUIControl2D") return command.type;
+          const { value, text } = command.uiControl.properties;
+          return [command.componentId === "field" ? text : value, command.answers, command.focused ?? command.focusRefused];
+        });
+      };
+      expect([
+        { componentId: "slider", action: "focus" }, { componentId: "slider", action: "change", value: 8, serial: 1 }, { componentId: "slider", action: "commit", value: 8, serial: 2 },
+        { componentId: "slider", action: "activate" }, { componentId: "slider", action: "blur", serial: 3 },
+        { componentId: "field", action: "change", value: "typed", serial: 4 }, { componentId: "field", action: "commit", value: "typed", serial: 5 },
+      ].map((message) => say(message as Sent))).toEqual([
+        [[0, undefined, true]], [[0, 1, undefined]], [[0, 2, undefined]], [], [[0, 3, undefined]], [["was", 4, undefined]], [["was", 5, undefined]]]);
+      expect(actor.getVariable("heard")).toBeUndefined();
+    } finally { runtime.stop(); }
+  });
 });

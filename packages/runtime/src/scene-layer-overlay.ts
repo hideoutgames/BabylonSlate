@@ -587,31 +587,34 @@ export class SceneLayerOverlay {
     }
   }
 
+  /**
+   * What the player did to a form control in the view. Refused in Scene Only, by the host (`refused`) and while the
+   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for.
+   */
   control(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
     const actor = this.deps.world.findActor(message.actorGuid);
     if (!actor || actor.destroyed || actor.sceneLayerId !== message.layerId || !actor.sceneLayerId) return;
     const component = actor.components.find((entry) => entry.guid === message.componentId || entry.sourceId === message.componentId);
     if (!component || component.destroyed || !isInteractiveUIControl2DClass(component.classId)) return;
-    // Also while the game is paused, which closes the list in the view.
+    // The view did it already, also as it lost the input: a pause and Scene Only close the list there.
     if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
+    const takes = !message.refused && this.deps.layersTakeInput() && this.deps.admission.canTickActor(actor);
+    const say = (state: { focusRefused?: true; answers?: number }) => {
+      const slotId = component.destroyed ? undefined : this.host.slot(actor);
+      if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+        uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...state });
+    };
     if (message.action === "focus") {
-      const slotId = this.host.slot(actor);
       // The view drew it as focused at the press.
-      if (!(this.deps.admission.canTickActor(actor) && this.focus.setFocus(component)) && this.focus.getFocused() !== component && slotId !== undefined) {
-        this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-          uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, focusRefused: true });
-      }
-    } else if (this.deps.admission.canTickActor(actor)) {
+      if (!(takes && this.focus.setFocus(component)) && this.focus.getFocused() !== component) say({ focusRefused: true });
+    } else if (takes) {
       if (message.action === "blur") this.focus.clearFocus(component);
       else if (message.action === "activate") {
         if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
-      }
-      else this.deps.uiControls.input(component, message);
+      } else this.deps.uiControls.input(component, message);
     }
-    // After every update the value or text caused, refused or not: the view ignores what it hears of it until then.
-    const slotId = message.serial === undefined || component.destroyed ? undefined : this.host.slot(actor);
-    if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, answers: message.serial });
+    // After every update the value, text or blur caused: the view ignores what it hears of it until then.
+    if (message.serial !== undefined) say({ answers: message.serial });
   }
 
   pointer(message: Extract<ControlMessage, { type: "sceneLayerPointer" }>): void {
