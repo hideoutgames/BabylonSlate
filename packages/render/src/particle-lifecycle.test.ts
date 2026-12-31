@@ -726,6 +726,32 @@ describe("a hidden effect", () => {
     expect([drawn(), f.system.getActiveCount() > 10, f.system.getActiveCount() < 30]).toEqual([true, true, true]);
   });
 
+  // Hidden for less and for longer than its particles live, and with a wait to become ready first, as for an actor's
+  // first pose. A GPU system pre-warms in its first draw, so it does the same.
+  it.each((["Basic Emitter", "Particle Graph"] as const).flatMap((kind) => ([[5, 2], [90, 0]] as const).map((run) => [kind, ...run] as const)))(
+    "starts a %s hidden for its first %i frames, %i of them not ready, with its Pre Warm once it shows", async (kind, frames, unready) => {
+      if (unready) vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(false);
+      let hidden = true;
+      const f = fixture(false, undefined, undefined, "global", () => hidden);
+      f.service.setLibrary(kind === "Particle Graph" ? graphLibrary((document) => { document.settings.prewarm = 1; })
+        : libraryOf({ campfire: { emitter: { prewarm: 1 }, spawn: { rate: { mode: "constant", value: 30 } }, initialize: { lifetime: { mode: "constant", value: 1 } } } }));
+      f.service.handleCommand(assign);
+      await new Promise((settled) => setTimeout(settled, 0));
+      const system = f.scene.particleSystems[0] as ParticleSystem;
+      for (let i = 0; i < frames; i += 1) {
+        if (i === unready) vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true);
+        f.frame();
+        simulate([system], 1);
+      }
+      expect([system.getActiveCount(), f.state()]).toEqual([0, "playing"]);
+      hidden = false;
+      f.frame();
+      expect(system.getActiveCount()).toBeGreaterThan(15);
+      const again = vi.spyOn(system, "start");
+      f.frame();
+      expect(again).not.toHaveBeenCalled();
+    });
+
   it("ends and reports a one-shot that runs out unseen", async () => {
     const f = await hideable({ emitter: { loop: "once", duration: 0.25 }, initialize: { lifetime: { mode: "constant", value: 0.5 } } });
     f.hide(true);

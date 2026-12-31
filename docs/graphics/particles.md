@@ -82,7 +82,7 @@ Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradie
 
 - Units are seconds, centimetres (world units), centimetres per second and degrees.
 - A **Burst** emits **Count** particles at **Time** in the loop, **Cycles** times, **Interval** seconds apart. Cycles 0 repeats until the loop ends.
-- **Pre Warm** starts an Infinite emitter as if it had already run for that many seconds, up to 10. It emits at the Spawn Rate and Lifetime the loop starts with and leaves out Bursts, so an emitter with only Bursts, or a Spawn Rate curve that starts at 0, starts empty. It is not available for Once.
+- **Pre Warm** starts an Infinite emitter as if it had already run for that many seconds, up to 10. It emits at the Spawn Rate and Lifetime the loop starts with and leaves out Bursts, so an emitter with only Bursts, or a Spawn Rate curve that starts at 0, starts empty. An effect that starts hidden pre-warms when it first shows. It is not available for Once.
 - At **Capacity**, a new particle replaces the oldest one on the GPU, while the CPU emits none until one dies. Set Capacity to at least the Spawn Rate times the longest Lifetime, plus the Bursts, and both look the same.
 - If the device cannot run the emitter on the GPU, it runs on the CPU with at most 512 particles.
 

@@ -708,11 +708,16 @@ export class ParticleService {
     this.updateHalt(() => { this.timeScale = next; });
   }
 
+  /** Whether the effect's component or its actor is hidden. */
+  private hiddenNow(entry: LiveComponent): boolean {
+    return entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
+  }
+
   /** Hides or shows each effect with its component and its actor, before the frame draws. */
   private followHidden(): void {
     for (const entry of this.live.values()) {
       if (entry.warm) continue;
-      const hidden = entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
+      const hidden = this.hiddenNow(entry);
       if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
       // Babylon steps a hidden CPU slot too, and would emit what the last frame queued, or a new run's first rate, unseen.
       if (hidden) visitRecords(entry, undefined, muteRecord);
@@ -1811,13 +1816,17 @@ export class ParticleService {
 
   /**
    * Starts a playing entry's ready systems. While paused they wait for `setPaused(false)`:
-   * prewarm at `updateSpeed` 0 would simulate nothing and never run again.
+   * prewarm at `updateSpeed` 0 would simulate nothing and never run again. A CPU system with Pre Warm waits until its
+   * effect shows, as a GPU one pre-warms in its first draw: hidden, it would emit nothing, or its particles would die unseen.
    */
   private startSystems(entry: LiveComponent): void {
     if (entry.warm || this.halted || entry.scene && isSceneStreamSlotPending(entry.scene, entry.command.slotId)) return;
     this.waitingToStart.delete(entry);
     let unready = false;
-    if (entry.systems.some((record) => !record.started && (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles)) {
+    const hidden = this.hiddenNow(entry);
+    const prewarms = (record: SlotRecord) => (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles > 0;
+    const waitsToShow = (record: SlotRecord) => hidden && !record.gpu && prewarms(record);
+    if (entry.systems.some((record) => !record.started && prewarms(record) && !waitsToShow(record))) {
       // Pre Warm simulates its seconds at once, where the emitter stands: a new actor's is at the origin until its first pose.
       if (this.slotPosed?.(entry.command.slotId) === false) {
         this.waitingToStart.add(entry);
@@ -1832,6 +1841,10 @@ export class ParticleService {
       // A start observer may Stop or replace the entry.
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;
       if (record.started || record.pending) continue;
+      if (waitsToShow(record)) {
+        this.waitingToStart.add(entry);
+        continue;
+      }
       // A system starts once it can draw. Until its programs and textures are ready Babylon draws nothing for it (a
       // steady frame does not wait for it), while its clock would run: a one-shot would spend its Duration, or end,
       // unseen. It waits, from frame to frame, within a stall bound.
