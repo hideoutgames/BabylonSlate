@@ -45,6 +45,20 @@ describe("SceneLayer control state", () => {
     expect(f.updates.at(-1)?.properties).toMatchObject({ lowerValue: 2, upperValue: 10 });
   });
 
+  it("stops a range's value a graph sets past the other one there, as a drag does, and leaves the other alone", () => {
+    const f = fixture();
+    const range = f.add("2DRangeSliderComponent", { min: 0, max: 10, step: 1, lowerValue: 2, upperValue: 5 });
+    f.runtime.payload(range);
+    const set = (key: string, value: number) => { range.setVariable(key, value); f.runtime.refresh(range); return [range.getVariable("lowerValue"), range.getVariable("upperValue")]; };
+    expect(set("lowerValue", 9)).toEqual([5, 5]);
+    expect(set("lowerValue", 3)).toEqual([3, 5]);
+    expect(set("upperValue", 1)).toEqual([3, 3]);
+    expect(set("upperValue", 8)).toEqual([3, 8]);
+    // Set Range gives both, which it sorts.
+    f.runtime.invoke(range, "setUIControlRange", { lowerValue: 7, upperValue: 4 });
+    expect([range.getVariable("lowerValue"), range.getVariable("upperValue")]).toEqual([4, 7]);
+  });
+
   it("increments from a partial last step to the whole step before it", () => {
     const f = fixture(), slider = f.add("2DSliderComponent", { min: 0, max: 100, step: 30, value: 100 });
     f.runtime.invoke(slider, "incrementUIControl", { delta: -1 });

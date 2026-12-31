@@ -18,7 +18,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Width, Height | Size of the control in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. Their variables are **Minimum** and **Maximum**. |
 | Step | Snaps both values to multiples of this amount from Min. 0 allows any value. Default 0.01. |
-| Lower Value, Upper Value | The two handle positions. Lower Value cannot pass Upper Value. They default to Min and Max. |
+| Lower Value, Upper Value | The two handle positions. Lower Value cannot pass Upper Value: one that a script or tween sets past the other stops there, as a drag does. They default to Min and Max. |
 | Orientation | Horizontal or Vertical. A vertical slider rises upward. Default Horizontal. |
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |

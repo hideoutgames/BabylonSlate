@@ -122,6 +122,7 @@ export class UIControls2DRuntime {
   refresh(component: ActorComponent): void {
     if (!this.alive(component)) return;
     const before = this.previous.get(component) ?? this.read(component);
+    this.stopAtOtherHandle(component, before);
     const after = this.read(component);
     // Update every member before dispatch so graph handlers observe one selection.
     const changes = this.checkedPeers(component, after).map(({ peer, current }) => {
@@ -134,6 +135,15 @@ export class UIControls2DRuntime {
     for (const change of [...changes, { component, before, after }]) {
       if (this.previous.get(change.component) === change.after) this.notify(change.component, change.before, change.after);
     }
+  }
+
+  /** A script (or tween) set one value of a Range Slider past the other, where a drag stops: it stops there too. Both together are sorted. */
+  private stopAtOtherHandle(component: ActorComponent, before: UIControl2DProperties): void {
+    if (component.classId !== "2DRangeSliderComponent") return;
+    const lower = component.getVariable("lowerValue"), upper = component.getVariable("upperValue");
+    if (!finite(lower) || !finite(upper) || lower <= upper) return;
+    if (upper === before.upperValue) component.setVariable("lowerValue", upper);
+    else if (lower === before.lowerValue) component.setVariable("upperValue", lower);
   }
 
   /** The other selected Radio Buttons of a selected one's group. */
