@@ -61,7 +61,8 @@ function capsuleRotation(offset: Vec3, length: number): Quat {
 export class RagdollPhysics {
   readonly rootBoneName: string;
   private readonly backend: PhysicsBackend;
-  private readonly records: Array<{ bone: RagdollBonePose; bodyId: string }> = [];
+  private readonly records: Array<{ bone: RagdollBonePose; bodyId: string; collider: ColliderDesc }> = [];
+  private collides = true;
   private readonly jointIds: string[] = [];
   private disposed = false;
   private readonly scratch: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
@@ -117,7 +118,7 @@ export class RagdollPhysics {
     try {
       for (const item of prepared) {
         backend.createBody(item.body);
-        this.records.push({ bone: item.bone, bodyId: item.body.id });
+        this.records.push({ bone: item.bone, bodyId: item.body.id, collider: item.collider });
         backend.createCollider(item.collider);
         if (initialVelocity) {
           const massCenter = backend.getBodyVelocity(item.body.id)?.centerOfMass;
@@ -140,6 +141,14 @@ export class RagdollPhysics {
       this.dispose();
       throw error;
     }
+  }
+
+  /** Whether the bones block and overlap anything. Off, they fall on, held together by their joints. */
+  setCollisionEnabled(enabled: boolean): void {
+    if (this.disposed || this.collides === enabled) return;
+    this.collides = enabled;
+    for (const { bodyId, collider } of this.records)
+      this.backend.applyColliderChanges(bodyId, { upsert: [enabled ? collider : { ...collider, mask: 0, overlapMask: 0 }], remove: [] });
   }
 
   /** The simulated bones, in the order of the captured pose they were built from (`readPoseInto`'s order). */
