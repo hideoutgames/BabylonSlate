@@ -174,6 +174,8 @@ function sameCompactStructure(
 /** AnimationGraph documents and per-component evaluation state for Play. */
 export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly documents = new Map<string, RegisteredGraph>();
+  /** The game time ticked so far, one for every graph. */
+  private timeSeconds = 0;
   private readonly evalByComponent = new Map<string, AnimEvalState>();
   /** The graph guid each component last ran `onInitializeAnimation` for. */
   private readonly initializedGraphByComponent = new Map<string, string>();
@@ -746,6 +748,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
 
   /** One tick; `dtSeconds` is the tick's captured step, fixed for the whole tick. */
   tick(dtSeconds: number): void {
+    this.timeSeconds += dtSeconds;
     if (this.documents.size === 0) return;
     const live = this.liveGraphByComponent;
     live.clear();
@@ -979,6 +982,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
           transitionTaken: hit ? (transition) => { taken = transition; } : undefined,
           poseData: callbacks.poseData,
           slotRequests,
+          timeSeconds: this.timeSeconds,
         },
       );
       this.evalByComponent.set(evalKey, next);

@@ -1059,7 +1059,7 @@ function addRootMotion(
 const springSettings = new WeakMap<GraphNode, AnimSpringBoneSettings>();
 
 /** A Spring Bones change at `alpha`, stepped by this tick's `dtSeconds`. Null when it names no Root Bone. */
-function springBonesModifier(node: GraphNode, alpha: number, dtSeconds: number): AnimBoneModifier | null {
+function springBonesModifier(node: GraphNode, alpha: number, dtSeconds: number, timeSeconds: number | undefined): AnimBoneModifier | null {
   const bone = boneOf(node);
   if (!bone || !(alpha > 0)) return null;
   let settings = springSettings.get(node);
@@ -1067,7 +1067,7 @@ function springBonesModifier(node: GraphNode, alpha: number, dtSeconds: number):
     settings = normalizeAnimSpringBoneSettings(node.data);
     springSettings.set(node, settings);
   }
-  return { kind: "springBones", bone, alpha: Math.min(1, alpha), dtSeconds: Math.max(0, dtSeconds), settings };
+  return { kind: "springBones", bone, alpha: Math.min(1, alpha), dtSeconds: Math.max(0, dtSeconds), ...(timeSeconds === undefined ? {} : { timeSeconds }), settings };
 }
 
 /**
@@ -1372,7 +1372,7 @@ function visitPoseGraph(
         : node.type === ANIM_CONTROL_TWO_BONE_IK_TYPE
           ? twoBoneIkModifier(node, data, alpha)
           : node.type === ANIM_CONTROL_SPRING_BONES_TYPE
-            ? springBonesModifier(node, alpha, dtSeconds)
+            ? springBonesModifier(node, alpha, dtSeconds, ctx.inputs.timeSeconds)
             : node.type === ANIM_CONTROL_FOOT_PLACEMENT_TYPE
               ? footPlacementModifier(node, alpha)
               : lookAtModifier(node, easedLookAtTarget(ctx, key, node, vectorOf(dataValue<unknown>(data, node, "target", null), 0), dtSeconds, fresh), alpha);

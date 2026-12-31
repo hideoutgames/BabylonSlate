@@ -460,7 +460,7 @@ export function applySpringBones(
     chain.accumulator += Math.min(MAX_TICK_SECONDS, Math.max(0, Number.isFinite(change.dtSeconds) ? change.dtSeconds : 0));
     while (chain.accumulator >= SPRING_STEP_SECONDS) {
       chain.accumulator -= SPRING_STEP_SECONDS;
-      chain.time += SPRING_STEP_SECONDS;
+      chain.time = change.timeSeconds === undefined ? chain.time + SPRING_STEP_SECONDS : change.timeSeconds - chain.accumulator;
       stepChain(chain, settings, colliderCount, SPRING_STEP_SECONDS);
     }
     chain.generation = generation;
