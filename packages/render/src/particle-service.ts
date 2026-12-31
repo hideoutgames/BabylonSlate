@@ -392,9 +392,13 @@ const slotsDrained = (records: readonly SlotRecord[]): boolean => records.every(
   (record.kind === "basic" && record.gpu
     ? record.system.getActiveCount() === 0 || record.drainedTime > record.lifetime
     : record.system.getActiveCount() === 0 && !(record.kind === "graph" && record.triggers.some((trigger) => trigger.queued.length))));
+/** The next frame of a running slot emits nothing: neither what is queued nor its rate. */
+const muteRecord = (record: SlotRecord): void => {
+  if (!record.stopped) record.system.manualEmitCount = 0;
+};
 /** A frame of a hidden effect: nothing new comes out, and a GPU slot's clocks run on without the draws that step it. */
 const stepHidden = (record: SlotRecord): void => {
-  if (!record.stopped) record.system.manualEmitCount = 0;
+  muteRecord(record);
   if (record.kind !== "basic" || !record.gpu) return;
   const dt = particleSimulationDelta(record.system);
   record.hiddenTime += dt;
@@ -710,12 +714,14 @@ export class ParticleService {
       if (entry.warm) continue;
       const hidden = entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
       if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
+      // Babylon steps a hidden CPU slot too, and would emit what the last frame queued, or a new run's first rate, unseen.
+      if (hidden) visitRecords(entry, undefined, muteRecord);
     }
   }
 
   /**
    * A hidden effect draws nothing (the view's cull drops a hidden emitter) and emits nothing new
-   * (`stepHidden`). Its run and the particles already out go on unseen, so one that finishes still reports.
+   * (`muteRecord`). Its run and the particles already out go on unseen, so one that finishes still reports.
    */
   private setHidden(entry: LiveComponent, hidden: boolean): void {
     entry.hidden = hidden;
@@ -1581,12 +1587,12 @@ export class ParticleService {
 
   /**
    * Before a frame: a Once emitter whose run ends in it emits every burst still due, and stops in the next frame when
-   * there was one (`BasicEmissionDriver.finishing`).
+   * there was one (`BasicEmissionDriver.finishing`). A hidden one emits none and stops in it.
    */
   private finishOnceRuns(entry: LiveComponent, ratio: number): void {
     for (const record of entry.systems) {
       if (record.kind !== "basic" || !record.once || !record.started || record.stopped) continue;
-      const waits = record.driver.finishing(record.system.updateSpeed * ratio);
+      const waits = !entry.hidden && record.driver.finishing(record.system.updateSpeed * ratio);
       record.system.targetStopDuration = waits ? Number.POSITIVE_INFINITY : record.appliedPlan.targetStopDuration;
     }
   }
