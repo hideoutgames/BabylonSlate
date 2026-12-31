@@ -271,7 +271,7 @@ export class SaveGameWorld {
       // Capture writes the component's current selection, the one load validates against.
       tracked.selection = selected;
       if (persistentId && persistentId !== previousId) {
-        if (!tracked.spawned || tracked.captured || this.tracked.has(persistentId) || reserved.has(persistentId)) {
+        if (!tracked.spawned || tracked.captured || this.holdsIdentity(persistentId) || reserved.has(persistentId)) {
           throw new SaveGameError("incompatible", "Set a unique spawned actor identity before its first save.");
         }
         this.assertIdentityFree(persistentId, actor);
@@ -284,8 +284,7 @@ export class SaveGameWorld {
     }
     const id = persistentId ?? (spawned ? `spawn:${newGuid()}` : actor.guid);
     if (!id || reserved.has(id)) throw new SaveGameError("incompatible", "Invalid persistent actor identity.");
-    const previous = this.tracked.get(id);
-    if (previous && previous.actor !== actor && !previous.actor.destroyed) throw new SaveGameError("incompatible", `Duplicate persistent actor identity: ${id}`);
+    if (this.tracked.get(id)?.actor !== actor && this.holdsIdentity(id)) throw new SaveGameError("incompatible", `Duplicate persistent actor identity: ${id}`);
     this.assertIdentityFree(id, actor);
     this.identity.set(actor, id);
     const entry: TrackedActor = { actor, id, spawned, selection: selected, initial: null, captured: false };
@@ -306,10 +305,16 @@ export class SaveGameWorld {
     }
   }
 
+  /** Whether a tracked actor that stays has the identity `id`: one a script destroyed gives it up at once, though it leaves the World later. */
+  private holdsIdentity(id: string): boolean {
+    const holder = this.tracked.get(id)?.actor;
+    return holder !== undefined && !holder.destroyed && !holder.destroyQueued;
+  }
+
   /** A recreated actor takes its persistent identity as its guid, so no other live actor may hold it. */
   private assertIdentityFree(id: string, actor: Actor | null): void {
     const holder = this.host.world.findActor(id);
-    if (holder && holder !== actor) {
+    if (holder && holder !== actor && !holder.destroyQueued) {
       throw new SaveGameError("incompatible", `Persistent actor identity ${id} is already the id of another live actor; choose a unique identity.`);
     }
   }
