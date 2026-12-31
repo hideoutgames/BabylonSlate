@@ -153,7 +153,7 @@ Play rate and loop mode set by a script apply to that copy of the clip only.
 
 ### Bind to a clip's events
 
-Dragging from a [Get Timeline Clip](../scripting/class/get-scene-timeline-clip.md) pin also offers the clip's events, with **Bind Event to**, **Unbind Event from**, **Unbind All Events from** and **Assign** (a Bind node with a matching custom event), as for a Class's [Event Dispatchers](../scripting/event-dispatchers.md):
+Dragging from a [Get Timeline Clip](../scripting/class/get-scene-timeline-clip.md) pin also offers the clip's events, with **Bind Event to**, **Unbind Event From**, **Unbind All Events From** and **Assign** (a Bind node with a matching custom event), as for a Class's [Event Dispatchers](../scripting/event-dispatchers.md):
 
 | Event | Runs |
 | --- | --- |
