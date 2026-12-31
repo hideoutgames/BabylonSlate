@@ -106,17 +106,18 @@ To add an MSDF atlas to an existing Font, hold the Font and choose **Generate MS
 
 ## Textures
 
-Haptic picks a texture's **Usage** from whole words in its file name. Change it in the Texture's **Inspector**.
+Haptic picks a texture's **Usage** from its file name: from whole words anywhere in it, or from the last word for the maps of a surface. The first row that fits counts. Change it in the Texture's **Inspector**.
 
-| File name contains | Usage |
+| File name | Usage |
 | --- | --- |
-| pixel, pixelart, sprite, spritesheet, tileset | Pixel Art |
-| lut, colorgrading | Color Grading LUT |
-| ui, gui, hud, button | UI |
-| normal, normalmap | Normal |
+| contains pixel, pixelart, sprite, spritesheet or tileset | Pixel Art |
+| contains lut or colorgrading | Color Grading LUT |
+| contains ui, gui, hud or button | UI |
+| contains normal or normalmap, or ends in norm, nrm or nor | Normal |
+| ends in roughness, rough, rgh, metallic, metalness, metal, mtl, ambientocclusion, occlusion or ao | Mask |
 | anything else | Albedo, or Pixel Art when the project has **Nearest Texture Filtering** on |
 
-Other usages are **Mask**, **Skybox** and **Particle**. Set **Mask** on roughness, metalness and occlusion images ([why](../assets/texture.md#colors-and-masks)). The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+The last word follows `_`, `-`, `.` or a space, or starts with a capital: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `metal_plate` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) reads names by the same rule. A map named another way, or an image that packs several maps, needs its Usage set by hand, as do **Skybox** and **Particle** images. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
 
 ### Samplers in a glTF file
 

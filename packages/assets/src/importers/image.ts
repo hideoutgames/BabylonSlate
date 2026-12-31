@@ -7,6 +7,7 @@ import {
   importLimitError,
 } from "../import-limits";
 import { shouldCompressTexture } from "../texture-compression";
+import { textureMapName, type TextureMap } from "../texture-map-name";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
 
@@ -23,6 +24,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const PIXEL_ART_WORDS = new Set(["pixel", "pixels", "pixelart", "sprite", "sprites", "spritesheet", "tileset", "tilesets"]);
 const UI_WORDS = new Set(["ui", "gui", "hud", "button", "buttons"]);
 const NORMAL_WORDS = new Set(["normal", "normals", "normalmap"]);
+/** The Usage of each map of a surface; one of colors names none of its own. */
+const MAP_USAGE: Partial<Record<TextureMap, string>> = { normal: "normal", roughness: "mask", metallic: "mask", ao: "mask" };
 
 /** Words of a file name: split at separators, digits and camelCase humps. */
 function fileNameWords(fileName: string): string[] {
@@ -35,8 +38,8 @@ function fileNameWords(fileName: string): string[] {
 }
 
 /**
- * Usage from whole words of the name, so `abnormal` or `buttonhole` stay Albedo. A name that names no Usage falls
- * back to `fallback`: Albedo, or Pixel Art in a project with Nearest Texture Filtering.
+ * Usage from whole words of the name, so `abnormal` or `buttonhole` stay Albedo, and from the map its end names
+ * (`Rock_rough`, by {@link textureMapName} as Create Material reads it). A name that names no Usage falls back to `fallback`: Albedo, or Pixel Art in a project with Nearest Texture Filtering.
  */
 function usageFromFileName(fileName: string, fallback: "albedo" | "pixelArt"): string {
   const words = fileNameWords(fileName);
@@ -45,7 +48,8 @@ function usageFromFileName(fileName: string, fallback: "albedo" | "pixelArt"): s
   if (words.includes("lut") || words.includes("colorgrading") || joined.includes(" color grading ")) return "colorGrading";
   if (words.some((word) => UI_WORDS.has(word))) return "ui";
   if (words.some((word) => NORMAL_WORDS.has(word))) return "normal";
-  return fallback;
+  const map = textureMapName(baseName(fileName))?.map;
+  return (map && MAP_USAGE[map]) ?? fallback;
 }
 
 const startsWith = (bytes: Uint8Array, signature: readonly number[], at = 0) =>
