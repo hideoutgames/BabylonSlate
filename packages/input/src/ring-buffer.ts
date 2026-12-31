@@ -64,7 +64,7 @@ export type RawInputEvent =
       accelerationZ: number;
       /** The largest acceleration magnitude since the previous sample, for shakes. */
       peakAcceleration: number;
-      /** Degrees per second around the device's x, y and z (`rotationRate` beta, gamma, alpha). */
+      /** Degrees per second around the device's x, y and z (`rotationRate` alpha, beta, gamma). */
       rotationX: number;
       rotationY: number;
       rotationZ: number;
