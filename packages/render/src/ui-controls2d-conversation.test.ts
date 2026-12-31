@@ -325,3 +325,20 @@ describe("a control whose actor is drawn anew", () => {
     expect(game.component("list").getVariable("selectedIndex")).toBe(1);
   });
 });
+
+it("waits for no answer about a control the game took away: the one put in its place works at once", async () => {
+  const game = await conversation(`${SCRIPT}
+    export function Swap(ctx) { ctx.removeComponent(find(ctx, "slider")); ctx.self.setVariable("made", ctx.addComponent(ctx.self, "2DSliderComponent")); }
+    export function SetMade(ctx) { ctx.callComponentFunction(ctx.self.getVariable("made"), "setUIControlValue", { value: 0.5 }); }`);
+  game.tap(60); game.deliver();
+  // The player leaves the field for the slider, whose value is on its way as the slider goes.
+  game.tap(-60);
+  const form = game.component("field").owner!;
+  game.run("Swap"); game.tick(); game.deliver(); game.tick(); game.deliver();
+  const made = form.getVariable("made") as { guid: string };
+  game.run("SetMade");
+  expect(game.visual(made.guid).properties.value).toBe(0.5);
+  game.tap(60); game.deliver(); game.type("typed"); game.deliver();
+  expect(game.component("field").getVariable("text")).toBe("typed");
+  expect(game.focus("field")).toEqual([true, true]);
+});
