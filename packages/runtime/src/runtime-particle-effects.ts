@@ -40,6 +40,8 @@ interface ParticleEffectsHost {
     transform: Transform; components: SerializedComponent[]; streamOwner: EngineObject | null; sceneLayerId: string | null;
   }): Actor | null;
   destroyActor(actor: Actor): void;
+  /** Whether the component's playback is over and reported (`RuntimeParticles.hasEnded`). */
+  hasEnded(actorGuid: string, componentGuid: string): boolean;
   /** `bone` empty detaches from any bone. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
   emit(command: CommandMessage): void;
@@ -53,6 +55,8 @@ type Effect = {
   autoDestroy: boolean;
   /** Stop was sent (eviction or parent destroyed); it ends with the drain's report. */
   stopping: boolean;
+  /** Stopped while its System loads: it arrives without playing. */
+  stoppedLoading?: boolean;
 };
 
 const PARTICLE_COMPONENT_ID = "particles";
@@ -191,8 +195,8 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
 
   /**
    * Play or Stop on an effect whose System still loads: nothing plays yet that a command could reach. A stopped one
-   * with Auto Destroy goes at once, having nothing to drain; another waits for a Play once the System is there. False
-   * for every other component.
+   * with Auto Destroy goes at once, having nothing to drain; another waits for a Play once the System is there
+   * (`takeStopped`). False for every other component.
    */
   playWhileLoading(actorGuid: string, componentGuid: string | undefined, playing: boolean): boolean {
     const effect = this.effects.find((entry) => entry.actor.guid === actorGuid && (!componentGuid || entry.componentGuid === componentGuid));
@@ -201,15 +205,28 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     if (!playing && effect.autoDestroy) {
       this.forget(effect.actor);
       this.host.destroyActor(effect.actor);
-    } else component.setVariable("playOnStart", playing);
+    } else effect.stoppedLoading = !playing;
     return true;
   }
 
-  /** Stop emitting; the drain's report destroys it. */
+  /** The System of an effect arrives: whether a Stop while it loaded holds it back. */
+  takeStopped(actor: Actor): boolean {
+    const effect = this.effects.find((entry) => entry.actor === actor);
+    if (!effect?.stoppedLoading) return false;
+    effect.stoppedLoading = false;
+    return true;
+  }
+
+  /** Stop emitting; the drain's report destroys it. One that is over already has nothing to drain and goes at once. */
   private stop(effect: Effect): void {
     effect.stopping = true;
     effect.autoDestroy = true;
     if (this.playWhileLoading(effect.actor.guid, effect.componentGuid, false)) return;
+    if (this.host.hasEnded(effect.actor.guid, effect.componentGuid)) {
+      this.forget(effect.actor);
+      this.host.destroyActor(effect.actor);
+      return;
+    }
     this.host.emit({ type: "setParticlePlaying", actorGuid: effect.actor.guid, componentId: effect.componentGuid, playing: false });
   }
 

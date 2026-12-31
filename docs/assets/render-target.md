@@ -18,7 +18,7 @@ Double-tap the asset to open it. **Preview** shows the image's proportions with 
 
 | Setting | Description |
 | --- | --- |
-| Render Mode | **Scene Color** (default) captures the lit scene. **Depth Pass** stores distance from the capture, from near (0) to far (1). **World Normal** stores surface directions. |
+| Render Mode | **Scene Color** (default) captures the lit scene. **Depth Pass** stores depth along the capture's view, evenly from its **Near Clip** (0) to its **Far Clip** (1): lower Far Clip for more contrast. **World Normal** stores surface directions, each axis from -1 to 1 as a color from 0 to 1. |
 | Width, Height | Size in pixels, from 1 to 4096. Default 512 by 512. |
 
 Depth Pass and World Normal skip scene lighting and post-processing.

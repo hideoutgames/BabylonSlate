@@ -10,6 +10,7 @@ import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { appendFoliageInstance, chooseFoliageModel, createActor, FOLIAGE_FLOATS_PER_INSTANCE, identitySerializedTransform, LandscapeSculptSession, parseFoliageProperties, serializeFoliageProperties, type FoliageGroup, type FoliageProperties, type LandscapeBrush, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import type { EngineHandle } from "./create-engine";
 import { FoliageEraseSession } from "./foliage-erase";
+import { isEditorHelperMesh } from "./helper-mesh";
 import { updateLandscapeMesh } from "./landscape-mesh";
 import { RENDERING_GROUP } from "./sorting";
 
@@ -87,7 +88,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     // scene; nothing a verdict reads changes while one gesture event runs, so each mesh is judged once.
     const verdicts = new Map<AbstractMesh, boolean>();
     const judge = (mesh: AbstractMesh) => {
-      if (!mesh.isVisible || !mesh.isEnabled() || !mesh.isPickable || !mesh.getTotalVertices() || mesh.metadata?.foliageRoot) return false;
+      if (!mesh.isVisible || !mesh.isEnabled() || !mesh.isPickable || !mesh.getTotalVertices() || mesh.metadata?.foliageRoot || isEditorHelperMesh(mesh)) return false;
       const actorId = actorFor(mesh);
       if (actorId === null) return false;
       if (!actorsById) {

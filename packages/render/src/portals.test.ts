@@ -207,6 +207,27 @@ describe("what a portal does not draw", () => {
     expect(portalViewsPreparing(scene)).toBe(true);
   });
 
+  it.each([
+    ["is unlinked", ({ scene }) => setPortalLinks(scene, new Map([["a", null], ["b", null]]))],
+    ["loses its exit to Disable Portal", ({ b }) => {
+      configurePortalSurface(b, { properties: parsePortalProperties({ enabled: false }) });
+      b.setEnabled(false);
+    }],
+    ["loses its exit with its actor", ({ b }) => b.dispose()],
+  ] as [string, (view: { scene: Scene; b: Mesh }) => void][])("is black at once when it %s, and gives its picture back", (_how, close) => {
+    const { portal, frame, scene } = host();
+    const binding = portalSurfaceBinding(portal("a", "b", [0, 0, 0]))!, b = portal("b", null, [5000, 0, 0]);
+    setPortalLinks(scene, new Map([["a", "b"], ["b", null]]));
+    frame();
+    expect(binding.last).not.toBeNull();
+    close({ scene, b });
+    frame();
+    // What the surface draws without a picture of its own; none is the black texel.
+    expect([binding.last, binding.pictures.size]).toEqual([null, 0]);
+    for (let render = 0; render < 130; render++) frame();
+    expect(frame().stats.pictures).toBe(0);
+  });
+
   it("frees its pictures once no surface shows them", () => {
     const { portal, frame } = host();
     const a = portal("a", "b", [0, 0, 0]);
