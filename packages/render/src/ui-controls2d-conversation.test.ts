@@ -115,6 +115,8 @@ const SCRIPT = `
   export function Hide(ctx) { ctx.setElementVisibility(find(ctx, "field"), "hidden"); }
   export function Show(ctx) { ctx.setElementVisibility(find(ctx, "field"), "visible"); }
 `;
+/** A text beside the controls. Another size has the actor's whole visual made again, its controls included. */
+const LABEL: More = ["label", "2DTextComponent", 100, { text: "ok", size: 12, wrapWidth: 40, wrapHeight: 12 }];
 const LABEL_SCRIPT = `${SCRIPT}
   export function Rebuild(ctx) { const label = find(ctx, "label"); ctx.setVariableOn(label, "size", ctx.getVariableFrom(label, "size") + 1); }
   export function FocusList(ctx) { call(ctx, "list", "setFocusTarget"); }
@@ -279,5 +281,47 @@ describe("the key that opens a field", () => {
     expect(game.editor()!.value).toBe("hi");
     game.key("t");
     expect(game.editor()!.value).toBe("hit");
+  });
+});
+
+describe("a control whose actor is drawn anew", () => {
+  it("goes on being edited, with what is typed since", async () => {
+    const game = await conversation(LABEL_SCRIPT, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }], [LABEL]);
+    game.tap(60); game.deliver(); game.type("typ"); game.deliver(); game.tick();
+    const editor = game.editor(), visual = game.visual("field");
+    game.run("Rebuild");
+    expect(game.visual("field")).not.toBe(visual);
+    game.type("typed");
+    game.tick(); game.deliver(); game.tick();
+    expect(game.editor()).toBe(editor);
+    expect([game.component("field").getVariable("text"), game.visual("field").properties.text]).toEqual(["typed", "typed"]);
+    expect(game.focus("field")).toEqual([true, true]);
+    // It never lost the focus.
+    expect(game.component("field").owner!.getVariable("began")).toBeUndefined();
+  });
+
+  it("keeps the value the player gave until the game has answered it, and goes on under the finger", async () => {
+    const game = await conversation(LABEL_SCRIPT, [], [LABEL]);
+    const values = () => [game.component("slider").getVariable("value"), game.visual("slider").properties.value];
+    game.pointer("pointerdown", 0, -60);
+    game.run("Rebuild"); game.tick();
+    expect(values()).toEqual([0, 5]);
+    game.pointer("pointermove", 50, -60);
+    expect(values()).toEqual([0, 8]);
+    game.deliver();
+    game.pointer("pointerup", 50, -60); game.deliver();
+    expect(values()).toEqual([8, 8]);
+    game.run("Set3");
+    expect(values()).toEqual([3, 3]);
+    expect(game.focus("slider")).toEqual([true, true]);
+  });
+
+  it("keeps a Dropdown's list open", async () => {
+    const game = await conversation(LABEL_SCRIPT, [], [LABEL, LIST]);
+    game.tap(0); game.deliver(); game.tick();
+    game.run("Rebuild"); game.tick(); game.deliver();
+    expect(game.visual("list").expanded).toBe(true);
+    game.key("ArrowDown"); game.deliver();
+    expect(game.component("list").getVariable("selectedIndex")).toBe(1);
   });
 });

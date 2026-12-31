@@ -95,6 +95,36 @@ export class UIControls2DInput {
     return this.release(pointerId, true);
   }
 
+  /**
+   * Goes on with the visuals that took the place of those the player is at. A control is made anew with all its actor
+   * draws when another of the actor's components changes, and knows nothing of what the player does to it.
+   */
+  renew(): void {
+    if (this.focused) this.renewTarget(this.focused);
+    for (const capture of this.captures.values()) this.renewTarget(capture);
+  }
+
+  private renewTarget(target: Target): void {
+    const old = target.visual;
+    if (!old.mesh.isDisposed()) return;
+    const mesh = target.layer.scene.getMeshByName(old.mesh.name), visual = mesh && uiControl2DMesh(mesh);
+    // Its actor may be gone and another have its place.
+    if (!visual || mesh.metadata?.overlayActorGuid !== target.actorGuid || mesh.metadata?.overlayControlComponentId !== target.componentId) return;
+    target.visual = visual;
+    const left = this.left.get(old), proposed = this.proposed.get(old), focused = target === this.focused;
+    if (left) this.left.set(visual, left);
+    if (proposed) this.proposed.set(visual, proposed);
+    if (this.refused.has(old)) this.refused.add(visual);
+    const text = focused ? this.unanswered?.text : undefined;
+    if (proposed || text !== undefined) {
+      visual.update({ classId: visual.classId, properties: { ...visual.properties, ...proposed?.shown, ...(text !== undefined ? { text } : {}) } });
+    }
+    if (!focused) return;
+    visual.setExpanded(old.expanded);
+    visual.setFocused(this.holdsFocus);
+    if (this.editor) this.showEditing(visual, this.editor);
+  }
+
   private usable(target: Target): boolean { return this.shown(target.layer.layerId) && this.live(target); }
 
   /** Whether the control can have the focus, also while its layer is not in the picture yet. */
@@ -196,14 +226,15 @@ export class UIControls2DInput {
       const capture: Capture = { ...target, rangeThumb, interaction: p.readOnly ? "press" : drag ? "drag" : edit ? "edit" : "press", x, y, startX: x, startY: y };
       this.captures.set(pointerId, capture);
       if (drag) this.move(pointerId, x, y);
-      if (edit) {
-        this.openEditor(target);
+      const focused = this.focused;
+      if (edit && focused?.visual === visual) {
+        this.openEditor(focused);
         if (this.editor) {
           capture.selectionAnchor = visual.textOffsetAt(local.x, local.y);
           this.editor.setSelectionRange(capture.selectionAnchor, capture.selectionAnchor);
-          this.updateEditing(target);
+          this.updateEditing(focused);
         }
-      } else this.closeEditor("commit"); // A Numeric Input's step buttons change the value being typed.
+      } else if (!edit) this.closeEditor("commit"); // A Numeric Input's step buttons change the value being typed.
       return true;
     }
     this.focus(null);
@@ -515,8 +546,11 @@ export class UIControls2DInput {
   }
 
   private updateEditing(target: Target): void {
-    if (!this.editor || !this.usable(target)) return;
-    target.visual.setEditing(this.editor.value, this.editor.selectionStart ?? 0, this.editor.selectionEnd ?? 0);
+    if (this.editor && this.usable(target)) this.showEditing(target.visual, this.editor);
+  }
+
+  private showEditing(visual: UIControl2DMesh, editor: HTMLInputElement): void {
+    visual.setEditing(editor.value, editor.selectionStart ?? 0, editor.selectionEnd ?? 0);
   }
 
   private edit(target: Target): void {
@@ -549,6 +583,7 @@ export class UIControls2DInput {
   }
 
   refresh(): void {
+    this.renew();
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.live(this.focused)) this.focus(null);
     if (this.focused && this.pendingEdit && this.shown(this.focused.layer.layerId)) this.syncEditing(this.focused, this.pendingEdit);

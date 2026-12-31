@@ -4509,6 +4509,7 @@ function initializeEngine(
         } else if (overlayIdentity && overlayScene) {
           applyAssignMesh(overlayScene, binding, command);
           disposeWorldOverlayLeftovers(scene, command.slotId);
+          uiControls.renew();
         } else {
           applyAssignMesh(scene, binding, command);
         }
