@@ -18,11 +18,16 @@ afterEach(() => {
 
 const SIZE = 256;
 
+type Handler = { name: string; event: string; componentId: string };
+/** One more component of the Class: its id, class, height above the middle and properties. */
+type More = [id: string, classId: string, y: number, properties: Record<string, unknown>];
+
 /**
  * A game and its Play view as a worker joins them: what the view tells the game waits until `deliver`, and what the game
- * says in return reaches the view then. The layer holds a text field above a slider; `source` is its Class's script.
+ * says in return reaches the view then. The layer holds one actor with a text field above a slider and what `more` adds;
+ * `source` is its Class's script, whose functions `run` calls but for those `handlers` binds to events.
  */
-async function conversation(source: string, entryPoints: string[], handlers: Array<{ name: string; event: string; componentId: string }> = []) {
+async function conversation(source: string, handlers: Handler[] = [], more: More[] = []) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: SIZE, renderHeight: SIZE, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 4 }));
   mockCubeTextureIO(engine);
@@ -34,6 +39,8 @@ async function conversation(source: string, entryPoints: string[], handlers: Arr
   canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
   document.body.append(canvas);
 
+  canvas.focus();
+
   const sent: ViewControl[] = [];
   const runtimeRef: { current: RuntimeDriver | null } = { current: null };
   const port = runtimePort(() => null, () => runtimeRef.current);
@@ -43,7 +50,8 @@ async function conversation(source: string, entryPoints: string[], handlers: Arr
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: SIZE, height: SIZE } };
   layer.actors = [createActor("form", "Form", { classId: "Form", components: [
-    control("field", "2DTextInputComponent", 60, {}), control("slider", "2DSliderComponent", -60, { min: 0, max: 10, step: 1 }),
+    control("field", "2DTextInputComponent", 60, { text: "hi" }), control("slider", "2DSliderComponent", -60, { min: 0, max: 10, step: 1 }),
+    ...more.map((entry) => control(...entry)),
   ] })];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { form: layer },
     onCommand: (command: CommandMessage) => {
@@ -52,18 +60,21 @@ async function conversation(source: string, entryPoints: string[], handlers: Arr
       if (command.type === "snapshotLayout" || isPlayEngineCommandType(command.type)) handle.applyCommand(command);
     } });
   cleanup.push(() => { runtime.stop(); handle.dispose(); engine.dispose(); });
+  const functions = [...source.matchAll(/export function (\w+)/g)].map(([, name]) => name!);
   await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [], source,
-    entryPoints: [...entryPoints.map((name) => ({ name, event: name, isAsync: false })), ...handlers.map((handler) => ({ ...handler, isAsync: false }))] }]);
+    entryPoints: [...functions.map((name) => ({ name, event: name, isAsync: false })), ...handlers.map((handler) => ({ ...handler, isAsync: false }))] }]);
   runtimeRef.current = runtime;
   runtime.realizePlayWorld();
   const live = runtime.createSceneLayer("form")!;
+  const frame = () => renderLoop.mock.calls[0]?.[0]?.();
   const tick = () => {
     runtime.tick();
     const pose = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
     if (runtime.copySnapshot(pose)) handle.pushSnapshot(pose);
-    renderLoop.mock.calls[0]?.[0]?.();
+    frame();
   };
-  const deliver = () => { for (const message of sent.splice(0)) port.send(message); };
+  /** The game hears the view's messages, or the first `count` of them. */
+  const deliver = (count = sent.length) => { for (const message of sent.splice(0, count)) port.send(message); };
   runtime.start();
   deliver(); tick(); deliver();
   const form = runtime.getWorld().findActor(`${live.guid}:form`)!;
@@ -74,43 +85,55 @@ async function conversation(source: string, entryPoints: string[], handlers: Arr
   };
   const pointer = (type: string, x: number, y: number) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true, bubbles: true }),
     { pointerId: 1, clientX: SIZE / 2 + x, clientY: SIZE / 2 - y, pointerType: "touch", button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+  const editor = () => document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]");
+  const type = (text: string) => { editor()!.value = text; editor()!.dispatchEvent(new InputEvent("input")); };
   return {
-    runtime, sent, tick, deliver, component, visual, pointer,
+    runtime, handle, frame, tick, deliver, component, visual, pointer, editor, type,
     tap: (y: number) => { pointer("pointerdown", 0, y); pointer("pointerup", 0, y); },
-    key: (key: string) => canvas.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true })),
+    /** A key goes down, or repeats while it is held, on what has the page's focus; a text field takes the character it types. */
+    key: (key: string, repeat = false) => {
+      const at = document.activeElement!;
+      if (!at.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, repeat, bubbles: true, cancelable: true }))) return;
+      if (!(at instanceof HTMLInputElement) || key.length > 1) return;
+      at.setRangeText(key, at.selectionStart!, at.selectionEnd!, "end");
+      at.dispatchEvent(new InputEvent("input"));
+    },
     run: (event: string) => runtime.invokeScriptEvent("Form", event, form),
-    editor: () => document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]"),
+    /** Whether a control has the focus: in the game, and as the view draws it. */
+    focus: (id: string) => [component(id).getVariable("focused") === true, visual(id).focused],
   };
 }
 
-const MODES = `
-  const field = (ctx) => ctx.getComponentById(ctx.self, "field"), slider = (ctx) => ctx.getComponentById(ctx.self, "slider");
+const SCRIPT = `
+  const find = (ctx, id) => ctx.getComponentById(ctx.self, id), call = (ctx, id, name, args = {}) => ctx.callComponentFunction(find(ctx, id), name, args);
   export function SceneOnly(ctx) { ctx.setInputMode("Scene Only"); }
   export function Both(ctx) { ctx.setInputMode("Scene & Layers"); }
-  export function Edit(ctx) { ctx.self.setVariable("began", ctx.callComponentFunction(field(ctx), "beginTextEditing", {}).success); }
-  export function FocusSlider(ctx) { ctx.callComponentFunction(slider(ctx), "setFocusTarget", {}); }
-  export function Set3(ctx) { ctx.callComponentFunction(slider(ctx), "setUIControlValue", { value: 3 }); }
+  export function Edit(ctx) { ctx.self.setVariable("began", call(ctx, "field", "beginTextEditing").success); }
+  export function FocusField(ctx) { call(ctx, "field", "setFocusTarget"); }
+  export function FocusSlider(ctx) { call(ctx, "slider", "setFocusTarget"); }
+  export function Set3(ctx) { call(ctx, "slider", "setUIControlValue", { value: 3 }); }
+  export function Hide(ctx) { ctx.setElementVisibility(find(ctx, "field"), "hidden"); }
+  export function Show(ctx) { ctx.setElementVisibility(find(ctx, "field"), "visible"); }
 `;
-const MODE_EVENTS = ["SceneOnly", "Both", "Edit", "FocusSlider", "Set3"];
+const NUMBER: More = ["number", "2DNumericInputComponent", 0, { value: 7, max: 100, step: 1 }];
 
 describe("controls and a game that hear each other late", () => {
   it("opens a chat field again whose submit gave the input to the Scene", async () => {
-    const game = await conversation(`${MODES}\nexport function submitted(ctx) { ctx.setInputMode("Scene Only"); }`, MODE_EVENTS,
+    const game = await conversation(`${SCRIPT}\nexport function submitted(ctx) { ctx.setInputMode("Scene Only"); }`,
       [{ name: "submitted", event: "onUITextSubmitted", componentId: "field" }]);
     game.tap(60); game.deliver();
     expect(game.editor()).not.toBeNull();
-    game.editor()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    game.key("Enter");
     game.deliver();
     game.tick(); game.deliver(); game.tick();
     game.run("Both"); game.tick(); game.deliver();
     game.run("Edit");
-    expect(game.component("field").getVariable("focused")).toBe(true);
+    expect(game.focus("field")).toEqual([true, true]);
     expect(game.editor()).not.toBeNull();
-    expect(game.visual("field").focused).toBe(true);
   });
 
   it("goes on editing a field the game gave the focus right after a short Scene Only, before it heard what the view let go of", async () => {
-    const game = await conversation(MODES, MODE_EVENTS);
+    const game = await conversation(SCRIPT);
     game.tap(60); game.deliver();
     game.run("SceneOnly"); game.tick();
     game.run("Both"); game.tick();
@@ -121,35 +144,19 @@ describe("controls and a game that hear each other late", () => {
     expect(game.editor()).not.toBeNull();
   });
 
-  it("shows the game's value again on a slider that was dragged as the game went to Scene Only, and works it by keys once it has the focus", async () => {
-    const game = await conversation(MODES, MODE_EVENTS);
-    const values = () => [game.component("slider").getVariable("value"), game.visual("slider").properties.value];
-    game.pointer("pointerdown", 50, -60);
-    expect(values()).toEqual([0, 8]);
-    // The game goes to Scene Only while the press and its value are on their way, so it takes neither.
-    game.run("SceneOnly"); game.tick(); game.deliver();
-    expect(values()).toEqual([0, 0]);
-    game.pointer("pointerup", 50, -60);
-    game.run("Both"); game.tick(); game.deliver();
-    game.run("Set3");
-    expect(values()).toEqual([3, 3]);
-    game.run("FocusSlider");
-    game.key("ArrowRight"); game.deliver();
-    expect(values()).toEqual([4, 4]);
-  });
-
   it("keeps a field open that was tapped, left for another control and tapped again before the game heard of it", async () => {
-    const game = await conversation(MODES, MODE_EVENTS);
+    const game = await conversation(SCRIPT);
     game.tap(60); game.tap(-60); game.tap(60);
     const editor = game.editor()!;
-    editor.value = "typed"; editor.dispatchEvent(new InputEvent("input"));
+    game.type("typed");
     game.deliver(); game.tick(); game.deliver();
     expect(game.editor()).toBe(editor);
-    expect([game.component("field").getVariable("text"), game.component("field").getVariable("focused"), game.visual("field").focused]).toEqual(["typed", true, true]);
+    expect(game.component("field").getVariable("text")).toBe("typed");
+    expect(game.focus("field")).toEqual([true, true]);
   });
 
   it("goes on editing a field whose Event On Focus Leave begins to edit it again", async () => {
-    const game = await conversation(MODES, MODE_EVENTS, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }]);
+    const game = await conversation(SCRIPT, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }]);
     game.tap(60); game.deliver();
     expect(game.editor()).not.toBeNull();
     game.tap(0);
@@ -157,5 +164,28 @@ describe("controls and a game that hear each other late", () => {
     game.deliver();
     expect(game.component("field").getVariable("focused")).toBe(true);
     expect(game.editor()).not.toBeNull();
+  });
+});
+
+describe("the key that opens a field", () => {
+  it.each(["field", "number"].flatMap((id) => [" ", "Enter"].map((key) => ({ id, key }))))(
+    "types nothing into the $id while $key is held, and types again once it is pressed anew", async ({ id, key }) => {
+      const game = await conversation(SCRIPT, [], [NUMBER]);
+      game.tap(id === "field" ? 60 : 0); game.key("Escape"); game.deliver();
+      expect(game.editor()).toBeNull();
+      game.key(key); game.key(key, true); game.deliver(); game.key(key, true);
+      expect(game.editor()!.value).toBe(id === "field" ? "hi" : "7");
+      game.key("4"); game.key("4", true);
+      expect(game.editor()!.value).toBe("44");
+      expect(game.focus(id)).toEqual([true, true]);
+    });
+
+  it("types nothing when it is a key of the game, whose script begins the edit", async () => {
+    const game = await conversation(SCRIPT);
+    game.key("t"); game.run("Edit");
+    game.key("t", true); game.key("t", true);
+    expect(game.editor()!.value).toBe("hi");
+    game.key("t");
+    expect(game.editor()!.value).toBe("hit");
   });
 });

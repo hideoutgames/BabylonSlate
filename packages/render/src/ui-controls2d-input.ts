@@ -458,12 +458,17 @@ export class UIControls2DInput {
     const onSelection = () => { if (doc.activeElement === input) this.updateEditing(target); };
     doc.addEventListener("selectionchange", onSelection);
     this.removeSelectionListener = () => doc.removeEventListener("selectionchange", onSelection);
+    /** The keys pressed since the field opened. */
+    const pressed = new Set<string>();
     input.addEventListener("keydown", event => {
       event.stopPropagation();
       if (this.composing || event.isComposing) return;
-      // The Enter that opened the field is still held: its repeats do not close it.
-      if (event.key === "Enter" && event.repeat) event.preventDefault();
-      else if (event.key === "Enter") { event.preventDefault(); this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
+      const key = event.code || event.key;
+      if (!event.repeat) pressed.add(key);
+      // Held since before, as the key that opened the field or a composition it confirmed: it types and submits nothing
+      // until it is pressed again. A held Tab still goes from field to field.
+      else if (!pressed.has(key) && event.key !== "Tab") { event.preventDefault(); return; }
+      if (event.key === "Enter") { event.preventDefault(); this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Escape") { event.preventDefault(); this.closeEditor(false); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Tab") this.keyDown(event);
     });
