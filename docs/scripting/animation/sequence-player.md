@@ -10,7 +10,7 @@ Plays an Animation.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Play Rate | Float | How fast the clip plays; 1 is normal speed, 0 holds the frame. Defaults to 1. |
+| Play Rate | Float | How fast the clip plays; 1 is normal speed, 0 or less holds the frame. Defaults to 1. |
 | Start Position | Float | Where the clip starts when the state is entered, from 0 to 1. Defaults to 0. |
 
 ## Outputs
