@@ -60,9 +60,6 @@ describe("Size and Scale", () => {
     // Already stretched 2x under a 1.5x parent: the property is the drawn size over both, and the scale stays.
     const stretched = item([2, -1], { natural: [400, 60], inherited: [1.5, 1.5], own: { width: 400, height: 60 } });
     expect(overlaySizeEdit(stretched, [900, 90])).toEqual({ size: { width: expect.closeTo(300, 6) } });
-    // A list whose height is its items (Height Mode Content) has only its Width: the other axis is still its scale.
-    const list = item([1, 1], { natural: [400, 300], own: { width: 400 } });
-    expect(overlaySizeEdit(list, [500, 600])).toEqual({ scale: [1, 2, 1], size: { width: 500 } });
     // Reset: scale 1 and the class's default Width and Height, which the row shows as its default.
     const resized = item([2, 1], { natural: [700, 80], own: { width: 400, height: 60 } });
     expect(overlaySizeEdit(resized, [0, 0], { reset: true })).toEqual({ scale: [1, 1, 1], size: { width: 400, height: 60 } });
@@ -159,7 +156,8 @@ describe("Size candidates", () => {
     expect(overlayOwnSize(part("2DTextInputComponent"))).toEqual({ width: 400, height: 60 });
     expect(overlayOwnSize(part("2DPainterComponent"))).toEqual({ width: 1000, height: 1000 });
     expect(overlayOwnSize(part("2DVirtualizedListComponent"))).toEqual({ width: 400, height: 400 });
-    expect(overlayOwnSize(part("2DVirtualizedGridComponent", { heightMode: "content" }))).toEqual({ width: 400 });
+    // Whatever mode it stores: its items never size it.
+    expect(overlayOwnSize(part("2DVirtualizedGridComponent", { heightMode: "content" }))).toEqual({ width: 400, height: 400 });
     // A panel is its scale, a text its wrap, and another layout box keeps its scale.
     for (const classId of ["2DPanelComponent", "2DTextComponent", "2DVerticalBoxComponent"]) expect(overlayOwnSize(part(classId))).toBeUndefined();
     const input = part("2DTextInputComponent", { placeholder: "Name" });

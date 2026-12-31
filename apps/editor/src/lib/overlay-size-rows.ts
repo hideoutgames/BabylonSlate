@@ -37,16 +37,16 @@ export interface OverlaySizeItem {
   /** A single 2D Text: an edit writes Wrap Width and Wrap Height instead of scale; with its unwrapped size at scale 1. */
   text?: { unwrapped: Pair };
   /**
-   * A single component with its own Width and Height (`overlayOwnSize`): on each axis listed an edit writes that
-   * property instead of scale, and Reset gives it the value here, its class's default.
+   * A single component with its own Width and Height (`overlayOwnSize`): an edit writes those instead of scale, and
+   * Reset gives them the values here, its class's defaults.
    */
   own?: OverlayOwnSize;
   /** What layout draws, layer units, shown on an axis layout sets (Fill, Size to Content). */
   laid?: Pair;
 }
 
-/** The axes a component sizes by its own Width and Height, each with its class's default. */
-export type OverlayOwnSize = { width?: number; height?: number };
+/** The Width and Height a component sizes itself by, each its class's default. */
+export type OverlayOwnSize = { width: number; height: number };
 const OWN_KEYS = ["width", "height"] as const;
 
 /** What a Size edit writes to one element; null when it changes nothing. */
@@ -58,11 +58,11 @@ export interface OverlaySizeEdit {
 }
 
 /** Whether an axis is sized by a property (a text's wrap, a component's own Width or Height) rather than scale. */
-const byProperty = (item: OverlaySizeItem, axis: Axis) => !!item.text || item.own?.[OWN_KEYS[axis]] !== undefined;
+const byProperty = (item: OverlaySizeItem) => !!item.text || !!item.own;
 
 /** Whether Size can show and drive an element: its own scale sizes both axes, and one sized by a property is drawn at all. */
 export function overlaySizeDrivable(item: OverlaySizeItem): boolean {
-  const axis = (index: Axis) => item.natural[index] > 0 && item.inherited[index] > 0 && (!byProperty(item, index) || item.scale[index] !== 0);
+  const axis = (index: Axis) => item.natural[index] > 0 && item.inherited[index] > 0 && (!byProperty(item) || item.scale[index] !== 0);
   return axis(0) && axis(1);
 }
 
@@ -91,7 +91,7 @@ export function overlaySizeEdit(item: OverlaySizeItem, next: Pair,
     if (!keep[1]) scale[1] = 1;
     if (item.text) return { scale, wrap: { ...(keep[0] ? {} : { wrapWidth: 0 }), ...(keep[1] ? {} : { wrapHeight: 0 }) } };
     const size: NonNullable<OverlaySizeEdit["size"]> = {};
-    for (const axis of [0, 1] as const) { const key = OWN_KEYS[axis], value = item.own?.[key]; if (value !== undefined && !keep[axis]) size[key] = value; }
+    for (const axis of [0, 1] as const) { if (item.own && !keep[axis]) size[OWN_KEYS[axis]] = item.own[OWN_KEYS[axis]]; }
     return Object.keys(size).length > 0 ? { scale, size } : { scale };
   }
   const current = overlaySizePixels(item);
@@ -106,7 +106,7 @@ export function overlaySizeEdit(item: OverlaySizeItem, next: Pair,
       // The wrap that draws `value` design pixels at its own and inherited scale, as the transform box writes it.
       wrap[axis === 0 ? "wrapWidth" : "wrapHeight"] =
         text2DWrapForDrawnSize(value, item.scale[axis] * item.inherited[axis]);
-    } else if (item.own?.[OWN_KEYS[axis]] !== undefined) {
+    } else if (item.own) {
       // The Width or Height that draws `value` design pixels at its own and inherited scale, which it keeps.
       size[OWN_KEYS[axis]] = value / (Math.abs(item.scale[axis]) * item.inherited[axis]);
     } else {
@@ -131,7 +131,7 @@ const OWN_SIZE_DESCRIPTION = "Drawn size in pixels; editing it sets this element
  * first child replaces (and with it the Offsets its anchors derive from that size).
  */
 export const EMPTY_SIZE_TO_CONTENT_DESCRIPTION = "Size to Content replaces this size once the element holds something; turn it off to keep it.";
-const ownSized = (item: OverlaySizeItem) => item.own?.width !== undefined && item.own.height !== undefined;
+const ownSized = (item: OverlaySizeItem) => !!item.own;
 const SIZE_AXES = ["W", "H"];
 
 /**
@@ -226,25 +226,23 @@ export function overlayComponentSizeCandidate(component: SerializedComponent, la
 }
 
 /**
- * The axes a component sizes by its own Width and Height, with its class's defaults: a UI control and a Painter both,
- * a Virtualized List or Grid each axis whose mode is Fixed (a Content axis is its items). Undefined for every other
- * class: scale sizes it, or a text's wrap.
+ * The Width and Height a component sizes itself by, its class's defaults: a UI control's, a Painter's and a Virtualized
+ * List's or Grid's (its items never size it). Undefined for every other class: scale sizes it, or a text's wrap.
  */
 export function overlayOwnSize(component: Pick<SerializedComponent, "classId" | "properties">): OverlayOwnSize | undefined {
   const { classId } = component;
   if (isUIControl2DClass(classId)) { const { width, height } = parseUIControl2DProperties(classId, {}); return { width, height }; }
   if (classId === "2DPainterComponent") { const { width, height } = parsePainter2DProperties({}); return { width, height }; }
   if (!isVirtualizedOverlayClass(classId)) return undefined;
-  const stored = parseOverlayLayoutProperties(component.properties, classId), { width, height } = parseOverlayLayoutProperties({}, classId);
-  const own = { ...(stored.widthMode === "fixed" ? { width } : {}), ...(stored.heightMode === "fixed" ? { height } : {}) };
-  return Object.keys(own).length > 0 ? own : undefined;
+  const { width, height } = parseOverlayLayoutProperties({}, classId);
+  return { width, height };
 }
 
-/** The Width and Height `component` stores, or draws with where it stores none, on the axes `own` (`overlayOwnSize`) lists. */
-function storedOwnSize({ classId, properties }: Pick<SerializedComponent, "classId" | "properties">, own: OverlayOwnSize): OverlayOwnSize {
+/** The Width and Height a component with its own (`overlayOwnSize`) stores, or draws with where it stores none. */
+function storedOwnSize({ classId, properties }: Pick<SerializedComponent, "classId" | "properties">): OverlayOwnSize {
   const { width, height } = isUIControl2DClass(classId) ? parseUIControl2DProperties(classId, properties)
     : classId === "2DPainterComponent" ? parsePainter2DProperties(properties) : parseOverlayLayoutProperties(properties, classId);
-  return { ...(own.width === undefined ? {} : { width }), ...(own.height === undefined ? {} : { height }) };
+  return { width, height };
 }
 
 /**
@@ -252,15 +250,14 @@ function storedOwnSize({ classId, properties }: Pick<SerializedComponent, "class
  * own take the change and keep the scale, so what it draws is resized, never stretched. Null when it changes no such axis.
  */
 export function overlayOwnSizeResize(component: SerializedComponent, from: readonly [number, number, number], to: readonly [number, number, number]):
-  { scale: [number, number, number]; size: OverlayOwnSize } | null {
-  const own = overlayOwnSize(component);
-  if (!own) return null;
-  const stored = storedOwnSize(component, own), size: OverlayOwnSize = {};
+  { scale: [number, number, number]; size: NonNullable<OverlaySizeEdit["size"]> } | null {
+  if (!overlayOwnSize(component)) return null;
+  const stored = storedOwnSize(component), size: NonNullable<OverlaySizeEdit["size"]> = {};
   const scale: [number, number, number] = [to[0], to[1], to[2]];
   for (const axis of [0, 1] as const) {
     const value = stored[OWN_KEYS[axis]], factor = to[axis] / from[axis];
     // The transform box keeps each side's sign; a mirrored or zero scale has no size to write.
-    if (value === undefined || !(factor > 0) || !Number.isFinite(factor)) continue;
+    if (!(factor > 0) || !Number.isFinite(factor)) continue;
     scale[axis] = from[axis];
     if (Math.abs(factor - 1) > 1e-6) size[OWN_KEYS[axis]] = value * factor;
   }

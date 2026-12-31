@@ -80,8 +80,8 @@ describe("a resized element with its own Width and Height", () => {
     expect(drag(sized("2DPainterComponent", { width: 200, height: 100 }), [2, 2, 1])).toEqual({ width: 400, height: 200, scale: [1, 1, 1] });
   });
 
-  it("scales a list's axis that its items size, and moves without writing a size", () => {
-    expect(drag(sized("2DVirtualizedListComponent", { widthMode: "fixed", width: 300, heightMode: "content" }), [2, 2, 1])).toEqual({ width: 600, height: undefined, scale: [1, 2, 1] });
+  it("resizes a list on both axes, which its items never size, and moves without writing a size", () => {
+    expect(drag(sized("2DVirtualizedListComponent", { widthMode: "fixed", width: 300, heightMode: "content" }), [2, 2, 1])).toEqual({ width: 600, height: 800, scale: [1, 1, 1] });
     expect(drag(sized("2DSliderComponent", {}, [2, 2, 1]), [2, 2, 1])).toEqual({ width: undefined, height: undefined, scale: [2, 2, 1] });
   });
 });
