@@ -130,6 +130,8 @@ Set Key, Previous Key and Next Key act in the [Timeline](../scenes/timeline.md#k
 | Import Assets | <kbd>Alt</kbd>+<kbd>I</kbd> |
 | Show References | <kbd>Alt</kbd>+<kbd>R</kbd> |
 
+These work while the **Content Browser** is the tab in front. Show References acts on the selected asset.
+
 ### Material
 
 | Command | Shortcut |

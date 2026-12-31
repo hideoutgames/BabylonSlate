@@ -947,7 +947,6 @@ function ContentBrowserWorkspaceBody({
   useKeybindCommand("edit.duplicate", () => runSelectionAction("duplicate"), selectionKeys);
   useKeybindCommand("edit.rename", () => runSelectionAction("rename"), selectionKeys);
   useKeybindCommand("edit.delete", () => runSelectionAction("delete"), selectionKeys);
-  useKeybindCommand("browser.references", () => runSelectionAction("show-references"), selectionKeys);
   useKeybindCommand("edit.selectAll", () => {
     setSelectedGuids(new Set(orderedTileHits.flatMap((hit) => hit.kind === "asset" ? [hit.guid] : [])));
     setSelectedFolderPaths(new Set(orderedTileHits.flatMap((hit) => hit.kind === "folder" ? [hit.path] : [])));
@@ -956,10 +955,13 @@ function ContentBrowserWorkspaceBody({
     searchRef.current?.focus();
     searchRef.current?.select();
   }, selectionKeys);
-  const creationKeys = { ...selectionKeys, enabled: !busy && selectedRootWritable };
+  useKeybindCommand("edit.newFolder", newFolderInGrid, { ...selectionKeys, enabled: !busy && selectedRootWritable });
+  // Its own commands, which no other surface has, work wherever the focus is while the Content Browser shows.
+  const browserKeys = { enabled: !busy, scopeRef: workspaceRef };
+  const creationKeys = { ...browserKeys, enabled: !busy && selectedRootWritable };
+  useKeybindCommand("browser.references", () => runSelectionAction("show-references"), browserKeys);
   useKeybindCommand("browser.newAsset", () => openNewAssetMenu(), creationKeys);
   useKeybindCommand("browser.import", () => void handleImport(), creationKeys);
-  useKeybindCommand("edit.newFolder", newFolderInGrid, creationKeys);
 
   if (!projectDocument) {
     return (

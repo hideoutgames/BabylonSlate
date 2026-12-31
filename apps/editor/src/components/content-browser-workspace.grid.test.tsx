@@ -1304,6 +1304,24 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(renameAsset).not.toHaveBeenCalled();
   });
 
+  it("opens New Asset from its key with the focus outside, only while the Content Browser shows", async () => {
+    installRegistry([texture(0)]);
+    let shown = false;
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: () => shown });
+    try {
+      render(<KeybindProvider><button>Content</button><ContentBrowserWorkspace /></KeybindProvider>);
+      const tab = screen.getByRole("button", { name: "Content" });
+      tab.focus();
+      const press = () => fireEvent.keyDown(tab, { key: "n", code: "KeyN", altKey: true });
+      expect(press()).toBe(true);
+      shown = true;
+      expect(press()).toBe(false);
+      expect(await screen.findByTestId("new-asset-type-menu")).toBeTruthy();
+    } finally {
+      delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility;
+    }
+  });
+
   it("renames in the dialog when a search hides the selected tile", async () => {
     const asset = texture(0);
     installRegistry([asset, texture(1)]);
