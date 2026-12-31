@@ -57,11 +57,7 @@ async function play(options: {
   graph: LogicGraph;
   navmesh: Uint8Array | null;
   agent?: boolean;
-  /** The walker's Nav Agent Height; 2 m when not given. */
-  agentHeight?: number;
-  /** Components the walker has beside its Nav Agent. */
-  components?: SerializedActor["components"];
-  start?: { x: number; y?: number; z: number };
+  start?: { x: number; z: number };
   ticks?: number;
   /** Placed beside the walker. */
   actors?: SerializedActor[];
@@ -74,10 +70,9 @@ async function play(options: {
     name: "Nav", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
     actors: [createActor("walker", "Walker", {
       classId: "Hero",
-      transform: { position: [options.start?.x ?? -4 * M, options.start?.y ?? 0, options.start?.z ?? -4 * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      transform: { position: [options.start?.x ?? -4 * M, 0, options.start?.z ?? -4 * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       components: options.agent === false ? [] : [
-        { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: options.agentHeight ?? 2 * M, maxSpeed: 3.5 * M } },
-        ...(options.components ?? []),
+        { id: "nav", classId: "NavAgentComponent", properties: { radius: 0.5 * M, height: 2 * M, maxSpeed: 3.5 * M } },
       ],
     }), ...(options.actors ?? [])],
   };
@@ -161,117 +156,6 @@ describe("Move to's On Finished and Result", () => {
     });
 
     expect(summary(lines)).toEqual(["Then: None", "Finished: Failed"]);
-  });
-
-  describe("with a floor 3.5 m above the ground", () => {
-    const quad = (x0: number, x1: number, y0: number, y1: number, half: number) => ({
-      positions: [x0, y0, -half, x1, y1, -half, x1, y1, half, x0, y0, half].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
-    });
-    const low = quad(-10, 10, 0, 0, 10), high = quad(-3, 2.1, 3.5, 3.5, 2);
-    const overhead = { x: 0, y: 3.5 * M, z: 0 };
-
-    it("finishes Failed right under a destination no route leads up to", async () => {
-      const lines = await play({
-        graph: beginPlayGraph([moveTo("move", overhead, "Finished")]), start: { x: 0, z: 0 }, warnings: true,
-        navmesh: await generateNavMesh(mergeNavBakeMeshes([low, high])),
-      });
-      expect(summary(lines)).toEqual(["warning: nav.unreachable", "Then: None", "Finished: Failed"]);
-    });
-
-    it("walks up a ramp to a destination overhead, and finishes Success there", async () => {
-      let y = 0;
-      const lines = await play({
-        graph: beginPlayGraph([moveTo("move", overhead, "Finished")]), start: { x: 0, z: 0 }, warnings: true, ticks: 900,
-        navmesh: await generateNavMesh(mergeNavBakeMeshes([low, high, quad(2, 8, 3.5, 0, 2)])),
-        during: (runtime) => { y = runtime.getWorld().findActor("walker")!.transform.position.y; },
-      });
-      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
-      expect(lines[1]!.tick).toBeGreaterThan(200);
-      expect(y).toBeGreaterThan(3 * M);
-    });
-  });
-
-  describe("for an actor with a Dynamic Rigid Body", () => {
-    const solid = (id: string, y: number, scale: [number, number, number]): SerializedActor => createActor(id, id, {
-      transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale },
-      components: [{ id: `${id}-volume`, classId: "BlockingVolumeComponent", properties: {} }],
-    });
-    /** What the body lands on where the navmesh lies: 1 m thick, its top at height 0. */
-    const floor = solid("floor", -0.5 * M, [20, 1, 20]);
-    /** A ball 0.6 m across whose lowest point is the actor's origin. */
-    const body = (gravityScale: number): SerializedActor["components"] => [
-      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale } },
-      {
-        id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.3 * M }, friction: 0 },
-        transform: { position: [0, 0.3 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      },
-    ];
-    /** The walker's height in each tick. */
-    const heights = (y: number[]) => (runtime: ReturnType<typeof createInProcessRuntime>, tick: number) => {
-      y[tick] = runtime.getWorld().findActor("walker")!.transform.position.y;
-    };
-
-    it("lets a drone that hovers 3 m over the navmesh without gravity arrive, and patrol on from On Finished", async () => {
-      const x: number[] = [], y: number[] = [];
-      const first = moveTo("first", at(0), "First");
-      const second = moveTo("second", at(4 * M, 4 * M), "Second");
-      const lines = await play({
-        graph: beginPlayGraph([first, second], [edge("first-finished", "execOut", "second", "execIn")]), navmesh: ground,
-        start: { x: -4 * M, y: 3 * M, z: 0 }, components: body(0), actors: [floor],
-        during: (runtime, tick) => {
-          heights(y)(runtime, tick);
-          x[tick] = runtime.getWorld().findActor("walker")!.transform.position.x;
-        },
-      });
-
-      expect(summary(lines)).toEqual(["Then: None", "First: Success", "Then: None", "Second: Success"]);
-      // It flew both legs, 4 m and then over 5 m at 3.5 m/s, and never came down.
-      expect(lines[3]!.tick - lines[1]!.tick).toBeGreaterThan(60);
-      expect([Math.min(...y), Math.max(...y)]).toEqual([3 * M, 3 * M]);
-      // The first leg ended in the very tick that brought its agent within 0.75 m of the destination, without a wait.
-      // `x` holds where the body was before each tick; it follows its agent a tick behind, under 6 units at 3.5 m/s.
-      const finished = lines[1]!.tick;
-      expect(finished).toBeGreaterThan(40);
-      expect(x[finished]).toBeLessThan(-0.75 * M);
-      expect(x[finished + 1]).toBeGreaterThan(-0.75 * M - 6);
-    });
-
-    it("finishes a body that falls onto its destination when it lands, and not before", async () => {
-      const y: number[] = [];
-      let bakedGround = Number.NaN;
-      const lines = await play({
-        graph: beginPlayGraph([moveTo("move", at(0.3 * M), "Finished")]), navmesh: ground, ticks: 150,
-        start: { x: 0, y: 3.5 * M, z: 0 }, components: body(1), agentHeight: 0.5 * M, actors: [floor],
-        during: (runtime, tick) => {
-          heights(y)(runtime, tick);
-          const { navigation } = runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation };
-          bakedGround = navigation.closestNavigablePoint(at(0))!.y;
-        },
-      });
-
-      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
-      // The baked ground lies a little over the floor it was baked from.
-      expect(bakedGround).toBeLessThan(0.5 * M);
-      // A fall of 3.5 m takes most of a second. On Finished runs in the tick that brings the body within 0.75 m of the
-      // ground; `y` holds the height before each tick.
-      const finished = lines[1]!.tick;
-      expect(finished).toBeGreaterThan(30);
-      expect(y[finished]! - bakedGround).toBeGreaterThan(0.75 * M);
-      expect(y[finished + 1]! - bakedGround).toBeLessThanOrEqual(0.75 * M);
-    });
-
-    it("finishes a body that comes to rest on a shelf 3 m over its destination, which it will never land on", async () => {
-      const y: number[] = [];
-      const lines = await play({
-        graph: beginPlayGraph([moveTo("move", at(0.3 * M), "Finished")]), navmesh: ground, ticks: 200,
-        start: { x: 0, y: 3.6 * M, z: 0 }, components: body(1), actors: [floor, solid("shelf", 2.9 * M, [2, 0.2, 2])], during: heights(y),
-      });
-
-      expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
-      // Not while it fell the 0.6 m to the shelf, and it is still up there.
-      expect(lines[1]!.tick).toBeGreaterThan(20);
-      expect(y.at(-1)! / M).toBeCloseTo(3, 1);
-    });
   });
 
   it("finishes the first move Aborted when a second Move to supersedes it, and the second with Success", async () => {

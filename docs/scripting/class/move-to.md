@@ -27,7 +27,7 @@ Sends an actor toward a destination along the navigation mesh.
 | Result | When |
 | --- | --- |
 | **None** | The move has not finished yet. **Out** always sees this. |
-| **Success** | The actor arrived within 75 units (0.75 m) of the destination, height included: right under a destination on the floor above, it has not arrived. |
+| **Success** | The actor arrived within 75 units (0.75 m) of the destination. |
 | **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
 | **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
 
@@ -40,7 +40,6 @@ Sends an actor toward a destination along the navigation mesh.
   - The scene has no baked navigation mesh.
   - The destination is farther from the mesh than 400 units (4 m).
   - The actor is not standing on the mesh.
-- An actor with a Dynamic [Rigid Body](../../components/rigid-body.md) that is still falling onto the destination has not arrived: **On Finished** runs once it is within its Nav Agent's **Height** of the ground, or within 75 units when Height is smaller. An actor that hovers over the mesh, such as a drone with a **Gravity Scale** of 0, arrives as soon as it is over the destination. One that gravity pulls but that has stopped coming down, for example on a ledge over the destination, arrives half a second (30 ticks) after it stopped.
 - A scene holds up to 128 Nav Agents. For one more, **On Finished** runs with **Failed** too, without a warning.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops. When you repeat **Move to** toward a moving target, the warning can come up to 30 ticks (half a second) after the target loses its route.
 - The same happens when a Dynamic [NavMesh Blocker](../../components/nav-mesh-blocker.md) or [Add Obstacle](add-obstacle.md) closes the way, or the destination itself, while the actor walks. If the way opens again within half a second after the actor stopped, it goes on instead. After **Failed**, it stays where it is until the next Move to, even when the way opens.
