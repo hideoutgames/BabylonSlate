@@ -6,7 +6,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { normalizeShadowSettings, type ShadowProfile } from "@haptic/core";
+import { normalizeShadowSettings, UNITS_PER_METRE, type ShadowProfile } from "@haptic/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { CASCADE_LOG_ANCHOR, cascadeSplit, type CascadeSplitInput } from "./cascade-split";
 import { lightsDebugText, type RenderDiagnostics } from "./render-diagnostics";
@@ -66,6 +66,27 @@ describe("cascadeSplit", () => {
     const low = cascadeSplit({ ...VIEW, distance, cascades, tile: mapSize, anchor: CASCADE_LOG_ANCHOR });
     expect(low).toMatchObject({ minDistance: 0, lambda: 0.7, firstEnd: null });
     low.ends.forEach((end, index) => expect(end / 100).toBeCloseTo([8.67, 22.04, 80][index]!, 1));
+  });
+
+  it.each<[string, number, number, number[]]>([
+    // Stretched, the first cascade would end at 7.27 m, the mix's at 6.39.
+    ["keeps the mix over a Custom Shadow Distance of 80 m", 80, 0.7, [6.39, 13.99, 28.54, 80]],
+    // Here it ends at 7.68 m, the mix's at 7.92.
+    ["keeps the log split over one of 100 m", 100, 1, [7.68, 14.14, 37.61, 100]],
+  ])("%s with Medium's four cascades: whichever ends the first one nearer", (_, metres, lambda, ends) => {
+    const { distance, cascades, mapSize } = normalizeShadowSettings({ profile: "medium", distance: metres * UNITS_PER_METRE });
+    const split = cascadeSplit({ ...VIEW, distance, cascades, tile: mapSize, anchor: CASCADE_LOG_ANCHOR });
+    expect(split.lambda).toBe(lambda);
+    expect(split.ends).toHaveLength(4);
+    split.ends.forEach((end, index) => expect(end / UNITS_PER_METRE).toBeCloseTo(ends[index]!, 1));
+  });
+
+  it("ends the first cascade no farther than half way, in the logarithm, to the second's end where a far near plane keeps the log split over a short range", () => {
+    // Hand-derived: the log split's ends are 2 · 16.5^((i + 1) / 4) m; half way between its first two, 2 · 16.5^(3 / 8).
+    // 1.445 times the first, 5.82 m, would lie past the mix's 5.73, and the split would fall back to it.
+    const { firstEnd, ends } = cascadeSplit({ ...VIEW, near: 1.99 * UNITS_PER_METRE, distance: 33 * UNITS_PER_METRE, cascades: 4, tile: 2048, anchor: CASCADE_LOG_ANCHOR });
+    expect(firstEnd! / UNITS_PER_METRE).toBeCloseTo(5.722, 2);
+    expect(ends[1]! / UNITS_PER_METRE).toBeCloseTo(8.124, 2);
   });
 
   it("leaves a single cascade's end", () => {
