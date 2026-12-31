@@ -8,7 +8,7 @@ import { createTestEngine } from "./test-support/test-engine";
 import { unlitBinding } from "./unlit-material-blocks";
 import { isUnlitMaterial } from "./unlit-material";
 import { createText2DMesh, updateText2DAppear, updateText2DLetterPoses } from "./text2d-mesh";
-import { applyAssignMaterial, applyAssignMesh, applyComponentTransformsCommand, applyOverlayVisualStyleCommand, applyText2DAppearCommand, createSnapshotSceneBinding, createPlayMesh, playComponentMeshName, retirePlaySlot, type AssignMeshPart } from "./snapshot-apply";
+import { applyAssignMaterial, applyAssignMesh, applyComponentTransformsCommand, applyOverlayVisualStyleCommand, applyText2DAppearCommand, applyText2DEffectsPausedCommand, createSnapshotSceneBinding, createPlayMesh, playComponentMeshName, retirePlaySlot, type AssignMeshPart } from "./snapshot-apply";
 import { applyOverlayVisualStyle, overlayVisualStyle } from "./overlay-visual-style";
 import { openRenderChangeReader, RenderChange } from "./render-change-journal";
 import type { GlyphMetricsProvider } from "./text2d-layout";
@@ -442,4 +442,28 @@ it.each([
   say(2);
   say(3);
   expect(letter().y).toBeCloseTo(before.y);
+});
+
+it("holds an actor's letter effects while the game holds them, in a visual made again too, and goes on where they were", () => {
+  const { scene } = host();
+  const binding = createSnapshotSceneBinding();
+  const text2d = parseText2DProperties({ text: "[wave speed=2]AB[/wave]" }, { rich: true });
+  for (const slotId of [0, 1]) applyAssignMesh(scene, binding, { type: "assignMesh", slotId, primaryComponentId: "rich", meshKind: "2drichtext", meshAssetGuid: null, text2d });
+  const heights = (slotId: number) => binding.meshes.get(slotId)!.getChildMeshes().map((letter) => letter.position.y);
+  vi.spyOn(scene.getEngine(), "getDeltaTime").mockReturnValue(100);
+  const frame = () => { const before = [heights(0), heights(1)]; scene.onBeforeRenderObservable.notifyObservers(scene); return [heights(0), heights(1)].map((now, slotId) => now.some((y, index) => y !== before[slotId]![index])); };
+  expect(frame()).toEqual([true, true]);
+  applyText2DEffectsPausedCommand(binding, { type: "setText2DEffectsPaused", slotId: 0, paused: true });
+  expect(frame()).toEqual([false, true]);
+  const rebuilt = createPlayMesh(scene, 0, "2drichtext", null, binding);
+  const held = rebuilt.getChildMeshes().map((letter) => letter.position.y);
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  expect(rebuilt.getChildMeshes().map((letter) => letter.position.y)).toEqual(held);
+  applyText2DEffectsPausedCommand(binding, { type: "setText2DEffectsPaused", slotId: 0, paused: false });
+  expect(frame()).toEqual([true, true]);
+  // The slot's next actor starts with none held.
+  applyText2DEffectsPausedCommand(binding, { type: "setText2DEffectsPaused", slotId: 0, paused: true });
+  retirePlaySlot(binding, 0);
+  applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 0, primaryComponentId: "rich", meshKind: "2drichtext", meshAssetGuid: null, text2d });
+  expect(frame()).toEqual([true, true]);
 });

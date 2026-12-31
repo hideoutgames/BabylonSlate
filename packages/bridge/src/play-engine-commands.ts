@@ -7,6 +7,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setUIControl2D",
   "setText2DAppear",
   "setText2DLetterPoses",
+  "setText2DEffectsPaused",
   "setOverlayVisualStyle",
   "setSpriteLook",
   "setLight",

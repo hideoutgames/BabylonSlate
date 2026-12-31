@@ -227,6 +227,7 @@ import {
   applyPainter2DCommand,
   applyUIControl2DCommand,
   applyText2DAppearCommand,
+  applyText2DEffectsPausedCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
   applyLightCommand,
@@ -4182,6 +4183,10 @@ function initializeEngine(
           }
         }
         applyText2DAppearCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setText2DEffectsPaused") {
+        applyText2DEffectsPausedCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DLetterPoses") {

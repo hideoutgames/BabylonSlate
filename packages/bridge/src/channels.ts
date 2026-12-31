@@ -1371,6 +1371,11 @@ export type CommandMessage =
       componentId: string;
       progress: number;
     }
+  /**
+   * The built-in letter effects of an actor's 2D Rich Texts hold, or go on where they were: they hold while the game is
+   * paused (Set Game Paused) unless the actor ticks on pause. Sent when that changes; a slot starts with them going.
+   */
+  | { type: "setText2DEffectsPaused"; slotId: number; paused: boolean }
   /** Scripted Rich Text letter poses (`TEXT2D_LETTER_POSE_STRIDE` numbers per reveal character); empty puts every letter at rest. */
   | {
       type: "setText2DLetterPoses";

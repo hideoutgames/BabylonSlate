@@ -107,6 +107,26 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
     this.layoutRevisionValue++;
   }
 
+  /** Actors whose texts' built-in letter effects, which the view animates, it was told to hold. */
+  private readonly heldEffects = new Set<Actor>();
+
+  /**
+   * Tells the view which actors' built-in letter effects hold: those of every 2D Rich Text whose actor `holds` (the game
+   * is paused and the actor does not tick then). `send` returns whether the actor has a visual to tell of; one that has
+   * none yet is told of later.
+   */
+  syncHeldEffects(world: World, gamePaused: boolean, holds: (actor: Actor) => boolean, send: (actor: Actor, held: boolean) => boolean): void {
+    for (const actor of this.heldEffects) {
+      if (gamePaused && !actor.destroyed && holds(actor)) continue;
+      this.heldEffects.delete(actor);
+      if (!actor.destroyed) send(actor, false);
+    }
+    if (!gamePaused) return;
+    for (const actor of componentOwners(world, "2DRichTextComponent")) {
+      if (!actor.destroyed && !this.heldEffects.has(actor) && holds(actor) && send(actor, true)) this.heldEffects.add(actor);
+    }
+  }
+
   bind(host: Text2DAppearHost): void {
     this.host = host;
     this.letters.bind(host);
@@ -259,7 +279,9 @@ export class Text2DAppearRuntime implements RuntimeSubsystem {
 
   /** A released slot's owner forgets its reveal state. */
   releaseSlot(_slotId: number, owner: Actor | undefined): void {
-    if (owner) for (const component of owner.components) this.remove(component);
+    if (!owner) return;
+    this.heldEffects.delete(owner);
+    for (const component of owner.components) this.remove(component);
   }
 
   /** The drawn text changed without a variable write: the letter scripts read it again (the reveal on `refresh`). */

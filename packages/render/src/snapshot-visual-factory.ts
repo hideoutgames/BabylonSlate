@@ -526,7 +526,7 @@ export function createPlayMesh(
     const shown = rich ? binding?.meshes.get(slotId) : undefined;
     return createText2DMesh(scene, name, props ?? {}, binding, {
       rich,
-      isPaused: () => binding?.paused === true,
+      isPaused: () => binding?.paused === true || binding?.heldText2DEffects.has(slotId) === true,
       replaces: shown?.name === name ? shown : shown?.getChildMeshes(false, (node) => node.name === name)[0] as Mesh | undefined,
       bitmapLimits: { retainedBytes: retainedBitmapBytes ?? text2DBitmapBytes(binding?.meshes.get(slotId)) },
     });

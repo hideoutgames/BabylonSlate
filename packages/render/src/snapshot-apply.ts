@@ -107,6 +107,7 @@ export {
   firstLightOf,
   applyBackgroundBlurCommand,
   applyText2DAppearCommand,
+  applyText2DEffectsPausedCommand,
   applyText2DLetterPosesCommand,
   applyUIControl2DCommand,
   applyPainter2DCommand,
@@ -218,6 +219,7 @@ export function retirePlaySlot(
   binding.skyboxProps.delete(slotId);
   binding.text3dProps.delete(slotId);
   binding.text2dProps.delete(slotId);
+  binding.heldText2DEffects.delete(slotId);
   binding.overlayPanelProps.delete(slotId);
   binding.lights.get(slotId)?.dispose();
   binding.lights.delete(slotId);
