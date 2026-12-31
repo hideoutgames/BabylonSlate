@@ -27,6 +27,6 @@ Moves and turns the actor at once, without sweeping through what lies between.
 - Leave **Target** unconnected to use the actor running the graph; the pin shows **Self**.
 - Location and rotation are relative to the parent for an attached actor, as [Set Actor Location](set-actor-location.md) is.
 - A physics body, and a [Movement](../../components/movement.md) character, keeps its velocity unless **Reset Velocity** is on. Turn it on for a respawn, or a character that fell goes on falling as fast. A Movement character still follows its input: call its **Stop Immediately** to clear that too.
-- A Kinematic Rigid Body appears at the new place without pushing what lies between, and leaves what stood on it behind.
-- Play draws moving actors smoothly between frames. A teleported actor skips that smoothing and is drawn at its destination at once, so use **Teleport** rather than [Set Actor Location](set-actor-location.md) for an instant move such as a respawn.
+- A Kinematic Rigid Body, and each one attached to it, appears at the new place without pushing what lies between, and leaves what stood on it behind.
+- Play draws moving actors smoothly between frames. A teleported actor skips that smoothing and is drawn at its destination at once, so use **Teleport**, or the **Teleport** checkbox of [Set Actor Location](set-actor-location.md), for an instant move such as a respawn.
 - If **Target** is empty when the node runs, nothing happens and an error is logged.

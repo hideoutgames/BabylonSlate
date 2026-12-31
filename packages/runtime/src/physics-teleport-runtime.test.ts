@@ -18,7 +18,7 @@ const script: CompiledScript = {
     "  ctx.setVariable('immediateHit', ctx.lineTrace({ x: 8, y: 2, z: 0 }, { x: 8, y: -2, z: 0 }).hit);",
     "}",
     "export function reset(ctx) {",
-    "  ctx.setActorTransform(ctx.self, { position: { x: 12, y: 0, z: 0 } }, { velocity: 'reset' });",
+    "  ctx.teleportActor(ctx.self, { x: 12, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, true);",
     "}",
     "export function move(ctx) { ctx.moveCharacter(ctx.self, { x: 2, y: 0, z: 0 }); }",
   ].join("\n"),
