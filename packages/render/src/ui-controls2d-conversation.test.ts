@@ -25,9 +25,10 @@ type More = [id: string, classId: string, y: number, properties: Record<string, 
 /**
  * A game and its Play view as a worker joins them: what the view tells the game waits until `deliver`, and what the game
  * says in return reaches the view then. The layer holds one actor with a text field above a slider and what `more` adds;
- * `source` is its Class's script, whose functions `run` calls but for those `handlers` binds to events.
+ * `source` is its Class's script, whose functions `run` calls but for those `handlers` binds to events. With `atOnce` the
+ * game runs in the page, as where no worker can, and answers within the view's own call.
  */
-async function conversation(source: string, handlers: Handler[] = [], more: More[] = []) {
+async function conversation(source: string, handlers: Handler[] = [], more: More[] = [], atOnce = false) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: SIZE, renderHeight: SIZE, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 4 }));
   mockCubeTextureIO(engine);
@@ -44,7 +45,7 @@ async function conversation(source: string, handlers: Handler[] = [], more: More
   const sent: ViewControl[] = [];
   const runtimeRef: { current: RuntimeDriver | null } = { current: null };
   const port = runtimePort(() => null, () => runtimeRef.current);
-  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send: (control) => sent.push(control) }) });
+  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send: (control) => { if (atOnce && runtimeRef.current) port.send(control); else sent.push(control); } }) });
   const control = (id: string, classId: string, y: number, properties: Record<string, unknown>): SerializedComponent => ({ id, classId,
     properties: { width: 200, height: 40, ...properties }, transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
   const layer = createDefaultSceneLayer();
@@ -245,6 +246,18 @@ describe("controls and a game that hear each other late", () => {
     game.deliver();
     expect(game.component("field").getVariable("focused")).toBe(true);
     expect(game.editor()).not.toBeNull();
+  });
+
+  it("lets go of a control and goes back to it as well with a game in the page, which answers at once", async () => {
+    const game = await conversation(SCRIPT, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }], [], true);
+    game.tap(-60); game.tap(60);
+    expect([...game.focus("slider"), ...game.focus("field")]).toEqual([false, false, true, true]);
+    // Its Event On Focus Leave takes the focus back.
+    game.tap(0);
+    expect(game.focus("field")).toEqual([true, true]);
+    // The game is paused and takes no focus away.
+    game.runtime.pause(); game.tap(0);
+    expect(game.focus("field")).toEqual([true, true]);
   });
 
   it("works the control the game focused and the list it opened while the view was paused", async () => {

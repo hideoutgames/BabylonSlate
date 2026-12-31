@@ -306,14 +306,12 @@ export class UIControls2DInput {
     }
     this.pendingEdit = null;
     this.closeEditor("commit");
-    if (this.focused) {
-      if (!this.focused.visual.mesh.isDisposed()) {
-        this.expand(this.focused, false); this.focused.visual.setFocused(false);
-      }
-      this.event(this.focused, "blur");
-    }
+    const left = this.focused;
+    if (left && !left.visual.mesh.isDisposed()) { this.expand(left, false); left.visual.setFocused(false); }
+    // Before the `blur`: a game in the page answers it within the call, and may give that control the focus again.
     this.focused = target; this.unanswered = null;
     this.holdsFocus = target !== null && !this.refused.has(target.visual);
+    if (left) this.event(left, "blur");
     if (target) { target.visual.setFocused(this.holdsFocus); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
   }
 
