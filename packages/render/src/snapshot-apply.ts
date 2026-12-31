@@ -1,5 +1,6 @@
 import { setFogVolumesVisible } from "./fog-volumes";
 import { setDecalsVisible } from "./decal-pass";
+import { findSceneReflectionProbes } from "./reflection-probes";
 import { sampleSceneWaterFrame } from "./water-mesh";
 import { sampleCableFrame } from "./cable-mesh";
 import { frameClockMs } from "./frame-clock";
@@ -430,6 +431,7 @@ export function applySnapshotToScene(
   const hasUnheldIllumination = unheldIllumination.size > 0;
   const hasFogVolumes = binding.fogVolumes.size > 0;
   const hasDecals = binding.decals.size > 0;
+  const hasProbes = binding.reflectionProbes.size > 0;
   const hasSlotLightGroups = binding.areaLights.size > 0 || binding.lights2D.size > 0 || binding.occluders2D.size > 0;
   const iterCount = incremental ? snapshot.dirtyCount! : count;
   const dirtyRows = incremental ? snapshot.dirtyRows! : null;
@@ -444,6 +446,8 @@ export function applySnapshotToScene(
     if (fogVolumes) setFogVolumesVisible(scene, fogVolumes.actorId, visible);
     const decals = hasDecals ? binding.decals.get(actor.slotId) : undefined;
     if (decals) setDecalsVisible(scene, decals.actorId, visible);
+    const probes = hasProbes ? binding.reflectionProbes.get(actor.slotId) : undefined;
+    if (probes) findSceneReflectionProbes(scene)?.setVisible(probes.actorId, visible);
     if (hasSlotLightGroups) {
       const areaLights = binding.areaLights.get(actor.slotId);
       areaLights?.setWorld(mesh.getWorldMatrix());

@@ -8236,6 +8236,32 @@ describe("Play createEngine view", () => {
     expect([isStatic(4), isStatic(7)]).toEqual([true, true]);
   });
 
+  it("draws a static actor live in a Moving Actors Mirror from when a script moved it", () => {
+    const engine = sharedEngine(), { handle } = playHandle(engine);
+    handle.applySceneEnvironment({ ...createDefaultScene(), actors: ["door", "wall"].map((id) =>
+      createActor(id, id, { classId: "MeshActor", components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: {} }] })) });
+    for (const [slotId, actorGuid] of [[4, "door"], [5, "wall"]] as const) {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid, classId: "MeshActor" });
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid, meshAssetGuid: null, meshKind: "box" });
+    }
+    let frameId = 0;
+    /** Shows a frame with the door at each `x` in turn; whether a Mirror leaves the door and the wall out of it. */
+    const still = (...doorAt: number[]) => doorAt.map((x) => {
+      const snapshot = new Float32Array(snapshotFloatCount(8));
+      frameId += 1;
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 2, scriptMs: 0, physicsMs: 0 });
+      for (const [row, slotId, at] of [[0, 4, x], [1, 5, 200]] as const) writeActorSlot(snapshot, row, { slotId, flags: SNAPSHOT_FLAG_VISIBLE,
+        position: { x: at, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      handle.pushSnapshot(snapshot);
+      engine._renderFrame();
+      handle.scene.incrementRenderId();
+      return [4, 5].map((slotId) => isSceneStaticMesh(handle.scene, handle.scene.getMeshByName(`actor-${slotId}`)!));
+    });
+    expect(still(0, 0)).toEqual([[true, true], [true, true]]);
+    // It moves, and stays an actor that moves once it stands again.
+    expect(still(80, 80, 0)).toEqual([[false, true], [false, true], [false, true]]);
+  });
+
   it("forgets a despawned actor's reflection probes before another actor reuses its slot", () => {
     const { handle } = playHandle(sharedEngine());
     const probes = reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: {} }]);
