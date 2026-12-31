@@ -96,6 +96,8 @@ export function GlobalSearchDialog({
       : (list.find((entry) => entry.id === activeId) ?? list[0]);
   const activeEntry = activeIn(entries, shownNeedle);
   const openResult = (entry: SearchEntry) => {
+    // A built-in class is listed for reference: it has no asset to open.
+    if (entry.target.kind === "class" && !entry.target.path) return;
     // A Scene that fails to load says so in its own dialog; any other asset's failure is said here.
     openSearchResult(entry).catch((error: unknown) => {
       // Closed, or its asset deleted, while it loaded.
@@ -256,6 +258,7 @@ export function GlobalSearchDialog({
                       }
                       role="option"
                       aria-selected={entry.id === activeEntry?.id}
+                      aria-disabled={entry.target.kind === "class" && !entry.target.path ? true : undefined}
                       tabIndex={-1}
                       variant="ghost"
                       className="global-search-result min-h-[var(--touch-control)] w-full justify-between gap-2 text-left"

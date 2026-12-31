@@ -9,7 +9,7 @@ const hits: SearchEntry[] = Array.from({ length: 40 }, (_, index) => ({
   kind: "class",
   label: `Hit ${index}`,
   keywords: ["hit"],
-  target: { kind: "class", classId: `Hit${index}` },
+  target: { kind: "class", classId: `Hit${index}`, path: `assets/Hit${index}.class.hasset`, guid: `hit-${index}` },
 }));
 
 const searchState = vi.hoisted(() => ({
@@ -65,6 +65,17 @@ describe("GlobalSearchDialog", () => {
     expect(queryByTestId("global-search-open-error")).toBeNull();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it("stays open on a built-in class, which has nothing to open", () => {
+    const onOpenChange = vi.fn();
+    searchState.results = () => [{ id: "class:GameInstance", kind: "class", label: "GameInstance", description: "Engine class", keywords: [], target: { kind: "class", classId: "GameInstance" } }];
+    const { getByTestId } = render(<GlobalSearchDialog open onOpenChange={onOpenChange} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "game" } });
+    fireEvent.keyDown(getByTestId("global-search-query"), { key: "Enter" });
+    fireEvent.click(getByTestId("global-search-item-class:GameInstance"));
+    expect(searchState.openSearchResult).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("gives focus back to what had it when closed", async () => {
