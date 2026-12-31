@@ -22,7 +22,7 @@ export type SceneLayerControlEvent = {
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
 type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "press" | "drag" | "edit"; x: number; y: number; startX: number; startY: number; selectionAnchor?: number;
-  /** A press on an open list that has more options than it shows: a drag of a row or more scrolls it, and then picks none. */
+  /** A press on an open list that has more options than it shows: a drag of half a row or more scrolls it, and then picks none. */
   list?: { y: number; first: number; scrolled: boolean } };
 
 /** SceneLayer control capture plus an invisible native editor for IME/mobile keyboards. */
