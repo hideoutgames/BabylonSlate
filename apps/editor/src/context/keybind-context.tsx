@@ -15,12 +15,12 @@ import {
   chordStartsWith,
   isApplePlatform,
   keepsNativeEditing,
+  KEY_SEQUENCE_TIMEOUT_MS,
   type KeyChord,
 } from "@haptic/editor-kit";
 import { forgetLastUsedGraph, GraphKeybindsContext, type GraphKeybinds } from "@haptic/graph-ui";
 import {
   editorCommand,
-  KEY_SEQUENCE_TIMEOUT_MS,
   resolveKeybinds,
   type EditorCommandDefinition,
   type EditorCommandId,

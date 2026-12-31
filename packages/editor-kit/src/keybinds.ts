@@ -85,6 +85,9 @@ function formatChord(parsed: ParsedChord): KeyChord {
   return [...parsed.modifiers, parsed.key].join("+");
 }
 
+/** How long a multi-step shortcut, or its recording, waits for the next step. */
+export const KEY_SEQUENCE_TIMEOUT_MS = 1500;
+
 /** The single-key steps of a chord, in order; one step for ordinary chords. */
 export function chordSteps(chord: KeyChord): KeyChord[] {
   return chord.trim().split(/\s+/).filter(Boolean);

@@ -86,6 +86,7 @@ export {
   chordSteps,
   describeChord,
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   normalizeChord,
   parseChord,
   type ChordModifier,

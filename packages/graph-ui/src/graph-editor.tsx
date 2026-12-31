@@ -55,6 +55,7 @@ import { graphToolbarOverflow } from "./graph-toolbar-layout";
 import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   AssetOpenProvider,
   documentationMenuItem,
   doubleTapWindowMs,
@@ -63,6 +64,7 @@ import {
   useEditorReadOnly,
   type DocumentationNodeGraph,
   type DocumentationTarget,
+  type KeyChord,
   type NestedMenuItem,
   useDensityScale,
 } from "@haptic/editor-kit";
@@ -234,7 +236,7 @@ import {
   lastUsedGraph,
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
-  graphCommandForEvent,
+  graphKeyPress,
   type GraphCommand,
 } from "./graph-keybinds";
 import {
@@ -4878,6 +4880,7 @@ function GraphEditorCanvas({
   const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
     const options = docsHost?.selectionKey(event);
     if (!docsHost || !options) return null;
+    if (event.repeat) return false;
     const first = graphStateRef.current.nodes.find((node) => node.selected);
     const target = first ? docsTargetOfNode(first.id) : null;
     if (!target || !docsHost.canOpen(target)) return false;
@@ -4911,13 +4914,22 @@ function GraphEditorCanvas({
       else engaged = false;
     };
     const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engage(); };
+    // The steps so far of a shortcut that has more.
+    let pending: KeyChord | null = null;
+    let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+    const waitForStep = (steps: KeyChord | null) => {
+      clearTimeout(pendingTimer);
+      pending = steps;
+      if (steps) pendingTimer = setTimeout(() => { pending = null; }, KEY_SEQUENCE_TIMEOUT_MS);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (event.defaultPrevented || event.isComposing) return;
-      if (!engaged) {
-        const wide = lastUsedGraph.canvas === root ? graphCommandForEvent(event, bindings) : null;
-        if (!wide || !LAST_USED_GRAPH_COMMANDS.has(wide)) return;
-      }
+      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
+      const press = graphKeyPress(event, bindings, pending, (command) =>
+        (engaged || LAST_USED_GRAPH_COMMANDS.has(command)) && (!locked || READ_ONLY_GRAPH_COMMANDS.has(command)));
+      if (!press) return;
+      if (!engaged && (lastUsedGraph.canvas !== root || (!press.command && !press.pending))) return;
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
@@ -4935,22 +4947,30 @@ function GraphEditorCanvas({
         node.firstElementChild?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left + 8, clientY: top + 8 }));
         return;
       }
-      const command = graphCommandForEvent(event, bindings);
-      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
-      if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
         if (dialog && !dialog.contains(root)) return;
       }
       if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+      // A held key runs its command once, and neither goes on in a shortcut nor abandons it.
+      if (event.repeat && (pending || press.pending || press.command)) {
+        event.preventDefault();
+        return;
+      }
+      waitForStep(press.pending);
+      if (press.pending) {
+        event.preventDefault();
+        return;
+      }
       // The documentation key is the graph's even with nothing to open: the browser's own Help is never wanted here.
-      if (command ? run(command) : docs(event) !== null) event.preventDefault();
+      if (press.command ? run(press.command) : docs(event) !== null) event.preventDefault();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      waitForStep(null);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("keydown", onKeyDown);

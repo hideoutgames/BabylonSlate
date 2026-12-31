@@ -4,6 +4,7 @@ import {
   chordFromClick,
   chordFromEvent,
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   ShortcutKeys,
   type KeyChord,
 } from "@haptic/editor-kit";
@@ -25,7 +26,6 @@ import {
   EDITOR_COMMAND_CATEGORIES,
   EDITOR_COMMANDS,
   editorCommand,
-  KEY_SEQUENCE_TIMEOUT_MS,
   keybindConflicts,
   resolveKeybinds,
   withKeybindOverride,
