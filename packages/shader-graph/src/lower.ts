@@ -1,3 +1,4 @@
+import { APPEND_VECTOR_TYPE } from "./append-vector";
 import { fnv1a } from "@haptic/core";
 import {
   isNamedRerouteDeclarationType,
@@ -633,6 +634,9 @@ function lowerWithinBudget(
         propertyVector(node, constantType),
       );
     }
+
+    // Its operands' widths decide its code, and a wired one does not say its own.
+    if (node.type === APPEND_VECTOR_TYPE) properties.widths = definition.inputs.map((pin) => pin.type.kind);
 
     const operation: MaterialOperation = {
       id,

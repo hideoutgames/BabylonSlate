@@ -337,6 +337,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.stageMismatch` | A node that runs per pixel feeds **World Position Offset**. Use another node for the offset. |
 | `material.capability` | A node needs a feature this device does not have. Use another node. |
 | `material.missingTexture` | A Texture is gone or did not load. Choose another Texture, or reimport it. |
+| `material.appendVector` | An Append Vector joins more than 4 channels. Take fewer with **Component Mask** or **Swizzle** first. |
 | `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
 | `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |

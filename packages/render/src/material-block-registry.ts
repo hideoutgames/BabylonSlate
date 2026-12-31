@@ -3,7 +3,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
-import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, type Formula, type FormulaHelper } from "./formula-block";
+import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, type Formula, type FormulaHelper } from "./formula-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -914,6 +914,13 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     difference.outputs.out!.connectTo(absolute.inputs.value!);
     return { blocks: [...difference.blocks, ...absolute.blocks], inputs: difference.inputs, outputs: absolute.outputs };
   },
+  "vector.append": ({ name, operation }) => {
+    const [a, b] = operation.properties.widths as [MaterialValueType, MaterialValueType];
+    return formulaBlock(name, { a, b }, operation.resolvedType, (first, second) => `${operation.resolvedType}(${first}, ${second})`);
+  },
+  "vector.deriveNormalZ": ({ name }) => formulaBlock(name, { xy: "vec2" }, "vec3", (xy) => `vec3(${xy}, sqrt(max(1.0 - dot(${xy}, ${xy}), 0.0)))`),
+  "vector.rotateAboutAxis": ({ name }) => formulaBlock(name, { axis: "vec3", angle: "float", pivot: "vec3", position: "vec3" }, "vec3",
+    (axis, angle, pivot, position) => `hapticRotateAboutAxis(${axis}, ${angle}, ${pivot}, ${position})`, ROTATE_ABOUT_AXIS),
   "vector.length": (context) => {
     if (context.operation.resolvedType === "float") return trigonometry(TrigonometryBlockOperations.Abs)(context);
     const { name } = context;

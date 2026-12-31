@@ -26,6 +26,14 @@ const ROWS: Row[] = [
     [`If ${a} against ${b}`, one("logic.if", { a: [a], b: [b], greater: [0.2], equal: [0.5], less: [0.8] }, [0, 1]), [expected, expected, expected]]),
   ["If without A = B", one("logic.if", { a: [1], b: [1], greater: [0.2], less: [0.8] }, [0, 1]), [0.2, 0.2, 0.2]],
   ["If of colors", { nodes: [["yes", "const.vec3", { value: [0.1, 0.4, 0.9] }], ["node", "logic.if", { a: [1] }]], wires: [["yes", "out", "node", "greater"]], read: ["node", "out"], range: [0, 1] }, [0.1, 0.4, 0.9]],
+  ["Append Vector, a Vector2 and a Float", { nodes: [["xy", "const.vec2", { value: [0.2, 0.4] }], ["node", "vector.append", { b: [0.9] }]], wires: [["xy", "out", "node", "a"]], read: ["node", "out"], range: [0, 1] }, [0.2, 0.4, 0.9]],
+  ["Append Vector, a Float and a Vector2", { nodes: [["yz", "const.vec2", { value: [0.2, 0.4] }], ["node", "vector.append", { a: [0.9] }]], wires: [["yz", "out", "node", "b"]], read: ["node", "out"], range: [0, 1] }, [0.9, 0.2, 0.4]],
+  ["Derive Normal Z", one("vector.deriveNormalZ", { xy: [0.6, -0.48] }, [-1, 1]), [0.6, -0.48, Math.sqrt(1 - 0.36 - 0.2304)]],
+  ["Derive Normal Z past the edge", one("vector.deriveNormalZ", { xy: [1, 1] }, [-1, 1]), [1, 1, 0]],
+  // A quarter turn about up takes +Z to +X, as cross(up, z) points, so the offset from (0, 0, 1) is (1, 0, -1).
+  ["Rotate About Axis", one("vector.rotateAboutAxis", { axis: [0, 1, 0], angle: [90], position: [0, 5, 1] }, [-2, 2]), [1, 0, -1]],
+  ["Rotate About Axis round a pivot", one("vector.rotateAboutAxis", { axis: [0, 0, 1], angle: [180], pivot: [1, 0, 0], position: [2, 0, 7] }, [-4, 4]), [-2, 0, 0]],
+  ["Rotate About Axis, a whole turn", one("vector.rotateAboutAxis", { angle: [360], position: [3, 2, 1] }, [-1, 1]), [0, 0, 0]],
   ...[0.25, 0.75].flatMap((value): Row[] => [
     blend("blendColorBurn", value, (a, b) => 1 - (1 - a) / b),
     blend("blendColorDodge", value, (a, b) => a / (1 - b)),

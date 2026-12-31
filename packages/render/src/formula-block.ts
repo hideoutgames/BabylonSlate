@@ -70,3 +70,18 @@ export const CHANNEL_FORMULAS = {
 export const ifFormula = (equalWired: boolean): Formula => equalWired
   ? (a, b, greater, equal, less) => `(abs(${a} - ${b}) > 0.00001 ? (${a} >= ${b} ? ${greater} : ${less}) : ${equal})`
   : (a, b, greater, less) => `(${a} >= ${b} ? ${greater} : ${less})`;
+
+/**
+ * How far turning `position` about the axis through `pivot` moves it, for a World Position Offset. A positive angle
+ * turns as `cross(axis, position)` points. An axis of no length turns nothing.
+ */
+export const ROTATE_ABOUT_AXIS: FormulaHelper = {
+  name: "hapticRotateAboutAxis",
+  source: `vec3 hapticRotateAboutAxis(vec3 axis, float turn, vec3 pivot, vec3 position) {
+  vec3 unit = axis / max(length(axis), 1e-9);
+  vec3 arm = position - pivot;
+  arm -= unit * dot(unit, arm);
+  float angle = radians(mod(turn, 360.0));
+  return arm * (cos(angle) - 1.0) + cross(unit, arm) * sin(angle);
+}`,
+};

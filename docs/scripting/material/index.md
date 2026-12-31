@@ -127,14 +127,17 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Append Vector](append-vector.md) | Joins two values into one longer vector: the channels of A, then those of B. |
 | [Combine](combine.md) | Builds a Vector2, Vector3 or Color from separate Float values. |
 | [Cross Product](cross-product.md) | Returns the vector perpendicular to both A and B. |
+| [Derive Normal Z](derive-normal-z.md) | Works out the Z of a tangent-space normal from its X and Y. |
 | [Distance](distance.md) | Returns the straight-line distance between two Vector3 positions. |
 | [Dot Product](dot-product.md) | Returns the dot product of two Vector3 values. |
 | [Length](length.md) | Returns the length of a Vector3. |
 | [Normalize](normalize.md) | Scales a vector to a length of 1 without changing its direction. |
 | [Reflect](reflect.md) | Reflects Incident around Normal and returns the bounced direction. |
 | [Refract](refract.md) | Bends the Incident direction as it passes through a surface with the given Normal and Eta. |
+| [Rotate About Axis](rotate-about-axis.md) | Returns how far a position moves when it turns about an axis. |
 | [Split](split.md) | Splits a Vector2, Vector3 or Color into separate Float components. |
 | [Component Mask (X)](component-mask.md) | Extracts chosen components from a Vector4 and outputs them as a Float or a smaller vector. |
 | [Swizzle (XYZ)](swizzle.md) | Reorders or repeats the components of a vector. |

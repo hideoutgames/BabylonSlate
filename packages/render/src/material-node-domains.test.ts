@@ -42,6 +42,8 @@ function wire(graph: Graph, source: string, sourcePin: string, target: string, t
 /** The first output's pin id and type; Custom GLSL's come from its own interface. */
 function outputs(definition: Definition): { id: string; type: "float" | "vec2" | "vec3" | "vec4" | "texture" }[] {
   if (definition.type === "custom.glsl") return [{ id: "out", type: "float" }];
+  // Two unwired Floats together.
+  if (definition.type === "vector.append") return [{ id: "out", type: "vec2" }];
   // A generic output of unwired inputs is as narrow as their defaults: a Float.
   return definition.outputs.map(({ id, type }) => ({ id, type: type.kind === "generic" || type.kind === "wildcard" ? "float" : type.kind }));
 }
