@@ -243,6 +243,7 @@ A folder or path built while the game runs, for example joined from strings or r
 | Line Trace debug lines | Never drawn | Drawn when **Draw Debug** is on |
 | Stats display | None | Available |
 | Infinite Loop Detection | Off | Follows Project Settings |
+| Log nodes, warnings and errors in the browser's console | None | Written |
 
 Your own console commands work in both.
 
@@ -259,9 +260,9 @@ The restart begins the whole game again, so check what your game does before its
 
 ## When the game stops with an error
 
-If a packaged game cannot start, cannot prepare a scene whose files it has, or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
+If a packaged game cannot start, its game code stops for good, or a scene it has downloaded cannot be shown, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
 
-When a file of a scene the game changes to later cannot be downloaded, the game does not stop and shows no message: it goes on in the scene it was in. [Get Scene Loading Progress](../scripting/class/get-scene-loading-progress.md) says how a script can tell.
+When a file of a scene the game changes to later cannot be downloaded, the game does not stop and shows no message: it goes on in the scene it was in. With **Bundle Debugger** on, the browser's console says which file is missing. [Get Scene Loading Progress](../scripting/class/get-scene-loading-progress.md) says how a script can tell.
 
 An error in one of your scripts does not stop a running game, in **Play**, a Preview Build or a packaged game. Only a script caught in an infinite loop ends it, in a [build that detects them](#release-and-debugger-builds).
 

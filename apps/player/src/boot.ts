@@ -48,6 +48,7 @@ import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContaine
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { pageFileUrl } from "./build-id";
 import { loadFailureReason, requestedAssetNames } from "./asset-names";
+import { writeToBrowserConsole } from "./browser-log";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -214,15 +215,22 @@ export function startPlayer(options: PlayerBootOptions): PlayerBootHandle {
 }
 
 function initializePlayer(
-  options: PlayerBootOptions,
+  { onConsoleEvent: tellHost, ...given }: PlayerBootOptions,
   own: (cleanup: () => void) => () => void,
   releaseAll: () => unknown[],
   onViewReleased: (released: Promise<void>) => void,
   onGameEnding: (ended: Promise<void>) => void,
 ): PlayerBootHandle {
-  const { canvas, game } = options;
+  const { canvas, game } = given;
   own(() => game.dispose?.());
   const manifest: GameManifest = game.manifest;
+  const options: PlayerBootOptions = {
+    ...given,
+    onConsoleEvent: (command) => {
+      tellHost?.(command);
+      if (manifest.bundleDebugger && !given.previewDiagnostics) writeToBrowserConsole(command, manifest.assets);
+    },
+  };
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
@@ -446,7 +454,7 @@ function initializePlayer(
     console,
     (message, severity) => {
       if (runtime) runtime.reportLog(message, severity);
-      else options.onConsoleEvent?.({ type: "log", message, severity });
+      else options.onConsoleEvent?.({ type: "log", message, severity, native: true });
     },
   );
   const onWindowError = (event: ErrorEvent) =>
@@ -454,6 +462,7 @@ function initializePlayer(
       type: "log",
       message: event.error?.stack ?? event.message,
       severity: "error",
+      native: true,
     });
   const onRejection = (event: PromiseRejectionEvent) =>
     options.onConsoleEvent?.({
@@ -463,6 +472,7 @@ function initializePlayer(
           ? (event.reason.stack ?? event.reason.message)
           : String(event.reason),
       severity: "error",
+      native: true,
     });
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);

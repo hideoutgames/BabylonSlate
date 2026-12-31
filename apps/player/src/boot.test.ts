@@ -602,6 +602,32 @@ describe("player startup and Stop ownership", () => {
     expect(reported.map(({ code, message, count }) => [code, message, count ?? 1])).toEqual([["runtime.uncaught", "late is not a function", 1]]);
   });
 
+  it.each([
+    { name: "a debugger export writes them, each once", bundleDebugger: true, previewDiagnostics: false,
+      written: { error: ['[Script] Class "Door" was not found.', "late is not a function"], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "World" (assets/Levels/World.scene.hasset)'] } },
+    { name: "a release export stays silent, as an Unreal Shipping build does", bundleDebugger: false, previewDiagnostics: false, written: { error: [], warn: ["native"], log: [] } },
+    { name: "a Preview Build leaves them to the editor's Output Log and Session Report", bundleDebugger: true, previewDiagnostics: true, written: { error: [], warn: ["native"], log: [] } },
+  ])("what the game logs and gets wrong in the browser's console: $name", async ({ bundleDebugger, previewDiagnostics, written }) => {
+    const { game, canvas } = await fixture();
+    game.manifest.bundleDebugger = bundleDebugger;
+    const spies = { error: vi.spyOn(console, "error"), warn: vi.spyOn(console, "warn"), log: vi.spyOn(console, "log") };
+    for (const spy of Object.values(spies)) spy.mockImplementation(() => {});
+    sessions.push(startPlayer({ game, canvas, previewDiagnostics }));
+    const worker = TestWorker.instances[0]!;
+    const log = (severity: "log" | "warning" | "error", category: string, message: string) =>
+      worker.command({ channel: "command", payload: { type: "log", severity, category, message, frameId: 1 } });
+    log("error", "Script", 'Class "Door" was not found.');
+    // The same error for the Session Report, which says that it was logged; and one that no log line went with.
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.log", severity: "error", message: 'Class "Door" was not found.', frameId: 1, logged: true } });
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "late is not a function", frameId: 1 } });
+    log("warning", "Physics", "Too many bodies.");
+    log("log", "Script", "opened world");
+    // A console line of the game's own code, which the browser shows by itself: from the worker, and on the page.
+    log("warning", "console", "from the worker's console");
+    console.warn("native");
+    expect(Object.fromEntries(Object.entries(spies).map(([method, spy]) => [method, spy.mock.calls.map(([line]) => line as unknown)]))).toEqual(written);
+  });
+
   it("stops on a detected infinite loop and shows the script's stack", async () => {
     const { game, canvas, handle } = await backendFixture();
     vi.spyOn(console, "error").mockImplementation(() => {});
