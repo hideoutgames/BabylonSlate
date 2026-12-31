@@ -17,6 +17,7 @@ import {
 import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
 import { ResourceCache } from "./resource-cache";
 import { Occluder2DGroup } from "./light-2d-group";
+import { createPlayVisualBindings } from "./play-visual-bindings";
 import { applySnapshotToScene, createSnapshotSceneBinding } from "./snapshot-apply";
 import { createSpriteQuad } from "./sprite-quad";
 import { Light2DBlock } from "./unlit-lighting-blocks";
@@ -309,5 +310,22 @@ it("hides an actor's 2D shadow casters with it in Play", () => {
     applySnapshotToScene(scene, binding, { frameId, tickIndex: frameId, actorCount: 1, actors: [{ slotId: 0, flags, ...identityTransform() }] });
   }
   expect(hidden.mock.calls).toEqual([[false], [true], [false]]);
+  scene.dispose(); engine.dispose();
+});
+
+it("casts nothing from a caster made while its actor is hidden already, as when Set Actor Enable Collision turns its collision on", () => {
+  const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+  const scene = new Scene(engine), binding = createSnapshotSceneBinding();
+  const visuals = createPlayVisualBindings({ options: {}, scene, binding, animVisibility: { visualChanged: () => {} }, scheduler: { invalidate: () => {} } } as unknown as Parameters<typeof createPlayVisualBindings>[0]);
+  const show = (frameId: number, flags: number) => applySnapshotToScene(scene, binding, { frameId, tickIndex: frameId, actorCount: 1, actors: [{ slotId: 0, flags, ...identityTransform() }] });
+  add2DLight(scene, record({ radius: 10 }, 0, 0));
+  const map = shadowRowReader(scene);
+  bind2DLights(scene, { bindUniformBuffer: () => {} } as unknown as Effect);
+  const lit = () => { write2DLights(scene); return Number(map(256).toFixed(1)); };
+  show(0, 0);
+  visuals.applyCommand({ type: "setOccluders2D", slotId: 0, shapes: [{ closed: true, points: [3, -1, 5, -1, 5, 1, 3, 1] }] });
+  expect(lit()).toBe(1);
+  show(1, SNAPSHOT_FLAG_VISIBLE);
+  expect(lit()).toBe(0.5);
   scene.dispose(); engine.dispose();
 });
