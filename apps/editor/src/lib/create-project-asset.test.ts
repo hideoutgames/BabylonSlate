@@ -382,6 +382,8 @@ describe("createProjectAsset for Code", () => {
     const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     expect(registry.isUnsaved(created.path)).toBe(true);
     expect(created.header.payload).toMatchObject({ codeClassName: "Door" });
+    // The `.ts` is the only copy of the source.
+    expect(created.header.payload).not.toHaveProperty("source");
     // The settings from the unsaved `.code.hasset`, the source from its unsaved `.ts`.
     const read = await readCodeAsset(registry.storageFor("project"), created.path);
     expect(read.source).toContain("export default class Door extends Actor");
