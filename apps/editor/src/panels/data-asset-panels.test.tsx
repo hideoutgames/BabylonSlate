@@ -125,6 +125,52 @@ it.each<{ column: string; field: { typeId: string; typeClassId?: string; default
   expect(rowIds()).toEqual(["last", "middle", "first"].map((id) => `data-tree-entry-${id}`));
 });
 
+it("shows and finds a collection's items and a Structure's fields by their names, never as stored data", () => {
+  state.assets.push(
+    indexed("element", "Element", "Enum", { kind: "enum", members: [{ id: "m7", name: "Fire" }, { id: "m8", name: "Ice" }] }),
+    indexed("guid-77", "Ember", "Texture", {}),
+    indexed("hit", "Hit", "Structure", { kind: "structure", fields: [
+      { id: "f-70", name: "damage", typeId: "float" }, { id: "f-71", name: "element", typeId: "enum", typeClassId: "element" }, { id: "f-72", name: "icon", typeId: "asset", typeClassId: "Texture" },
+    ] }),
+  );
+  const hit = (damage: number, element: string) => ({ "f-70": damage, "f-71": element, "f-72": "guid-77" });
+  configureEntries([
+    { id: "f-1", name: "Elements", typeId: "enum", typeClassId: "element", container: "array" },
+    { id: "f-2", name: "Resist", typeId: "float", container: "map", keyTypeId: "enum", keyTypeClassId: "element" },
+    { id: "f-3", name: "Hit", typeId: "struct", typeClassId: "hit" },
+    { id: "f-4", name: "Combo", typeId: "struct", typeClassId: "hit", container: "array" },
+  ], [
+    { id: "one", name: "One", values: { "f-1": ["m7", "m8"], "f-2": [{ key: "m7", value: 0.5 }], "f-3": hit(12, "m7"), "f-4": [hit(1, "m7"), hit(2, "m8")] } },
+    { id: "two", name: "Two", values: { "f-1": [], "f-2": [], "f-3": hit(9, "m8"), "f-4": [] } },
+  ]);
+  render(<TreeViewFixture />);
+  const cells = (id: string) => within(screen.getByTestId(`data-tree-entry-${id}`)).getAllByRole("gridcell").map((cell) => cell.textContent);
+  expect(cells("one")).toEqual(expect.arrayContaining([
+    "Fire, Ice", "Fire: 0.5", "Damage: 12, Element: Fire, Icon: Ember",
+    "(Damage: 1, Element: Fire, Icon: Ember), (Damage: 2, Element: Ice, Icon: Ember)",
+  ]));
+  expect(cells("two")).toEqual(expect.arrayContaining(["No Items", "No Entries", "Damage: 9, Element: Ice, Icon: Ember"]));
+  const found = (value: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value } });
+    return ["one", "two"].filter((id) => screen.queryByTestId(`data-tree-entry-${id}`));
+  };
+  for (const [query, ids] of [["fire", ["one"]], ["damage: 9", ["two"]], ["ember", ["one", "two"]], ["m7", []], ["f-7", []], ["guid", []], ["key", []]] as const) expect(found(query), query).toEqual(ids);
+});
+
+it("finds a number both as it is stored and as fields show it", () => {
+  configureEntries([{ id: "speed", name: "Speed", typeId: "float" }, { id: "offset", name: "Offset", typeId: "vec3" }], [
+    { id: "one", name: "One", values: { speed: 0.6666, offset: { x: 1.5, y: 2, z: -3 } } },
+    { id: "two", name: "Two", values: { speed: 4, offset: { x: 0, y: 0, z: 0 } } },
+  ]);
+  render(<TreeViewFixture />);
+  expect(screen.getByTestId("data-tree-entry-one").textContent).toContain("1.50, 2.00, −3.00");
+  const found = (value: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value } });
+    return ["one", "two"].filter((id) => screen.queryByTestId(`data-tree-entry-${id}`));
+  };
+  for (const query of ["0.67", "0.6666", "1.50, 2.00, −3.00", "1.5 2 -3", "-3.00"]) expect(found(query), query).toEqual(["one"]);
+});
+
 it.each(["sorted", "searched"])("keeps a cell on its entry while typing moves it in a %s table", async (table) => {
   configureEntries(fields, [["apple", "Apple", 10], ["bread", "Bread", 20], ["candle", "Candle", 100]].map(([id, name, damage]) => ({ id: String(id), name: String(name), values: { damage } })));
   const view = render(<TreeViewFixture />);
