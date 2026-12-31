@@ -26,9 +26,8 @@ When you disable a plugin, its assets leave the project: they disappear from the
 
 1. In **Project Settings > Plugins**, choose **New Plugin**.
 2. Enter a **Display Name** and choose **Create**.
-3. Turn the plugin on with its switch. A new plugin starts off, and its folder shows in the Content Browser only while it is on.
 
-Haptic creates the plugin's folder and turns on **Show Plugin Content**. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
+Haptic creates the plugin's folder, turns the plugin on in this project and turns on **Show Plugin Content**, so the folder is in the Content Browser. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
 
 To put existing project assets in a plugin, move them into its folder with **Move…** or by dragging them in the folder tree. Moved assets keep their identity, so everything that uses them still does. Haptic warns before a move that makes the plugin use content it would not carry with it, or that an export preset would leave out. See [Move assets](../editor/content-browser.md#move-assets).
 
