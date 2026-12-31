@@ -56,11 +56,12 @@ export const DRAW_BATCH_MSDF_KINDS = ["batchMsdf", "batchMsdfField"] as const;
 /** The most textures one batch samples: with a Material's own, well inside the sixteen WebGL2 promises. */
 export const DRAW_BATCH_TEXTURES = 4;
 /**
- * Set for each number of textures from two up that a batch samples at least: a batch of one texture declares and reads
- * one sampler, as its members do, and one of two reads two. So a Material whose batches mix has five programs at most
- * (its own and a batch's of one to four textures), and any other batching Material two.
+ * A batch's defines, by the number of textures it samples at least, less one: the first is every batch's, and each other
+ * declares and reads one sampler more. So a batch of one texture reads one, as its members do, and one of two reads two,
+ * and for one vertex layout a Material whose batches mix has five programs at most (its own and a batch's of one to four
+ * textures), any other batching Material two.
  */
-const DRAW_BATCH_TEXTURE_DEFINES = Array.from({ length: DRAW_BATCH_TEXTURES - 1 }, (_, index) => `HAPTIC_BATCH_TEXTURES_${index + 2}`);
+const DRAW_BATCH_DEFINES = Array.from({ length: DRAW_BATCH_TEXTURES }, (_, index) => index === 0 ? "HAPTIC_BATCH" : `HAPTIC_BATCH_TEXTURES_${index + 1}`);
 /**
  * What a batch's members sample: up to the last one any of them does, by the number each vertex carries (null: none
  * samples that one); a single one whatever number they carry; empty while they share the one the batch's mesh binds as a
@@ -135,12 +136,6 @@ export function isDrawBatchTextMaterial(material: Material): boolean {
   return batchMaterials.get(material) === true;
 }
 
-/** Gives `set` every define of a batch that samples `count` textures; 0 for a draw that is no batch's. */
-function setBatchDefines(count: number, set: (name: string, on: boolean) => void): void {
-  set("HAPTIC_BATCH", count > 0);
-  for (let index = 0; index < DRAW_BATCH_TEXTURE_DEFINES.length; index += 1) set(DRAW_BATCH_TEXTURE_DEFINES[index]!, count > index + 1);
-}
-
 const BATCH_DEFINES = /#define HAPTIC_BATCH(?:_TEXTURES_\d)?\n/g;
 
 /** How many textures the batch program with these `defines` samples (1 where its Material samples none); 0 for a program that is no batch's. */
@@ -177,9 +172,9 @@ export function requestBatchProgram(subMesh: SubMesh, count: number): Effect | n
   if (!program || program.defines.HAPTIC_BATCH === undefined) return null;
   const { effect: own, defines } = program;
   const material = subMesh.getMaterial() as NodeMaterial, compiled = material as unknown as CompiledNodeMaterial;
-  setBatchDefines(count, (name, on) => { defines[name] = on; });
+  DRAW_BATCH_DEFINES.forEach((name, index) => { defines[name] = count > index; });
   const join = defines.toString();
-  setBatchDefines(0, (name, on) => { defines[name] = on; });
+  for (const name of DRAW_BATCH_DEFINES) defines[name] = false;
   const { _vertexCompilationState: vertex, _fragmentCompilationState: fragment } = compiled, name = `nodeMaterial${compiled._buildId}`;
   const engine = material.getScene().getEngine();
   return engine.createEffect(
@@ -210,9 +205,10 @@ export class DrawBatchWorldBlock extends NodeMaterialBlock {
   get output(): NodeMaterialConnectionPoint { return this._outputs[0]!; }
   override getClassName(): string { return "DrawBatchWorldBlock"; }
 
+  /** Asked of each draw of an unlit Material in every frame, in a world as in a layer: it makes nothing. */
   override prepareDefines(defines: NodeMaterialDefines, _material: NodeMaterial, mesh?: AbstractMesh): void {
-    const textures = mesh && batchMeshes.get(mesh);
-    setBatchDefines(textures ? Math.max(1, textures.length) : 0, (name, on) => defines.setValue(name, on, true));
+    const textures = mesh && batchMeshes.get(mesh), count = textures ? Math.max(1, textures.length) : 0;
+    for (let index = 0; index < DRAW_BATCH_DEFINES.length; index += 1) defines.setValue(DRAW_BATCH_DEFINES[index]!, count > index, true);
   }
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
@@ -274,7 +270,7 @@ function nameBatchSamplers(sampler: string): readonly string[] {
 
 /**
  * Fragment: gives `value`, a local that holds `read(sampler)`, what the member's own texture answers under
- * `HAPTIC_BATCH`. Every texture the batch samples (`DRAW_BATCH_TEXTURE_DEFINES`) is read, outside any branch and as the member's own draw reads it, and the number each
+ * `HAPTIC_BATCH`. Every texture the batch samples (`DRAW_BATCH_DEFINES`) is read, outside any branch and as the member's own draw reads it, and the number each
  * vertex carries picks one: a lookup takes its level and its anisotropic taps from the UV's derivatives, which have to be
  * defined, and a lookup told either (`textureLod`, `textureGrad`) need not answer the same on every device.
  */
@@ -282,7 +278,7 @@ export function drawBatchSampled(state: NodeMaterialBuildState, sampler: string,
   const which = `${drawBatchVarying(state, DRAW_BATCH_ALPHA_KIND)}.w`;
   const samplers = drawBatchSamplers(sampler);
   samplers.forEach((other, index) => {
-    const define = DRAW_BATCH_TEXTURE_DEFINES[index]!, own = state._getFreeVariableName(`${value}Batch`);
+    const define = DRAW_BATCH_DEFINES[index + 1]!, own = state._getFreeVariableName(`${value}Batch`);
     state._emit2DSampler(other, `defined(${define})`);
     state.compilationString += `#ifdef ${define}\n${state._declareLocalVar(own, type)} = ${read(other)};\nif (${which} > ${index}.5) { ${value} = ${own}; }\n#endif\n`;
   });

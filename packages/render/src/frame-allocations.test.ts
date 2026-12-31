@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
@@ -25,6 +25,7 @@ import { mayReflectNow } from "./reflective-materials";
 import { journalFollows } from "./render-change-journal";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
+import { unlitMaterial } from "./unlit-material";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const engines: NullEngine[] = [];
@@ -128,6 +129,18 @@ it("evaluates and lists a source without allocating, with its instances and once
   const later = () => { scene.incrementRenderId(); return pass(); };
   expect(later()).toBe(0);
   expect(allocatedBytesPerCall(later)).toBeLessThan(4);
+});
+
+it("works an unlit draw's defines out without allocating: no unlit Material is frozen, so each of its draws asks in every frame", async () => {
+  const { scene, mesh } = drawn(), [subMesh] = mesh.subMeshes;
+  const material = unlitMaterial(scene, { textured: true, backFaceCulling: false, fog: true, role: "world" });
+  mesh.material = material;
+  await vi.waitFor(() => { scene.incrementRenderId(); expect(material.isReadyForSubMesh(mesh, subMesh!)).toBe(true); });
+  type Block = { getClassName(): string; prepareDefines(defines: unknown, material: NodeMaterial, mesh: Mesh, instances: boolean, subMesh: unknown): void };
+  const blocks = (material as unknown as { _sharedData: { blocksWithDefines: Block[] } })._sharedData.blocksWithDefines;
+  const allocating = blocks.filter((block) => allocatedBytesPerCall(() => { block.prepareDefines(subMesh!.materialDefines, material, mesh, false, subMesh); }, 500) >= 4);
+  expect(blocks.map((block) => block.getClassName())).toContain("DrawBatchWorldBlock");
+  expect(allocating.map((block) => block.getClassName())).toEqual([]);
 });
 
 it("fills, visits and empties a frame's own set and map in the room they keep", () => {
