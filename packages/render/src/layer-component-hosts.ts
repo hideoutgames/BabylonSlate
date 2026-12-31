@@ -153,7 +153,9 @@ export class LayerComponentQuad {
     const rotation = mesh.rotationQuaternion ??= new Quaternion();
     if (!rotation.equals(scratchRotation)) rotation.copyFrom(scratchRotation);
     const translucent = host.blendMode === "translucent";
-    const key: UnlitMaterialKey = { textured: true, backFaceCulling: !host.twoSided, fog: !translucent, role: "world", imageProcessing: "atlas" };
+    const key: UnlitMaterialKey = { textured: true, backFaceCulling: !host.twoSided, fog: !translucent, role: "world", imageProcessing: "atlas",
+      // A see-through element a Masked panel keeps shows its own colour, not that colour darkened by its alpha.
+      ...(host.blendMode === "masked" ? { premultiplied: true } : {}) };
     const id = JSON.stringify([key.backFaceCulling, key.fog, host.blendMode]);
     const binding = {
       texture, color: [1, 1, 1] as const, alpha: 1,
