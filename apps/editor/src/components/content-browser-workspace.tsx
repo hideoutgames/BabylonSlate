@@ -304,6 +304,7 @@ function ContentBrowserWorkspaceBody({
     referenceAssets,
     assetsByGuid,
     classParentOf,
+    typeNameFor,
     typeVisualFor,
     gridSearch,
     searchPending,
@@ -724,14 +725,14 @@ function ContentBrowserWorkspaceBody({
 
   // A new asset is selected; a Filter or search that would hide it clears, as Find in Content Browser does.
   const revealCreatedAsset = useCallback((asset: IndexedAsset) => {
-    if (filterAssets([asset], { folderGuids: null, typeFilters, search }).length === 0) {
+    if (filterAssets([asset], { folderGuids: null, typeFilters, search, typeName: typeNameFor }).length === 0) {
       setTypeFilters([]);
       setSearch("");
     }
     setSelectedGuids(new Set([asset.header.guid]));
     revealGuidRef.current = asset.header.guid;
     setSelectedFolderPaths(new Set());
-  }, [search, typeFilters]);
+  }, [search, typeFilters, typeNameFor]);
 
   const {
     openNewAssetMenu,

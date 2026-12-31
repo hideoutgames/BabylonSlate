@@ -258,6 +258,21 @@ describe("content-browser-helpers", () => {
     expect(items.map((item) => item.header.guid)).toEqual(["z", "a", "b"]);
   });
 
+  it("sorts and finds assets by the type their tile shows", () => {
+    const shown: Record<string, string> = { hero: "Actor", flame: "Basic Particle Emitter", rock: "Material" };
+    const items = [
+      asset({ guid: "rock", name: "Rock", type: "Material" }),
+      asset({ guid: "flame", name: "Flame", type: "ParticleEmitter" }),
+      asset({ guid: "hero", name: "Hero", type: "Class" }),
+    ];
+    const typeName = (item: IndexedAsset) => shown[item.header.guid]!;
+    expect(sortAssets(items, "type-asc", typeName).map((item) => item.header.guid)).toEqual(["hero", "flame", "rock"]);
+    expect(filterAssets(items, { folderGuids: null, typeFilters: null, search: "actor", typeName }).map((item) => item.header.guid)).toEqual(["hero"]);
+    // Its kind goes with its parent: the next search reads the new one.
+    shown.hero = "Component";
+    expect(filterAssets(items, { folderGuids: null, typeFilters: null, search: "actor", typeName })).toEqual([]);
+  });
+
   it("sorts assets by type then name", () => {
     const sceneB = asset({ guid: "sb", name: "Beta", type: "Scene" });
     const texture = asset({ guid: "t", name: "Alpha", type: "Texture" });
