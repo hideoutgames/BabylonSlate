@@ -212,13 +212,16 @@ export class UIControls2DInput {
 
   /**
    * The wheel, `delta` canvas pixels down, over the open list: whether it has more options than it shows, and so takes
-   * the wheel from what is behind it.
+   * the wheel from what is behind it. `front` names the control whose part keeps the wheel there, or another element that
+   * covers the list.
    */
-  scrollList(x: number, y: number, delta: number): boolean {
+  scrollList(x: number, y: number, delta: number, front: () => { layerId: string; controlMeshName?: string } | undefined): boolean {
     const target = this.focused, visual = target?.visual;
     if (!visual?.expanded || !this.usable(target!)) return false;
     const local = this.local(target!, x, y), { width, height, options } = visual.properties;
     if (!local || Math.abs(local.x) > width / 2 || visual.optionAt(local.y) === null || options.length <= visual.list.count) return false;
+    const blocker = front();
+    if (blocker?.layerId !== target!.layer.layerId || blocker.controlMeshName !== visual.mesh.name) return false;
     const down = this.local(target!, x, y + 1);
     this.listWheel += down ? (local.y - down.y) * delta / height : 0;
     const rows = Math.trunc(this.listWheel + Math.sign(this.listWheel) * 1e-6);

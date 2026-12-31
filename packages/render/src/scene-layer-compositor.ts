@@ -1382,10 +1382,10 @@ export class SceneLayerCompositor {
     return this.pick(canvasX, canvasY, options).map(({ hit }) => hit);
   }
 
-  /** The mesh that keeps a pointer from what is behind it (Hit Test Block), and its layer. */
-  blockerAt(canvasX: number, canvasY: number): { layerId: string; mesh: AbstractMesh } | undefined {
+  /** The mesh that keeps a pointer from what is behind it (Hit Test Block), its layer and, for a form control's part, that control's mesh. */
+  blockerAt(canvasX: number, canvasY: number): { layerId: string; mesh: AbstractMesh; controlMeshName?: string } | undefined {
     const blocking = this.pick(canvasX, canvasY).find(({ hit }) => hit.hitTest === "block");
-    return blocking && { layerId: blocking.hit.layerId, mesh: blocking.mesh };
+    return blocking && { layerId: blocking.hit.layerId, mesh: blocking.mesh, controlMeshName: blocking.hit.controlMeshName };
   }
 
   /** What is under a point, front first within each layer and only what a blocking element leaves to be reached in it. */

@@ -105,4 +105,14 @@ describe("what the wheel scrolls on a Scene Layer", () => {
     expect(script.state()).toEqual({ open: false, first: 0, page: 30 });
   });
 
+  it("scrolls an open Dropdown list with more options than it shows, but not under an element that covers it", async () => {
+    const free = await opened(30);
+    free.game.wheel(0, 0, 40);
+    expect(free.state()).toEqual({ open: true, first: 2, page: 0 });
+    const covered = await opened(30, { ...layerPart("dialog", "2DPanelComponent", { hitTest: "block" }), transform: { position: [0, 0, -5], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
+    covered.game.wheel(0, 0, 40);
+    expect(covered.state()).toEqual({ open: true, first: 0, page: 0 });
+    covered.game.wheel(0, 65, 40);
+    expect(covered.state()).toEqual({ open: true, first: 2, page: 0 });
+  });
 });

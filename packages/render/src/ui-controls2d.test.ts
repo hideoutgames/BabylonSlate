@@ -282,9 +282,9 @@ describe("SceneLayer controls", () => {
       // Two rows of 3 fit above and below; it opens below.
       const shown = () => rows().map(([option]) => option);
       expect(shown()).toEqual(["a", "b"]);
-      expect(input.scrollList(400, at(-3), 75)).toBe(true);
+      expect(input.scrollList(400, at(-3), 75, () => hits(400, at(-3))[0])).toBe(true);
       expect(shown()).toEqual(["b", "c"]);
-      expect(input.scrollList(400, at(0), 75)).toBe(false);
+      expect(input.scrollList(400, at(0), 75, () => hits(400, at(0))[0])).toBe(false);
       input.down(2, hits(400, at(-3)), 400, at(-3)); input.move(2, 400, at(0.5)); input.release(2, false, 400, at(0.5));
       expect([shown(), visual.expanded, visual.properties.selectedIndex]).toEqual([["c", "d"], true, 0]);
       input.syncFocus(visual.mesh, true);

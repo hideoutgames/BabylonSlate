@@ -29,7 +29,7 @@ export interface PlayGameInputContext {
   /** Locks the mouse to the view at a press, while the game looks around with it. */
   mouseLock: PlayMouseLock | null;
   /** `finger`: small elements take it a little outside their rectangle (`touchMinTargetPx`). */
-  dispatchOverlayPointer: (phase: OverlayPointerPhase, canvasX: number, canvasY: number, pointerId?: number, finger?: boolean) => boolean;
+  dispatchOverlayPointer: (phase: OverlayPointerPhase, canvasX: number, canvasY: number, pointerId: number, finger: boolean) => boolean;
   overlayPointerState: OverlayPointerState;
   onRollback: (cleanup: () => void) => void;
 }
@@ -87,6 +87,10 @@ export function createPlayGameInput({
       ? layer.canvasToLayer(x, y, size.width, size.height)
       : sceneLayerCanvasToLayer(x, y, size.width, size.height, layer.viewBounds, layer.cameraState);
   };
+  const blockerAt = (x: number, y: number) => {
+    const mapped = mapCanvasPointer(scene, x, y, pointerCanvas());
+    return sceneLayerCompositor?.blockerAt(mapped.x, mapped.y);
+  };
   /**
    * The scrolling box under a canvas point that a scroll moves: the one it fits best (`overlayScrollFit`), of equals the
    * innermost on the topmost layer. So a page scrolls under a strip or a short list that cannot move that way. A
@@ -95,7 +99,7 @@ export function createPlayGameInput({
   const scrollTargetAt = (x: number, y: number, fit: (scroll: OverlayScroll, layer: SceneLayerView) => number) => {
     const size = pointerCanvas();
     const mapped = mapCanvasPointer(scene, x, y, size);
-    const blocker = sceneLayerCompositor?.blockerAt(mapped.x, mapped.y);
+    const blocker = blockerAt(x, y);
     let best: { target: OverlayLayoutEntry; layer: SceneLayerView; fit: number; scaleX: number; scaleY: number } | undefined;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
       if (!layerTakesInput(layer.layerId)) continue;
@@ -135,8 +139,9 @@ export function createPlayGameInput({
     const scrollsSideways = (scroll: OverlayScroll | undefined) => event.shiftKey || scroll?.axis === "horizontal";
     const dominant = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
     const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
-    if (uiControls.scrollList(event.clientX - rect.left, event.clientY - rect.top, dominant * factor)) { event.preventDefault(); return; }
-    const hit = scrollTargetAt(event.clientX - rect.left, event.clientY - rect.top, (scroll) =>
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    if (uiControls.scrollList(x, y, dominant * factor, () => blockerAt(x, y))) { event.preventDefault(); return; }
+    const hit = scrollTargetAt(x, y, (scroll) =>
       scrollsSideways(scroll) ? overlayScrollFit(scroll, dominant, 0) : overlayScrollFit(scroll, event.deltaX, event.deltaY));
     if (!hit) return;
     event.preventDefault();
