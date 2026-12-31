@@ -85,3 +85,25 @@ export const ROTATE_ABOUT_AXIS: FormulaHelper = {
   return arm * (cos(angle) - 1.0) + cross(unit, arm) * sin(angle);
 }`,
 };
+
+/**
+ * The linear color of a black body at `kelvin`, 1 bright at 2,500 K and rising with its fourth power: its place on the
+ * Planckian locus (Krystek's 1985 fit in CIE 1960 u, v), brought to sRGB primaries, with no channel below 0.
+ */
+export const BLACK_BODY: FormulaHelper = {
+  name: "hapticBlackBody",
+  source: `vec3 hapticBlackBody(float kelvin) {
+  float t = max(kelvin, 0.0);
+  float u = (0.860117757 + t * (1.54118254e-4 + t * 1.28641212e-7)) / (1.0 + t * (8.42420235e-4 + t * 7.08145163e-7));
+  float v = (0.317398726 + t * (4.22806245e-5 + t * 4.20481691e-8)) / (1.0 + t * (-2.89741816e-5 + t * 1.61456053e-7));
+  float d = 2.0 * u - 8.0 * v + 4.0;
+  vec2 xy = vec2(3.0 * u, 2.0 * v) / d;
+  vec3 xyz = vec3(xy.x, xy.y, 1.0 - xy.x - xy.y) / xy.y;
+  vec3 rgb = vec3(
+    dot(vec3(3.2404542, -1.5371385, -0.4985314), xyz),
+    dot(vec3(-0.9692660, 1.8760108, 0.0415560), xyz),
+    dot(vec3(0.0556434, -0.2040259, 1.0572252), xyz));
+  float heat = 0.0004 * t;
+  return max(rgb, vec3(0.0)) * heat * heat * heat * heat;
+}`,
+};

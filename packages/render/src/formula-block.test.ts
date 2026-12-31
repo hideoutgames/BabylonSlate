@@ -90,4 +90,9 @@ describe("nodes of one formula", () => {
       // GLSL keeps these words, which this engine's compiler does not check.
       expect(variable).not.toMatch(/^(in|out|inout|sample|input|output|filter|common|partition|active)$/);
     });
+
+  it("declares the turn once for a Material that shifts two hues", async () => {
+    const material = await compile("color.hueShift", "postProcess", "out", "color", true);
+    expect(material.compiledShaders.split("vec3 hapticRotateAboutAxis(").length - 1).toBe(1);
+  });
 });

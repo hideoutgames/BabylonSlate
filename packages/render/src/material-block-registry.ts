@@ -3,7 +3,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
-import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, type Formula, type FormulaHelper } from "./formula-block";
+import { BLACK_BODY, CHANNEL_FORMULAS, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, type Formula, type FormulaHelper } from "./formula-block";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -545,6 +545,10 @@ const CHANNEL_FORMULA_ADAPTERS = Object.fromEntries(Object.entries(CHANNEL_FORMU
   type,
   ({ name, operation }) => formulaBlock(name, Object.fromEntries(pins.map((pin) => [pin, operation.resolvedType])), operation.resolvedType, formula),
 ]));
+
+/** The turn of a color about the grey line, which is a turn of its hue. */
+const hueShiftAdapter: BlockAdapter = ({ name }) => formulaBlock(name, { color: "vec3", shift: "float" }, "vec3",
+  (color, shift) => `${color} + hapticRotateAboutAxis(vec3(1.0), ${shift} * 360.0, vec3(0.0), ${color})`, ROTATE_ABOUT_AXIS);
 
 /** If leaves its A = B pin out where nothing sets it: A counts as the greater then. */
 const ifAdapter: BlockAdapter = ({ name, operation }) => {
@@ -1249,6 +1253,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     };
   },
   "color.blendOverlay": blendOverlayAdapter,
+  "color.hueShift": hueShiftAdapter,
+  "color.blackBody": ({ name }) => formulaBlock(name, { temperature: "float" }, "vec3", (kelvin) => `hapticBlackBody(${kelvin})`, BLACK_BODY),
   "color.rgbToHsl": ({ name }) => {
     const block = new ColorConverterBlock(name);
     return single(block, { color: block.rgbIn }, { out: block.hslOut });

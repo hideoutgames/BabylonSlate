@@ -198,6 +198,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Black Body](black-body.md) | Returns the color something glows with at a temperature, such as embers, lava or a lamp. |
 | [Blend Color Burn](blend-color-burn.md) | Darkens Base by Blend and strengthens its contrast, as Color Burn does in an image editor. |
 | [Blend Color Dodge](blend-color-dodge.md) | Brightens Base by Blend, most where Base is bright, as Color Dodge does in an image editor. |
 | [Blend Difference](blend-difference.md) | Returns how far Base and Blend are apart. |
@@ -213,6 +214,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Desaturate](desaturate.md) | Blends a color toward grey by the amount set in Level. |
 | [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a color gradient that you edit in the **Inspector**. |
 | [HSL to RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a color. |
+| [Hue Shift](hue-shift.md) | Turns the hue of a color round the color wheel. |
 | [Luminance](luminance.md) | Returns how bright a color is, as one Float. |
 | [Posterize](posterize.md) | Rounds Value down to a fixed number of even steps, for banded shading. |
 | [RGB to HSL](rgb-to-hsl.md) | Converts a color to hue, saturation and lightness. |

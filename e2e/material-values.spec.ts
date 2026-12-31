@@ -17,6 +17,9 @@ const blend = (mode: string, value: number, expected: (a: number, b: number) => 
   const values = base.map((a) => expected(a, value));
   return [`${mode} of ${value}`, wide(`color.${mode}`, "base", base, { blend: [value] }, [Math.min(0, ...values), Math.max(1, ...values)]), values];
 };
+/** The linear sRGB of a published point of the Planckian locus (CIE 1931 x, y), as bright as a black body is at `kelvin`. */
+const glowing = (kelvin: number, x: number, y: number) => [[3.2404542, -1.5371385, -0.4985314], [-0.969266, 1.8760108, 0.041556], [0.0556434, -0.2040259, 1.0572252]]
+  .map(([r, g, b]) => (r! * x / y + g! + b! * (1 - x - y) / y) * (0.0004 * kelvin) ** 4);
 
 const ROWS: Row[] = [
   ["Logarithm (Base 10)", wide("math.log10", "value", [0.01, 1, 1000], {}, [-4, 4]), [-2, 0, 3]],
@@ -34,6 +37,12 @@ const ROWS: Row[] = [
   ["Rotate About Axis", one("vector.rotateAboutAxis", { axis: [0, 1, 0], angle: [90], position: [0, 5, 1] }, [-2, 2]), [1, 0, -1]],
   ["Rotate About Axis round a pivot", one("vector.rotateAboutAxis", { axis: [0, 0, 1], angle: [180], pivot: [1, 0, 0], position: [2, 0, 7] }, [-4, 4]), [-2, 0, 0]],
   ["Rotate About Axis, a whole turn", one("vector.rotateAboutAxis", { angle: [360], position: [3, 2, 1] }, [-1, 1]), [0, 0, 0]],
+  ["Hue Shift by a third", wide("color.hueShift", "color", [1, 0, 0], { shift: [1 / 3] }, [0, 1]), [0, 1, 0]],
+  ["Hue Shift by a half", wide("color.hueShift", "color", [1, 0, 0], { shift: [0.5] }, [-1, 1]), [-1 / 3, 2 / 3, 2 / 3]],
+  ["Hue Shift by a whole", wide("color.hueShift", "color", [0.7, 0.2, 0.4], { shift: [1] }, [0, 1]), [0.7, 0.2, 0.4]],
+  ["Black Body at 6,500 K", one("color.blackBody", { temperature: [6500] }, [0, 60]), glowing(6500, 0.3135, 0.3237)],
+  ["Black Body at 2,000 K", one("color.blackBody", { temperature: [2000] }, [0, 1.2]), glowing(2000, 0.5267, 0.4133)],
+  ["Black Body at 0 K", one("color.blackBody", { temperature: [0] }, [0, 1]), [0, 0, 0]],
   ...[0.25, 0.75].flatMap((value): Row[] => [
     blend("blendColorBurn", value, (a, b) => 1 - (1 - a) / b),
     blend("blendColorDodge", value, (a, b) => a / (1 - b)),
