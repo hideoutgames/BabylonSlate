@@ -108,12 +108,15 @@ const SLOT_LABEL: Record<Exclude<MaterialTextureSlot, "ao">, string> = {
   emissive: "Emissive",
 };
 
-/** The output pin and sample output each slot wires; Normal goes through a Normal Map node. */
-const SLOT_WIRING: Record<Exclude<MaterialTextureSlot, "ao">, { output: string; sample: string }> = {
+/**
+ * The output pin and sample output each slot wires; Normal goes through a Normal Map node. `data`: the image holds
+ * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
+ */
+const SLOT_WIRING: Record<Exclude<MaterialTextureSlot, "ao">, { output: string; sample: string; data?: true }> = {
   baseColor: { output: "baseColor", sample: "rgb" },
-  normal: { output: "normal", sample: "rgb" },
-  roughness: { output: "roughness", sample: "r" },
-  metallic: { output: "metallic", sample: "r" },
+  normal: { output: "normal", sample: "rgb", data: true },
+  roughness: { output: "roughness", sample: "r", data: true },
+  metallic: { output: "metallic", sample: "r", data: true },
   emissive: { output: "emissive", sample: "rgb" },
 };
 
@@ -136,7 +139,7 @@ export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDo
     const sample = `${slot}-sample`;
     nodes.push(
       { id: param, type: "param.texture", position: { x: 0, y }, properties: { textureGuid: group.maps[slot], name: SLOT_LABEL[slot] } },
-      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: {} },
+      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
     );
     edges.push(
       { id: `e-${param}`, sourceNodeId: param, sourcePinId: "out", targetNodeId: sample, targetPinId: "texture" },
