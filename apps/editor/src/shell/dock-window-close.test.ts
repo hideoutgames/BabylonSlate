@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDockview, type DockviewApi } from "dockview-react";
 import { DOCK_WINDOW_MINIMUM_WIDTH, keepDockWindowMinimums } from "./dock-grid-placement";
 import { toggleDockWindow } from "./dock-window-ops";
+import { drawerCollapsed, openDrawer, useResultsDrawer } from "./results-drawer";
 import { listDockWindows, type DockWindowDefinition } from "./window-catalog";
 
 // Closing a docked window gives its space to the window that shared its sash; every other window keeps its size.
@@ -319,4 +321,27 @@ describe("dock window minimum sizes", () => {
     api.getPanel("scene-details")!.group.api.setSize({ width: 40 });
     expect(api.getPanel("scene-details")!.group.api.width).toBe(DOCK_WINDOW_MINIMUM_WIDTH);
   });
+});
+
+it("keeps a results window collapsed to its tabs while another window is hidden and shown again", () => {
+  // jsdom lays nothing out: a tab strip is 28 px tall, and a group as tall as the dock made it.
+  const heights = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains("dv-tabs-and-actions-container") ? 28 : Number.parseFloat(this.closest<HTMLElement>(".dv-view")?.style.height ?? "") || 0;
+  });
+  const api = mountLayout(scene), results = api.getPanel("output-log")!;
+  const hook = renderHook(() => useResultsDrawer({ api: results.api, containerApi: api } as never, true));
+  try {
+    const viewport = () => api.getPanel("viewport")!.api.height;
+    expect([drawerCollapsed(results.group), results.api.height, viewport()]).toEqual([true, 28, 572]);
+    hideAndShow(api, "scene-outliner");
+    expect([drawerCollapsed(results.group), results.api.height, viewport()]).toEqual([true, 28, 572]);
+    // Opened by hand, it stays as tall as it was.
+    openDrawer(api as never, results.group as never);
+    results.group.api.setSize({ height: 200 });
+    hideAndShow(api, "scene-details");
+    expect([drawerCollapsed(results.group), results.api.height]).toEqual([false, 200]);
+  } finally {
+    hook.unmount();
+    heights.mockRestore();
+  }
 });

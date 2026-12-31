@@ -110,6 +110,7 @@ function setup({ empty, group = createGroup(), front = true, beside = true, docu
     groups: [group] as FakeGroup[],
     hasMaximizedGroup: () => state.maximized,
     onDidLayoutChange: layout.on,
+    onDidLayoutFromJSON: layout.on,
     getPanel: (id: string) => ({ id }),
   };
   const api = {
