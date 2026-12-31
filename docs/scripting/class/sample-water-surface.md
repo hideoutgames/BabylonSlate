@@ -31,5 +31,5 @@ Samples the rendered water surface at a world position, including wave motion.
 
 - **Found** is false when no water covers the position. The other outputs then read as empty, with a straight-up normal.
 - The water body's **Depth** is not checked: a position below its floor, such as a cellar under a puddle, is still found. Compare **Immersion Depth** with the depth yourself.
-- A [Water Removal Volume](../../components/water-removal-volume.md) hides the water where it holds the surface above the position.
+- Inside a [Water Removal Volume](../../components/water-removal-volume.md) there is no water. From above the water, there is none where a volume holds the surface.
 - Water Quality settings do not change the result.

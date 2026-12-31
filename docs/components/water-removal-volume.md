@@ -25,8 +25,8 @@ Each size is 1 to 1,000,000 centimetres.
 ## Notes
 
 - World scenes only.
-- It removes water where the shape holds the water's surface, from every water body. It affects drawing, water queries and buoyancy.
-- Queries and buoyancy find no water under the removed surface either, however deep. A volume wholly below the surface removes nothing, so an underwater room still counts as water.
+- It removes the water inside it, from every water body: the surface is not drawn there, and water queries and buoyancy find none. Below it there is water again.
+- A volume wholly under water keeps a room dry, such as an underwater station. The water's surface above it stays.
 - Each water body draws the holes of at most four volumes: of the enabled ones that reach it, the four nearest its centre, counted from the volumes' edges. For a Global Water Volume the centre follows the camera. Water shows inside any further volume, though queries and buoyancy still find none there.
 - Disabling it brings the water back.
 
