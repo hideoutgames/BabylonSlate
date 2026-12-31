@@ -1941,6 +1941,24 @@ describe("SceneDetailsPanel authoring", () => {
     expect(components[2]).toMatchObject({ classId: "MeshComponent", properties: { assetGuid: "mesh-1" } });
   });
 
+  it.each(["closed", "open"])("sets a Layer Component's Draw Size to the Custom canvas of a picked Scene Layer that is %s", async (state) => {
+    const layer = createDefaultSceneLayer();
+    layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 360, height: 160 } };
+    const path = "assets/Sign.scenelayer.hasset";
+    harness.createdAssets = [{ path, header: { guid: "layer-sign", name: "Sign", type: "SceneLayer",
+      ...(state === "closed" ? { payload: headerMetaForSave("SceneLayer", layer) } : {}) } }];
+    if (state === "open") harness.openTabs = [{ kind: "scene-layer", path, content: sceneLayerToEditorScene(layer) }];
+    scene().actors = [createActor("board", "Board", { components: [{ id: "panel", classId: "LayerComponent", properties: {} }] })];
+    harness.selectedActorIds = ["board"];
+    render(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
+    fireEvent.click(screen.getByTestId("property-board-panel-source"));
+    const option = await screen.findByRole("option", { name: "Sign (Scene Layer)" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    expect(harness.applySceneChange.mock.calls.at(-1)![1].actors[0]!.components[0]!.properties)
+      .toMatchObject({ layerAssetGuid: "layer-sign", drawSize: [360, 160] });
+  });
+
   it("reorders, disables, and removes a post-process pass", () => {
     scene().settings.postProcessStack = [
       { id: "a", materialGuid: "pp-a", enabled: true },

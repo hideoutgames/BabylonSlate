@@ -15,16 +15,20 @@ import {
   layerComponentRayHit,
   layerComponentScreenPoint,
   layerComponentTargetSize,
+  layerComponentViewDistance,
+  sceneLayerCanvasToLayer,
   LAYER_COMPONENT_MASK_CUTOFF,
   type CameraView,
   type CursorRay,
+  type LayerCameraState,
   type LayerComponentHost,
   type LayerComponentPose,
   type LayerComponentQuadHit,
   type SceneLayerRect,
 } from "@haptic/core";
 import { beginManagedRenderAllocation, type ManagedRenderLease } from "./managed-render-resources";
-import { ownedUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
+import { ownedUnlitMaterial, setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
+import { unlitBinding } from "./unlit-material-blocks";
 import { RENDERING_GROUP } from "./sorting";
 
 /**
@@ -125,12 +129,12 @@ export class LayerComponentQuad {
 
   /**
    * Under `node`, sized and placed by the component's Draw Size, Pivot and Pixels per Unit, drawing `texture`; hidden
-   * until it has a drawn target (`shown`) and past Max Draw Distance of `eye`. Exact display colors: the canvas was drawn for display, so the Scene's
+   * until it has a drawn target (`shown`) and past Max Draw Distance of `view`. Exact display colors: the canvas was drawn for display, so the Scene's
    * exposure and tone mapping leave it alone (`imageProcessing: "atlas"`); the world's post-process passes still apply.
    * Translucent blends premultiplied colour and has no fog (fog would tint its transparent texels); Masked and Opaque
    * take fog.
    */
-  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean, eye: Vector3 | null): void {
+  sync(node: AbstractMesh | null, host: LayerComponentHost, texture: RenderTargetTexture | null, shown: boolean, view: CameraView | null): void {
     const mesh = this.mesh;
     if (mesh.isDisposed()) return;
     if (!node || node.isDisposed()) {
@@ -166,7 +170,7 @@ export class LayerComponentQuad {
       this.texture = texture;
       mesh.material = this.material;
     }
-    const inRange = host.maxDrawDistance <= 0 || !eye || Vector3.Distance(eye, mesh.position) <= host.maxDrawDistance;
+    const inRange = host.maxDrawDistance <= 0 || !view || layerComponentViewDistance(mesh.position, view) <= host.maxDrawDistance;
     const enabled = shown && host.visible && !!texture && node.isEnabled() && inRange;
     if (mesh.isEnabled() !== enabled) mesh.setEnabled(enabled);
   }
@@ -186,13 +190,62 @@ export class LayerComponentQuad {
   }
 }
 
+/** The Background Color fill's surface: the authored colour as it is, as a World component's target clears to it. */
+const SCREEN_BACKGROUND: UnlitMaterialKey = { textured: false, backFaceCulling: false, fog: false, role: "world", imageProcessing: "atlas" };
+
+/**
+ * A Screen component's Background Color and Background Opacity: a plane over its canvas in the layer's own Scene, drawn
+ * before all its content and never picked. It lies where the canvas shows on the output whatever the content's Layer
+ * Camera does, as the clear of a World component's target does. Exists only while the opacity is above 0.
+ */
+export class LayerComponentScreenBackground {
+  readonly mesh: Mesh;
+
+  constructor(scene: Scene, name: string) {
+    this.mesh = CreatePlane(name, { size: 1 }, scene);
+    this.mesh.isPickable = false;
+    this.mesh.renderingGroupId = RENDERING_GROUP.background;
+    // Below every paint key, which start at 0 (`overlaySortKey`): beneath content at its own depth too.
+    this.mesh.alphaIndex = -1;
+  }
+
+  /** Coloured as `background` (linear RGBA), over `canvas` as the layer's view and Layer Camera (`state`) frame it. */
+  sync(background: LayerComponentHost["backgroundColor"], canvas: SceneLayerRect, view: SceneLayerRect, state: LayerCameraState): void {
+    const mesh = this.mesh;
+    const [r, g, b, a] = background;
+    const bound = mesh.material ? unlitBinding(mesh) : null;
+    if (!bound || bound.color[0] !== r || bound.color[1] !== g || bound.color[2] !== b || bound.alpha !== a)
+      setUnlitMaterial(mesh, SCREEN_BACKGROUND, { texture: null, color: [r, g, b], alpha: a, cutoff: 0, blend: true, textureAlpha: false });
+    // The canvas's centre on the output, taken back through the Layer Camera.
+    const still = state.x === 0 && state.y === 0 && state.rotation === 0 && state.zoom === 1;
+    const centre = still ? { x: canvas.center[0], y: canvas.center[1] } : sceneLayerCanvasToLayer(
+      0.5 + (canvas.center[0] - view.center[0]) / view.width, 0.5 - (canvas.center[1] - view.center[1]) / view.height, 1, 1, view, state);
+    const width = canvas.width / state.zoom, height = canvas.height / state.zoom, roll = state.rotation * Math.PI / 180;
+    if (mesh.position.x !== centre.x) mesh.position.x = centre.x;
+    if (mesh.position.y !== centre.y) mesh.position.y = centre.y;
+    if (mesh.scaling.x !== width) mesh.scaling.x = width;
+    if (mesh.scaling.y !== height) mesh.scaling.y = height;
+    if (mesh.rotation.z !== roll) mesh.rotation.z = roll;
+  }
+
+  /** At the far end of the depth the layer's content spans (its depth fit's range). */
+  placeBehind(z: number): void {
+    if (this.mesh.position.z !== z) this.mesh.position.z = z;
+  }
+
+  dispose(): void {
+    this.mesh.dispose(false, false);
+  }
+}
+
 /**
  * Where a World component's quad meets `ray` (the cursor's through the world view), as the core's geometry places it
- * under the component's node: null on a miss, the back of a one-sided quad, or past Max Draw Distance.
+ * under the component's node: null on a miss, the back of a one-sided quad, or past Max Draw Distance. In a 2D view
+ * (`twoD`) the ray's length means nothing: the quad shows or hides as a whole (`LayerComponentQuad.sync`).
  */
-export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComponentHost): LayerComponentQuadHit | null {
+export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComponentHost, twoD = false): LayerComponentQuadHit | null {
   const hit = layerComponentRayHit(ray, nodeWorldPose(node), host);
-  if (!hit || (host.maxDrawDistance > 0 && hit.distance > host.maxDrawDistance)) return null;
+  if (!hit || (!twoD && host.maxDrawDistance > 0 && hit.distance > host.maxDrawDistance)) return null;
   return hit;
 }
 
@@ -200,7 +253,8 @@ export function layerQuadHit(ray: CursorRay, node: AbstractMesh, host: LayerComp
  * A Screen component's view this frame: its usual view (`base`, the output in layer units) moved so its pivot shows at
  * the output pixel its node projects to, rounded so the canvas's top left sits on a whole output pixel, or on a whole
  * `grid` of them (output pixels per world pixel, under Native Resolution Scene Layers); null when the node is behind
- * the camera, past Max Draw Distance or the canvas is wholly off the output.
+ * the camera, past Max Draw Distance or the canvas is wholly off the output. `distance` orders the band far to near: in
+ * a 2D view, which may stand among what it shows, the depth along its axis.
  */
 export function layerHostScreenView(
   base: SceneLayerRect,
@@ -233,7 +287,7 @@ export function layerHostScreenView(
         corner.y - (0.5 - top / output.height) * base.height,
       ],
     },
-    distance: anchor.distance,
+    distance: view.twoD ? anchor.depth : anchor.distance,
   };
 }
 

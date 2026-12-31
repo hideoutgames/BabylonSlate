@@ -39,10 +39,10 @@ type ScriptContextLike = {
   addComponent(actor: unknown, classId: string): unknown;
 };
 
-async function play(scene: SerializedScene) {
+async function play(scene: SerializedScene, layer = hud()) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, playScene: scene, sceneLayerLibrary: { hud: hud() }, onCommand: (command) => commands.push(command),
+    seed: 1, preferSoftwarePhysics: true, playScene: scene, sceneLayerLibrary: { hud: layer }, onCommand: (command) => commands.push(command),
   });
   await runtime.loadScripts([{ assetGuid: "badge-guid", classId: "Badge", parentClassId: "SceneLayerActor", source: "", anchors: [], entryPoints: [],
     components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Hi" } }] }]);
@@ -82,6 +82,28 @@ describe("Layer Component hosted layers", () => {
       const creates = f.commands.flatMap((command) => command.type === "sceneLayerCreate" ? [command] : []);
       expect(creates.map((command) => command.host?.space)).toEqual(["world", "screen"]);
       expect(creates[0]!.host).toMatchObject({ componentId: byClass.guid, ownerActorGuid: "sign", drawSize: [300, 100], visible: true });
+    } finally { f.runtime.stop(); }
+  });
+
+  it("insets a Safe Area by the device's notch on the screen, never on a panel in the world", async () => {
+    const layer = { ...hud(), actors: [createActor("safe", "Safe", { classId: "SceneLayerActor", components: [
+      { id: "safe-box", classId: "2DSafeAreaComponent", properties: { width: 300, height: 100 } },
+      { id: "content", classId: "2DMaterialComponent", parentId: "safe-box", properties: {} },
+    ] })] };
+    const f = await play(sceneWith([layerComponent("sign-panel", { layerAssetGuid: "hud", space: "world" }), layerComponent("tag", { layerAssetGuid: "hud", space: "screen" })]), layer);
+    try {
+      f.runtime.applySceneLayerResize(844, 390, 844, 390, { left: 84.4, right: 0, top: 0, bottom: 39 });
+      const content = (id: string) => {
+        const { guid } = f.call(f.component(id), "getLayerComponentSceneLayer").layer as { guid: string };
+        const { width, height } = f.commands.flatMap((command) => command.type === "sceneLayerLayout" && command.layerId === guid ? command.entries : [])
+          .filter((entry) => entry.componentId === "content").at(-1)!.rect;
+        return [Math.round(width), Math.round(height)];
+      };
+      expect([content("sign-panel"), content("tag")]).toEqual([[300, 100], [270, 90]]);
+      // Moved from the screen to the world, it is a panel there too.
+      f.set(f.component("tag"), "space", "world");
+      f.runtime.tick();
+      expect(content("tag")).toEqual([300, 100]);
     } finally { f.runtime.stop(); }
   });
 

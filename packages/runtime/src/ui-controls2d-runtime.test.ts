@@ -124,6 +124,20 @@ describe("SceneLayer control state", () => {
     expect(f.events.map((event) => event.args.value)).toEqual([0.75, 0.25, 0]);
   });
 
+  it("keeps a range as a graph sets it, Minimum before Maximum, and works in the range between the two", () => {
+    const f = fixture(), slider = f.add("2DSliderComponent", { value: 0.5, step: 0 }), range = f.add("2DRangeSliderComponent", { step: 0 });
+    const read = (component: ActorComponent, ...names: string[]) => names.map((name) => component.getVariable(name));
+    for (const component of [slider, range]) { component.setVariable("min", 100); f.runtime.refresh(component); }
+    // Between the two writes the range is 1 to 100, which a value set now is held to.
+    expect(read(slider, "min", "max", "value")).toEqual([100, 1, 1]);
+    expect(f.updates.find((update) => update.id === slider.guid)?.properties).toMatchObject({ min: 1, max: 100, value: 1 });
+    for (const component of [slider, range]) { component.setVariable("max", 200); f.runtime.refresh(component); }
+    expect(read(slider, "min", "max", "value")).toEqual([100, 200, 100]);
+    expect(read(range, "min", "max", "lowerValue", "upperValue")).toEqual([100, 200, 100, 100]);
+    f.input(slider, { value: 150 });
+    expect(read(slider, "min", "max", "value")).toEqual([100, 200, 150]);
+  });
+
   it("edits Unicode text, submits normalized text, and clamps selection when options change", () => {
     const f = fixture(), text = f.add("2DTextInputComponent", { maxLength: 3 }), dropdown = f.add("2DDropdownComponent", { options: ["Low", "High"] });
     f.input(text, { value: "😀\nABCD" });
@@ -265,6 +279,15 @@ describe("SceneLayer control runtime integration", () => {
       expect(acknowledgements.at(-1)).toMatchObject({ componentId: "input", focused: true });
       runtime.applySceneLayerFocusNavigate(true);
       expect(focused()).toEqual(["button"]);
+      // A press focuses a control too; the view hears of one that may not take the focus: Focus Enabled off, or a layer above that has targets.
+      const press = (id: string) => {
+        const component = runtime.getWorld().getActors().flatMap((actor) => actor.components).find((entry) => (entry.sourceId ?? entry.guid) === id)!;
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: component.owner!.sceneLayerId!, actorGuid: component.owner!.guid, componentId: id, action: "focus" });
+        return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.componentId, command.focused, command.focusRefused]] : []);
+      };
+      expect(["excluded", "background-input", "input", "input"].map(press)).toEqual([
+        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], []]);
     } finally { runtime.stop(); }
   });
 
@@ -298,7 +321,10 @@ describe("SceneLayer control runtime integration", () => {
       const answer = form.components.find((component) => (component.sourceId ?? component.guid) === "answer")!;
       const editing = () => commands.flatMap((command) => command.type === "setUIControl2D" && command.editing ? [[command.componentId, command.editing, command.focused]] : []);
       runtime.invokeScriptEvent("TypingRound", "End", form);
-      expect(editing()).toEqual([]); // Nothing is being edited yet.
+      // Only the view knows what it is editing: a tap edits a field that may not take the focus as well.
+      const ended = [answer.guid, "end", undefined];
+      expect(editing().at(-1)).toEqual(ended);
+      commands.length = 0;
       runtime.invokeScriptEvent("TypingRound", "Begin", form);
       expect(form.getVariable("began")).toBe("true,false,false,false");
       expect(answer.getVariable("focused")).toBe(true);
@@ -307,7 +333,7 @@ describe("SceneLayer control runtime integration", () => {
       const control = { type: "sceneLayerControl" as const, layerId: live.guid, actorGuid: form.guid, componentId: answer.guid };
       runtime.applySceneLayerControl({ ...control, action: "change", value: "cat" });
       runtime.invokeScriptEvent("TypingRound", "End", form);
-      expect(editing()).toEqual([[answer.guid, "caret", true], [answer.guid, "end", true]]);
+      expect([editing()[0], editing().at(-1)]).toEqual([[answer.guid, "caret", true], ended]);
       runtime.applySceneLayerControl({ ...control, action: "commit", value: "cat" });
       expect([answer.getVariable("text"), form.getVariable("submitted"), answer.getVariable("focused")]).toEqual(["cat", "cat", true]);
     } finally { runtime.stop(); }
@@ -421,6 +447,69 @@ describe("SceneLayer control runtime integration", () => {
       expect(answers.slice(0, -1).every(([, serial]) => serial === undefined)).toBe(true);
       actor.components[0]!.setVariable("readOnly", true);
       expect(type("abc", 2)).toEqual([["AB", 2]]);
+    } finally { runtime.stop(); }
+  });
+
+  it("answers the blur of a control after the focus it had, and a slider's value after what a graph made of it", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "Form", components: [{ id: "slider", classId: "2DSliderComponent", properties: { min: 0, max: 10, step: 1 } }] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
+        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }`,
+        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }],
+      }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
+      const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial">) => {
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, componentId: "slider", ...message });
+        return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.uiControl.properties.value, command.focused, command.answers]] : []);
+      };
+      expect(say({ action: "focus" }).at(-1)).toEqual([0, true, undefined]);
+      expect(say({ action: "change", value: 8, serial: 1 }).at(-1)).toEqual([5, undefined, 1]);
+      expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
+    } finally { runtime.stop(); }
+  });
+
+  it.each(["Scene Only", "a host that takes no input"])("answers all that a control waits for while %s refuses it, and lets nothing come of it", async (refuses) => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("form", "Form", { classId: "Form", components: [
+      { id: "slider", classId: "2DSliderComponent", properties: { min: 0, max: 10, step: 1 } }, { id: "field", classId: "2DTextInputComponent", properties: { text: "was" } },
+    ] })];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
+      playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
+        source: `export function Mode(ctx) { ctx.setInputMode("Scene Only"); }
+          export function heard(ctx) { ctx.self.setVariable("heard", true); }`,
+        entryPoints: [{ name: "Mode", event: "Mode", isAsync: false },
+          ...["slider", "field"].flatMap((componentId) => ["onUIValueChanged", "onUITextChanged", "onUITextSubmitted", "onFocusEnter", "onFocusLeave", "onFocusActivate"]
+            .map((event) => ({ name: "heard", event, componentId, isAsync: false })))],
+      }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start(); runtime.tick();
+      const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
+      if (refuses === "Scene Only") { runtime.invokeScriptEvent("Form", "Mode", actor); runtime.tick(); }
+      type Sent = Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "componentId" | "action" | "value" | "serial">;
+      const say = (message: Sent) => {
+        commands.length = 0;
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, ...message, ...(refuses === "Scene Only" ? {} : { refused: true as const }) });
+        return commands.map((command) => {
+          if (command.type !== "setUIControl2D") return command.type;
+          const { value, text } = command.uiControl.properties;
+          return [command.componentId === "field" ? text : value, command.answers, command.focused ?? command.focusRefused];
+        });
+      };
+      expect([
+        { componentId: "slider", action: "focus" }, { componentId: "slider", action: "change", value: 8, serial: 1 }, { componentId: "slider", action: "commit", value: 8, serial: 2 },
+        { componentId: "slider", action: "activate" }, { componentId: "slider", action: "blur", serial: 3 },
+        { componentId: "field", action: "change", value: "typed", serial: 4 }, { componentId: "field", action: "commit", value: "typed", serial: 5 },
+      ].map((message) => say(message as Sent))).toEqual([
+        [[0, undefined, true]], [[0, 1, undefined]], [[0, 2, undefined]], [], [[0, 3, undefined]], [["was", 4, undefined]], [["was", 5, undefined]]]);
+      expect(actor.getVariable("heard")).toBeUndefined();
     } finally { runtime.stop(); }
   });
 });

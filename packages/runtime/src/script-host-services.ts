@@ -496,8 +496,8 @@ export interface ScriptHostServices {
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
   timelineProxyGet?(instance: TimelineClipInstance, proxyId: string): EngineObject[];
   getCurrentSceneLayerActor?(target: unknown): Actor | null;
-  /** A script changed what a Scene Layer element's layout reads without a component property write (its Visibility, an actor's slot). */
-  requestSceneLayerLayout?(): void;
+  /** A script changed what a Scene Layer element's layout reads without a component property write (its Visibility, an actor's slot). `slotted`: an actor whose slot it wrote, which may have moved it to another Named Slot. */
+  requestSceneLayerLayout?(slotted?: Actor): void;
   /** A live Scene Layer actor's laid-out rectangle for the current view (its layout entry's), in layer units; null for anything else or before its first layout. */
   sceneLayerLayoutRect?(target: unknown): OverlayLayoutRect | null;
   /** A design canvas place as a live Scene Layer actor's layout draws it (`drawn`), or back (`SceneLayerOverlay.convertCanvasLocation`); null for anything else. */

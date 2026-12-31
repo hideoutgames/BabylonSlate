@@ -18,6 +18,7 @@ import {
   availableManagedRenderBytes, beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal,
   type ManagedRenderLease,
 } from "./managed-render-resources";
+import { isTwoDViewCamera } from "./ortho-depth-fit";
 import type { RenderTargetShortfall } from "./render-target-shortfall";
 import { managedRenderTextureResource } from "./render-target-resource-cost";
 import { retireOwnedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
@@ -272,7 +273,8 @@ export class FrameGraphSharedOutlineTask extends FrameGraphTask {
     effect.setFloat2("tableSize", this.view.tableWidth, this.view.tableHeight);
     effect.setFloat("maximumWidth", this.view.maximumWidth);
     effect.setFloat3("maximumWidths", ...SHARED_OUTLINE_GROUPS.map((group) => this.view.maximumWidthForGroup(group)) as [number, number, number]);
-    effect.setFloat("distanceFadeEnabled", this.view.distanceFadeEnabled ? 1 : 0);
+    // A 2D view's camera stands wherever its depth fits, so its distance fades nothing, as it makes no fog.
+    effect.setFloat("distanceFadeEnabled", this.view.distanceFadeEnabled && !isTwoDViewCamera(this.camera) ? 1 : 0);
     effect.setFloat("reverseDepth", this._frameGraph.engine.useReverseDepthBuffer ? 1 : 0);
     this.camera.getProjectionMatrix().invertToRef(this.inverseProjection);
     effect.setMatrix("inverseProjection", this.inverseProjection);

@@ -765,7 +765,6 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // Own buttons take precedence over child actors'.
     const list = ownList.length ? ownList : overlayButtonHelpers(world, actor);
-    // Not Hit-Testable (and what such an actor holds) takes no pointer input: its picks fall through as Ignore does.
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
     // Beside buttons, a visual none makes clickable, or one in front of its button, takes a hit only as its own Hit Test says.
     const visualHitTest = component && click && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
@@ -776,9 +775,15 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
     };
   };
   const drawn = playRenderablesOf(actor.components, buttons).filter((component) => !isOverlayLayoutClass(component.classId));
-  const whole = pickOf(drawn.find(free) ?? drawn[0]);
-  const parts = new Map(own.length ? drawn.map((component) => [component.guid, pickOf(component)] as const).filter(([, pick]) =>
-    pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId) : []);
+  // Not Hit-Testable (and what such an element holds) takes no pointer input: its picks fall through as Ignore does.
+  const passes = (component: ActorComponent) => !takesPointer || !layerComponentTakesInput(component);
+  const passed = (pick: OverlayPick): OverlayPick => ({ ...pick, hitTest: "ignore", notHitTestable: true });
+  const base = pickOf(drawn.find(free) ?? drawn[0]), whole = !takesPointer || drawn.length > 0 && drawn.every(passes) ? passed(base) : base;
+  const parts = new Map(drawn.map((component) => {
+    const pick = own.length ? pickOf(component) : base;
+    return [component.guid, passes(component) ? passed(pick) : pick] as const;
+  }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
+    pick.notHitTestable !== whole.notHitTestable));
   return { buttons, actor: whole, parts, state: JSON.stringify([whole, [...parts], [...buttons?.drawn ?? []]]) };
 }
 

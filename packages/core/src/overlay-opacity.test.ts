@@ -63,6 +63,15 @@ describe("overlayInheritedOpacity", () => {
     expect(result.get("entry")!.get("entry-panel")).toBe(0.4);
   });
 
+  it("multiplies a child by the Named Slot its slot asks for and what holds that, and by the root box for a name no slot has", () => {
+    const named = (id: string, slotName: string, opacity: number) => ({ ...c(id, "NamedSlot", opacity, "frame"), properties: { slotName } });
+    const result = overlayInheritedOpacity([
+      actor("card", null, [c("frame", "VerticalBox", 0.5), named("content", "Content", 0.2), named("footer", "Footer", 0.4)]),
+      ...["Footer", "Content", "Missing"].map((slotName) => ({ ...actor(slotName, "card", [c("text", "Text")]), slotName })),
+    ]);
+    expect(["Footer", "Content", "Missing"].map((id) => result.get(id)!.get("text"))).toEqual([0.2, 0.1, 0.5]);
+  });
+
   it("treats missing, non-finite and out-of-range Opacity as drawn: unset is 1, values clamp to 0–1", () => {
     const result = overlayInheritedOpacity([
       actor("a", null, [c("box", "OverlayBox", 3)]),

@@ -5,10 +5,11 @@ import {
   UNITS_PER_METRE,
   cameraViewFromLens,
   deprojectViewRay,
-  layerComponentCanvasToLayer,
+  layerComponentQuadCentre,
   layerComponentRayHit,
   layerComponentScreenCanvasPoint,
   layerComponentScreenPoint,
+  layerComponentViewDistance,
   parseLayerComponentProperties,
   projectViewPoint,
   type CameraView,
@@ -49,7 +50,8 @@ function finiteOrZero(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-function noTouchProjection() {
+/** A projection that casts no ray: a finger that is not down, or a point off a Layer Component's canvas. */
+function noProjection() {
   return {
     hit: false, location: null, normal: null, distance: 0, actorId: null, bodyId: null,
     worldOrigin: { x: 0, y: 0, z: 0 }, worldDirection: { x: 0, y: 0, z: 0 },
@@ -74,7 +76,7 @@ interface RuntimeCameraHost {
   /** The cursor and touches the Scene's side read in that tick (`RuntimeInputMode`): Scene projections start from them. */
   sceneCursor(): ResolvedInputTick["cursor"];
   sceneTouches(): ResolvedInputTick["touches"];
-  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext" | "canvasRect">;
+  overlay(): Pick<SceneLayerOverlay, "canvasSize" | "viewBounds" | "pixelMatchContext">;
   /** Pixel-Perfect Mode with Nearest Texture Filtering: orthographic cameras are pixel-matched (`pixelMatchedView`). */
   pixelMatchedCameras?: boolean;
   physics(): Pick<RuntimePhysicsWorlds, "main" | "layer" | "kind">;
@@ -218,7 +220,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     options?: { drawDebug?: boolean; duration?: number },
   ) {
     const touch = this.host.sceneTouches().find((entry) => entry.Finger === finger);
-    return touch ? this.projectPointToScene(touch.Position, channel, options) : noTouchProjection();
+    return touch ? this.projectPointToScene(touch.Position, channel, options) : noProjection();
   }
 
   private touch(finger: number) {
@@ -458,8 +460,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
    * Project Cursor to Layer Component (and Touch, with a finger's position): where `point` lands on a Layer
    * Component's canvas, as the last frame showed it. World: the cursor ray meets the component's quad, unless a nearer
    * physics body blocks it. Screen: the canvas sits on screen with its pivot where the component projects, one design
-   * pixel per output design pixel. `layerLocation` is in the hosted layer's units, `canvasPosition` in design pixels
-   * from the canvas's top left.
+   * pixel per output design pixel. `layerLocation` is in the hosted layer's units, where its Layer Camera shows
+   * that point, `canvasPosition` in design pixels from the canvas's top left.
    */
   projectCursorToLayerComponent(component: ActorComponent, layer: SceneLayer | null) {
     return this.projectPointToLayerComponent(component, layer, this.host.cursor());
@@ -471,39 +473,54 @@ export class RuntimeCamera implements RuntimeSubsystem {
   }
 
   private projectPointToLayerComponent(component: ActorComponent, layer: SceneLayer | null, point: { x: number; y: number }) {
-    if (!layer || layer.destroyed || component.destroyed) return LAYER_COMPONENT_MISS();
+    if (!layer || layer.destroyed) return LAYER_COMPONENT_MISS();
+    const on = this.layerComponentPoint(component, point);
+    if (!on) return LAYER_COMPONENT_MISS();
+    return {
+      hit: true,
+      layerLocation: this.hostedLayerPoint(layer, on),
+      canvasPosition: { x: on.u * on.drawSize[0], y: on.v * on.drawSize[1] },
+      distance: on.distance,
+    };
+  }
+
+  /** A canvas point (`u`, `v`) of a hosted layer in its units, through its Layer Camera, as its clicks land. */
+  private hostedLayerPoint(layer: SceneLayer, { u, v }: { u: number; v: number }): { x: number; y: number } {
+    return sceneLayerCanvasToLayer(u, v, 1, 1, this.host.overlay().viewBounds(layer), layer.camera.state);
+  }
+
+  /**
+   * Where `point` (game view CSS pixels) is on a Layer Component's canvas as it shows: across and down it (`u`, `v`),
+   * its Draw Size and the distance; null off the canvas, or while the component shows nothing there.
+   */
+  private layerComponentPoint(component: ActorComponent, point: { x: number; y: number }):
+    { u: number; v: number; distance: number; drawSize: readonly [number, number] } | null {
     // Hidden, by itself or with its actor, it shows no canvas to land on.
-    if (component.getVariable("visible") === false || component.owner?.getVariable("visible") === false) return LAYER_COMPONENT_MISS();
+    if (component.destroyed || component.getVariable("visible") === false || component.owner?.getVariable("visible") === false) return null;
     const properties = parseLayerComponentProperties(Object.fromEntries(component.variables));
+    const { drawSize } = properties;
     const findActor = (guid: string) => this.host.world().findActor(guid);
     const pose = componentWorldTransform(component, findActor);
-    if (!pose) return LAYER_COMPONENT_MISS();
-    let u: number, v: number, distance: number;
+    if (!pose) return null;
     if (properties.space === "world") {
       const ray = this.viewRay(point);
       const hit = layerComponentRayHit(ray, pose, properties);
-      if (!hit) return LAYER_COMPONENT_MISS();
-      if (properties.maxDrawDistance > 0 && hit.distance > properties.maxDrawDistance) return LAYER_COMPONENT_MISS();
+      if (!hit) return null;
+      // Its panel shows or hides as a whole in a 2D view, whose ray's length means nothing.
+      const view = this.currentView();
+      const distance = view.twoD ? layerComponentViewDistance(layerComponentQuadCentre(pose, properties), view) : hit.distance;
+      if (properties.maxDrawDistance > 0 && distance > properties.maxDrawDistance) return null;
       // A nearer body between the camera and the quad hides it there, as world geometry does on screen.
       const blocked = this.host.physics().kind === "3d" ? this.host.physics().main.lineTrace(ray.origin, hit.location, { passStartInside: true }) : null;
-      if (blocked?.hit === true && blocked.distance < hit.distance - 1e-3 && blocked.actorId !== component.owner?.guid) return LAYER_COMPONENT_MISS();
-      ({ u, v, distance } = hit);
-    } else {
-      const canvas = this.host.overlay().canvasSize();
-      const anchor = layerComponentScreenPoint(pose.position, canvas, this.currentView(), properties.maxDrawDistance);
-      if (!anchor) return LAYER_COMPONENT_MISS();
-      const output = this.host.overlay().pixelMatchContext().output;
-      ({ u, v } = layerComponentScreenCanvasPoint(point, anchor, properties, canvas.height / Math.max(1, output.height)));
-      if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return LAYER_COMPONENT_MISS();
-      distance = anchor.distance;
+      if (blocked?.hit === true && blocked.distance < hit.distance - 1e-3 && blocked.actorId !== component.owner?.guid) return null;
+      return { u: hit.u, v: hit.v, distance: hit.distance, drawSize };
     }
-    const layerLocation = layerComponentCanvasToLayer(this.host.overlay().canvasRect(layer), u, v);
-    return {
-      hit: true,
-      layerLocation,
-      canvasPosition: { x: u * properties.drawSize[0], y: v * properties.drawSize[1] },
-      distance,
-    };
+    const canvas = this.host.overlay().canvasSize();
+    const anchor = layerComponentScreenPoint(pose.position, canvas, this.currentView(), properties.maxDrawDistance);
+    if (!anchor) return null;
+    const output = this.host.overlay().pixelMatchContext().output;
+    const { u, v } = layerComponentScreenCanvasPoint(point, anchor, properties, canvas.height / Math.max(1, output.height));
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { u, v, distance: anchor.distance, drawSize } : null;
   }
 
   /**
@@ -513,7 +530,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
    * (`sceneLayerView`: size and centre), then the camera's zoom, roll and
    * location, as the compositor draws and picks it) to a point on the layer
    * plane, answered by the first collider of the layer's own 2D world there.
-   * No hit when the layer has no physics. It draws no debug line: debug draws
+   * No hit when the layer has no physics. In a Layer Component's content the point is the one under the cursor on
+   * the component's canvas, and off it the cursor meets nothing at all. It draws no debug line: debug draws
    * render in the main Scene, not in layers.
    */
   projectCursorToSceneLayer(layerGuid: string, channel?: string) {
@@ -522,15 +540,17 @@ export class RuntimeCamera implements RuntimeSubsystem {
 
   projectTouchToSceneLayer(layerGuid: string, finger: number, channel?: string) {
     const touch = this.touch(finger);
-    return touch ? this.projectPointToSceneLayer(layerGuid, touch.Position, channel) : noTouchProjection();
+    return touch ? this.projectPointToSceneLayer(layerGuid, touch.Position, channel) : noProjection();
   }
 
   private projectPointToSceneLayer(layerGuid: string, screen: { x: number; y: number }, channel?: string) {
     const layer = this.host.world().findSceneLayer(layerGuid);
-    const bounds = this.host.overlay().viewBounds(layer);
+    const on = layer?.ownerComponent ? this.layerComponentPoint(layer.ownerComponent, screen) : null;
+    if (layer?.ownerComponent && !on) return noProjection();
     const canvas = this.host.overlay().canvasSize();
     const point = {
-      ...sceneLayerCanvasToLayer(screen.x, screen.y, canvas.width, canvas.height, bounds, layer?.camera.state ?? DEFAULT_LAYER_CAMERA_STATE),
+      ...(layer && on ? this.hostedLayerPoint(layer, on) : sceneLayerCanvasToLayer(screen.x, screen.y, canvas.width, canvas.height,
+        this.host.overlay().viewBounds(layer), layer?.camera.state ?? DEFAULT_LAYER_CAMERA_STATE)),
       z: 0,
     };
     const worldOrigin = { x: point.x, y: point.y, z: -SCENE_LAYER_CAMERA_DISTANCE };

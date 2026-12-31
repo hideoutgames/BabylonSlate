@@ -3,6 +3,7 @@ import type { ValueRange } from "./value-range";
 import type { SerializedTimelineClip } from "./timeline-clips";
 import {
   createDefaultSceneSettings,
+  normalizeCameraBounds2D,
   normalizeCameraLocation2D,
   normalizeScene,
   normalizeSceneLayerSpawnList,
@@ -303,15 +304,14 @@ export function postProcessingPanelActive(properties: PostProcessingPanelPropert
 
 /**
  * A Scene's Layer Camera Width × Height widened or heightened to the viewport
- * aspect, so it stays whole and centred and its content keeps its proportions.
+ * aspect, so it stays whole and centred and its content keeps its proportions. A side not above 0 is its default, as
+ * the loaded Scene has it (`normalizeCameraBounds2D`).
  */
 export function sceneLayerViewBounds(
   bounds: { width?: number; height?: number } | null | undefined,
   aspect: number,
 ): { width: number; height: number } {
-  const width = typeof bounds?.width === "number" && bounds.width > 0 ? bounds.width : 16;
-  const height = typeof bounds?.height === "number" && bounds.height > 0 ? bounds.height : 9;
-  return sceneLayerFitToAspect({ width, height }, aspect);
+  return sceneLayerFitToAspect(normalizeCameraBounds2D(bounds), aspect);
 }
 
 /**

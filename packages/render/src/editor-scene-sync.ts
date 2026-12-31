@@ -11,7 +11,7 @@ import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
 import {
-  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, overlayActorRootBox, POST_PROCESSING_PANEL_CLASS_ID,
+  DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, normalizeOverlayLayoutSlot, overlayActorRootBox, overlayNamedSlotComponent, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
   isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_VISUAL_PARTS, waterKindForClass,
 } from "@haptic/core";
@@ -71,7 +71,7 @@ import { isColliderVisualMesh, isColliderVisualTree } from "./collider-visual";
 import { visualMeshes } from "./visual-meshes";
 import { isTilemapChunkMesh } from "./tilemap-mesh";
 import { isLayoutBoxPlane, patchTilemapComponentMesh } from "./scene-component-mesh";
-import { normalizeTilemapPayload, refreshStaleTilemapTerrains, type TilemapPayload } from "@haptic/assets";
+import { currentTilemap, normalizeTilemapPayload, type TilemapPayload } from "@haptic/assets";
 import { BitmapAllocationLimitError, rasterizedGlyphGeneration } from "./text2d-bitmap";
 import { refreshText2DMaterials, text2DBitmapBytes } from "./text2d-mesh";
 import { refreshUIControl2DMaterials } from "./ui-controls2d-mesh";
@@ -384,7 +384,7 @@ export class EditorSceneSync {
 
   /** A Tilemap document's content as an install would hold it: normalized, and current with the installed Tilesets. */
   private liveTilemapPayload(content: unknown, assets: MeshAssetContext): TilemapPayload {
-    return refreshStaleTilemapTerrains(normalizeTilemapPayload(content), assets.tilesets ?? new Map());
+    return currentTilemap(normalizeTilemapPayload(content), assets.tilesets ?? new Map());
   }
 
   private applyLiveTilemap(guid: string): void {
@@ -1283,7 +1283,7 @@ export class EditorSceneSync {
   }
 
   /**
-   * The layout boxes of its parent actor that place `actor` (its root box, and the boxes holding that) and have a
+   * The layout boxes of its parent actor that place `actor` (the Named Slot it asks for, else its root box, and the boxes holding that) and have a
    * render transform, innermost first, read from the boxes' own (invisible) visuals.
    */
   private boxFollows(actor: SerializedActor, actorsById: ReadonlyMap<string, SerializedActor>): RenderTransformBoxFollow[] {
@@ -1291,7 +1291,7 @@ export class EditorSceneSync {
     const parent = actor.parentId && actor.parentId !== actor.id ? actorsById.get(actor.parentId) : undefined;
     if (!parent) return [];
     const owner = parent;
-    const box = overlayActorRootBox(owner);
+    const box = overlayNamedSlotComponent(owner.components, normalizeOverlayLayoutSlot(actor.layoutSlot)?.slotName) ?? overlayActorRootBox(owner);
     const root = box ? this.meshes.get(owner.id) : undefined;
     if (!box || !root || root.isDisposed() || !isEditorActorOrigin(root)) return [];
     const parts = visualMeshesOfActorRoot(root);

@@ -459,7 +459,7 @@ export function createEditorViewportTools({
   // scene applied: reattach so the gizmo moves and frames the live mesh, not the
   // disposed one. Mid-drag or on a selected point, the attachment stays.
   /**
-   * Show Outlines also hides the yellow guide frames around 2D areas: the grid's camera frame (`setFrameVisible`) and
+   * Show Outlines also hides the orange guide frames around 2D areas: the grid's camera frame (`setFrameVisible`) and
    * Screen space Layer Component outlines, which a scene apply can rebuild, so they are swept after each one too. An
    * outline of a hidden actor or component stays hidden (`hiddenByEditorVisibility`).
    */

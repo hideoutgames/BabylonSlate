@@ -17,9 +17,9 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Enabled | Turns input on or off. Default on. |
 | Width, Height | Size of the field in pixels. Default 400 by 60. |
 | Text | The current text. Line breaks become spaces. |
-| Placeholder | Shown while Text is empty. |
+| Placeholder | Shown while Text is empty and the field is not being edited. |
 | Input Type | What the field accepts: **Text** (the default), **Number**, **Integer**, **Email**, **Password**, **URL** or **Phone**. See [Input types](#input-types). |
-| Max Length | Most characters allowed. 0 means no limit. Default 0. |
+| Max Length | Most characters allowed. 0 means no limit. Default 0. Its variable is **Maximum Length**. |
 | Read Only | The player can focus the field but not edit it. Default off. |
 | Font Size | Size of the text in pixels, 0.1 or more. Default 32. |
 | Text Color | Color of the text. Default white. |
@@ -54,8 +54,8 @@ The Input Type picks the on-screen keyboard on touch devices and the characters 
 - <kbd>Enter</kbd> confirms. <kbd>Escape</kbd> puts back the text from before the edit.
 - Text that is wider than the field shrinks to fit.
 - Change the text from a graph with **Set Text**. The field shows it at once, also while the player is typing, and typing goes on from the new text. <kbd>Escape</kbd> then puts that text back, unless the graph set it in answer to the typing.
-- **Begin Editing** starts editing from a script, without a tap: the field takes focus and the caret sits at the end of the text, so a typing game can take letters as soon as a round starts. **Success** is false when the field cannot take focus (it is disabled or hidden, its **Focus Enabled** is off, or **Project Settings > Focus Navigation** is off) or is **Read Only**.
-- **End Editing** confirms the edit as <kbd>Enter</kbd> does: the text is kept, [Event On Text Submitted](../scripting/class/event-on-text-submitted.md) runs and the field keeps focus. It does nothing when the field is not being edited.
+- **Begin Editing** starts editing from a script, without a tap: the field takes focus and the caret sits at the end of the text, so a typing game can take letters as soon as a round starts. **Success** is false when the field cannot take focus (it is disabled or hidden, its **Focus Enabled** is off, or **Project Settings > Focus Navigation** is off), while a layer above holds anything that can take focus, in **Scene Only** ([Set Input Mode](../scripting/class/set-input-mode.md)), when the field is **Read Only**, and always in the content of a [Layer Component](layer-component.md). A tap can still edit a field that cannot take focus.
+- **End Editing** confirms the edit as <kbd>Enter</kbd> does: the text is kept, [Event On Text Submitted](../scripting/class/event-on-text-submitted.md) runs, and a focused field keeps focus. It works on any field being edited, also one that cannot take focus, and does nothing on any other.
 - In [Code](../scripting/code.md) they are the component's `beginEditing()`, which returns Success, and `endEditing()`.
 - On phones and tablets the on-screen keyboard usually opens only in answer to a touch. Call **Begin Editing** from an event the player causes, such as [Event On Click](../scripting/class/event-on-click.md); called at other times, such as from Event Begin Play, the field is edited but the keyboard may stay closed until the player taps it.
 - [Event On UI Text Changed](../scripting/class/event-on-ui-text-changed.md) runs as the text changes. [Event On Text Submitted](../scripting/class/event-on-text-submitted.md) runs when the player confirms it.

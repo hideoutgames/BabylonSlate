@@ -58,7 +58,7 @@ When the gravity Movement uses is zero, it moves freely in every direction: for 
 
 - The gravity that counts is the scene's gravity times **Gravity Scale** on the dynamic Rigid Body beside Movement, or on Movement itself when it moves its own capsule. Either one at 0, or a scene with no downward gravity, moves freely. Changing it during Play switches on the next physics step.
 - Input steers every axis toward Max Speed: X and Y in 2D, and X, Y and Z in 3D. Acceleration and Braking apply at full strength, and Speed includes vertical movement.
-- The actor never stands on ground or jumps: Is Grounded stays off and Jump does nothing. It still stops at walls, and slides along any surface it presses into.
+- The actor never stands on ground or jumps: Is Grounded stays off, Is in Air stays on and Jump does nothing. It still stops at walls, and slides along any surface it presses into.
 - In 2D, **Convert Input** turns a 2D axis into X and Y, so a stick or WASD moves up and down. In 3D, Convert Input still gives X and Z; give the Y part of the direction to **Set Movement Input** or **Add Movement Input** yourself.
 
 ## With a Rigid Body

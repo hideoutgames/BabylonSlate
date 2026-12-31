@@ -1,6 +1,6 @@
 import { hasRenderTransform, renderLayoutWorldBounds, renderLayoutWorldCorners, renderLayoutWorldMatrix } from "./render-transform";
 import { activeRenderFrameCapture } from "./render-frame-report";
-import { OrthographicDepthFit } from "./ortho-depth-fit";
+import { fitsOrthographicDepth, OrthographicDepthFit } from "./ortho-depth-fit";
 import { CameraShakeView, type CameraShakeViewOffset } from "./camera-shake-view";
 import { PostProcessParameterState } from "./post-process-parameter-state";
 import { overlayClipAllowsPoint } from "./overlay-layout-render";
@@ -24,6 +24,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage, SceneLayerPostProcessPanelPayload } from "@haptic/bridge";
 import {
   parseSceneLayerHitTest,
+  type CameraView,
   normalizeSceneLayerCanvasDesign,
   sceneLayerCanvasToLayer,
   sceneLayerFitToAspect,
@@ -63,7 +64,7 @@ import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
 import { captureDrawnCameraView } from "./drawn-camera-view";
 import {
-  createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, layerHostScreenView, layerQuadHit, nodeWorldPose,
+  createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, LayerComponentScreenBackground, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
 } from "./layer-component-hosts";
 import { compareSceneLayerStacking, layerComponentRayHit } from "@haptic/core";
@@ -220,6 +221,8 @@ type LayerHost = {
   props: LayerComponentHost;
   target: LayerHostTarget | null;
   quad: LayerComponentQuad | null;
+  /** Screen: its Background Color fill, while its Background Opacity is above 0. */
+  background: LayerComponentScreenBackground | null;
   /** World: the target holds a drawn frame. */
   drawn: boolean;
   /** World: Request Redraw (or a property change) asked for a draw. */
@@ -397,7 +400,7 @@ export class SceneLayerCompositor {
       retirements: new PostProcessRetirement(),
       probedReady: false,
       host: command.host ? {
-        props: { ...command.host }, target: null, quad: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
+        props: { ...command.host }, target: null, quad: null, background: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
       } : null,
     };
     // Bitmap 2D Text built in this Scene rasterises at the layer's scale; a World Layer Component's target is sized by
@@ -407,6 +410,7 @@ export class SceneLayerCompositor {
     layer.viewBounds = this.layerView(layer);
     if (layer.design.sizeMode === "desired") layer.contentChanges = watchContent(scene);
     this.bindHudCamera(layer);
+    this.syncScreenBackground(layer);
     this.byId.set(command.layerId, layer);
     this.sortedCache = null;
     if (isWorldHost(layer)) this.bindWorldHost(layer);
@@ -454,7 +458,27 @@ export class SceneLayerCompositor {
     }
     layer.viewBounds = this.layerView(layer);
     this.bindHudCamera(layer, true);
+    this.syncScreenBackground(layer);
     host.redraw = true;
+  }
+
+  /** A Screen host's Background Color fill under its canvas as it shows now; none for a World host or at opacity 0. */
+  private syncScreenBackground(layer: LayerRecord): void {
+    const host = layer.host;
+    if (!host) return;
+    if (isWorldHost(layer) || !(host.props.backgroundColor[3] > 0)) {
+      if (!host.background) return;
+      layer.depth.ignore(null);
+      host.background.dispose();
+      host.background = null;
+      return;
+    }
+    if (!host.background) {
+      host.background = new LayerComponentScreenBackground(layer.scene, `layerComponentBackground:${layer.layerId}`);
+      layer.depth.ignore(host.background.mesh);
+      host.background.placeBehind(layer.depth.range.hi);
+    }
+    host.background.sync(host.props.backgroundColor, layer.canvas, layer.viewBounds, layer.cameraState);
   }
 
   /** Request Redraw: a World Layer Component's target draws again on the next frame. */
@@ -971,7 +995,7 @@ export class SceneLayerCompositor {
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
     const planes = camera ? Frustum.GetPlanes(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView)) : null;
-    const eye = camera?.globalPosition ?? null;
+    const view = camera ? worldView(camera) : null;
     for (const record of this.byId.values()) {
       const host = record.host;
       if (!host || !isWorldHost(record)) continue;
@@ -980,7 +1004,7 @@ export class SceneLayerCompositor {
       if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
       if (!host.quad && this.worldScene) host.quad = new LayerComponentQuad(this.worldScene, `layerComponentQuad:${record.layerId}`);
       const target = host.target;
-      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, eye);
+      host.quad?.sync(node, props, target?.texture ?? null, host.drawn, view);
       const presenting = presentingLayers.has(record.layerId);
       if (!target || (!this.isLayerReady(record.layerId) && !presenting)) continue;
       host.frames += 1;
@@ -993,7 +1017,9 @@ export class SceneLayerCompositor {
       draw(record.layerId, () => {
         record.scene.autoClear = true;
         record.scene.autoClearDepthAndStencil = true;
-        const [r, g, b, a] = props.backgroundColor;
+        const [r, g, b, opacity] = props.backgroundColor;
+        // An Opaque panel is solid everywhere, so its Background Color shows whatever its opacity.
+        const a = props.blendMode === "opaque" ? 1 : opacity;
         // The target holds premultiplied colour: the Background Color clears it as such.
         record.scene.clearColor.set(r * a, g * a, b * a, a);
         beginPremultipliedLayerContent(this.engine);
@@ -1005,7 +1031,7 @@ export class SceneLayerCompositor {
         host.drawn = true;
         host.redraw = false;
         host.frames = 0;
-        host.quad?.sync(node, props, target.texture, true, eye);
+        host.quad?.sync(node, props, target.texture, true, view);
         return result.readyForPresentation;
       }, () => {});
     }
@@ -1018,8 +1044,8 @@ export class SceneLayerCompositor {
 
   /**
    * Places the Screen Layer Components for this frame: each one's view moves so its canvas shows where its node
-   * projects through the world camera, at one design pixel per output design pixel; one behind the camera, past its Max
-   * Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
+   * projects through the world camera, at one design pixel per output design pixel; one behind the camera (never in a 2D
+   * view), past its Max Draw Distance, off the output or hidden draws nothing. The band orders them by Z-Order, then far to near. One that
    * is loading but not shown still draws once, looking away from its canvas, so its loading presentation completes and
    * its shaders are ready when it shows.
    */
@@ -1027,7 +1053,7 @@ export class SceneLayerCompositor {
     const band: LayerRecord[] = [];
     const parked: LayerRecord[] = [];
     const camera = this.worldCamera();
-    const view = camera ? captureDrawnCameraView(camera, -1) : null;
+    const view = camera ? worldView(camera) : null;
     const output = { width: this.outputWidth, height: this.outputHeight };
     for (const record of this.byId.values()) {
       const host = record.host;
@@ -1043,6 +1069,7 @@ export class SceneLayerCompositor {
         const home = this.layerView(record);
         record.viewBounds = { ...home, center: [home.center[0] + home.width * 4, home.center[1]] };
         this.bindHudCamera(record, true);
+        this.syncScreenBackground(record);
         parked.push(record);
         continue;
       }
@@ -1051,6 +1078,7 @@ export class SceneLayerCompositor {
       const moved = !sameRect(placed.view, record.viewBounds);
       record.viewBounds = placed.view;
       if (moved) this.bindHudCamera(record, true);
+      this.syncScreenBackground(record);
       band.push(record);
     }
     band.sort((a, b) => a.host!.props.zOrder - b.host!.props.zOrder || b.host!.distance - a.host!.distance ||
@@ -1085,7 +1113,7 @@ export class SceneLayerCompositor {
       if (!host || !isWorldHost(record) || !host.drawn || !host.props.receiveInput || !host.props.visible || !this.takesInput(record.layerId)) continue;
       const node = host.props.ownerSlotId === null ? null : this.hostNode(host.props.ownerSlotId, host.props.componentId) ?? null;
       if (!node || !node.isEnabled() || !host.quad?.mesh.isEnabled()) continue;
-      const hit = layerQuadHit(cursor, node, host.props);
+      const hit = layerQuadHit(cursor, node, host.props, fitsOrthographicDepth(camera));
       if (hit && (!best || hit.distance < best.distance)) best = { record, u: hit.u, v: hit.v, distance: hit.distance };
     }
     if (!best) return null;
@@ -1653,6 +1681,7 @@ export class SceneLayerCompositor {
   /** Widens the camera's depth planes to hold what the layer Scene now holds (`OrthographicDepthFit`). */
   private fitDepth(layer: LayerRecord): void {
     layer.depth.update();
+    layer.host?.background?.placeBehind(layer.depth.range.hi);
     layer.depth.apply(layer.camera);
   }
 
@@ -1959,6 +1988,11 @@ function commandCanvas(command: SceneLayerCreateCommand): SceneLayerRect {
     height: rect.height > 0 ? rect.height : 1,
     center: [rect.center[0], rect.center[1]],
   };
+}
+
+/** The view the world draws through `camera`, as Layer Components are placed in it. */
+function worldView(camera: Camera): CameraView {
+  return { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) };
 }
 
 /** A World Layer Component's hosted layer: drawn into its own target, never on the output. */

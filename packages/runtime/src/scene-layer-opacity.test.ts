@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, renderTransformOf } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
@@ -7,6 +7,42 @@ import type { RuntimePropertyWrites } from "./runtime-property-writes";
 type Inherited = Extract<CommandMessage, { type: "setOverlayInheritedOpacity" }>;
 
 describe("Scene Layer inherited Opacity", () => {
+  it("fades and moves a child with the Named Slot it asks for, also after a script changes which one", async () => {
+    const layer = createDefaultSceneLayer();
+    const translation = renderTransformOf({ translation: [100, 0] });
+    layer.actors = [
+      createActor("card", "Card", { classId: "CardActor", components: [
+        { id: "frame", classId: "2DVerticalBoxComponent", properties: {} },
+        { id: "content", classId: "2DNamedSlotComponent", parentId: "frame", properties: { slotName: "Content", opacity: 0.2 } },
+        { id: "footer", classId: "2DNamedSlotComponent", parentId: "frame", properties: { slotName: "Footer", opacity: 0.5, renderTransform: translation } },
+      ] }),
+      createActor("item", "Item", { classId: "CardActor", parentId: "card", layoutSlot: { slotName: "Content" }, components: [{ id: "text", classId: "2DTextComponent", properties: { text: "Go" } }] }),
+    ];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: command => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "card", classId: "CardActor", parentClassId: "SceneLayerActor", anchors: [],
+        source: ['export function toFooter(ctx) { ctx.setLayoutBlock(ctx.self, "slot", { slotName: "Footer" }); }',
+          'export function rename(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "footer"), "slotName", "Other"); }'].join("\n"),
+        entryPoints: [{ name: "toFooter", event: "ToFooter", isAsync: false }, { name: "rename", event: "Rename", isAsync: false }] }]);
+      runtime.realizePlayWorld();
+      const guid = runtime.createSceneLayer("hud")!.guid;
+      runtime.start(); runtime.tick();
+      const actor = (id: string) => runtime.getWorld().findActor(`${guid}:${id}`)!;
+      const slotId = commands.flatMap((command) => command.type === "spawn" && command.actorGuid === `${guid}:item` ? [command.slotId] : [])[0];
+      const drawn = () => {
+        const opacity = commands.flatMap((command) => command.type === "setOverlayInheritedOpacity" && command.slotId === slotId ? [command.components.text] : []).at(-1);
+        const boxes = commands.flatMap((command) => command.type === "setRenderTransforms" && command.slotId === slotId ? [command.boxes?.map((box) => [box.componentId, box.transform])] : []).at(-1);
+        return [opacity, boxes];
+      };
+      expect(drawn()).toEqual([0.2, undefined]);
+      runtime.invokeScriptEvent("CardActor", "ToFooter", actor("item")); runtime.tick();
+      expect(drawn()).toEqual([0.5, [["footer", translation]]]);
+      runtime.invokeScriptEvent("CardActor", "Rename", actor("card")); runtime.tick();
+      expect(drawn()).toEqual([1, undefined]);
+    } finally { runtime.stop(); }
+  });
+
   it("sends each slot's inherited values, and on an Opacity write only the written subtree's changed slots", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [

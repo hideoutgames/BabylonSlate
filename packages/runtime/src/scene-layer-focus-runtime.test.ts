@@ -170,12 +170,12 @@ describe("SceneLayer focus runtime integration", () => {
       press(up);
       expect(focused()).toBe("count");
       press(down);
-      // One the player opened or closed in the view counts as well.
-      const list = (action: "expand" | "collapse") => runtime.applySceneLayerControl({ type: "sceneLayerControl", action, componentId: "level",
+      // One the player opened or closed in the view counts as well, also one that closed there as a pause took the input.
+      const list = (action: "expand" | "collapse", host: { refused?: true } = {}) => runtime.applySceneLayerControl({ type: "sceneLayerControl", action, componentId: "level", ...host,
         layerId: components.get("level")!.owner!.sceneLayerId!, actorGuid: components.get("level")!.owner!.guid });
       list("expand");
       expect(values("level", [down], ["selectedIndex"])).toEqual(["2"]);
-      list("collapse");
+      list("collapse", { refused: true });
       press(down);
       expect(values("locked", [right])).toEqual(["5"]);
       expect(focused()).toBe("beside");
@@ -203,6 +203,51 @@ describe("SceneLayer focus runtime integration", () => {
         runtime.tick();
       }
       expect(runtime.getWorld().findActor(`${live.guid}:hit`)!.components[0]!.getVariable("focused")).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
+  it("repeats a held direction in real time while Time Dilation slows the game", () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [0, 1, 2, 3].map((index) => {
+      const actor = createActor(`item-${index}`, "Item", { classId: "SceneLayerActor", components: [{ id: `button-${index}`, classId: "2DButtonComponent", properties: { focusInitial: index === 0 } }] });
+      actor.transform.position = [0, -100 * index, 0];
+      return actor;
+    });
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: () => {} });
+    try {
+      runtime.realizePlayWorld(); runtime.createSceneLayer("menu"); runtime.start(); runtime.tick();
+      runtime.setTimeDilation(0.1);
+      const focused = () => runtime.getWorld().getActors().flatMap((actor) => actor.components).filter((component) => component.getVariable("focused") === true).map((component) => component.sourceId ?? component.guid).join();
+      runtime.pushInput([{ kind: "key", tick: 0, code: "ArrowDown", phase: "down" }]);
+      const after = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(); return focused(); };
+      // Repeat Delay is 0.4 s and Repeat Interval 0.1 s, at 60 ticks a second.
+      expect([after(1), after(20), after(8), after(8)]).toEqual(["button-1", "button-1", "button-2", "button-3"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("runs Event On Focus Activate once, after the control's own change, for a key the view handled and for a gamepad", async () => {
+    const layer = createDefaultSceneLayer();
+    layer.actors = [createActor("menu", "Menu", { classId: "MenuActor", components: [
+      { id: "sound", classId: "2DCheckboxComponent", properties: { focusInitial: true } },
+      { id: "other", classId: "2DCheckboxComponent", properties: {} },
+    ] })];
+    const heard: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer },
+      onCommand: (command) => { if (command.type === "log" && command.category === "proof") heard.push(command.message); } });
+    try {
+      await runtime.loadScripts([{ assetGuid: "menu-script", classId: "MenuActor", parentClassId: "SceneLayerActor", anchors: [],
+        source: ['export function changed(ctx) { ctx.log("log", "proof", `checked ${ctx.args.checked}`); }', 'export function activated(ctx) { ctx.log("log", "proof", "activated"); }'].join("\n"),
+        entryPoints: ["sound", "other"].flatMap((componentId) => [{ name: "changed", event: "onUICheckedChanged", isAsync: false, componentId }, { name: "activated", event: "onFocusActivate", isAsync: false, componentId }]) }]);
+      runtime.realizePlayWorld(); const live = runtime.createSceneLayer("menu")!; runtime.start(); runtime.tick();
+      const view = (componentId: string, action: "change" | "commit" | "activate", value?: boolean) =>
+        runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: `${live.guid}:menu`, componentId, action, value });
+      view("sound", "change", true); view("sound", "commit", true); view("sound", "activate");
+      expect(heard.splice(0)).toEqual(["checked true", "activated"]);
+      // Only the focused control is activated.
+      view("other", "activate");
+      expect(heard).toEqual([]);
+      for (const held of [1, 0]) { runtime.pushInput([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [0, 0], buttons: [held] }]); runtime.tick(); }
+      expect(heard).toEqual(["checked false", "activated"]);
     } finally { runtime.stop(); }
   });
 

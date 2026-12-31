@@ -1,7 +1,7 @@
 import {
   normalizeOverlayLayoutContainer, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot, OVERLAY_LAYOUT_REVEALED_KEY, OVERLAY_PANEL_BOX_LAYOUT_KEYS,
   OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS, OVERLAY_GRID_TRACK_LIMIT, TEXT2D_LINE_WRAP_KEY, normalizeOverlayVisibility, parseOverlayGridFill, type OverlayLayoutBlocks, type OverlayVisibility,
-  type VirtualizedItem, normalizeOverlayCanvasSlot, type OverlayCanvasSlot, inverseQuat, quatRotateVector, type QuatObject, type Transform, type Vec3Object,
+  overlayActorRootBox, overlayNamedSlotComponent, type VirtualizedItem, normalizeOverlayCanvasSlot, type OverlayCanvasSlot, inverseQuat, quatRotateVector, type QuatObject, type Transform, type Vec3Object,
 } from "@haptic/core";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 
@@ -184,6 +184,20 @@ export function actorVirtualItem(actor: Actor): VirtualizedItem | undefined {
   const index = actor.getVariable("itemIndex"), containerId = actor.getVariable("virtualizedContainerId");
   return typeof index === "number" && Number.isSafeInteger(index) && index >= 0 && typeof containerId === "string"
     ? { containerId, index } : undefined;
+}
+
+/**
+ * The layout box of `parent` that holds its child actor `actor`, as layout seats it: a virtualized item's list, else the
+ * Named Slot its slot names, else the parent's root box; none where the parent has no box.
+ */
+export function actorHoldingBox(parent: Actor, actor: Actor): ActorComponent | undefined {
+  const listId = actorVirtualItem(actor)?.containerId;
+  const list = listId === undefined ? undefined : parent.components.find((component) => !component.destroyed && component.guid === listId);
+  if (list) return list;
+  const slotName = normalizeOverlayLayoutSlot(actor.getVariable("layoutSlot"))?.slotName;
+  const named = slotName === undefined ? undefined : overlayNamedSlotComponent(parent.components.map((component) =>
+    ({ component, classId: component.classId, destroyed: component.destroyed, properties: { slotName: component.getVariable("slotName") } })), slotName);
+  return named?.component ?? overlayActorRootBox(parent);
 }
 
 /** Whether `actorVirtualItem(actor)` would equal `recorded`, without building it. */

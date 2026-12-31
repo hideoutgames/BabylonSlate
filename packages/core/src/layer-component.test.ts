@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deprojectViewRay, type CameraView } from "./cursor-ray";
+import { deprojectViewRay, withTwoDDepthReach, type CameraView } from "./cursor-ray";
 import {
   layerComponentCanvasDesign,
   layerComponentCanvasRect,
@@ -113,7 +113,17 @@ describe("projectViewPoint", () => {
   it("hides points behind the camera and past Max Draw Distance", () => {
     expect(layerComponentScreenPoint({ x: 0, y: 0, z: -2 }, { width: 100, height: 100 }, VIEW, 0)).toBeNull();
     expect(layerComponentScreenPoint({ x: 0, y: 0, z: 20 }, { width: 100, height: 100 }, VIEW, 10)).toBeNull();
-    expect(layerComponentScreenPoint({ x: 0, y: 0, z: 5 }, { width: 100, height: 100 }, VIEW, 10)).toEqual({ x: 50, y: 50, distance: 5 });
+    expect(layerComponentScreenPoint({ x: 0, y: 0, z: 5 }, { width: 100, height: 100 }, VIEW, 10)).toEqual({ x: 50, y: 50, depth: 5, distance: 5 });
+  });
+
+  it("has nothing behind a 2D view, unlike an orthographic view of a 3D Scene", () => {
+    const orthographic: CameraView = { ...VIEW, projection: "orthographic", scaleX: 0.01, scaleY: 0.01 };
+    const twoD = withTwoDDepthReach(orthographic);
+    for (const z of [0, -1000]) {
+      const point = { x: 50, y: 0, z };
+      expect(layerComponentScreenPoint(point, { width: 100, height: 100 }, twoD, 0)).toMatchObject({ x: 75, y: 50, depth: z });
+      expect(layerComponentScreenPoint(point, { width: 100, height: 100 }, orthographic, 0)).toBeNull();
+    }
   });
 
   it("maps a screen pixel onto a Screen component's canvas from its pivot", () => {

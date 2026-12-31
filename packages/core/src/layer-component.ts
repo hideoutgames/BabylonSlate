@@ -66,7 +66,7 @@ export type LayerComponentProperties = {
   updateRate: UpdateRate;
   manualRedraw: boolean;
   receiveInput: boolean;
-  /** Hidden beyond this distance from the camera; 0 is no limit. */
+  /** Hidden beyond this distance from the camera (`layerComponentViewDistance`); 0 is no limit. */
   maxDrawDistance: number;
   /** Screen: order among screen components (all draw below every Scene Layer); ties draw far to near. */
   zOrder: number;
@@ -266,21 +266,40 @@ export function projectViewPoint(
 }
 
 /**
- * A Screen component's placement: the canvas pixel where its pivot shows, or null when it is behind the camera or past
- * its Max Draw Distance. `distance` orders screen components far to near.
+ * How far `position` is from `view` as Max Draw Distance counts it: from the camera, or in a 2D view across the plane
+ * from the view's centre, since such a camera's depth in front of the plane means nothing.
+ */
+export function layerComponentViewDistance(position: Vec3, view: CameraView): number {
+  const x = position.x - view.position.x, y = position.y - view.position.y, z = position.z - view.position.z;
+  if (!view.twoD) return Math.hypot(x, y, z);
+  const { rotation } = view;
+  const local = quatRotateVector({ x: -rotation.x, y: -rotation.y, z: -rotation.z, w: rotation.w }, { x, y, z });
+  return Math.hypot(local.x, local.y);
+}
+
+/** The world point at the centre of a World component's quad, which Max Draw Distance measures to. */
+export function layerComponentQuadCentre(pose: LayerComponentPose, properties: Pick<LayerComponentProperties, "drawSize" | "pivot" | "pixelsPerUnit">): Vec3 {
+  const { offsetX, offsetY } = layerComponentQuad(properties);
+  const offset = quatRotateVector(pose.rotation, { x: offsetX * pose.scale.x, y: offsetY * pose.scale.y, z: 0 });
+  return { x: pose.position.x + offset.x, y: pose.position.y + offset.y, z: pose.position.z + offset.z };
+}
+
+/**
+ * A Screen component's placement: the canvas pixel where its pivot shows, or null when it is behind the camera (nothing
+ * is behind a 2D view) or past its Max Draw Distance. `depth` is along the view's axis, `distance` from its position.
  */
 export function layerComponentScreenPoint(
   position: Vec3,
   canvas: { width: number; height: number },
   view: CameraView,
   maxDrawDistance: number,
-): { x: number; y: number; distance: number } | null {
+): { x: number; y: number; depth: number; distance: number } | null {
   const projected = projectViewPoint(position, canvas, view);
-  if (!projected.inFront) return null;
+  if (!projected.inFront && !view.twoD) return null;
   const distance = Math.hypot(position.x - view.position.x, position.y - view.position.y, position.z - view.position.z);
-  if (maxDrawDistance > 0 && distance > maxDrawDistance) return null;
+  if (maxDrawDistance > 0 && layerComponentViewDistance(position, view) > maxDrawDistance) return null;
   if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return null;
-  return { x: projected.x, y: projected.y, distance };
+  return { x: projected.x, y: projected.y, depth: projected.depth, distance };
 }
 
 /**

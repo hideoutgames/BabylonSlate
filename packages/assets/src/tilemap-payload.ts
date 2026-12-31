@@ -251,7 +251,8 @@ function highestPaintedGid(map: TilemapPayload): number {
 
 /**
  * Grow map-local reservations without changing painted Tileset/local-tile identity.
- * Apply this working copy with the next authored edit so ranges and cells undo together.
+ * Loads apply it in memory (`currentTilemap`); the Tilemap tab stores this working copy
+ * with the next authored edit, so ranges and cells undo together.
  */
 export function reconcileTilemapTilesets(
   map: TilemapPayload,
