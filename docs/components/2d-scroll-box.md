@@ -30,6 +30,7 @@ Add the content as child actors or child components of the box. It stacks them a
 - Players scroll with the mouse wheel (hold <kbd>Shift</kbd> to scroll sideways) or by dragging with touch, pen or the left mouse button.
 - A drag starts scrolling once it has moved 8 pixels. A shorter press still clicks the button underneath it; a drag that starts scrolling cancels that press: On Press End fires and On Click does not.
 - With one scroll box inside another, the wheel or a drag scrolls the innermost one that can still move that way. Dragging up on a horizontal strip scrolls the page around it, and so does the wheel once a list on the page is at its end.
+- An element whose Hit Test is Block, such as a dialog over the box, keeps the wheel and drags from the boxes behind it. What the box itself holds never does.
 - A box whose content fits does not scroll. With no other box to scroll there, a drag leaves the press to the button under it.
 - Clipping applies to drawing and to clicks. Hidden or disabled boxes do not scroll.
 - Keyboard and gamepad focus scrolls an offscreen target into view.

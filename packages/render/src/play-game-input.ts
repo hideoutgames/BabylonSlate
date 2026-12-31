@@ -89,12 +89,13 @@ export function createPlayGameInput({
   };
   /**
    * The scrolling box under a canvas point that a scroll moves: the one it fits best (`overlayScrollFit`), of equals the
-   * innermost on the topmost layer. So a page scrolls under a strip or a short list that cannot move that way.
+   * innermost on the topmost layer. So a page scrolls under a strip or a short list that cannot move that way. A
+   * blocking element keeps the scroll from the boxes behind it, on its own layer and below.
    */
   const scrollTargetAt = (x: number, y: number, fit: (scroll: OverlayScroll, layer: SceneLayerView) => number) => {
     const size = pointerCanvas();
     const mapped = mapCanvasPointer(scene, x, y, size);
-    const blockingLayer = sceneLayerCompositor?.pickHits(mapped.x, mapped.y).find(hit => hit.hitTest === "block")?.layerId;
+    const blocker = sceneLayerCompositor?.blockerAt(mapped.x, mapped.y);
     let best: { target: OverlayLayoutEntry; layer: SceneLayerView; fit: number; scaleX: number; scaleY: number } | undefined;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
       if (!layerTakesInput(layer.layerId)) continue;
@@ -102,12 +103,13 @@ export function createPlayGameInput({
       if (sceneLayerCompositor && !sceneLayerCompositor.pointerReaches(layer.layerId, mapped.x, mapped.y)) continue;
       const point = layerPoint(layer, x, y);
       if (!point) continue;
-      const target = overlayLayouts.scrollAt(layer.layerId, point.x, point.y, (scroll) => fit(scroll, layer));
+      const blocks = blocker?.layerId === layer.layerId;
+      const target = overlayLayouts.scrollAt(layer.layerId, point.x, point.y, (scroll) => fit(scroll, layer), blocks ? blocker.mesh : undefined);
       const targetFit = target?.componentId && target.scroll ? fit(target.scroll, layer) : -1;
       // Wheel steps: layer units per screen pixel at the camera's zoom, along the box's own axes.
       const zoom = layer.cameraState.zoom;
       if (target && targetFit > (best?.fit ?? -1)) best = { target, layer, fit: targetFit, scaleX: layer.viewBounds.width / Math.max(1, size.width) / zoom / (target.scroll?.scaleX || 1), scaleY: layer.viewBounds.height / Math.max(1, size.height) / zoom / (target.scroll?.scaleY || 1) };
-      if (layer.layerId === blockingLayer) break;
+      if (blocks) break;
     }
     return best;
   };

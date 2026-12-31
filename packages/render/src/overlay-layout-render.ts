@@ -8,6 +8,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
@@ -287,6 +288,12 @@ const meshOf = (binding: LayoutBinding, entry: LayoutEntry): AbstractMesh | unde
 /** Layout order: entries are kept in the order they first came, which is another once a tree gains an element. */
 const compareScrollOrder = ({ scrollOrder: a }: LayoutEntry, { scrollOrder: b }: LayoutEntry): number => a && b ? a[0] - b[0] || a[1] - b[1] : 0;
 
+/** Whether a layer draws `mesh` over `other`: nearer (a higher Z-Order), or later at one depth. */
+const drawsOver = (mesh: AbstractMesh, other: AbstractMesh): boolean => {
+  const depth = (at: AbstractMesh) => quantizeOverlayDepth(at.getAbsolutePosition().z);
+  return depth(mesh) < depth(other) || depth(mesh) === depth(other) && overlaySortKey(mesh) > overlaySortKey(other);
+};
+
 /** Whether two entries' clips cut the same: both none, or equal rectangles. */
 const sameClip = (a: OverlayLayoutRect | null | undefined, b: OverlayLayoutRect | null): boolean => a === b || !!a && !!b && sameRect(a, b);
 
@@ -404,10 +411,21 @@ export class OverlayLayoutRenderer {
     mesh.rotationQuaternion.copyFromFloats(...entry.transform.rotation);
     mesh.scaling.copyFromFloats(...entry.transform.scale);
   }
-  /** The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals, then the first in layout order. */
-  scrollAt(layerId: string, x: number, y: number, fit: (scroll: OverlayScroll) => number = () => 0): OverlayLayoutEntry | undefined {
-    const entries = this.layers.get(layerId)?.values() ?? [];
-    return [...entries].filter(e => e.interactive !== false && e.hitTestable !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)))
+  /**
+   * The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals,
+   * then the first in layout order. `blocker`: the mesh that keeps a pointer there from what is behind it, which only a
+   * box that holds it or draws over it gets past.
+   */
+  scrollAt(layerId: string, x: number, y: number, fit: (scroll: OverlayScroll) => number = () => 0, blocker?: AbstractMesh): OverlayLayoutEntry | undefined {
+    const entries = this.layers.get(layerId), meshes = this.layerMeshes.get(layerId);
+    if (!entries) return undefined;
+    let holders: readonly string[] | undefined;
+    for (let node: AbstractMesh["parent"] = blocker ?? null; node && !holders; node = node.parent) holders = entries.get(this.holders.get(node as AbstractMesh) ?? "")?.scrollAncestors;
+    const reached = (e: LayoutEntry) => {
+      const key = overlayLayoutKey(e.actorId, e.componentId), mesh = meshes?.get(key);
+      return !blocker || !mesh || holders?.includes(key) === true || drawsOver(mesh, blocker);
+    };
+    return [...entries.values()].filter(e => e.interactive !== false && e.hitTestable !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)) && reached(e))
       .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length || compareScrollOrder(a, b))[0];
   }
   remove(layerId: string): void {

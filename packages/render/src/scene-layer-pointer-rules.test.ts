@@ -53,3 +53,26 @@ describe("what a tap or click on a Scene Layer reaches", () => {
     expect(await clicked(null)).toEqual(["first", "second"]);
   });
 });
+
+describe("what the wheel scrolls on a Scene Layer", () => {
+  /** A 200 by 200 list of one tall panel that blocks, with what `over` puts after it. */
+  const list = (...over: ReturnType<typeof layerPart>[]) => [
+    layerPart("list", "2DScrollBoxComponent", { width: 200, height: 200 }), layerPart("content", "2DPanelComponent", { hitTest: "block", layoutSize: { minWidth: 200, minHeight: 600 } }, { parentId: "list" }),
+    ...over, layerPart("check", "2DCheckboxComponent", { width: 20, height: 20 }, { x: 115, y: 115 })];
+  const scrolled = async (parts: ReturnType<typeof layerPart>[], x: number, y: number) => {
+    const game = await layerGame(parts, "");
+    game.wheel(x, y, 40); game.deliver(); game.tick();
+    return Number(game.component("list").getVariable("scrollY") ?? 0) > 0;
+  };
+
+  it("leaves the list behind a panel that blocks, and takes the one beside it, around it or in front of it", async () => {
+    const dialog = layerPart("dialog", "2DPanelComponent", { hitTest: "block" }, { y: 50, scale: [1.5, 0.6] });
+    expect(await scrolled(list(dialog), 0, 50)).toBe(false);
+    expect(await scrolled(list(dialog), 0, -60)).toBe(true);
+    // The list's own content blocks, and a background the list stands on, which shows where the list holds nothing.
+    expect(await scrolled(list(), 0, 0)).toBe(true);
+    const [scrollBox, content, check] = list();
+    const short = { ...content!, properties: { ...content!.properties, layoutSize: { minWidth: 100, minHeight: 600 }, layoutSlot: { horizontalAlignment: "left" } } };
+    expect(await scrolled([layerPart("background", "2DPanelComponent", { hitTest: "block" }, { scale: [2.4, 2.4] }), scrollBox!, short, check!], 60, 0)).toBe(true);
+  });
+});
