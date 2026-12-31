@@ -548,16 +548,18 @@ describe("runtime AnimationGraph scripts", () => {
     runtime.start();
     runtime.realizePlayWorld();
     runtime.tick();
-    const animStates = commands.filter(
-      (command) => command.type === "animState",
-    );
-    expect(animStates.some((command) => command.stateId === "idle")).toBe(true);
+    // The actor shows the last graph of the two, which jumped.
     expect(lastAnimState(commands)).toMatchObject({
       type: "animState",
       stateId: "dash",
       clipName: "Dash",
       clipAssetGuid: "sprite-2",
     });
+    // With that graph stopped it shows the other, which did not.
+    const hero = runtime.getWorld().getActors().find((actor) => actor.components.length === 2)!;
+    hero.components[1]!.setVariable("tickMode", "never");
+    runtime.tick();
+    expect(lastAnimState(commands)?.stateId).toBe("idle");
     runtime.stop();
   });
 

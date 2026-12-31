@@ -186,6 +186,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly pendingJumpByComponent = new Map<string, string>();
   /** Last emitted structural `animState` descriptor per component so steady-state ticks emit binary `animClocks`. */
   private readonly lastCompactByComponent = new Map<string, CompactAnimRecord>();
+  /** The graph component each actor last showed. */
+  private readonly shownByActor = new WeakMap<Actor, ActorComponent>();
   /** Components whose last emitted frame set a sprite clip, so 3D graphs never call `setSpriteClip(actor, null)` each tick. */
   private readonly hadSpriteClip = new Set<string>();
   /** Reusable per-tick buffer collecting steady-state `[slotId, stateNormTime, layerCount, t0, w0, ...]`. */
@@ -894,11 +896,34 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       `Animation Graph "${document.name}" on ${actorName} plays nothing: its Skeleton is not the one Model "${model.name}" is on. Choose an Animation Graph made for that Skeleton, or another Model.`);
   }
 
+  /** The graph `actor` shows: the last of its Animation Graph components that plays. The others run unseen. */
+  private shownComponent(actor: Actor): ActorComponent | null {
+    for (let i = actor.components.length - 1; i >= 0; i--) {
+      const component = actor.components[i]!;
+      if (component.classId !== "AnimationGraphComponent" || component.destroyed) continue;
+      const guid = animGraphGuidOf(component);
+      if (!guid || !this.documents.has(guid)) continue;
+      if (parseAnimationTickMode(component.getVariable(ANIMATION_TICK_MODE_PROPERTY)) !== "never") return component;
+    }
+    return null;
+  }
+
+  /** Render holds one state for an actor, so a graph that takes the actor over sends its own in full. */
+  private showGraph(actor: Actor, component: ActorComponent): void {
+    const previous = this.shownByActor.get(actor);
+    if (previous === component) return;
+    this.shownByActor.set(actor, component);
+    this.lastCompactByComponent.delete(component.guid);
+    if (previous && this.hadSpriteClip.delete(previous.guid)) this.host.setSpriteClip(actor, null);
+  }
+
   private tickActor(actor: Actor, dtSeconds: number): void {
     const slotId = this.host.slot(actor);
     // A graph skipped this tick (owner not admitted, no slot, or a Behaviour
     // Tree Play Animation owns the slot) keeps its state and resumes later.
     const runs = slotId !== undefined && this.host.canTick(actor) && !this.host.playAnimationOwns(slotId);
+    const shown = this.shownComponent(actor);
+    if (shown) this.showGraph(actor, shown);
     for (const component of actor.components) {
       if (
         component.classId !== "AnimationGraphComponent" ||
@@ -986,7 +1011,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
         },
       );
       this.evalByComponent.set(evalKey, next);
-      if (next.rootMotion) this.host.applyRootMotion(actor, next.rootMotion, dtSeconds);
+      if (next.rootMotion && component === shown) this.host.applyRootMotion(actor, next.rootMotion, dtSeconds);
       // A play's waits resume their scripts here, in the tick it blended out or ended.
       if (next.slotEvents) {
         for (let i = 0; i < next.slotEvents.length; i++) this.settleSlotEvent(next.slotEvents[i]!);
@@ -996,6 +1021,9 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       // The followed component reports to the debugger; another, while breakpoints are set, for the frame a stop shows.
       const sink = component === this.debugComponent ? this.debugSink : this.host.frameTrace(component);
       if (sink) this.reportStateMachine(sink.graph(guid, ANIM_STATE_MACHINE_DEBUG_GRAPH_ID), document, evalPrevious, next);
+      if (component !== shown) {
+        continue;
+      }
       // The frame a 2D graph shows most: its heaviest Sprite Animation layer.
       let sprite: (typeof next.layers)[number] | undefined;
       for (let i = 0; i < next.layers.length; i++) {
