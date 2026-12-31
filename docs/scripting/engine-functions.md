@@ -712,7 +712,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
 | [`setWaterStyle`](class/set-water-style.md)`(style?: WaterStyle)` | `ScalabilityResult` | Changes the look of all water for the current session. |
 | [`setPostProcessingQuality`](class/set-post-processing-quality.md)`(settings: PostProcessingQuality)` | `ScalabilityResult` | Scales the resolution of post-process passes that allow scalable resolution, and sets the Anti-Aliasing Quality. |
-| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the color pipeline, tone mapping, exposure, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
+| [`setRenderingEffects`](class/set-rendering-effects.md)`(settings: RenderEffects)` | `ScalabilityResult` | Sets the color pipeline, tone mapping, exposure, contrast, bloom and vignette. Anti-aliasing is set with Set Anti-Aliasing Method and Set Anti-Aliasing Quality. |
 | [`setCelShading`](class/set-cel-shading.md)`(settings: CelShading)` | `ScalabilityResult` | Changes CEL banding, specular highlights, light mixing and outlines. |
 | [`setCelOutlines`](class/set-cel-outlines.md)`(enabled?: Bool, color?: Color, width?: Float)` | `ScalabilityResult` | Turns global CEL outlines on or off and sets their color and width. |
 | [`setPixelArt`](class/set-pixel-art.md)`(settings: PixelArt)` | `ScalabilityResult` | Changes whether the world draws as Pixel Art, its pixel style, the picture's height and its outlines. |
