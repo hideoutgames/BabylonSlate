@@ -52,7 +52,7 @@ The first that applies wins: a button that is hovered and focused draws its Hove
 - A button whose actor only makes its parent clickable never draws a Material.
 - A button placed inside another element is the size of its label plus its Content Padding, so a button with a Normal Material and a text child shows a colored rectangle hugging the text.
 - The editor shows the Normal Material, or the Disabled Material while Is Enabled is off. The other states show only in Play.
-- Taps, clicks and hover reach at least 44 points on screen across, so a smaller button takes them a little outside its rectangle too.
+- A finger reaches at least 44 points on screen across, so a smaller button takes taps a little outside its rectangle too. A mouse or pen has to be on the button.
 - A press ends when the pointer or the Activate input is released or cancelled, when the button is turned off or hidden, and when focus moves away from a button the Activate input holds. A press ended any way but a release over the button (or, for the Activate input, a release while it still has focus) runs On Press End but no On Click.
 
 ### Is Enabled

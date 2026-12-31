@@ -1967,13 +1967,13 @@ function initializeEngine(
   };
   notifyOverlayResize();
 
-  const overlayPointerWalk = (canvasX: number, canvasY: number) => {
+  const overlayPointerWalk = (canvasX: number, canvasY: number, finger = true) => {
     if (!sceneLayerCompositor || !acceptsGameInput()) return null;
     const mapped = mapCanvasPointer(scene, canvasX, canvasY, pointerCanvas());
     const canvasSize = pointerCanvas();
     return walkOverlayPointerHits(
       sceneLayerCompositor.pickHits(mapped.x, mapped.y, {
-        minTargetPx: options.touchMinTargetPx ?? 44,
+        minTargetPx: finger ? options.touchMinTargetPx ?? 44 : 0,
         canvasCssHeight: canvasSize.height,
       }),
     );
@@ -1986,8 +1986,9 @@ function initializeEngine(
     canvasX: number,
     canvasY: number,
     pointerId?: number,
+    finger?: boolean,
   ): boolean => {
-    const walked = overlayPointerWalk(canvasX, canvasY);
+    const walked = overlayPointerWalk(canvasX, canvasY, finger);
     if (!walked) return false;
     if (phase === "down" && !binding.paused && pointerId !== undefined) {
       if (uiControls.down(pointerId, walked.targets, canvasX, canvasY)) return true;

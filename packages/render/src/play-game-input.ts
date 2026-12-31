@@ -28,7 +28,8 @@ export interface PlayGameInputContext {
   playCursor: ReturnType<typeof attachPlayCursor> | null;
   /** Locks the mouse to the view at a press, while the game looks around with it. */
   mouseLock: PlayMouseLock | null;
-  dispatchOverlayPointer: (phase: OverlayPointerPhase, canvasX: number, canvasY: number, pointerId?: number) => boolean;
+  /** `finger`: small elements take it a little outside their rectangle (`touchMinTargetPx`). */
+  dispatchOverlayPointer: (phase: OverlayPointerPhase, canvasX: number, canvasY: number, pointerId?: number, finger?: boolean) => boolean;
   overlayPointerState: OverlayPointerState;
   onRollback: (cleanup: () => void) => void;
 }
@@ -163,6 +164,7 @@ export function createPlayGameInput({
     return uiControls.ownsElement(page?.activeElement ?? null);
   };
   const isMouse = (event: PointerEvent) => (event.pointerType || "mouse") === "mouse";
+  const isFinger = (event: PointerEvent) => event.pointerType === "touch";
   /** While the mouse is locked it has no place on the view (its position stands still), so no Scene Layer hears it. */
   const mouseIsLocked = (event: PointerEvent) => isMouse(event) && mouseLock?.locked() === true;
   /** Whether a press landed on something of a Scene Layer that takes it: a control, a stick, a 2D Button or a scroll box. */
@@ -193,9 +195,9 @@ export function createPlayGameInput({
     const y = event.clientY - rect.top;
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
     // Only the left mouse button (or a pen's tip) presses what a layer holds, as in Unreal: any other is the game's, and leaves an edit open.
-    if (!layersTakeInput || event.pointerType !== "touch" && event.button > 0) return;
+    if (!layersTakeInput || !isFinger(event) && event.button > 0) return;
     // Game views keep no world selection; a ray pick here changed nothing.
-    dispatchOverlayPointer("down", x, y, event.pointerId);
+    dispatchOverlayPointer("down", x, y, event.pointerId, isFinger(event));
     if (editing && !(uiControls.owns(event.pointerId) && editingText())) canvas.focus({ preventScroll: true });
     if (joysticks.owns(event.pointerId)) return;
     const controlOwns = uiControls.owns(event.pointerId);
@@ -244,7 +246,7 @@ export function createPlayGameInput({
     }
     if (uiControls.move(event.pointerId, x, y)) return;
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("move", x, y, event.pointerId);
+    dispatchOverlayPointer("move", x, y, event.pointerId, isFinger(event));
   };
   const onPointerUp = (event: PointerEvent) => {
     if (!endGamePointer(event.pointerId)) return;
@@ -257,7 +259,7 @@ export function createPlayGameInput({
     if (uiControls.release(event.pointerId, false, point.x, point.y) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("up", x, y, event.pointerId);
+    dispatchOverlayPointer("up", x, y, event.pointerId, isFinger(event));
   };
   const onPointerCancel = (event: PointerEvent) => {
     if (!endGamePointer(event.pointerId)) return;
@@ -267,7 +269,7 @@ export function createPlayGameInput({
     if (uiControls.release(event.pointerId, true) || joysticks.release(event.pointerId)) return;
     const { x, y } = overlayPointerCanvasCoords(event);
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    dispatchOverlayPointer("cancel", x, y, event.pointerId);
+    dispatchOverlayPointer("cancel", x, y, event.pointerId, isFinger(event));
   };
   // A lifted or cancelled touch, and a mouse leaving the canvas, both end in
   // pointerleave: nothing stays hovered, while up/cancel keep a mouse's hover.

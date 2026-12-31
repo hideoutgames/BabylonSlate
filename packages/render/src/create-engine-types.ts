@@ -481,7 +481,7 @@ export interface CreateEngineOptions {
   tilesetPayloads?: ReadonlyMap<string, TilesetPayload>;
   pixelsPerUnit?: number;
   sortingLayers?: readonly string[];
-  /** Overlay 2DButton pick floor in CSS pixels (Engine Settings `touchMinTargetPx`). */
+  /** The least size of a button or form control for a finger, in CSS pixels (Engine Settings `touchMinTargetPx`). A mouse or pen hits what is drawn. */
   touchMinTargetPx?: number;
   /** Project `twoD.pixelPerfect` — snap the Play camera, not the editor camera. */
   pixelPerfect?: boolean;

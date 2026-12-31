@@ -14,6 +14,17 @@ const button = (id: string, hitTest: string, size: number, x = 0) => [
 const checkbox = (properties: Record<string, unknown> = {}) => layerPart("check", "2DCheckboxComponent", { width: 20, height: 20, ...properties });
 
 describe("what a tap or click on a Scene Layer reaches", () => {
+  it("widens a small control for a finger only, not for the mouse", async () => {
+    const game = await layerGame([checkbox()], "");
+    const checked = (mouse?: object) => {
+      for (const type of ["pointerdown", "pointerup"]) game.pointer(type, 16, 0, mouse);
+      game.deliver();
+      return game.component("check").getVariable("checked") === true;
+    };
+    expect(checked({})).toBe(false);
+    expect(checked()).toBe(true);
+  });
+
   it("clicks with the left mouse button alone", async () => {
     const game = await layerGame([...button("first", "block", 60), layerPart("check", "2DCheckboxComponent", { width: 40, height: 40 }, { x: 80 })], CLICKED, { handlers: clicks });
     const press = (x: number, which: number) => { for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0, { button: which }); game.deliver(); };
