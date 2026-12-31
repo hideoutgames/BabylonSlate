@@ -1379,10 +1379,26 @@ export class SceneLayerCompositor {
     canvasY: number,
     options?: { minTargetPx?: number; canvasCssHeight?: number },
   ): OverlayPointerHit[] {
-    const hits: OverlayPointerHit[] = [];
+    return this.pick(canvasX, canvasY, options).map(({ hit }) => hit);
+  }
+
+  /** The mesh that keeps a pointer from what is behind it (Hit Test Block), and its layer. */
+  blockerAt(canvasX: number, canvasY: number): { layerId: string; mesh: AbstractMesh } | undefined {
+    const blocking = this.pick(canvasX, canvasY).find(({ hit }) => hit.hitTest === "block");
+    return blocking && { layerId: blocking.hit.layerId, mesh: blocking.mesh };
+  }
+
+  /** What is under a point, front first within each layer and only what a blocking element leaves to be reached in it. */
+  private pick(
+    canvasX: number,
+    canvasY: number,
+    options?: { minTargetPx?: number; canvasCssHeight?: number },
+  ): Array<{ hit: OverlayPointerHit; mesh: AbstractMesh }> {
+    const hits: Array<{ hit: OverlayPointerHit; mesh: AbstractMesh }> = [];
     const seen = new Set<string>();
 
     const pushHit = (
+      mesh: AbstractMesh,
       layerId: string,
       actorGuid: string,
       hitTest: SceneLayerHitTest,
@@ -1391,10 +1407,11 @@ export class SceneLayerCompositor {
       joystickMeshName?: string,
       controlMeshName?: string,
     ) => {
-      const key = controlMeshName ?? joystickMeshName ?? (componentId ? `${actorGuid}:${componentId}` : actorGuid);
+      // An actor's parts may differ in how they take a hit.
+      const key = `${controlMeshName ?? joystickMeshName ?? (componentId ? `${actorGuid}:${componentId}` : actorGuid)}|${hitTest}`;
       if (!actorGuid || seen.has(key)) return;
       seen.add(key);
-      hits.push({
+      hits.push({ mesh, hit: {
         layerId,
         actorGuid,
         hitTest,
@@ -1402,7 +1419,7 @@ export class SceneLayerCompositor {
         ...(componentId ? { componentId } : {}),
         ...(joystickMeshName ? { joystickMeshName } : {}),
         ...(controlMeshName ? { controlMeshName } : {}),
-      });
+      } });
     };
 
     const ordered = this.drawOrder();
@@ -1445,8 +1462,8 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * Hits in one layer along `ray` (layer space): the pickable mesh drawn in front, then (with `minWorld`) every touch target
-   * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
+   * Hits in one layer along `ray` (layer space): the pickable meshes front first, down to one that blocks, then, where
+   * none does (with `minWorld`), every touch target whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
    * or a World host's target), which Post-Processing Panels clip picks by.
    */
   private pickLayer(
@@ -1455,7 +1472,7 @@ export class SceneLayerCompositor {
     pickWorld: { x: number; y: number },
     panelPoint: { x: number; y: number; height: number } | null,
     minWorld: number,
-    pushHit: (layerId: string, actorGuid: string, hitTest: SceneLayerHitTest, hasButton: boolean, componentId?: string,
+    pushHit: (mesh: AbstractMesh, layerId: string, actorGuid: string, hitTest: SceneLayerHitTest, hasButton: boolean, componentId?: string,
       joystickMeshName?: string, controlMeshName?: string) => void,
   ): void {
     const touch = minWorld > 0;
@@ -1472,14 +1489,10 @@ export class SceneLayerCompositor {
     let offered = 0;
     const touchTargets: AbstractMesh[] = [];
     const transformed: AbstractMesh[] = [];
-    // The nearest mesh, and at one depth (one Z-Order) the one the paint order draws last.
-    let picked = null as AbstractMesh | null, pickedDepth = Number.POSITIVE_INFINITY, pickedKey = 0;
+    const found: Array<{ mesh: AbstractMesh; depth: number; key: number }> = [];
     const consider = (mesh: AbstractMesh, distance: number) => {
-      const depth = quantizeOverlayDepth(distance), key = overlaySortKey(mesh);
       // An empty 0 × 0 element has no inverse to pick through: Babylon reports every ray as a hit.
-      if (mesh.getWorldMatrix().determinant() === 0) return;
-      if (picked && (depth > pickedDepth || depth === pickedDepth && key < pickedKey)) return;
-      picked = mesh; pickedDepth = depth; pickedKey = key;
+      if (mesh.getWorldMatrix().determinant() !== 0) found.push({ mesh, depth: quantizeOverlayDepth(distance), key: overlaySortKey(mesh) });
     };
     const hits = layer.scene.multiPickWithRay(ray, (mesh, instance = -1) => {
       const eligible = pickable(mesh);
@@ -1502,7 +1515,9 @@ export class SceneLayerCompositor {
       const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
       if (hit.hit) consider(candidate, hit.distance);
     }
-    if (picked) {
+    // The nearest first, and at one depth (one Z-Order) the one the paint order draws last.
+    found.sort((a, b) => a.depth - b.depth || b.key - a.key);
+    for (const { mesh: picked } of found) {
       let mesh: {
         name: string;
         parent: unknown;
@@ -1527,20 +1542,22 @@ export class SceneLayerCompositor {
         stampedGuid ??
         (slotId != null ? this.slotActor.get(slotId) : undefined) ??
         "";
-      if (actorGuid) {
-        pushHit(
-          layer.layerId,
-          actorGuid,
-          parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore"),
-          metadata?.overlayHasButton === true,
-          metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
-            metadata.overlayButtonComponentId
-            ? metadata.overlayButtonComponentId
-            : undefined),
-          metadata?.overlayJoystickMeshName,
-          metadata?.overlayControlMeshName,
-        );
-      }
+      if (!actorGuid) continue;
+      const hitTest = parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore");
+      pushHit(
+        picked,
+        layer.layerId,
+        actorGuid,
+        hitTest,
+        metadata?.overlayHasButton === true,
+        metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
+          metadata.overlayButtonComponentId
+          ? metadata.overlayButtonComponentId
+          : undefined),
+        metadata?.overlayJoystickMeshName,
+        metadata?.overlayControlMeshName,
+      );
+      if (hitTest === "block") return;
     }
 
     if (!touch) return;
@@ -1575,6 +1592,7 @@ export class SceneLayerCompositor {
         continue;
       }
       pushHit(
+        mesh,
         layer.layerId,
         actorGuid,
         hitTest,
