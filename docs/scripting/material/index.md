@@ -195,8 +195,17 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Blend Color Burn](blend-color-burn.md) | Darkens Base by Blend and strengthens its contrast, as Color Burn does in an image editor. |
+| [Blend Color Dodge](blend-color-dodge.md) | Brightens Base by Blend, most where Base is bright, as Color Dodge does in an image editor. |
+| [Blend Difference](blend-difference.md) | Returns how far Base and Blend are apart. |
+| [Blend Exclusion](blend-exclusion.md) | Inverts Base by Blend, with less contrast than Blend Difference. |
+| [Blend Hard Light](blend-hard-light.md) | Darkens Base where Blend is dark and lightens it where Blend is light, like a harsh light. |
+| [Blend Linear Burn](blend-linear-burn.md) | Darkens Base by as much as Blend is below white. |
+| [Blend Linear Light](blend-linear-light.md) | Darkens or brightens Base by twice as much as Blend is below or above mid grey. |
 | [Blend Overlay](blend-overlay.md) | Darkens the dark parts of Base and lightens the light parts by Blend. |
+| [Blend Pin Light](blend-pin-light.md) | Replaces only the parts of Base that are lighter than a dark Blend, or darker than a light one. |
 | [Blend Screen](blend-screen.md) | Lightens Base by Blend, as the Screen blend mode of an image editor does. |
+| [Blend Soft Light](blend-soft-light.md) | Darkens Base a little where Blend is dark and lightens it where Blend is light, like a soft light. |
 | [Contrast](contrast.md) | Pushes a color away from or toward mid grey. |
 | [Desaturate](desaturate.md) | Blends a color toward grey by the amount set in Level. |
 | [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a color gradient that you edit in the **Inspector**. |

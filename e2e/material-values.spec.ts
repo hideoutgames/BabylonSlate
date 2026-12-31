@@ -12,6 +12,12 @@ const one = (type: string, pins: Record<string, number[]>, range: [number, numbe
 const wide = (type: string, pin: string, value: number[], pins: Record<string, number[]>, range: [number, number]): MaterialValueCase =>
   ({ nodes: [["value", `const.vec${value.length}`, { value }], ["node", type, pins]], wires: [["value", "out", "node", pin]], read: ["node", "out"], range });
 
+const base = [0.2, 0.5, 0.8];
+const blend = (mode: string, value: number, expected: (a: number, b: number) => number): Row => {
+  const values = base.map((a) => expected(a, value));
+  return [`${mode} of ${value}`, wide(`color.${mode}`, "base", base, { blend: [value] }, [Math.min(0, ...values), Math.max(1, ...values)]), values];
+};
+
 const ROWS: Row[] = [
   ["Logarithm (Base 10)", wide("math.log10", "value", [0.01, 1, 1000], {}, [-4, 4]), [-2, 0, 3]],
   ["Constant Bias Scale, as it starts", wide("math.biasScale", "value", [-1, 0, 1], {}, [0, 1]), [0, 0.5, 1]],
@@ -20,6 +26,17 @@ const ROWS: Row[] = [
     [`If ${a} against ${b}`, one("logic.if", { a: [a], b: [b], greater: [0.2], equal: [0.5], less: [0.8] }, [0, 1]), [expected, expected, expected]]),
   ["If without A = B", one("logic.if", { a: [1], b: [1], greater: [0.2], less: [0.8] }, [0, 1]), [0.2, 0.2, 0.2]],
   ["If of colors", { nodes: [["yes", "const.vec3", { value: [0.1, 0.4, 0.9] }], ["node", "logic.if", { a: [1] }]], wires: [["yes", "out", "node", "greater"]], read: ["node", "out"], range: [0, 1] }, [0.1, 0.4, 0.9]],
+  ...[0.25, 0.75].flatMap((value): Row[] => [
+    blend("blendColorBurn", value, (a, b) => 1 - (1 - a) / b),
+    blend("blendColorDodge", value, (a, b) => a / (1 - b)),
+    blend("blendDifference", value, (a, b) => Math.abs(a - b)),
+    blend("blendExclusion", value, (a, b) => a + b - 2 * a * b),
+    blend("blendHardLight", value, (a, b) => b > 0.5 ? 1 - (1 - a) * (1 - 2 * (b - 0.5)) : a * 2 * b),
+    blend("blendSoftLight", value, (a, b) => b > 0.5 ? 1 - (1 - a) * (1 - (b - 0.5)) : a * (b + 0.5)),
+    blend("blendLinearBurn", value, (a, b) => a + b - 1),
+    blend("blendLinearLight", value, (a, b) => b > 0.5 ? a + 2 * (b - 0.5) : a + 2 * b - 1),
+    blend("blendPinLight", value, (a, b) => b > 0.5 ? Math.max(a, 2 * (b - 0.5)) : Math.min(a, 2 * b)),
+  ]),
 ];
 
 test("the maths, blend, color and object nodes give the values their pages say", async ({ page }) => {

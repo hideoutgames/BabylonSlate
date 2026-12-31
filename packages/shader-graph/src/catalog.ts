@@ -111,7 +111,7 @@ export function namedRerouteDeclarationId(node: { properties: Readonly<Record<st
 }
 
 const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  "math.add": ["+","a + b","plus","sum"],
+  "math.add": ["+","a + b","plus","sum","linear dodge","blend mode"],
   "math.subtract": ["-","−","a - b","minus"],
   "math.multiply": ["*","×","·","a * b","a × b","product","blend multiply"],
   "math.divide": ["/","÷","a / b","quotient"],
@@ -192,6 +192,15 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "color.posterize": ["quantize","steps","banding"],
   "color.blendScreen": ["screen","blend mode"],
   "color.blendOverlay": ["overlay","blend mode"],
+  "color.blendColorBurn": ["burn","blend mode"],
+  "color.blendColorDodge": ["dodge","blend mode"],
+  "color.blendDifference": ["difference","blend mode"],
+  "color.blendExclusion": ["exclusion","blend mode"],
+  "color.blendHardLight": ["hard light","blend mode"],
+  "color.blendSoftLight": ["soft light","blend mode"],
+  "color.blendLinearBurn": ["linear burn","burn","blend mode"],
+  "color.blendLinearLight": ["linear light","blend mode"],
+  "color.blendPinLight": ["pin light","blend mode"],
   "color.rgbToHsl": ["hsv","hue","saturation","rgb to hsv"],
   "color.hslToRgb": ["hsv","hue","saturation","hsv to rgb"],
   "texture.transformUv": ["tiling","offset","scale uv","tile"],
@@ -252,6 +261,11 @@ function unaryGeneric(
   defaultValue = 0,
 ): MaterialNodeDefinition {
   return generic(type, title, category, ["value"], cost, { value: defaultValue });
+}
+
+/** A blend of two colors, per channel. `blend` starts at the value that leaves Base as it is. */
+function blendMode(type: string, title: string, cost: number, blend: number): MaterialNodeDefinition {
+  return generic(type, title, "Color", ["base", "blend"], cost, { blend });
 }
 
 function titleCasePin(id: string): string {
@@ -1249,6 +1263,15 @@ const SHADING_NODES: MaterialNodeDefinition[] = [
     ],
     outputs: [{ id: "out", name: "Out", type: GENERIC }],
   },
+  blendMode("color.blendColorBurn", "Blend Color Burn", 3, 1),
+  blendMode("color.blendColorDodge", "Blend Color Dodge", 3, 0),
+  blendMode("color.blendDifference", "Blend Difference", 2, 0),
+  blendMode("color.blendExclusion", "Blend Exclusion", 3, 0),
+  blendMode("color.blendHardLight", "Blend Hard Light", 5, 0.5),
+  blendMode("color.blendSoftLight", "Blend Soft Light", 5, 0.5),
+  blendMode("color.blendLinearBurn", "Blend Linear Burn", 2, 1),
+  blendMode("color.blendLinearLight", "Blend Linear Light", 2, 0.5),
+  blendMode("color.blendPinLight", "Blend Pin Light", 5, 0.5),
   {
     type: "color.rgbToHsl",
     title: "RGB to HSL",

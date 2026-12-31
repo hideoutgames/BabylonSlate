@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
-import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, type MaterialDomain } from "@haptic/shader-graph";
 import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, type Formula } from "./formula-block";
 import { compileMaterialPlan } from "./material-compiler";
 
@@ -21,8 +21,31 @@ describe("channel formulas", () => {
     ["math.log10", [0.01], -2],
     ["math.biasScale", [-1, 1, 0.5], 0],
     ["math.biasScale", [3, -1, 0.25], 0.5],
+    ["color.blendColorBurn", [0.8, 0.25], 0.2],
+    ["color.blendColorBurn", [1, 0], 1],
+    ["color.blendColorDodge", [0.2, 0.75], 0.8],
+    ["color.blendColorDodge", [0, 1], 0],
+    ["color.blendDifference", [0.2, 0.75], 0.55],
+    ["color.blendExclusion", [0.2, 0.75], 0.65],
+    ["color.blendHardLight", [0.2, 0.25], 0.1],
+    ["color.blendHardLight", [0.2, 0.75], 0.6],
+    ["color.blendSoftLight", [0.2, 0.25], 0.15],
+    ["color.blendSoftLight", [0.2, 0.75], 0.4],
+    ["color.blendLinearBurn", [0.8, 0.75], 0.55],
+    ["color.blendLinearLight", [0.2, 0.75], 0.7],
+    ["color.blendPinLight", [0.8, 0.25], 0.5],
+    ["color.blendPinLight", [0.2, 0.75], 0.5],
   ] as const)("%s of %j is %d", (type, values, expected) => {
     expect(evaluate(CHANNEL_FORMULAS[type].formula, ...values)).toBeCloseTo(expected, 6);
+  });
+
+  it("leaves Base as it is at the Blend each mode starts with", () => {
+    for (const [type, { pins, formula }] of Object.entries(CHANNEL_FORMULAS)) {
+      if (!type.startsWith("color.")) continue;
+      expect(pins).toEqual(["base", "blend"]);
+      const start = materialNodeDefinition(type)!.inputs.find((pin) => pin.id === "blend")!.defaultValue![0]!;
+      for (const base of [0, 0.3, 0.7, 1]) expect(evaluate(formula, base, start), `${type} of ${base}`).toBeCloseTo(base, 6);
+    }
   });
 });
 
