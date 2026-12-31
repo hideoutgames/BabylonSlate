@@ -51,6 +51,8 @@ A new class starts with the events its parent uses most, such as [Event Begin Pl
 - **Parent is an engine class** (such as Actor or Object): the starting events are greyed out. A greyed-out event does not run, so an empty **Event Tick** costs nothing each frame. Connect any wire to or from it and it becomes a normal event; it stays one if you later remove the wires.
 - **Parent is another Class:** each starting event comes wired to its [Call Parent Event](class/call-parent-event.md) node, to its right, so the parent's logic still runs.
 
+You can delete the events you do not use, even all of them. A Class without an event runs its parent's, and one that holds only variables or components works like any other.
+
 ## Select, copy and paste members
 
 Select several entries in the **Class** window to drag, copy, duplicate or delete them together.
