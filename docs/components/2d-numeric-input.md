@@ -31,7 +31,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 ## Notes
 
 - Scene Layers only.
-- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. A comma counts as the decimal point. Text that is not a number is ignored.
+- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. A comma counts as the decimal point. Text that is not a number is ignored. Touch devices open the decimal keyboard, or the whole one while Min is below 0, as an iPhone's has no minus key.
 - With focus, <kbd>Enter</kbd>, <kbd>Space</kbd> or a gamepad's bottom face button starts typing too. On a gamepad the next press confirms it.
 - Tap the + button at the upper right to add one Step, and the - button below it to subtract one.
 - With focus, left and right on the keyboard or a gamepad change the value by one Step, and up and down move the focus. <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.

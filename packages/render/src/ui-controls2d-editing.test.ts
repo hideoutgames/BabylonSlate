@@ -282,6 +282,11 @@ it.each([
   expect(native.inputMode).toBe(inputMode);
 });
 
+it.each([[-10, 10, "text"], [10, -10, "text"], [0, 10, "decimal"]])("asks for a keyboard with a minus key for a number from %i to %i", (min, max, inputMode) => {
+  const { native } = editing("2DNumericInputComponent", undefined, { min, max });
+  expect([native.inputMode, native.getAttribute("aria-label")]).toEqual([inputMode, "Numeric Input"]);
+});
+
 it("keeps only a Number's characters as the player types and hides a Password behind bullets", () => {
   const number = editing("2DTextInputComponent", undefined, { text: "", inputType: "number" });
   number.native.value = "-1a2,5.7-"; number.native.dispatchEvent(new InputEvent("input"));

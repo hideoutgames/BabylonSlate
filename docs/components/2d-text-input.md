@@ -45,6 +45,7 @@ The Input Type picks the on-screen keyboard on touch devices and the characters 
 
 - The type only filters characters. It does not check that an email or a web address is complete.
 - **Text** in a graph is always the real text, for a Password too.
+- The number keyboards of an iPhone have no minus key. For numbers below 0 use a [2D Numeric Input](2d-numeric-input.md) with a Min below 0, which opens the whole keyboard.
 - A Number is still text. For a value with a range and steps, use [2D Numeric Input](2d-numeric-input.md).
 
 ## Notes

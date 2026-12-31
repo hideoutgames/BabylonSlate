@@ -503,11 +503,13 @@ export class UIControls2DInput {
     const inputType = target.visual.classId === "2DTextInputComponent" ? target.visual.properties.inputType : "text";
     // A password field keeps the platform's secure entry; every other type stays a text field so selection can be read.
     input.type = inputType === "password" ? "password" : "text";
-    input.inputMode = target.visual.classId === "2DNumericInputComponent" ? "decimal" : TEXT_INPUT_MODES[inputType];
+    const number = target.visual.classId === "2DNumericInputComponent";
+    // An iPhone's decimal pad has no minus key: a range that goes below 0 gets the whole keyboard.
+    input.inputMode = number ? target.visual.properties.min < 0 ? "text" : "decimal" : TEXT_INPUT_MODES[inputType];
     if (inputType !== "text") input.autocapitalize = "off";
     input.value = String(this.value(target).value);
     input.dataset.testid = "scene-layer-native-input";
-    input.setAttribute("aria-label", target.visual.properties.placeholder || (input.inputMode === "decimal" ? "Numeric Input" : "Text Input"));
+    input.setAttribute("aria-label", target.visual.properties.placeholder || (number ? "Numeric Input" : "Text Input"));
     input.autocomplete = "off";
     input.spellcheck = false;
     input.style.cssText = "position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;font-size:16px;border:0;padding:0;";
