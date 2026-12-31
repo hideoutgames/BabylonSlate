@@ -101,6 +101,45 @@ describe("AnimGraphRuntime", () => {
     expect(times).toEqual([2, 2]);
   });
 
+  it("shows the last of an actor's graphs that plays, whatever state the others enter, and moves the actor by that one alone", () => {
+    const walk = createDefaultAnimGraph(), wave = createDefaultAnimGraph();
+    const idle = walk.stateMachine.states[0]!.id;
+    setStateClip(walk, idle, { assetGuid: "walk", clipName: "walk", durationMs: 1000 });
+    addClipState(walk, "hop", "Hop", { assetGuid: "hop", clipName: "hop", durationMs: 1000 });
+    const player = walk.stateMachine.states[1]!.stateGraph.nodes.find((node) => node.id === "player")!;
+    player.data = { ...player.data, rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 1000, x: [0, 0], z: [0, 1], yaw: [0, 0] } } };
+    setStateClip(wave, wave.stateMachine.states[0]!.id, { assetGuid: "wave", clipName: "wave", durationMs: 1000 });
+    const { actors, applyRootMotion, emitted, runtime } = setup(walk);
+    runtime.register("wave", wave);
+    const [first] = actors[0]!.components, last = new ActorComponent({ classId: "AnimationGraphComponent", variables: { graphGuid: "wave" } });
+    actors[0]!.attachComponent(last);
+    /** The clips render shows after a tick: its last full state, whose clocks the later ticks move on. */
+    let shown: Array<string | undefined> = [], sent = 0;
+    const tick = () => {
+      runtime.tick(0.1);
+      sent = 0;
+      for (const command of emitted.splice(0)) {
+        if (command.type === "animState") { shown = (command.layers ?? []).map((layer) => layer.clipAssetGuid); sent++; }
+        else if (command.type === "animClocks") sent++;
+      }
+      return shown;
+    };
+    expect(tick()).toEqual(["wave"]);
+    expect(tick()).toEqual(["wave"]);
+    runtime.jumpToState(first!, "hop");
+    expect(tick()).toEqual(["wave"]);
+    expect(tick()).toEqual(["wave"]);
+    expect(sent).toBe(1);
+    expect(applyRootMotion).not.toHaveBeenCalled();
+    // Stopped, it leaves the actor to the graph before it, in the state that one is in by now.
+    last.setVariable("tickMode", "never");
+    expect(tick()).toEqual(["hop"]);
+    expect(tick()).toEqual(["hop"]);
+    expect(applyRootMotion).toHaveBeenCalledTimes(2);
+    last.setVariable("tickMode", "always");
+    expect(tick()).toEqual(["wave"]);
+  });
+
   it("empties no Map of the graphs it runs at each tick", () => {
     const { runtime, emitted } = setup(createDefaultAnimGraph(), 3);
     runtime.tick(0.1);
