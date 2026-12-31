@@ -114,6 +114,8 @@ export class MovementWorldSync {
   private readonly settings = parsedMovementProperties;
   private readonly host: MovementHost;
   private scripted = false;
+  /** Scratch of `step`: the motors whose own capsule walks. */
+  private readonly walkers: ActorComponent[] = [];
 
   constructor(host: MovementHost) { this.host = host; }
 
@@ -301,30 +303,51 @@ export class MovementWorldSync {
   step(dt: number, physics: PhysicsWorldSync): boolean {
     this.scripted = false;
     if (!(dt > 0) || !Number.isFinite(dt)) return false;
+    const { walkers } = this;
+    walkers.length = 0;
     // Creation hooks register motors, so scenes without Movement pay no actor scan.
     for (const [component, state] of this.states) {
-      const actor = component.owner;
-      if (component.destroyed || !actor || actor.destroyed || actor.world !== this.host.world || !this.place(actor, component, state.placement).listed) {
-        this.states.delete(component);
-        continue;
-      }
-      if (this.host.physics(actor) !== physics || !this.host.eligible(actor)) continue;
-      // Keep later registrations available if the first motor is removed.
-      // Physics rejects duplicates; only one motor may attempt to move the actor.
-      if (component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor)) continue;
-      const props = this.settings.get(component);
-      // An active ragdoll has the actor: Movement rests as with Enabled off, and goes on from there when it is let go.
-      if (!props.enabled || physics.isActorBodySuppressed(actor)) {
-        state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
-        state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
-        state.climb = 0; state.lift = 0;
-        state.jumpRequested = false; state.jumpRemaining = 0;
-        this.transitions(component, state, state.grounded, false);
-        continue;
-      }
-      this.advance(actor, component, state, props, dt);
+      const actor = this.moved(component, state, physics);
+      if (!actor) continue;
+      if (physics.movementDrive(actor)?.dynamic === true) this.run(actor, component, state, dt, physics);
+      else walkers.push(component);
     }
+    if (walkers.length === 0) return this.scripted;
+    // The step carries a steered Rigid Body along with the lift it stands on. The others go where the lift will be.
+    physics.lookAhead();
+    for (const component of walkers) {
+      const state = this.states.get(component), actor = state && this.moved(component, state, physics);
+      if (actor) this.run(actor, component, state, dt, physics);
+    }
+    walkers.length = 0;
     return this.scripted;
+  }
+
+  /** The actor `component` moves in this step of `physics`, or null; a motor whose component or actor is gone is forgotten. */
+  private moved(component: ActorComponent, state: MovementState, physics: PhysicsWorldSync): Actor | null {
+    const actor = component.owner;
+    if (component.destroyed || !actor || actor.destroyed || actor.world !== this.host.world || !this.place(actor, component, state.placement).listed) {
+      this.states.delete(component);
+      return null;
+    }
+    if (this.host.physics(actor) !== physics || !this.host.eligible(actor)) return null;
+    // Keep later registrations available if the first motor is removed.
+    // Physics rejects duplicates; only one motor may attempt to move the actor.
+    return component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor) ? null : actor;
+  }
+
+  private run(actor: Actor, component: ActorComponent, state: MovementState, dt: number, physics: PhysicsWorldSync): void {
+    const props = this.settings.get(component);
+    // An active ragdoll has the actor: Movement rests as with Enabled off, and goes on from there when it is let go.
+    if (!props.enabled || physics.isActorBodySuppressed(actor)) {
+      state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
+      state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
+      state.climb = 0; state.lift = 0;
+      state.jumpRequested = false; state.jumpRemaining = 0;
+      this.transitions(component, state, state.grounded, false);
+      return;
+    }
+    this.advance(actor, component, state, props, dt);
   }
 
   /**

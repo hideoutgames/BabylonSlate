@@ -676,8 +676,10 @@ it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lif
   } as CompiledScript;
   const { track, events } = await record(kind, [lift], STAND, 160, { start: Infinity, jumpAt: 60, scripts: [script] });
   const above = track.map(({ y }, tick) => y - tick * 5);
-  // To within the 5 cm that the lift moves in a tick.
-  expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
+  // It rides on its skin of 1 cm, 90 cm above its feet, and never in the lift.
+  expect(Math.max(...above.slice(5, 59).map((y) => Math.abs(y - 91)))).toBeLessThan(0.1);
+  // As high as from the ground, and the 5 cm that the lift raises it by in the tick of the jump.
+  expect(Math.max(...above.slice(60)) - above[58]!).toBeCloseTo(178.515 + 5, 0);
   // In the air for the 72 ticks of a jump from the ground.
   const [, left, landed] = events.map((event) => Number(event.split(" ").at(-1)));
   expect(left).toBe(60);
@@ -705,7 +707,8 @@ it.each(["3d", "2d"] as const)("Movement jumps as high off a %s lift while the c
       rec.moved = Math.abs(figure.transform.rotation.y) + Math.abs(figure.transform.position.x);` });
   expect((globalThis as unknown as { __walk: { moved: number } }).__walk.moved).toBeGreaterThan(0.1);
   const above = track.map(({ y }, tick) => y - tick * 5);
-  expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
+  expect(Math.max(...above.slice(5, 59).map((y) => Math.abs(y - 1)))).toBeLessThan(0.1);
+  expect(Math.max(...above.slice(60)) - above[58]!).toBeCloseTo(178.515 + 5, 0);
 });
 
 it.each(["3d", "2d"] as const)("Movement takes no lift for a jump from a %s character that stands up", async (kind) => {

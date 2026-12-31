@@ -309,7 +309,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly pendingContacts: PhysicsContactEvent[] = [];
   /** Open blocking pairs and trigger overlaps by contact key; the pair is parsed once, when it opens (null if an id is empty). */
   private readonly blockingPairs = new Map<string, ContactPair | null>();
+  /** The overlaps Rapier holds now, in the pass before a query too. */
   private readonly triggerPairs = new Map<string, ContactPair | null>();
+  /** The overlaps told to `pollContacts`: a step tells what changed since the last one, whatever a query saw between. */
+  private readonly toldOverlaps = new Map<string, ContactPair | null>();
+  private readonly changedOverlaps = new Set<string>();
   /** Open overlaps of replaced colliders, which the next step must re-confirm. */
   private readonly refreshingTriggerKeys = new Set<string>();
   /** Per-actor contact reporting flag (`setContactReporting`); absent defaults to true. */
@@ -380,6 +384,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.colliderIdByHandle.clear();
     this.blockingPairs.clear();
     this.triggerPairs.clear();
+    this.toldOverlaps.clear();
+    this.changedOverlaps.clear();
     this.refreshingTriggerKeys.clear();
     this.pendingContacts.length = 0;
     this.eventQueue.free();
@@ -953,13 +959,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     }
     this.drainCollisionEvents();
     // A replaced collider's overlap that this step did not start again ended.
-    for (const key of this.refreshingTriggerKeys) {
-      const pair = this.triggerPairs.get(key);
-      if (!pair) continue;
-      this.triggerPairs.delete(key);
-      this.pendingContacts.push({ kind: "overlapEnd", ...pair });
-    }
+    for (const key of this.refreshingTriggerKeys) if (this.triggerPairs.delete(key)) this.changedOverlaps.add(key);
     this.refreshingTriggerKeys.clear();
+    this.tellOverlaps();
     this.bodiesChanged = false;
   }
 
@@ -1237,7 +1239,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
    * `updateSceneQueries`). A zero-length step applies pending user changes and
    * collision detection without simulating time; kinematic targets stay
    * pending. Its contacts are those the next step would detect from the same
-   * poses, so they are recorded now and not repeated.
+   * poses, so they are recorded now and not repeated; an overlap is told by the
+   * step alone, which may start from other poses (`toldOverlaps`).
    */
   private flushSceneQueries(): void {
     if (!this.queriesDirty) return;
@@ -1271,6 +1274,21 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return found;
   }
 
+  private tellOverlaps(): void {
+    if (this.changedOverlaps.size === 0) return;
+    for (const key of this.changedOverlaps) {
+      const open = this.triggerPairs.get(key), told = this.toldOverlaps.get(key);
+      if (open && !told) {
+        this.toldOverlaps.set(key, open);
+        this.pendingContacts.push({ kind: "overlapBegin", ...open });
+      } else if (!open && told) {
+        this.toldOverlaps.delete(key);
+        this.pendingContacts.push({ kind: "overlapEnd", ...told });
+      }
+    }
+    this.changedOverlaps.clear();
+  }
+
   private drainCollisionEvents(): void {
     this.eventQueue.drainCollisionEvents((handleA, handleB, started) => {
       this.recordCollisionEvent(handleA, handleB, started);
@@ -1296,6 +1314,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       if (!pair || (pair.colliderAId !== colliderId && pair.colliderBId !== colliderId)) continue;
       this.triggerPairs.delete(key);
       this.refreshingTriggerKeys.delete(key);
+    }
+    for (const [key, pair] of this.toldOverlaps) {
+      if (!pair || (pair.colliderAId !== colliderId && pair.colliderBId !== colliderId)) continue;
+      this.toldOverlaps.delete(key);
       if (!unheard.has(key)) this.pendingContacts.push({ kind: "overlapEnd", ...pair });
     }
   }
@@ -1380,22 +1402,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
           return;
         }
         this.triggerPairs.set(key, contactPair(actorAId, idA, actorBId, idB));
-        this.pendingContacts.push({
-          kind: "overlapBegin",
-          actorAId,
-          actorBId,
-          colliderAId: idA,
-          colliderBId: idB,
-        });
-      } else if (this.triggerPairs.delete(key)) {
-        this.pendingContacts.push({
-          kind: "overlapEnd",
-          actorAId,
-          actorBId,
-          colliderAId: idA,
-          colliderBId: idB,
-        });
-      }
+        this.changedOverlaps.add(key);
+      } else if (this.triggerPairs.delete(key)) this.changedOverlaps.add(key);
       return;
     }
     if (started) this.blockingPairs.set(key, contactPair(actorAId, idA, actorBId, idB));
