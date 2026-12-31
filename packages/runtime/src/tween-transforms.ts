@@ -1,6 +1,6 @@
 import {
-  cloneTweenValue, identityTransform, multiplyQuatsRaw, normalizeQuat, rotatorToQuat,
-  type Transform, type TweenTransformSpace,
+  cloneTweenValue, identityTransform, mapPortalPoint, mapPortalRotation, multiplyQuatsRaw, normalizeQuat, quatToRotator, rotatorToQuat,
+  type PortalMap, type Transform, type TweenTransformSpace, type TweenValue,
 } from "@haptic/core";
 import { Actor, ActorComponent, writeObservedTransform } from "@haptic/object-model";
 import {
@@ -91,6 +91,19 @@ export function componentWorldTransform(component: ActorComponent, findActor: Ac
   if (!liveSpatialOwner(component, findActor)) return null;
   const parent = parentFrame(component, findActor);
   return parent ? composeParentChildTransform(parent, component.transform) : null;
+}
+
+/** A tween sample of an actor without a parent, as it is on the other side of the Portals it went through (`map`). */
+export function carriedTweenSample(channel: TweenTransformChannel, value: TweenValue, map: PortalMap): TweenValue {
+  switch (channel) {
+    case "position": return mapPortalPoint(map, value as Transform["position"]);
+    case "rotation": return quatToRotator(mapPortalRotation(map, rotatorToQuat(value as Parameters<typeof rotatorToQuat>[0])));
+    case "transform": {
+      const { position, rotation, scale } = value as Transform;
+      return { position: mapPortalPoint(map, position), rotation: mapPortalRotation(map, rotation), scale };
+    }
+    case "scale": return value;
+  }
 }
 
 /**
