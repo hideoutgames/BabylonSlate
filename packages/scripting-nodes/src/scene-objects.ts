@@ -17,6 +17,7 @@ import {
   type NodeDefinition,
 } from "@haptic/scripting";
 import { selfActorPin, subject } from "./self-pin";
+import { teleportArgument, teleportPin } from "./teleport-pin";
 import { wiredClassInput } from "./picked-input";
 
 /**
@@ -122,54 +123,54 @@ export const sceneObjectNodes: NodeDefinition[] = [
     id: "transform.addLocalOffset",
     title: "Add Actor Local Offset",
     category: "transform",
-    pins: () => [...execPins(), selfActorPin("target", "Target"), input("offset", "Delta Location", VEC3, { x: 0, y: 0, z: 0 })],
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("offset", "Delta Location", VEC3, { x: 0, y: 0, z: 0 }), teleportPin()],
     codegen: (ctx) => {
       const target = ctx.input("target");
       if (ctx.isWired("offset")) {
         const u = ctx.inputUnboxed?.("offset");
         if (u && u.kind === "vec3") {
           if (u.setup) ctx.emit(`${u.setup};`);
-          ctx.emit(`ctx.addActorLocalOffsetXYZ(${target}, ${u.x}, ${u.y}, ${u.z});`);
+          ctx.emit(`ctx.addActorLocalOffsetXYZ(${target}, ${u.x}, ${u.y}, ${u.z}${teleportArgument(ctx)});`);
           return;
         }
       }
-      ctx.emit(`ctx.addActorLocalOffset(${target}, ${ctx.input("offset")});`);
+      ctx.emit(`ctx.addActorLocalOffset(${target}, ${ctx.input("offset")}${teleportArgument(ctx)});`);
     },
   },
   {
     id: "transform.addLocalRotation",
     title: "Add Actor Local Rotation",
     category: "transform",
-    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 }), teleportPin()],
     codegen: (ctx) => {
       const target = ctx.input("target");
       if (ctx.isWired("rotation")) {
         const u = ctx.inputUnboxed?.("rotation");
         if (u && u.kind === "rotator") {
           if (u.setup) ctx.emit(`${u.setup};`);
-          ctx.emit(`ctx.addActorLocalRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          ctx.emit(`ctx.addActorLocalRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll}${teleportArgument(ctx)});`);
           return;
         }
       }
-      ctx.emit(`ctx.addActorLocalRotation(${target}, ${ctx.input("rotation")});`);
+      ctx.emit(`ctx.addActorLocalRotation(${target}, ${ctx.input("rotation")}${teleportArgument(ctx)});`);
     },
   },
   {
     id: "transform.addWorldRotation",
     title: "Add Actor World Rotation",
     category: "transform",
-    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 })],
+    pins: () => [...execPins(), selfActorPin("target", "Target"), input("rotation", "Delta Rotation", ROTATOR, { pitch: 0, yaw: 0, roll: 0 }), teleportPin()],
     codegen: (ctx) => {
       const target = ctx.input("target");
       if (ctx.isWired("rotation")) {
         const u = ctx.inputUnboxed?.("rotation");
         if (u && u.kind === "rotator") {
           if (u.setup) ctx.emit(`${u.setup};`);
-          ctx.emit(`ctx.addActorWorldRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          ctx.emit(`ctx.addActorWorldRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll}${teleportArgument(ctx)});`);
           return;
         }
       }
-      ctx.emit(`ctx.addActorWorldRotation(${target}, ${ctx.input("rotation")});`);
+      ctx.emit(`ctx.addActorWorldRotation(${target}, ${ctx.input("rotation")}${teleportArgument(ctx)});`);
     },
   },
   execNode("transform.teleport", "Teleport", "transform",

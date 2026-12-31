@@ -45,7 +45,7 @@ import type {
   SceneLayer,
   TimelineClipObject,
 } from "@haptic/object-model";
-import type { ColliderShape, OverlapResult, PhysicsTransform, TeleportOptions, Vec3 } from "@haptic/physics";
+import type { ColliderShape, OverlapResult, PhysicsTransform, Vec3 } from "@haptic/physics";
 import type { AnimStateFacts } from "@haptic/anim-graph";
 import type { InfiniteLoopCounter, ScriptLoopLocation } from "@haptic/debugger";
 import type { ScriptAccessLocation } from "./destroyed-access";
@@ -196,15 +196,21 @@ export interface ScriptContext {
     value: unknown,
   ): void;
   destroyActor(actor: EngineObject | null | undefined): void;
+  /**
+   * `teleport`, here and on the calls beside it: the actor's Kinematic body, and those of the actors attached to it, are
+   * put at the new pose. Without it the next physics step takes them there, and they push what is in their way.
+   */
   setActorLocation(
     actor: EngineObject | null | undefined,
     location: { x: number; y: number; z: number },
+    teleport?: boolean,
   ): void;
   setActorLocationXYZ(
     actor: EngineObject | null | undefined,
     x: number,
     y: number,
     z: number,
+    teleport?: boolean,
   ): void;
   /**
    * Get Actor Z-Order: the actor's draw order in a 2D view, its negated local Z (`zOrderFromDepth`), as the Z-Order
@@ -219,22 +225,26 @@ export interface ScriptContext {
   addActorWorldOffset(
     actor: EngineObject | null | undefined,
     offset: { x: number; y: number; z: number },
+    teleport?: boolean,
   ): void;
   addActorWorldOffsetXYZ(
     actor: EngineObject | null | undefined,
     dx: number,
     dy: number,
     dz: number,
+    teleport?: boolean,
   ): void;
   setActorRotation(
     actor: EngineObject | null | undefined,
     rotation: { pitch: number; yaw: number; roll: number },
+    teleport?: boolean,
   ): void;
   setActorRotationPYR(
     actor: EngineObject | null | undefined,
     pitch: number,
     yaw: number,
     roll: number,
+    teleport?: boolean,
   ): void;
   setActorScale(
     actor: EngineObject | null | undefined,
@@ -253,7 +263,7 @@ export interface ScriptContext {
       rotation?: { x: number; y: number; z: number; w: number };
       scale?: { x: number; y: number; z: number };
     } | null | undefined,
-    options?: TeleportOptions,
+    teleport?: boolean,
   ): void;
   /** Shared scalar scratch buffer populated by `*Scalar` rotation/quaternion helpers. */
   eulerScratch: typeof EULER_SCRATCH;
@@ -370,18 +380,18 @@ export interface ScriptContext {
   findNearestActor(origin: unknown, actors: unknown): { actor: Actor | null; distance: number };
   /** Get Direction to Actor: the unit vector from `from` to `to`; zero when either is empty or they share a location. */
   directionToActor(from: unknown, to: unknown): { x: number; y: number; z: number };
-  addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
-  addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number): void;
-  addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
-  addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
-  addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
-  addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
+  addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number, teleport?: boolean): void;
+  addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void;
+  addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void;
   /** Get Actor World Location: composed through every parent; 0 on every axis for an empty reference. */
   getActorWorldLocation(actor: unknown): { x: number; y: number; z: number };
   /** Set Actor World Location: writes the parent-relative location that puts the actor there. */
-  setActorWorldLocation(actor: unknown, location: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
+  setActorWorldLocation(actor: unknown, location: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined, teleport?: boolean): void;
   getActorWorldRotation(actor: unknown): { pitch: number; yaw: number; roll: number };
-  setActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
+  setActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
   /** Get Actor World Scale: the world pose's scale, the nearest one when a parent's scale shears it; 1 for an empty reference. */
   getActorWorldScale(actor: unknown): { x: number; y: number; z: number };
   setActorWorldScale(actor: unknown, scale: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;

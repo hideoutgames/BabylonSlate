@@ -1,6 +1,6 @@
 import { SaveGameError, type SaveGameResult, type SaveGameService } from "@haptic/core";
 import { Actor, ActorComponent, Scene, SceneLayer, type EngineObject, type World } from "@haptic/object-model";
-import type { Vec3 } from "@haptic/physics";
+import type { TeleportOptions, Vec3 } from "@haptic/physics";
 import { actorLabel, rotateVector } from "./actor-world-transform";
 import { componentsOfClass } from "./script-class-queries";
 import { worldComponentIndex } from "./world-component-index";
@@ -61,6 +61,18 @@ export function transformTarget(target: unknown): Actor | null {
   if (!actor || actor.destroyed) return null;
   actor.restoreLayoutDesign();
   return actor;
+}
+
+const PUT_THERE: TeleportOptions = { velocity: "preserve" };
+
+/**
+ * A script wrote `actor`'s pose. The next physics step takes a Kinematic body there; with `teleport` it is put there, as
+ * by Teleport, and drawn there at once. A Dynamic body is put there either way, with the velocity it has.
+ */
+export function moveBody(services: Pick<ScriptHostServices, "teleportActor" | "notePoseJump">, actor: Actor, teleport?: boolean): void {
+  if (teleport !== true) { services.teleportActor?.(actor); return; }
+  services.teleportActor?.(actor, PUT_THERE);
+  services.notePoseJump?.(actor);
 }
 
 /** The smallest collider or query shape size a script gives, as the Collider's Inspector rows allow. */

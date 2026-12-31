@@ -120,6 +120,53 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
     } finally { game.runtime.stop(); }
   });
 
+  // Every node that moves or turns an actor, 2 m to the side or by a right angle, with its Teleport checkbox.
+  const right = "{ pitch: 0, yaw: 0, roll: 40 }", aside = `{ x: ${2 * M}, y: 0, z: 0 }`, turned = "{ x: 0, y: 0, z: Math.sin(Math.PI / 9), w: Math.cos(Math.PI / 9) }";
+  it.each([
+    ["Set Actor Location", (on: string) => `ctx.setActorLocation(ctx.self, ${aside}${on})`],
+    ["Set Actor Location with its numbers", (on: string) => `ctx.setActorLocationXYZ(ctx.self, ${2 * M}, 0, 0${on})`],
+    ["Set Actor World Location", (on: string) => `ctx.setActorWorldLocation(ctx.self, ${aside}${on})`],
+    ["Add Actor World Offset", (on: string) => `ctx.addActorWorldOffset(ctx.self, ${aside}${on})`],
+    ["Add Actor Local Offset", (on: string) => `ctx.addActorLocalOffset(ctx.self, ${aside}${on})`],
+    ["Set Actor Transform", (on: string) => `ctx.setActorTransform(ctx.self, { position: ${aside}, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }${on})`],
+    ["Set Actor Rotation", (on: string) => `ctx.setActorRotation(ctx.self, ${right}${on})`],
+    ["Set Actor World Rotation", (on: string) => `ctx.setActorWorldRotation(ctx.self, ${right}${on})`],
+    ["Add Actor Local Rotation", (on: string) => `ctx.addActorLocalRotation(ctx.self, ${right}${on})`],
+    ["Add Actor World Rotation", (on: string) => `ctx.addActorWorldRotation(ctx.self, ${right}${on})`],
+    ["a turn by Set Actor Transform", (on: string) => `ctx.setActorTransform(ctx.self, { position: { x: 0, y: 0, z: 0 }, rotation: ${turned}, scale: { x: 1, y: 1, z: 1 } }${on})`],
+  ])("puts the body and what is attached to it there with Teleport on, and takes them there with it off: %s", async (_node, call) => {
+    const turns = call("").includes("otation(") || call("").includes("sin");
+    // Something for the body and something for its arm to pass, that neither meets where it starts or ends.
+    const [plank, onWay, byArm] = turns ? [[1, 0.1], [0.75, 0.27], [-0.51, 1.41]] as const : [[0.3, 0.1], [1, 0], [1, 1.5]] as const;
+    const ball = (id: string, at: readonly [number, number]) => {
+      const actor = block(id, kind, [...at], "dynamic", [0.08, 0.08]);
+      (actor.components as SerializedComponent[])[0]!.properties = { motionType: "dynamic", gravityScale: 0 };
+      return actor;
+    };
+    const seen: Record<string, number[]> = {};
+    for (const on of ["", ", true"]) {
+      const game = await play(kind, [
+        block("lift", kind, [0, 0], "kinematic", [...plank], { classId: "Mover" }), block("arm", kind, [0, 1.5], "kinematic", [0.1, 0.1], { parentId: "lift" }),
+        ball("on-way", onWay), ball("by-arm", byArm),
+      ], moving(`if (t < 0.3 || globalThis.__went === ctx.self) return; globalThis.__went = ctx.self; ${call(on)};`), 60);
+      try {
+        const sync = game.runtime.getPhysicsSync()!;
+        let speed = 0, armSpeed = 0;
+        const fastest = (id: string) => { const { linear, angular } = sync.actorBodyVelocity(id)!; return Math.max(Math.hypot(linear.x, linear.y) / M, Math.abs(angular.z)); };
+        game.run(0.4, () => { speed = Math.max(speed, fastest("lift")); armSpeed = Math.max(armSpeed, fastest("arm")); });
+        const pushed = (id: string, [x, y]: readonly [number, number]) => { const at = game.place(id); return Math.hypot(at.x / M - x, at.y / M - y); };
+        seen[on] = [speed, armSpeed, pushed("on-way", onWay), pushed("by-arm", byArm)];
+        const arm = game.place("arm"), { position } = game.runtime.getWorld().findActor("arm")!.transform;
+        expect(Math.hypot(arm.x, arm.y - 1.5 * M)).toBeGreaterThan(M / 2);
+        expect(Math.hypot(position.x, position.y - 1.5 * M)).toBeLessThan(0.01);
+      } finally { game.runtime.stop(); }
+    }
+    // Taken there, it and its arm have a speed, and push what they pass; put there they have none and pass nothing.
+    // Rapier looks for no thin body between two places of a kinematic one, and neither does Havok along a turn.
+    expect(Math.min(...(kind === "3d" && !turns ? seen[""]! : seen[""]!.slice(0, 2)))).toBeGreaterThan(0.1);
+    expect(Math.max(...seen[", true"]!)).toBeLessThan(0.001);
+  });
+
   it.each([60, 20])("moves as far as Event Physics Tick says at %i frames a second, and a child that Event Tick moves keeps to it", async (fps) => {
     const slides = moving(`ctx.setActorLocation(ctx.self, { x: p.x + ${M} * dt, y: p.y, z: 0 });`, "Shelf");
     const lifts = moving(`ctx.setActorLocation(ctx.self, { x: 0, y: p.y + ${2 * M} * dt, z: 0 });`, "Mover", "onPhysicsTick");

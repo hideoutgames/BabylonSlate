@@ -103,7 +103,7 @@ A script moves a Kinematic body with a node such as [Set Actor Location](../scri
 - A character that [Movement](movement.md) moves stands on a lift that rises or sinks. A platform that moves sideways does not reliably carry it.
 - A script that moves the body and turns it Dynamic in the same event, such as one that lets a held object go, lets it fall from its new place.
 
-- A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, use [Teleport](../scripting/class/teleport.md), which pushes nothing and leaves what stood on the body behind.
+- A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, turn on **Teleport** on the node, or use the [Teleport](../scripting/class/teleport.md) node: the body, and each Kinematic one attached to it, pushes nothing and leaves what stood on it behind.
 - A body that would have to go faster than 200 meters per second to get to its new place, or turn faster than 15 turns per second, is put there instead, as a Teleport does. At the default **Physics Rate** of 60, that is further than 3.33 meters or more than 90 degrees in one step.
 
 ## Scene Layers

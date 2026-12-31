@@ -21,7 +21,7 @@ import {
   actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid, copyTransform, inverseQuaternionInto,
 } from "./actor-world-transform";
 import type { HostContextMembers } from "./script-context-types";
-import { asActor, asActorComponent, finiteRotator, finiteVector, transformTarget } from "./script-host-helpers";
+import { asActor, asActorComponent, finiteRotator, finiteVector, moveBody, transformTarget } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { propertyTweenReference } from "./tween-targets";
 import { RENDER_TRANSFORM_CHANNEL_TYPES, scriptRenderTransform, writeRenderTransform } from "./render-transform-writes";
@@ -84,7 +84,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     const parent = parentId ? findActor(parentId) : undefined;
     return parent && worldOf(parent);
   };
-  const addActorLocalOffsetXYZ = (actor: unknown, dx: number, dy: number, dz: number): void => {
+  const addActorLocalOffsetXYZ = (actor: unknown, dx: number, dy: number, dz: number, teleport?: boolean): void => {
     const target = transformTarget(actor);
     if (!target || !Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
     // Local axes are the actor's own rotation; its scale does not stretch the offset.
@@ -98,9 +98,9 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     const nz = target.transform.position.z + (iz * r.w + iw * -r.z + ix * -r.y - iy * -r.x);
     if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) return;
     writeObservedPosition(target.transform, nx, ny, nz);
-    services.teleportActor?.(target);
+    moveBody(services, target, teleport);
   };
-  const addActorLocalRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number): void => {
+  const addActorLocalRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void => {
     const target = transformTarget(actor);
     if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
     eulerToQuatScratch(pitch, yaw, roll);
@@ -112,9 +112,9 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     const pw = a.w * bw - a.x * bx - a.y * by - a.z * bz;
     normalizeQuatScratch(px, py, pz, pw);
     writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
-    services.teleportActor?.(target);
+    moveBody(services, target, teleport);
   };
-  const addActorWorldRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number): void => {
+  const addActorWorldRotationPYR = (actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void => {
     const target = transformTarget(actor);
     if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
     eulerToQuatScratch(pitch, yaw, roll);
@@ -147,7 +147,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     const pw = dw * r.w - dx * r.x - dy * r.y - dz * r.z;
     normalizeQuatScratch(px, py, pz, pw);
     writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
-    services.teleportActor?.(target);
+    moveBody(services, target, teleport);
   };
   /**
    * An actor's world pose: its own (script) pose without a parent, else composed through its ancestors. Null for a
@@ -159,7 +159,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     return actorParentGuid(target) === null ? target.scriptTransform : worldOf(target);
   };
   /** Writes one channel of the parent-relative pose that puts `actor` at a world pose differing from its own only there. */
-  const setWorldChannel = (actor: unknown, channel: "position" | "rotation" | "scale", value: Vec3 | Transform["rotation"]): void => {
+  const setWorldChannel = (actor: unknown, channel: "position" | "rotation" | "scale", value: Vec3 | Transform["rotation"], teleport?: boolean): void => {
     const target = transformTarget(actor);
     const current = target && worldPose(target);
     if (!target || !current) return;
@@ -169,7 +169,7 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
     if (channel === "position") writeObservedPosition(target.transform, v.x, v.y, v.z);
     else if (channel === "scale") writeObservedScale(target.transform, v.x, v.y, v.z);
     else writeObservedRotation(target.transform, v.x, v.y, v.z, v.w);
-    services.teleportActor?.(target);
+    moveBody(services, target, teleport);
   };
   /** A Visibility decides what its element's layer lays out, so what reads the layout later this frame needs a new one. */
   const setLayerVisibility = (element: Actor | ActorComponent, state: OverlayVisibility) =>
@@ -275,36 +275,36 @@ export function createObjectMembers(services: ScriptHostServices): Pick<HostCont
       const end = actorParentGuid(to) === null ? to.transform.position : worldOf(to)?.position;
       return start && end ? Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) : 0;
     },
-    addActorLocalOffset: (actor, offset) => {
+    addActorLocalOffset: (actor, offset, teleport) => {
       const delta = finiteVector(offset, 0);
-      if (delta) addActorLocalOffsetXYZ(actor, delta.x, delta.y, delta.z);
+      if (delta) addActorLocalOffsetXYZ(actor, delta.x, delta.y, delta.z, teleport);
     },
     addActorLocalOffsetXYZ,
-    addActorLocalRotation: (actor, rotation) => {
+    addActorLocalRotation: (actor, rotation, teleport) => {
       const rotator = finiteRotator(rotation);
-      if (rotator) addActorLocalRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll);
+      if (rotator) addActorLocalRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll, teleport);
     },
     addActorLocalRotationPYR,
-    addActorWorldRotation: (actor, rotation) => {
+    addActorWorldRotation: (actor, rotation, teleport) => {
       const rotator = finiteRotator(rotation);
-      if (rotator) addActorWorldRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll);
+      if (rotator) addActorWorldRotationPYR(actor, rotator.pitch, rotator.yaw, rotator.roll, teleport);
     },
     addActorWorldRotationPYR,
     getActorWorldLocation: (actor): Vec3 => {
       const position = worldPose(actor)?.position;
       return position ? { x: position.x, y: position.y, z: position.z } : { x: 0, y: 0, z: 0 };
     },
-    setActorWorldLocation: (actor, location) => {
+    setActorWorldLocation: (actor, location, teleport) => {
       const position = finiteVector(location, 0);
-      if (position) setWorldChannel(actor, "position", position);
+      if (position) setWorldChannel(actor, "position", position, teleport);
     },
     getActorWorldRotation: (actor): RotatorObject => {
       const rotation = worldPose(actor)?.rotation;
       return rotation ? quatToRotator(rotation) : { pitch: 0, yaw: 0, roll: 0 };
     },
-    setActorWorldRotation: (actor, rotation) => {
+    setActorWorldRotation: (actor, rotation, teleport) => {
       const rotator = finiteRotator(rotation);
-      if (rotator) setWorldChannel(actor, "rotation", rotatorToQuat(rotator));
+      if (rotator) setWorldChannel(actor, "rotation", rotatorToQuat(rotator), teleport);
     },
     // With a parent whose scale is not uniform and a turned actor, the world scale is the nearest pose's (the basis is sheared).
     getActorWorldScale: (actor): Vec3 => {

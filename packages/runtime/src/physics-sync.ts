@@ -223,6 +223,8 @@ export class PhysicsWorldSync {
    * so whatever moves the parent meanwhile takes them along.
    */
   private readonly kinematicGoals = new Map<Actor, { bodyId: string; from: PhysicsTransform | null; goal: PhysicsTransform }>();
+  /** Kinematic bodies attached to an actor that was put at a new place (`teleportActor` with options): the coming pass puts them there too. */
+  private readonly putBodies = new Set<string>();
   /** The bodies this step's pass sent on their way (`syncKinematicTarget`), by actor guid. */
   private readonly sentBodies = new Map<string, string>();
   /** The running frame's steps still to come (`beginSteps`), and how long each is. */
@@ -659,6 +661,7 @@ export class PhysicsWorldSync {
     this.kinematicOrigins.clear();
     this.kinematicGoals.clear();
     this.sentBodies.clear();
+    this.putBodies.clear();
     this.kinematicTargets.clear();
     this.characterByActor.clear();
     this.movementControllerDescriptors.clear();
@@ -1756,7 +1759,7 @@ export class PhysicsWorldSync {
       prev.settleTicks--;
       this.backend.setBodyTargetTransform(bodyId, pose);
       return;
-    } else if (this.backend.readBodyTransform(bodyId, this.standingScratch) && this.outrunsStep(this.standingScratch, pose)) {
+    } else if (this.putBodies.has(actorId) || (this.backend.readBodyTransform(bodyId, this.standingScratch) && this.outrunsStep(this.standingScratch, pose))) {
       this.placeKinematic(bodyId, pose);
       this.recordKinematicTargetWritten(actorId, pose);
       return;
@@ -1830,6 +1833,7 @@ export class PhysicsWorldSync {
     this.moveKinematics();
     if (this.kinematicGoals.size > 0) this.shareKinematicMoves();
     this.syncFromWorld(world);
+    if (this.putBodies.size > 0) this.putBodies.clear();
     if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     this.flushPlacements();
@@ -1988,6 +1992,7 @@ export class PhysicsWorldSync {
     const jump = options !== undefined;
     // Wherever its frame was taking it, it goes where this write says.
     this.kinematicGoals.delete(actor);
+    if (jump) this.putAttached(actor, world);
     if (options?.velocity !== "reset" && this.deferPlacement(actor, jump)) return;
     // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
     if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
@@ -2022,6 +2027,18 @@ export class PhysicsWorldSync {
       const target = physicsPose(pose);
       this.backend.setBodyTargetTransform(bodyId, target);
       this.recordKinematicTargetWritten(actor.guid, target);
+    }
+  }
+
+  /** `actor` is put at a new place: the Kinematic bodies attached to it, at any depth, are not swept there either. */
+  private putAttached(actor: Actor, world: World): void {
+    if (this.kinematicBodyActors.size === 0) return;
+    for (const child of world.getChildren(actor.guid) ?? []) {
+      if (this.kinematicBodyActors.get(child.guid) === child && !this.characterByActor.has(child.guid)) {
+        this.putBodies.add(child.guid);
+        this.kinematicGoals.delete(child);
+      }
+      this.putAttached(child, world);
     }
   }
 

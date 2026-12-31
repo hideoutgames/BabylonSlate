@@ -267,8 +267,8 @@ describe("override completion of engine members", () => {
 }`);
     // void: the body only calls super.
     expect(await accept(text, "setActorLocation")).toBe(`export default class Made extends Actor {
-  override setActorLocation(location: HapticVector3): void {
-    super.setActorLocation(location);|
+  override setActorLocation(location: HapticVector3, teleport?: boolean): void {
+    super.setActorLocation(location, teleport);|
   }
 }`);
     // Parameters with a default (an unwired pin's value) may be left out, as in the engine's declaration.
@@ -302,7 +302,7 @@ describe("override completion of engine members", () => {
     const location = labels.indexOf("setActorLocation");
     expect(location).toBeGreaterThan(4 + COMPONENT_EVENTS.length);
     const option = result!.options[location]!;
-    expect(option).toMatchObject({ detail: "Engine Member (location: Vector3) => void", type: "method" });
+    expect(option).toMatchObject({ detail: "Engine Member (location: Vector3, teleport?: Bool) => void", type: "method" });
     expect(String(option.info)).not.toBe("");
     // Ranked below the events (boost 20), above nothing the class's own words would offer.
     expect(option.boost).toBeLessThan(result!.options.find((entry) => entry.label === "tick")!.boost!);

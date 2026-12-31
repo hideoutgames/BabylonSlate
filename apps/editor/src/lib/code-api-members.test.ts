@@ -425,7 +425,7 @@ describe("this. completion", () => {
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
     const setLocation = (await source(new CompletionContext(EditorState.create({ doc: "this.setActorL" }), 14, false)))
       ?.options.find((option) => option.label === "setActorLocation");
-    expect(setLocation?.detail).toBe("(location: Vector3) => void");
+    expect(setLocation?.detail).toBe("(location: Vector3, teleport?: Bool) => void");
     expect(typeof location?.info).toBe("function");
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);

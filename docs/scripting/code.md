@@ -216,8 +216,8 @@ In a Code tab, typing `this.` suggests the class's own fields and methods first,
 On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. After them come the methods you [inherit from the engine](#members-you-inherit), marked **Engine Member**, such as `getActorLocation`. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body:
 
 ```ts
-override setActorLocation(location: HapticVector3): void {
-  super.setActorLocation(location);
+override setActorLocation(location: HapticVector3, teleport?: boolean): void {
+  super.setActorLocation(location, teleport);
 }
 ```
 

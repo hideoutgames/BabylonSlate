@@ -85,7 +85,7 @@ class Mover extends Actor { step() { this.setActorLocation({ x: 1, y: 2, z: 3 })
 void Mover;
 `)).toEqual([]);
     // Leaving the Target out would pass the location as the Target.
-    expect(check(`Engine.Transform.setActorLocation({ x: 1, y: 2, z: 3 });`)).toEqual([expect.stringMatching(/Expected 2 arguments, but got 1/)]);
+    expect(check(`Engine.Transform.setActorLocation({ x: 1, y: 2, z: 3 });`)).toEqual([expect.stringMatching(/Expected 2-3 arguments, but got 1/)]);
     expect(check(`Engine.Material.setMaterialFloatParameter(null, 0.5);`)).toEqual([expect.stringMatching(/Expected 3 arguments, but got 2/)]);
   });
 

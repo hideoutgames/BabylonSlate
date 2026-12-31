@@ -34,7 +34,7 @@ describe("node API completions in a Code tab", () => {
     expect(option(result, "setActorLocation")).toMatchObject({
       type: "function",
       // A required Location follows, so the Target is written: undefined for Self.
-      detail: "(target: Actor | undefined, location: Vector3) => void",
+      detail: "(target: Actor | undefined, location: Vector3, teleport?: Bool) => void",
     });
     expect(option(result, "getActorLocation").detail).toBe("(target?: Actor) => Vector3");
     expect(typeof option(result, "getActorLocation").info).toBe("function");
