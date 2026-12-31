@@ -506,6 +506,12 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return next;
   }
 
+  /** A frame runs `steps` fixed steps now: what its scripts moved until here shares them (`PhysicsWorldSync.beginSteps`). */
+  beginSteps(steps: number): void {
+    this.mainSync.beginSteps(steps);
+    for (const { sync } of this.layerWorlds.values()) sync?.beginSteps(steps);
+  }
+
   /** One fixed main-Scene step, the water evaluated at physics water time `waterTime`; Movement motors run inside it. */
   stepMain(dt: number, waterTime: number, beforeStep: (sync: PhysicsWorldSync) => unknown): void {
     this.mainSync.step(dt, this.host.world(), waterTime, -this.currentGravity[1], () => beforeStep(this.mainSync));
@@ -547,7 +553,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     const place = (sync: PhysicsWorldSync, actor: Actor): void => {
       if (placed.has(actor) || actor.destroyed) return;
       placed.add(actor);
-      if (sync.bodyMotionType(actor.guid) !== null) sync.teleportActor(actor, world);
+      if (sync.bodyMotionType(actor.guid) !== null) sync.teleportActor(actor, world, { velocity: "preserve" });
       for (const child of world.getChildren(actor.guid) ?? []) place(sync, child);
     };
     for (const actor of actors) {
