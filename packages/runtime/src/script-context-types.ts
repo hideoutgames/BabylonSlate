@@ -801,7 +801,8 @@ export interface ScriptContext {
     gamepadIndex: number;
     connected: boolean;
   }>;
-  sampleWater(position: Vec3, waterActor?: Actor | null): WaterSample & { actor: Actor | null };
+  /** `waterDepth`: how deep the found body is below its surface. */
+  sampleWater(position: Vec3, waterActor?: Actor | null): WaterSample & { actor: Actor | null; waterDepth: number };
   lineTrace(
     start: Vec3,
     end: Vec3,

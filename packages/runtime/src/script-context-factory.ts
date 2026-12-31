@@ -1379,9 +1379,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         sampleWater(position, waterActor) {
           const contextOwner = this.#owner;
-          if (waterActor?.destroyed) return { ...emptyWaterSample(), actor: null };
+          if (waterActor?.destroyed) return { ...emptyWaterSample(), waterDepth: 0, actor: null };
           const sample = services.sampleWater?.(position, waterActor?.guid ?? null, contextOwner);
-          return sample ? { ...sample, actor: resolveLiveActor(services, sample.actorId) } : { ...emptyWaterSample(), actor: null };
+          return sample ? { ...sample, actor: resolveLiveActor(services, sample.actorId) } : { ...emptyWaterSample(), waterDepth: 0, actor: null };
         },
         lineTrace(start, end, channel, options) {
           const contextOwner = this.#owner;

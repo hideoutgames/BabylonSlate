@@ -14,13 +14,14 @@ export const waterNodes: NodeDefinition[] = [{
     pin("found", "Found", "out", BOOL),
     pin("height", "Surface Height", "out", FLOAT),
     pin("depth", "Immersion Depth", "out", FLOAT),
+    pin("waterDepth", "Water Depth", "out", FLOAT),
     pin("normal", "Surface Normal", "out", VEC3),
     pin("velocity", "Water Velocity", "out", VEC3),
     pin("edgeDistance", "Bank Distance", "out", FLOAT),
     pin("actor", "Water Actor", "out", objectRef("Actor")),
   ],
   codegen: (ctx) => {
-    const assignments = ["found", "height", "depth", "normal", "velocity", "edgeDistance", "actor"]
+    const assignments = ["found", "height", "depth", "waterDepth", "normal", "velocity", "edgeDistance", "actor"]
       .map((key) => `${ctx.output(key)} = __water.${key};`).join(" ");
     ctx.emit(`{ const __water = ctx.sampleWater(${ctx.input("position")}, ${ctx.input("waterActor")}); ${assignments} }`);
   },
