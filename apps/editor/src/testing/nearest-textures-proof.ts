@@ -3,7 +3,8 @@
  * magnified over three strips that fill a world view. Drawn with the switch off, on, off again, then with a second
  * Material whose Texture loads while the switch is on. Linear filtering blends the checker's cells into greys;
  * nearest leaves only its two colours. Last, a black and white checker as Color and as Data, magnified, where the filter
- * blends its texels, and far finer than the view's pixels, where mip levels do: half the light every way.
+ * blends its texels, and far finer than the view's pixels, where mip levels do: half the light every way. Finer than
+ * the pixels it is drawn as Pixel Art too, from the levels hard texels are given then.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -12,12 +13,14 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
+import { normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
 import {
   acquireMaterialTexture, configureKtx2DecoderRuntime, configureKtx2Transcoder, MaterialLibrary, materialTextureSampling, resourceCacheForEngine,
-  setNearestTextures, setSceneRenderSettings,
+  setNearestTextures, setSceneRenderSettings, setTextureSamplers,
 } from "@haptic/render";
+import { setPixelArtTextures } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
+import { allowSceneScreenShadows } from "@haptic/render/render-settings";
 import { createDefaultMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 
 const WIDTH = 160;
@@ -62,9 +65,9 @@ export async function runNearestTexturesProof(ktx2: number[]) {
     const library = new MaterialLibrary({
       acquireTexture: (guid, _scene, filter) => acquireMaterialTexture(cache, guid, engine, textures.get(guid)!, materialTextureSampling(filter)),
     });
-    const material = async (guid: string, colorSpace = "color", tiling = 1) => {
+    const material = async (guid: string, colorSpace = "color", tiling = 1, filter = "linear") => {
       const doc = createDefaultMaterialDocument(guid);
-      doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace }, position: { x: 0, y: 0 } });
+      doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace, filter }, position: { x: 0, y: 0 } });
       doc.nodes.push({ id: "tiled", type: "texture.transformUv", properties: { [materialPinDefaultPropertyKey("tiling")]: [tiling, tiling] }, position: { x: 0, y: 0 } });
       doc.edges.push({ id: "uv", sourceNodeId: "tiled", sourcePinId: "out", targetNodeId: "sample", targetPinId: "uv" });
       doc.edges = doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor"));
@@ -134,7 +137,25 @@ export async function runNearestTexturesProof(ktx2: number[]) {
       for (const strip of strips) strip.material = blended;
       light[name] = (await capture()).light;
     }
-    return { off, on, restored, loadedWhileOn, light };
+    // A world view that draws Pixel Art gives hard texels levels: the plain upload's, and an sRGB one's (Mipmaps off).
+    const spread: Record<string, number> = {};
+    setTextureSamplers(engine, new Map([["fine hard sRGB", { mipmaps: "off" }]]));
+    allowSceneScreenShadows(scene, () => false);
+    setPixelArtTextures(engine, scene, true);
+    setSceneRenderSettings(scene, {
+      pixelArt: normalizePixelArtSettings({ enabled: true, height: HEIGHT / 2 }), quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ enabled: false }),
+    });
+    for (const [name, colorSpace, filter] of [["fine hard color", "color", "nearest"], ["fine hard data", "data", "nearest"], ["fine hard sRGB", "color", "linear"]] as const) {
+      setNearestTextures(engine, filter === "linear");
+      textures.set(name, await checkerPng(0, 255));
+      const hard = await material(name, colorSpace, 400, filter);
+      for (const strip of strips) strip.material = hard;
+      const drawn = await capture();
+      light[name] = drawn.light;
+      spread[name] = drawn.high - drawn.low;
+    }
+    setPixelArtTextures(engine, scene, false);
+    return { off, on, restored, loadedWhileOn, light, spread };
   } finally {
     setNearestTextures(engine, false);
     graph.dispose();

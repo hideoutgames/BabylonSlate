@@ -8,6 +8,7 @@ import {
   describeEngineTexture,
   acquireMaterialTexture,
   acquireTextureVariant,
+  ALBEDO_2D_TEXTURE_SAMPLING,
   PIXEL_ART_TEXTURE_SAMPLING,
   ResourceCache,
   resourceCacheForEngine,
@@ -17,9 +18,10 @@ import {
   materialTextureSampling,
   MATERIAL_TEXTURE_SAMPLING,
 } from "./resource-cache";
-import { setTextureSamplers } from "./nearest-textures";
+import { setPixelArtTextures, setTextureSamplers } from "./nearest-textures";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { accountedEntry, setTestTextureBudget } from "./test-support/resource-cache-budget";
+import { completeRawUploads } from "./test-support/null-engine-uploads";
 import { packRawRgbaTexture } from "@haptic/assets";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { applyAlbedoTexture, installTextureBytes } from "./mesh-assets";
@@ -106,6 +108,73 @@ describe("a texture read as Color", () => {
       setTextureSamplers(engine, new Map([["png", { mipmaps: "on" }]]));
       expect(take("png", png, "nearestColor").gammaSpace).toBe(false);
     } finally {
+      cache.dispose();
+      engine.dispose();
+    }
+  });
+});
+
+describe("what is not read as Color", () => {
+  it("keeps the stored numbers: 2D images, font atlases, pixels to read back, cubes, and a Data sample under every setting of its Texture", () => {
+    const engine = textureEngine(), cache = new ResourceCache();
+    takeColorUploads(engine);
+    const png = new Uint8Array([1, 2, 3]);
+    const srgb = (texture: { getInternalTexture(): { _useSRGBBuffer: boolean } | null }) => texture.getInternalTexture()!._useSRGBBuffer;
+    try {
+      for (const [guid, options] of [
+        ["sprite", ALBEDO_2D_TEXTURE_SAMPLING],
+        ["msdf", { noMipmap: true, samplingMode: Texture.BILINEAR_SAMPLINGMODE, invertY: true }],
+        ["noise", { readable: true, color: true }],
+        ["skybox", { isCube: true, color: true }],
+      ] as const) expect(srgb(cache.acquireTexture(guid, engine, png, options).resource), guid).toBe(false);
+      for (const sampler of [{}, { mipmaps: "on" }, { mipmaps: "off" }, { smoothFiltering: true }] as const) {
+        setTextureSamplers(engine, new Map([["mask", sampler]]));
+        for (const read of ["linear", "nearest"] as const)
+          expect(srgb(acquireMaterialTexture(cache, "mask", engine, png, materialTextureSampling(read))!.resource), `${JSON.stringify(sampler)} ${read}`).toBe(false);
+        // The same picture as Color, where its texels blend.
+        expect(srgb(acquireMaterialTexture(cache, "mask", engine, png, materialTextureSampling("linearColor"))!.resource), JSON.stringify(sampler)).toBe(true);
+      }
+    } finally {
+      cache.dispose();
+      engine.dispose();
+    }
+  });
+});
+
+describe("the mip levels Pixel Art gives a texture with hard texels", () => {
+  it("average the light of an image read as Color, also one that had them as data first, and the numbers of data", async () => {
+    const engine = textureEngine(), cache = new ResourceCache();
+    completeRawUploads(engine);
+    // A black and white checker, which the context reads back from any texture; it keeps what each level is given.
+    const checker = new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
+    const levels: number[] = [];
+    (engine as unknown as { _gl: object })._gl = {
+      FRAMEBUFFER_COMPLETE: 1, createFramebuffer: () => ({}), deleteFramebuffer() {}, bindFramebuffer() {}, framebufferTexture2D() {}, pixelStorei() {},
+      checkFramebufferStatus: () => 1, readPixels: (...args: unknown[]) => { (args[6] as Uint8Array).set(checker); },
+      texImage2D: (_target: number, level: number, ...rest: unknown[]) => { if (level === 1) levels.push((rest.at(-1) as Uint8Array)[0]!); },
+    };
+    const generated = vi.spyOn(engine, "generateMipmaps").mockImplementation(() => {});
+    const view = {};
+    try {
+      const take = async (guid: string, read: Parameters<typeof materialTextureSampling>[0]) => {
+        const lease = acquireMaterialTexture(cache, guid, engine, packRawRgbaTexture(2, 2, checker), materialTextureSampling(read))!;
+        lease.resource.getInternalTexture()!._hardwareTexture = { underlyingResource: {} } as never;
+        await lease.ready;
+        await Promise.resolve();
+      };
+      setPixelArtTextures(engine, view, true);
+      await take("mask", "nearest");
+      // Opaque data takes the Engine's own levels, which are means of the numbers.
+      expect([generated.mock.calls.length, levels]).toEqual([1, []]);
+      await take("picture", "nearestColor");
+      expect([generated.mock.calls.length, levels]).toEqual([1, [188]]);
+      await take("mask", "nearestColor");
+      expect([generated.mock.calls.length, levels]).toEqual([1, [188, 188]]);
+      await take("mask", "nearestColor");
+      await take("mask", "nearest");
+      expect(levels).toHaveLength(2);
+    } finally {
+      setPixelArtTextures(engine, view, false);
       cache.dispose();
       engine.dispose();
     }

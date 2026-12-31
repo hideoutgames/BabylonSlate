@@ -1377,7 +1377,7 @@ export function acquireMaterialTexture(
   if (lease.resource instanceof Texture) {
     const texture = lease.resource;
     // Mip levels given later are part of what the cache holds for the texture, until it goes.
-    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture), assetGuid);
+    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture), assetGuid, options.color);
   }
   return lease as ResourceLease<Texture>;
 }

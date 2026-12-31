@@ -30,7 +30,8 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * pays two parameters for each such texture, twice, and no upload. The picture's own shadow maps and water
  * reflections draw between its frames' passes and read the levels as it does. A texture loaded without mip
  * levels (a Texture Sample's Filter Nearest) is given them then and keeps them, a cut-out's so that its shapes keep
- * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
+ * their share of the image, and an image's that a Material reads as Color as means of its light
+ * (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
  * not tracked and stay as they are.
  *
@@ -98,6 +99,10 @@ interface EngineNearestTextures {
   readonly textures: Map<Texture, number>;
   /** The mode each tracked GPU texture loaded with: another sampling of its image, tracked later, finds it changed. */
   readonly loadedWith: WeakMap<InternalTexture, number>;
+  /** The GPU textures some Material reads as Color: levels given to one average its light. */
+  readonly colors: WeakSet<InternalTexture>;
+  /** The GPU textures given mip levels here, and whether those average light. */
+  readonly given: WeakMap<InternalTexture, boolean>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
   readonly levelled: WeakMap<Texture, () => void>;
   readonly listeners: Set<(assets: boolean) => void>;
@@ -119,7 +124,7 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   if (!state) {
     const created: EngineNearestTextures = {
       enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false, samplers: new Map(), assets: new WeakMap(),
-      textures: new Map(), loadedWith: new WeakMap(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
+      textures: new Map(), loadedWith: new WeakMap(), colors: new WeakSet(), given: new WeakMap(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
     // A restored context recreates each texture with the mode it was created with.
@@ -178,9 +183,11 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
     // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
     // samples black.
-    if (!internal.useMipMaps && takesPixelArtMipLevels(engine, internal) && rationed(engine, texture, state)) {
+    // An image given levels as data is given them again once something reads it as Color, for both.
+    const color = state.colors.has(internal);
+    if ((!internal.useMipMaps || (color && state.given.get(internal) === false)) && takesPixelArtMipLevels(engine, internal) && rationed(engine, texture, state)) {
       const start = performance.now();
-      const given = givePixelArtMipLevels(engine, internal);
+      const given = givePixelArtMipLevels(engine, internal, color);
       const spent = performance.now() - start;
       state.levelFrameMs += spent;
       state.stats.ms += spent;
@@ -189,6 +196,7 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
         state.stats.textures += 1;
         state.stats.texels += internal.width * internal.height;
         internal.generateMipMaps = true;
+        state.given.set(internal, color);
         state.levelled.get(texture)?.();
       }
     }
@@ -438,15 +446,24 @@ export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture
  * Puts a texture a Material samples under the Engine's Nearest Texture Filtering, once it has loaded (the upload
  * sets the mode it was created with). Idempotent: the cache hands one texture to many leases. `levelled` is told once
  * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them. `asset`: the
- * Texture asset it draws, for Smooth Filtering.
+ * Texture asset it draws, for Smooth Filtering. `color`: whether this Material reads it as Color.
  */
-export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string): void {
+export function trackMaterialTexture(
+  engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string, color = false,
+): void {
   const state = stateFor(engine);
-  if (state.textures.has(texture)) return;
+  if (state.textures.has(texture) && !color) return;
   if (asset !== undefined) state.assets.set(texture, asset);
   const track = () => {
     const internal = texture.getInternalTexture();
-    if (state.textures.has(texture) || !internal) return;
+    if (!internal) return;
+    const known = state.textures.get(texture);
+    if (known !== undefined && (!color || state.colors.has(internal))) return;
+    if (color) state.colors.add(internal);
+    if (known !== undefined) {
+      if (state.pixelArt.size && apply(engine, texture, known, state)) queueRebind(engine, state);
+      return;
+    }
     const own = state.loadedWith.get(internal) ?? texture.samplingMode;
     state.loadedWith.set(internal, own);
     state.textures.set(texture, own);
@@ -457,6 +474,6 @@ export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, r
     apply(engine, texture, own, state);
     queueRebind(engine, state);
   };
-  if (ready) void ready.then(track, () => {});
+  if (ready && !state.textures.has(texture)) void ready.then(track, () => {});
   else track();
 }

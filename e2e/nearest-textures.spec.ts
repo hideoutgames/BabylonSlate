@@ -37,4 +37,6 @@ test("Nearest Texture Filtering switches a frozen Material's texture live, both 
   expect({ on: result.on.between, loadedWhileOn: result.loadedWhileOn.between }).toEqual({ on: 0, loadedWhileOn: 0 });
   // Half black and half white is half the light, whichever way the texture is read and whatever blends its texels.
   for (const [name, light] of Object.entries(result.light)) expect(Math.abs(light - 0.5), `${name}: ${light}`).toBeLessThanOrEqual(0.02);
+  // Pixel Art drew the fine checkers from a level that holds one color, not from single texels of the image.
+  for (const [name, spread] of Object.entries(result.spread)) expect(spread, name).toBeLessThanOrEqual(8);
 });
