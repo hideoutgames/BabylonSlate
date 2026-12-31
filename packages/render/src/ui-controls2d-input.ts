@@ -42,8 +42,10 @@ export class UIControls2DInput {
   private heardFocusCount = 0;
   private editor: HTMLInputElement | null = null;
   private composing = false;
-  /** The text the native editor and the field last agreed on: what the editor of a text holds outside a composition, and that of a number until one is typed. */
+  /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
   private editorText = "";
+  /** Something was typed since the field of a number opened. The simulation hears of it only as the edit ends. */
+  private numberTyped = false;
   /** The simulation gave the field another text during a composition, which nothing may write into. */
   private overruled = false;
   private serial = 0;
@@ -397,7 +399,11 @@ export class UIControls2DInput {
     }
     const target = this.focused;
     if (target?.visual.mesh !== mesh) return;
-    if (target.visual.classId === "2DNumericInputComponent") { this.syncNumber(target); return; }
+    if (target.visual.classId === "2DNumericInputComponent") {
+      const text = String(target.visual.properties.value);
+      if (this.editor && !this.typedNumber(this.editor) && text !== this.editorText) this.writeEditor(target, text);
+      return;
+    }
     if (target.visual.classId !== "2DTextInputComponent") return;
     const { properties } = target.visual;
     const reply = this.unanswered !== null;
@@ -409,13 +415,6 @@ export class UIControls2DInput {
     // What a graph makes of the typed text is part of the edit; any other text replaces what Escape puts back.
     if (!reply) this.editorValue = properties.text;
     if (!this.composing) this.writeEditor(target, properties.text);
-  }
-
-  /** The simulation has heard nothing of a number being typed: what it sets meanwhile is what Escape puts back, and shows while nothing is typed. */
-  private syncNumber(target: Target): void {
-    if (!this.editor) return;
-    const text = this.editorValue = String(target.visual.properties.value);
-    if (!this.composing && this.editor.value === this.editorText && text !== this.editorText) this.writeEditor(target, text);
   }
 
   /** A caret or selection edge at the end stays at the end; any other keeps its place. */
@@ -513,7 +512,7 @@ export class UIControls2DInput {
     input.style.cssText = "position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;font-size:16px;border:0;padding:0;";
     const rect = this.canvas.getBoundingClientRect();
     input.style.left = `${rect.left}px`; input.style.top = `${rect.top}px`;
-    this.editor = input; this.editorValue = this.editorText = input.value;
+    this.editor = input; this.editorValue = this.editorText = input.value; this.numberTyped = false;
     input.addEventListener("compositionstart", () => { this.composing = true; });
     input.addEventListener("compositionend", event => {
       this.composing = false;
@@ -569,8 +568,11 @@ export class UIControls2DInput {
       if (text !== this.editor.value) this.editor.value = text;
       this.editorText = text;
       this.change(target, text);
-    }
+    } else this.numberTyped = true;
   }
+
+  /** Whether the player typed a number, also one an input method still composes. */
+  private typedNumber(editor: HTMLInputElement): boolean { return this.numberTyped || editor.value !== this.editorText; }
 
   /** Ends the edit: `commit` gives the simulation what was typed, `restore` what the field held before; `keep` says nothing more. */
   private closeEditor(end: "commit" | "restore" | "keep"): void {
@@ -579,9 +581,11 @@ export class UIControls2DInput {
     const overruled = this.overruled;
     this.editor = null; this.composing = this.overruled = false;
     this.removeSelectionListener?.(); this.removeSelectionListener = null;
-    if (target && end !== "keep" && this.usable(target)) {
+    const number = target?.visual.classId === "2DNumericInputComponent";
+    // The simulation has its own number still, perhaps a newer one: without one typed there is nothing to say.
+    if (target && this.usable(target) && (number ? end === "commit" && this.typedNumber(input) : end !== "keep")) {
       const text = end === "restore" ? this.editorValue : overruled ? target.visual.properties.text : input.value;
-      if (target.visual.classId === "2DNumericInputComponent") {
+      if (number) {
         const value = Number(text.replace(",", ".")); // Many phone keyboards offer a comma and no point.
         if (text.trim() && Number.isFinite(value)) this.change(target, clampUIControl2DValue(value, target.visual.properties));
       } else this.change(target, normalizeUIControl2DText(text, target.visual.properties));
