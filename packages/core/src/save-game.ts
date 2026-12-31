@@ -102,6 +102,7 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   onSaveFailed?: (error: SaveGameFailure) => void;
   /** Run capture/apply while simulation is suspended at its next boundary. */
   atBoundary?: <T>(operation: () => T | Promise<T>) => Promise<T>;
+  /** The world to save beside the field values `data`, a copy that this may still change: what it leaves there is saved. */
   captureState?: (data: TData) => SaveGameValue | Promise<SaveGameValue>;
   /** Validate and prepare without modifying the live world. It may change `data`, the field values the load is about to apply. */
   stageState?: (state: SaveGameValue, data: TData) => unknown | Promise<unknown>;

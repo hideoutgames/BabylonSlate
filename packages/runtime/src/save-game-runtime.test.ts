@@ -648,7 +648,30 @@ describe("runtime Save Game", () => {
     } finally { next.runtime.stop(); }
   });
 
-  it("validates global scalar and array actor fields before capture and staged application", async () => {
+  it("saves an Actor Reference field that names an actor which is gone as empty, and goes on saving", async () => {
+    const storage = new MemoryStorage();
+    const refs: SaveGameDefinition = { ...definition, fields: [...definition.fields,
+      { id: "target", name: "target", type: "actor", defaultValue: null },
+      { id: "party", name: "party", type: "actor", container: "array", defaultValue: [] },
+      { id: "posts", name: "posts", type: "actor", container: "map", keyType: "string", defaultValue: [] }] };
+    const { runtime, service } = await boot(storage, { definition: refs, referenceTarget: true });
+    try {
+      const companion = runtime.spawnScriptedActor({ classId: "Hero" })!;
+      runtime.registerSaveActor(companion, "companion");
+      const data = { target: "companion", party: ["hero", "companion"], posts: [{ key: "gate", value: "reference-only" }, { key: "tower", value: "hero" }] };
+      Object.assign(service.getSaveData(), { coins: 5, ...data });
+      runtime.getWorld().destroyActor("reference-only");
+      runtime.getWorld().destroyActor(companion.guid);
+      runtime.getWorld().flushPending();
+      expect(await service.saveGame()).toMatchObject({ ok: true });
+      // The running game's own values are not touched.
+      expect(service.getSaveData()).toEqual({ coins: 5, ...data });
+      expect(await service.loadGame()).toMatchObject({ ok: true });
+      expect(service.getSaveData()).toEqual({ coins: 5, target: null, party: ["hero", null], posts: [{ key: "gate", value: null }, { key: "tower", value: "hero" }] });
+    } finally { runtime.stop(); }
+  });
+
+  it("refuses to load a save whose actor field names an actor the Scene no longer has", async () => {
     const storage = new MemoryStorage();
     const refs: SaveGameDefinition = { ...definition, fields: [...definition.fields,
       { id: "target", name: "target", type: "actor", defaultValue: null },
@@ -658,10 +681,6 @@ describe("runtime Save Game", () => {
       first.service.getSaveData().target = "reference-only";
       first.service.getSaveData().party = ["hero", "reference-only"];
       expect((await first.service.saveGame()).ok).toBe(true);
-      const original = [...storage.files];
-      first.service.getSaveData().party = ["missing-actor"];
-      expect(await first.service.saveGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
-      expect([...storage.files]).toEqual(original);
     } finally { first.runtime.stop(); }
     const next = await boot(storage, { definition: refs });
     try {

@@ -155,7 +155,7 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
       const captured = await this.boundary(async () => {
         const data = Object.fromEntries(this.definition.fields.map((field) => [field.name, snapshot[field.id]])) as TData;
         const state = cloneSaveGameValue(await this.options.captureState?.(data) ?? null);
-        return { fields: snapshot, state };
+        return { fields: Object.fromEntries(this.definition.fields.map((field) => [field.id, (data as Record<string, SaveGameValue>)[field.name]!])), state };
       });
       return this.commit(address, captured, existing);
     });
