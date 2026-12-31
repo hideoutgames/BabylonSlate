@@ -80,9 +80,34 @@ const boundTargetGone = ({ target }: TimelineProxyBinding): boolean =>
   target.destroyed || (target instanceof ActorComponent && target.owner?.destroyed === true);
 
 /** Whether two values a track can animate (plain data) are the same. */
-const sameData = (a: unknown, b: unknown): boolean => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const one = a as Record<string, unknown>, other = b as Record<string, unknown>;
+  for (const key in one) if (!sameData(one[key], other[key])) return false;
+  for (const key in other) if (!(key in one)) return false;
+  return true;
+}
+
+/**
+ * How far a pose may differ and still be the one a clip left: physics writes a Kinematic body's pose back after every
+ * step in the single precision of its engine, and in 3D its rotation from a matrix, with either sign.
+ */
+const POSITION_SLOP = 0.05;
+const POSITION_SLOP_SHARE = 1e-6;
+const ROTATION_DOT_SLOP = 5e-7;
+
+type Channel = { x: number; y: number; z: number; w?: number };
+const sameLength = (a: number, b: number) => Math.abs(a - b) <= POSITION_SLOP + Math.abs(a) * POSITION_SLOP_SHARE;
+function samePose(channel: "position" | "rotation" | "scale", a: Channel, b: Channel): boolean {
+  if (channel === "position") return sameLength(a.x, b.x) && sameLength(a.y, b.y) && sameLength(a.z, b.z);
+  if (channel === "rotation") return 1 - Math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w! * b.w!) <= ROTATION_DOT_SLOP;
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
 
 const CHANNEL = { location: "position", rotation: "rotation", scale: "scale" } as const;
+
+const leaveProperty = (restore: TimelineRestore): void => restore.leave();
 
 /** The playback at another time, whose event keys have not fired. */
 function at(playback: TimelinePlaybackState, time: number): TimelinePlaybackState {
@@ -594,17 +619,24 @@ export class TimelineRuntime {
       const { target } = track;
       const key = `${owner.guid}:${actorId}:${target.kind}:${target.componentId ?? ""}:${target.property}`;
       const kept = restore.get(key);
-      if (kept) {
-        const { left } = kept;
-        delete kept.left;
-        if (!left || sameData(left.value, kept.read())) continue;
-      }
+      if (kept && !kept.changed()) continue;
       if (target.kind === "transform") {
         const channel = CHANNEL[target.property as keyof typeof CHANNEL];
         if (!channel) continue;
-        const read = () => scriptPose(owner)[channel];
+        const read = (): Channel => scriptPose(owner)[channel];
         const saved = structuredClone(read());
-        restore.set(key, { binding, read, apply: () => {
+        // Its numbers alone are kept: a script may move a resting clip every tick.
+        const left = { x: 0, y: 0, z: 0, w: 0 };
+        let rests = false;
+        restore.set(key, { binding, leave: () => {
+          const now = read();
+          left.x = now.x; left.y = now.y; left.z = now.z; left.w = now.w ?? 0;
+          rests = true;
+        }, changed: () => {
+          const moved = rests && !samePose(channel, left, read());
+          rests = false;
+          return moved;
+        }, apply: () => {
           if (owner.destroyed) return;
           if (owner instanceof Actor) owner.restoreLayoutDesign();
           if (channel === "position") {
@@ -628,7 +660,17 @@ export class TimelineRuntime {
       // A size layout gave the component is captured and restored as its authored value.
       const read = () => scriptValue(component, name);
       const saved = structuredClone(read());
-      restore.set(key, { binding, read, apply: () => {
+      let left: unknown, rests = false;
+      restore.set(key, { binding, leave: () => {
+        const now = read();
+        if (typeof now !== "object") left = now;
+        else if (!sameData(left, now)) left = structuredClone(now);
+        rests = true;
+      }, changed: () => {
+        const set = rests && !sameData(left, read());
+        rests = false;
+        return set;
+      }, apply: () => {
         if (component.destroyed) return;
         if (component instanceof ActorComponent) component.releaseLayoutSize(name);
         component.setVariable(name, structuredClone(saved));
@@ -639,7 +681,7 @@ export class TimelineRuntime {
 
   /** The clip came to rest, or moved while it was: what it left its properties at tells what the game sets from here on. */
   private leaveRestore(clip: TimelineClipObject): void {
-    for (const restore of clip.restore?.values() ?? []) restore.left = { value: structuredClone(restore.read()) };
+    clip.restore?.forEach(leaveProperty);
   }
 
   /** Puts the values from when Play started back; the next Play captures them again. */

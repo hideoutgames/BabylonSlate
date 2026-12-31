@@ -32,10 +32,10 @@ export const TIMELINE_CLIP_BUILT_IN_DISPATCHERS = ["On Finished", "On Looped"] a
 export interface TimelineRestore {
   binding?: TimelineProxyBinding;
   apply: () => void;
-  /** The property's value now. */
-  read: () => unknown;
-  /** What the clip left the property at as it came to rest (`TimelineClipObject.resting`). */
-  left?: { value: unknown };
+  /** Remembers what the clip leaves the property at as it comes to rest (`TimelineClipObject.resting`). */
+  leave: () => void;
+  /** Whether something else changed the property since `leave`; forgets what that remembered. False when it remembered nothing. */
+  changed: () => boolean;
 }
 
 /**
