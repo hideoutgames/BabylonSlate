@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   runStage,
   runTests,
+  selectedUnitParts,
   toolingArguments,
   unitProfile,
 } from "./test-runner.mjs";
@@ -206,6 +207,46 @@ test("meets the other file", async () => {
   assert.deepEqual(toolingArguments([], local), ["--test", "--test-concurrency=1", "scripts/*.test.mjs"]);
 });
 
+/**
+ * Runs the CLI as CI and developers start it, with the execution context in its own environment only, against a Vitest
+ * that lists `files` as the editor's DOM tests and runs nothing. Returns each Vitest run it started, in order: its
+ * arguments and whether it instrumented the packages.
+ */
+async function vitestRuns(directory, files, args, env) {
+  const runs = join(directory, "runs.jsonl");
+  const stub = join(directory, "vitest-stub.mjs");
+  // Preloaded into every process the runner starts; only the Vitest CLI lists the fixture files and records its runs.
+  await writeFile(
+    stub,
+    `import { appendFileSync, writeSync } from "node:fs";
+if (process.argv[1] === ${JSON.stringify(toolCli("vitest"))}) {
+  const args = process.argv.slice(2);
+  if (args[0] === "list") writeSync(1, ${JSON.stringify(JSON.stringify(files.map((file) => ({ file }))))});
+  else appendFileSync(${JSON.stringify(runs)}, JSON.stringify({ args, coverage: process.env.VITEST_COVERAGE }) + "\\n");
+  process.exit(0);
+}
+`,
+  );
+  await rm(runs, { force: true });
+  await promisify(execFile)(
+    process.execPath,
+    [fileURLToPath(new URL("./run-tests.mjs", import.meta.url)), ...args],
+    {
+      env: {
+        ...process.env,
+        NODE_TEST_CONTEXT: undefined,
+        ...env,
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(stub).href}`,
+      },
+    },
+  );
+  if (!existsSync(runs)) return [];
+  return (await readFile(runs, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+}
+
 test("hosted CI runs the editor DOM files in one Vitest run and local runs restart every 50 files", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "editor-batches-"));
   let lease;
@@ -218,43 +259,11 @@ test("hosted CI runs the editor DOM files in one Vitest run and local runs resta
     { length: 103 },
     (_, index) => `apps/editor/src/file-${String(index).padStart(3, "0")}.test.tsx`,
   );
-  const runs = join(directory, "runs.jsonl");
-  const stub = join(directory, "vitest-stub.mjs");
-  // Preloaded into every process the runner starts; only the Vitest CLI lists the fixture files and records its runs.
-  await writeFile(
-    stub,
-    `import { appendFileSync, writeSync } from "node:fs";
-if (process.argv[1] === ${JSON.stringify(toolCli("vitest"))}) {
-  const args = process.argv.slice(2);
-  if (args[0] === "list") writeSync(1, ${JSON.stringify(JSON.stringify(files.map((file) => ({ file }))))});
-  else appendFileSync(${JSON.stringify(runs)}, JSON.stringify(args) + "\\n");
-  process.exit(0);
-}
-`,
-  );
-  // The CLI runs as CI and developers start it, with the execution context in its own environment only.
-  const jsdomRuns = async (mode, env) => {
-    await rm(runs, { force: true });
-    await promisify(execFile)(
-      process.execPath,
-      [fileURLToPath(new URL("./run-tests.mjs", import.meta.url)), mode],
-      {
-        env: {
-          ...process.env,
-          NODE_TEST_CONTEXT: undefined,
-          ...env,
-          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${pathToFileURL(stub).href}`,
-        },
-      },
-    );
-    return (await readFile(runs, "utf8"))
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line))
-      .filter((args) => args.includes("jsdom"))
-      .map((args) => args.filter((arg) => files.includes(arg)));
-  };
-  // Verify's unit job runs `pnpm test:coverage`.
+  const jsdomRuns = async (mode, env) =>
+    (await vitestRuns(directory, files, [mode], env))
+      .filter(({ args }) => args.includes("jsdom"))
+      .map(({ args }) => args.filter((arg) => files.includes(arg)));
+  // `pnpm test:coverage`, the whole unit work.
   assert.deepEqual(
     await jsdomRuns("coverage", { ...hostedContext, HAPTIC_TEST_LEASE: undefined }),
     [files],
@@ -279,6 +288,47 @@ if (process.argv[1] === ${JSON.stringify(toolCli("vitest"))}) {
     }),
     [files.slice(0, 50), files.slice(50, 100), files.slice(100)],
   );
+});
+
+test("the parts of the unit work, each as its Verify job runs it, are together what pnpm test:coverage runs", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "unit-parts-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const files = ["apps/editor/src/first.test.tsx", "apps/editor/src/second.test.tsx"];
+  const hosted = { ...hostedContext, HAPTIC_TEST_LEASE: undefined };
+  // What the runner adds to every Vitest run of a hosted job.
+  const run = (coverage, ...selection) => ({
+    args: ["run", "--config", "vitest.workspace.ts", ...selection, "--maxWorkers=4", "--retry=0"],
+    coverage,
+  });
+  // The packages instrumented and without the editor; the editor's tests uninstrumented, each of them once.
+  const packages = [run("1", "--coverage")];
+  const editorLogic = [run("0", "--project", "node", "apps/editor")];
+  const editorDom = [run("0", "--project", "jsdom", ...files)];
+  const part = (name) => vitestRuns(directory, files, ["coverage", `--part=${name}`], hosted);
+  assert.deepEqual(await part("packages"), packages);
+  assert.deepEqual(await part("editor-logic"), editorLogic);
+  assert.deepEqual(await part("editor-dom"), editorDom);
+  assert.deepEqual(await vitestRuns(directory, files, ["coverage"], hosted), [
+    ...packages,
+    ...editorLogic,
+    ...editorDom,
+  ]);
+  // Anything that is not exactly one part would leave tests out of a job that reports success: nothing starts.
+  for (const args of [
+    ["--part=editor"],
+    ["--part="],
+    ["--part=packages", "--part=editor-dom"],
+    ["--part=packages", "packages/core"],
+    ["packages/core"],
+  ]) {
+    await assert.rejects(
+      vitestRuns(directory, files, ["coverage", ...args], hosted),
+      /coverage accepts only --part=<packages\|editor-logic\|editor-dom>/,
+      args.join(" "),
+    );
+    assert.equal(existsSync(join(directory, "runs.jsonl")), false, args.join(" "));
+  }
+  assert.deepEqual(selectedUnitParts([]), ["packages", "editor-logic", "editor-dom"]);
 });
 
 test("a reader that closes early does not strand the stage's reservation", async (t) => {

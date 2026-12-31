@@ -297,9 +297,17 @@ const goodRun = {
 };
 const jobs = [
   "static",
+  "unit-packages",
+  "unit-editor-logic",
+  "unit-editor-dom",
   "unit",
   ...Array.from({ length: 6 }, (_, i) => `e2e (${i + 1})`),
 ].map((name) => ({ name, status: "completed", conclusion: "success" }));
+/** The run's jobs with one of them replaced, or left out when `patch` is null. */
+const jobsWith = (name, patch) =>
+  jobs.flatMap((job) =>
+    job.name !== name ? [job] : patch ? [{ ...job, ...patch }] : [],
+  );
 async function github(t, scenario = {}) {
   const f = await fixture(t);
   const fake = join(f.cwd, "fake gh.mjs");
@@ -392,6 +400,36 @@ for (const [name, scenario, status] of [
     },
     "failure",
   ],
+  // The unit check answers for its parts on GitHub; the helper reads each part itself. These runs report success and
+  // a passed `unit` job, which only a part's own job contradicts.
+  [
+    "failed unit part under a passed unit check",
+    { run: { jobs: jobsWith("unit-editor-dom", { conclusion: "failure" }) } },
+    "failure",
+  ],
+  [
+    "cancelled unit part under a passed unit check",
+    { run: { jobs: jobsWith("unit-packages", { conclusion: "cancelled" }) } },
+    "failure",
+  ],
+  [
+    "unit part still running under a passed unit check",
+    {
+      run: {
+        jobs: jobsWith("unit-editor-logic", {
+          status: "in_progress",
+          conclusion: null,
+        }),
+      },
+    },
+    "failure",
+  ],
+  [
+    "missing unit part",
+    { run: { jobs: jobsWith("unit-editor-logic", null) } },
+    "failure",
+  ],
+  ["missing unit check", { run: { jobs: jobsWith("unit", null) } }, "failure"],
   ["wrong event", { run: { event: "push" } }, "timeout"],
   ["timed out", { run: { conclusion: "timed_out" } }, "timeout"],
   ["watch failure", { watchCode: 1 }, "failure"],
@@ -406,6 +444,50 @@ for (const [name, scenario, status] of [
     assert.notEqual(result.exitCode, 0);
   });
 }
+
+test("CI names the unit part that failed and the unit check that failed with it", async (t) => {
+  const f = await github(t, {
+    watchCode: 1,
+    run: {
+      conclusion: "failure",
+      jobs: jobsWith("unit", { conclusion: "failure" }).map((job) =>
+        job.name === "unit-editor-dom" ? { ...job, conclusion: "failure" } : job,
+      ),
+    },
+  });
+  const result = await run(
+    { mode: "ci", pr: 42, timeoutMs: fixtureTimeoutMs },
+    f.context,
+  );
+  assert.equal(result.status, "failure");
+  assert.equal(
+    result.message,
+    "Verify did not complete successfully: unit-editor-dom: failure, unit: failure.",
+  );
+  // The result on screen ends with the same line, so the part is named without opening the log.
+  assert.match(f.output(), /unit-editor-dom: failure, unit: failure\.\n$/);
+});
+
+test("CI names a required job the run lacks and one that has not finished", async (t) => {
+  const f = await github(t, {
+    run: {
+      jobs: jobsWith("unit-packages", null).map((job) =>
+        job.name === "e2e (6)"
+          ? { ...job, status: "in_progress", conclusion: null }
+          : job,
+      ),
+    },
+  });
+  const result = await run(
+    { mode: "ci", pr: 42, timeoutMs: fixtureTimeoutMs },
+    f.context,
+  );
+  assert.equal(result.status, "failure");
+  assert.equal(
+    result.message,
+    "Verify contains missing, skipped, or unsuccessful jobs: unit-packages: missing, e2e (6): in_progress.",
+  );
+});
 
 test("slot waits until fewer than four other non-draft main PRs remain, excluding self and 271", async (t) => {
   const f = await github(t, {
