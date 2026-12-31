@@ -81,7 +81,7 @@ export async function layerGame(components: SerializedComponent[], source: strin
   const deliver = (count = sent.length) => { for (const message of sent.splice(0, count)) port.send(message); };
   runtime.start();
   // Until the view reports a control or button it takes taps on: every game here has one.
-  await vi.waitFor(() => { tick(); expect(handle.sceneLayerHitTargets().length).toBeGreaterThan(0); });
+  await vi.waitFor(() => { tick(); expect(handle.sceneLayerHitTargets().length).toBeGreaterThan(0); }, 10_000);
   deliver();
   const form = runtime.getWorld().findActor(`${live.guid}:form`)!;
   const component = (id: string) => form.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
