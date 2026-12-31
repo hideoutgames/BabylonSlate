@@ -261,6 +261,16 @@ describe("controls and a game that hear each other late", () => {
   });
 });
 
+it("ends the edit of a field the game makes Read Only, which shows the game's text again and keeps the focus", async () => {
+  const game = await conversation(`${SCRIPT}\nexport function ReadOnly(ctx) { ctx.setVariableOn(find(ctx, "field"), "readOnly", true); }`);
+  game.tap(60); game.deliver(); game.type("typed"); game.deliver(); game.type("typed on");
+  game.run("ReadOnly"); game.tick();
+  expect(game.editor()).toBeNull();
+  game.deliver(); game.tick();
+  expect([game.component("field").getVariable("text"), game.visual("field").properties.text]).toEqual(["typed", "typed"]);
+  expect(game.focus("field")).toEqual([true, true]);
+});
+
 describe("a number the game sets while its field is open", () => {
   const SET5 = `${SCRIPT}\nexport function Set5(ctx) { call(ctx, "number", "setUIControlValue", { value: 5 }); }`;
   it("shows in the field and stays when the player leaves it with nothing typed", async () => {

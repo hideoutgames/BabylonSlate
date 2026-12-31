@@ -599,6 +599,8 @@ export class UIControls2DInput {
     this.renew();
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.live(this.focused)) this.focus(null);
+    // A Read Only field has no editor. What was typed since the simulation made it one is not taken.
+    if (this.editor && this.focused?.visual.properties.readOnly) { this.closeEditor("keep"); this.canvas?.focus({ preventScroll: true }); }
     if (this.focused && this.pendingEdit && this.shown(this.focused.layer.layerId)) this.syncEditing(this.focused, this.pendingEdit);
   }
 
