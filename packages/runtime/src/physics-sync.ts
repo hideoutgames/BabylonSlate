@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { inverseQuat, multiplyQuats, multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, slerpQuats, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
@@ -54,6 +54,24 @@ export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTrueP
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
 
+/** The pose `share` of the way from `from` to `to`, turning the shorter way. */
+function posePart({ position: p, rotation }: PhysicsTransform, to: PhysicsTransform, share: number): PhysicsTransform {
+  return {
+    position: { x: p.x + (to.position.x - p.x) * share, y: p.y + (to.position.y - p.y) * share, z: p.z + (to.position.z - p.z) * share },
+    rotation: slerpQuats(rotation, to.rotation, share),
+  };
+}
+
+/** `goal` of a body that a step left at `from`, once its parent has moved it to `now`: the parent moves the goal the same way. */
+function carriedPose(goal: PhysicsTransform, from: PhysicsTransform, now: Transform): PhysicsTransform {
+  const { position: f } = from, { position: n } = now, { position: g } = goal;
+  const turn = multiplyQuats(now.rotation, inverseQuat(from.rotation));
+  // What reading the pose back rounds off is no move.
+  if (Math.hypot(n.x - f.x, n.y - f.y, n.z - f.z) < 0.01 && Math.abs(turn.w) > 1 - 1e-8) return goal;
+  const way = rotateQuatVec(turn, { x: g.x - f.x, y: g.y - f.y, z: g.z - f.z });
+  return { position: { x: n.x + way.x, y: n.y + way.y, z: n.z + way.z }, rotation: multiplyQuats(turn, goal.rotation) };
+}
+
 /** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
 interface PendingPlacement extends BodyPlacement {
   actorId: string;
@@ -61,6 +79,8 @@ interface PendingPlacement extends BodyPlacement {
   moved: boolean;
   /** The actor's `transformRevision` as of the move: unchanged, its transform is still the pose. */
   revision: number;
+  /** A Teleport is among the moves: the body is put there. Any other move of a kinematic body is one the next step carries out. */
+  jump: boolean;
 }
 
 /**
@@ -186,6 +206,15 @@ export class PhysicsWorldSync {
    */
   private readonly placements = new Map<Actor, PendingPlacement>();
   private readonly placementPool: PendingPlacement[] = [];
+  /**
+   * Where the last step left each kinematic body that a query, or a write that cannot wait, has since put where a script
+   * moved it: the next step takes it there from here, pushing what is in its way (`moveKinematics`).
+   */
+  private readonly kinematicOrigins = new Map<Actor, { bodyId: string; pose: PhysicsTransform }>();
+  /** Kinematic bodies that a frame's further steps still take to where a script moved them; null until the first has composed that pose. */
+  private readonly kinematicGoals = new Map<Actor, { bodyId: string; goal: PhysicsTransform | null }>();
+  /** The running frame's steps still to come (`beginSteps`). */
+  private stepsLeft = 0;
   private readonly placementBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
   private readonly placed = new FrameMap<Actor, number>();
@@ -612,6 +641,8 @@ export class PhysicsWorldSync {
     this.simulatedBodyByActor.clear();
     this.dynamicBodyActors.clear();
     this.kinematicBodyActors.clear();
+    this.kinematicOrigins.clear();
+    this.kinematicGoals.clear();
     this.kinematicTargets.clear();
     this.characterByActor.clear();
     this.movementControllerDescriptors.clear();
@@ -671,7 +702,7 @@ export class PhysicsWorldSync {
    * are published with it), a Movement or scripted character, a dynamic body. The pose is the one the write left,
    * whatever moves the actor before the flush; an invalid one throws here, in the script that wrote it.
    */
-  private deferPlacement(actor: Actor): boolean {
+  private deferPlacement(actor: Actor, jump: boolean): boolean {
     const actorId = actor.guid;
     if (this.needsFullSync || this.bodyOwnerByActor.get(actorId) !== actor) return false;
     const motion = this.appliedBodyProperties.get(actorId)?.value.motionType;
@@ -692,16 +723,84 @@ export class PhysicsWorldSync {
     let placement = this.placements.get(actor);
     if (!placement) {
       placement = this.placementPool.pop() ??
-        { actorId, bodyId: "", revision: 0, moved: false, transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } };
+        { actorId, bodyId: "", revision: 0, moved: false, jump: false, transform: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } };
       placement.actorId = actorId;
       placement.moved = motion === "kinematic";
+      placement.jump = false;
       this.placements.set(actor, placement);
     }
     placement.bodyId = this.bodyByActor.get(actorId)!;
     placement.moved ||= !this.standsAt(actorId, transform);
     placement.revision = actor.transformRevision;
+    placement.jump ||= jump;
     physicsPoseInto(transform, placement.transform);
     return true;
+  }
+
+  /** `actor`'s kinematic body is about to be put where a script moved it: keeps where the last step left it, which a Teleport forgets. */
+  private noteKinematicOrigin(actor: Actor, bodyId: string, jump: boolean): void {
+    if (jump) { this.kinematicOrigins.delete(actor); return; }
+    if (this.kinematicOrigins.has(actor) || this.movementControllerDescriptors.has(actor.guid) || this.characterByActor.has(actor.guid) ||
+      this.appliedBodyProperties.get(actor.guid)?.value.motionType !== "kinematic") return;
+    const pose = this.backend.getBodyTransform(bodyId);
+    if (pose) this.kinematicOrigins.set(actor, { bodyId, pose });
+  }
+
+  /**
+   * A frame's `steps` begin. The kinematic bodies its scripts moved until now go there over all of them: the first step
+   * alone would hurl what a body carries, and the others leave it hanging. A body that Event Physics Tick or a contact
+   * moves between them goes the whole way in the step that follows.
+   */
+  beginSteps(steps: number): void {
+    this.stepsLeft = steps;
+    if (steps <= 1) return;
+    for (const [actor, { actorId, bodyId, jump }] of this.placements) {
+      if (!jump && !this.isStaticBody(actorId)) this.kinematicGoals.set(actor, { bodyId, goal: null });
+    }
+    for (const [actor, { bodyId }] of this.kinematicOrigins) this.kinematicGoals.set(actor, { bodyId, goal: null });
+  }
+
+  /**
+   * Before a step: a kinematic body that a script moved since the last one goes there in this step, at the speed that
+   * takes, so a lift carries what stands on it and a door pushes what is in its way. The pass that follows sends the
+   * target, as it does for the child of a moved parent. A body already put there goes back to where the last step left it.
+   */
+  private moveKinematics(): void {
+    for (const [actor, placement] of this.placements) {
+      if (placement.jump || this.isStaticBody(placement.actorId)) continue;
+      this.placements.delete(actor);
+      this.placementPool.push(placement);
+      this.dirtyTransforms.add(actor);
+    }
+    if (this.kinematicOrigins.size === 0) return;
+    const back: BodyPlacement[] = [];
+    for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
+      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
+      back.push({ bodyId, transform: pose });
+      this.kinematicTargets.delete(actor.guid);
+      this.placed.delete(actor);
+      this.dirtyTransforms.add(actor);
+    }
+    this.kinematicOrigins.clear();
+    if (this.backend.placeBodies) this.backend.placeBodies(back);
+    else for (const { bodyId, transform } of back) this.backend.teleportBody(bodyId, transform);
+  }
+
+  /**
+   * After the pass, which sent a body that sets out the whole way and one under way only as far as it has come: each of
+   * `kinematicGoals` goes its share of what is left.
+   */
+  private shareKinematicMoves(): void {
+    const { stepsLeft } = this;
+    for (const [actor, move] of this.kinematicGoals) {
+      const { bodyId } = move;
+      const from = this.bodyByActor.get(actor.guid) === bodyId && this.bodyOwnerByActor.get(actor.guid) === actor &&
+        this.appliedBodyProperties.get(actor.guid)?.value.motionType === "kinematic" ? this.backend.getBodyTransform(bodyId) : null;
+      if (!from) { this.kinematicGoals.delete(actor); continue; }
+      const now = this.passWorldTransform(actor), goal = (move.goal = move.goal ? carriedPose(move.goal, from, now) : physicsPose(now));
+      this.backend.setBodyTargetTransform(bodyId, stepsLeft > 1 ? posePart(from, goal, 1 / stepsLeft) : goal);
+    }
+    if (stepsLeft <= 1) this.kinematicGoals.clear();
   }
 
   /** Whether a runtime mesh of `actor` that collides got new geometry since its colliders were published. */
@@ -722,6 +821,7 @@ export class PhysicsWorldSync {
     for (const [actor, placement] of this.placements) {
       batch.push(placement);
       const { actorId } = placement;
+      if (placement.moved && this.bodyByActor.get(actorId) === placement.bodyId) this.noteKinematicOrigin(actor, placement.bodyId, placement.jump);
       // A static body written where it stood would only refresh native membership and trigger pairs.
       if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { placement.bodyId = ""; continue; }
       if (this.isStaticBody(actorId)) this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform));
@@ -1596,7 +1696,10 @@ export class PhysicsWorldSync {
    * are skipped: they would change nothing.
    */
   step(dt: number, world: World, time = 0, gravity = STANDARD_GRAVITY, beforeStep?: () => unknown): void {
+    this.moveKinematics();
     this.syncFromWorld(world);
+    if (this.kinematicGoals.size > 0) this.shareKinematicMoves();
+    if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     this.flushPlacements();
     if (this.backend.idle) {
@@ -1740,6 +1843,9 @@ export class PhysicsWorldSync {
    * also change a parent, so the pose is resolved now, from the actor's own
    * ancestor chain only. An actor that neither owns nor can create a body
    * (a light, camera or prop without collision) returns before any composition.
+   *
+   * With `options` the actor is put there: a Teleport, a layout, a loaded save. Without them it is moved there, and the
+   * next step carries a kinematic body the way, pushing what is in it (`moveKinematics`), unless that outruns the step.
    */
   teleportActor(actor: Actor, world: World, options?: TeleportOptions): void {
     // Even a body-less write moves its descendants, including Movement actors.
@@ -1747,7 +1853,10 @@ export class PhysicsWorldSync {
     if (actor.destroyed || !this.actorFilter(actor)) return;
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
-    if (options?.velocity !== "reset" && this.deferPlacement(actor)) return;
+    const jump = options !== undefined;
+    // Wherever its frame was taking it, it goes where this write says.
+    this.kinematicGoals.delete(actor);
+    if (options?.velocity !== "reset" && this.deferPlacement(actor, jump)) return;
     // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
     if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
     this.flushPlacements();
@@ -1773,6 +1882,7 @@ export class PhysicsWorldSync {
       this.syncStaticPose(actor, bodyId, pose);
       return;
     }
+    this.noteKinematicOrigin(actor, bodyId, jump);
     this.backend.teleportBody(bodyId, physicsPose(pose), options);
     // A kinematic body (including Movement) may hold this tick's pre-step
     // target, which the next step would otherwise move it back to.

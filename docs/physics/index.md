@@ -47,7 +47,7 @@ An actor needs a **Rigid Body** and at least one **Collider** on the same actor.
 | Motion Type | Use it for |
 | --- | --- |
 | Static | Floors, walls and props that never move. |
-| Kinematic | Platforms and doors moved by scripts or animation. They push dynamic bodies but ignore forces. |
+| Kinematic | Platforms and doors moved by scripts or animation. They push and carry dynamic bodies but ignore forces. See [Moving a Kinematic body](#moving-a-kinematic-body). |
 | Dynamic | Objects moved by gravity, impulses and collisions. |
 
 On dynamic and kinematic bodies you can also set **Mass** (at least 0.001), **Gravity Scale**, **Linear Damping** and **Angular Damping**. A static body hides these rows.
@@ -92,7 +92,14 @@ A shape that is only for show, or one that others should pass through, needs no 
 - These nodes act from [Event Begin Play](../scripting/class/event-begin-play.md) on: an actor's body exists before its Begin Play runs, including an actor spawned while the game runs.
 - Velocity, impulse, force and torque move only a Dynamic body. On a Static or Kinematic Rigid Body they do nothing, and Play warns once per actor and node in the **Output Log** and the **Preview Session Report**.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.
-- Moving an actor with a physics body from a script teleports the body.
+- Moving an actor with a Dynamic or Static body from a script puts the body at the new place. A Kinematic one is moved there instead, as below.
+
+### Moving a Kinematic body
+
+A script moves a Kinematic body with a node such as [Set Actor Location](../scripting/class/set-actor-location.md) or [Tween Actor Location](../scripting/class/tween-actor-location.md), a little every frame. The next physics step takes the body to its new place at the speed that needs, so a lift carries the Dynamic bodies on it and a door pushes those in its way. Nothing stops the body itself, not even a wall.
+
+- A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, use [Teleport](../scripting/class/teleport.md), which pushes nothing and leaves what stood on the body behind.
+- In 3D a body moved further than 200 meters per second allows (about 3.3 meters in one step) is put at its new place, as a Teleport does.
 
 ## Scene Layers
 
