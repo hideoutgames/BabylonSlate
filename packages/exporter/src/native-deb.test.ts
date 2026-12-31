@@ -3,6 +3,7 @@ import { gunzipSync, strFromU8, strToU8, zipSync, type ZipOptions } from "fflate
 import { debianMaintainer, debianPackageName, debianVersion, packageLinuxDeb } from "./native-deb";
 import type { DesktopGamePackageInput } from "./native-desktop";
 import { appIconImages } from "./test-support/app-icon-images";
+import { readZipEntries } from "./zip-merge";
 
 const unix = (data: string, mode: number): [Uint8Array, ZipOptions] => [strToU8(data), { os: 3, attrs: mode << 16 }];
 
@@ -138,6 +139,14 @@ describe("Linux Debian packages", () => {
     expect(() => debianPackageName("com.my-studio.game")).toThrow("App ID com.my-studio.game is not valid. Set it in Project Settings > Export.");
     expect(() => packageLinuxDeb(input({ appId: "game" }))).toThrow("App ID game is not valid.");
     expect(() => packageLinuxDeb(input({ target: "windows-x64" }))).toThrow("Debian packages hold Linux games only.");
+  });
+
+  it("say that the player is damaged when one of its files cannot be unpacked", () => {
+    const damaged = input();
+    const entry = readZipEntries(damaged.runtime).find((file) => file.name === "resources.pak")!;
+    // 0xff starts a deflate block of a type that does not exist.
+    damaged.runtime[entry.localOffset + 30 + entry.name.length] = 0xff;
+    expect(() => packageLinuxDeb(damaged)).toThrow("The Linux player is damaged: resources.pak cannot be unpacked.");
   });
 
   it("write a maintainer in Debian's Name <email> form with a placeholder address that cannot be delivered", () => {

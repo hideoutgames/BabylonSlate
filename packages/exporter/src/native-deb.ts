@@ -2,10 +2,10 @@ import { Gzip, gzipSync } from "fflate";
 import { isValidAppId } from "@haptic/core/app-identity";
 import { appIconPng, LINUX_ICON_SIZES } from "./app-icon";
 import {
-  desktopGameNames, gameAppFiles, isSampleApp, runtimeExecutable,
+  desktopGameNames, gameAppFiles, isSampleApp, runtimeExecutable, runtimeFileData,
   type DesktopGamePackageInput,
 } from "./native-desktop";
-import { readZipEntries, readZipEntryData, type ZipEntry } from "./zip-merge";
+import { readZipEntries, type ZipEntry } from "./zip-merge";
 
 /**
  * A Debian package of a Linux game: the same folder as the Linux ZIP,
@@ -259,7 +259,7 @@ export function packageLinuxDeb(input: DesktopGamePackageInput): { fileName: str
     for (const block of tarBlocks({ path, type: "directory", mode: 0o755 })) gzip.push(block);
   }
   for (const file of files) {
-    const data = file.source ? readZipEntryData(input.runtime, file.source) : file.data!;
+    const data = file.source ? runtimeFileData(input.target, input.runtime, file.source) : file.data!;
     installedBytes += data.length;
     for (const block of tarBlocks({ path: file.path, type: "file", mode: file.mode, data })) gzip.push(block);
   }
