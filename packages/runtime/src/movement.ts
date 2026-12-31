@@ -85,6 +85,12 @@ function publishValue(component: ActorComponent, name: string, value: number | b
 }
 
 /**
+ * An actor faster than this (1 cm a second) is moving. Less is what rounding leaves of the push against a wall: positions
+ * are single precision, so the further from the origin, the more.
+ */
+const MOVING_SPEED = 0.01 * UNITS_PER_METRE;
+
+/**
  * The upward speed of an actor in a step that starts on the ground, and of every jump: the one place for the jump rule.
  * Ground that rises adds its speed, but no more than Jump Speed: faster ground outruns the jump, so it is a piston
  * and not a lift, and what is left of its push would hurl the actor away. The actor's own climb up a slope adds to a
@@ -385,7 +391,7 @@ export class MovementWorldSync {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = speedOf(state.velocity, free) > 0.01;
+    const moving = speedOf(state.velocity, free) > MOVING_SPEED;
     this.transitions(component, state, grounded, moving, jumped);
   }
 
@@ -435,7 +441,7 @@ export class MovementWorldSync {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = speedOf(state.velocity, free) > 0.01;
+    const moving = speedOf(state.velocity, free) > MOVING_SPEED;
     this.transitions(component, state, supported, moving, jumped);
   }
 
