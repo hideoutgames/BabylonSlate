@@ -14,6 +14,8 @@ import { sceneLayerActors } from "./world-layer-index";
 export interface FocusBounds { x: number; y: number; width: number; height: number }
 export interface FocusNavigationHost {
   canRun(actor: Actor): boolean;
+  /** A layer the player cannot see yet: input neither moves the focus into it nor does anything with one a script gave there. */
+  hidden?(layer: SceneLayer): boolean;
   event(actor: Actor, component: ActorComponent, name: string): void;
   bounds?(actor: Actor, component: ActorComponent): FocusBounds | null | undefined;
   /** Left (-1) or Right (1) on the focused component; true when it took it for its value, so the focus stays. */
@@ -188,12 +190,14 @@ export class SceneLayerFocusNavigation {
   /**
    * The live layers navigation walks, in the compositor's order (Z-Order, then the later created on top), in an array
    * reused between calls. A Layer Component's hosted layer takes no focus navigation: it shows content in the world or
-   * beside it.
+   * beside it. A hidden one is walked while it holds the focus, or with `all`.
    */
-  private navigableLayers(): readonly SceneLayer[] {
+  private navigableLayers(all = false): readonly SceneLayer[] {
     const layers = this.layerScratch;
     layers.length = 0;
-    for (const layer of this.world.getSceneLayers()) if (!layer.destroyed && !layer.ownerComponent) layers.push(layer);
+    for (const layer of this.world.getSceneLayers()) {
+      if (!layer.destroyed && !layer.ownerComponent && (all || layer.guid === this.focused?.actor.sceneLayerId || !this.host.hidden?.(layer))) layers.push(layer);
+    }
     return layers.length > 1 ? layers.sort(compareSceneLayerStacking) : layers;
   }
 
@@ -208,10 +212,10 @@ export class SceneLayerFocusNavigation {
    * layers that were not walked. A `focused` that holds a value is never
    * looked at again here: nothing clears the variable back to undefined.
    */
-  private candidates(): Candidate[] {
+  private candidates(all = false): Candidate[] {
     if (!this.settings.enabled) return [];
     // Focus targets live only on Scene Layer actors; a world without a live layer has none to walk.
-    const layers = this.navigableLayers();
+    const layers = this.navigableLayers(all);
     if (layers.length === 0) return [];
     const targets = this.focusTargets();
     const result: Candidate[] = [];
@@ -294,6 +298,11 @@ export class SceneLayerFocusNavigation {
     }
   }
 
+  private hidden(target: Candidate | null): boolean {
+    const layer = target && this.world.findSceneLayer(target.actor.sceneLayerId!);
+    return !!layer && this.host.hidden?.(layer) === true;
+  }
+
   private emit(target: Candidate, event: string): void {
     if (!target.actor.destroyed && !target.component.destroyed && this.host.canRun(target.actor)) {
       this.host.event(target.actor, target.component, event);
@@ -316,7 +325,7 @@ export class SceneLayerFocusNavigation {
     }
     // A leave handler can remove/disable the next target or explicitly redirect focus.
     if (this.focused || !target) return;
-    const live = this.candidates().find((entry) => entry.component === target.component);
+    const live = this.candidates(this.hidden(target)).find((entry) => entry.component === target.component);
     if (!live) return;
     this.focused = live;
     live.component.setVariable("focused", true);
@@ -341,9 +350,8 @@ export class SceneLayerFocusNavigation {
   getFocused(): ActorComponent | null { this.refresh(); return this.focused?.component ?? null; }
 
   setFocus(target: unknown): boolean {
-    const candidates = this.candidates();
-    const candidate = candidates.find((entry) => target instanceof ActorComponent ? entry.component === target
-      : target instanceof Actor ? entry.actor === target : false);
+    const asked = (entry: Candidate) => target instanceof ActorComponent ? entry.component === target : target instanceof Actor && entry.actor === target;
+    const candidate = this.candidates().find(asked) ?? this.candidates(true).find(asked);
     if (!candidate) return false;
     this.requests++;
     this.transition(candidate);
@@ -353,7 +361,7 @@ export class SceneLayerFocusNavigation {
   /** Tab order shares the same live, top-layer candidate set as gamepad focus. */
   advance(reverse = false): ActorComponent | null {
     const candidates = this.refreshed();
-    if (!candidates.length) return null;
+    if (!candidates.length || this.hidden(this.focused)) return null;
     this.initialLayer = candidates[0]!.actor.sceneLayerId;
     const index = candidates.findIndex((entry) => entry.component === this.focused?.component);
     let next = index < 0 ? reverse ? candidates.length - 1 : 0 : index + (reverse ? -1 : 1);
@@ -374,6 +382,7 @@ export class SceneLayerFocusNavigation {
 
   move(direction: FocusDirection): void {
     const candidates = this.refreshed();
+    if (this.hidden(this.focused)) return;
     const current = this.focused;
     if (!current) { this.transition(this.initial(candidates) ?? null); return; }
     const horizontal = direction === "left" || direction === "right";
@@ -472,7 +481,7 @@ export class SceneLayerFocusNavigation {
     if (activate?.started) {
       this.refresh();
       if (!this.focused) this.transition(this.initial(this.candidates()) ?? null);
-      this.pressed = this.focused;
+      this.pressed = this.hidden(this.focused) ? null : this.focused;
       if (this.pressed) this.host.activation?.(this.pressed.component, true);
       if (this.pressed?.component.classId === "2DButtonComponent") this.emit(this.pressed, "onPressStart");
     }

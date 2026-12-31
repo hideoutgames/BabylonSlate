@@ -585,6 +585,47 @@ describe("SceneLayerCompositor", () => {
       expect(compositor.ownedScenes()).toEqual([]);
     });
 
+    it("runs the passes over a hidden world's layers without blending them over the frame, and never mixes them with the layers that show", () => {
+      const { engine } = world();
+      engine.getCaps().depthTextureExtension = true;
+      let hidden = true;
+      const compositor = new SceneLayerCompositor({ engine, attachLayerPostProcess: () => ({ dispose() {} }), isLayerHidden: (id) => hidden && id === "hud" });
+      compositor.setPostProcess([pass("glow")]);
+      const hud = create(compositor, "hud", 1);
+      const passes = passScene(engine)!;
+      const blit = engine.scenes.find((scene) => scene.getMeshByName("sceneLayerBlitPlane"))!;
+      let ready = true;
+      const draws: string[] = [];
+      const name = (scene: Scene) => scene === hud.scene ? "hud" : scene === passes ? "passes" : scene === blit ? "blit" : "cover";
+      vi.spyOn(SceneRenderCoordinator.prototype, "render").mockImplementation(function (this: SceneRenderCoordinator) {
+        const scene = sceneOf(this);
+        draws.push(`${name(scene)}${scene.autoClear ? " clears" : ""}`);
+        return { ...drawn, rendered: ready };
+      });
+      vi.spyOn(scenePerf, "isSceneFrameReady").mockReturnValue(true);
+      vi.spyOn(blit, "render").mockImplementation(() => { draws.push("blit"); });
+      const frame = () => {
+        draws.length = 0;
+        compositor.renderHidden(new Set(), (_id, render) => { render(); });
+        const under = draws.splice(0);
+        compositor.render();
+        return { under, shown: [...draws] };
+      };
+      expect(frame()).toEqual({ under: ["hud clears", "passes clears"], shown: [] });
+      const cover = create(compositor, "cover", 0);
+      expect(cover.scene).not.toBe(hud.scene);
+      // The loading screen's composite is its own: the target is cleared again, and the passes run once.
+      expect(frame()).toEqual({ under: ["hud clears"], shown: ["cover clears", "passes clears", "blit"] });
+      compositor.remove("cover");
+      expect(frame()).toEqual({ under: ["hud clears", "passes clears"], shown: [] });
+      hidden = false;
+      // The hidden layers' output is no last composite a frame that cannot draw may show.
+      ready = false;
+      expect(frame()).toEqual({ under: [], shown: ["hud clears"] });
+      ready = true;
+      expect(frame()).toEqual({ under: [], shown: ["hud clears", "passes clears", "blit"] });
+    });
+
     it("keeps live parameter writes for the shared stack's passes and refuses passes it does not hold", () => {
       const { engine } = world();
       const setParameter = vi.fn(() => true);

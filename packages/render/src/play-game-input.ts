@@ -18,7 +18,8 @@ export interface PlayGameInputContext {
   options: CreateEngineOptions;
   pointerCanvas: () => { width: number; height: number };
   sceneLayerCompositor: SceneLayerCompositor | null;
-  layerLoads: ReadonlyMap<string, { loadId: number; ready: boolean }>;
+  /** Whether a Scene Layer has loaded and is in the picture. */
+  layerTakesInput: (layerId: string) => boolean;
   overlayLayouts: OverlayLayoutRenderer;
   /** False while the handle is paused, disposed or editing a Simulation. */
   acceptsGameInput: () => boolean;
@@ -44,7 +45,7 @@ export function createPlayGameInput({
   options,
   pointerCanvas,
   sceneLayerCompositor,
-  layerLoads,
+  layerTakesInput,
   overlayLayouts,
   acceptsGameInput,
   joysticks,
@@ -95,7 +96,7 @@ export function createPlayGameInput({
     const blockingLayer = sceneLayerCompositor?.pickHits(mapped.x, mapped.y).find(hit => hit.hitTest === "block")?.layerId;
     let best: { target: OverlayLayoutEntry; layer: SceneLayerView; fit: number; scaleX: number; scaleY: number } | undefined;
     for (const layer of [...(sceneLayerCompositor?.sortedLayers() ?? [])].reverse()) {
-      if (layerLoads.get(layer.layerId)?.ready === false) continue;
+      if (!layerTakesInput(layer.layerId)) continue;
       // A World Layer Component's panel scrolls only where it shows: not behind geometry or another panel.
       if (sceneLayerCompositor && !sceneLayerCompositor.pointerReaches(layer.layerId, mapped.x, mapped.y)) continue;
       const point = layerPoint(layer, x, y);

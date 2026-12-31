@@ -42,7 +42,7 @@ function playPointer({ canvas, input }: Pick<ReturnType<typeof editing>, "canvas
   const game = createPlayGameInput({
     canvas, options: { playMode: true }, pointerCanvas: () => ({ width: 800, height: 450 }), sceneLayerCompositor: null,
     scene: { getEngine: () => ({ getHardwareScalingLevel: () => 1, getRenderWidth: () => 800, getRenderHeight: () => 450 }) } as unknown as Context["scene"],
-    layerLoads: new Map(), overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null, mouseLock: null,
+    layerTakesInput: () => true, overlayLayouts: {} as Context["overlayLayouts"], acceptsGameInput: () => true, joysticks: none, uiControls: input, playCursor: null, mouseLock: null,
     dispatchOverlayPointer: (phase, x, y, pointerId) => phase === "down" && input.down(pointerId!, x < 500
       ? [{ layerId: "controls", actorGuid: "actor", componentId: "field", controlMeshName: "control", hitTest: "block" }] : [], x, y),
     overlayPointerState: createOverlayPointerState(), onRollback: () => {},
@@ -481,4 +481,31 @@ it("keeps a control focused over a blur, with its list closed, and moves on from
   visual.mesh.setEnabled(false);
   input.refresh();
   expect([visual.focused, events.at(-1)?.action]).toEqual([false, "blur"]);
+});
+
+it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
+  const { visual, input: shownInput, canvas, scene } = editing();
+  shownInput.reset();
+  const mesh = scene.getMeshByName("control") as Parameters<UIControls2DInput["syncFocus"]>[0];
+  const layer = { layerId: "controls", scene } as unknown as ReturnType<SceneLayerCompositor["layers"]>[number];
+  const events: SceneLayerControlEvent[] = [], navigated: boolean[] = [];
+  let shown = false;
+  const input = new UIControls2DInput(() => [layer], () => ({ width: 800, height: 450 }), event => events.push(event), canvas, reverse => navigated.push(reverse), () => shown);
+  dispose.push(() => input.reset());
+  const key = (name: string) => input.keyDown({ key: name, shiftKey: false, preventDefault() {}, stopPropagation() {} });
+  const native = () => document.querySelector("[data-testid=scene-layer-native-input]");
+  input.focusTargets = true;
+  input.syncFocus(mesh, true, "caret");
+  input.refresh();
+  expect(events).toEqual([]);
+  // Keys stay the game's: none edits, opens or moves to what the player cannot see.
+  expect([key("Enter"), key("Tab")]).toEqual([false, false]);
+  expect(navigated).toEqual([]);
+  expect(native()).toBeNull();
+  shown = true;
+  input.refresh();
+  expect(native()).not.toBeNull();
+  expect(visual.focused).toBe(true);
+  expect(key("Tab")).toBe(true);
+  expect(navigated).toEqual([false]);
 });
