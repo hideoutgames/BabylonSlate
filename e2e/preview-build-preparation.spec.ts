@@ -21,6 +21,7 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await page.getByTestId("play-preview").click();
 
   const failure = page.getByRole("dialog", { name: "Preview Build Failed" });
+  await expect(failure).toContainText("Packaging stopped at Writing Pack.");
   await expect(failure).toContainText(/Export file count \d+ exceeds the limit of 1/);
   await expect(page.getByTestId("preview-build-iframe")).toHaveCount(0);
   await expect(failure.getByRole("progressbar")).toHaveCount(0);
