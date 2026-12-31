@@ -340,6 +340,48 @@ describe("runtime Save Game", () => {
     } finally { runtime.stop(); }
   });
 
+  it("lets a replacement take the Persistent ID of an actor that a script destroys in the same run", async () => {
+    const storage = new MemoryStorage();
+    const heroes = (runtime: Awaited<ReturnType<typeof boot>>["runtime"]) =>
+      runtime.getWorld().getActors().filter((actor) => actor.classId === "Hero" && actor.guid !== "hero").map((actor) => [actor.guid === "boss", actor.getVariable("health")]);
+    /** Destroys the boss there is, spawns another and registers it, as one event does before the World lets go of the first. */
+    const replace = (runtime: Awaited<ReturnType<typeof boot>>["runtime"], old: ReturnType<typeof hero>, health: number) => {
+      runtime.getWorld().destroyActorInstance(old);
+      const next = runtime.spawnScriptedActor({ classId: "Hero" })!;
+      next.setVariable("health", health);
+      runtime.registerSaveActor(next, "boss");
+      return next;
+    };
+    const first = await boot(storage);
+    try {
+      const boss = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
+      first.runtime.registerSaveActor(boss, "boss");
+      const second = replace(first.runtime, boss, 7);
+      first.runtime.tick();
+      expect(heroes(first.runtime)).toEqual([[false, 7]]);
+      // Saved once under the ID, and replaced again.
+      expect((await first.service.saveGame()).ok).toBe(true);
+      replace(first.runtime, second, 8);
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await boot(storage);
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(heroes(next.runtime)).toEqual([[true, 8]]);
+      // The loaded one has the ID as its own id in the World.
+      replace(next.runtime, next.runtime.getWorld().findActor("boss") as ReturnType<typeof hero>, 9);
+      next.runtime.tick();
+      expect((await next.service.saveGame()).ok).toBe(true);
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      next.runtime.tick();
+      // Loading keeps the actor that has the identity.
+      expect(heroes(next.runtime)).toEqual([[false, 9]]);
+      // One that lives on keeps its ID.
+      const other = next.runtime.spawnScriptedActor({ classId: "Hero" })!;
+      expect(() => next.runtime.registerSaveActor(other, "boss")).toThrow(expect.objectContaining({ code: "incompatible" }));
+    } finally { next.runtime.stop(); }
+  });
+
   it("captures a Tick request after the full simulation tick and leaves paused sessions paused", async () => {
     const ticking: CompiledScript = {
       ...heroScript, assetGuid: "tick-asset", classId: "TickSaver",
