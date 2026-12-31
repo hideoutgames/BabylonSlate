@@ -4,6 +4,7 @@ Every user-facing name is **Title Case**: each word capitalized except the short
 
 - Event node titles read `Event Begin Play`, `Event On Hit`; class member names store only the body (`Begin Play`). Format typed or generated names with `formatEventMemberName` / `formatEventTitle` from `@haptic/editor-kit`.
 - Run property keys and free-typed labels through `humanizePropertyLabel` so `2D`, `3D`, `UI` and `ID` stay acronyms. Hardcoded Inspector `label:` strings are written in Title Case.
+- `humanizePropertyLabel` and `formatMemberName` only add capitals, never take one away: an acronym their table lacks keeps its own (`HRTF`, `maxHP` is `Max HP`), a name all in capitals stays as typed, short words included (`GO TO DOOR`), and accented, Greek and Cyrillic letters and apostrophes stay inside their word (`Größe`, `Player's`). A symbol (`µs`, `λ1`) and Georgian take no capital. Never store a shown name as a key or an id: it may change with this rule. Store the source name or an id, and make the shown name when it is read (`codeHeaderWithSourceNames`).
 - Scripting node `title` values (`Get Actor Location`, `Execute Script`), pin display names (`Delta Seconds`), buttons, menus and catalog titles follow the same rule.
 
 ## Short words
