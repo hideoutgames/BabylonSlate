@@ -195,7 +195,7 @@ export function resolveExtensionGraph(
     extension.settings.enabledByDefault,
     overrides[extension.extensionGuid]?.enabled,
   ));
-  const result = resolvePluginGraph(enabled.map(asPlugin), engineVersion, "extension");
+  const result = resolvePluginGraph(enabled.map(asPlugin), engineVersion, "extension", extensions.filter((extension) => !extension.invalid).map(asPlugin));
   const byGuid = new Map(enabled.map((extension) => [extension.extensionGuid, extension]));
   return {
     order: result.order.map((entry) => byGuid.get(entry.pluginGuid)!),

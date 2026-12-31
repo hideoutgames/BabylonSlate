@@ -405,7 +405,7 @@ describe("ProjectService plugin roots", () => {
     await service.remountRegistry();
     expect(service.registry?.getRoot("plugin:dependent")).toBeUndefined();
     expect(service.pluginGraphDiagnostics).toMatchObject([
-      { code: "plugin.missing", pluginGuid: "dependent", dependencyGuid: "dependency" },
+      { code: "plugin.dependency_blocked", pluginGuid: "dependent", dependencyGuid: "dependency" },
     ]);
     await service.applyPluginOverrides({ dependency: { enabled: true } });
     expect(service.registry?.getRoot("plugin:dependent")).toBeTruthy();
