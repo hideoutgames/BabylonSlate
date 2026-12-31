@@ -97,9 +97,12 @@ export function createEditorUtilityObjects(
   return objects;
 }
 
-/** What the Output Log says of a listed class that has no script to run. */
+/**
+ * What the Output Log says of a listed class that has no script to run: one that does not compile, and one whose asset is
+ * gone or no longer an Editor Utility Object.
+ */
 export const editorUtilityNotStartedMessage = (classId: string) =>
-  `Editor Utility Object ${classId} did not start: it does not compile. Open it to see its errors, then reopen the project.`;
+  `Editor Utility Object ${classId} did not start: it is missing or does not compile. Open it to see its errors and reopen the project, or remove it from the list in Project Settings > General.`;
 
 /** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(

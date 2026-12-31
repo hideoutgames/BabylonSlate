@@ -123,7 +123,7 @@ describe("EditorUtilityRuntime", () => {
     await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
   });
 
-  it("says in the Output Log which listed class did not start because it did not compile, and starts the rest", async () => {
+  it("says in the Output Log which listed class did not start because it is missing or did not compile, and starts the rest", async () => {
     docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "Broken", "EditorUtilityObject"] } };
     render(<EditorUtilityRuntime />);
     await waitFor(() => expect(invokeEvent).toHaveBeenCalledWith("Tools", EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject)));
