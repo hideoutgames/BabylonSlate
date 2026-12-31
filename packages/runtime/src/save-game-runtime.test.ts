@@ -69,6 +69,28 @@ async function boot(storage: MemoryStorage, options: { sceneId?: string; onComma
 function hero(runtime: RuntimeDriver) { return runtime.getWorld().findActor("hero")!; }
 
 describe("runtime Save Game", () => {
+  // What a script does after an await, such as one on Save Game, happens between two frames.
+  it("saves and loads what a script destroyed in the same frame as destroyed", async () => {
+    const { runtime, service } = await boot(new MemoryStorage());
+    runtime.tick();
+    const doors = () => runtime.getWorld().getActors().filter((actor) => actor.guid === "door").length;
+    expect((await service.saveGame({ slot: "whole" })).ok).toBe(true);
+    runtime.getWorld().destroyActor("door");
+    expect((await service.saveGame({ slot: "without" })).ok).toBe(true);
+    expect((await service.loadGame({ slot: "whole" })).ok).toBe(true);
+    runtime.tick();
+    expect(doors()).toBe(1);
+    // Destroyed, then loaded at once: the load brings it back.
+    runtime.getWorld().destroyActor("door");
+    expect((await service.loadGame({ slot: "whole" })).ok).toBe(true);
+    runtime.tick();
+    expect(doors()).toBe(1);
+    expect((await service.loadGame({ slot: "without" })).ok).toBe(true);
+    runtime.tick();
+    expect(doors()).toBe(0);
+    runtime.stop();
+  });
+
   it("re-hosts a Layer Component whose selected variables a load changed", async () => {
     const storage = new MemoryStorage();
     const badge: CompiledScript = { assetGuid: "badge-asset", classId: "Badge", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [], source: "",
