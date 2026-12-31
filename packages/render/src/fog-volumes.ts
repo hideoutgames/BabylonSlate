@@ -278,6 +278,24 @@ export function selectFogVolumes(
   return selected;
 }
 
+/**
+ * Whether what a light lights, the sphere of `radius` about (x, y, z), may reach one of the last selected volumes: held
+ * against each volume's world box and its enclosing sphere.
+ */
+export function reachesFogVolume(scene: Scene, x: number, y: number, z: number, radius: number): boolean {
+  const selected = registries.get(scene)?.selected;
+  if (!selected) return false;
+  for (let index = 0; index < selected.length; index++) {
+    const { bounds, center, radius: extent } = selected[index]!;
+    const min = bounds.boundingBox.minimumWorld, max = bounds.boundingBox.maximumWorld;
+    const dx = Math.max(min.x - x, 0, x - max.x), dy = Math.max(min.y - y, 0, y - max.y), dz = Math.max(min.z - z, 0, z - max.z);
+    if (dx * dx + dy * dy + dz * dz >= radius * radius) continue;
+    const cx = center.x - x, cy = center.y - y, cz = center.z - z;
+    if (cx * cx + cy * cy + cz * cz < (radius + extent) ** 2) return true;
+  }
+  return false;
+}
+
 /** Binds the selected volumes and returns how far from the eye the farthest of them reaches (0 without any). */
 export function bindFogVolumes(effect: Effect, scene: Scene, camera: Camera): number {
   const registry = registryFor(scene);

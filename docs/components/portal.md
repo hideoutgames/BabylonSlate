@@ -28,7 +28,9 @@ Select an actor, then choose **Add Component > Rendering > Portal**. You can als
 
 A Portal is a flat rectangle that you move, turn and scale like any other component. It faces its local -Z, the same side a Plane mesh shows, and from behind it shows nothing. What you see through it is drawn as if you stood in front of the other Portal, with that place's lights, shadows, transparent surfaces and particles, at the same resolution and color as the rest of the picture.
 
-Whatever goes in at the front comes out of the linked Portal's front in the same frame, with its speed, spin and heading turned to match. This works for every actor that moves, whatever moves it: [Movement](movement.md), a [Rigid Body](rigid-body.md), a [Nav Agent](nav-agent.md), a script or a tween. Attached actors go with the one they are attached to.
+Whatever goes in at the front comes out of the linked Portal's front in the same frame, with its speed, spin and heading turned to match. This works for every actor that moves, whatever moves it: [Movement](movement.md), a [Rigid Body](rigid-body.md), a [Nav Agent](nav-agent.md), a script or a tween. A running tween of its location, rotation or transform goes on from the other Portal, turned to match. Attached actors go with the one they are attached to.
+
+A [Timeline](../scenes/timeline.md) clip keeps its keyed places: an actor whose **Location** it animates across a Portal comes out of the other one for one frame, then goes on along its keys behind the first. End the track in front of the Portal, or move the actor through with a tween.
 
 ## Links
 
@@ -74,7 +76,7 @@ Call these functions on the Portal component:
 
 Every setting is also a variable you can get and set. Changes show in the next frame. A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it, so a **Width** of 0 sets 1: to close a Portal, call **Disable Portal**. A value that is not a finite number keeps the current one.
 
-[Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through: an actor it moves past a Portal stays on this side.
+[Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through: an actor it moves past a Portal stays on this side. Neither is where a script puts an actor in the frame that spawns it.
 
 ## Walls and floors
 
