@@ -7,13 +7,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@haptic/ui/components/dropdown-menu";
 import { Separator } from "@haptic/ui/components/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@haptic/ui/components/tooltip";
 import { cn } from "@haptic/ui/lib/utils";
 import {
+  ariaKeyShortcuts,
   ContextMenuOverlay,
+  ShortcutKeys,
   useContextMenuGesture,
   type ContextMenuState,
   type KeyChord,
@@ -55,6 +58,7 @@ export function GraphToolColumn({
   onToggleMenu,
   mode,
   onModeChange,
+  cutLinksShortcut,
 }: {
   /** Whether Add Node is offered (the host has nodes to add). */
   addNode: boolean;
@@ -62,6 +66,8 @@ export function GraphToolColumn({
   onToggleMenu: () => void;
   mode: GraphToolMode;
   onModeChange: (mode: GraphToolMode) => void;
+  /** The chord that switches Cut Links on and off, shown on its button. */
+  cutLinksShortcut?: KeyChord;
 }) {
   return (
     <div
@@ -96,6 +102,7 @@ export function GraphToolColumn({
           <IslandIconButton
             key={tool.mode}
             label={tool.label}
+            shortcut={tool.mode === "cutLinks" ? cutLinksShortcut : undefined}
             side="right"
             className="toolbar-island-tool"
             aria-pressed={mode === tool.mode}
@@ -126,6 +133,8 @@ export interface GraphToolbarActionButton {
   id: GraphToolbarAction;
   label: string;
   hint?: string;
+  /** The chord of the graph command the button runs, shown on it. */
+  shortcut?: KeyChord;
   icon: ReactNode;
   disabled: boolean;
   onClick: () => void;
@@ -164,6 +173,7 @@ function GraphToolbarActionIconButton({ action }: { action: GraphToolbarActionBu
       <IslandIconButton
         label={action.label}
         hint={action.hint}
+        shortcut={action.shortcut}
         side="bottom"
         disabled={action.disabled}
         onClick={action.onClick}
@@ -174,6 +184,16 @@ function GraphToolbarActionIconButton({ action }: { action: GraphToolbarActionBu
       </IslandIconButton>
       {items.length > 0 ? <ContextMenuOverlay menu={menu} onClose={() => setMenu(null)} /> : null}
     </>
+  );
+}
+
+/** An entry's chord in the More menu, as a menu draws it. */
+function MoreMenuShortcut({ chord }: { chord: KeyChord | undefined }) {
+  if (!chord) return null;
+  return (
+    <DropdownMenuShortcut className="pl-4 tracking-normal pointer-coarse:hidden">
+      <ShortcutKeys chord={chord} decorative />
+    </DropdownMenuShortcut>
   );
 }
 
@@ -235,10 +255,12 @@ export function GraphActionsIsland({
               key={action.id}
               disabled={action.disabled}
               onClick={action.onClick}
+              aria-keyshortcuts={action.shortcut ? ariaKeyShortcuts(action.shortcut) : undefined}
               data-testid={`graph-toolbar-more-${action.id}`}
             >
               {action.icon}
               {action.label}
+              <MoreMenuShortcut chord={action.shortcut} />
             </DropdownMenuItem>,
             // A dropdown has no hold, so the action's hold menu follows it here.
             ...(action.menu ?? []).map((item) => (
@@ -246,10 +268,12 @@ export function GraphActionsIsland({
                 key={`${action.id}:${item.id}`}
                 disabled={action.disabled}
                 onClick={item.onSelect}
+                aria-keyshortcuts={item.shortcut ? ariaKeyShortcuts(item.shortcut) : undefined}
                 data-testid={`graph-toolbar-more-${item.id}`}
               >
                 {item.icon}
                 {item.label}
+                <MoreMenuShortcut chord={item.shortcut} />
               </DropdownMenuItem>
             )),
           ])}

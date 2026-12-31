@@ -5977,6 +5977,7 @@ function GraphEditorCanvas({
     {
       id: "copy" as const,
       label: "Copy",
+      shortcut: keybinds.copy[0],
       icon: <CopyIcon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: copySelection,
@@ -5985,6 +5986,7 @@ function GraphEditorCanvas({
     {
       id: "paste" as const,
       label: "Paste",
+      shortcut: keybinds.paste[0],
       icon: <ClipboardPasteIcon />,
       disabled: !copied,
       // The pointer is on the button, not on a place in the graph.
@@ -5994,6 +5996,7 @@ function GraphEditorCanvas({
     {
       id: "duplicate" as const,
       label: "Duplicate",
+      shortcut: keybinds.duplicate[0],
       icon: <CopyPlusIcon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: () => { duplicateSelection(); },
@@ -6002,6 +6005,7 @@ function GraphEditorCanvas({
     {
       id: "delete" as const,
       label: "Delete",
+      shortcut: keybinds.delete[0],
       icon: <Trash2Icon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: deleteSelection,
@@ -6011,6 +6015,7 @@ function GraphEditorCanvas({
       id: "breakLinks" as const,
       label: "Break Links",
       hint: "Break Links On the Selected Nodes or Blend Rule",
+      shortcut: keybinds.breakLinks[0],
       icon: <UnlinkIcon />,
       disabled: !hasBreakableLinks,
       onClick: breakSelectionLinks,
@@ -6074,6 +6079,7 @@ function GraphEditorCanvas({
             onToggleMenu={toggleFullMenu}
             mode={toolMode}
             onModeChange={setGraphToolMode}
+            cutLinksShortcut={keybinds.toggleCutLinks[0]}
           />
         )}
         {readOnly ? null : (
