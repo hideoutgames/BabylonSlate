@@ -260,7 +260,7 @@ export class SessionBoundaries {
       },
       captureState: (data) => {
         if (!state.hasFinalState) assertRunning();
-        state.validateDataReferences(data, options.definition);
+        state.clearGoneReferences(data, options.definition);
         return state.capture();
       },
       stageState: (saved, data) => {
