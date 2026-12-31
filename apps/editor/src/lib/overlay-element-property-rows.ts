@@ -49,6 +49,7 @@ export function joystick2DPropertyRows(
       { value: "joystick-x", label: "Joystick X" }, { value: "joystick-y", label: "Joystick Y" },
       { value: "dpad-x", label: "D-Pad X" }, { value: "dpad-y", label: "D-Pad Y" },
     ],
+    verbatim: true,
     description: "Select the Touch binding used by your Input Axis asset.",
     onChange: value => update(property, value),
   });
