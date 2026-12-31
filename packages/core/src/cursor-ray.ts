@@ -23,7 +23,8 @@ export type CursorRay = {
  * `ndcX = x * scaleX / w + offsetX` and `ndcY = y * scaleY / w + offsetY`, where `w` is the depth `z` for a perspective
  * view and 1 for an orthographic one; +Y is up, so the top of the screen is `ndcY = 1`. Near and far are the view depths
  * a ray starts and ends at; an orthographic view's near may be 0 or negative (behind its position), as a fitted 2D view's
- * is (`withTwoDDepthReach`).
+ * is (`withTwoDDepthReach`). `twoD` marks an orthographic 2D view (`cameraFitsTwoDDepth`, the Layer Camera): it stands
+ * wherever its depth fits, so nothing is behind it and its distance from the plane means nothing.
  */
 export type CameraView = {
   position: Vec3;
@@ -35,6 +36,7 @@ export type CameraView = {
   offsetY: number;
   near: number;
   far: number;
+  twoD?: boolean;
 };
 
 /**
@@ -149,13 +151,14 @@ export function deprojectCursorRay(
  * `view` with the near and far depths of a 2D ray: an orthographic view's ray spans world Z −`TWO_D_Z_ORDER_LIMIT` …
  * `TWO_D_Z_ORDER_LIMIT` along its axis, whatever its Near Clip and Far Clip, as the renderer fits a 2D view's planes to
  * whatever its Scene holds (the game cannot read those planes, so it reaches every Z-Order the depth fit keeps apart).
- * A perspective view, or one that looks along the XY plane, is returned as it is.
+ * A perspective view is returned as it is; an orthographic one is marked `twoD`, and one that looks along the XY plane
+ * keeps its planes.
  */
 export function withTwoDDepthReach<View extends CameraView>(view: View): View {
   if (view.projection !== "orthographic") return view;
   const forwardZ = quatRotateVector(view.rotation, { x: 0, y: 0, z: 1 }).z;
-  if (!(Math.abs(forwardZ) > 1e-6)) return view;
+  if (!(Math.abs(forwardZ) > 1e-6)) return { ...view, twoD: true };
   const toBack = (-TWO_D_Z_ORDER_LIMIT - view.position.z) / forwardZ;
   const toFront = (TWO_D_Z_ORDER_LIMIT - view.position.z) / forwardZ;
-  return { ...view, near: Math.min(toBack, toFront), far: Math.max(toBack, toFront) };
+  return { ...view, near: Math.min(toBack, toFront), far: Math.max(toBack, toFront), twoD: true };
 }

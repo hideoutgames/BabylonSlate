@@ -50,6 +50,7 @@ import { isCarriedChunk } from "@haptic/assets/hasset";
 import { parseBlackboardDocument } from "@haptic/behaviour-tree";
 import { materialHeaderMeta } from "../lib/material-asset-filters";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "../lib/embedded-script-header";
+import { SCENE_LAYER_CANVAS_HEADER_META, sceneLayerCanvasHeaderMeta } from "../lib/scene-layer-canvas-header";
 import { withPlacedCustomEventMembers } from "./graph-class-symbols";
 import { animGraphEnumVariables } from "../lib/anim-graph-catalog";
 import { asEnumAsset, asStructureAsset } from "../lib/type-asset-payload";
@@ -121,10 +122,12 @@ export function headerMetaForSave(
     const clips = (content as { timelineClips?: SerializedScene["timelineClips"] }).timelineClips;
     // Add Node offers a SceneLayerScript's members to other graphs from this summary, without loading the layer.
     const script = type === "SceneLayer" ? embeddedScriptHeaderMeta(content) : undefined;
-    if (!clips?.length && !script) return undefined;
+    const canvas = type === "SceneLayer" ? sceneLayerCanvasHeaderMeta(content) : undefined;
+    if (!clips?.length && !script && !canvas) return undefined;
     return {
       ...(clips?.length ? { [TIMELINE_CLIPS_META]: timelineClipSummaries(clips) } : {}),
       ...(script ? { [EMBEDDED_SCRIPT_HEADER_META]: script } : {}),
+      ...(canvas ? { [SCENE_LAYER_CANVAS_HEADER_META]: canvas } : {}),
     };
   }
   if (isInputAssetType(type)) {

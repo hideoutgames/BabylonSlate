@@ -39,6 +39,7 @@ These trade accuracy against cost: **Solver Iterations** (1 to 16, default 6), *
 - World scenes only.
 - The editor shows a gentle simulation without collision. Collision applies only in Play.
 - Collision is one-way. The cable stops on scene colliders, but it does not push them or pull the actors it is attached to.
+- When its Target Actor is destroyed, the end stays attached: it jumps to End Position measured from the cable itself. Turn **Attach End** off from a graph to let it drop instead.
 - A cable at rest sleeps and costs almost nothing. Moving an end wakes it.
 
 ## Related

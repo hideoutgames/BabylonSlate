@@ -74,7 +74,7 @@ Haptic includes the Ark Pixel font (SIL Open Font License) as four [built-in](#b
 
 ### Characters a font lacks
 
-A character that a Font does not cover is drawn with its **Fallbacks**, then the **Default Font**, then the **Global Fallback**. The Global Fallback uses the device's own fonts, which cover most writing systems, so text in any language still shows when a project's fonts lack it. A pixel font draws such characters on its pixel grid too.
+A character that a Font does not cover is drawn with its **Fallbacks**, then the **Default Font**, then the **Global Fallback**. The Global Fallback uses the device's own fonts, which cover most writing systems, so the characters of any language still show when a project's fonts lack them. Text draws one character after another from left to right, without joining or reordering them, so Arabic, Hebrew, and scripts that combine marks, such as Hindi and Thai, do not read correctly in 2D Text and 2D Rich Text. A pixel font draws such characters on its pixel grid too.
 
 ## Notes
 

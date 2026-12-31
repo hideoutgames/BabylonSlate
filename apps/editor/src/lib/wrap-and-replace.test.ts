@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, overlayLayoutKey, resolveOverlayLayout, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import {
   componentReplaceTarget, replaceComponentContainer, replaceSceneContainer, sceneReplaceTarget, wrapActorsRefusal, wrapComponents, wrapComponentsRefusal,
   wrapContainerSections, wrapSceneActors,
@@ -134,6 +134,37 @@ describe("replaceSceneContainer", () => {
     expect(byId(next, "menu").components[0]!.properties.layoutContainer).toEqual({ paddingLeft: 6, paddingTop: 6, paddingRight: 6, paddingBottom: 6, sizeToContent: true, clipping: "clip" });
   });
 
+  const panel = (sizeToContent: boolean) => component("c", "2DPanelComponent", { properties: { layoutContainer: { ...(sizeToContent ? { sizeToContent } : {}), paddingLeft: 10 } } });
+  const box = (properties: Record<string, unknown>, classId = "2DVerticalBoxComponent") => component("c", classId, { properties: { width: 300, height: 200, ...properties } });
+  it.each<[string, SerializedComponent, [number, number], string, [number, number]]>([
+    ["a sized Panel to a Vertical Box", panel(false), [6, -4], "2DVerticalBoxComponent", [600, 400]],
+    ["a sized Panel to a Size Box", panel(false), [6, 4], "2DSizeBoxComponent", [600, 400]],
+    ["a sized Panel to a Button", panel(false), [6, 4], "2DButtonComponent", [600, 400]],
+    ["a sized Panel to a Scroll Box", panel(false), [6, 4], "2DScrollBoxComponent", [600, 400]],
+    ["a Panel its content sizes, resized once, to an Overlay Box", panel(true), [6, 4], "2DOverlayBoxComponent", [130, 80]],
+    ["a scaled fixed box to a Panel", box({}), [2, 1], "2DPanelComponent", [600, 200]],
+    ["a scaled fixed box to a Size Box", box({}), [2, 1], "2DSizeBoxComponent", [600, 200]],
+    ["a content box to a Panel", box({ widthMode: "content", heightMode: "content", paddingLeft: 10 }), [1, 1], "2DPanelComponent", [130, 80]],
+    ["a Size Box to a Horizontal Box", component("c", "2DSizeBoxComponent", { properties: { widthOverride: 250 } }), [1, 1], "2DHorizontalBoxComponent", [250, 80]],
+    ["a Scroll Box fixed along its axis to an Overlay Box", box({ heightMode: "content" }, "2DScrollBoxComponent"), [1, 1], "2DOverlayBoxComponent", [300, 200]],
+  ])("keeps the drawn size of %s", (_label, container, [x, y], classId, size) => {
+    const before = layer([
+      layerActor("menu", [container], { transform: { ...at(0, 0), scale: [x, y, 1] } }),
+      layerActor("child", [component("child-c", "2DPainterComponent", { properties: { width: 120, height: 80 } })], { parentId: "menu" }),
+    ]);
+    const drawn = (scene: SerializedScene) => { const { width, height } = resolveOverlayLayout(scene.actors).entries.get(overlayLayoutKey("menu"))!.rect; return [width, height]; };
+    expect(drawn(before)).toEqual(size.map((value) => expect.closeTo(value)));
+    expect(drawn(replaceSceneContainer(before, "menu", classId)!)).toEqual(size.map((value) => expect.closeTo(value)));
+  });
+
+  it("leaves a Panel or Button another container places sized by its content", () => {
+    const slotted = layer([
+      layerActor("list", [box({})]), layerActor("menu", [panel(false)], { parentId: "list" }),
+      layerActor("child", [component("child-c", "2DPainterComponent", { properties: { width: 120, height: 80 } })], { parentId: "menu" }),
+    ]);
+    expect(byId(replaceSceneContainer(slotted, "menu", "2DVerticalBoxComponent")!, "menu").components[0]!.properties).toMatchObject({ widthMode: "content", heightMode: "content" });
+  });
+
   it("leaves the slot of a child a Named Slot of the actor holds", () => {
     const withSlot = scene({ ...vertical });
     const menu = byId(withSlot, "menu");
@@ -192,6 +223,13 @@ describe("Class component trees", () => {
     const inherited: Row[] = rows().map((row) => row.id === "icon" ? { ...row, inheritedFrom: "Base" } : row);
     expect(wrapComponentsRefusal(inherited, ["icon"])).toEqual({ reason: "Inherited Components Cannot Be Wrapped" });
     expect(componentReplaceTarget([{ ...rows()[0]!, inheritedFrom: "Base" }, rows()[1]!], "frame")?.refusal).toEqual({ reason: "Inherited Components Cannot Be Replaced" });
+  });
+
+  it("keeps the size a Class component's scale gave a Panel in the box that replaces it", () => {
+    const root: Row[] = [component("p", "2DPanelComponent", { transform: { ...at(5, 0), scale: [6, 4, 1] } }), component("x", "2DTextComponent", { parentId: "p" })];
+    const [next] = replaceComponentContainer(root, "p", "2DVerticalBoxComponent")!;
+    expect(next!.transform).toEqual(at(5, 0));
+    expect(next!.properties).toMatchObject({ width: 600, height: 400, widthMode: "fixed", heightMode: "fixed" });
   });
 
   it("replaces a grid with a grid keeping cells, and a container with children only", () => {

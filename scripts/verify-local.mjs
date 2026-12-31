@@ -13,6 +13,7 @@ import { changedFiles, gitOutput, sourceState } from "./source-state.mjs";
 import { selectChecks } from "./test-selection.mjs";
 import { runPnpm, runTests } from "./test-runner.mjs";
 import { cachedVerificationPhase } from "./verification-cache.mjs";
+import { requiredVerifyJobs } from "./verification-policy.mjs";
 
 export async function workspacePackages() {
   const packages = [];
@@ -165,7 +166,7 @@ export async function verifyLocal(options = {}) {
     deliveryEligible: false,
     status: "running",
     commands: [],
-    requiredCi: ["static", "unit", "all six e2e shards"],
+    requiredCi: requiredVerifyJobs,
   };
   const reportPath = join(directory, "result.json");
   const save = () =>

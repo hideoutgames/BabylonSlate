@@ -55,6 +55,17 @@ describe("audioRoutingRows", () => {
     expect(tree(entries, "World", "Elsewhere")).toEqual(["Elsewhere", "  World", "    Steps", "      Boot (sound)", "    Wind (sound)"]);
   });
 
+  it("follows what the other open tabs hold before they are saved: a channel's parent, a sound's channel and its attenuation", () => {
+    const edited = new Map<string, unknown>([
+      ["assets/Steps.channel.hasset", { parentChannelGuid: "Music" }],
+      ["assets/Loose.audio.hasset", { audioChannelGuid: "World", soundAttenuationGuid: "Wind" }],
+    ]);
+    const rows = audioRoutingRows(entries, { guid: "World", payload: { ...createDefaultAudioChannelPayload(), parentChannelGuid: "Master" } }, null, edited);
+    expect(rows.map((row) => [row.depth, row.name, row.detail])).toEqual([
+      [0, "Master", ""], [1, "Music", ""], [2, "Steps", ""], [3, "Boot", "2D"], [1, "World", ""], [2, "Loose", "Wind"], [2, "Wind", "2D"],
+    ]);
+  });
+
   it("ends a parent loop where it would repeat, and has no rows for a channel the project does not list", () => {
     const loop = [channel("A", "B"), channel("B", "A")];
     expect(tree(loop, "A", "B")).toHaveLength(2);

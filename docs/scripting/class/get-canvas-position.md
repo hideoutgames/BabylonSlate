@@ -17,7 +17,7 @@ Returns where layout placed a Scene Layer actor for the current screen, after it
 | Pin | Type | Description |
 | --- | --- | --- |
 | Position | Vector2 | The centre of the actor's laid-out rectangle, in layer units. |
-| Size | Vector2 | The width and height of that rectangle, in layer units. |
+| Size | Vector2 | The width and height of that rectangle, in layer units. For a turned actor, those of the upright rectangle around it. |
 
 ## Notes
 

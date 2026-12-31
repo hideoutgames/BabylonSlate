@@ -122,6 +122,14 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
       expect(runtime.executeConsoleCommand("quality resolution").output).toBe("quality resolution medium\n  scale            0.85\n  pixelArtSamples  3");
     } finally { runtime.stop(); }
   });
+  it("takes every setting the quality tables print by a name of their own: Pixel Art's samples, as the console page lists them", () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: () => {} });
+    try {
+      expect(runtime.executeConsoleCommand("quality resolution pixelArtSamples 4")).toEqual({
+        success: true, output: "quality resolution custom (from medium)\n  scale            0.85\n  pixelArtSamples  4" });
+      expect(runtime.executeConsoleCommand("quality resolution pixelArtSamples 5").success).toBe(false);
+    } finally { runtime.stop(); }
+  });
   it.each([0, -1])("follows the display by default and for framecap %s", (cap) => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({

@@ -531,13 +531,18 @@ export type ControlMessage =
       layerId: string;
       actorGuid: string;
       componentId: string;
-      /** `expand` and `collapse`: the player opened or closed a Dropdown's list. */
+      /** `activate`: Space or Enter on the focused control, whose own change is sent before it. `expand` and `collapse`: the player opened or closed a Dropdown's list. */
       action: "change" | "commit" | "focus" | "blur" | "activate" | "expand" | "collapse";
       value?: number | boolean | string;
       /** Range slider's upper value; value carries its lower value. */
       secondaryValue?: number;
-      /** A text's number, answered by `setUIControl2D.answers`. */
+      /**
+       * The number of a value or text the player gave, or of a `blur`, which the control waits to have answered by
+       * `setUIControl2D.answers`: always, also when the game refuses it.
+       */
       serial?: number;
+      /** The host takes no input for the game now (a Simulation that is paused or in Edit mode): the game refuses it. */
+      refused?: true;
     }
   | { type: "sceneLayerScroll"; layerId: string; actorId: string; componentId: string; deltaX: number; deltaY: number }
   /** A Desired Scene Layer's view after the compositor measured its content (`sceneLayerView`). */
@@ -804,7 +809,9 @@ export type CommandMessage =
   | ({ type: "sessionBoundaryResult" } & SessionBoundaryResult)
   | { type: "saveStorageRequest"; request: import("@haptic/core").SaveStorageRequest }
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
-      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it (End Editing). */
+      /** The control was pressed and may not take the focus: it draws as unfocused and leaves the keys to the game. */
+      focusRefused?: true;
+      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing). */
       editing?: "select" | "caret" | "end";
       /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
       expanded?: boolean;
@@ -940,6 +947,8 @@ export type CommandMessage =
       hasButton?: boolean;
       /** Prefab / live guid of the sole `2DButtonComponent` when there is one. */
       buttonComponentId?: string;
+      /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
+      notHitTestable?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -998,7 +1007,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; notHitTestable?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;

@@ -4,7 +4,7 @@ import type { ColliderShape, ColliderShape2D } from "./types";
 
 /**
  * A 2D light's shadow caster outline: flat XY pairs, `closed` for a solid shape (box, circle, capsule, polygon,
- * looped chain), open for a one-sided chain.
+ * looped chain), open for a chain, a thin wall that shadows from both sides.
  */
 export type Occluder2DShape = {
   closed: boolean;

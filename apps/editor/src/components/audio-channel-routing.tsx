@@ -10,6 +10,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import type { AudioRegistryEntry } from "../lib/use-sound-attenuation";
 
 const AUDIO_MIXER_KINDS = ["audio-mixer"] as const;
+const ROUTED_KINDS = ["audio-channel", "audio"] as const;
 
 /**
  * Audio Channel **Routing** window: the channels it sits among, each with its volume on the project's Audio Mixer and
@@ -21,6 +22,7 @@ export function AudioChannelRoutingPanel(_props: IDockviewPanelProps) {
   const { assetRegistry, registryEpoch } = useRegistryState();
   const mixerGuid = useProjectState().projectDocument?.settings.audio?.audioMixerGuid ?? null;
   const mixerDrafts = useOpenDocumentsOfKinds(AUDIO_MIXER_KINDS);
+  const routedDrafts = useOpenDocumentsOfKinds(ROUTED_KINDS);
   const doc = useOpenDocument(documentId);
   const openAsset = useAssetOpen();
   const rowHeight = useListRowHeight();
@@ -37,8 +39,9 @@ export function AudioChannelRoutingPanel(_props: IDockviewPanelProps) {
       entries,
       { guid, payload: normalizeAudioChannelPayload(asRecord(content)) },
       mixer ? normalizeAudioMixerPayload(asRecord(mixerDrafts.find((draft) => draft.ref.path === mixer.path)?.content ?? mixer.header.payload)) : null,
+      new Map(routedDrafts.map((draft) => [draft.ref.path, draft.content])),
     );
-  }, [assetRegistry, content, guid, mixerDrafts, mixerGuid, registryEpoch]);
+  }, [assetRegistry, content, guid, mixerDrafts, mixerGuid, registryEpoch, routedDrafts]);
   /** Rows under a collapsed channel stay out until it opens. */
   const visible = useMemo(() => {
     let hiddenBelow = Number.POSITIVE_INFINITY;

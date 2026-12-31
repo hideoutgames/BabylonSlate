@@ -109,9 +109,12 @@ describe("SceneLayer joystick", () => {
     expect(value()).toEqual({ x: 0, y: 0 });
   });
 
-  it("keeps a joystick behind a blocking layer inactive and rejects disabled controls", () => {
+  it("keeps a joystick behind a blocking layer inactive and rejects disabled and Not Hit-Testable controls", () => {
     const disabled = setup({ enabled: false });
     expect(disabled.input.down(1, disabled.hits(), 400, 225)).toBe(false);
+    const passed = setup();
+    applyAssignMesh(passed.layer.scene, passed.binding, { ...passed.command, hitTest: "ignore", notHitTestable: true });
+    expect(passed.input.down(1, passed.hits(), 400, 225)).toBe(false);
     const { layer, compositor, input, hits } = setup();
     const other = compositor.create({ type: "sceneLayerCreate", layerId: "menu", assetGuid: "menu", zOrder: 1, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
     const blocker = createJoystick2DMesh(other.scene, "menu-stick");

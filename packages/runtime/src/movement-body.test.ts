@@ -109,6 +109,15 @@ describe.each(KINDS)("Movement steering a dynamic Rigid Body on %s", (kind) => {
     expect(events).toEqual(["onMovementJumped", "onMovementLeftGround", "onMovementLanded"]);
   });
 
+  it.each([0, 0.1])("lands, then jumps from the ground, for a jump pressed as it comes down (Jump Buffer Time %s)", async (jumpBufferTime) => {
+    const { hero, tick, events } = await scene(kind);
+    const walker = hero("hero", 0, 2.5, { motionType: "dynamic" }, { jumpBufferTime });
+    // Pressed on every step of the fall, as in the step that reaches the ground.
+    for (let step = 0; step < 90 && !events.includes("onMovementJumped"); step++) { walker.send("jumpMovement"); tick(); }
+    expect(events).toEqual(["onMovementLanded", "onMovementJumped", "onMovementLeftGround"]);
+    expect(walker.velocity().y).toBeGreaterThan(5);
+  });
+
   it("caps the fall at Max Fall Speed", async () => {
     const { hero, tick, backend } = await scene(kind);
     hero("hero", 0, 40, { motionType: "dynamic" }, { maxFallSpeed: 2 });
@@ -226,6 +235,24 @@ describe.each(NATIVE)("A Rigid Body steered by Movement on %s", (kind) => {
     const { x, y, z, w } = walker.actor.transform.rotation;
     expect([x, y, z]).toEqual([expect.closeTo(0, 5), expect.closeTo(0, 5), expect.closeTo(0, 5)]);
     expect(w).toBeCloseTo(1, 5);
+  });
+
+  it.each([0, 5, -5])("stands on the floor and jumps while it holds toward a wall that leans by %s degrees", async (degrees) => {
+    const { hero, solid, tick, events } = await scene(kind);
+    const wall = solid("wall", { x: 3.5, y: 2 }, { x: 0.5, y: 4 });
+    const half = (degrees * Math.PI) / 360;
+    Object.assign(wall.transform.rotation, { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) });
+    const walker = hero("hero", 0, 0.95, { motionType: "dynamic" });
+    tick(30);
+    walker.push(1);
+    tick(60);
+    events.length = 0;
+    for (let i = 0; i < 30; i++) { tick(); expect(walker.grounded()).toBe(true); }
+    expect(events.filter((event) => event === "onMovementLeftGround" || event === "onMovementLanded")).toEqual([]);
+    walker.send("jumpMovement");
+    tick(20);
+    expect(walker.at().y).toBeGreaterThan(1.8);
+    expect(walker.grounded()).toBe(false);
   });
 
   it("frees the body to tumble once Movement is removed", async () => {

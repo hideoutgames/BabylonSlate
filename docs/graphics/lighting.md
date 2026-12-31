@@ -120,7 +120,7 @@ When **Render Mode** is **CEL**, **Project Settings > Rendering > CEL Shading** 
 | **Light Color Influence** | 1 | How much light color tints surfaces. 0 uses neutral light. |
 | **Light Mixing** | Strongest Light | **Strongest Light** keeps the dominant light's color, **Additive** sums lights, **Blend** mixes colors at the strongest light's brightness. |
 | **Outlines**, **Outline Color**, **Outline Width** | On, near black, 1.5 px | Silhouette outlines on eligible geometry. Water takes none of its own and hides the outlines of what lies under it. |
-| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Shrinks outlines with camera distance. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. |
+| **Outline Distance Fade**, **Outline Fade Start**, **Outline Fade End** | Off, 5,000, 10,000 | Shrinks outlines with camera distance. Distances from the camera, in world units (centimetres): the default fade runs from 50 m to 100 m. The Layer Camera of a 2D view stands at no real distance, so outlines never fade through it. |
 
 A strong light does not flatten the bands: they follow how directly a surface faces it, and at the defaults every surface within 60° of facing a light of intensity 1.5 or more is fully lit. A weaker light reaches fewer bands.
 

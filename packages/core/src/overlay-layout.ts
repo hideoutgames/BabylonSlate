@@ -75,6 +75,15 @@ export function overlayPanelBoxAuthoringProperties(classId: string): Record<stri
   if (classId === OVERLAY_SIZE_BOX_CLASS_ID) return { ...padding, ...own };
   return { width, height, widthMode, heightMode, ...(classId === OVERLAY_WRAP_BOX_CLASS_ID ? { gap } : {}), ...padding, ...own };
 }
+/**
+ * The axes on which a box is its Width or Height whatever its Width Mode or Height Mode says: its content never sizes a
+ * Scroll Box along its scroll axis (it would have nothing to scroll), nor a virtualized list or grid at all.
+ */
+export function overlayBoxFixedAxes(classId: string, scrollAxis: unknown): { width: boolean; height: boolean } {
+  if (isVirtualizedOverlayClass(classId)) return { width: true, height: true };
+  if (classId !== "2DScrollBoxComponent") return { width: false, height: false };
+  return { width: scrollAxis === "horizontal" || scrollAxis === "both", height: scrollAxis !== "horizontal" };
+}
 export type OverlayLayoutEntry = {
   actorId: string; componentId?: string; rect: OverlayLayoutRect; clip: OverlayLayoutRect | null;
   /** False when this element or an actor/component ancestor is Hidden, Collapsed or disabled, or it is not realized. */
@@ -1047,9 +1056,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
         return [w, box.heightOverride ?? overlaySizeBoxExtent(contentSize(n, w)[1], undefined, box.minDesiredHeight, box.maxDesiredHeight)];
       }
       if (isBox(n)) {
-        const scrollAxis = n.classId === "2DScrollBoxComponent" ? n.props.scrollAxis : null;
-        const fixedW = n.props.widthMode === "fixed" || scrollAxis === "horizontal" || scrollAxis === "both" || isVirtualizedOverlayClass(n.classId);
-        const fixedH = n.props.heightMode === "fixed" || scrollAxis === "vertical" || scrollAxis === "both" || isVirtualizedOverlayClass(n.classId);
+        const held = overlayBoxFixedAxes(n.classId, n.props.scrollAxis);
+        const fixedW = n.props.widthMode === "fixed" || held.width, fixedH = n.props.heightMode === "fixed" || held.height;
         const w = width ?? (fixedW ? n.props.width : undefined);
         if (fixedH && w !== undefined) return [w, n.props.height];
         const content = contentSize(n, w);
@@ -1113,13 +1121,18 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     return size;
   }
 
-  /** Each visible 2D Mask with the actor it decorates (a mask-only helper actor decorates its spatial parent). */
+  /**
+   * Each 2D Mask at work with the actor it decorates (a mask-only helper actor decorates its spatial parent): one that
+   * is Hidden or Collapsed, by itself or by what holds it short of that actor, does nothing.
+   */
   const masks: Array<[Node, Node]> = [];
   for (const mask of nodes.values()) {
     if (mask.classId !== "2DMaskComponent" || !visible(mask)) continue;
     let owner = actorNodes.get(mask.actor.id);
     if (owner && helperOnly(owner) && owner.actualParent) owner = owner.actualParent;
-    if (owner) masks.push([mask, owner]);
+    let shown = true;
+    for (let at: Node | null = mask; at && at !== owner; at = at.actualParent) shown &&= overlayVisibilityDrawn(stored(at));
+    if (owner && shown) masks.push([mask, owner]);
   }
   /**
    * The actors a Mask decorates and their components: what they hold counts as inside a Clip container, so an Inherit
@@ -1154,8 +1167,9 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
    * Lay a slotted node out at `world` (centre and rotation from its cell, `center` an offset in world units) with `size`
    * (layout units). `scale` is the layout scale of the space it is laid out in: 1 at the top, a Scale Box's (times its
    * own) inside one, so the node and everything it holds draws at that scale while laying out in its unscaled units.
+   * `mirror` (1 or -1 per axis) flips it in place: a top-level element its anchors stretch keeps the sign of its scale.
    */
-  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size) {
+  function arrangeSlotted(n: Node, parentWorld: Pose, center: [number, number], size: Size, clip: OverlayLayoutRect | null, scrollAncestors: string[], realized: boolean, mode: OverlayEffectiveClipping, layoutScale: Size, mirror: Size = [1, 1]) {
     if (lies(n, parentWorld, center, size, clip, scrollAncestors, realized, mode, layoutScale)) return;
     const sx = parentWorld.sx || 1, sy = parentWorld.sy || 1;
     const at = compose(parentWorld, { ...origin, x: center[0] / sx, y: center[1] / sy });
@@ -1185,7 +1199,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     const scaleSized = !hugs(n) && (n.component ? isOverlayScaleSizedClass(n.classId) : !n.proxy && !sizesVisual(n) && scaleSizedActor(n));
     naturalSizes.set(n.key, scaleSized ? local : [0, 0]);
     inheritedScales.set(n.key, [1, 1]);
-    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: scale[0] * layoutScale[0], sy: scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
+    arrange(n, { x: at.x, y: at.y, angle: parentWorld.angle, sx: mirror[0] * scale[0] * layoutScale[0], sy: mirror[1] * scale[1] * layoutScale[1] }, local, clip, scrollAncestors, realized, mode, layoutScale);
   }
   /**
    * `clip` bounds what `n` draws (its clipping ancestors' rectangles intersected); `mode` is the effective Clipping of the
@@ -1358,7 +1372,8 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
       // A stretch sizes it as its anchors give it, about its new centre, as a slot would.
       n.moved = true;
       naturalSizes.set(n.key, [0, 0]);
-      arrangeSlotted(n, { ...origin, x: placed.center[0], y: placed.center[1], angle: world.angle }, [0, 0], [placed.size[0], placed.size[1]], clip, scrollAncestors, realized, mode, layoutScale);
+      arrangeSlotted(n, { ...origin, x: placed.center[0], y: placed.center[1], angle: world.angle }, [0, 0], [placed.size[0], placed.size[1]], clip, scrollAncestors, realized, mode, layoutScale,
+        [Math.sign(world.sx) || 1, Math.sign(world.sy) || 1]);
       return undefined;
     }
     if (Math.abs(placed.center[0] - world.x) <= SAME && Math.abs(placed.center[1] - world.y) <= SAME) return world;

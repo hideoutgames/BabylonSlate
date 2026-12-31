@@ -31,6 +31,10 @@ import {
 
 type LiveAudioSound = StaticSound | StreamingSound;
 
+/** The playback rates Chromium lets a media element take; setting one past them throws. */
+const MIN_ELEMENT_RATE = 0.0625;
+const MAX_ELEMENT_RATE = 16;
+
 /** The usual output rate, for an estimate made before the audio context exists. */
 const DEFAULT_OUTPUT_SAMPLE_RATE = 48_000;
 
@@ -157,6 +161,12 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
   private readonly heldStarts = new Set<string>();
   /** Paused voices released while the audio context was not running; `runHeldVoices` resumes them once it runs. */
   private readonly heldResumes = new Set<string>();
+  /**
+   * How far each decoded voice is into its sound: `seconds` when the context's clock read `since` (null while it does not
+   * play), moving `rate` seconds a second since. AudioV2 counts only seconds played, so it would resume a pitched sound
+   * at the wrong place.
+   */
+  private readonly positions = new Map<string, { seconds: number; since: number | null; rate: number }>();
   /** Voices that have played: a voice that never started never reports an end. */
   private readonly startedVoices = new Set<string>();
   /** Streamed voices whose media element refused to play (autoplay policy); retried on the next gesture. */
@@ -346,6 +356,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     this.voices.set(voiceId, sound);
     if (spatial) this.spatialVoices.add(voiceId);
     this.voiceLevels.set(voiceId, { gain: request.gain, attenuation, muffle: 0 });
+    if (!this.streamedElements.has(voiceId)) this.positions.set(voiceId, { seconds: 0, since: null, rate: 1 });
     sound.onEndedObservable.addOnce(() => {
       // AudioV2 also ends a sound it stopped without starting; only a voice that played reports its end.
       if (this.voices.get(voiceId) === sound && this.startedVoices.has(voiceId)) this.onVoiceEnded?.(voiceId);
@@ -373,8 +384,9 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       });
     } else {
       this.startedVoices.add(voiceId);
+      this.movePosition(voiceId, true);
     }
-    if (this.paused || this.pausedVoices.has(voiceId)) this.pauseSound(sound);
+    if (this.paused || this.pausedVoices.has(voiceId)) this.pauseSound(voiceId, sound);
   }
 
   private runHeldVoices(): void {
@@ -421,6 +433,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     this.blockedVoices.delete(voiceId);
     this.disposeMuffleSend(voiceId);
     this.voiceLevels.delete(voiceId);
+    this.positions.delete(voiceId);
     this.spatialVoices.delete(voiceId);
     const element = this.streamedElements.get(voiceId);
     if (element) this.streamedElements.delete(voiceId);
@@ -488,11 +501,16 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     const element = this.voices.has(voiceId) ? this.streamedElements.get(voiceId) : undefined;
     if (element) {
       (element as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false;
-      element.playbackRate = rate;
+      element.playbackRate = Math.min(MAX_ELEMENT_RATE, Math.max(MIN_ELEMENT_RATE, rate));
       return true;
     }
     const sound = this.voices.get(voiceId);
     if (!sound) return false;
+    const position = this.positions.get(voiceId);
+    if (position) {
+      this.movePosition(voiceId, position.since !== null);
+      position.rate = rate;
+    }
     (sound as StaticSound).playbackRate = rate;
     return true;
   }
@@ -582,7 +600,7 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
         if (this.heldStarts.has(voiceId)) continue;
         if (paused) {
           this.heldResumes.delete(voiceId);
-          usedSoundPause = this.pauseSound(sound) || usedSoundPause;
+          usedSoundPause = this.pauseSound(voiceId, sound) || usedSoundPause;
         } else if (!this.pausedVoices.has(voiceId)) this.resumeVoice(voiceId, sound);
       }
       if (paused && !usedSoundPause) {
@@ -680,12 +698,37 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     if (!sound || this.heldStarts.has(voiceId)) return;
     if (paused) {
       this.heldResumes.delete(voiceId);
-      this.pauseSound(sound);
+      this.pauseSound(voiceId, sound);
     } else this.resumeVoice(voiceId, sound);
   }
 
-  private pauseSound(sound: LiveAudioSound): boolean {
+  /** Brings a decoded voice's position up to now; `playing` is whether it moves on from here. */
+  private movePosition(voiceId: string, playing: boolean): void {
+    const position = this.positions.get(voiceId);
+    if (!position) return;
+    const now = this.audioContext?.currentTime ?? 0;
+    if (position.since !== null) position.seconds += (now - position.since) * position.rate;
+    position.since = playing ? now : null;
+  }
+
+  /**
+   * Where a paused voice goes on. AudioV2 counts the seconds it played, whatever its pitch and however often a streamed
+   * sound looped: a sound at double pitch would play part of itself again, and looping music past its first pass would
+   * start over at every pause.
+   */
+  private pausedPosition(voiceId: string, sound: LiveAudioSound): number | null {
+    const element = this.streamedElements.get(voiceId);
+    if (element) return element.currentTime;
+    const position = this.positions.get(voiceId);
+    const duration = (sound as StaticSound).buffer?.duration;
+    if (!position || !(duration > 0)) return null;
+    // Just short of the end, where a sound paused as it finished ends at once: at the end AudioV2 would start it over.
+    return sound.loop ? position.seconds % duration : Math.min(position.seconds, duration * (1 - 1e-6));
+  }
+
+  private pauseSound(voiceId: string, sound: LiveAudioSound): boolean {
     if (typeof sound.pause !== "function") return false;
+    this.movePosition(voiceId, false);
     try {
       sound.pause();
       return true;
@@ -704,12 +747,15 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
       return;
     }
     this.heldResumes.delete(voiceId);
-    this.resumeSound(sound);
+    this.resumeSound(voiceId, sound);
   }
 
-  private resumeSound(sound: LiveAudioSound): void {
+  private resumeSound(voiceId: string, sound: LiveAudioSound): void {
     if (typeof sound.resume !== "function") return;
     try {
+      const at = newestInstance(sound)?.state === SoundState.Paused ? this.pausedPosition(voiceId, sound) : null;
+      if (at !== null) sound.currentTime = at;
+      this.movePosition(voiceId, true);
       sound.resume();
       // A streamed instance paused before its element began playing is left failed, which resume() skips.
       const instance = newestInstance(sound);

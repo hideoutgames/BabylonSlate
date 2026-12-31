@@ -29,7 +29,7 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 - One Water Buoyancy per actor: only the first enabled one floats it.
 - Add it alone and the actor floats as a physical body. If the actor has a [Rigid Body](rigid-body.md) and [Collider](collider.md), those set its mass and collisions instead.
 - A larger Volume floats higher. Extra weight pushes it deeper. Too small a Volume sinks.
-- Objects rock in place with the waves. Only the current carries them along.
+- Objects rock in place with the waves. Only the current carries them along. On water without waves, a slow current barely moves them: use waves, a faster **Flow Speed** or a higher **Drag**.
 - Disabled water and water inside a [Water Removal Volume](water-removal-volume.md) give no lift.
 - A [Movement](movement.md) component does not work on an actor that also has Water Buoyancy.
 

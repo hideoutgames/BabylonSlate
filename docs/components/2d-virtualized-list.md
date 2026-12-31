@@ -16,8 +16,7 @@ Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in its own Slot rows. |
-| Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
+| Width, Height | Size of the window in pixels: its items never size it. Default 400. To fill its parent, set **Fill** in its own Slot rows. |
 | Gap | Space between items, in pixels. Default 0. |
 | Content Padding | Space between the window edge and the items, in pixels. Default 0. |
 | Scroll Axis | Vertical or Horizontal. Default Vertical. |
@@ -31,10 +30,11 @@ Make a Class whose parent is **Scene Layer Actor** for one item, then pick it as
 ## Notes
 
 - Scene Layers only.
-- Scrolling works like a [2D Scroll Box](2d-scroll-box.md): mouse wheel, or a touch or pen drag. Content outside the window is clipped for drawing and for clicks.
+- Scrolling works like a [2D Scroll Box](2d-scroll-box.md): mouse wheel, or a drag with a finger, a pen or the left mouse button. Content outside the window is clipped for drawing and for clicks.
 - Items leaving the visible range are destroyed, and new ones are created as the list scrolls. Keep item data outside the item actors.
 - Each item has a read-only **Item Index** variable. Read it in the item Class to fill the item with the right data.
 - The editor viewport shows the items in view, up to 50, with the Item Class's own settings. Clicking one selects the list. Double-click one, or use the open button beside **Item Class**, to edit the Class ([Nested Classes in the editor](../scenes/scene-layers.md#nested-classes-in-the-editor)).
+- Hiding it (Hidden or Collapsed, itself or anything holding it) destroys its items, and showing it creates new ones, so their Event Begin Play runs again.
 - Limits: 2,048 live items per list and 8,192 per Scene Layer. To prevent endless nesting, a list does not create items of its own actor's Class or of the Class of any actor above it.
 - Resize the window with [Tween Layout Size](../scripting/class/tween-layout-size.md), or scroll with [Tween Scroll Offset](../scripting/class/tween-scroll-offset.md).
 - It always clips, so it has no **Clipping** row, and a panel or box set to **Inherit** inside it clips its own children too ([Clipping](../scenes/scene-layers.md#clipping)).

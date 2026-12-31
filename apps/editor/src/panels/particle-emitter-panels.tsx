@@ -987,7 +987,7 @@ export function ParticleEmitterEditor({
                   id: "damping",
                   kind: "slider",
                   label: "Damping",
-                  description: "Share of the excess speed removed each step.",
+                  description: "Speed is multiplied by this each frame while above Limit: 0 stops the particle, 1 never slows it.",
                   value: overLife.speedLimit.damping,
                   defaultValue: 0.4,
                   min: 0,

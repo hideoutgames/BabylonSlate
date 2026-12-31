@@ -22,4 +22,5 @@ Requests one capture from a Render Target Capture actor.
 ## Notes
 
 - Use it when **Capture Every Frame** is off. Several requests in one frame become a single capture.
-- Nothing is captured while the capture is disabled or has no Render Target, and the editor viewport does not run captures.
+- A request made while the capture is disabled captures nothing, then or later: ask again once it is enabled. One made while it has no Render Target, or its first one still loads, waits for it.
+- The editor viewport does not run captures.

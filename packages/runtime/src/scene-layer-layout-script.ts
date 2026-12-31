@@ -1,6 +1,6 @@
 import {
   isOverlayContentSizedClass, isOverlayLayoutClass, normalizeOverlayLayoutContainer, overlayActorContentSized, overlaySlotParent, overlaySlotParentComponent, overlayContainerClipping, OVERLAY_CLIPPING_MODES, normalizeOverlayLayoutSize, normalizeOverlayLayoutSlot,
-  overlayActorRootVisual, OVERLAY_CONTAINER_PADDING_KEYS, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
+  overlayActorRootBox, overlayActorRootVisual, OVERLAY_CONTAINER_PADDING_KEYS, overlaySlotSchema, overlaySlotSchemaForComponent, resolveOverlaySlot, OVERLAY_SLOT_HORIZONTAL_ALIGNMENTS,
   OVERLAY_SLOT_VERTICAL_ALIGNMENTS, type OverlaySlotSchema, normalizeOverlayCanvasSlot, resolveOverlayCanvasSlot,
 } from "@haptic/core";
 import { Actor, ActorComponent, type World } from "@haptic/object-model";
@@ -64,6 +64,9 @@ const isBox = (target: Actor | ActorComponent): target is ActorComponent => targ
  */
 const rootVisualOf = (target: Actor | ActorComponent): ActorComponent | undefined =>
   target instanceof Actor ? overlayActorRootVisual({ components: target.components.filter((component) => !component.destroyed) }) : undefined;
+/** The layout box whose padding is `target`'s: a box itself, or the root box that places an actor's children. */
+const paddedBoxOf = (target: Actor | ActorComponent): ActorComponent | undefined =>
+  target instanceof Actor ? overlayActorRootBox(target) : isBox(target) ? target : undefined;
 const storedSizeToContent = (owner: Actor | ActorComponent | undefined) => normalizeOverlayLayoutContainer(owner?.getVariable("layoutContainer"))?.sizeToContent === true;
 
 /**
@@ -111,8 +114,9 @@ export function scriptLayoutBlock(world: World | undefined, object: unknown, blo
   if (block === "container") {
     const container = normalizeOverlayLayoutContainer(target.getVariable("layoutContainer"));
     const clipping = overlayContainerClipping(container);
-    if (isBox(target)) {
-      const side = (key: string) => finite(target.getVariable(key)) ?? 0;
+    const box = paddedBoxOf(target);
+    if (box) {
+      const side = (key: string) => finite(box.getVariable(key)) ?? 0;
       return { padding: { x: side("paddingLeft"), y: side("paddingTop"), z: side("paddingRight"), w: side("paddingBottom") }, sizeToContent: false, clipping };
     }
     const visual = rootVisualOf(target);
@@ -193,9 +197,10 @@ export function setScriptLayoutBlock(target: unknown, block: LayoutBlockName, fi
     unknownOption(warn, "Set Clipping", "Clipping", fields.clipping, OVERLAY_CLIPPING_MODES);
     const clipping = (OVERLAY_CLIPPING_MODES as readonly unknown[]).includes(fields.clipping) ? fields.clipping : undefined;
     if (clipping !== undefined) container.clipping = clipping;
-    if (isBox(target)) {
-      if (padding) for (const [key, value] of [["paddingLeft", padding.x], ["paddingTop", padding.y], ["paddingRight", padding.z], ["paddingBottom", padding.w]] as const) write(target, key, Math.max(0, value));
-      // A box keeps its Padding in its own properties and only its Clipping in the container block.
+    const box = paddedBoxOf(target);
+    if (box) {
+      if (padding) for (const [key, value] of [["paddingLeft", padding.x], ["paddingTop", padding.y], ["paddingRight", padding.z], ["paddingBottom", padding.w]] as const) write(box, key, Math.max(0, value));
+      // A box keeps its Padding in its own properties and only its Clipping in the container block; its actor has a Clipping of its own.
       if (clipping !== undefined) write(target, "layoutContainer", normalizeOverlayLayoutContainer(container));
       return;
     }

@@ -1,6 +1,8 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
@@ -8,9 +10,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLayerComponentProperties, type CameraView, type LayerComponentHost } from "@haptic/core";
 import { isTargetedLayerScene } from "./layer-composite";
 import { layerHostScreenView } from "./layer-component-hosts";
-import { overlayHardCutouts } from "./overlay-paint-order";
+import { overlayHardCutouts, overlaySortKey } from "./overlay-paint-order";
 import { bitmapGlyphRasterScale } from "./text2d-bitmap";
+import { unlitBinding } from "./unlit-material-blocks";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
+import { setSceneTwoD } from "./ortho-depth-fit";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 
@@ -207,6 +211,21 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.sortedLayers().map((entry) => entry.layerId)).toEqual(["sign"]);
   });
 
+  it("clears a World host's target to its Background Color by its opacity, and wholly for an Opaque one", () => {
+    const { compositor, create } = compositorWithWorld();
+    const layer = create("sign", host());
+    const cleared = (overrides: Partial<LayerComponentHost>) => {
+      compositor.setHost("sign", host(overrides));
+      compositor.beforeWorld();
+      const { r, g, b, a } = layer.scene.clearColor;
+      return [r, g, b, a];
+    };
+    // Premultiplied, as the target holds colour.
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0.5] })).toEqual([0, 0.25, 0.5, 0.5]);
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0], blendMode: "masked" })).toEqual([0, 0, 0, 0]);
+    expect(cleared({ backgroundColor: [0, 0.5, 1, 0], blendMode: "opaque" })).toEqual([0, 0.5, 1, 1]);
+  });
+
   it("draws a World host's target at the texels per design pixel Scene Layers draw on screen", () => {
     const ratio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
     (globalThis as { devicePixelRatio: unknown }).devicePixelRatio = 2;
@@ -248,6 +267,30 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
       return [worldScene.getMeshByName("layerComponentQuad:sign")!.isEnabled(), compositor.worldHostDrawCount];
     };
     expect([at(500), at(300), at(401)]).toEqual([[false, 0], [true, 1], [false, 0]]);
+  });
+
+  it("counts Max Draw Distance along the plane in a 2D view, however far the camera stands from it", () => {
+    const { compositor, create, camera, worldScene, node } = compositorWithWorld(new Vector3(0, 0, 0));
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -1000;
+    camera.orthoRight = camera.orthoTop = 1000;
+    camera.position.z = -50_000;
+    setSceneTwoD(worldScene, true);
+    create("sign", host({ maxDrawDistance: 400 }));
+    create("tag", host({ space: "screen", maxDrawDistance: 400 }));
+    compositor.beforeWorld();
+    const shown = (x: number) => {
+      node.position.x = x;
+      node.computeWorldMatrix(true);
+      compositor.beforeWorld();
+      compositor.render();
+      // 400 pixels show 2000 units: the panel's centre under the pointer.
+      return [worldScene.getMeshByName("layerComponentQuad:sign")!.isEnabled(), compositor.pointerReaches("sign", 200 + x / 5, 200),
+        compositor.sortedLayers().some((layer) => layer.layerId === "tag")];
+    };
+    expect(shown(0)).toEqual([true, true, true]);
+    expect(shown(399)).toEqual([true, true, true]);
+    expect(shown(401)).toEqual([false, false, false]);
   });
 
   it("hits a World host's button through its quad, unless nearer world geometry hides it", () => {
@@ -324,6 +367,68 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect(compositor.pickHits(200, 200)).toEqual([]);
     compositor.setHost("near", host({ space: "world" }));
     expect(near.camera.outputRenderTarget).not.toBeNull();
+  });
+
+  it("fills a Screen host's canvas with its Background Color beneath all its content, where it shows whatever its Layer Camera does", () => {
+    const { compositor, create } = compositorWithWorld();
+    const blue = host({ space: "screen", backgroundColor: [0, 0, 1, 0.5] });
+    const plain = create("plain", host({ space: "screen", backgroundColor: [0, 0, 1, 0] }));
+    const layer = create("tag", blue);
+    // Content of the lowest Z-Order, at the canvas's centre.
+    const button = MeshBuilder.CreatePlane("actor-7", { width: 0.5, height: 0.5 }, layer.scene);
+    button.metadata = { overlayActorGuid: "button", overlayHitTest: "block", overlayHasButton: true };
+    button.renderingGroupId = 0;
+    button.position.z = 9000;
+    compositor.setPaintOrder({ slotId: 7, rank: 0, components: [] });
+    const fills = (scene: Scene) => scene.meshes.filter((mesh) => mesh.name.startsWith("layerComponentBackground"));
+    const fill = () => fills(layer.scene)[0]!;
+    /** The fill's corners on the 400 × 400 pixel output, as [left, top, right, bottom]. */
+    const shown = () => {
+      compositor.render();
+      const transform = layer.camera.getViewMatrix(true).multiply(layer.camera.getProjectionMatrix(true));
+      const at = (x: number, y: number) => Vector3.Project(new Vector3(x, y, 0), fill().computeWorldMatrix(true), transform, new Viewport(0, 0, 400, 400));
+      const topLeft = at(-0.5, 0.5), bottomRight = at(0.5, -0.5);
+      return [topLeft.x, topLeft.y, bottomRight.x, bottomRight.y].map(Math.round);
+    };
+    // 200 × 100 design pixels, centred.
+    expect(shown()).toEqual([100, 150, 300, 250]);
+    expect(unlitBinding(fill())).toMatchObject({ color: [0, 0, 1], alpha: 0.5 });
+    // Drawn first: farther than any content, and at one depth still below the lowest paint key.
+    expect(fill().position.z).toBeGreaterThan(9000);
+    expect(fill().position.z).toBeLessThan(layer.camera.maxZ + layer.camera.position.z);
+    expect(overlaySortKey(fill())).toBeLessThan(overlaySortKey(button));
+    compositor.setCamera("tag", { x: 0.3, y: -0.2, rotation: 90, zoom: 2 });
+    expect(shown()).toEqual([100, 150, 300, 250]);
+    compositor.setCamera("tag", { x: 0, y: 0, rotation: 0, zoom: 1 });
+    expect(compositor.pickHits(200, 200).map((hit) => hit.actorGuid)).toEqual(["button"]);
+    expect(compositor.pickHits(120, 200)).toEqual([]);
+    // Opacity 0 (the default) adds nothing to draw, and neither does a World panel, whose target clears to it.
+    expect(fills(plain.scene)).toEqual([]);
+    compositor.setHost("tag", { ...blue, space: "world" });
+    expect(fills(layer.scene)).toEqual([]);
+    compositor.setHost("tag", blue);
+    expect(fills(layer.scene)).toHaveLength(1);
+    compositor.setHost("tag", { ...blue, backgroundColor: [0, 0, 1, 0] });
+    expect(fills(layer.scene)).toEqual([]);
+  });
+
+  it("shows a Screen host in a 2D view wherever the camera stands, a higher Z-Order over a lower one, and not behind a 3D orthographic camera", () => {
+    const { compositor, create, camera, worldScene, node, nodes } = compositorWithWorld(new Vector3(0, 0, -1000));
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -200;
+    camera.orthoRight = camera.orthoTop = 200;
+    const level = new Mesh("actor-4", worldScene);
+    level.computeWorldMatrix(true);
+    nodes.set(4, level);
+    create("raised", host({ space: "screen" }));
+    create("level", host({ space: "screen", ownerSlotId: 4 }));
+    const shown = () => { compositor.render(); return compositor.sortedLayers().map((entry) => entry.layerId); };
+    expect(shown()).toEqual([]);
+    setSceneTwoD(worldScene, true);
+    expect(shown()).toEqual(["level", "raised"]);
+    node.position.z = 1000;
+    node.computeWorldMatrix(true);
+    expect(shown()).toEqual(["raised", "level"]);
   });
 
   it.each([

@@ -51,7 +51,7 @@ export function runTick(rt: RuntimeComposition): void {
   for (const command of rt.voices.advance(realDt, rt.ticks.frameDeltaSeconds, (voiceId) => rt.gamePauseVoices.holds(voiceId))) rt.emit(command);
   const pending = resolveTickInput(rt, simDt, realDt);
   rt.ticks.beginPhaseTiming();
-  tickWorld(rt, simDt);
+  tickWorld(rt, simDt, realDt);
   if (rt.stopped) return;
   tickSceneSystems(rt, simDt);
   if (rt.stopped) return;
@@ -116,7 +116,7 @@ export function syncMouseLock(rt: RuntimeComposition, ask = false): void {
 }
 
 /** Tick phase 2. An infinite-loop abort ends the phase early. */
-function tickWorld(rt: RuntimeComposition, simDt: number): void {
+function tickWorld(rt: RuntimeComposition, simDt: number, realDt: number): void {
   rt.loopGuard.reset();
   const gamePaused = rt.world.gamePaused;
   // While the game is paused only what ticks on pause advances: its tweens, text reveals and painters.
@@ -133,8 +133,9 @@ function tickWorld(rt: RuntimeComposition, simDt: number): void {
   try {
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
     rt.overlay.tickJoysticks(rt.resolver);
-    // Focus navigation hears the device through the input mode's gate for Scene Layer controls.
-    rt.overlay.tickFocus(rt.inputMode.controlEvents(), rt.resolver, simDt);
+    // Focus navigation hears the device through the input mode's gate for Scene Layer controls. A held direction repeats
+    // in the player's time: a menu over a slowed game moves as fast as any other.
+    rt.overlay.tickFocus(rt.inputMode.controlEvents(), rt.resolver, realDt);
     // Layer Components refused at the cap while places freed since the last tick show from this one.
     rt.layerComponents.admitRefused();
     rt.world.tick();

@@ -24,6 +24,28 @@ class WaitError extends Error {
   }
 }
 
+/**
+ * Every required Verify job the run lacks and every job that did not succeed, as `name: state`. The unit work's parts
+ * are required jobs of their own (`requiredVerifyJobs`), so the `unit` check alone never stands for one that is
+ * missing, unfinished or failed, and a failure names the part.
+ */
+export function verifyJobProblems(jobs, required = requiredVerifyJobs) {
+  if (!Array.isArray(jobs)) return ["no job list"];
+  return [
+    ...required
+      .filter((name) => !jobs.some((job) => job.name === name))
+      .map((name) => `${name}: missing`),
+    ...jobs
+      .filter(
+        (job) => job.status !== "completed" || job.conclusion !== "success",
+      )
+      .map(
+        (job) =>
+          `${job.name}: ${(job.status === "completed" ? job.conclusion : job.status) ?? "unknown"}`,
+      ),
+  ];
+}
+
 export function parseArgs(argv) {
   const [mode, ...rest] = argv;
   const options = { mode, timeoutMs: TWO_HOURS, args: [] };
@@ -448,6 +470,8 @@ export async function runAgentWait(options, context = {}) {
         throw new WaitError("cancellation", "Verify was cancelled.");
       if (detail.conclusion === "timed_out")
         throw new WaitError("timeout", "Verify timed out.");
+      const problems = verifyJobProblems(detail.jobs);
+      const named = problems.length ? `: ${problems.join(", ")}` : "";
       if (
         watched.code !== 0 ||
         detail.status !== "completed" ||
@@ -455,26 +479,14 @@ export async function runAgentWait(options, context = {}) {
         finalRun.status !== "completed" ||
         finalRun.conclusion !== "success"
       )
-        throw new WaitError("failure", "Verify did not complete successfully.");
-      const required = requiredVerifyJobs;
-      if (
-        !Array.isArray(detail.jobs) ||
-        required.some(
-          (name) =>
-            !detail.jobs.some(
-              (job) =>
-                job.name === name &&
-                job.status === "completed" &&
-                job.conclusion === "success",
-            ),
-        ) ||
-        detail.jobs.some(
-          (job) => job.status !== "completed" || job.conclusion !== "success",
-        )
-      )
         throw new WaitError(
           "failure",
-          "Verify contains missing, skipped, or unsuccessful jobs.",
+          `Verify did not complete successfully${named}.`,
+        );
+      if (problems.length)
+        throw new WaitError(
+          "failure",
+          `Verify contains missing, skipped, or unsuccessful jobs${named}.`,
         );
     } else if (options.mode === "slot") {
       result.commitSha = (await head()).headRefOid;

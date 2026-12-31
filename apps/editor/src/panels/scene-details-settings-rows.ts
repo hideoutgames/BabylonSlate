@@ -1,9 +1,11 @@
 import {
+  CAMERA_BOUNDS_2D_RANGE,
   ENVIRONMENT_SOURCES,
   actorCameraComponent,
   createDefaultSceneLayerCanvasDesign,
   createDefaultSceneSettings,
   createEmptyScene,
+  holdToRange,
   normalizeSceneFogSettings,
   normalizeSceneLayerCanvasDesign,
   SCENE_LAYER_ANCHOR_LABELS,
@@ -545,10 +547,11 @@ function layerCameraRows(
       description: "Width of the area the Layer Camera frames, shown by the orange outline in 2D.",
       value: bounds.width,
       defaultValue: defaults.cameraBounds2D.width,
+      min: CAMERA_BOUNDS_2D_RANGE.min,
       onChange: (width) =>
         changeScene((current) => ({
           ...current,
-          settings: { ...current.settings, cameraBounds2D: { ...current.settings.cameraBounds2D, width } },
+          settings: { ...current.settings, cameraBounds2D: { ...current.settings.cameraBounds2D, width: holdToRange(width, CAMERA_BOUNDS_2D_RANGE) } },
         })),
     },
     {
@@ -558,11 +561,12 @@ function layerCameraRows(
       description: "Height of the area the Layer Camera frames, shown by the orange outline in 2D.",
       value: bounds.height,
       defaultValue: defaults.cameraBounds2D.height,
+      min: CAMERA_BOUNDS_2D_RANGE.min,
       ...pixelStatus,
       onChange: (height) =>
         changeScene((current) => ({
           ...current,
-          settings: { ...current.settings, cameraBounds2D: { ...current.settings.cameraBounds2D, height } },
+          settings: { ...current.settings, cameraBounds2D: { ...current.settings.cameraBounds2D, height: holdToRange(height, CAMERA_BOUNDS_2D_RANGE) } },
         })),
     },
   ];

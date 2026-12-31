@@ -225,7 +225,7 @@ export function useViewportEditorSync({
   // selected top-level elements' anchor ticks on it.
   const previewSize = useLayerPreviewSize(scene?.overlayEditor ? documentId : null);
   const canvasContext = { resolution: sceneLayerDesignResolution(projectDocument?.settings.render) };
-  const previewCanvas = scene?.overlayEditor ? sceneLayerPreviewCanvas(scene, canvasContext, previewSize) : null;
+  const previewCanvas = scene?.overlayEditor ? sceneLayerPreviewCanvas(scene, projectDocument?.settings.render, previewSize) : null;
   const previewCanvasKey = JSON.stringify(previewCanvas);
   useEffect(() => {
     engineRef.current?.editor?.setOverlayCanvas(JSON.parse(previewCanvasKey));

@@ -90,6 +90,7 @@
     "./png-encode": "./src/png-encode.ts",
     "./scene-load-readiness": "./src/scene-load-readiness.ts",
     "./spawnable-lights": "./src/spawnable-lights.ts",
+    "./ui-controls2d-mesh": "./src/ui-controls2d-mesh.ts",
     "./material-failures": "./src/material-failures.ts",
     "./lifecycle-pause": "./src/lifecycle-pause.ts",
     "./gl-error-trace": "./src/gl-error-trace.ts",

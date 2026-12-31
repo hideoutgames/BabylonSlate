@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
@@ -262,6 +262,31 @@ describe("runtime Save Game", () => {
       expect(restored.getVariable("begins")).toBeUndefined();
       expect(restored.getVariable("loadedHealth")).toBe(18);
       expect(extra.destroyed).toBe(true);
+    } finally { next.runtime.stop(); }
+  });
+
+  it("registers the actor Spawn Actor returned in the same Event Tick, so the next session finds it by its Persistent ID", async () => {
+    const storage = new MemoryStorage(), registry = createDefaultNodeRegistry();
+    const loot: CompiledScript = { assetGuid: "loot-asset", classId: "Loot", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
+      components: [{ id: "loot-save", classId: "SaveGameComponent", properties: {} }] };
+    const spawner = compileClassScript({ registry, classId: "Spawner", graph: { id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "tick", "flow.event.tick"), graphNode(registry, "once", "flow.doOnce"),
+        graphNode(registry, "spawn", "actor.spawn", { "default:classId": "Loot" }),
+        graphNode(registry, "register", "saveGame.registerActor", { "default:persistentId": "loot-1" })],
+      edges: [wire("tick", "execOut", "once", "execIn"), wire("once", "then", "spawn", "execIn"), wire("spawn", "execOut", "register", "execIn"),
+        wire("spawn", "out", "register", "actor")] } });
+    const commands: CommandMessage[] = [];
+    const first = await boot(storage, { scripts: [loot, spawner], onCommand: (command) => commands.push(command) });
+    try {
+      first.runtime.spawnScriptedActor({ classId: "Spawner" });
+      first.runtime.tick();
+      expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : [])).toEqual([]);
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await boot(storage, { scripts: [loot, spawner] });
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true });
+      expect(next.runtime.getWorld().findActor("loot-1")?.classId).toBe("Loot");
     } finally { next.runtime.stop(); }
   });
 
@@ -671,6 +696,40 @@ describe("runtime Save Game", () => {
     } finally { replaced.runtime.stop(); }
   });
 
+  it.each([
+    ["the host names", { Crate: "crate-asset" }],
+    ["nobody names", undefined],
+  ])("restores a placed actor of a Class without a script, whose asset %s", async (_who, classAssetGuids) => {
+    const storage = new MemoryStorage();
+    const start = async (scripts: CompiledScript[] = []) => {
+      const scene = createDefaultScene();
+      scene.actors = [createActor("crate", "Crate", { classId: "Crate", components: [{ id: "crate-save", classId: "SaveGameComponent", properties: {} }] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level", classAssetGuids });
+      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      await runtime.loadScripts(scripts);
+      await runtime.realizePlayWorld();
+      runtime.start();
+      return { runtime, service, crate: () => runtime.getWorld().findActor("crate")! };
+    };
+    const first = await start();
+    try {
+      first.crate().transform.position.x = 40;
+      expect((await first.service.saveGame()).ok).toBe(true);
+    } finally { first.runtime.stop(); }
+    const next = await start();
+    try {
+      expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
+      expect(next.crate().transform.position.x).toBe(40);
+    } finally { next.runtime.stop(); }
+    if (!classAssetGuids) return;
+    // The next version of the game gave the Class a script: it is the same asset.
+    const later = await start([{ assetGuid: "crate-asset", classId: "Crate", parentClassId: "Actor", anchors: [], entryPoints: [], source: "" }]);
+    try {
+      expect(await later.service.loadGame()).toMatchObject({ ok: true });
+      expect(later.crate().transform.position.x).toBe(40);
+    } finally { later.runtime.stop(); }
+  });
+
   it("restores selected Maps with distinct numeric/string keys and nested references before On Game Loaded", async () => {
     const storage = new MemoryStorage();
     const mapScript: CompiledScript = {
@@ -1003,6 +1062,40 @@ describe("runtime Save Game", () => {
       expect(next.run("Read")).toEqual(written);
       expect(next.errors()).toEqual([]);
     } finally { next.runtime.stop(); }
+  });
+
+  it("lists, deletes and resets saves through the nodes, each reporting what it found", async () => {
+    const registry = createDefaultNodeRegistry(), commands: CommandMessage[] = [];
+    const coins = { fieldId: "coins", fieldName: "coins", typeId: "int" };
+    const nodes = [graphNode(registry, "begin", "flow.event.beginPlay")], edges: LogicGraph["edges"] = [];
+    let last: [string, string] = ["begin", "execOut"];
+    const then = (node: ReturnType<typeof graphNode>, out = "execOut") => { nodes.push(node); edges.push(wire(...last, node.id, "execIn")); last = [node.id, out]; };
+    const read = (id: string, from: string, pin: string) => { then(graphNode(registry, id, "debug.log", { category: "Saves" })); edges.push(wire(from, pin, id, "message")); };
+    const names = (id: string, from: string) => {
+      then(graphNode(registry, id, "debug.executeScript", { inputs: [{ name: "saves", type: { kind: "wildcard" } }], outputs: [],
+        body: 'ctx.log("log", "Saves", saves.map((save) => save.slot + ":" + save.status).join(","));' }));
+      edges.push(wire(from, "value", id, "in_saves"));
+    };
+    then(graphNode(registry, "set", "saveGame.setField", { ...coins, "default:value": 5 }));
+    for (const slot of ["b", "a"]) then(graphNode(registry, `save-${slot}`, "saveGame.saveGame", { "default:slot": slot }), "completed");
+    then(graphNode(registry, "list", "saveGame.listSaves"), "completed");
+    names("listed", "list");
+    then(graphNode(registry, "delete", "saveGame.deleteSave", { "default:slot": "b" }), "completed");
+    then(graphNode(registry, "listAgain", "saveGame.listSaves"), "completed");
+    names("listedAgain", "listAgain");
+    then(graphNode(registry, "new", "saveGame.newGame"), "completed");
+    nodes.push(graphNode(registry, "coins", "saveGame.getField", coins));
+    read("reset", "coins", "value");
+    then(graphNode(registry, "load", "saveGame.loadGame", { "default:slot": "b" }), "failed");
+    read("missing", "load", "errorCode");
+    const saver = compileClassScript({ registry, classId: "Saver", graph: { id: "event-graph", kind: "event", nodes, edges } });
+    const { runtime } = await boot(new MemoryStorage(), { scripts: [saver], fieldsOnly: true, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.spawnScriptedActor({ classId: "Saver" });
+      const saves = () => commands.flatMap((command) => command.type === "log" && command.category === "Saves" ? [command.message] : []);
+      await vi.waitFor(() => { runtime.tick(); expect(saves()).toEqual(["a:ok,b:ok", "a:ok", "0", "missing"]); });
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally { runtime.stop(); }
   });
 
   describe("Set Save Field", () => {

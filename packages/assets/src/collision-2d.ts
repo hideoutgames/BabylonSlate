@@ -15,7 +15,7 @@ export type Collision2DBox = { kind: "box"; x: number; y: number; width: number;
 export type Collision2DCircle = { kind: "circle"; x: number; y: number; radius: number; blocks: Collision2DBlocks };
 /** Closed, convex or concave; physics splits a concave one into triangles. */
 export type Collision2DPolygon = { kind: "polygon"; points: Collision2DPoint[]; blocks: Collision2DBlocks };
-/** A polyline, one-sided for light unless `loop` closes it. */
+/** A polyline: a thin wall for light, from both sides, unless `loop` closes it. */
 export type Collision2DChain = { kind: "chain"; points: Collision2DPoint[]; loop: boolean; blocks: Collision2DBlocks };
 
 export type Collision2DShape = Collision2DBox | Collision2DCircle | Collision2DPolygon | Collision2DChain;
