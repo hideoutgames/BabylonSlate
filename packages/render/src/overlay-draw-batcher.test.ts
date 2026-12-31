@@ -37,7 +37,7 @@ import { setSpriteTint } from "./sprite-tint";
 import { compileMaterialPlan } from "./material-compiler";
 import { setOverlayHardCutouts } from "./overlay-paint-order";
 import { RENDERING_GROUP } from "./sorting";
-import { drawBatchDefined, drawBatchTextures, drawnProgram, isDrawBatchMesh, requestBatchProgram } from "./draw-batch-world-block";
+import { drawBatchDefined, drawBatchTextures, drawnProgram, isDrawBatchMesh } from "./draw-batch-world-block";
 import { bindTextMaterialGlyph, textMaterialGlyphBinding, type TextMaterialBinding } from "./text-material-block";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -1124,16 +1124,33 @@ describe("Scene Layer draw batching", () => {
     expect(layerDraws(engine, compositor, 1)).toBe(2);
     compositor.mixTextures = true;
     expect([layerDraws(engine, compositor, 1), batch().textures]).toEqual([1, 2]);
-    // A program asked for ahead binds the uniform buffers its member's does: one left out is an error at the draw.
-    const named = vi.spyOn(drawnProgram(sprites[0]!.subMeshes[0]!)!.effect, "getUniformBuffersNames").mockReturnValue(["Scene", "Light0"]);
-    const asked = vi.spyOn(engine, "createEffect");
-    requestBatchProgram(sprites[0]!.subMeshes[0]!, 2)!.dispose();
-    expect(asked.mock.calls[0]![1]).toMatchObject({ uniformBuffersNames: ["Scene", "Light0"] });
-    named.mockRestore();
-    asked.mockRestore();
     // Nothing compiled for it since the layer was prepared.
     expect(programs()).toEqual(warmed);
     expect(sceneDrawBatchWork(scene)).toMatchObject({ mismatches: 0 });
+    await compositor.dispose();
+  });
+
+  it("asks ahead for the very program Babylon's gate asks for at the first shared draw, a lit Material's uniform buffers with it", async () => {
+    const { engine, compositor, scene } = host();
+    engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
+    const material = await authoredOverlay(scene, (document) => { document.shadingModel = "pbr"; });
+    for (const x of [-2, 2]) {
+      const panel = MeshBuilder.CreatePlane(`panel${x}`, { size: 1 }, scene);
+      panel.material = material;
+      panel.position.x = x;
+    }
+    type Names = { attributes: string[]; uniformsNames: string[]; uniformBuffersNames: string[]; samplers: string[]; defines: string };
+    const create = vi.spyOn(engine, "createEffect");
+    /** What each batch program was asked for with since the last call: the first to ask makes it, for every later one. */
+    const asked = () => create.mock.calls.splice(0).map(([, options]) => options as Names).filter(({ defines }) => drawBatchDefined(defines) > 0)
+      .map(({ attributes, uniformsNames, uniformBuffersNames, samplers, defines }) => ({ defines, attributes: [...attributes].sort(), uniforms: [...uniformsNames].sort(), buffers: [...uniformBuffersNames].sort(), samplers: [...samplers].sort() }));
+    await compositor.prepare("hud", () => {});
+    const ahead = asked();
+    expect(layerDraws(engine, compositor)).toBe(1);
+    expect(ahead).toHaveLength(1);
+    // A buffer left out is a WebGL error at the draw, which this Engine cannot raise.
+    expect(ahead[0]!.buffers).toContain("HapticLights");
+    expect(asked()[0]).toEqual(ahead[0]);
     await compositor.dispose();
   });
 
