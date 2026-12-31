@@ -55,6 +55,27 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
     edits: true,
     enabled: () => selectedIndex !== null,
   });
+  /** The trash button and Delete: what calls or implements the selected method is asked about first. */
+  const removeSelected = () => {
+    const method = selectedIndex === null ? undefined : asset.methods[selectedIndex];
+    if (selectedIndex === null || !method || !doc) return;
+    const interfaceGuid = assetRegistry?.getByPath?.(doc.ref.path)?.header.guid ?? asset.guid;
+    deleteCheck.requestDelete({
+      owner: { path: doc.ref.path, content: doc.content },
+      targets: [{ kind: "interfaceMethod", interfaceGuid, methodId: method.id }],
+      label: method.name,
+      perform: (content) => {
+        commit(removeScriptInterfaceMethod(asScriptInterfaceAsset(content as Record<string, unknown>), method.id));
+        setSelectedMemberId(null);
+      },
+    });
+  };
+  useKeybindCommand("edit.delete", removeSelected, {
+    focusWithinRef: listRef,
+    edits: true,
+    enabled: () => selectedIndex !== null,
+  });
+  const deleteChord = keybinds.get("edit.delete")?.[0];
 
   return (
     <PanelFrame
@@ -86,21 +107,9 @@ export function InterfaceMethodsPanel(_props: IDockviewPanelProps) {
           <IconActionButton
             edits
             label="Remove Method"
+            {...(deleteChord ? { shortcut: deleteChord } : {})}
             disabled={selectedIndex === null}
-            onClick={() => {
-              const method = selectedIndex === null ? undefined : asset.methods[selectedIndex];
-              if (selectedIndex === null || !method || !doc) return;
-              const interfaceGuid = assetRegistry?.getByPath?.(doc.ref.path)?.header.guid ?? asset.guid;
-              deleteCheck.requestDelete({
-                owner: { path: doc.ref.path, content: doc.content },
-                targets: [{ kind: "interfaceMethod", interfaceGuid, methodId: method.id }],
-                label: method.name,
-                perform: (content) => {
-                  commit(removeScriptInterfaceMethod(asScriptInterfaceAsset(content as Record<string, unknown>), method.id));
-                  setSelectedMemberId(null);
-                },
-              });
-            }}
+            onClick={removeSelected}
             data-testid="interface-remove-method"
           >
             <Trash2Icon />

@@ -120,6 +120,8 @@ When a Tilemap's **Paint** window has focus, Select All and Paste switch to its 
 | Next Key | <kbd>]</kbd> |
 | Add Selected Actors | <kbd>Shift</kbd>+<kbd>A</kbd> |
 
+Duplicate and Delete also act on the selected row in the lists of [Enum](../assets/enum.md) members, [Structure](../assets/structure.md) fields, [Script Interface](../assets/script-interface.md) methods and [Data Tree](../assets/data-tree.md) entries while the list has keyboard focus. Delete asks first when the row is in use, as its trash button does.
+
 Set Key, Previous Key and Next Key act in the [Timeline](../scenes/timeline.md#keys) window when it has keyboard focus; Cut, Copy, Paste, Duplicate and Delete there act on keys. Add Selected Actors adds the actors selected in the viewport or **Outliner** to the clip while the **Timeline** window is shown.
 
 ### Content Browser

@@ -109,6 +109,57 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
     edits: true,
     enabled: () => selectedIndex !== null && renamingId === null,
   });
+  /** The trash button and Delete: what uses the selected row is asked about first. */
+  const removeEnumRow = () => {
+    const asset = asEnumAsset(payload);
+    const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
+    if (selectedIndex === null || !member) return;
+    const enumGuid = typeGuid(asset.guid);
+    // Values that held the member take the first member left; with none left they stay as they are.
+    const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
+    const memberId = enumMemberId(member);
+    const remove = (content: unknown) => {
+      commit(removeEnumMember(asEnumAsset(content as Record<string, unknown>), memberId));
+      setSelectedMemberId(null);
+    };
+    deleteCheck.requestDelete({
+      owner,
+      targets: [{ kind: "enumMember", enumGuid, memberId }],
+      label: member.name,
+      enumReplacement: replacement,
+      enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
+      perform: remove,
+      performWithReferences: replacement === undefined ? undefined : () =>
+        deleteMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement }, () => setSelectedMemberId(null)),
+    });
+  };
+  const removeStructureRow = () => {
+    const asset = asStructureAsset(payload);
+    const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
+    if (selectedIndex === null || !field) return;
+    const structGuid = typeGuid(asset.guid);
+    const fieldId = structFieldKey(field);
+    const remove = (content: unknown) => {
+      commit(removeStructureField(asStructureAsset(content as Record<string, unknown>), fieldId));
+      setSelectedMemberId(null);
+    };
+    // Stored values are keyed by field id: with references, every value of the Structure loses the field.
+    deleteCheck.requestDelete({
+      owner,
+      targets: [{ kind: "structField", structGuid, fieldId }],
+      label: field.name,
+      perform: remove,
+      performWithReferences: () =>
+        deleteMember(structGuid, field.name, { kind: "removeStructField", fieldId }, () => setSelectedMemberId(null)),
+    });
+  };
+  const removeSelected = kind === "enum" ? removeEnumRow : removeStructureRow;
+  useKeybindCommand("edit.delete", removeSelected, {
+    focusWithinRef: panelRef,
+    edits: true,
+    enabled: () => (kind === "enum" || kind === "structure") && selectedIndex !== null && renamingId === null,
+  });
+  const deleteChord = keybinds.get("edit.delete")?.[0];
   const duplicateButton = (label: string, testId: string) => {
     const chord = keybinds.get("edit.duplicate")?.[0];
     return (
@@ -148,29 +199,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             <IconActionButton
               edits
               label="Remove Member"
+              {...(deleteChord ? { shortcut: deleteChord } : {})}
               disabled={selectedIndex === null}
-              onClick={() => {
-                const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
-                if (selectedIndex === null || !member) return;
-                const enumGuid = typeGuid(asset.guid);
-                // Values that held the member take the first member left; with none left they stay as they are.
-                const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
-                const memberId = enumMemberId(member);
-                const remove = (content: unknown) => {
-                  commit(removeEnumMember(asEnumAsset(content as Record<string, unknown>), memberId));
-                  setSelectedMemberId(null);
-                };
-                deleteCheck.requestDelete({
-                  owner,
-                  targets: [{ kind: "enumMember", enumGuid, memberId }],
-                  label: member.name,
-                  enumReplacement: replacement,
-                  enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
-                  perform: remove,
-                  performWithReferences: replacement === undefined ? undefined : () =>
-                    deleteMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement }, () => setSelectedMemberId(null)),
-                });
-              }}
+              onClick={removeSelected}
               data-testid="enum-remove-member"
             >
               <Trash2Icon />
@@ -261,26 +292,9 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             <IconActionButton
               edits
               label="Remove Field"
+              {...(deleteChord ? { shortcut: deleteChord } : {})}
               disabled={selectedIndex === null}
-              onClick={() => {
-                const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
-                if (selectedIndex === null || !field) return;
-                const structGuid = typeGuid(asset.guid);
-                const fieldId = structFieldKey(field);
-                const remove = (content: unknown) => {
-                  commit(removeStructureField(asStructureAsset(content as Record<string, unknown>), fieldId));
-                  setSelectedMemberId(null);
-                };
-                // Stored values are keyed by field id: with references, every value of the Structure loses the field.
-                deleteCheck.requestDelete({
-                  owner,
-                  targets: [{ kind: "structField", structGuid, fieldId }],
-                  label: field.name,
-                  perform: remove,
-                  performWithReferences: () =>
-                    deleteMember(structGuid, field.name, { kind: "removeStructField", fieldId }, () => setSelectedMemberId(null)),
-                });
-              }}
+              onClick={removeSelected}
               data-testid="structure-remove-field"
             >
               <Trash2Icon />
