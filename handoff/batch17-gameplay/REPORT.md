@@ -2,6 +2,8 @@
 
 Branch `agent/batch17-gameplay-h9t4`, cut from `main` at `700e0a72b3`. The last real commit is `d7855ddf71`. This file is in a handoff-only commit on top of it and is not for merging.
 
+**A second round follows at the end of this report** ("Second round"). It repairs two faults of the Move to repair below and replaces its rule for falling. The text up to there is the first round's, unchanged.
+
 **What to take:** the 36 commits from `7f40c2ba97` to `d7855ddf71`, in order. They are the 33 commits taken from `agent/feature-audit-gameplay-s10a` and three new ones: the repair of Move to (`4ff356f6d1`), one corrected sentence on the Movement page (`e83ce3d17f`) and one comment put back (`d7855ddf71`).
 
 **Unmerged work remains.** Nothing here is merged into `main`, and no pull request exists for this branch: the orchestrator consolidates it.
@@ -213,3 +215,117 @@ None needs an explicit limit. In the 21 test files the branch changes, the slowe
 - Two short scripts opened the installed Chromium outside the shared test queue, one at a time: one read whether the motion permission request exists, one read the rotation rates of a stand-in gyroscope. The second ran while the unit run was going. Neither is on the branch.
 - Four temporary unit tests ran through the queue and were removed afterwards: a tick by tick trace of a falling body while I wrote the repair, the height at which a Movement character leaves the ground, the top spin of a 2D body, and the commit's 2D lock test with its two calls taken out. None is on the branch.
 - Nothing is left running, and no change is uncommitted.
+
+# Second round
+
+Two faults in `4ff356f6d1` were reported and are repaired here, in three new commits on top of the first round's report. The rule below replaces the definition of falling under "The repair of `3ddf6c75bd`". The last real commit is now `f2986fd49e`.
+
+| Commit | What it does |
+| --- | --- |
+| `e375d9ba01` | The fall of a dynamic body is judged in game time, from the walk's first tick, and across new targets (fault 2, and rules 1 to 5). |
+| `b6ce4efef9` | A move of a dynamic body the crowd cannot take in ends as Failed once the body does not fall into reach (fault 1). |
+| `f2986fd49e` | One more test of the first commit's rule (point 5 below), and half a sentence on both pages. |
+
+**Unmerged work remains.** All three, and `2e9dde731b` and `4ff356f6d1` before them, are only on this branch and wait for the next batch.
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
+
+## The rule as built
+
+**At the destination.** The body is a Dynamic Rigid Body in a 3D Physics World on a Ground NavMesh, and its origin is further from the ground than max(Nav Agent Height, accept radius). It arrives at once when nothing pulls it toward that ground. Otherwise it arrives when it comes within that distance (it lands), or once either of these holds, in simulated seconds:
+
+- **At rest:** its height changed by less than 5 units a second in every tick over a quarter of a second.
+- **Out of time:** it reached no new lowest point, by 1 cm, for longer than `2 * sqrt(2 * h / pull)` and at least half a second. `h` is the query's reach of 4 m, or how high the body rose over its lowest point if that is more. At normal gravity that is 1.81 s.
+
+**Out of reach.** While the body has no crowd agent, the move waits as long as the same record says that it falls and the navmesh still lies ahead of the fall. Otherwise it ends: Failed on the graph node's On Finished, failure for the task, with one `nav.agent_off_navmesh` warning for each actor and session. The existing code and its message ("does not move because it is not standing on the NavMesh") say it, so I added none.
+
+**The record** (`packages/runtime/src/body-fall.ts`) starts in the walk's first tick, moves on once a tick whoever asks first, and passes to the actor's next walk. A tick that advances no simulated time changes nothing in it.
+
+**Where this goes beyond the ruling, and why.** Each has a test that fails without it.
+
+1. **The limit for rest is lower under weak gravity:** the smaller of 5 units a second and a sixteenth of what gravity adds in a second (at normal gravity 5 is the smaller one, down to about a twelfth of it). With a flat 5, a body that starts to fall with a Gravity Scale of 0.01 passes for resting for its first half second and arrives 3.3 m up.
+2. **`h` grows with the arc.** Taken literally, the time of an arc that stays within 4 m ends the move of a body that a launch pad throws 10 m up: it is 2.85 s in the air, so after 1.81 s it would fail in mid-air with a warning, where `main` waits for the landing and goes on. Within the reach the formula is the ruling's.
+3. **A body that falls past the navmesh ends.** It makes new lowest points for ever, so the test alone would let it wait for ever. The navmesh now tells its height range (`heightRange`, from its tiles), and the move fails once the body is more than 4 m below the lowest of it, or above the highest where gravity pulls up.
+4. **A body the full crowd has no place for ends the same way,** without a warning, as the Move to page says of every actor past 128. A dynamic one waited for ever.
+5. **Standing on the ground, or resting, starts the arc's time anew.** Otherwise a walk uphill of more than 1.81 s would use it up, and a jump at the top would arrive in the air.
+6. **A quarter second at rest counts from the end of the first slow tick.** A single tick can be longer than that (Time Dilation 8 at 30 frames a second) and span the top of a jump.
+
+An untracked Move to (no On Finished wired) warns but is not given up: as with a destination no route leads to, the actor goes on should it come into reach later.
+
+## What differs from `main` for a game that works today
+
+For the owner. On `main` a graph's Move to succeeds as soon as the actor is over the destination, at any height, even in mid-air. After these commits an actor with a Dynamic Rigid Body that is still coming down succeeds when it lands instead. A concrete case: a character that jumps onto its patrol point and plays an idle animation from On Finished starts that animation on the ground, up to the length of the jump later, no longer in the air. Actors without a Rigid Body, with a Kinematic one, in 2D and in Scene Layers are not touched. Actors that hover without gravity, walk on a high ledge or are held level by a script succeed in the same tick as on `main`. What can take longer is a body gravity pulls that keeps changing its height over the destination: the table shows how much. The one to know about is a hover made by setting the vertical speed to 0 each tick, or the height alone, with gravity left on. Such a body really sinks, about 16 units a second, so it succeeds only once it has sunk to its Nav Agent Height; a Gravity Scale of 0 makes it hover and succeed at once. Two moves that never ended on `main` now end as Failed with a warning: one of a body hovering or resting more than 4 m over the navmesh, and one of a body that fell out of the level. A game whose graph waits on such a move for ever will now run what follows On Finished. A Behaviour Tree's Move to only gains: it never succeeds later than on `main`, and it now ends in cases where it ran for ever. My recommendation is to take it as built: a body that arrives later had not come to a stop there, and a level one does not wait.
+
+Measured with a flight of 4 m at 3.5 m a second, 3 m over the ground (the climbing one starts 2.3 m up), on `main` and with these commits:
+
+| How the body is held | `main` | Now |
+| --- | --- | --- |
+| Gravity Scale 0 | tick 69 | tick 69 |
+| Walks on a ledge | tick 69 | tick 69 |
+| Its vertical speed undoes gravity each tick | tick 69 | tick 69 |
+| Its height set and its vertical speed set to 0 each tick | tick 69 | tick 69 |
+| Only its vertical speed set to 0 each tick (it sinks) | tick 69 | tick 294 |
+| Only its height set each tick (its speed grows and it sinks) | tick 69 | tick 294 |
+| Bobs up and down by 1 cm | tick 69 | tick 123 |
+| Bobs up and down by 13 cm | tick 69 | tick 132 |
+| Climbs at 1 m a second | tick 69 | tick 111 |
+
+A body that has only just come to rest, or whose Move to starts while it is already over the destination, arrives up to a quarter of a second and a tick later than on `main`.
+
+One gap is left, and I did not close it: a body that climbs for more than 1.81 s over ground that has no navmesh, further up than its Nav Agent Height, has used up its arc's time, so if it jumps right then it can arrive in the air. It needs all of that at once.
+
+## Tests
+
+"Before" is the first round's repair, `ba5d47d5de`; "`main`" is `700e0a72b3`. I ran the new test files against both in separate checkouts. Times are of one case here.
+
+| Test | Before | On `main` | Time |
+| --- | --- | --- | --- |
+| Graph: a launch carries a body over its destination; On Finished runs as it lands | fails: 50 ticks after the launch, in the air | fails: 20 ticks after it, in the air | 46 ms |
+| Task: the same | fails: 51 ticks after the launch, in the air | passes | 22 ms |
+| Graph: Time Dilation 0 for 120 ticks of a fall; On Finished runs as the body lands, once time runs again | fails: tick 49, 2.7 m up | fails: first tick | 38 ms |
+| Graph: the same with Time Dilation 0.005 | fails: tick 49 | fails: first tick | 42 ms |
+| Task: the same with Time Dilation 0 | fails: ends while time stands still | passes | 33 ms |
+| Graph: a body its script holds level with Gravity Scale 1 finishes in the tick of the same flight with Gravity Scale 0 | fails: tick 98 against 68 | passes | 63 ms |
+| Graph: a bobbing body finishes once the longest arc is over, 104 to 110 ticks after its lowest point | fails: after 75 | fails: after 43 | 35 ms |
+| Task: a body at rest on a shelf 3 m up, over a target that moves every tick, succeeds within 20 ticks | fails: running after 300 | fails: running after 300 | 17 ms |
+| Graph: a drone 5 m up, sent twice, finishes Failed twice, each in the tick after the move began, with one warning | fails: never | fails: never | 19 ms |
+| Graph: a body at rest on a ledge 5 m up finishes Failed after 15 to 20 ticks, with one warning | fails: never | fails: never | 20 ms |
+| Task: the drone fails at once and the ledge after 15 to 20 ticks, with one warning each; a body dropped from 6 m succeeds | fails: running after 300 | fails: running after 300 | 54 ms |
+| Graph: a body dropped from 6 m lands, walks off and arrives, without a warning | passes | passes | 35 ms |
+| Graph: a body launched 10 m up comes back and arrives, without a warning | passes | passes | 38 ms |
+| Graph: a body that falls past the navmesh finishes Failed 4 m below it, with one warning | fails: never | fails: never | 18 ms |
+| Graph: a body that lands when 128 others fill the crowd finishes Failed, without a warning | fails: never | fails: never | 79 ms |
+| Graph: a body that starts to fall under a hundredth of gravity finishes as it lands | passes | fails: first tick, 3.3 m up | 69 ms |
+| `body-fall.test.ts`: every free arc counts as falling to its end, for five strengths of gravity, six lengths of tick and four heights | new code | new code | 8 ms |
+| `body-fall.test.ts`: a jump has its whole time after a longer walk uphill, and after a rest | new code | new code | under 1 ms each |
+| `body-fall.test.ts`: gravity that pulls up; a body that only rises ends after 1.8 to 1.9 s | new code | new code | under 1 ms each |
+| `recast-backend.test.ts`: the navmesh knows its height range, with and without a tile cache | new code | new code | 6 and 12 ms |
+
+Where a test could not fail on the old code, I made the new code wrong in the way it guards against, and it failed:
+
+- The drop from 6 m fails when a body out of reach ends at once instead of waiting for its fall.
+- The launch 10 m up fails with the arc's time taken literally: Failed with a warning, in the air.
+- The hundredth of gravity fails with a flat 5 units a second: Success at 3.3 m up. So does the test of the free arcs.
+- The free arcs also fail when the first slow tick counts, and the two jumps when standing or resting does not start the arc anew.
+
+The six cases of the first round still pass, unchanged. None of the new cases needs an explicit limit.
+
+## Checks of the second round
+
+On `b6ce4efef9` unless the row says otherwise. `f2986fd49e` after it adds one test and half a sentence to two pages.
+
+| Check | Scope | Result |
+| --- | --- | --- |
+| Unit tests | 150 files by explicit path: every test of the navigation package, the runtime tests that use navigation, Behaviour Trees, Rigid Bodies or Time Dilation, the editor's, player's and other packages' tests that use navigation, the documentation page tests, and the three fixed files | 3,649 passed, 31 skipped, none failed |
+| Unit tests again | On `f2986fd49e`: `body-fall.test.ts`, the node page and heading tests, and the three fixed files | Pass |
+| Unit tests again | On the same content before that commit's page wording: the four changed test files | 153 passed |
+| Type checks | The navigation and runtime packages, the player, the editor's four programs; the runtime package again with the last test | Pass |
+| eslint | The 10 code files this round changes | Pass |
+| `pnpm test:tooling` | All tooling contracts | 283 passed |
+| `node scripts/check-public-hygiene.mjs` | Tracked files, and the added lines and messages of every commit from `main` on, this report's included | No violations |
+| `node scripts/chunk-cycles.mjs` | The build the browser run made | No chunk import cycles |
+| Browser specs | `p11-ai` and `movement-navigation`, with the installed Chromium as in the first round | 6 passed, none flaky |
+
+Not run: the unfiltered unit suite, coverage, the other browser specs and anything on a device. The skipped unit tests are skipped by the files themselves; one file of the 150, the tick cost benchmark, runs only on request.
+
+The measurements above came from a temporary unit test in the two separate checkouts, which are removed. Nothing is left running, and no change is uncommitted.
