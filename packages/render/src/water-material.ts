@@ -1,5 +1,7 @@
+import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Scene } from "@babylonjs/core/scene";
 import { UNITS_PER_METRE, type WaterDefinition } from "@haptic/core";
 import type { WaterRemovalCandidate } from "./water-scene-state";
 import { WATER_REMOVAL_SLOTS } from "./water-shader-chunks";
@@ -89,18 +91,26 @@ export const WATER_REMOVAL_SHAPE_UNIFORMS = Array.from({ length: WATER_REMOVAL_S
 export const WATER_REMOVAL_BOUNDS_UNIFORMS = ["hapticWaterRemovalCentre", "hapticWaterRemovalReach"] as const;
 export const WATER_REMOVAL_UNIFORMS = Array.from({ length: WATER_REMOVAL_SLOTS }, (_, i) => `hapticWaterRemoval${i}`);
 
+/** Whether `entry` is wholly outside the view being drawn. */
+function outOfView(planes: readonly Plane[] | undefined, entry: WaterRemovalCandidate): boolean {
+  if (planes) for (const plane of planes) if (plane.dotCoordinate(entry.position) < -entry.radius) return true;
+  return false;
+}
+
 /**
- * The nearest `WATER_REMOVAL_SLOTS` of the render's enabled removal volumes (`WaterBindingData.removals`) that reach
- * `mesh`'s bounds, nearest first, into `selected`; `gaps` is scratch of `WATER_REMOVAL_SLOTS + 1`. By insertion into
- * the slots: no per-render arrays. The Water Cut block cuts these volumes.
+ * The `WATER_REMOVAL_SLOTS` of the render's enabled removal volumes (`WaterBindingData.removals`) nearest the eye of
+ * the view being drawn, of those in it that reach `mesh`'s bounds, nearest first, into `selected`; `gaps` is scratch of
+ * `WATER_REMOVAL_SLOTS + 1`. By insertion into the slots: no per-render arrays. The Water Cut block cuts these volumes.
  */
-export function selectWaterRemovals(removals: readonly WaterRemovalCandidate[], mesh: AbstractMesh | null | undefined, selected: WaterRemovalCandidate[], gaps: Float64Array): void {
+export function selectWaterRemovals(scene: Scene, removals: readonly WaterRemovalCandidate[], mesh: AbstractMesh | null | undefined, selected: WaterRemovalCandidate[], gaps: Float64Array): void {
   selected.length = 0;
   if (removals.length === 0) return;
-  const center = mesh?.getBoundingInfo().boundingSphere;
+  const reach = mesh?.getBoundingInfo().boundingSphere;
+  const eye = scene._forcedViewPosition ?? scene.activeCamera?.globalPosition, planes = scene.frustumPlanes as readonly Plane[] | undefined;
   for (const entry of removals) {
-    const gap = center ? Vector3.Distance(center.centerWorld, entry.position) - entry.radius - center.radiusWorld : 0;
-    if (gap > 0) continue;
+    if (reach && Vector3.Distance(reach.centerWorld, entry.position) > entry.radius + reach.radiusWorld) continue;
+    if (outOfView(planes, entry)) continue;
+    const gap = eye ? Vector3.Distance(eye, entry.position) - entry.radius : 0;
     let at = selected.length;
     while (at > 0 && gaps[at - 1]! > gap) at--;
     if (at >= WATER_REMOVAL_SLOTS) continue;

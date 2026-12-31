@@ -40,7 +40,7 @@ Add these from **Place Actors > Water**, or with **Add Component > Water**.
 | [Water River](../components/water-river.md) | A path with a flowing current. |
 | [Water Puddle](../components/water-puddle.md) | A shallow oval with small ripples. |
 | [Global Water Volume](../components/global-water-volume.md) | Water to the horizon, with detail that follows the camera. |
-| [Water Removal Volume](../components/water-removal-volume.md) | Removes water inside a box, sphere, cylinder or capsule, such as inside a boat hull. Each water body draws the holes of up to four. |
+| [Water Removal Volume](../components/water-removal-volume.md) | Removes water inside a box, sphere, cylinder or capsule, such as inside a boat hull. Each water body draws the four in view nearest the camera. |
 
 Common settings:
 
