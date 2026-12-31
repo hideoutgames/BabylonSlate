@@ -38,12 +38,6 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | Margin | Border around the sheet, in pixels. |
 | Spacing | Gap between tiles, in pixels. |
 
-### A sheet at another resolution
-
-Tiles are cut in pixels, and importing a sheet over its own does not change **Tile Width**, **Tile Height**, **Margin** or **Spacing**. Each tile stays a rectangle of as many pixels as before, so on a sheet drawn at twice the resolution it shows a quarter of its picture, and the numbers after the first row stand for other tiles.
-
-Set **Tile Width** and **Tile Height** for the new size, here twice the old ones, and choose **Confirm Tile Size**. Scale **Margin** and **Spacing** the same way. Every number is its old tile again, with its collision shapes, animation and autotile, and maps draw the sharper sheet as large in the scene as before.
-
 **Selected Tile**
 
 | Setting | Description |
@@ -53,6 +47,12 @@ Set **Tile Width** and **Tile Height** for the new size, here twice the old ones
 | Frame Duration | Length of each animation frame. Default 100. |
 
 **Collision**: the selected tile drawn large with its collision shapes, and the list of shapes with **Add Shape**. A box over the whole tile makes it a solid tile, which merges with solid neighbours on a Tilemap. See [Collision shapes](../2d/index.md#collision-shapes).
+
+### A sheet at another resolution
+
+Tiles are cut in pixels, and importing a sheet over its own does not change **Tile Width**, **Tile Height**, **Margin** or **Spacing**. Each tile stays a rectangle of as many pixels as before, so on a sheet drawn at twice the resolution it shows a quarter of its picture, and the numbers after the first row stand for other tiles.
+
+Set **Tile Width** and **Tile Height** for the new size, here twice the old ones, and choose **Confirm Tile Size**. Scale **Margin** and **Spacing** the same way. Every number is its old tile again, with its collision shapes, animation and autotile, and maps draw the sharper sheet as large in the scene as before.
 
 ## Autotiles
 
