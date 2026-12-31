@@ -22,5 +22,6 @@ Unloads a Scene Streaming Actor's Scene and waits until it is gone, pausing the 
 ## Notes
 
 - Game simulation is paused until the Scene is unloaded, then **Then** runs.
+- When nothing is loaded, **Then** runs at once.
 - If the unload fails, an error is logged and the graph stops at this node without running **Then**.
 - Latent: the nodes after it run once the Scene has unloaded.

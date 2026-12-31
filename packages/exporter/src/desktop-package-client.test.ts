@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { packageDesktopGameInBackground, zipExportInBackground, type DesktopPackageWorkerHandle } from "./desktop-package-client";
-import { runDesktopPackage, type DesktopPackageReply, type DesktopPackageRequest } from "./desktop-package-protocol";
+import { desktopPackageFailure, runDesktopPackage, type DesktopPackageReply, type DesktopPackageRequest } from "./desktop-package-protocol";
 import type { DesktopGamePackageInput } from "./native-desktop";
 
 function input(overrides: Partial<DesktopGamePackageInput> = {}): DesktopGamePackageInput {
@@ -37,7 +37,7 @@ class FakeWorker implements DesktopPackageWorkerHandle {
     }
     void runDesktopPackage(request).then(
       ({ fileName, bytes }) => this.reply({ ok: true, fileName, bytes }),
-      (error: Error) => this.reply({ ok: false, error: error.message }),
+      (error: unknown) => this.reply(desktopPackageFailure(error)),
     );
   }
   private reply(data: DesktopPackageReply) {
@@ -77,6 +77,15 @@ describe("packageDesktopGameInBackground", () => {
     await expect(packageDesktopGameInBackground({ kind: "linux-deb", input: input() }, () => crashed))
       .rejects.toThrow("Packaging failed: out of memory");
     expect(crashed.terminated).toBe(true);
+  });
+
+  it("keeps the ZIP library's error code across the worker, and gives a packager's own error none", async () => {
+    // A ZIP holds file names of up to 65,535 bytes.
+    await expect(zipExportInBackground(new Map([["a".repeat(65_536), strToU8("x")]]), "game.zip", () => new FakeWorker()))
+      .rejects.toMatchObject({ message: "filename too long", code: 11 });
+    const own = await packageDesktopGameInBackground({ kind: "windows-zip", input: input({ target: "windows-x64" }) }, () => new FakeWorker()).catch((error: unknown) => error);
+    expect(own).toBeInstanceOf(Error);
+    expect(own).not.toHaveProperty("code");
   });
 
   it("packages in-process where there is no Worker", async () => {

@@ -88,7 +88,7 @@ describe("suggestConsoleCompletions", () => {
     const registry = createCommandRegistry();
     expect(
       suggestConsoleCompletions("quality resolution ", registry.list()),
-    ).toEqual(["choice=", "low", "medium", "high", "ultra", "reset", "scale"]);
+    ).toEqual(["choice=", "low", "medium", "high", "ultra", "reset", "scale", "pixelArtSamples"]);
     expect(
       suggestConsoleCompletions("quality water refr", registry.list()),
     ).toEqual(["refraction", "refractionScale"]);

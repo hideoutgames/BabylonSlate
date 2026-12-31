@@ -362,6 +362,8 @@ class ScenePortals {
       const link = links ? links.get(surface.key) : surface.link;
       const target = link ? this.byKey.get(link) : undefined;
       surface.target = surface.frame && target?.frame ? target : null;
+      // One that leads nowhere is black: only an open way keeps its last picture.
+      if (!surface.target && surface.lastPicture) this.keepLast(surface, null, Infinity);
     }
   }
 

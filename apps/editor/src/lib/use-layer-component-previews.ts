@@ -14,9 +14,7 @@ import { classParentLookup } from "./content-browser-helpers";
 import { layerComponentPreviews } from "./layer-component-previews";
 import { sceneLayerPreviewClasses } from "./scene-layer-nested-preview";
 import { useClassGraphs } from "./use-class-graphs";
-import { useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
-
-const SCENE_LAYER_KINDS = ["scene-layer"] as const;
+import { SCENE_LAYER_DOCUMENT_KINDS, useOpenDocumentsOfKinds } from "./use-open-documents-of-kinds";
 
 /** A Scene Layer document as a tab holds it (its editor Scene) or as storage does. */
 function sceneLayerOf(content: unknown): SerializedSceneLayer | null {
@@ -33,7 +31,7 @@ export function useLayerComponentPreviews(actors: readonly SerializedActor[] | n
   const { assetRegistry, registryEpoch } = useRegistryState();
   const { loadAssetDocument } = useDocumentActions();
   const classGraphs = useClassGraphs();
-  const openLayers = useOpenDocumentsOfKinds(SCENE_LAYER_KINDS);
+  const openLayers = useOpenDocumentsOfKinds(SCENE_LAYER_DOCUMENT_KINDS);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, SerializedSceneLayer | null>>(new Map());
   const loading = useRef(new Set<string>());
   const mounted = useRef(true);

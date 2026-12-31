@@ -40,7 +40,7 @@ describe("SceneLayer controls", () => {
     const events: SceneLayerControlEvent[] = [];
     const input = new UIControls2DInput(() => compositor.layers(), () => ({ width: 800, height: 450 }), event => events.push(event));
     const hits = (x = 400, y = 225) => walkOverlayPointerHits(compositor.pickHits(x, y)).targets;
-    const key = (key: string, shiftKey = false) => input.keyDown({ key, shiftKey, preventDefault() {}, stopPropagation() {} });
+    const key = (key: string, shiftKey = false, repeat = false) => input.keyDown({ key, shiftKey, repeat, preventDefault() {}, stopPropagation() {} });
     return { layer, compositor, binding, command, root, visual, input, hits, events, key };
   }
 
@@ -54,8 +54,54 @@ describe("SceneLayer controls", () => {
     input.move(1, 400, -500);
     input.release(1);
     expect(events.filter(event => event.action === "commit")).toEqual([
-      { layerId: "controls", actorGuid: "control-actor", componentId: "control", action: "commit", value: 10 },
+      { layerId: "controls", actorGuid: "control-actor", componentId: "control", action: "commit", value: 10, serial: expect.any(Number) },
     ]);
+  });
+
+  it("keeps the focus where the player put it last while the simulation still answers the press before", () => {
+    const { layer, binding, command, visual: first, input, events } = setup("2DCheckboxComponent");
+    binding.liveSlots.add(2);
+    applyAssignMesh(layer.scene, binding, { ...command, slotId: 2, actorGuid: "second-actor", parts: [{ ...command.parts![0]!, componentId: "second" }] });
+    const second = uiControl2DMesh(binding.meshes.get(2)!.getChildMeshes().find(child => uiControl2DMesh(child))!)!;
+    const press = (visual: typeof first, actorGuid: string, componentId: string) => {
+      input.down(1, [{ layerId: "controls", actorGuid, componentId, controlMeshName: visual.mesh.name } as never], 400, 225); input.release(1, true);
+    };
+    press(first, "control-actor", "control"); press(second, "second-actor", "second");
+    const left = events.find(event => event.action === "blur")!;
+    expect([left.componentId, first.focused, second.focused]).toEqual(["control", false, true]);
+    // The simulation goes through both presses in turn.
+    input.syncFocus(first.mesh, true); input.syncFocus(first.mesh, false); input.syncValue(first.mesh, left.serial);
+    expect([first.focused, second.focused]).toEqual([false, true]);
+    // What a graph asks for after that counts.
+    input.syncFocus(first.mesh, true);
+    expect([first.focused, second.focused]).toEqual([true, false]);
+  });
+
+  it.each([
+    ["2DNumericInputComponent", { value: 0 }, "value"], ["2DSliderComponent", { value: 0 }, "value"], ["2DDropdownComponent", { options: ["a", "b", "c", "d"], selectedIndex: 0 }, "selectedIndex"],
+  ] as const)("keeps every step of quick arrow presses on a %s while the simulation's answers to earlier ones arrive", (classId, start, shown) => {
+    const { visual, input, hits, events, key } = setup(classId, start);
+    input.down(1, hits(380), 380, 225); input.release(1);
+    if (visual.expanded) { input.down(1, hits(380), 380, 225); input.release(1); }
+    const say = (value: number, answers?: number) => {
+      visual.update({ classId, properties: { ...visual.properties, [shown]: value } });
+      input.syncValue(visual.mesh, answers);
+    };
+    say(0, events.filter(event => event.value !== undefined).at(-1)?.serial);
+    events.length = 0;
+    const value = () => visual.properties[shown];
+    key("ArrowRight"); key("ArrowRight");
+    const sent = events.filter(event => event.action === "commit").map(event => event.serial!);
+    // The answer to the first press, and what the simulation sent with it, are older than the second.
+    say(1); say(1, sent[0]);
+    expect(value()).toBe(2);
+    key("ArrowRight");
+    expect([value(), events.at(-1)!.value]).toEqual([3, 3]);
+    // Once it has heard everything its word counts: a graph took the last step back.
+    say(2, events.at(-1)!.serial);
+    expect(value()).toBe(2);
+    say(1);
+    expect(value()).toBe(1);
   });
 
   it("drags through a moved, turned and zoomed layer camera", () => {
@@ -163,6 +209,17 @@ describe("SceneLayer controls", () => {
     expect(visual.properties.checked).toBe(classId === "2DRadioButtonComponent");
   });
 
+  it.each(["2DCheckboxComponent", "2DToggleComponent", "2DRadioButtonComponent", "2DDropdownComponent", "2DSliderComponent"])("acts once on a held Space or Enter on a focused %s, and repeats a held arrow on values", classId => {
+    const { input, visual, events, key } = setup(classId, { options: ["a", "b", "c"], selectedIndex: 0, value: 3 });
+    input.syncFocus(visual.mesh, true);
+    const hold = (name: string) => { events.length = 0; key(name); expect([key(name, false, true), key(name, false, true)]).toEqual([true, true]); return events.map(event => event.action); };
+    const once = [...{ "2DDropdownComponent": ["expand"], "2DSliderComponent": [] }[classId] ?? ["change", "commit"], "activate"];
+    expect(hold("Enter")).toEqual(once);
+    if (classId === "2DDropdownComponent") { hold("ArrowDown"); expect(visual.properties.selectedIndex).toBe(2); }
+    if (classId === "2DSliderComponent") { hold("ArrowRight"); expect(visual.properties.value).toBe(6); }
+    if (once.length === 3) expect(visual.properties.checked).toBe(true);
+  });
+
   it("keeps a Toggle's knob inside a Toggle that is taller than wide", () => {
     const { visual } = setup("2DToggleComponent", { width: 0.4 });
     const [track, thumb] = ["track", "thumb"].map((role) => visual.surfaces.find((part) => part.role === role)!.mesh);
@@ -262,7 +319,7 @@ describe("SceneLayer controls", () => {
     input.syncExpanded(visual.mesh, false);
     expect([visual.expanded, events]).toEqual([false, []]);
     for (const press of ["Enter", "Escape", " ", " "]) key(press);
-    expect(events.map(({ action }) => action)).toEqual(["expand", "collapse", "expand", "collapse"]);
+    expect(events.map(({ action }) => action)).toEqual(["expand", "activate", "collapse", "expand", "activate", "collapse", "activate"]);
   });
 
   it("reports that Escape closes something only while the focused Dropdown is open", () => {
@@ -301,6 +358,33 @@ describe("SceneLayer controls", () => {
     input.syncFocus(visual.mesh, false);
     expect(key("ArrowRight")).toBe(false);
     expect(events.some(event => event.action === "focus" || event.action === "blur")).toBe(false);
+  });
+
+  it("lets pointers pass a Not Hit-Testable control, its open list included, also after a script changes its value", () => {
+    const { layer, binding, command, visual, hits } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
+    visual.setExpanded(true);
+    expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([1, 1]);
+    applyAssignMesh(layer.scene, binding, { ...command, hitTest: "ignore", notHitTestable: true });
+    applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, selectedIndex: 1 } } });
+    expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([0, 0]);
+    applyAssignMesh(layer.scene, binding, command);
+    expect(hits()).toHaveLength(1);
+  });
+
+  it("works by pointer on a control the simulation gives no focus, which draws unfocused and leaves the keys to the game", () => {
+    const { visual, input, key, events, hits } = setup("2DDropdownComponent", { options: ["a", "b"], selectedIndex: 0 });
+    const tap = (y: number) => { input.down(1, hits(400, y), 400, y); input.refuseFocus(visual.mesh); input.release(1, false, 400, y); };
+    tap(225);
+    expect([visual.expanded, visual.focused, input.escapeCloses()]).toEqual([true, false, false]);
+    expect([" ", "Enter", "ArrowDown", "Home", "Escape", "Tab"].map((name) => key(name))).toEqual([false, false, false, false, false, false]);
+    tap(275);
+    expect([visual.expanded, visual.properties.selectedIndex]).toEqual([false, 1]);
+    // A press asks again, and draws no focus before the answer.
+    input.down(2, [], 0, 0); input.syncValue(visual.mesh, events.at(-1)!.serial); events.length = 0;
+    input.down(1, hits(), 400, 225);
+    expect([events.map(({ action }) => action), visual.focused]).toEqual([["focus"], false]);
+    input.syncFocus(visual.mesh, true);
+    expect([visual.focused, key("ArrowLeft"), visual.properties.selectedIndex]).toEqual([true, true, 0]);
   });
 
   it("changes a value without swapping the Material a part draws, and draws the part plainly once that Material is gone", () => {

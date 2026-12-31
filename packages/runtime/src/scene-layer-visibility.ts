@@ -4,6 +4,7 @@ import {
 } from "@haptic/core";
 import { Actor, ActorComponent } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
+import { actorHoldingBox } from "./scene-layer-layout-inputs";
 
 /**
  * Scene Layer element Visibility in Play (`overlay-visibility.ts`). A Scene Layer actor and a 2D component store it in
@@ -30,18 +31,28 @@ export function writeLayerVisibility(owner: Actor | ActorComponent, state: Overl
   write("visibility", stored);
 }
 
+/** Whether `parent` lets its child actor `child` take input by Visibility: neither it nor the box of its that holds the child, with what that is in, is Not Hit-Testable (Self and All Children). */
+export function layerParentHoldsInput(parent: Actor, child: Actor): boolean {
+  if (!overlayVisibilityChildrenHitTestable(layerVisibilityOf(parent))) return false;
+  const box = actorHoldingBox(parent, child);
+  return !box || overlayVisibilityChildrenHitTestable(layerVisibilityOf(box)) && heldComponentTakesInput(box);
+}
+
 /**
  * Whether a Scene Layer actor's own visuals take pointer input by Visibility (as the layout's `hitTestable`): it is
- * Visible, and no actor holding it is Not Hit-Testable (Self and All Children), Hidden or Collapsed.
+ * Visible, and nothing holding it (its parent actors and the boxes of theirs it is in) is Not Hit-Testable (Self and
+ * All Children), Hidden or Collapsed.
  */
 export function layerActorTakesPointer(actor: Actor, findActor: (guid: string) => Actor | undefined): boolean {
   if (!overlayVisibilitySelfHitTestable(layerVisibilityOf(actor))) return false;
   const seen = new Set<Actor>([actor]);
+  let child = actor;
   for (let parentId = actorParentGuid(actor); parentId;) {
     const parent = findActor(parentId);
     if (!parent || seen.has(parent) || parent.sceneLayerId !== actor.sceneLayerId) break;
-    if (!overlayVisibilityChildrenHitTestable(layerVisibilityOf(parent))) return false;
+    if (!layerParentHoldsInput(parent, child)) return false;
     seen.add(parent);
+    child = parent;
     parentId = actorParentGuid(parent);
   }
   return true;
@@ -49,7 +60,11 @@ export function layerActorTakesPointer(actor: Actor, findActor: (guid: string) =
 
 /** Whether a 2D component takes pointer input and focus by Visibility: it is Visible and no component holding it is Not Hit-Testable (Self and All Children). */
 export function layerComponentTakesInput(component: ActorComponent): boolean {
-  if (!overlayVisibilitySelfHitTestable(layerVisibilityOf(component))) return false;
+  return overlayVisibilitySelfHitTestable(layerVisibilityOf(component)) && heldComponentTakesInput(component);
+}
+
+/** Whether no component `component` is attached under is Not Hit-Testable (Self and All Children). */
+function heldComponentTakesInput(component: ActorComponent): boolean {
   const seen = new Set<ActorComponent>([component]);
   for (let parentId = component.parentId; parentId;) {
     const parent = component.owner?.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);

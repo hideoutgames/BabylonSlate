@@ -26,6 +26,7 @@ When you disable a plugin, its assets leave the project: they disappear from the
 
 1. In **Project Settings > Plugins**, choose **New Plugin**.
 2. Enter a **Display Name** and choose **Create**.
+3. Turn the plugin on with its switch. A new plugin starts off, and its folder shows in the Content Browser only while it is on.
 
 Haptic creates the plugin's folder and turns on **Show Plugin Content**. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
 
@@ -41,7 +42,7 @@ Choose **Open** on a plugin to edit its settings in the **Inspector**.
 | Display Name, Version, Author, Category, Description | How the plugin is listed. |
 | Icon Key | The icon shown next to its name. **Default** clears it. |
 | Experimental, Beta | Maturity flags shown as badges. |
-| Enabled by Default | Whether new projects turn it on. |
+| Enabled by Default | Whether a project has the plugin on until you use its switch there. |
 | Editor Utility Objects | Classes from the plugin that run in the editor while it is enabled. See [Editor Scripting](../scripting/editor-scripting.md). |
 | Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. A dependency that is not in the project shows its GUID and **Missing Plugin**. |
 

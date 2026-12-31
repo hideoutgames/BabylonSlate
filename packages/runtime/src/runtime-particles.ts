@@ -1,7 +1,8 @@
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { ParticleParameterCatalog, ParticleParameterCatalogEntry } from "@haptic/core";
 
-type ComponentState = { playing: boolean; generation: number };
+/** `ended`: its latest Play was reported over, so nothing of it is left to report. */
+type ComponentState = { playing: boolean; generation: number; ended?: boolean };
 type PlaybackEnded = Extract<ControlMessage, { type: "particlePlaybackEnded" }>;
 
 const valueKey = (actorGuid: string, componentId: string) => `${actorGuid}\n${componentId}`;
@@ -107,6 +108,7 @@ export class RuntimeParticles {
     } else if (command.type === "setParticlePlaying") {
       for (const [, state] of this.components(command.actorGuid, command.componentId)) {
         state.playing = command.playing;
+        if (command.playing) state.ended = false;
         if (command.playing && command.generation !== undefined) state.generation = command.generation;
       }
     } else if (command.type === "activeScene") {
@@ -128,7 +130,13 @@ export class RuntimeParticles {
     const state = this.component(message.actorGuid, message.componentId);
     if (!state || message.generation < state.generation) return false;
     state.playing = false;
+    state.ended = true;
     return true;
+  }
+
+  /** Whether the component's latest Play is over, its last particles gone: a Stop would report nothing. */
+  hasEnded(actorGuid: string, componentId: string): boolean {
+    return this.component(actorGuid, componentId)?.ended === true;
   }
 
   /** True while the component (or, without `componentId`, any ParticleComponent of the actor) plays. */

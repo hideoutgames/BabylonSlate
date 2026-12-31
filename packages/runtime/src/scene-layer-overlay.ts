@@ -8,6 +8,7 @@ import {
   isOverlayScrollClass,
   isUIControl2DClass,
   isVirtualizedOverlayClass,
+  OVERLAY_NAMED_SLOT_CLASS_ID,
   overlayLayoutKey,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
@@ -163,6 +164,11 @@ export class SceneLayerOverlay {
   private spawnDepth = 0;
   private readonly deps: SceneLayerOverlayDeps;
   private readonly host: SceneLayerOverlayHost;
+  /**
+   * Answers the `blur` under way, between the loss of the focus, which the view knows, and On Focus Leave, which may give
+   * the focus back: that the view must hear.
+   */
+  private answerBlur: (() => void) | null = null;
 
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
@@ -222,7 +228,10 @@ export class SceneLayerOverlay {
           if (slotId !== undefined) host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
             uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
         }
-        if (event === "onFocusLeave") uiControls.noteList(component, false);
+        if (event === "onFocusLeave") {
+          uiControls.noteList(component, false);
+          this.answerBlur?.();
+        }
         if (event === "onFocusActivate") uiControls.activate(component);
         if (event === "onFocusEnter" || event === "onFocusLeave") this.buttons.note(component);
         host.scripts().invokeEvent(actor.classId, event, actor, {}, component.guid);
@@ -385,7 +394,7 @@ export class SceneLayerOverlay {
     this.buttonHelpers.noteSlot(actor);
   }
 
-  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
+  /** A write changed the Opacity of a layer actor's component, or what holds the actor or its children (a Slot Name): the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
   }
@@ -431,7 +440,9 @@ export class SceneLayerOverlay {
   /** Lay a layer out for the view it shows now; false when nothing its layout reads changed. */
   private layOut(layer: SceneLayer): boolean {
     const view = this.viewBounds(layer);
-    const safeAreaInsets = {
+    // A panel in the world (a Layer Component's Space unless it is Screen) has no notch: the insets are the screen's.
+    const inWorld = layer.ownerComponent !== null && layer.ownerComponent.getVariable("space") !== "screen";
+    const safeAreaInsets = inWorld ? { left: 0, right: 0, top: 0, bottom: 0 } : {
       left: this.safeAreaInsetsPixels.left * view.width / this.canvasWidth,
       right: this.safeAreaInsetsPixels.right * view.width / this.canvasWidth,
       top: this.safeAreaInsetsPixels.top * view.height / this.canvasHeight,
@@ -584,22 +595,38 @@ export class SceneLayerOverlay {
     }
   }
 
+  /**
+   * What the player did to a form control in the view. Refused in Scene Only, by the host (`refused`) and while the
+   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for.
+   */
   control(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
     const actor = this.deps.world.findActor(message.actorGuid);
     if (!actor || actor.destroyed || actor.sceneLayerId !== message.layerId || !actor.sceneLayerId) return;
     const component = actor.components.find((entry) => entry.guid === message.componentId || entry.sourceId === message.componentId);
     if (!component || component.destroyed || !isInteractiveUIControl2DClass(component.classId)) return;
-    // Also while the game is paused, which closes the list in the view.
+    // The view did it already, also as it lost the input: a pause and Scene Only close the list there.
     if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
-    if (this.deps.admission.canTickActor(actor)) {
-      if (message.action === "focus") this.focus.setFocus(component);
-      else if (message.action === "blur") this.focus.clearFocus(component);
-      else this.deps.uiControls.input(component, message);
+    const takes = !message.refused && this.deps.layersTakeInput() && this.deps.admission.canTickActor(actor);
+    const say = (state: { focusRefused?: true; answers?: number }) => {
+      const slotId = component.destroyed ? undefined : this.host.slot(actor);
+      if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
+        uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...state });
+    };
+    // Once: after every update the value, text or blur caused, as the view ignores what it hears of it until then.
+    let answered = message.serial === undefined;
+    const answer = () => { if (!answered) { answered = true; say({ answers: message.serial }); } };
+    if (message.action === "focus") {
+      // The view drew it as focused at the press.
+      if (!(takes && this.focus.setFocus(component)) && this.focus.getFocused() !== component) say({ focusRefused: true });
+    } else if (takes) {
+      if (message.action === "blur") {
+        this.answerBlur = answer;
+        try { this.focus.clearFocus(component); } finally { this.answerBlur = null; }
+      } else if (message.action === "activate") {
+        if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
+      } else this.deps.uiControls.input(component, message);
     }
-    // After every update the text caused, refused or not: the view ignores what it hears of a text until then.
-    const slotId = message.serial === undefined || component.destroyed ? undefined : this.host.slot(actor);
-    if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, answers: message.serial });
+    answer();
   }
 
   pointer(message: Extract<ControlMessage, { type: "sceneLayerPointer" }>): void {
@@ -653,6 +680,7 @@ export class SceneLayerOverlay {
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
     if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
+    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
       this.applyLayouts();
@@ -721,15 +749,15 @@ export class SceneLayerOverlay {
     return true;
   }
 
-  /** End Editing: the host confirms the edit as Enter does, so the text arrives as a commit and the field keeps the focus. */
+  /** End Editing: the host confirms the edit as Enter does, if it is editing the field, so the text arrives as a commit. A field edited by a tap need not have the focus. */
   endEditing(target: unknown): void {
-    if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && this.focus.getFocused() === target) this.emitEditing(target, "end");
+    if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && !target.destroyed) this.emitEditing(target, "end");
   }
 
   private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
     const slotId = component.owner ? this.host.slot(component.owner) : undefined;
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, focused: true, editing });
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? { focused: true } : {}), editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */
@@ -864,7 +892,10 @@ export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostD
   "switchSceneLayerActor" | "getCurrentSceneLayerActor" | "setFocusTarget" | "clearFocusTarget" | "beginTextEditing" | "endTextEditing" | "requestSceneLayerLayout" | "sceneLayerLayoutRect" | "convertCanvasLocation" | "sceneLayerScrollOffset"> {
   const { overlay } = deps;
   return {
-    requestSceneLayerLayout: () => { overlay.requestLayouts(); },
+    requestSceneLayerLayout: (slotted) => {
+      if (slotted) overlay.noteOpacity(slotted);
+      overlay.requestLayouts();
+    },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),
     convertCanvasLocation: (target, location, drawn) => overlay.convertCanvasLocation(target, location, drawn),
     sceneLayerScrollOffset: (component) => overlay.scrollOffset(component),

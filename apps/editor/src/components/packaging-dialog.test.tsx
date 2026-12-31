@@ -247,9 +247,9 @@ it("explains a failed package and lets you try again", async () => {
   expect(screen.getByTestId("packaging-package").hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("progressbar")).toBeTruthy();
 
-  await act(async () => { reject(new Error("zip failed")); });
+  await act(async () => { reject(new Error("The player could not be read.")); });
 
-  expect(screen.getByTestId("packaging-error").textContent).toBe("Could not build the zip. Try again.");
+  expect(screen.getByTestId("packaging-error").textContent).toBe("The player could not be read.");
   expect(screen.getByTestId("packaging-package").hasAttribute("disabled")).toBe(false);
   expect(screen.queryByRole("progressbar")).toBeNull();
 });

@@ -23,7 +23,7 @@ Water components without an asset draw the project's [Water Style](#water-style)
 | **Storm** | Dark, steep seas streaked with foam. |
 | **Murky** | Still green-brown water that hides its bottom, for rivers and swamps. |
 
-- A style fills in every setting a [Water](../assets/water.md) asset leaves at its default: colors, clarity, foam, roughness and, unless you turn it off, the waves. A value you change on the asset wins over the style's. In the Water asset's **Inspector**, a row says what the style gives it.
+- A style fills in every setting a [Water](../assets/water.md) asset leaves at its default: colors, clarity, foam, roughness and, unless you turn it off, the waves. A value you change on the asset wins over the style's. In the Water asset's **Inspector**, a row says what the style gives it. Typing exactly the default leaves the value to the style: for that look, type one just beside it, such as 0.51 for 0.5.
 - **Waves From Style** also takes wave height, length and shape from the style. Floating objects and queries follow those waves. Turn it off to change only the look.
 - A Water asset with a **Custom Material** keeps that Material's shading. It still takes the style's colors and waves.
 - A style changes the water, not the weather. For **Storm**, also darken the sky, lower the Directional Light's intensity and add fog; under a clear blue sky the water looks out of place.
@@ -40,7 +40,7 @@ Add these from **Place Actors > Water**, or with **Add Component > Water**.
 | [Water River](../components/water-river.md) | A path with a flowing current. |
 | [Water Puddle](../components/water-puddle.md) | A shallow oval with small ripples. |
 | [Global Water Volume](../components/global-water-volume.md) | Water to the horizon, with detail that follows the camera. |
-| [Water Removal Volume](../components/water-removal-volume.md) | Removes water inside a box, sphere, cylinder or capsule, such as inside a boat hull. |
+| [Water Removal Volume](../components/water-removal-volume.md) | Removes water inside a box, sphere, cylinder or capsule, such as inside a boat hull. Each water body draws the holes of up to four. |
 
 Common settings:
 
@@ -49,7 +49,7 @@ Common settings:
 | **Width**, **Length** | Size in centimetres. Not used by Global Water Volume; rivers use Width only. |
 | **Depth** | Water depth below the surface, in centimetres. |
 | **Wave Scale** | Multiplies the asset's waves, 0 to 10. |
-| **Flow Speed**, **Flow Direction** | The current, in centimetres per second. Rivers flow along their path. |
+| **Flow Speed**, **Flow Direction** | The current, in centimetres per second. Direction 0 flows along the body's X axis and 90 along its Z axis. Rivers flow along their path. |
 | **Surface Resolution** | Mesh detail, 8 to 128. Multiplied by the project's **Water Mesh Density**. |
 
 Select a water actor to edit its shape in the viewport. Ocean, Lake and Puddle show red Width, blue Length and green Depth handles. Rivers show a handle per point, orange width handles and midpoint handles: drag a midpoint to add a point, and double-click a point to remove it. Each river point also has a **Width Scale**.

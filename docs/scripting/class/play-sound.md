@@ -26,5 +26,5 @@ Plays an Audio asset, positioned at the actor running the graph when the sound i
 
 - Whether the sound loops follows the Audio asset's Loop setting.
 - A sound is spatial when its Audio asset uses a Sound Attenuation asset.
-- Audio starts only after the player has clicked or tapped the game view.
+- Sound starts only after the player has clicked or tapped the game view, or pressed a key. See [When sound starts](../../audio/index.md#when-sound-starts).
 - Keep **Handle** to [stop](stop-sound.md), [pause](pause-sound.md), [fade](fade-out-sound.md) or change the sound's [volume](set-sound-volume.md) or [pitch](set-sound-pitch.md) later.

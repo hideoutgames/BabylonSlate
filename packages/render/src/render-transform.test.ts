@@ -13,6 +13,7 @@ import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { notePlayVisualAttachment, rememberPlayVisualAncestors, rememberPlayVisualComponents } from "./snapshot-component-commands";
 import { editorComponentMeshName } from "./scene-loader";
 import { overlayClipAllowsPoint } from "./overlay-layout-render";
+import { overlayVisualStyle } from "./overlay-visual-style";
 
 const at = (matrix: Matrix, x: number, y: number) => {
   const point = Vector3.TransformCoordinates(new Vector3(x, y, 0), matrix);
@@ -341,6 +342,23 @@ describe("editor render transforms", () => {
     // Both draw transformed: the child actor turns with the box it is in.
     expect(at(editorFill.computeWorldMatrix(true), 0, 0)).not.toEqual(at(renderLayoutWorldMatrix(editorFill), 0, 0));
   });
+
+  it("moves and fades a child actor in the editor with the Named Slot its slot asks for", () => {
+    const card = actor("card", { components: [
+      { id: "box", classId: "2DVerticalBoxComponent", properties: { width: 300, height: 300 } },
+      { id: "content", classId: "2DNamedSlotComponent", parentId: "box", properties: { slotName: "Content", opacity: 0.2, renderTransform: renderTransformOf({ translation: [100, 0] }) } },
+    ] });
+    const item = (slotName?: string) => actor("item", { parentId: "card", ...(slotName ? { layoutSlot: { slotName } } : {}), components: [{ id: "fill", classId: "2DMaterialComponent", properties: {} }] });
+    const shift = (slotName?: string) => {
+      sync.apply({ ...createDefaultScene("2d"), actors: [card, item(slotName)] });
+      syncSceneRenderTransforms(scene);
+      const fill = sync.visualMeshesForActor("item")[0]!;
+      return [at(fill.computeWorldMatrix(true), 0, 0)[0]! - at(renderLayoutWorldMatrix(fill), 0, 0)[0]!, overlayVisualStyle(fill).opacity];
+    };
+    expect(shift("Content")).toEqual([expect.closeTo(100), expect.closeTo(0.2)]);
+    expect(shift()).toEqual([expect.closeTo(0), expect.closeTo(1)]);
+  });
+
   it("poses a still node, its parents and what it inherits with matrices it keeps", () => {
     const root = MeshBuilder.CreatePlane("root", {}, scene), parent = MeshBuilder.CreatePlane("parent", {}, scene), quad = MeshBuilder.CreatePlane("quad", {}, scene);
     quad.parent = parent;

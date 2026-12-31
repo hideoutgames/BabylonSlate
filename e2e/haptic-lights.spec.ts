@@ -170,6 +170,13 @@ test("HapticLightingBlock shades graph Materials as its model predicts, and ligh
   expect(outliers(rect.captures.matte!, rect.captures["matte, white emission"]!), "white emission on matte").toBe(0);
   expect(outliers(rect.captures.mirror!, rect.captures["mirror, white emission"]!), "white emission on mirror").toBe(0);
   expect(outliers(rect.captures.mirror!, rect.captures["mirror, gradient emission"]!), "gradient emission").toBeGreaterThan(300);
+  // A wall an orthographic camera faces squarely, where the view runs along the normal over the whole surface: the panel
+  // lights it by its form factor too, and in CEL.
+  const { facing } = result;
+  const wallLight = [0, 1, 2].reduce((sum, channel) => sum + toLinear(facing.matte[channel]!) - toLinear(facing.black[channel]!), 0) / 3;
+  expect(facing.formFactor).toBeGreaterThan(0.3);
+  expect(wallLight / (diffuseColor * facing.formFactor), "rect light seen along the normal").toBeCloseTo(1, 1);
+  expect(facing.cel.lit[0]!, "rect light seen along the normal in CEL").toBeGreaterThan(facing.cel.dark[0]! + 25);
   await testInfo.attach("haptic-light-report", { body: JSON.stringify(report), contentType: "application/json" });
 
   // The regular surfaces under the sky cube: each pose changes the image, so a block that ignored a light, the cube's

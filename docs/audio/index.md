@@ -38,7 +38,7 @@ Open **Place Actors** and choose your Audio asset on the **Project** page. Hapti
 - [Play Sound](../scripting/class/play-sound.md) plays an Audio asset from the actor running the graph.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays one at a fixed point in the world.
 - Both return a **Handle**: pass it to [Stop Sound](../scripting/class/stop-sound.md), [Set Sound Volume](../scripting/class/set-sound-volume.md), [Set Sound Pitch](../scripting/class/set-sound-pitch.md), [Fade In Sound](../scripting/class/fade-in-sound.md), [Fade Out Sound](../scripting/class/fade-out-sound.md) or [Is Sound Playing](../scripting/class/is-sound-playing.md).
-- An Audio component has **Play** and **Stop** functions and **Volume**, **Loop** and **Audio** variables. Setting **Volume** changes a sound that is already playing.
+- An Audio component has **Play** and **Stop** functions and **Volume**, **Loop** and **Audio** variables. Setting **Volume** changes a sound that is already playing; **Loop** and **Audio** count from the next **Play**. **Play** on a component that is already playing starts its sound over.
 - [Event On Audio Finished](../scripting/class/event-on-audio-finished.md) runs when an Audio component's sound ends. Looping sounds never finish.
 - In a Behaviour Tree, the [Play Sound](../scripting/behaviour-tree/play-sound.md) task plays a sound for the actor.
 
@@ -50,9 +50,13 @@ To play a looping asset once, turn off **Loop** on the asset. **Play Sound** alw
 
 A game stays silent until the player interacts with it for the first time: in Play, Simulate, Preview Build, exported web games, and desktop, Android and iOS packages alike. Click or tap the game view, or press a key, and waiting sounds start. Nothing on the screen says that sounds are waiting: if your game needs sound from the start, ask for a click, tap or key press yourself, for example with a start screen. Gamepad buttons do not count, so a game played only with a gamepad stays silent until the player clicks, taps or presses a key once.
 
-Pausing Play also pauses its sounds. When the device interrupts audio, for example for a call or an alarm, sounds pause and resume when the interruption ends, when you return to the app, or when you tap the game view.
+Pausing Play also pauses its sounds, and so does hiding the page, for example by switching to another browser tab. Slow motion with [Set Time Dilation](../scripting/class/set-time-dilation.md) does not slow or pause them. When the device interrupts audio, for example for a call or an alarm, sounds pause and resume when the interruption ends, when you return to the app, or when you tap the game view.
 
 If a sound cannot start within 10 seconds, for example a **Streamed** file that does not load, Haptic skips it and logs a warning in the [console](../debugging/console.md). Other sounds keep playing meanwhile.
+
+## When the Scene changes
+
+[Change Scene](../scripting/class/change-scene.md) stops every sound, also one played by the Game Instance or by a Scene Layer that stays. Start music that should go on again in the new Scene; it plays from its beginning.
 
 ## Audio budget
 

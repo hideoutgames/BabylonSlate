@@ -267,6 +267,8 @@ export function attachInputCapture(
   const onPointerLeave = (event: PointerEvent) => {
     if (pointerKind(event.pointerType) === "mouse") mouseAt = null;
   };
+  /** The right mouse button and a long press are the game's: the browser's own menu would open over it. */
+  const onContextMenu = (event: Event) => event.preventDefault();
   const onPointerLockChange = (event: Event) => {
     mouseAt = null;
     if (mouseLocked() === lockReported) return;
@@ -321,7 +323,7 @@ export function attachInputCapture(
       pad.sentButtons.fill(0, 0, pad.buttonCount);
       pad.sentAxisCount = pad.axisCount;
       pad.sentButtonCount = pad.buttonCount;
-      push({ kind: "gamepad", tick, gamepadIndex: index, axes: new Array<number>(pad.axisCount).fill(0), buttons: new Array<number>(pad.buttonCount).fill(0) });
+      push({ kind: "gamepad", tick, gamepadIndex: index, axes: new Array<number>(pad.axisCount).fill(0), buttons: new Array<number>(pad.buttonCount).fill(0), cancelled: true });
     }
     if (mouseLocked()) canvas.ownerDocument.exitPointerLock?.();
   };
@@ -479,8 +481,9 @@ export function attachInputCapture(
   const up = onPointer("up");
   const cancel = onPointer("cancel");
 
+  /** Lets go of the held keys for the game: the player did not, so no press they hold down counts as completed. */
   const releaseKeys = () => {
-    for (const code of heldKeys) push({ kind: "key", tick, code, phase: "up" });
+    for (const code of heldKeys) push({ kind: "key", tick, code, phase: "cancel" });
     heldKeys.clear();
   };
   /**
@@ -677,6 +680,7 @@ export function attachInputCapture(
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", cancel);
   canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("contextmenu", onContextMenu);
   canvas.ownerDocument.addEventListener("pointerlockchange", onPointerLockChange);
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
@@ -776,6 +780,7 @@ export function attachInputCapture(
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("pointerleave", onPointerLeave);
+      canvas.removeEventListener("contextmenu", onContextMenu);
       canvas.ownerDocument.removeEventListener("pointerlockchange", onPointerLockChange);
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);

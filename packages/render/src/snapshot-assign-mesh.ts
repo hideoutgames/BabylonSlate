@@ -847,7 +847,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     return command;
   };
   const apply = (target: AbstractMesh) => {
-    const { hitTest, hasButton, buttonComponentId } = pickOf(target);
+    const { hitTest, hasButton, buttonComponentId, notHitTestable } = pickOf(target);
     target.metadata = {
       ...(typeof target.metadata === "object" && target.metadata
         ? target.metadata
@@ -859,20 +859,20 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     };
     const control = uiControl2DMesh(target);
     if (control) {
-      target.metadata.overlayHasButton = false;
-      target.metadata.overlayHitTest = control.properties.enabled && control.classId !== "2DProgressBarComponent" ? "block" : "ignore";
-      target.isPickable = target.metadata.overlayHitTest === "block";
+      // The control stamps its own Hit Test, which its updates write again.
+      control.setHitTestable(!notHitTestable);
       return;
     }
     if (target.metadata?.uiControl2DDecoration || target.metadata?.uiControl2DOption) {
-      target.isPickable = target.metadata?.uiControl2DOption === true;
+      target.isPickable = target.metadata?.uiControl2DOption === true && !notHitTestable;
       return;
     }
     const joystick = joystick2DMesh(target);
     if (joystick) {
-      target.metadata.overlayHitTest = joystick.properties.enabled ? "block" : "ignore";
+      const takes = joystick.properties.enabled && !notHitTestable;
+      target.metadata.overlayHitTest = takes ? "block" : "ignore";
       target.metadata.overlayHasButton = false;
-      target.isPickable = joystick.properties.enabled;
+      target.isPickable = takes;
     } else if (target.metadata?.joystick2DThumb) {
       target.isPickable = false;
     } else if (hitTest) {

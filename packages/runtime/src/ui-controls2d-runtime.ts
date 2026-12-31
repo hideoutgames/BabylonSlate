@@ -1,4 +1,5 @@
 import {
+  authoredUIControl2DRange,
   clampUIControl2DValue,
   stepUIControl2DValue,
   isUIControl2DClass,
@@ -9,7 +10,7 @@ import {
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
-import { layerVisibilityDrawn } from "./scene-layer-visibility";
+import { layerActorTakesPointer, layerComponentTakesInput, layerVisibilityDrawn } from "./scene-layer-visibility";
 import { actorParentGuid } from "./actor-world-transform";
 
 type ControlInput = Extract<ControlMessage, { type: "sceneLayerControl" }>;
@@ -43,7 +44,7 @@ export class UIControls2DRuntime {
       !actor.destroyed && this.host.canRun(actor);
   }
 
-  /** Reject stale input after an owner or any of its attachments was hidden. */
+  /** Reject stale input after an owner or any of its attachments was hidden or made Not Hit-Testable. */
   private interactive(component: ActorComponent): boolean {
     if (!this.alive(component) || component.classId === "2DProgressBarComponent") return false;
     const owner = component.owner!;
@@ -68,7 +69,7 @@ export class UIControls2DRuntime {
       actor = actors.find((entry) => entry.guid === parent && entry.sceneLayerId === owner.sceneLayerId);
       if (!actor) return false;
     }
-    return true;
+    return layerComponentTakesInput(component) && layerActorTakesPointer(owner, (guid) => actors.find((entry) => entry.guid === guid));
   }
 
   private read(component: ActorComponent): UIControl2DProperties {
@@ -95,7 +96,9 @@ export class UIControls2DRuntime {
 
   private store(component: ActorComponent, properties: UIControl2DProperties): void {
     // Array values (`options`, `tint`) are copied so a script editing the variable in place cannot reach the properties already emitted.
-    for (const [key, value] of Object.entries(properties)) component.setVariable(key, Array.isArray(value) ? [...value] : value);
+    // Min and Max stay as they were set: a graph sets them one after the other, and in between Min may be above Max.
+    const range = authoredUIControl2DRange(component.classId, { min: component.getVariable("min"), max: component.getVariable("max") });
+    for (const [key, value] of Object.entries({ ...properties, ...range })) component.setVariable(key, Array.isArray(value) ? [...value] : value);
     this.previous.set(component, properties);
   }
 
@@ -250,7 +253,6 @@ export class UIControls2DRuntime {
 
   input(component: ActorComponent, message: ControlInput): void {
     if (!this.interactive(component)) return;
-    if (message.action === "activate") { this.activate(component); return; }
     if (message.action !== "change" && message.action !== "commit") return;
     if (this.confirms(component, message)) {
       // Taken as it was proposed; a handler that replaced it since must not hear it again.

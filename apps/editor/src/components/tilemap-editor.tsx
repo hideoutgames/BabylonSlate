@@ -94,7 +94,7 @@ import {
   addTilemapLayer,
   duplicateTilemapLayer,
   addTilemapTileset,
-  reconcileTilemapTilesets,
+  currentTilemap,
   tilemapTileIdentity,
   applyPinchView,
   applyPointerPan,
@@ -114,7 +114,6 @@ import {
   paintCanvasTileAt,
   pickTileId,
   rechunkTilemap,
-  refreshStaleTilemapTerrains,
   removeTilemapTileset,
   reorderTilemapLayers,
   resizeTilemap,
@@ -269,7 +268,7 @@ function workingTilemap(authored: TilemapPayload, payloads: ReadonlyMap<string, 
   let byPayloads = workingTilemaps.get(authored);
   if (!byPayloads) workingTilemaps.set(authored, (byPayloads = new WeakMap()));
   let map = byPayloads.get(payloads);
-  if (!map) byPayloads.set(payloads, (map = refreshStaleTilemapTerrains(reconcileTilemapTilesets(authored, payloads), payloads)));
+  if (!map) byPayloads.set(payloads, (map = currentTilemap(authored, payloads)));
   return map;
 }
 

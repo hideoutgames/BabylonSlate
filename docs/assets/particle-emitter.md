@@ -37,7 +37,7 @@ The **Emitter** module:
 | Capacity | The most particles alive at once, from 16 to 4096. Default 256. |
 | Loop | **Infinite** or **Once**. |
 | Duration | One loop for Infinite, or how long a Once emitter spawns, in seconds. |
-| Pre Warm | Starts an Infinite emitter as if it had already run for this many seconds. |
+| Pre Warm | Starts an Infinite emitter as if it had already run for this many seconds, up to 10. Bursts and the course of a Spawn Rate curve are left out. |
 
 The **Parameters** module binds targets to parameter names, so gameplay can change them while the emitter runs. Tap **Add Binding**, pick a **Target**, and give it a **Parameter Name** and a **Default**. Each target can be bound once; a bound field shows **Bound To** and the name.
 
@@ -51,7 +51,7 @@ The **Parameters** module binds targets to parameter names, so gameplay can chan
 | Color Tint | Color | Multiplies Color. |
 | Gravity | Vector3 | Replaces the Gravity module's acceleration while the module is on. |
 
-One name has one type in an emitter: two targets can share a name only when their types match. A name that another binding uses with a different type gets **_1**, **_2** and so on.
+One name has one type in an emitter: two targets can share a name only when their types match, and then the **Default** of the first one counts for both. A name that another binding uses with a different type gets **_1**, **_2** and so on.
 
 The **Render** module sets **Blend Mode** (default **Additive**) and **Billboard** (default **Camera Facing**). The other modules are described in [Particles](../graphics/particles.md#basic-particle-emitter).
 

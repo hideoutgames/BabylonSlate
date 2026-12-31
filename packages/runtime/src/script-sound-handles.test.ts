@@ -3,10 +3,13 @@ import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene } from "@haptic/core";
 import { Actor, ActorComponent, GameInstance } from "@haptic/object-model";
 import { createAudioHostBindings } from "./audio-particle-emitter";
+import type { GraphEdge, GraphNode } from "@haptic/scripting";
+import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import { GamePauseVoices } from "./runtime-game-pause";
 import { RuntimeVoices } from "./runtime-voices";
 import { ScriptHost } from "./script-host";
+import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
 
 /** A script context over the runtime's real audio bindings, whose commands the voice tracker observes as the driver does. */
 function soundContext(heldByGamePause: (voiceId: string) => boolean = () => false) {
@@ -188,6 +191,56 @@ describe("Sound Handle nodes", () => {
     // The host skips a channel the mixer does not list.
     ctx.setChannelVolume("sfx", 0.1);
     expect([ctx.getGlobalVolume(), ctx.getChannelVolume("music"), ctx.getChannelVolume("sfx")]).toEqual([0.3, 0.2, 1]);
+  });
+});
+
+describe("Sound nodes in a compiled graph", () => {
+  it("fade, set, pause and resume the sound Play Sound returned, and read it back", async () => {
+    const registry = createDefaultNodeRegistry();
+    const nodes: GraphNode[] = [graphNode(registry, "begin", "flow.event.beginPlay")];
+    const edges: GraphEdge[] = [];
+    let previous = "begin";
+    const then = (id: string, type: string, inputs: Record<string, unknown> = {}) => {
+      nodes.push(graphNode(registry, id, type, Object.fromEntries(Object.entries(inputs).map(([pin, value]) => [`default:${pin}`, value]))));
+      edges.push(wire(previous, "execOut", id, "execIn"));
+      if (type.startsWith("audio.") && type !== "audio.play") edges.push(wire("play", "handle", id, "handle"));
+      previous = id;
+    };
+    /** Prints Get Sound Volume, then Get Sound Pitch. */
+    const read = (id: string) => {
+      for (const [type, pin] of [["audio.getSoundVolume", "volume"], ["audio.getSoundPitch", "pitch"]] as const) {
+        nodes.push(graphNode(registry, `${id}-${pin}`, type));
+        edges.push(wire("play", "handle", `${id}-${pin}`, "handle"));
+        then(`${id}-${pin}-print`, "debug.print");
+        edges.push(wire(`${id}-${pin}`, pin, `${id}-${pin}-print`, "value"));
+      }
+    };
+    then("play", "audio.play", { asset: "clip", volume: 0.25 });
+    read("played");
+    then("in", "audio.fadeIn", { duration: 1, volume: 7 });
+    then("half", "timers.delay", { duration: 0.5 });
+    read("half-in");
+    then("hold", "audio.pauseSound");
+    then("held", "timers.delay", { duration: 2 });
+    then("go-on", "audio.resumeSound");
+    then("quarter", "timers.delay", { duration: 0.25 });
+    read("resumed");
+    then("volume", "audio.setSoundVolume", { volume: 0.4 });
+    then("pitch", "audio.setSoundPitch", { pitch: -2 });
+    then("after", "timers.delay", { duration: 1 });
+    read("set");
+    then("out", "audio.fadeOut", { duration: -1 });
+    read("out");
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Hero", graph: { id: "event-graph", kind: "event", nodes, edges } })],
+      actors: [createActor("hero", "Hero", { classId: "Hero" })],
+      dt: 1 / 32,
+    });
+    await scenario.tick(140);
+    scenario.stop();
+    expect(scenario.commands.flatMap((command) => command.type === "print" ? [Number(command.message)] : []))
+      .toEqual([0.25, 1, 0.5, 1, 0.75, 1, 0.4, 0.25, 0, 0]);
+    expect(scenario.commands.filter((command) => command.type === "stopSound")).toEqual([{ type: "stopSound", voiceId: "script:1" }]);
   });
 });
 

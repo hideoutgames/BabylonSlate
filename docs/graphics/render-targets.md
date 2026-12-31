@@ -25,10 +25,10 @@ A Render Target Capture never becomes the player's camera. Selecting one shows i
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Render Mode** | Scene Color | **Scene Color** captures the lit scene. **Depth Pass** stores distance from the capture (near is 0, far is 1). **World Normal** stores surface directions. |
+| **Render Mode** | Scene Color | **Scene Color** captures the lit scene. **Depth Pass** stores depth along the capture's view, evenly from **Near Clip** (0) to **Far Clip** (1). **World Normal** stores surface directions, each axis from -1 to 1 as a color from 0 to 1. |
 | **Width**, **Height** | 512 × 512 | Size in pixels, 1 to 4096. |
 
-Depth Pass and World Normal skip lighting and post-processing, and leave out translucent surfaces and particles. Scene Color follows the capture's [Quality](#quality).
+Depth Pass and World Normal skip lighting and post-processing, and leave out translucent surfaces, particles and Decals. Scene Color follows the capture's [Quality](#quality).
 
 ## Capture settings
 
@@ -51,9 +51,9 @@ Captures never include editor helpers.
 
 | Quality | What it draws | Cost |
 | --- | --- | --- |
-| **Fast** | The lit scene with fog and particles. Water is see-through, without refraction or screen-space reflections. No post-processing, screen effects such as bloom, anti-aliasing or ambient occlusion, or outlines. Animated characters and particles show the previous frame. Shadows come from the main camera's shadow maps: sun shadows are fitted to the main camera's view, so they can be missing or wrong where the capture looks elsewhere. | The captured meshes drawn once more each captured frame. |
-| **High Quality** | What a camera at the capture draws this frame, before the screen effects: sun shadows from its own shadow maps, fitted to the capture's view, water refraction and screen-space reflections, ambient occlusion, volumetric lighting, Screen-Space Shadows, Outline components and CEL outlines, and the same sorting of see-through and cut-out surfaces. It leaves out Tone Mapping, Exposure, Contrast, White Balance, Vignette, Color Grading, Bloom and the scene's post-process Materials: the camera that shows the image on a surface in the world applies them once, as it does to everything around it. | As Full Quality. |
-| **Full Quality** | What a camera at the capture shows this frame: sun shadows from its own shadow maps, fitted to the capture's view, water refraction and screen-space reflections, the scene's post-processing and screen effects, Outline components and CEL outlines, and the same sorting of see-through and cut-out surfaces. | About a second camera each captured frame: its draws, its own sun shadow maps (every cascade drawn again, or one cascade for a target of 512 × 512 or smaller), water and screen effects, plus GPU memory for its own images and shadow maps. |
+| **Fast** | The lit scene with fog and particles. Water is see-through, without refraction or screen-space reflections. No [Decals](../components/decal.md), post-processing, screen effects such as bloom, anti-aliasing or ambient occlusion, or outlines. Animated characters and particles show the previous frame. Shadows come from the main camera's shadow maps: sun shadows are fitted to the main camera's view, so they can be missing or wrong where the capture looks elsewhere. | The captured meshes drawn once more each captured frame. |
+| **High Quality** | What a camera at the capture draws this frame, before the screen effects: sun shadows from its own shadow maps, fitted to the capture's view, water refraction and screen-space reflections, Decals, ambient occlusion, volumetric lighting, Screen-Space Shadows, Outline components and CEL outlines, and the same sorting of see-through and cut-out surfaces. It leaves out Tone Mapping, Exposure, Contrast, White Balance, Vignette, Color Grading, Bloom and the scene's post-process Materials: the camera that shows the image on a surface in the world applies them once, as it does to everything around it. | As Full Quality. |
+| **Full Quality** | What a camera at the capture shows this frame: sun shadows from its own shadow maps, fitted to the capture's view, water refraction and screen-space reflections, Decals, the scene's post-processing and screen effects, Outline components and CEL outlines, and the same sorting of see-through and cut-out surfaces. | About a second camera each captured frame: its draws, its own sun shadow maps (every cascade drawn again, or one cascade for a target of 512 × 512 or smaller), water and screen effects, plus GPU memory for its own images and shadow maps. |
 
 High and Full Quality captures still differ from the main camera in a few ways:
 
@@ -81,6 +81,7 @@ In the editor viewport, a capture with Capture Every Frame off stays transparent
 
 ## Gotchas
 
+- A Depth Pass image looks black at the default **Far Clip** of 1 km, where a wall 5 m away is only 0.005. Set the capture's Far Clip to the depth you need to tell apart.
 - A Material preview shows Render Target Textures as black, because the preview has no scene to capture.
 - When a capture sees a surface that shows its own output, that surface shows the previous capture.
 - Large or many render targets use GPU memory. Keep sizes as small as the effect allows.

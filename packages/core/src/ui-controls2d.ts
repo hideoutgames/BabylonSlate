@@ -86,7 +86,15 @@ export function stepUIControl2DValue(value: number, steps: number, properties: P
     const at = (value - min) / step, whole = Math.round(at);
     if (Number.isFinite(at) && Math.abs(at - whole) > 1e-6) from = min + (steps > 0 ? Math.floor(at) : Math.ceil(at)) * step;
   }
-  return clampUIControl2DValue(Math.max(min, Math.min(max, from + steps * unit)), properties);
+  const by = steps * unit;
+  // Without a Step nothing snaps the sum: 0.05 + 0.01 would read 0.060000000000000005.
+  const moved = step > 0 ? from + by : withoutRoundingDust(from + by, Math.max(Math.abs(from), Math.abs(by)));
+  return clampUIControl2DValue(Math.max(min, Math.min(max, moved)), properties);
+}
+
+/** A sum of numbers no larger than `largest` without the digits below what they could hold: 15 significant ones of the largest. */
+function withoutRoundingDust(sum: number, largest: number): number {
+  return Number(sum.toFixed(Math.max(0, Math.min(100, 14 - Math.floor(Math.log10(largest))))));
 }
 
 export function uiControl2DFraction(value: number, properties: Pick<UIControl2DProperties, "min" | "max">): number {
@@ -151,11 +159,15 @@ export const UI_CONTROL_2D_RANGES = {
   selectedIndex: { min: -1, whole: true },
 } as const satisfies Record<string, ValueRange>;
 
+/** Min and Max as they were set, Min perhaps above Max: what the Inspector shows and graphs read. A control works in the range between the two (`parseUIControl2DProperties`). */
+export function authoredUIControl2DRange(classId: string, source: { readonly min?: unknown; readonly max?: unknown }): { min: number; max: number } {
+  return { min: finite(source.min, 0), max: finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1) };
+}
+
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
-  const authoredMin = finite(source.min, 0);
-  const authoredMax = finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1);
-  const min = Math.min(authoredMin, authoredMax);
-  const max = Math.max(authoredMin, authoredMax);
+  const authored = authoredUIControl2DRange(classId, source);
+  const min = Math.min(authored.min, authored.max);
+  const max = Math.max(authored.min, authored.max);
   const step = numberInRange(source.step, classId === "2DNumericInputComponent" ? 1 : classId === "2DProgressBarComponent" ? 0 : 0.01, UI_CONTROL_2D_RANGES.step);
   const range = { min, max, step };
   const lower = clampUIControl2DValue(finite(source.lowerValue, min), range);

@@ -16,7 +16,7 @@ import {
   walkOverlayPointerHits,
 } from "./scene-layer";
 import { DEFAULT_LAYER_CAMERA_STATE, LAYER_CAMERA_MIN_ZOOM, layerCameraStartState, updateLayerCameraState } from "./layer-camera";
-import { createActor, createDefaultSceneSettings, normalizeScene } from "./scene";
+import { createActor, createDefaultSceneSettings, normalizeScene, sceneLayerCameraFrame } from "./scene";
 import { createDefaultScene } from "./project";
 
 describe("SceneLayer schema", () => {
@@ -203,6 +203,15 @@ describe("SceneLayer anchors and hit tests", () => {
     expect(sceneLayerViewBounds({ width: 16, height: 9 }, 32 / 9)).toEqual({ width: 32, height: 9 });
     expect(sceneLayerViewBounds({ width: 16, height: 9 }, 1)).toEqual({ width: 16, height: 16 });
     expect(sceneLayerViewBounds({ width: 16, height: 9 }, Number.NaN)).toEqual({ width: 16, height: 9 });
+  });
+
+  it("frames a Layer Camera side that is not above 0 at its default, the same before the Scene is loaded again and after", () => {
+    const authored = { width: -4, height: 0 };
+    const loaded = normalizeScene({ settings: { cameraBounds2D: authored } }).settings.cameraBounds2D;
+    expect(sceneLayerViewBounds(authored, 16 / 9)).toEqual({ width: 1600, height: 900 });
+    expect(sceneLayerViewBounds(loaded, 16 / 9)).toEqual({ width: 1600, height: 900 });
+    // The editor's outline too.
+    expect(sceneLayerCameraFrame({ actors: [], settings: { ...createDefaultSceneSettings(), cameraBounds2D: authored } })).toMatchObject({ width: 1600, height: 900 });
   });
 
   it("maps canvas pixels into layer space through the view's centre and the camera's location, zoom and roll", () => {

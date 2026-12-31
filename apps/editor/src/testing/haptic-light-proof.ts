@@ -5,6 +5,7 @@
  * colours, rect lights' form factors and mirror images), its CEL define, its Effects across light changes in both
  * render modes, and its shadows against ray-cast occlusion masks.
  */
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
@@ -331,10 +332,11 @@ export async function runHapticLightProof() {
       panel._markMeshesAsLightDirty();
     };
     const graph = new ForwardSceneFrameGraph(scene);
-    const draw = async () => {
-      await graph.prepare(camera);
+    const draw = async (view = camera) => {
+      scene.activeCamera = view;
+      await graph.prepare(view);
       engine.beginFrame();
-      try { graph.render(camera, false); } finally { engine.endFrame(); }
+      try { graph.render(view, false); } finally { engine.endFrame(); }
       return read();
     };
     /** Every light on but the panel, which goes back to plain white, and the sky cube unrotated and unprojected. */
@@ -594,6 +596,44 @@ export async function runHapticLightProof() {
     settings("cel");
     const cel = await lightSteps();
 
+    // The panel behind an orthographic camera that faces a wall squarely: every view ray runs along the wall's normal.
+    const wall = MeshBuilder.CreatePlane("wall", { width: 1200, height: 900 }, scene);
+    const square = new FreeCamera("square camera", new Vector3(0, 0, -900), scene);
+    square.minZ = 10;
+    square.maxZ = 4000;
+    square.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    square.orthoLeft = -400; square.orthoRight = 400; square.orthoTop = 300; square.orthoBottom = -300;
+    const mounted = { position: mount.position.clone(), rotation: mount.rotation.clone() };
+    mount.position.set(0, 0, -240);
+    // Babylon's rect light emits along -Z: turned about, toward the wall.
+    mount.rotation.set(0, Math.PI, 0);
+    for (const mesh of meshes) mesh.setEnabled(false);
+    /** The middle of the wall, in display bytes. */
+    const squarely = async (material: NodeMaterial, intensity = 1) => {
+      restore();
+      wall.material = material;
+      scene.iblIntensity = 0;
+      panelOnly(intensity);
+      const pixels = await draw(square);
+      return pixels.slice((canvas.height / 2 * canvas.width + canvas.width / 2) * 4).slice(0, 3);
+    };
+    const celFacing = { lit: await squarely(matte), dark: await squarely(matte, 0) };
+    settings("pbr");
+    const lit = await squarely(matte), unlit = await squarely(black);
+    settings("cel");
+    const facing = {
+      matte: lit, black: unlit, cel: celFacing,
+      // The rect at the wall's middle, 240 in front of it.
+      formFactor: rectFormFactor(Vector3.Zero(), new Vector3(0, 0, -1), [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) =>
+        new Vector3(x! * panel.width / 2, y! * panel.height / 2, -240))),
+    };
+    wall.dispose();
+    square.dispose();
+    scene.activeCamera = camera;
+    mount.position.copyFrom(mounted.position);
+    mount.rotation.copyFrom(mounted.rotation);
+    for (const mesh of meshes) mesh.setEnabled(true);
+
     /**
      * Per pixel, in readPixels' rows: 1 where the box or the ball blocks the floor's view of a light (`toLight`: from a
      * floor point to the light), 0 where nothing does, -1 off the floor.
@@ -701,7 +741,7 @@ export async function runHapticLightProof() {
         toneMapping: imageProcessing.toneMappingEnabled, exposure: imageProcessing.exposure, contrast: imageProcessing.contrast,
         exactSrgb: engine.useExactSrgbConversions,
       },
-      analytic, mirrors, faceColors: FACE_COLORS, furnace, uniformGrey: UNIFORM_GREY, fillOnMetal, rect,
+      analytic, mirrors, faceColors: FACE_COLORS, furnace, uniformGrey: UNIFORM_GREY, fillOnMetal, rect, facing,
       captures, steps: pbr.steps, hapticEffects: pbr.effects.length, lightDefines,
       celCaptures, celSteps: cel.steps, celEffects, shadow,
     };

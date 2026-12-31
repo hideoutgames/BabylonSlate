@@ -174,7 +174,7 @@ Haptic recognizes common gestures from the touches. Bind them like any other con
 - Tap, Double Tap, Long Press and the swipes count only for a finger that was alone on the screen, so two fingers never tap or swipe.
 - Gestures are timed in real time, so they behave the same while the game slows down or pauses time with time dilation.
 - Pinch, Two-Finger Rotate and Two-Finger Drag follow the two lowest-numbered fingers, from the tick both are down.
-- Values per tick are small. Use the control's **Scale** or **Sensitivity** to turn them into the speed your game needs.
+- Pinch, Two-Finger Rotate and Two-Finger Drag give small values per tick. Bind them in an Input Axis, and use the control's **Scale** or **Sensitivity** to turn them into the speed your game needs. An Input Action needs more than 0.5 in one tick, which they hardly ever reach.
 - For the speed of a swipe, read **Velocity** from [Event On Touch Ended](../scripting/class/event-on-touch-ended.md).
 
 ## Motion
@@ -194,7 +194,7 @@ Bind **Tilt X** and **Tilt Y** to the X and Y of a 2D Input Axis to steer with t
 | [Calibrate Tilt](../scripting/class/calibrate-tilt.md) | Make the current pose zero tilt, so players can hold the device at any angle. |
 
 - Tilt starts from the device lying flat until the game calibrates it, and follows the screen when it turns to landscape.
-- The motion sensors stay off until the game uses a motion control or node. On iPhone and iPad the player is then asked to allow motion on their next tap; if they refuse, tilt stays at zero.
+- The motion sensors stay off until the game uses a motion control or node. Some browsers, such as those on iPhone and iPad and recent Chrome, start them only at the player's next tap or key press, and may ask the player to allow motion then; if they refuse, tilt stays at zero.
 - Computers have no motion sensors, so motion stays at zero there. Test motion on a phone or tablet.
 
 ## In this section

@@ -20,7 +20,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 
 ## Settings
 
-A setting left at its default takes its value from the [Water Style](../graphics/water.md#water-style); the row then shows that value. The defaults below are what a style that sets nothing draws.
+A setting left at its default takes its value from the [Water Style](../graphics/water.md#water-style); the row then shows that value. Typing a value equal to the default counts as leaving it. The defaults below are what a style that sets nothing draws.
 
 | Setting | Description |
 | --- | --- |
@@ -29,7 +29,7 @@ A setting left at its default takes its value from the [Water Style](../graphics
 | Caustics | Sunlight the waves focus into moving lines on level ground in shallow water. 0 is none. |
 | Color Variation | How much the water's color varies from place to place over open water. |
 | Object Reflections | Also reflects scene objects, following the project's Water Reflections quality. Off reflects only the sky. |
-| Wave Height, Wave Length, Wave Speed, Wave Direction, Wave Spread | Size, spacing, speed and heading of the local wind sea. Wave Height and Wave Length are in centimetres ([Units and Scale](../start/units.md)). Wave Length is the distance between the biggest crests, from 10 (0.1 m) for a pond to 200,000 (2 km) for open ocean, and is independent of Wave Height: a short length gives a choppy sea and a long one rolling waves. |
+| Wave Height, Wave Length, Wave Speed, Wave Direction, Wave Spread | Size, spacing, speed and heading of the local wind sea. Wave Height and Wave Length are in centimetres ([Units and Scale](../start/units.md)). Wave Direction is in degrees: 0 heads along world X and 90 along world Z. Wave Length is the distance between the biggest crests, from 10 (0.1 m) for a pond to 200,000 (2 km) for open ocean, and is independent of Wave Height: a short length gives a choppy sea and a long one rolling waves. |
 | Swell Height, Swell Length, Swell Direction | Long waves from a distant storm, rolling under the wind sea, in centimetres. Set Swell Height to 0 for none. |
 | Choppiness | Sharper crests, and waves that also move the water sideways. 0 moves water only up and down. Very steep seas, tall waves on a short Wave Length, move sideways less so they do not fold into solid foam; their height is kept. |
 | Peak Sharpness, Wave Seed | Shape and arrangement of the sea. Peak Sharpness gathers the waves around Wave Length. |

@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Camera > Render Target Capture**.
 | Setting | Description |
 | --- | --- |
 | Render Target | The [Render Target](../assets/render-target.md) to fill. |
-| Quality | **Fast** draws a lightweight pass. **High Quality** renders like a camera at the capture, including its own sun shadows, water refraction, ambient occlusion and outlines, and leaves tone mapping, bloom and the other screen effects to the camera that shows the image, so a monitor matches the scene around it. **Full Quality** also applies the screen effects and post-processing, as a camera's own image does. Both cost about a second camera. Scene Color targets only. Default Fast. |
+| Quality | **Fast** draws a lightweight pass, without Decals, water refraction or screen effects. **High Quality** renders like a camera at the capture, including its own sun shadows, water refraction, ambient occlusion and outlines, and leaves tone mapping, bloom and the other screen effects to the camera that shows the image, so a monitor matches the scene around it. **Full Quality** also applies the screen effects and post-processing, as a camera's own image does. Both cost about a second camera. Scene Color targets only. Default Fast. |
 | Enabled | Turns capturing on or off. Default on. |
 | Capture Every Frame | Captures each frame in which something shows the image. Turn off to capture only when a script asks. Default on. |
 | Update Rate | How often Capture Every Frame captures in Play: **Every Frame**, **Every 2nd Frame** or **Every 4th Frame**. See [Update rate](#update-rate). Default Every Frame. |

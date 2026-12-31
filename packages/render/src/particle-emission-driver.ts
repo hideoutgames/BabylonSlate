@@ -45,6 +45,17 @@ export function createManualEmission(target: Pick<IParticleSystem, "manualEmitCo
 export type BasicEmissionDriver = {
   /** Once per rendered frame while the bundle plays and this emitter has not stopped; `dt` in simulated seconds. */
   advance(dt: number): void;
+  /**
+   * Before the frame that ends the run: queues every burst still due before Duration into it. The driver emits nothing
+   * after that, rate emission included once a burst was queued.
+   */
+  finish(dt: number): void;
+  /**
+   * Before each frame of a Once emitter: the frame that reaches Duration finishes the run. True while a burst waits for
+   * that frame, which the native stop must let pass: Babylon stops in the frame that reaches its stop time, and a GPU
+   * system draws none of that frame's new particles.
+   */
+  finishing(dt: number): boolean;
   /** Never write the target again (native stop, drain, retire), so drain muting holds. */
   halt(): void;
   /** Live edit: adopt a new schedule and keep the cycle clock (wrapped when the emitter loops). */
@@ -63,7 +74,8 @@ export type BasicEmissionDriver = {
  * emitter-time gradients throw on looping systems, so the driver samples the Spawn Rate
  * and Lifetime curves over the emitter cycle and queues bursts through
  * `manualEmitCount`. A burst is queued after frame k renders and emitted in frame k + 1
- * (one frame late by design); bursts are not simulated during prewarm. GPU prewarm runs
+ * (one frame late by design), except those due in the frame that ends a run, which that frame emits (`finish`);
+ * bursts are not simulated during prewarm. GPU prewarm runs
  * inside the first ready render, so the service advances a prewarming GPU emitter's
  * driver only after its first draw.
  */
@@ -74,6 +86,8 @@ export function createBasicEmissionDriver(
   let current = schedule;
   let cycleTime = 0;
   let halted = false;
+  /** The run's last bursts are queued (`finish`). */
+  let finished = false;
   let requested = 0;
   let lifetimeWrites = 0;
   const manual = createManualEmission(target, () => target.emitRate);
@@ -89,10 +103,24 @@ export function createBasicEmissionDriver(
     }
   };
 
+  const finish = (dt: number) => {
+    if (halted || finished) return;
+    finished = true;
+    const due = requested + burstParticlesInWindow(current.bursts, current.duration, cycleTime, current.duration);
+    requested = 0;
+    manual.queue(due, dt);
+  };
+
   return {
     get lifetimeWrites() { return lifetimeWrites; },
+    finish,
+    finishing(dt) {
+      if (halted || current.loop !== "once" || !(dt > 0) || cycleTime + dt < current.duration) return false;
+      finish(dt);
+      return target.manualEmitCount > 0;
+    },
     advance(dt) {
-      if (halted) return;
+      if (halted || finished) return;
       manual.restore();
       if (!(dt > 0)) return;
       const { loop, duration, bursts } = current;
@@ -119,7 +147,7 @@ export function createBasicEmissionDriver(
       requested = 0;
     },
     burst(count) {
-      if (!halted && count > 0) requested += count;
+      if (!halted && !finished && count > 0) requested += count;
     },
     setSchedule(next) {
       current = next;

@@ -329,3 +329,123 @@ describe("Rigid Body axis locks from a graph", () => {
     } finally { game.runtime.stop(); }
   });
 });
+
+/** A Class whose custom events each run one node on what the test hands over, then store its outputs. */
+function oneNodeEvents(calls: Record<string, { node: string; inputs: string[]; outputs?: Record<string, string>; defaults?: Record<string, unknown> }>): CompiledScript {
+  const nodes: GraphNode[] = [], edges: GraphEdge[] = [], types = new Map<string, string>();
+  /** The variable a pin reads or writes: a reference, a list or an enum goes through an object one. */
+  const typed = (variable: string, pin: GraphNode["pins"][number]) => {
+    const typeId = ["vec3", "float", "bool", "rotator"].includes(pin.type.kind) ? pin.type.kind : "object";
+    types.set(variable, typeId);
+    return typeId;
+  };
+  for (const [name, { node, inputs, outputs = {}, defaults }] of Object.entries(calls)) {
+    const call = n(name, node, defaults), ids = [`${name}-event`];
+    nodes.push(n(`${name}-event`, "flow.event.custom", { name, pins: [] }), call);
+    if (call.pins.some((pin) => pin.id === "execIn")) ids.push(name);
+    for (const input of inputs) {
+      const typeId = typed(input, call.pins.find((pin) => pin.id === input && pin.direction === "in")!);
+      nodes.push(n(`${name}-${input}`, "variables.get", { variableName: input, typeId, implicitSelf: true }));
+      edges.push(wire(`${name}-${input}`, "value", name, input));
+    }
+    for (const [pin, variable] of Object.entries(outputs)) {
+      nodes.push(keep(`${name}-${pin}-keep`, variable, typed(variable, call.pins.find((entry) => entry.id === pin && entry.direction === "out")!)));
+      edges.push(wire(name, pin, `${name}-${pin}-keep`, "value"));
+      ids.push(`${name}-${pin}-keep`);
+    }
+    edges.push(...chain(ids));
+  }
+  return compileClassScript({ registry, classId: "Caller", graph: { id: "event-graph", kind: "event", nodes, edges },
+    variables: [...types].map(([name, type]) => ({ name, type, defaultValue: null })) as CompiledScript["variables"] });
+}
+
+describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
+  const cube = (half: number) => kind === "3d" ? { kind: "box", halfExtents: vec(half, half, half) } : { kind: "box2d", halfExtents: { x: half, y: half } };
+  const start = async (calls: Parameters<typeof oneNodeEvents>[0], actors: SerializedActor[]) => {
+    const game = await play([oneNodeEvents(calls)], [body("caller", [0, 0, 0], "Caller", "kinematic", {}, cube(20)), ...actors], kind, true);
+    const call = (name: string, inputs: Record<string, unknown>) => {
+      const self = game.actor("caller");
+      for (const [key, value] of Object.entries(inputs)) self.setVariable(key, value);
+      game.runtime.invokeScriptEvent("Caller", name, self, {});
+      return self;
+    };
+    return { game, call };
+  };
+
+  it("Set Motion Type stops a falling body and lets it fall again from rest, and Get Motion Type names each type", async () => {
+    const types = ["Kinematic", "Static", "Dynamic"];
+    const { game, call } = await start({
+      ...Object.fromEntries(types.map((type) => [type, { node: "physics.setMotionType", inputs: ["target"], defaults: { "default:motionType": type } }])),
+      Read: { node: "physics.getMotionType", inputs: ["target"], outputs: { out: "motion" } },
+    }, [body("crate", [0, 5 * M, 0], undefined, "dynamic", { gravityScale: 1 }, cube(50))]);
+    try {
+      const target = game.actor("crate"), y = () => target.transform.position.y;
+      for (const type of ["Kinematic", "Static"]) {
+        game.tick(10);
+        call(type, { target });
+        const held = y();
+        game.tick(10);
+        expect(y()).toBe(held);
+        expect(call("Read", { target }).getVariable("motion")).toBe(type);
+        call("Dynamic", { target });
+        game.tick(6);
+        // From rest: a tenth of a second of gravity is about 6 cm, where its old speed would have carried it 16 cm more.
+        expect(held - y()).toBeGreaterThan(3);
+        expect(held - y()).toBeLessThan(9);
+        expect(call("Read", { target }).getVariable("motion")).toBe("Dynamic");
+      }
+    } finally { game.runtime.stop(); }
+  });
+
+  it("Set Actor Enable Collision drops what rests on the actor and hides it from Box and Capsule Overlap Actors until it is on again", async () => {
+    const { game, call } = await start({
+      Enable: { node: "physics.setActorEnableCollision", inputs: ["target", "enabled"] },
+      IsEnabled: { node: "physics.getActorEnableCollision", inputs: ["target"], outputs: { enabled: "isOn" } },
+      Box: { node: "physics.boxOverlap", inputs: ["center", "halfSize", "orientation"], outputs: { actors: "found" } },
+      Capsule: { node: "physics.capsuleOverlap", inputs: ["center", "radius", "halfHeight", "orientation"], outputs: { actors: "found" } },
+    }, [body("shelf", [5 * M, 0, 0], undefined, "static", {}, cube(50)), body("crate", [5 * M, 75, 0], undefined, "dynamic", { gravityScale: 1 }, cube(25))]);
+    try {
+      const target = game.actor("shelf");
+      const found = (caller: ReturnType<typeof call>) => (caller.getVariable("found") as { guid: string }[]).map(({ guid }) => guid).sort();
+      const upright = { pitch: 0, yaw: 0, roll: 0 }, lying = { pitch: 0, yaw: 0, roll: 90 };
+      game.tick(5);
+      // Each shape reaches the shelf only when it lies along X, and an overlap lists the calling actor too.
+      const box = (orientation: object) => found(call("Box", { center: vec(3.7 * M, 0, 0), halfSize: vec(10, 120, 10), orientation }));
+      const capsule = (orientation: object) => found(call("Capsule", { center: vec(3.7 * M, 0, 0), radius: 10, halfHeight: 110, orientation }));
+      expect([box(upright), box(lying), capsule(upright), capsule(lying)]).toEqual([[], ["shelf"], [], ["shelf"]]);
+      expect(found(call("Box", { center: vec(0, 0, 0), halfSize: vec(10, 10, 10), orientation: upright }))).toEqual(["caller"]);
+
+      call("Enable", { target, enabled: false });
+      expect([box(lying), capsule(lying)]).toEqual([[], []]);
+      expect(call("IsEnabled", { target }).getVariable("isOn")).toBe(false);
+      game.tick(30);
+      expect(game.actor("crate").transform.position.y).toBeLessThan(0);
+      call("Enable", { target, enabled: true });
+      expect(box(lying)).toEqual(["shelf"]);
+      expect(call("IsEnabled", { target }).getVariable("isOn")).toBe(true);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("Set Lock Rotation stops a spin, and Get Physics Angular Velocity in Degrees reads the spin that was set", async () => {
+    const { game, call } = await start({
+      Spin: { node: "physics.setAngularVelocity", inputs: ["target", "velocity"] },
+      Read: { node: "physics.getAngularVelocity", inputs: ["target"], outputs: { velocity: "spin" } },
+      Lock: { node: "physics.setLockRotation", inputs: ["target", "x", "y", "z"] },
+      Locks: { node: "physics.getLockRotation", inputs: ["target"], outputs: { x: "lockedX", z: "lockedZ" } },
+    }, [body("wheel", [0, 5 * M, 0], undefined, "dynamic", {}, cube(50))]);
+    try {
+      const target = game.actor("wheel"), spin = () => (call("Read", { target }).getVariable("spin") as { z: number }).z;
+      const turn = () => 2 * Math.atan2(target.transform.rotation.z, target.transform.rotation.w) * 180 / Math.PI;
+      call("Spin", { target, velocity: vec(0, 0, 90) });
+      game.tick(30);
+      expect(spin()).toBeCloseTo(90, 0);
+      expect(turn()).toBeCloseTo(45, 0);
+      call("Lock", { target, x: false, y: false, z: true });
+      game.tick(30);
+      expect(spin()).toBeCloseTo(0, 1);
+      expect(turn()).toBeCloseTo(45, 0);
+      const locks = call("Locks", { target });
+      expect([locks.getVariable("lockedX"), locks.getVariable("lockedZ")]).toEqual([false, true]);
+    } finally { game.runtime.stop(); }
+  });
+});

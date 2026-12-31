@@ -134,6 +134,46 @@ export function ${event}(ctx) {
     runtime.stop();
   });
 
+  it("removes an effect kept without Auto Destroy once its parent goes, or the budget takes it, though it had finished", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, assetCatalog: catalog,
+      playScene: { name: "Test", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [createActor("hero", "Hero", { classId: "Hero" }), createActor("tree", "Tree", { classId: "Actor" })] },
+      onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts([{ assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [], source: `
+export function onTick(ctx) {
+  const tree = ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "tree");
+  const kept = (name, effect) => { ctx.self[name] = effect; ctx.log("log", name, effect.guid); };
+  if (ctx.tickIndex === 0) {
+    kept("oldest", ctx.spawnParticlesAtLocation("sparks", { x: 0, y: 0, z: 0 }, undefined, undefined, false));
+    kept("done", ctx.spawnParticlesAttached("sparks", tree, "", { x: 0, y: 0, z: 0 }, undefined, false));
+    kept("replayed", ctx.spawnParticlesAttached("sparks", tree, "", { x: 0, y: 0, z: 0 }, undefined, false));
+  }
+  if (ctx.tickIndex === 2) ctx.callComponentFunction(ctx.getComponent(ctx.self.replayed, "ParticleComponent"), "playParticles", {});
+  if (ctx.tickIndex === 4) for (let i = 0; i < ${PARTICLE_TRANSIENT_EFFECT_BUDGET}; i += 1) ctx.spawnParticlesAtLocation("sparks", { x: i, y: 0, z: 0 });
+}`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
+    runtime.realizePlayWorld();
+    runtime.start();
+    runtime.tick();
+    const [oldest, done, replayed] = ["oldest", "done", "replayed"].map((name) => logged(commands, name)[0]!);
+    const report = (guid: string, reason: "finished" | "stopped") => runtime.applyParticlePlaybackEnded({ type: "particlePlaybackEnded", actorGuid: guid,
+      componentId: assignments(commands).find((command) => command.actorGuid === guid)!.componentId, generation: lastPlay(commands, guid), reason });
+    const world = runtime.getWorld();
+    runtime.tick();
+    for (const guid of [oldest!, done!, replayed!]) report(guid, "finished");
+    runtime.tick();
+    expect([oldest, done, replayed].map((guid) => Boolean(world.findActor(guid!)))).toEqual([true, true, true]);
+    world.destroyActor("tree");
+    runtime.tick();
+    runtime.tick();
+    // The one that plays again drains first.
+    expect([done, replayed].map((guid) => Boolean(world.findActor(guid!)))).toEqual([false, true]);
+    report(replayed!, "stopped");
+    runtime.tick();
+    expect(world.findActor(replayed!)).toBeUndefined();
+    expect(world.findActor(oldest!)).toBeUndefined();
+    runtime.stop();
+  });
+
   it("spawns nothing for a guid that is not a Particle System, warning once", async () => {
     const commands: CommandMessage[] = [];
     const runtime = await session([

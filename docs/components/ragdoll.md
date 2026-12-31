@@ -42,7 +42,7 @@ For a partial ragdoll, add the exact names of bones that form one connected chai
 - Root motion does not move the actor while the ragdoll is active.
 - There is no get-up animation and no blend between animation and physics: the character shows its Animation Graph's current pose in the next frame.
 - With [Movement](movement.md#with-a-ragdoll) on the same actor, Movement rests while the ragdoll is active, and the character stands up where the body lies when it ends.
-- [Add Impulse](../scripting/class/add-impulse.md) pushes the whole ragdoll. Set **Enabled** from a graph to trigger it.
+- [Add Impulse](../scripting/class/add-impulse.md) and [Add Force](../scripting/class/add-force.md) push the whole ragdoll. The nodes that set or read a velocity and Add Torque do not reach its bones. Set **Enabled** from a graph to trigger it.
 - A smaller Bone Names set suits detailed characters.
 
 ## Related

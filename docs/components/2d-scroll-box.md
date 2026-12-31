@@ -10,14 +10,14 @@ A box that clips its content to a window and lets the player scroll it.
 
 Select an actor in a Scene Layer, then choose **Add Component > Layout > 2D Scroll Box**. You can also place a ready-made actor from **Place Actors > Layout > 2D Scroll Box**.
 
-Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls. A 2D Vertical, Horizontal or Wrap Box you put inside grows with its children along the Scroll Axis, so it runs past the window and scrolls: **Place Actors**, **Place** in the **Assets** window and **Add Component** set its **Height Mode** (Vertical), **Width Mode** (Horizontal) or both (Both) to **Content** and keep its size on the other axis, and **Wrap With** makes a box that is its content both ways. A box you drag into the Scroll Box in the **Outliner** keeps its settings: one with **Height Mode** Fixed stays as tall as its **Height** however many children it holds, so set it to **Content** to let it scroll.
+Add the content as child actors or child components of the box. It stacks them along the Scroll Axis, like a Vertical or Horizontal Box, and content larger than the window scrolls. A 2D Vertical, Horizontal or Wrap Box you put inside grows with its children along the Scroll Axis, so it runs past the window and scrolls: **Place Actors**, **Place** in the **Assets** window and **Add Component** set both modes of a Vertical or Horizontal Box to **Content**, and of a Wrap Box the **Height Mode** (Vertical), **Width Mode** (Horizontal) or both (Both), so it keeps its size on the other axis, and **Wrap With** makes a box that is its content both ways. A box you drag into the Scroll Box in the **Outliner** keeps its settings: one with **Height Mode** Fixed stays as tall as its **Height** however many children it holds, so set it to **Content** to let it scroll.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
-| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. To fill its parent, set **Fill** in the box's own Slot rows. |
-| Width, Height | Size of the window in pixels. Shown when the mode is Fixed. Default 400. |
+| Width Mode, Height Mode | Fixed uses Width or Height. Content fits the size of the children. Default Fixed. Only the mode across the **Scroll Axis** shows: along it the window is always its Width or Height. To fill its parent, set **Fill** in the box's own Slot rows. |
+| Width, Height | Size of the window in pixels. Shown along the **Scroll Axis**, and across it when the mode is Fixed. Default 400. |
 | Gap | Space between children along the Scroll Axis, in pixels. Default 0. |
 | Content Padding | Space between the window edge and the content, in pixels. Default 0. |
 | Scroll Axis | Vertical, Horizontal or Both. Default Vertical. |

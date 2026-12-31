@@ -1,4 +1,4 @@
-import { parseUIControl2DProperties, UI_TEXT_INPUT_TYPES, UI_TEXT_INPUT_TYPE_LABELS, uiControl2DVisualParts, type SerializedComponent } from "@haptic/core";
+import { authoredUIControl2DRange, parseUIControl2DProperties, UI_TEXT_INPUT_TYPES, UI_TEXT_INPUT_TYPE_LABELS, uiControl2DVisualParts, type SerializedComponent } from "@haptic/core";
 import { colorFromHex, colorToHex, humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { focusPropertyRows } from "./focus-property-rows";
@@ -21,7 +21,8 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
   const numeric = kind === "2DNumericInputComponent";
   const progress = kind === "2DProgressBarComponent";
   if (slider || numeric || progress) {
-    rows.push(number("min"), number("max"));
+    const authored = authoredUIControl2DRange(kind, component.properties);
+    rows.push({ ...number("min"), value: authored.min } as PropertyRow, { ...number("max"), value: authored.max } as PropertyRow);
     rows.push(number("step"));
     rows.push(...(range ? [number("lowerValue", { min: p.min, max: p.upperValue }), number("upperValue", { min: p.lowerValue, max: p.max })] : [number("value", { min: p.min, max: p.max })]));
   }

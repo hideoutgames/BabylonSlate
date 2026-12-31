@@ -101,4 +101,52 @@ describe("Timer nodes", () => {
     expect(result.pings).toBe(1);
     expect(result.handle).toEqual({ Id: 0 });
   });
+
+  it("read a timer through its pause and after it ended, and stop its count with Pause and Unpause Timer by Handle", async () => {
+    const reads = [["timerExists", "exists"], ["isTimerActive", "active"], ["isTimerPaused", "paused"], ["timerRemaining", "seconds"], ["timerElapsed", "seconds"]] as const;
+    const nodes: GraphNode[] = [
+      graphNode(registry, "begin", "flow.event.beginPlay"),
+      graphNode(registry, "set", "timers.setTimerByEvent", { "default:time": 0.5, "default:firstDelay": 0.25 }),
+      graphNode(registry, "keep", "variables.set", handleVariable),
+      graphNode(registry, "ping", "flow.event.custom", { name: "Ping", pins: [] }),
+      graphNode(registry, "log", "debug.log", { category: "Read", "default:message": "ping" }),
+      graphNode(registry, "timer", "variables.get", handleVariable),
+      graphNode(registry, "tick", "flow.event.tick"),
+      ...reads.flatMap(([method]) => [graphNode(registry, method, `timers.${method}`), graphNode(registry, `log-${method}`, "debug.log", { category: "Read" })]),
+      graphNode(registry, "frame", "time.getCurrentFrameCount"),
+      graphNode(registry, "at", "flow.switchInt", { cases: [1, 3] }),
+      graphNode(registry, "pause", "timers.pauseTimer"),
+      graphNode(registry, "unpause", "timers.unpauseTimer"),
+    ];
+    const edges = [
+      wire("begin", "execOut", "set", "execIn"), wire("ping", "OutputDelegate", "set", "event"), wire("ping", "execOut", "log", "execIn"),
+      wire("set", "execOut", "keep", "execIn"), wire("set", "handle", "keep", "value"),
+      ...reads.flatMap(([method, out], index) => [
+        wire("timer", "value", method, "handle"), wire(method, out, `log-${method}`, "message"),
+        wire(index === 0 ? "tick" : `log-${reads[index - 1]![0]}`, "execOut", `log-${method}`, "execIn"),
+      ]),
+      wire("log-timerElapsed", "execOut", "at", "execIn"), wire("frame", "frameCount", "at", "value"),
+      wire("at", "case:1", "pause", "execIn"), wire("at", "case:3", "unpause", "execIn"),
+      wire("timer", "value", "pause", "handle"), wire("timer", "value", "unpause", "handle"),
+    ];
+    const scenario = await startGraphScenario({
+      scripts: [compileClassScript({ registry, classId: "Clock", graph: { id: "event-graph", kind: "event", nodes, edges },
+        variables: [{ name: "Timer", type: "struct", typeClassId: ENGINE_TIMER_HANDLE_STRUCT_ID, defaultValue: { Id: 0 } }] })],
+      actors: [createActor("clock", "Clock", { classId: "Clock" })],
+      dt: 0.25,
+    });
+    const rows: string[] = [];
+    for (let frame = 0; frame < 6; frame++) {
+      const before = scenario.logs("Read").length;
+      await scenario.tick();
+      rows.push(scenario.logs("Read").slice(before).join(" "));
+    }
+    scenario.stop();
+    // Exists, active, paused, remaining, elapsed. Paused in the second frame, on again in the fourth.
+    expect(rows).toEqual([
+      "true true false 0.75 0", "true true false 0.5 0.25", "true false true 0.5 0.25", "true false true 0.5 0.25",
+      "true true false 0.25 0.5 ping", "false false false -1 -1",
+    ]);
+    expect(scenario.diagnostics()).toEqual([]);
+  });
 });
