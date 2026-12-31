@@ -298,6 +298,19 @@ describe("Project Composer", () => {
     expect((screen.getByTestId("create-project-height") as HTMLInputElement).value).toBe("180");
   });
 
+  it("offers no design size or pixel art options for an installed template, which brings its own", () => {
+    render(<Composer />);
+    fireEvent.click(screen.getByText("Options"));
+    const options = () => ["create-project-width", "create-project-height", "create-project-black-bars", "create-project-pixel-art"].map((id) => screen.queryByTestId(id) !== null);
+    expect(options()).toEqual([true, true, true, true]);
+    expect(screen.queryByTestId("create-project-template-settings")).toBeNull();
+    fireEvent.click(screen.getByTestId("create-project-template:island"));
+    expect(options()).toEqual([false, false, false, false]);
+    expect(screen.getByTestId("create-project-template-settings").textContent).toBe("Resolution, bars and pixel art come from the template.");
+    fireEvent.click(screen.getByTestId("create-project-blank"));
+    expect(options()).toEqual([true, true, true, true]);
+  });
+
   it("offers Native Resolution Scene Layers, off by default, only with Pixel Art Optimized", () => {
     const onNativeLayersChange = vi.fn();
     render(<Composer onNativeLayersChange={onNativeLayersChange} />);

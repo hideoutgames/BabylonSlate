@@ -92,7 +92,7 @@ export function homepageTemplates(templates: HomepageTemplate[], options: { debu
 }
 
 /** Templates the user added, as opposed to the starters Haptic brings. */
-function isInstalled(id: string) {
+export function isInstalledTemplate(id: string) {
   return id.startsWith("template:");
 }
 
@@ -218,8 +218,8 @@ export function HomepageTemplateBrowser({
         <HomepageGallery
           label="Templates"
           sections={[
-            { label: "Starters", items: choices.filter((choice) => !isInstalled(choice.id)).map(card) },
-            { label: "Installed", items: [...choices.filter((choice) => isInstalled(choice.id)).map(card), ...addTemplate] },
+            { label: "Starters", items: choices.filter((choice) => !isInstalledTemplate(choice.id)).map(card) },
+            { label: "Installed", items: [...choices.filter((choice) => isInstalledTemplate(choice.id)).map(card), ...addTemplate] },
           ]}
           empty={empty}
         />

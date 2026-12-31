@@ -37,7 +37,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@haptic/ui/components/toggle-group";
-import { HomepageTemplateBrowser, homepageTemplates } from "./homepage-template-browser";
+import { HomepageTemplateBrowser, homepageTemplates, isInstalledTemplate } from "./homepage-template-browser";
 import { ProjectCardPreview } from "./homepage-project-card";
 import { ProjectIdentityBadge } from "./homepage-project-identity";
 import {
@@ -664,146 +664,154 @@ export function HomepageCreateDialog({
                           </FieldDescription>
                         </Field>
                       )}
-                      <Field>
-                        <FieldLabel htmlFor="create-project-width">
-                          Resolution
-                        </FieldLabel>
-                        <div className="homepage-resolution">
-                          <NumberField
-                            disabled={busy}
-                            id="create-project-width"
-                            min={1}
-                            max={MAX_RENDER_SIZE}
-                            step={1}
-                            value={width}
-                            onChange={onWidthChange}
-                            data-testid="create-project-width"
-                            aria-label="Render Width"
-                          />
-                          <span>&times;</span>
-                          <NumberField
-                            disabled={busy}
-                            id="create-project-height"
-                            min={1}
-                            max={MAX_RENDER_SIZE}
-                            step={1}
-                            value={height}
-                            onChange={onHeightChange}
-                            data-testid="create-project-height"
-                            aria-label="Render Height"
-                          />
-                        </div>
-                      </Field>
-                      <Field orientation="horizontal">
-                        <Checkbox
-                          disabled={busy}
-                          id="create-project-black-bars"
-                          checked={blackBars}
-                          onCheckedChange={(checked) =>
-                            onBlackBarsChange(checked === true)
-                          }
-                          data-testid="create-project-black-bars"
-                        />
-                        <FieldLabel htmlFor="create-project-black-bars">
-                          Black Bars
-                        </FieldLabel>
-                      </Field>
-                      <Field orientation="horizontal">
-                        <Checkbox
-                          disabled={busy}
-                          id="create-project-pixel-art"
-                          checked={pixelArt}
-                          onCheckedChange={(checked) =>
-                            onPixelArtChange(checked === true)
-                          }
-                          data-testid="create-project-pixel-art"
-                          aria-describedby="create-project-pixel-art-description"
-                        />
-                        <FieldContent>
-                          <LabelHint hint={PIXEL_ART_HINT}>
-                            <FieldLabel htmlFor="create-project-pixel-art">
-                              Pixel Art Optimized
+                      {isInstalledTemplate(templateId) ? (
+                        <FieldDescription data-testid="create-project-template-settings">
+                          Resolution, bars and pixel art come from the template.
+                        </FieldDescription>
+                      ) : (
+                        <>
+                          <Field>
+                            <FieldLabel htmlFor="create-project-width">
+                              Resolution
                             </FieldLabel>
-                          </LabelHint>
-                          <FieldDescription id="create-project-pixel-art-description" className="sr-only">
-                            {PIXEL_ART_HINT}
-                          </FieldDescription>
-                        </FieldContent>
-                      </Field>
-                      {pixelArt ? (
-                        <Field>
-                          <FieldLabel>Pixel Art Size</FieldLabel>
-                          <ToggleGroup
-                            variant="outline"
-                            spacing={0}
-                            aria-label="Pixel Art Size"
-                            value={PIXEL_ART_DESIGN_SIZES.some((size) => size.width === width && size.height === height)
-                              ? [`${width}x${height}`] : []}
-                            disabled={busy}
-                            onValueChange={(values) => {
-                              const size = PIXEL_ART_DESIGN_SIZES.find((entry) => `${entry.width}x${entry.height}` === values[0]);
-                              if (!size) return;
-                              onWidthChange(size.width);
-                              onHeightChange(size.height);
-                            }}
-                            data-testid="create-project-pixel-art-size"
-                          >
-                            {PIXEL_ART_DESIGN_SIZES.map((size) => (
-                              <ToggleGroupItem key={`${size.width}x${size.height}`} value={`${size.width}x${size.height}`}>
-                                {size.width} &times; {size.height}
-                              </ToggleGroupItem>
-                            ))}
-                          </ToggleGroup>
-                        </Field>
-                      ) : null}
-                      {pixelArt && onNativeResolutionSceneLayersChange ? (
-                        <Field orientation="horizontal">
-                          <Checkbox
-                            disabled={busy}
-                            id="create-project-native-layers"
-                            checked={nativeResolutionSceneLayers}
-                            onCheckedChange={(checked) =>
-                              onNativeResolutionSceneLayersChange(checked === true)
-                            }
-                            data-testid="create-project-native-layers"
-                            aria-describedby="create-project-native-layers-description"
-                          />
-                          <FieldContent>
-                            <LabelHint hint={NATIVE_LAYERS_HINT}>
-                              <FieldLabel htmlFor="create-project-native-layers">
-                                Native Resolution Scene Layers
-                              </FieldLabel>
-                            </LabelHint>
-                            <FieldDescription id="create-project-native-layers-description" className="sr-only">
-                              {NATIVE_LAYERS_HINT}
-                            </FieldDescription>
-                          </FieldContent>
-                        </Field>
-                      ) : null}
-                      {onPixelArtRenderingChange && offersPixelArtRendering(templateId) ? (
-                        <Field orientation="horizontal">
-                          <Checkbox
-                            disabled={busy}
-                            id="create-project-pixel-art-rendering"
-                            checked={pixelArtRendering}
-                            onCheckedChange={(checked) =>
-                              onPixelArtRenderingChange(checked === true)
-                            }
-                            data-testid="create-project-pixel-art-rendering"
-                            aria-describedby="create-project-pixel-art-rendering-description"
-                          />
-                          <FieldContent>
-                            <LabelHint hint={PIXEL_ART_RENDERING_HINT}>
-                              <FieldLabel htmlFor="create-project-pixel-art-rendering">
-                                Pixel Art Rendering
-                              </FieldLabel>
-                            </LabelHint>
-                            <FieldDescription id="create-project-pixel-art-rendering-description" className="sr-only">
-                              {PIXEL_ART_RENDERING_HINT}
-                            </FieldDescription>
-                          </FieldContent>
-                        </Field>
-                      ) : null}
+                            <div className="homepage-resolution">
+                              <NumberField
+                                disabled={busy}
+                                id="create-project-width"
+                                min={1}
+                                max={MAX_RENDER_SIZE}
+                                step={1}
+                                value={width}
+                                onChange={onWidthChange}
+                                data-testid="create-project-width"
+                                aria-label="Render Width"
+                              />
+                              <span>&times;</span>
+                              <NumberField
+                                disabled={busy}
+                                id="create-project-height"
+                                min={1}
+                                max={MAX_RENDER_SIZE}
+                                step={1}
+                                value={height}
+                                onChange={onHeightChange}
+                                data-testid="create-project-height"
+                                aria-label="Render Height"
+                              />
+                            </div>
+                          </Field>
+                          <Field orientation="horizontal">
+                            <Checkbox
+                              disabled={busy}
+                              id="create-project-black-bars"
+                              checked={blackBars}
+                              onCheckedChange={(checked) =>
+                                onBlackBarsChange(checked === true)
+                              }
+                              data-testid="create-project-black-bars"
+                            />
+                            <FieldLabel htmlFor="create-project-black-bars">
+                              Black Bars
+                            </FieldLabel>
+                          </Field>
+                          <Field orientation="horizontal">
+                            <Checkbox
+                              disabled={busy}
+                              id="create-project-pixel-art"
+                              checked={pixelArt}
+                              onCheckedChange={(checked) =>
+                                onPixelArtChange(checked === true)
+                              }
+                              data-testid="create-project-pixel-art"
+                              aria-describedby="create-project-pixel-art-description"
+                            />
+                            <FieldContent>
+                              <LabelHint hint={PIXEL_ART_HINT}>
+                                <FieldLabel htmlFor="create-project-pixel-art">
+                                  Pixel Art Optimized
+                                </FieldLabel>
+                              </LabelHint>
+                              <FieldDescription id="create-project-pixel-art-description" className="sr-only">
+                                {PIXEL_ART_HINT}
+                              </FieldDescription>
+                            </FieldContent>
+                          </Field>
+                          {pixelArt ? (
+                            <Field>
+                              <FieldLabel>Pixel Art Size</FieldLabel>
+                              <ToggleGroup
+                                variant="outline"
+                                spacing={0}
+                                aria-label="Pixel Art Size"
+                                value={PIXEL_ART_DESIGN_SIZES.some((size) => size.width === width && size.height === height)
+                                  ? [`${width}x${height}`] : []}
+                                disabled={busy}
+                                onValueChange={(values) => {
+                                  const size = PIXEL_ART_DESIGN_SIZES.find((entry) => `${entry.width}x${entry.height}` === values[0]);
+                                  if (!size) return;
+                                  onWidthChange(size.width);
+                                  onHeightChange(size.height);
+                                }}
+                                data-testid="create-project-pixel-art-size"
+                              >
+                                {PIXEL_ART_DESIGN_SIZES.map((size) => (
+                                  <ToggleGroupItem key={`${size.width}x${size.height}`} value={`${size.width}x${size.height}`}>
+                                    {size.width} &times; {size.height}
+                                  </ToggleGroupItem>
+                                ))}
+                              </ToggleGroup>
+                            </Field>
+                          ) : null}
+                          {pixelArt && onNativeResolutionSceneLayersChange ? (
+                            <Field orientation="horizontal">
+                              <Checkbox
+                                disabled={busy}
+                                id="create-project-native-layers"
+                                checked={nativeResolutionSceneLayers}
+                                onCheckedChange={(checked) =>
+                                  onNativeResolutionSceneLayersChange(checked === true)
+                                }
+                                data-testid="create-project-native-layers"
+                                aria-describedby="create-project-native-layers-description"
+                              />
+                              <FieldContent>
+                                <LabelHint hint={NATIVE_LAYERS_HINT}>
+                                  <FieldLabel htmlFor="create-project-native-layers">
+                                    Native Resolution Scene Layers
+                                  </FieldLabel>
+                                </LabelHint>
+                                <FieldDescription id="create-project-native-layers-description" className="sr-only">
+                                  {NATIVE_LAYERS_HINT}
+                                </FieldDescription>
+                              </FieldContent>
+                            </Field>
+                          ) : null}
+                          {onPixelArtRenderingChange && offersPixelArtRendering(templateId) ? (
+                            <Field orientation="horizontal">
+                              <Checkbox
+                                disabled={busy}
+                                id="create-project-pixel-art-rendering"
+                                checked={pixelArtRendering}
+                                onCheckedChange={(checked) =>
+                                  onPixelArtRenderingChange(checked === true)
+                                }
+                                data-testid="create-project-pixel-art-rendering"
+                                aria-describedby="create-project-pixel-art-rendering-description"
+                              />
+                              <FieldContent>
+                                <LabelHint hint={PIXEL_ART_RENDERING_HINT}>
+                                  <FieldLabel htmlFor="create-project-pixel-art-rendering">
+                                    Pixel Art Rendering
+                                  </FieldLabel>
+                                </LabelHint>
+                                <FieldDescription id="create-project-pixel-art-rendering-description" className="sr-only">
+                                  {PIXEL_ART_RENDERING_HINT}
+                                </FieldDescription>
+                              </FieldContent>
+                            </Field>
+                          ) : null}
+                        </>
+                      )}
                     </FieldGroup>
                   </details>
                 )}
