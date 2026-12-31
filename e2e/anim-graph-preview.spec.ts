@@ -55,5 +55,28 @@ test.describe("Animation Graph Preview", () => {
 
     await page.getByTestId("anim-preview-restart").click();
     await expect.poll(() => readoutSeconds(readout)).toBe(0);
+
+    // A wire dropped on the middle of a state enters at the side facing the state it was dragged from.
+    const editor = page.getByTestId("anim-graph-editor");
+    const cards = editor.locator("[data-testid^=anim-state-node-state-]:not([data-testid*=clip])");
+    await expect(cards).toHaveCount(0);
+    for (const count of [1, 2]) {
+      await page.getByTestId("anim-graph-add-state").click();
+      await expect(cards).toHaveCount(count);
+    }
+    await editor.getByRole("button", { name: "Size Graph to Fit" }).click();
+    const middles = async () => Promise.all([cards.first(), cards.last()].map(async (card) => {
+      const box = (await card.boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, right: box.x + box.width };
+    }));
+    // Settled once two reads agree.
+    let last = "";
+    await expect.poll(async () => { const now = JSON.stringify(await middles()), same = now === last; last = now; return same; }).toBe(true);
+    const [from, to] = await middles();
+    await page.mouse.move(from!.right, from!.y);
+    await page.mouse.down();
+    await page.mouse.move(to!.x, to!.y, { steps: 12 });
+    await page.mouse.up();
+    await expect(editor.locator("[data-id$=':left-in'].react-flow__edge")).toHaveCount(1);
   });
 });
