@@ -986,6 +986,10 @@ describe("runtime Save Game", () => {
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
         // Saving empties nothing in the running game.
         expect(actor.getVariable("target")).toBe(target);
+        // Each variable is reported once, however often the game saves.
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        const enemy = "A save cannot name this Enemy, so no load finds it again: it was spawned during play and has no Save Game component.";
+        expect(first.reports()).toEqual(["target", "weapon", "seen"].map((name) => `warning: The save holds the ${name} of Turret as empty. ${enemy}`));
       } finally { first.runtime.stop(); }
       const next = await level(actors(), [turret, enemy, guard, saver], storage);
       try {
@@ -1068,6 +1072,7 @@ describe("runtime Save Game", () => {
         Object.assign(sword.transform.position, { x: 5, y: 1 });
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
         expect(sword.getVariable("parentId")).toEqual(expect.any(String));
+        expect(first.reports()).toEqual(["warning: The save holds Sword without its parent. A save cannot name this Player, so no load finds it again: it was spawned during play and has no Save Game component."]);
       } finally { first.runtime.stop(); }
       const next = await level(actors(), [beginning("Sword", ""), beginning("Saver", "")], storage);
       try {

@@ -164,23 +164,27 @@ export class SaveGameWorld {
   private readonly tracked = new Map<string, TrackedActor>();
   private readonly identity = new WeakMap<Actor, string>();
   private scene = "";
+  /** The spawned actor `encode` last left out of a value because the save does not hold it. */
+  private leftOut: Actor | null = null;
+  /** What the last capture left out, by actor and variable, and what saves have reported of it. */
+  private readonly omissions = new Map<string, string>();
+  private readonly reportedOmissions = new Set<string>();
   /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
   private final: { capture(): SaveGameValue; actorIds: ReadonlySet<string> } | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
   persistentId(actor: Actor): string {
-    if (!this.nameable(actor)) {
-      throw new SaveGameError("incompatible", `A save cannot name this ${actor.classId}, so no load finds it again: ${this.unnamedReason(actor)}`);
-    }
+    if (!this.nameable(actor)) throw new SaveGameError("incompatible", this.unnamedMessage(actor));
     return this.identity.get(actor) ?? actor.guid;
   }
 
   /** Why a save does not hold a spawned actor (`nameable`). */
-  private unnamedReason(actor: Actor): string {
-    if (!this.host.eligible(actor)) return `it was spawned in a ${actor.sceneLayerId ? "Scene Layer" : "streamed Scene"}, whose actors are not saved.`;
-    if (!hasSaveGameComponent(actor)) return "it was spawned during play and has no Save Game component.";
-    return "its spawn is not finished (Finish Deferred Spawn Actor).";
+  private unnamedMessage(actor: Actor): string {
+    const reason = !this.host.eligible(actor) ? `it was spawned in a ${actor.sceneLayerId ? "Scene Layer" : "streamed Scene"}, whose actors are not saved`
+      : !hasSaveGameComponent(actor) ? "it was spawned during play and has no Save Game component"
+      : "its spawn is not finished (Finish Deferred Spawn Actor)";
+    return `A save cannot name this ${actor.classId}, so no load finds it again: ${reason}.`;
   }
 
   /**
@@ -203,8 +207,11 @@ export class SaveGameWorld {
     const actorIds = new Set(this.liveTargets().keys());
     let capture: () => SaveGameValue;
     try {
-      const state = this.capture();
-      capture = () => state;
+      const state = this.captureWorld(), omissions = new Map(this.omissions);
+      capture = () => {
+        this.reportOmissions(omissions);
+        return state;
+      };
     } catch (error) {
       capture = () => { throw error; };
     }
@@ -270,6 +277,7 @@ export class SaveGameWorld {
    */
   forgetTracked(): void {
     this.tracked.clear();
+    this.reportedOmissions.clear();
   }
 
   /** Follow an actor of the World as it comes: one in a streamed Scene or a Scene Layer is not saved, and never fails a load or a save. */
@@ -341,11 +349,11 @@ export class SaveGameWorld {
     // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it; so
     // does a spawned actor the save does not hold, which no load finds again.
     if (value instanceof ActorComponent) {
-      if (value.destroyed || !value.owner || value.owner.destroyed || !this.nameable(value.owner)) return null;
+      if (value.destroyed || !value.owner || value.owner.destroyed || this.leavesOut(value.owner)) return null;
       return { $saveReference: "component", actor: this.identity.get(value.owner) ?? value.owner.guid, component: componentId(value) };
     }
     if (value instanceof Actor) {
-      if (value.destroyed || !this.nameable(value)) return null;
+      if (value.destroyed || this.leavesOut(value)) return null;
       return { $saveReference: "actor", actor: this.identity.get(value) ?? value.guid };
     }
     if (value instanceof EngineObject) throw new SaveGameError("incompatible", "Only actor and actor-component object references can be saved.");
@@ -378,6 +386,21 @@ export class SaveGameWorld {
     } finally { seen.delete(value); }
   }
 
+  private leavesOut(actor: Actor): boolean {
+    if (this.nameable(actor)) return false;
+    this.leftOut ??= actor;
+    return true;
+  }
+
+  /** `variable` of `owner` was just encoded: keeps what to report when that left an actor out, once for each variable. */
+  private noteOmission(owner: Actor, variable: string, what: string): void {
+    const actor = this.leftOut;
+    this.leftOut = null;
+    const key = `${owner.guid}\0${variable}`;
+    if (!actor || this.reportedOmissions.has(key)) return;
+    this.omissions.set(key, `The save holds ${what}. ${this.unnamedMessage(actor)}`);
+  }
+
   private captureActor(entry: TrackedActor, realizing = false): SavedActor {
     const { actor, id, spawned, selection: selected } = entry;
     const saved: SavedActor = { id, classId: actor.classId, spawned, destroyed: actor.destroyed, variables: {}, components: {} };
@@ -394,6 +417,8 @@ export class SaveGameWorld {
         // A spawned parent the save does not hold is gone when it loads, as a destroyed one: the child stands where it is.
         const world = composeActorWorldTransforms((guid) => this.host.world.findActor(guid), [parent]).get(parent.guid);
         if (world) saved.transform = composeParentChildTransform(world, saved.transform);
+        this.leftOut = parent;
+        this.noteOmission(actor, "", `${actor.classId} without its parent`);
         parent = undefined;
       }
       // Placed actors are registered as they realize, before all parents have spawned. Later, a guid no live actor has
@@ -404,7 +429,9 @@ export class SaveGameWorld {
     const world = this.host.world;
     for (const entry of selected.variables) {
       const resolved = resolveEntry(world, actor.classId, entry);
-      if (resolved) saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.name)));
+      if (!resolved) continue;
+      saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.name)));
+      this.noteOmission(actor, resolved.name, `the ${resolved.name} of ${actor.classId} as empty`);
     }
     for (const [id, entries] of Object.entries(selected.components)) {
       const component = findComponent(actor, id);
@@ -412,7 +439,9 @@ export class SaveGameWorld {
       const values: Record<string, SaveGameValue> = {};
       for (const entry of entries) {
         const resolved = resolveEntry(world, component.classId, entry);
-        if (resolved) values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.name)));
+        if (!resolved) continue;
+        values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.name)));
+        this.noteOmission(actor, `${id}\0${resolved.name}`, `the ${resolved.name} of ${actor.classId}'s ${component.classId} as empty`);
       }
       saved.components[id] = values;
     }
@@ -421,8 +450,24 @@ export class SaveGameWorld {
 
   capture(): SaveGameValue {
     if (this.final) return this.final.capture();
+    const state = this.captureWorld();
+    this.reportOmissions(this.omissions);
+    return state;
+  }
+
+  private reportOmissions(omissions: ReadonlyMap<string, string>): void {
+    for (const [key, message] of omissions) {
+      if (this.reportedOmissions.has(key)) continue;
+      this.reportedOmissions.add(key);
+      this.host.reportWarning("save.reference_not_saved", message);
+    }
+  }
+
+  private captureWorld(): SaveGameValue {
     this.updateScene();
     for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
+    // Not what a placed actor's start (`captureInitial`) or an earlier capture left out.
+    this.omissions.clear();
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
     // Validate references before persisting.
