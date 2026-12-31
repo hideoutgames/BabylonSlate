@@ -147,10 +147,12 @@ describe("EnginePluginsSettings", () => {
       ),
     );
     expect(library.setEnabledByDefault).toHaveBeenCalledWith("bundled", true);
+    download.mockResolvedValue("saved");
     fireEvent.click(within(row).getByRole("button", { name: "Export" }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(bytes, "Starter Content"),
     );
+    expect(await screen.findByText("Starter Content saved.")).toBeTruthy();
     expect(library.export).toHaveBeenCalledWith("bundled");
     expect(screen.queryByRole("dialog")).toBeNull();
   });

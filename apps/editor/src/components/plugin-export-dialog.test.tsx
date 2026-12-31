@@ -57,7 +57,7 @@ describe("PluginExportDialog", () => {
     );
     expect(exportPlugin).toHaveBeenCalledWith("plugin-a");
     expect(install).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose.mock.calls).toEqual([["My Plugin downloaded. Check your downloads."]]);
   });
 
   it("stays open when the share sheet or save dialog is cancelled", async () => {
@@ -111,7 +111,7 @@ describe("PluginExportDialog", () => {
         replaceGuid: "existing-plugin",
       }),
     );
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClose.mock.calls).toEqual([["My Plugin added to Engine Plugins."]]));
     expect(download).not.toHaveBeenCalled();
   });
 
