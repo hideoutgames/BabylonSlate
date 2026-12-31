@@ -389,7 +389,8 @@ export class UIControls2DInput {
   /** What the simulation says of `mesh`'s control. `takesInput`: the view takes input for the game now, so a field may open. */
   receive(mesh: Mesh, said: Extract<CommandMessage, { type: "setUIControl2D" }>, takesInput: boolean): void {
     const visual = uiControl2DMesh(mesh), left = visual && this.left.get(visual);
-    if (said.focusCount !== undefined) this.heardFocusCount = said.focusCount;
+    // One that waited for its layer to load may bring an older count.
+    if (said.focusCount !== undefined) this.heardFocusCount = Math.max(this.heardFocusCount, said.focusCount);
     this.syncValue(mesh, said.answers);
     if (said.focusRefused) this.refuseFocus(mesh);
     const open = this.editor !== null && this.focused?.visual === visual;

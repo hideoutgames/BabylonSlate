@@ -479,7 +479,7 @@ describe("SceneLayer control runtime integration", () => {
       }]);
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
       const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
-      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial">) => {
+      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial" | "focusCount">) => {
         commands.length = 0;
         runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, componentId: "slider", ...message });
         return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.uiControl.properties.value, command.focused, command.answers]] : []);
@@ -487,6 +487,10 @@ describe("SceneLayer control runtime integration", () => {
       expect(say({ action: "focus" }).at(-1)).toEqual([0, true, undefined]);
       expect(say({ action: "change", value: 8, serial: 1 }).at(-1)).toEqual([5, undefined, 1]);
       expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
+      // The game gives it the focus, of which the view has not heard as the player presses it and leaves it again: that is the focus the player left.
+      runtime.applySceneLayerFocusNavigate(false);
+      say({ action: "focus" });
+      expect(say({ action: "blur", serial: 3, focusCount: 1 })).toEqual([[5, false, undefined], [5, undefined, 3]]);
     } finally { runtime.stop(); }
   });
 

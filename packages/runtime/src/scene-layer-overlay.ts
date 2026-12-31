@@ -172,7 +172,7 @@ export class SceneLayerOverlay {
   private answerBlur: (() => void) | null = null;
   /** How many times a form control was given the focus, as the view is told with each (`setUIControl2D.focusCount`). */
   private focusCount = 0;
-  /** The newest of them that a press in the view asked for, so the view knows of it before it is told. */
+  /** The count as a press in the view last left the focus with a control: the view knows of all up to it before it is told. */
   private pressedFocusCount = 0;
 
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
@@ -628,9 +628,11 @@ export class SceneLayerOverlay {
       if (takes) this.focus.setFocus(component);
       // The view drew it as focused at the press.
       if (!this.focus.holds(component)) say({ focusRefused: true });
-      else if (this.focusCount > before) this.pressedFocusCount = this.focusCount;
-      // It had the focus already, of which the view may not have heard.
-      else say(this.focusedState());
+      else {
+        this.pressedFocusCount = this.focusCount;
+        // It had the focus already, of which the view may not have heard.
+        if (this.focusCount === before) say(this.focusedState());
+      }
     } else if (message.action === "blur") {
       // A focus the game gave that the view had not heard of, as after a short Scene Only, is not the one the player left.
       const newer = this.focusCount > Math.max(message.focusCount ?? 0, this.pressedFocusCount);
