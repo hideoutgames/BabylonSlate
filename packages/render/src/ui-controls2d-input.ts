@@ -1,6 +1,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { UIControl2DProperties, UITextInputType } from "@haptic/core";
+import type { CommandMessage } from "@haptic/bridge";
 import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, sceneLayerCanvasToLayer, uiControl2DValueAt, type OverlayPointerHit } from "@haptic/core";
 import { uiControl2DMesh, type UIControl2DMesh } from "./ui-controls2d-mesh";
 import type { SceneLayerView } from "./scene-layer-compositor";
@@ -16,6 +17,8 @@ export type SceneLayerControlEvent = {
   value?: number | boolean | string; secondaryValue?: number;
   /** Numbers a value, a text or a `blur`, so the simulation's answer to it can be told from an earlier one. */
   serial?: number;
+  /** With a `blur`: the newest focus the simulation gave a control that the view had heard of. */
+  focusCount?: number;
 };
 type Target = { visual: UIControl2DMesh; layer: SceneLayerView; actorGuid: string; componentId: string };
 type Capture = Target & { rangeThumb: "lower" | "upper" | null; interaction: "press" | "drag" | "edit"; x: number; y: number; startX: number; startY: number; selectionAnchor?: number };
@@ -30,8 +33,13 @@ export class UIControls2DInput {
   private holdsFocus = false;
   /** Controls whose last press the simulation gave no focus: the next one waits for its answer, so that they never flash as focused. */
   private readonly refused = new WeakSet<UIControl2DMesh>();
-  /** Controls the player left for another, with the number of their `blur`: what the simulation says of their focus until it answers is older. */
-  private left = new WeakMap<UIControl2DMesh, number>();
+  /**
+   * Controls the player left, with the number of their `blur`: what the simulation says of their focus until it answers
+   * is older. `editing`: how it asked to edit one meanwhile, for when its answer says that the control still has the focus.
+   */
+  private left = new WeakMap<UIControl2DMesh, { serial: number; editing?: "select" | "caret" }>();
+  /** The newest focus the simulation gave a control, as far as the view has heard (`setUIControl2D.focusCount`). */
+  private heardFocusCount = 0;
   private editor: HTMLInputElement | null = null;
   private composing = false;
   /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
@@ -112,7 +120,7 @@ export class UIControls2DInput {
   private event(target: Target, action: SceneLayerControlEvent["action"], value?: SceneLayerControlEvent["value"], secondaryValue?: number): void {
     const numbered = value !== undefined || action === "blur";
     if (numbered) this.serial += 1;
-    if (action === "blur") this.left.set(target.visual, this.serial);
+    if (action === "blur") this.left.set(target.visual, { serial: this.serial });
     if (typeof value === "string") this.unanswered = { serial: this.serial, text: value };
     else if (value !== undefined) {
       const { value: number, lowerValue, upperValue, checked, selectedIndex } = target.visual.properties;
@@ -120,7 +128,7 @@ export class UIControls2DInput {
     }
     this.emit({ layerId: target.layer.layerId, actorGuid: target.actorGuid, componentId: target.componentId, action,
       ...(value !== undefined ? { value } : {}), ...(secondaryValue !== undefined ? { secondaryValue } : {}),
-      ...(numbered ? { serial: this.serial } : {}) });
+      ...(numbered ? { serial: this.serial } : {}), ...(action === "blur" ? { focusCount: this.heardFocusCount } : {}) });
   }
 
   /** Opens or closes a Dropdown's list, and tells the simulation, whose focus navigation walks an open one. */
@@ -276,12 +284,29 @@ export class UIControls2DInput {
     if (target) { target.visual.setFocused(this.holdsFocus); this.event(target, "focus"); this.canvas?.focus({ preventScroll: true }); }
   }
 
+  /** What the simulation says of `mesh`'s control. `takesInput`: the view takes input for the game now, so a field may open. */
+  receive(mesh: Mesh, said: Extract<CommandMessage, { type: "setUIControl2D" }>, takesInput: boolean): void {
+    const visual = uiControl2DMesh(mesh), left = visual && this.left.get(visual);
+    if (said.focusCount !== undefined) this.heardFocusCount = said.focusCount;
+    this.syncValue(mesh, said.answers);
+    if (said.focusRefused) this.refuseFocus(mesh);
+    if (said.editing === "end") this.endEditing(mesh);
+    else if (said.focused !== undefined) {
+      const kept = left !== undefined && left.serial === said.answers;
+      // It kept the focus the player left. The view goes back to it, but not from what the player has gone on to since.
+      if (!kept || !this.focused) this.syncFocus(mesh, said.focused, takesInput ? said.editing ?? (kept ? left.editing : undefined) : undefined);
+    }
+    if (said.expanded !== undefined) this.syncExpanded(mesh, said.expanded);
+  }
+
   /** Graph/gamepad focus is authoritative and must not echo another focus event. */
   syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret"): void {
     if (this.synchronizingFocus) return;
     const visual = uiControl2DMesh(mesh);
     const layer = this.layers().find(entry => entry.scene === mesh.getScene());
-    if (!visual || !layer || this.left.has(visual)) return;
+    const left = visual && this.left.get(visual);
+    if (left) { left.editing = focused ? editing ?? left.editing : undefined; return; }
+    if (!visual || !layer) return;
     if (focused) this.refused.delete(visual);
     if (focused === (this.focused?.visual === visual)) {
       if (focused) { this.holdsFocus = true; visual.setFocused(true); this.syncEditing(this.focused!, editing); }
@@ -328,7 +353,7 @@ export class UIControls2DInput {
   /** The simulation sent `mesh`'s control state; `answers` is the serial of the value, text or `blur` it replies to. */
   syncValue(mesh: Mesh, answers?: number): void {
     const visual = uiControl2DMesh(mesh), proposed = visual && this.proposed.get(visual);
-    if (visual && answers !== undefined && answers === this.left.get(visual)) this.left.delete(visual);
+    if (visual && answers !== undefined && answers === this.left.get(visual)?.serial) this.left.delete(visual);
     if (proposed) {
       if (answers === proposed.serial) this.proposed.delete(visual);
       // It had not heard the newest value yet: the control keeps showing it, and the next key steps from it.

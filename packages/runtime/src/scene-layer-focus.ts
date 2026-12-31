@@ -350,6 +350,9 @@ export class SceneLayerFocusNavigation {
 
   getFocused(): ActorComponent | null { this.refresh(); return this.focused?.component ?? null; }
 
+  /** Whether `component` has the focus as it stands: no revalidation, which in a paused game would take it from what may not run. */
+  holds(component: ActorComponent): boolean { return this.focused?.component === component; }
+
   setFocus(target: unknown): boolean {
     const asked = (entry: Candidate) => target instanceof ActorComponent ? entry.component === target : target instanceof Actor && entry.actor === target;
     const candidate = this.candidates().find(asked) ?? this.candidates(true).find(asked);

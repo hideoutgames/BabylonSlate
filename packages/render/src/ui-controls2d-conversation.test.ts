@@ -149,6 +149,43 @@ describe("controls and a game that hear each other late", () => {
     expect(game.editor()).not.toBeNull();
   });
 
+  it("goes on editing a field the game gave the focus after a short Scene Only, though the player had left it just before that began", async () => {
+    const game = await conversation(SCRIPT);
+    game.tap(60); game.deliver();
+    game.tap(0);
+    game.run("SceneOnly"); game.tick();
+    game.run("Both"); game.tick();
+    game.run("Edit");
+    game.deliver(); game.tick(); game.deliver();
+    expect(game.focus("field")).toEqual([true, true]);
+    expect(game.editor()).not.toBeNull();
+  });
+
+  it("opens a field the game hid, showed again and began to edit before it heard that the view had let go of it", async () => {
+    const game = await conversation(SCRIPT);
+    game.tap(60); game.deliver(); game.tick();
+    game.run("Hide"); await Promise.resolve();
+    game.frame();
+    expect(game.editor()).toBeNull();
+    game.runtime.tick();
+    game.run("Show"); await Promise.resolve();
+    game.run("Edit");
+    game.deliver(); game.tick(); game.deliver();
+    expect(game.focus("field")).toEqual([true, true]);
+    expect(game.editor()).not.toBeNull();
+  });
+
+  it("gives a control its focus back when the player left it as the game was paused, which took nothing", async () => {
+    const game = await conversation(SCRIPT);
+    game.run("FocusSlider"); game.tick();
+    game.runtime.pause();
+    game.tap(0); game.deliver();
+    game.runtime.resume(); game.tick();
+    expect(game.focus("slider")).toEqual([true, true]);
+    game.key("ArrowRight"); game.deliver();
+    expect(game.component("slider").getVariable("value")).toBe(1);
+  });
+
   it("keeps a field open that was tapped, left for another control and tapped again before the game heard of it", async () => {
     const game = await conversation(SCRIPT);
     game.tap(60); game.tap(-60); game.tap(60);

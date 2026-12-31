@@ -4166,14 +4166,8 @@ function initializeEngine(
         if (part) part.uiControl = command.uiControl;
         applyUIControl2DCommand(binding, command);
         const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-        if (mesh) {
-          uiControls.syncValue(mesh, command.answers);
-          if (command.focusRefused) uiControls.refuseFocus(mesh);
-          if (command.editing === "end") uiControls.endEditing(mesh);
-          // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.
-          else if (command.focused !== undefined) uiControls.syncFocus(mesh, command.focused, acceptsGameInput() ? command.editing : undefined);
-          if (command.expanded !== undefined) uiControls.syncExpanded(mesh, command.expanded);
-        }
+        // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.
+        if (mesh) uiControls.receive(mesh, command, acceptsGameInput());
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DAppear") {

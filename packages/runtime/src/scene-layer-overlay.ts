@@ -169,6 +169,10 @@ export class SceneLayerOverlay {
    * the focus back: that the view must hear.
    */
   private answerBlur: (() => void) | null = null;
+  /** How many times a form control was given the focus, as the view is told with each (`setUIControl2D.focusCount`). */
+  private focusCount = 0;
+  /** The newest of them that a press in the view asked for, so the view knows of it before it is told. */
+  private pressedFocusCount = 0;
 
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
@@ -225,8 +229,10 @@ export class SceneLayerOverlay {
       event: (actor, component, event) => {
         if (isUIControl2DClass(component.classId) && (event === "onFocusEnter" || event === "onFocusLeave")) {
           const slotId = host.slot(actor);
+          if (event === "onFocusEnter") this.focusCount += 1;
           if (slotId !== undefined) host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-            uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
+            uiControl: { classId: component.classId, properties: uiControls.payload(component) },
+            ...(event === "onFocusEnter" ? this.focusedState() : { focused: false }) });
         }
         if (event === "onFocusLeave") {
           uiControls.noteList(component, false);
@@ -591,13 +597,14 @@ export class SceneLayerOverlay {
     // can reopen a text editor after Tab without inventing another focus order.
     if (focused && isUIControl2DClass(focused.classId) && slotId !== undefined) {
       this.host.emit({ type: "setUIControl2D", slotId, componentId: focused.guid,
-        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, focused: true, editing: "select" });
+        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, ...this.focusedState(), editing: "select" });
     }
   }
 
   /**
    * What the player did to a form control in the view. Refused in Scene Only, by the host (`refused`) and while the
-   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for.
+   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for. That of a
+   * `blur` which took no focus away says that the control still has it.
    */
   control(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
     const actor = this.deps.world.findActor(message.actorGuid);
@@ -607,22 +614,28 @@ export class SceneLayerOverlay {
     // The view did it already, also as it lost the input: a pause and Scene Only close the list there.
     if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
     const takes = !message.refused && this.deps.layersTakeInput() && this.deps.admission.canTickActor(actor);
-    const say = (state: { focusRefused?: true; answers?: number }) => {
+    const say = (state: { focusRefused?: true; answers?: number; focused?: true; focusCount?: number }) => {
       const slotId = component.destroyed ? undefined : this.host.slot(actor);
       if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...state });
     };
     // Once: after every update the value, text or blur caused, as the view ignores what it hears of it until then.
     let answered = message.serial === undefined;
-    const answer = () => { if (!answered) { answered = true; say({ answers: message.serial }); } };
+    const answer = (state = {}) => { if (!answered) { answered = true; say({ answers: message.serial, ...state }); } };
     if (message.action === "focus") {
+      const before = this.focusCount;
+      if (takes && this.focus.setFocus(component) && this.focusCount > before) this.pressedFocusCount = this.focusCount;
       // The view drew it as focused at the press.
-      if (!(takes && this.focus.setFocus(component)) && this.focus.getFocused() !== component) say({ focusRefused: true });
-    } else if (takes) {
-      if (message.action === "blur") {
+      if (!this.focus.holds(component)) say({ focusRefused: true });
+    } else if (message.action === "blur") {
+      // A focus the game gave that the view had not heard of, as after a short Scene Only, is not the one the player left.
+      const newer = this.focusCount > Math.max(message.focusCount ?? 0, this.pressedFocusCount);
+      if (takes && !newer) {
         this.answerBlur = answer;
         try { this.focus.clearFocus(component); } finally { this.answerBlur = null; }
-      } else if (message.action === "activate") {
+      } else if (this.focus.holds(component)) answer(this.focusedState());
+    } else if (takes) {
+      if (message.action === "activate") {
         if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
       } else this.deps.uiControls.input(component, message);
     }
@@ -754,10 +767,13 @@ export class SceneLayerOverlay {
     if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && !target.destroyed) this.emitEditing(target, "end");
   }
 
+  /** What the view is told of the form control that has the focus. */
+  private focusedState(): { focused: true; focusCount: number } { return { focused: true, focusCount: this.focusCount }; }
+
   private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
     const slotId = component.owner ? this.host.slot(component.owner) : undefined;
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? { focused: true } : {}), editing });
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? this.focusedState() : {}), editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */
