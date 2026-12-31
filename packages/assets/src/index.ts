@@ -96,6 +96,7 @@ export * from "./mtime-diff";
 export * from "./search-index";
 export * from "./templates";
 export * from "./texture-compression";
+export * from "./texture-map-name";
 export * from "./image-size";
 export * from "./ktx2-info";
 export * from "./resolve-gpu-texture";
