@@ -478,6 +478,45 @@ describe("Timeline window", () => {
     expect(lastClip().objects.map((object) => object.id)).toEqual(["o-lamp", "o-door"]);
   });
 
+  it("hands the selection from a row to the keys chosen after it, so Delete and Set Key mean the keys", () => {
+    harness.scene = sceneWith({ ...animated(), objects: [...animated().objects, { id: "o-lamp", actorId: "lamp", tracks: [
+      { id: "t-lamp", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key("l0", 0, { x: 0, y: 0, z: 0 })] },
+    ] }] });
+    function Row() {
+      return <output data-testid="row">{useSceneTools().timelineRowId ?? "none"}</output>;
+    }
+    const tree = () => <KeybindProvider><SceneToolsProvider><SelectClip id="intro" /><Row /><TimelinePanel {...panel} /></SceneToolsProvider></KeybindProvider>;
+    const view = render(tree());
+    const press = (init: KeyboardEventInit) => {
+      const lanes = screen.getByTestId("keyframe-timeline-lanes");
+      act(() => lanes.focus());
+      fireEvent.keyDown(lanes, init);
+      view.rerender(tree());
+    };
+    const counts = () => Object.fromEntries(clipOf(harness.scene as SerializedScene).objects.flatMap((object) => object.tracks.map((track) => [track.id, track.keys.length])));
+    const chooseDoorKeys = () => {
+      fireEvent.contextMenu(screen.getByTestId("timeline-row-t-loc"));
+      fireEvent.click(screen.getByTestId("timeline-row-menu-select-keys"));
+    };
+    fireEvent.click(screen.getByTestId("timeline-row-o-lamp"));
+    expect(screen.getByTestId("row").textContent).toBe("o-lamp");
+    chooseDoorKeys();
+    expect(screen.getByTestId("row").textContent).toBe("none");
+    // The Curves view shows the keys' track.
+    fireEvent.click(screen.getByTestId("timeline-view-curves"));
+    expect(screen.getByTestId("tree-row-t-loc").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByTestId("timeline-view-keys"));
+    act(() => { fireEvent.click(screen.getByTestId("timeline-go-end")); });
+    press({ key: "k", code: "KeyK" });
+    expect(counts()).toEqual({ "t-loc": 3, "t-lamp": 1 });
+    // The first Delete takes the keys; a second has nothing left to take.
+    press({ key: "Delete", code: "Delete" });
+    const left = counts();
+    press({ key: "Delete", code: "Delete" });
+    expect(counts()).toEqual(left);
+    expect(clipOf(harness.scene as SerializedScene).objects.map((object) => object.id)).toEqual(["o-door", "o-lamp"]);
+  });
+
   it("hands the selection from the keys to a row, or to the clip, that is chosen after them", () => {
     harness.scene = sceneWith({ ...animated(), objects: [...animated().objects, { id: "o-lamp", actorId: "lamp", tracks: [] }] });
     const chosen = () => screen.getByTestId("inspected").textContent;
