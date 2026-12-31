@@ -65,6 +65,20 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(document.activeElement).toBe(game.editor());
   });
 
+  it("stays with the control that kept the focus when the next one is tapped as the game is paused", async () => {
+    const game = await conversation(SCRIPT, [], [], atOnce);
+    game.tap(60); game.key("Escape"); game.deliver();
+    game.runtime.pause();
+    game.tap(-60); game.deliver();
+    game.runtime.resume(); game.tick(); game.deliver();
+    expect([...game.focus("field"), ...game.focus("slider")]).toEqual([true, true, false, false]);
+    game.key("Enter");
+    expect(game.editor()).not.toBeNull();
+    // And a tap elsewhere leaves it.
+    game.tap(0); game.deliver();
+    expect(game.focus("field")).toEqual([false, false]);
+  });
+
   it("goes on in a field whose submit begins the next edit", async () => {
     const game = await conversation(`${SCRIPT}\nexport function again(ctx) { count(ctx); call(ctx, "field", "beginTextEditing"); }`,
       [{ name: "again", event: "onUITextSubmitted", componentId: "field" }], [], atOnce);

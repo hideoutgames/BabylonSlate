@@ -73,6 +73,11 @@ export class UIControls2DInput {
   private readonly shown: (layerId: string) => boolean;
   /** The edit the game opened on the focused control while its layer was not in the picture. */
   private pendingEdit: "select" | "caret" | null = null;
+  /**
+   * The control the simulation left the focus as the player went on to another. Should that one be refused, as in a
+   * pause, the view goes back to this one.
+   */
+  private kept: Target | null = null;
 
   constructor(
     layers: () => readonly SceneLayerView[],
@@ -109,6 +114,7 @@ export class UIControls2DInput {
    */
   renew(): void {
     if (this.focused) this.renewTarget(this.focused);
+    if (this.kept) this.renewTarget(this.kept);
     for (const capture of this.captures.values()) this.renewTarget(capture);
     for (const [visual, target] of this.waiting) {
       if (!this.left.has(visual) && !this.proposed.has(visual)) { this.waiting.delete(visual); continue; }
@@ -374,7 +380,7 @@ export class UIControls2DInput {
     const left = this.focused;
     if (left && !left.visual.mesh.isDisposed()) { this.expand(left, false); left.visual.setFocused(false); }
     // Before the `blur`: a game in the page answers it within the call, and may give that control the focus again.
-    this.focused = target; this.unanswered = null;
+    this.focused = target; this.unanswered = this.kept = null;
     this.holdsFocus = target !== null && !this.refused.has(target.visual);
     if (left) this.event(left, "blur");
     if (target) { target.visual.setFocused(this.holdsFocus && this.focused === target); this.event(target, "focus"); this.focusCanvas(); }
@@ -391,8 +397,10 @@ export class UIControls2DInput {
     if (editing === "end") this.endEditing(mesh);
     else if (said.focused !== undefined) {
       const kept = left !== undefined && left.serial === said.answers;
-      // It kept the focus the player left. The view goes back to it, but not from what the player has gone on to since.
+      // It kept the focus the player left. The view goes back to it, but not from what the player has gone on to since,
+      // unless that is refused too (`refuseFocus`).
       if (!kept || !this.focused) this.syncFocus(mesh, said.focused, takesInput ? editing ?? (kept ? left.editing : undefined) : undefined);
+      else if (said.focused && this.focused.visual !== visual) { this.kept = this.targetOf(mesh); visual!.setFocused(false); }
     }
     if (said.expanded !== undefined) this.syncExpanded(mesh, said.expanded);
   }
@@ -400,8 +408,7 @@ export class UIControls2DInput {
   /** Graph/gamepad focus is authoritative and must not echo another focus event. */
   syncFocus(mesh: Mesh, focused: boolean, editing?: "select" | "caret"): void {
     if (this.synchronizingFocus) return;
-    const visual = uiControl2DMesh(mesh);
-    const layer = this.layers().find(entry => entry.scene === mesh.getScene());
+    const target = this.targetOf(mesh), visual = target?.visual;
     const left = visual && this.left.get(visual);
     if (left) {
       left.editing = focused ? editing ?? left.editing : undefined;
@@ -409,8 +416,8 @@ export class UIControls2DInput {
       visual.setFocused(this.holdsFocus && this.focused?.visual === visual);
       return;
     }
-    if (!visual || !layer) return;
-    if (focused) this.refused.delete(visual);
+    if (!target || !visual) return;
+    if (focused) { this.refused.delete(visual); this.kept = null; }
     if (focused === (this.focused?.visual === visual)) {
       if (focused) { this.holdsFocus = true; visual.setFocused(true); this.syncEditing(this.focused!, editing); }
       return;
@@ -423,7 +430,7 @@ export class UIControls2DInput {
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
-      this.focused = focused ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
+      this.focused = focused ? target : null;
       this.unanswered = null; this.holdsFocus = focused;
       visual.setFocused(focused);
       if (this.focused) this.syncEditing(this.focused, editing);
@@ -438,7 +445,13 @@ export class UIControls2DInput {
     visual.setFocused(false);
     if (this.focused?.visual !== visual) return;
     this.holdsFocus = false;
-    visual.setFocused(false);
+    if (this.kept && this.live(this.kept)) this.syncFocus(this.kept.visual.mesh, true);
+  }
+
+  /** `mesh`'s control on the layer that draws it, or null when it is none. */
+  private targetOf(mesh: Mesh): Target | null {
+    const visual = uiControl2DMesh(mesh), layer = this.layers().find(entry => entry.scene === mesh.getScene());
+    return visual && layer ? { visual, layer, actorGuid: String(mesh.metadata?.overlayActorGuid ?? ""), componentId: String(mesh.metadata?.overlayControlComponentId ?? "") } : null;
   }
 
   /** End Editing: confirms the edit of `mesh`'s field as Enter does, whether or not the field has the focus. */
@@ -699,7 +712,7 @@ export class UIControls2DInput {
     for (const id of this.captures.keys()) this.release(id, true);
     this.ignoredPointers.clear(); this.closeEditor("keep");
     if (this.focused && !this.focused.visual.mesh.isDisposed()) { this.expand(this.focused, false); this.focused.visual.setFocused(false); }
-    this.focused = this.unanswered = this.pendingEdit = null; this.holdsFocus = false;
+    this.focused = this.unanswered = this.pendingEdit = this.kept = null; this.holdsFocus = false;
     this.left = new WeakMap(); this.proposed = new WeakMap();
     this.waiting.clear();
   }
