@@ -87,6 +87,8 @@ function needsOverlapProxy(desc: ColliderDesc): boolean {
 
 /** The longest native step: a longer `dt` (a hitch, or a large time dilation) simulates only this much, as Babylon's physics engine did. */
 const MAX_STEP_SECONDS = 0.1;
+/** The cosine of half a turn of 0.05 rad (2.9°), below which Havok falls short by less than 0.0003° (`turningBodies`). */
+const SMALL_TURN = Math.cos(0.025);
 /** The ideal step time a new world starts with. */
 /** The fixed step a world starts with when its options name none (the 60 Hz default Physics Rate). */
 const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
@@ -151,6 +153,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   private readonly overlapBodies = new Set<BodyRecord>();
   /** Bodies that entered the world, or left and re-entered it, since the last step (`holdMissedOverlaps`). */
   private readonly enteredBodies = new Set<BodyRecord>();
+  /**
+   * Kinematic bodies that the coming step turns by more than a little, and where to. Havok turns a body by 2 sin(θ/2)
+   * for an angle θ of up to about 40° a step: 0.8° short of 40°, and for good, as readback takes its pose for the actor's.
+   */
+  private readonly turningBodies = new Map<BodyRecord, PhysicsTransform>();
   /** Colliders that block nothing (collide mask 0), opened to every query by `HavokQueries`. */
   private readonly queryHiddenColliders = new Set<ColliderRecord>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; jointId: HP_ConstraintId }>();
@@ -272,6 +279,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.triggerColliders.clear();
     this.overlapBodies.clear();
     this.enteredBodies.clear();
+    this.turningBodies.clear();
     this.queryHiddenColliders.clear();
     this.failedBodies.clear();
     this.bodyIdByHpId.clear();
@@ -373,6 +381,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.disposeBodyRecord(record);
     this.bodies.delete(bodyId);
     this.enteredBodies.delete(record);
+    this.turningBodies.delete(record);
     this.overlapBodies.delete(record);
     this.activeMotionBodies.delete(record);
     const owned = this.bodiesByActor.get(record.desc.actorId);
@@ -521,7 +530,22 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.havok.HP_Body_SetTargetQTransform(record.hpBodyId, this.targetQTransform),
       "kinematic target transform",
     );
+    const from = record.pose.rotation;
+    if (Math.abs(rotation.x * from.x + rotation.y * from.y + rotation.z * from.z + rotation.w * from.w) < SMALL_TURN)
+      this.turningBodies.set(record, { position: { ...position }, rotation: { ...rotation } });
+    else this.turningBodies.delete(record);
     this.markBodyAwake(record);
+  }
+
+  /** After the step: what `turningBodies` names stands where it was sent, not a little short of it. */
+  private finishTurns(): void {
+    if (this.turningBodies.size === 0) return;
+    for (const [record, { position, rotation }] of this.turningBodies) {
+      Object.assign(record.pose.position, position);
+      Object.assign(record.pose.rotation, rotation);
+      this.setBodyPoseBeforeStep(record);
+    }
+    this.turningBodies.clear();
   }
 
   /**
@@ -1051,6 +1075,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       if (this.turnLocks.size > 0) this.holdLockedTurns();
       checked(this.havok, this.havok.HP_World_Step(this.worldId, stepTime), "world step");
       this.syncSteppedBodyTransforms();
+      this.finishTurns();
       this.contacts.drainNativeEvents();
       const heard = this.contacts.touchesHeard();
       for (const record of this.activeMotionBodies) {
@@ -1339,6 +1364,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   /** Update `record.pose` and refresh Havok's query broadphase immediately via remove/re-add. */
   private teleportNativeBody(record: BodyRecord): void {
+    this.turningBodies.delete(record);
     this.setBodyPoseBeforeStep(record);
     this.removeWorldMembership(record);
     this.restoreWorldMembership(record);
