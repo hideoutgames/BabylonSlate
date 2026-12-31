@@ -5,7 +5,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
+import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
@@ -63,8 +63,7 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
     const visual = controls.get(mesh);
     if (!visual) continue;
     for (const surface of visual.surfaces) {
-      const materialGuid = visual.properties[`${surface.role}MaterialGuid`];
-      const textureGuid = visual.properties[`${surface.role}TextureGuid`];
+      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role);
       const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
       // Only a User Interface Material; any other leaves the part as a missing one does.
       const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
@@ -201,7 +200,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
-      const discBackground = radio && !p.backgroundMaterialGuid && !p.backgroundTextureGuid;
+      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background");
+      const discBackground = radio && !backgroundMaterial && !backgroundTexture;
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
       if (dimensions !== shapeKey) {

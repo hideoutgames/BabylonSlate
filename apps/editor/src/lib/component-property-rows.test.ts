@@ -1,5 +1,5 @@
 import { portalLinkFromId, portalLinkId, portalLinkItems } from "./portal-links";
-import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties } from "@haptic/core";
+import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties, UI_CONTROL_2D_CLASS_IDS } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import { mergePropertyRows, type PropertyRow } from "@haptic/editor-kit";
@@ -214,7 +214,7 @@ it("asks for User Interface Materials on 2D Material, Material Panel and control
   expect(picks("2DButtonComponent")).toEqual([["normalMaterialGuid", "ui"], ["hoveredMaterialGuid", "ui"], ["pressedMaterialGuid", "ui"],
     ["disabledMaterialGuid", "ui"], ["focusedMaterialGuid", "ui"]]);
   expect(picks("2DProgressBarComponent")).toEqual([
-    ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined],
+    ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined], ["disabledMaterialGuid", "ui"],
     ["trackMaterialGuid", "ui"], ["trackTextureGuid", undefined],
     ["fillMaterialGuid", "ui"], ["fillTextureGuid", undefined],
   ]);
@@ -2277,6 +2277,12 @@ it("shows no raw Foliage instance data or group id", () => {
   expect(rows).toEqual([]);
 });
 
+it.each(UI_CONTROL_2D_CLASS_IDS)("offers %s a Disabled Material after its background's look, and says when it is drawn", (classId) => {
+  const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
+  const at = rows.findIndex((row) => row.id === "actor-1-c-disabledMaterialGuid");
+  expect([rows[at - 1]?.label, rows[at]?.label, rows[at]?.description]).toEqual(["Background Texture", "Disabled Material", "Drawn in place of the background while Enabled is off."]);
+});
+
 describe("Material slots by domain", () => {
   // One Material of each domain; "inst" is a Material Instance whose root is a Decal Material.
   const domains: Record<string, string> = {
@@ -2294,6 +2300,7 @@ describe("Material slots by domain", () => {
     ["2DJoystickComponent", "backgroundMaterialGuid", "ui"],
     ["2DJoystickComponent", "joystickMaterialGuid", "ui"],
     ["2DCheckboxComponent", "backgroundMaterialGuid", "ui"],
+    ["2DCheckboxComponent", "disabledMaterialGuid", "ui"],
     ["2DSliderComponent", "thumbMaterialGuid", "ui"],
     ["LandscapeComponent", "materialGuid", "landscape"],
     ["DecalComponent", "materialGuid", "decal"],

@@ -473,6 +473,29 @@ describe("SceneLayer controls", () => {
     expect(part("fill").material).toBe(own);
   });
 
+  it("draws the Disabled Material in place of a disabled control's background, on a square also where the control is round, in the view and in the editor", () => {
+    const { layer } = setup();
+    const own = (name: string) => Object.assign(new StandardMaterial(name, layer.scene), { metadata: { materialDomain: "ui" } });
+    const materials = new Map(["gray", "normal"].map((name) => [name, own(name)]));
+    const resolveMaterial = (guid: string) => materials.get(guid) ?? null;
+    const radio = (enabled: boolean, properties: Record<string, unknown> = {}) => ({ classId: "2DRadioButtonComponent", properties: { enabled, disabledMaterialGuid: "gray", ...properties } });
+    const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "radio", radio(true), { resolveMaterial } as MeshAssetContext))!;
+    const look = () => [visual.mesh.material?.name, visual.mesh.getTotalVertices() === 4];
+    const plain = look();
+    expect(plain[1]).toBe(false);
+    visual.update(radio(false));
+    expect(look()).toEqual(["gray", true]);
+    visual.update(radio(true));
+    expect(look()).toEqual(plain);
+    visual.update(radio(false, { disabledMaterialGuid: null, backgroundMaterialGuid: "normal" }));
+    expect(look()).toEqual(["normal", true]);
+
+    const scene = createDefaultScene();
+    scene.actors = [createActor("editor-control", "Checkbox", { classId: "SceneLayerActor", components: [{ id: "check", classId: "2DCheckboxComponent", properties: { enabled: false, disabledMaterialGuid: "gray" } }] })];
+    applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
+    expect(layer.scene.meshes.find((mesh) => mesh.name.includes("editor-control") && uiControl2DMesh(mesh))!.material).toBe(materials.get("gray"));
+  });
+
   it("renders controls in the editor, refreshes borrowed per-part materials, and releases texture leases on disposal", () => {
     const { layer } = setup();
     const userInterface = (name: string, domain = "ui") => Object.assign(new StandardMaterial(name, layer.scene), { metadata: { materialDomain: domain } });

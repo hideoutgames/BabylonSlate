@@ -1,4 +1,4 @@
-import { authoredUIControl2DRange, parseUIControl2DProperties, UI_TEXT_INPUT_TYPES, UI_TEXT_INPUT_TYPE_LABELS, uiControl2DVisualParts, type SerializedComponent } from "@haptic/core";
+import { UI_CONTROL_2D_DISABLED_MATERIAL_KEY, authoredUIControl2DRange, parseUIControl2DProperties, UI_TEXT_INPUT_TYPES, UI_TEXT_INPUT_TYPE_LABELS, uiControl2DVisualParts, type SerializedComponent } from "@haptic/core";
 import { colorFromHex, colorToHex, humanizePropertyLabel, type PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { focusPropertyRows } from "./focus-property-rows";
@@ -41,7 +41,10 @@ export function uiControlPropertyRows(actorId: string, component: SerializedComp
     rows.push(pixels("fontSize"), { kind: "color", id: id("textColor"), label: "Text Color", value: colorFromHex(p.textColor), defaultValue: colorFromHex(parseUIControl2DProperties(kind, {}).textColor), onChange: value => update("textColor", colorToHex(value)) });
   }
   rows.push(...overlayVisualStylePropertyRows(actorId, component, update));
-  for (const part of uiControl2DVisualParts(kind)) rows.push(asset(`${part}MaterialGuid`, `${humanizePropertyLabel(part)} Material`, ["Material", "MaterialInstance"]), asset(`${part}TextureGuid`, `${humanizePropertyLabel(part)} Texture`, ["Texture"]));
+  for (const part of uiControl2DVisualParts(kind)) {
+    rows.push(asset(`${part}MaterialGuid`, `${humanizePropertyLabel(part)} Material`, ["Material", "MaterialInstance"]), asset(`${part}TextureGuid`, `${humanizePropertyLabel(part)} Texture`, ["Texture"]));
+    if (part === "background") rows.push({ ...asset(UI_CONTROL_2D_DISABLED_MATERIAL_KEY, "Disabled Material", ["Material", "MaterialInstance"]), description: "Drawn in place of the background while Enabled is off." });
+  }
   if (!progress) rows.push(...focusPropertyRows(actorId, component, update, context.focusTargets));
   return rows;
 }

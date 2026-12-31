@@ -16,7 +16,7 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Off, the control takes no input. It keeps its place and look, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place, shows its **Disabled Material** where it has one, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the closed control, and of each row in the open list, in pixels. Default 400 by 60. |
 | Placeholder | Shown while nothing is selected. |
 | Selected Index | The chosen option, counting from 0. -1 selects nothing and shows the Placeholder. Default -1. |
@@ -25,6 +25,7 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the control and its rows. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. |
 | Indicator Material, Indicator Texture | Replace the plus or minus sign at the right edge. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |
 

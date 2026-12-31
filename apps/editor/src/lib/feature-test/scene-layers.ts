@@ -865,12 +865,13 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   });
   const toggles = "ft-ui-toggle-row";
   add(layerActor(toggles, "Toggle Row", [
-    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 246, height: 30, gap: 21 }),
+    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 246, height: 30, gap: 15 }),
   ], { parentId: column }));
   control("ft-ui-checkbox", "Checkbox", "2DCheckboxComponent", { width: 30, checked: true }, toggles);
   control("ft-ui-radio-low", "Radio Low", "2DRadioButtonComponent", { width: 30, group: "quality", checked: true }, toggles);
   control("ft-ui-radio-high", "Radio High", "2DRadioButtonComponent", { width: 30, group: "quality" }, toggles);
   control("ft-ui-toggle", "Toggle", "2DToggleComponent", { width: 60, checked: true }, toggles);
+  control("ft-ui-checkbox-disabled", "Disabled Checkbox", "2DCheckboxComponent", { width: 30, checked: true, enabled: false, disabledMaterialGuid: refs.buttonStates.disabled }, toggles);
   add(classInstance(refs.classes.textField, "ft-ui-text-input", "Text Input", { parentId: column }));
   control("ft-ui-numeric-input", "Numeric Input", "2DNumericInputComponent", {
     width: 246,
