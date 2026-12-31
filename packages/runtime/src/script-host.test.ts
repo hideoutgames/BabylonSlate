@@ -2327,7 +2327,7 @@ describe("script host runs compiled graphs", () => {
     world.spawnActorNow(camera);
     const box = world.createActor({ classId: "Actor" });
     box.attachComponent(world.createComponent({ classId: "RigidBodyComponent", variables: { motionType: "static", mass: 0, gravityScale: 0 } }));
-    box.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 2, y: 2, z: 2 } } } }));
+    box.attachComponent(world.createComponent({ classId: "ColliderComponent", variables: { shape: { kind: "box", halfExtents: { x: 20, y: 20, z: 20 } } } }));
     world.spawnActorNow(box);
     await runtime.loadScripts([toScript(graph, registry, "Toucher", "toucher-asset")]);
     runtime.spawnScriptedActor({ classId: "Toucher" });
