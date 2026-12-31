@@ -103,12 +103,18 @@ function titleCaseWords(key: string): string {
     return split.split(/\s+/).filter(Boolean);
   });
   if (words.length === 0) return key;
+  if (isAllCapitals(trimmed)) return words.join(" ");
   // A name its author wrote in Title Case keeps the short words they wrote in lowercase (`Search in`, `Less or Equal`).
   const authored = /\p{Lu}/u.test(trimmed);
   return words
     .map((word, index) => (authored && index > 0 && AUTHOR_LOWERCASE_WORDS.has(word) ? word : titleCaseToken(word)))
     .join(" ")
     .replace(Z_ORDER, "Z-Order");
+}
+
+/** A name typed all in capitals is a style of its own (`GO TO DOOR`): no word of it changes. */
+function isAllCapitals(name: string): boolean {
+  return /\p{Lu}/u.test(name) && !/\p{Ll}/u.test(name);
 }
 
 /** Words an author writes in lowercase inside a Title Case name where they are prepositions, articles or conjunctions. */
@@ -124,9 +130,10 @@ const SHORT_PREPOSITION = new RegExp(`(?<=\\S[ ]+)(${TITLE_CASE_LOWERCASE_WORDS.
 
 /**
  * A Title Case name with its short prepositions (`TITLE_CASE_LOWERCASE_WORDS`) in lowercase, except the first
- * word: `Move to Target` → `Move to Target`, `To String` stays.
+ * word: `Move To Target` → `Move to Target`, `To String` stays. A name all in capitals keeps them (`GO TO DOOR`).
  */
 export function lowercaseShortPrepositions(name: string): string {
+  if (isAllCapitals(name)) return name;
   return name.replace(SHORT_PREPOSITION, (word: string) => word.toLowerCase());
 }
 
