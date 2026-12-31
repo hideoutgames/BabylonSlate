@@ -42,6 +42,8 @@ interface RuntimeNavigationHost {
   worldKind(): PhysicsWorldKind;
   /** Main-Scene physics, which steers dynamic agents by velocity. */
   physics(): PhysicsWorldSync;
+  /** The main Scene's gravity along world Y, in world units per second squared: negative pulls down. */
+  gravityY(): number;
   streamActorReady(actor: Actor): boolean;
   /** The actor belongs to a streamed Scene instance. */
   isStreamActor(actor: Actor): boolean;
@@ -93,6 +95,11 @@ interface AgentWalk extends NavPoint {
   ended: boolean;
   /** The Behaviour Tree task run that walks it (its memory's `__moveRequested`) and decides itself when it arrived; else 0. */
   task: number;
+  /**
+   * While a dynamic body is at its destination but off the ground (`fallingToGround`): the height nearest the ground it
+   * has reached, the ticks since it last came closer, and the tick that counted last. Null until then.
+   */
+  fall: { y: number; still: number; tick: number } | null;
 }
 
 /** Why a Move to request produces no path; each is a `nav.*` Session Report warning code. */
@@ -379,7 +386,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     // request until physics brings it within reach of the mesh.
     this.navTargetByActor.set(actorGuid, {
       x: destination.x, y: destination.y, z: destination.z,
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
+      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0, fall: null,
     });
     this.emitDebug(true);
     return true;
@@ -546,7 +553,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
     // Height counts, or the agent would arrive under a destination on the floor above.
     if (Math.hypot(position.x - walk.x, position.y - walk.y, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS &&
-      !this.overGround(actor, position.y, DEFAULT_MOVE_TO_ACCEPT_RADIUS)) return "Success";
+      !this.fallingToGround(actor, position.y, DEFAULT_MOVE_TO_ACCEPT_RADIUS, walk)) return "Success";
     if (!nav.agentOnNavMesh(agentId)) {
       // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
       walk.still += 1;
@@ -579,14 +586,36 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Whether physics has the actor far over (or under) the ground at height `ground` its agent stands for, as in a fall:
-   * the crowd walks the surface, so its agent may be there long before the actor. Root pivots can be at the feet or
-   * inside the collider, so up to the agent's height counts as standing.
+   * Whether physics still has the actor falling to the ground at height `ground` its agent stands for, so that it has
+   * not arrived: the crowd walks the surface, and its agent may be there long before a body that drops onto it. Root
+   * pivots can be at the feet or inside the collider, so within the agent's height of the ground the actor stands on it.
+   * Further off it is falling only while gravity pulls its body toward that ground and it keeps coming closer, by
+   * `MOVE_FALL_STEP` within every `MOVE_STILL_TICKS` (`walk.fall`, counted once a tick whoever asks). A body gravity
+   * leaves alone hovers, and so does one that stopped coming closer (it rests on something higher, is held up or
+   * floats): both have arrived, so no move waits for a landing that never comes. With no `walk` to watch it over, a
+   * body gravity pulls toward the ground counts as falling.
    */
-  private overGround(actor: Actor, ground: number, accept: number): boolean {
+  private fallingToGround(actor: Actor, ground: number, accept: number, walk: AgentWalk | undefined): boolean {
     if (!this.isDynamicNavActor(actor)) return false;
     const component = actor.components.find((entry) => entry.classId === "NavAgentComponent" && !entry.destroyed);
-    return Math.abs(this.navActorWorldPosition(actor).y - ground) > Math.max(this.navAgentHeight(component), accept);
+    const { y } = this.navActorWorldPosition(actor);
+    const over = y - ground;
+    if (Math.abs(over) <= Math.max(this.navAgentHeight(component), accept)) return false;
+    // The pull along world Y has the sign of the way to the ground, or the body never comes down to it.
+    if (!(this.host.gravityY() * this.navBodyGravityScale(actor) * over < 0)) return false;
+    if (!walk) return true;
+    const tick = this.host.tickIndex();
+    const fall = walk.fall ??= { y, still: 0, tick };
+    if (fall.tick !== tick) {
+      fall.tick = tick;
+      if (Math.abs(over) <= Math.abs(fall.y - ground) - MOVE_FALL_STEP) {
+        fall.y = y;
+        fall.still = 0;
+      } else {
+        fall.still += 1;
+      }
+    }
+    return fall.still < MOVE_STILL_TICKS;
   }
 
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
@@ -756,6 +785,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       this.dynamicRigidBodies.set(rigid, cached);
     }
     return cached.dynamic;
+  }
+
+  /** The Gravity Scale of the actor's Rigid Body, as physics applies it; asked only for a body off the ground at its destination. */
+  private navBodyGravityScale(actor: Actor): number {
+    const rigid = actor.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);
+    return parseRigidBodyProperties({ gravityScale: rigid?.getVariable("gravityScale") }).gravityScale;
   }
 
   /** The Nav Agent's height, parsed as `parseNavAgentParams` does; Behaviour Tree Move to asks each tick. */
@@ -1359,7 +1394,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       Number.isFinite(node.properties.acceptRadius)
         ? Math.max(MIN_ACCEPT_RADIUS, node.properties.acceptRadius)
         : DEFAULT_MOVE_TO_ACCEPT_RADIUS;
-    if (this.overGround(actor, position.y, accept)) return underway;
     // A physical owner arrives by its own horizontal position, not the nearest
     // navmesh point, which can lie up to the query reach away.
     const horizontal = world ? this.toNav(world) : position;
@@ -1368,7 +1402,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       position.y - target.y,
       horizontal.z - target.z,
     );
-    if (distance > accept) return underway;
+    // The crowd is surface-based: a body still falling onto the destination has not arrived, as for a graph's Move to.
+    if (distance > accept || this.fallingToGround(actor, position.y, accept, this.navTargetByActor.get(actor.guid))) return underway;
     this.stopTask(actor.guid, memory);
     return "success";
   }
@@ -1452,8 +1487,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 /** Below this horizontal speed (world units per second) an agent on a partial path has stopped at its end. */
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
-/** An agent with no route that has not started moving after this many ticks never will, and one that stands this long asks for its route again. */
+/**
+ * An agent with no route that has not started moving after this many ticks never will, and one that stands this long
+ * asks for its route again. A body off the ground that came no closer to it for this long is not falling to it.
+ */
 const MOVE_STILL_TICKS = 30;
+/** How much closer to the ground (1 cm) a falling body comes within `MOVE_STILL_TICKS`; less is the jitter of one at rest. */
+const MOVE_FALL_STEP = 0.01 * UNITS_PER_METRE;
 /** How often a Move to that follows a moving target asks whether a route still leads there. */
 const ROUTE_CHECK_TICKS = 30;
 
