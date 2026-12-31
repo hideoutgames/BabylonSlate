@@ -17,7 +17,7 @@ const extensionGuidOf = (entry: EngineExtensionEntry) => entry.extensionGuid;
 /** The open project's side of an Engine Extension: its copy (a project copy or the visible engine entry) and enable override. */
 function useExtensionProject(): EngineLibraryProject<EngineExtensionEntry> | undefined {
   const { projectDocument, projectName } = useProjectState();
-  const { updateProjectSettings } = useDocumentActions();
+  const { getOpenDocuments, updateProjectSettings } = useDocumentActions();
   const { extensionService: service, assetRegistry } = useRegistryState();
   const snapshot = useSyncExternalStore(service.subscribe, service.getSnapshot);
   return useMemo(() => {
@@ -36,7 +36,7 @@ function useExtensionProject(): EngineLibraryProject<EngineExtensionEntry> | und
           ...(find(entry.extensionGuid) ? [] : [`It is not in ${name} yet, so a project choice copies it in.`]),
           `Its code runs in the editor and can modify project assets and code${entry.settings.editorOnly ? "" : ", and its game library runs in Play and packaged games"}. Enable only code you trust.`,
         ];
-        const users = assetRegistry ? assetsUsingExtension(assetRegistry, entry.extensionGuid) : [];
+        const users = assetRegistry ? assetsUsingExtension(assetRegistry, getOpenDocuments(), entry.extensionGuid) : [];
         return users.length > 0 ? [`Other assets in ${name} still use it: ${users.join(", ")}.`] : [];
       },
       setEnabled: async (guid, enabled, archive) => {
@@ -55,7 +55,7 @@ function useExtensionProject(): EngineLibraryProject<EngineExtensionEntry> | und
         updateProjectSettings({ extensionOverrides: next });
       },
     };
-  }, [assetRegistry, projectDocument, projectName, service, snapshot, updateProjectSettings]);
+  }, [assetRegistry, getOpenDocuments, projectDocument, projectName, service, snapshot, updateProjectSettings]);
 }
 
 export function EngineExtensionsSettings() {

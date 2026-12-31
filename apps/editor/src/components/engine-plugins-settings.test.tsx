@@ -79,6 +79,7 @@ vi.mock("../context/document-context", async () => {
       applyPluginOverrides: project.applyPluginOverrides,
       importPlugin: project.importPlugin,
       reloadEnginePlugins: project.reloadEnginePlugins,
+      getOpenDocuments: () => [],
       updateProjectSettings: (patch: { pluginOverrides?: Record<string, PluginEnableOverride> }) => {
         project.settingsPatches.push(patch);
         if (patch.pluginOverrides) project.overrides = patch.pluginOverrides;

@@ -32,6 +32,7 @@ vi.mock("../context/document-context", async () => {
       assetRegistry: harness.registry,
       projectDocument: project,
       projectName: "Demo",
+      getOpenDocuments: () => [],
       updateProjectSettings: (patch: { extensionOverrides: ExtensionOverrides }) => {
         harness.overrides = patch.extensionOverrides;
         setProject((previous) => ({ ...previous, settings: { ...previous.settings, ...patch } }));

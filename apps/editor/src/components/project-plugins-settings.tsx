@@ -60,6 +60,7 @@ function maturityLabels(plugin: PluginDescriptor) {
 export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
   const {
     getAuthoringLock,
+    getOpenDocuments,
     updateProjectSettings,
     applyPluginOverrides,
     createProjectPlugin,
@@ -158,11 +159,7 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
       return;
     }
     if (!enabled && assetRegistry) {
-      const inbound = inboundRefsFromOtherRoots(
-        assetRegistry.list(),
-        (guid) => assetRegistry.showReferences(guid),
-        pluginRootId(plugin.pluginGuid),
-      );
+      const inbound = inboundRefsFromOtherRoots(assetRegistry, getOpenDocuments(), pluginRootId(plugin.pluginGuid));
       if (inbound.length > 0) {
         setConfirmDisable({
           plugin,

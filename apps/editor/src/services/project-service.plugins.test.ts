@@ -328,7 +328,7 @@ describe("ProjectService plugin roots", () => {
     await service.remountRegistry();
     await service.applyPluginOverrides({ pack: { enabled: true } });
     const registry = service.registry!;
-    const usersOutside = () => inboundRefsFromOtherRoots(registry.list(), (guid) => registry.showReferences(guid), pluginRootId("pack")).map((ref) => ref.guid);
+    const usersOutside = () => inboundRefsFromOtherRoots(registry, [], pluginRootId("pack")).map((ref) => ref.guid);
 
     await service.syncPlugins();
     expect(registry.showReferences("plug").inbound).toEqual(["gone", "user"]);

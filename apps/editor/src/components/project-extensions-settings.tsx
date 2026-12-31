@@ -65,7 +65,7 @@ export function ProjectExtensionsSettings() {
   };
   const disable = (entry: ExtensionDescriptor) => void run("Disabling Extension", () => setEnabled(entry, false));
   const requestDisable = (entry: ExtensionDescriptor) => {
-    const users = assetRegistry ? assetsUsingExtension(assetRegistry, entry.extensionGuid) : [];
+    const users = assetRegistry ? assetsUsingExtension(assetRegistry, getOpenDocuments(), entry.extensionGuid) : [];
     if (users.length) setDisableTarget({ entry, users });
     else disable(entry);
   };
