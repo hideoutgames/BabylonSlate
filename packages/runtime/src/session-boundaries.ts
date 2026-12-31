@@ -50,6 +50,8 @@ interface SessionBoundariesHost {
   navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
   layerComponents(): Pick<LayerComponents, "attach">;
+  /** Lets go of the bone the renderer holds an actor on (Attach to Bone), as another parent does. */
+  releaseBone(actor: Actor): void;
   /** Apply a component property a loaded save changed to what draws and simulates it, as a script write does. */
   refreshComponent(component: ActorComponent, propertyName: string): void;
   /** Display interpolation: Save Game stores a blended actor's true pose. */
@@ -179,7 +181,8 @@ export class SessionBoundaries {
       },
       realize: (actor) => this.host.realizeActor(actor),
       remove: (actor) => this.host.removeActor(actor),
-      synchronize: (actors, changed, placed) => {
+      synchronize: (actors, changed, placed, reparented) => {
+        reparented?.forEach((actor) => { if (!actor.destroyed) this.host.releaseBone(actor); });
         for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
         this.host.physics().main.syncFromWorld(world);
         for (const actor of actors) {

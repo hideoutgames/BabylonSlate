@@ -73,9 +73,10 @@ export interface SaveGameWorldHost {
   remove(actor: Actor): void;
   /**
    * Bring the world's subsystems up to date after a load or its rollback; `changed` lists each component property it set
-   * to a new value, `placed` the actors a committed load put somewhere, which start there at rest.
+   * to a new value, `placed` the actors a committed load put somewhere, which start there at rest, and `reparented`
+   * those it gave another parent or none.
    */
-  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>, placed?: ReadonlySet<Actor>): void;
+  synchronize(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>, placed?: ReadonlySet<Actor>, reparented?: ReadonlySet<Actor>): void;
   /**
    * Fill `out` with the actor's true physics pose when display interpolation shows it at a blend
    * (`PhysicsInterpolation.copyTruePose`); false when its transform is its true pose.
@@ -617,6 +618,7 @@ export class SaveGameWorld {
     const added: Actor[] = [];
     // Component properties the load sets to a new value: what draws or simulates them is told (Set Sprite, Set Mesh).
     const changed: Array<readonly [ActorComponent, string]> = [];
+    const reparented = new Set<Actor>();
     try {
       for (const saved of snapshot.actors) {
         if (saved.destroyed) continue;
@@ -627,7 +629,11 @@ export class SaveGameWorld {
         }
         rollback.push({ actor, transform: structuredClone(actor.transform), variables: new Map(actor.variables), components: actor.components.map((component) => [component, new Map(component.variables)]) });
         if (saved.transform) actor.transform = structuredClone(saved.transform);
-        if (saved.parent !== undefined) actor.setVariable("parentId", saved.parent ? targets.get(saved.parent)!.guid : null);
+        if (saved.parent !== undefined) {
+          const parent = saved.parent ? targets.get(saved.parent)!.guid : null;
+          if ((actor.getVariable("parentId") ?? null) !== parent) reparented.add(actor);
+          actor.setVariable("parentId", parent);
+        }
         const plan = plans.get(saved.id)!;
         for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
         for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
@@ -686,7 +692,7 @@ export class SaveGameWorld {
     this.finishCommit(() => this.host.world.flushPending());
     // Only now: a load that failed and rolled back leaves what was moving in motion.
     const placed = new Set(snapshot.actors.flatMap((saved) => saved.transform ? [targets.get(saved.id)!] : []));
-    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed));
+    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed, reparented));
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));

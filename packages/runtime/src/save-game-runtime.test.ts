@@ -891,7 +891,7 @@ describe("runtime Save Game", () => {
       runtime.start();
       runtime.tick();
       const reports = () => commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity}: ${command.message}`] : []);
-      return { runtime, service, reports };
+      return { runtime, service, reports, commands };
     }
     /** An actor Class whose Begin Play runs `body`. */
     const beginning = (classId: string, body: string): CompiledScript => ({ assetGuid: `${classId}-asset`, classId, parentClassId: "Actor", anchors: [],
@@ -1039,6 +1039,28 @@ describe("runtime Save Game", () => {
         expect(sword.transform.position).toMatchObject({ x: 110, y: 1, z: 0 });
         expect(sword.transform.scale.x).toBe(2);
       } finally { next.runtime.stop(); }
+    });
+
+    it("lets go of the bone that a loaded actor was attached to when the save holds it without that parent", async () => {
+      const mesh = [{ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }] as SerializedComponent[];
+      const { runtime, service, commands } = await level(
+        [createActor("sword", "Sword", { classId: "Sword", ...actorSaving({}, mesh) }), createActor("shield", "Shield", { classId: "Sword", ...actorSaving({}, mesh) }), createActor("rack", "Rack", { components: mesh }), createActor("saver", "Saver", { classId: "Saver" })],
+        [beginning("Sword", ""), { ...beginning("Player", ""), components: mesh }, beginning("Saver", `const [sword, shield] = ctx.getAllActorsOfClass("Sword");
+          ctx.attachToBone(sword, ctx.spawnActor("Player"), "hand"); ctx.attachToBone(shield, ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "rack"), "hook");`)]);
+      try {
+        const world = runtime.getWorld(), sword = world.findActor("sword")!, shield = world.findActor("shield")!;
+        const attached = () => commands.flatMap((command) => command.type === "attachToBone" ? [[command.slotId, command.targetSlotId]] : []);
+        const [[swordSlot, playerSlot], [shieldSlot]] = attached() as [[number, number], [number, number]];
+        expect(playerSlot).toEqual(expect.any(Number));
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(attached()).toHaveLength(2);
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(sword.getVariable("parentId")).toBeNull();
+        expect(attached().slice(2)).toEqual([[swordSlot, null]]);
+        // One whose parent the save names keeps its place on the bone.
+        expect(shield.getVariable("parentId")).toBe("rack");
+        expect(shieldSlot).not.toBe(swordSlot);
+      } finally { runtime.stop(); }
     });
 
     it("saves a child whose parent actor was destroyed, as an actor without a parent", async () => {

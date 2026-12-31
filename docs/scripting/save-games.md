@@ -55,7 +55,7 @@ To save an actor's position and selected variables, add a [Save Game](../compone
 
 Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
-A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. So is a saved variable that names an actor spawned during play without a Save Game component, or a component of it: the save does not hold that actor, so no load could find it again. An actor whose parent was destroyed, or was spawned without a Save Game component, is saved without a parent, where it stands.
+A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. So is a saved variable that names an actor spawned during play without a Save Game component, or a component of it: the save does not hold that actor, so no load could find it again. An actor whose parent was destroyed, or was spawned without a Save Game component, is saved without a parent, where it stands. One held on a bone of such an actor ([Attach to Bone](class/attach-to-bone.md)) is saved at the place of that actor instead: the save does not know where the animation has the bone.
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
