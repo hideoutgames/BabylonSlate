@@ -30,6 +30,13 @@ const RING_SEGMENTS = 48;
 const RING_LIFT = 0.03 * UNITS_PER_METRE;
 /** Shortest distance between interpolated dabs (5 cm); a dab otherwise falls every fifth of the brush radius. */
 const MIN_DAB_STEP = 0.05 * UNITS_PER_METRE;
+/** Places a paint dab tries before it leaves an instance out that Minimum Spacing keeps from every one of them. */
+const SPACING_TRIES = 24;
+/** Rays a paint dab casts at most, and places it considers: a very wide and dense brush plants fewer than its Density. */
+const DAB_RAYS = 1024;
+const DAB_PLACES = 16_384;
+/** Instances expected around a place on ground at the brush's Density, which tell how much stands there already. */
+const STANDING_SAMPLE = 16;
 const RING_COLOR = new Color4(0.95, 0.65, 0.2, 1);
 const RING_INNER_COLOR = new Color4(0.95, 0.65, 0.2, 0.5);
 
@@ -46,6 +53,10 @@ type Sculpt = {
 type Stroke = { pointerId: number; before: SerializedScene; next: SerializedScene; state: SceneBrushState; last: Vector3 | null; foliage: FoliageProperties; actorId: string; componentId: string;
   /** Painted and existing instances by spacing cell; built when the first dab places foliage, since erasing never reads it. */
   occupied: Map<string, Vector3[]> | null;
+  /** Where the stroke's paint dabs fell: ground one of them covered has been planted. */
+  dabs: Vector3[];
+  /** The group's instances that stood before the stroke, by a cell of `reach`; built with `occupied`. */
+  standing: { reach: number; cells: Map<string, Vector3[]> } | null;
   sculpts: Sculpt[] | null;
   /** Erase sessions by the component object they were created from; `null` for a component without a visual, which is left as is. */
   erasing: Map<SerializedComponent, FoliageEraseSession | null> | null;
@@ -145,26 +156,78 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
   /** The scene's existing foliage, indexed on first use: only painting needs it, and the scene is fixed for the stroke. */
   const occupancy = (current: Stroke) => {
     if (current.occupied) return current.occupied;
-    const occupied = current.occupied = new Map<string, Vector3[]>();
+    const { state } = current, occupied = current.occupied = new Map<string, Vector3[]>();
+    const standing = current.standing = { reach: Math.sqrt(STANDING_SAMPLE / (Math.PI * state.foliageBrush.density)), cells: new Map<string, Vector3[]>() };
     for (const actor of current.before.actors) for (const component of actor.components) {
       if (component.classId !== "FoliageComponent") continue;
       const world = handle.editor?.sync.meshForComponent(actor.id, component.id)?.computeWorldMatrix(true); if (!world) continue;
-      for (const { transforms } of parseFoliageProperties(component.properties).batches) {
+      const { groupId, batches } = parseFoliageProperties(component.properties);
+      for (const { transforms } of batches) {
         for (let at = 0; at < transforms.length; at += FOLIAGE_FLOATS_PER_INSTANCE) {
-          occupy(occupied, current.state.foliageBrush.spacing, Vector3.TransformCoordinates(new Vector3(transforms[at]!, transforms[at + 1]!, transforms[at + 2]!), world));
+          const place = Vector3.TransformCoordinates(new Vector3(transforms[at]!, transforms[at + 1]!, transforms[at + 2]!), world);
+          occupy(occupied, state.foliageBrush.spacing, place);
+          if (groupId === state.group?.id) occupy(standing.cells, standing.reach, place);
         }
       }
     }
     return occupied;
   };
-  const hasNeighbour = (current: Stroke, point: Vector3) => {
-    const spacing = current.state.foliageBrush.spacing;
-    const occupied = occupancy(current);
-    const x = Math.floor(point.x / spacing); const y = Math.floor(point.y / spacing); const z = Math.floor(point.z / spacing);
+  /** How many of `cells` (keyed by `size`) lie within `size` of `point`, counted up to `enough`. */
+  const within = (cells: Map<string, Vector3[]>, size: number, point: Vector3, enough: number) => {
+    const x = Math.floor(point.x / size); const y = Math.floor(point.y / size); const z = Math.floor(point.z / size);
+    let count = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      if (occupied.get(`${x + dx}:${y + dy}:${z + dz}`)?.some((other) => Vector3.DistanceSquared(other, point) < spacing * spacing)) return true;
+      for (const other of cells.get(`${x + dx}:${y + dy}:${z + dz}`) ?? []) {
+        if (Vector3.DistanceSquared(other, point) < size * size && ++count >= enough) return count;
+      }
     }
-    return false;
+    return count;
+  };
+  const hasNeighbour = (current: Stroke, point: Vector3) => within(occupancy(current), current.state.foliageBrush.spacing, point, 1) > 0;
+  /**
+   * Plants the brush's Density under a paint dab, as a number of instances the ground under it is to hold: the ground an
+   * earlier dab of the stroke covered has its share, and where the group stood before the stroke only what is missing
+   * comes. So a drag, a click and a second stroke over the same ground all end at Density. An instance Minimum Spacing
+   * keeps from one place takes another; one on ground too steep, or on none, is left out.
+   */
+  const plant = (current: Stroke, group: FoliageGroup, point: Vector3) => {
+    const { foliageBrush: brush } = current.state, surface = predicate(current.state);
+    const share = Math.PI * brush.radius ** 2 * brush.density;
+    // A click plants one at least; the dabs of a drag round to their share in the mean.
+    const count = Math.min(DAB_PLACES, current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)));
+    const place = () => {
+      const angle = random() * Math.PI * 2, radius = Math.sqrt(random()) * brush.radius;
+      return new Vector3(point.x + Math.cos(angle) * radius, point.y, point.z + Math.sin(angle) * radius);
+    };
+    const covered = ({ x, y, z }: Vector3) => current.dabs.some((dab) =>
+      (dab.x - x) ** 2 + (dab.z - z) ** 2 < brush.radius ** 2 && Math.abs(dab.y - y) < brush.radius * 2);
+    // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
+    const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
+    let rays = 0;
+    for (let i = 0; i < count; i++) {
+      let at = place();
+      if (covered(at)) continue;
+      for (let attempt = 0; attempt < SPACING_TRIES; attempt++) {
+        if (attempt) {
+          at = place();
+          if (covered(at)) continue;
+        }
+        if (++rays > DAB_RAYS) return;
+        const hit = handle.scene.pickWithRay(new Ray(new Vector3(at.x, point.y + height, at.z), Vector3.Down(), height * 2), surface);
+        const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
+        if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180)) break;
+        if (hasNeighbour(current, position)) continue;
+        const { cells, reach } = current.standing!;
+        if (cells.size && random() * STANDING_SAMPLE < within(cells, reach, position, STANDING_SAMPLE)) break;
+        const model = chooseFoliageModel(group, random()); if (!model) break;
+        const scale = model.minScale + random() * (model.maxScale - model.minScale);
+        const yaw = Quaternion.RotationAxis(Vector3.Up(), brush.randomYaw ? random() * Math.PI * 2 : 0);
+        const rotation = brush.alignToNormal ? alignment(normal).multiply(yaw) : yaw;
+        current.foliage = appendFoliageInstance(current.foliage, model, { position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
+        occupy(occupancy(current), brush.spacing, position);
+        break;
+      }
+    }
   };
   const dab = (current: Stroke, point: Vector3) => {
     const state = current.state;
@@ -206,23 +269,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
           ? [{ ...actor, components }] : actor.components.length ? [] : [actor];
       }) };
     } else if (state.group) {
-      const brush = state.foliageBrush;
-      const count = Math.min(256, Math.max(1, Math.round(Math.PI * brush.radius ** 2 * brush.density)));
-      const surface = predicate(state);
-      for (let i = 0; i < count; i++) {
-        const angle = random() * Math.PI * 2; const radius = Math.sqrt(random()) * brush.radius;
-        // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
-        const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
-        const hit = handle.scene.pickWithRay(new Ray(new Vector3(point.x + Math.cos(angle) * radius, point.y + height, point.z + Math.sin(angle) * radius), Vector3.Down(), height * 2), surface);
-        const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
-        if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180) || hasNeighbour(current, position)) continue;
-        const model = chooseFoliageModel(state.group, random()); if (!model) continue;
-        const scale = model.minScale + random() * (model.maxScale - model.minScale);
-        const yaw = Quaternion.RotationAxis(Vector3.Up(), brush.randomYaw ? random() * Math.PI * 2 : 0);
-        const rotation = brush.alignToNormal ? alignment(normal).multiply(yaw) : yaw;
-        current.foliage = appendFoliageInstance(current.foliage, model, { position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
-        occupy(occupancy(current), brush.spacing, position);
-      }
+      plant(current, state.group, point);
+      current.dabs.push(point.clone());
       if (current.foliage.batches.length) current.next = { ...current.before, actors: [...current.before.actors, createActor(current.actorId, `${state.group.name} Stroke`, {
         components: [{ id: current.componentId, classId: "FoliageComponent", transform: identitySerializedTransform(), properties: { ...current.foliage } }],
       })] };
@@ -313,7 +361,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     if (pointers.size > 1) { finish(true); return; }
     if (pending || !state.scene || (state.mode === "foliage" && state.foliageTool === "paint" && !state.group?.models.length)) return;
     const hit = pick(event, state); if (!hit?.pickedPoint) return;
-    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), foliage: { groupId: state.group?.id ?? "", batches: [] }, actorId: crypto.randomUUID(), componentId: crypto.randomUUID(), occupied: null, sculpts: null, erasing: null, unshown: false };
+    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), foliage: { groupId: state.group?.id ?? "", batches: [] }, actorId: crypto.randomUUID(), componentId: crypto.randomUUID(), occupied: null, sculpts: null, erasing: null, unshown: false, dabs: [], standing: null };
     canvas.setPointerCapture(event.pointerId);
     dab(stroke, hit.pickedPoint);
     show(stroke);

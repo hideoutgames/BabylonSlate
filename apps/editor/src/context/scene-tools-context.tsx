@@ -30,7 +30,7 @@ function useSceneToolsState() {
   const [landscapeSelection, setLandscapeSelection] = useState<string | null>(null);
   const [foliageTool, setFoliageTool] = useState<"navigate" | "paint" | "erase">("navigate");
   const [foliageBrush, setFoliageBrush] = useState<FoliageBrush>({
-    radius: 4 * UNITS_PER_METRE, density: 0.25 / SQUARE_METRE, spacing: 0.5 * UNITS_PER_METRE, maxSlope: 60, alignToNormal: true, randomYaw: true,
+    radius: 4 * UNITS_PER_METRE, density: 1 / SQUARE_METRE, spacing: 0.5 * UNITS_PER_METRE, maxSlope: 60, alignToNormal: true, randomYaw: true,
   });
   const [groupId, setGroupId] = useState<string | null>(null);
   // Which selection Timeline mode's Inspector shows. Every clip, key or row
