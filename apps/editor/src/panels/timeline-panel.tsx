@@ -306,16 +306,20 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   const selectedTrackRefs = useCallback((): TrackKeyRef[] =>
     [...selection].map((id) => keyRefFromId(id)).map((ref) => ({ trackId: ref.rowId, keyId: ref.keyId })), [selection]);
 
+  /** Keys that are chosen take over from the row chosen before them: Delete and Set Key then mean the keys and their tracks. */
+  const chooseKeys = (next: ReadonlySet<string>) => {
+    setSelection(next);
+    if (next.size > 0) setRowId(null);
+  };
+  const chooseTrackKeys = (refs: readonly TrackKeyRef[]) => chooseKeys(new Set(refs.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
   const selectKeys = (refs: KeyRef[], mode: KeySelectMode) => {
     const expanded = trackKeyRefs(clip, refs).map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }));
-    setSelection((() => {
-      const next = new Set(mode === "replace" ? [] : selection);
-      for (const id of expanded) {
-        if (mode === "toggle" && selection.has(id)) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    })());
+    const next = new Set(mode === "replace" ? [] : selection);
+    for (const id of expanded) {
+      if (mode === "toggle" && selection.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    chooseKeys(next);
   };
 
   const moveKeys = (delta: number, phase: "start" | "move" | "end" | "cancel") => {
@@ -433,7 +437,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     if (!copied) return;
     const { clip: next, pasted } = pasteTimelineSelectedKeys(clip, copied, time, newId);
     commitClip(next);
-    setSelection(new Set(pasted.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+    chooseTrackKeys(pasted);
   };
   const deleteKeys = (refs: readonly TrackKeyRef[] = selectedTrackRefs()) => {
     commitClip(deleteTimelineEventKeys(deleteTimelineKeys(clip, refs), refs));
@@ -450,7 +454,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     if (!copied) return;
     const { clip: next, pasted } = pasteTimelineSelectedKeys(clip, copied, time, newId);
     commitClip(next);
-    setSelection(new Set(pasted.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+    chooseTrackKeys(pasted);
   };
 
   const commitRef = useRef(commitClip);
@@ -499,7 +503,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   const rowKeyRefs = (id: string): TrackKeyRef[] => id === TIMELINE_EVENTS_ROW_ID
     ? timelineEventKeyRefs(clip)
     : findTimelineEventTrack(clip, id) ? timelineEventKeyRefs(clip, id) : timelineRowKeyRefs(clip, id);
-  const selectRowKeys = (id: string) => setSelection(new Set(rowKeyRefs(id).map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+  const selectRowKeys = (id: string) => chooseTrackKeys(rowKeyRefs(id));
   const addEventTrack = () => {
     const added = addTimelineEventTrack(clip, newId);
     commitClip(added.clip);
@@ -873,7 +877,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           </EmptyHeader>
         </Empty>
       ) : view === "curves" ? (
-        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId} setRowId={selectRow} snap={snap} commitClip={commitClip} touch={touch} />
+        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId ?? selectedTrackRefs()[0]?.trackId ?? null} setRowId={selectRow} snap={snap} commitClip={commitClip} touch={touch} />
       ) : (
         <KeyframeTimeline
           rows={laneRows}
