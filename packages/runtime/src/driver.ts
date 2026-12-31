@@ -117,7 +117,7 @@ import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
-import { GamePauseVoices } from "./runtime-game-pause";
+import { GamePauseVoices, ticksWhilePaused } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
 import { FrameRateMeter } from "./frame-rate";
 import { RuntimeGlobalParameters } from "./runtime-global-parameters";
@@ -568,7 +568,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.resolver.bindings.onChangesSkipped = (count) => this.reportLog(
       `Import Input Bindings skipped ${count} saved ${count === 1 ? "change: the game no longer has its action, axis or binding" : "changes: the game no longer has their actions, axes or bindings"}.`,
       "warning", "Input");
-    this.inputMode = new RuntimeInputMode(this.resolver);
+    this.inputMode = new RuntimeInputMode(this.resolver, (owner) => ticksWhilePaused(this.world, owner));
     this.bindingsUseDeviceMotion = mappingsUseDeviceMotion(mappings);
     if (options.tilemaps || options.tilesets) this.physics.bindAll();
     if (options.sprites || options.spriteAnimations) {

@@ -683,6 +683,7 @@ export class ScriptHost {
           this.dispatchCodeInput(self, ctx);
           if (self.destroyed) return;
         }
+        if (ctx.inputOnly) return;
         const loaded = this.lifecycleScriptsFor(classId, "onTick");
         if (!loaded) return;
         if (self instanceof Actor) {
