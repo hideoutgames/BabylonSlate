@@ -4166,6 +4166,8 @@ function initializeEngine(
         const pending = pendingOverlayAssign.get(command.slotId);
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
+        // A visual prepared first may have taken its place since the last frame: it waits for this answer now.
+        uiControls.renew();
         applyUIControl2DCommand(binding, command);
         const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
         // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.

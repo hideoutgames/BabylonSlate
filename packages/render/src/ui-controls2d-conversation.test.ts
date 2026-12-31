@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
 
 /** One more component of the Class: its id, class, height above the middle and properties. */
@@ -26,6 +26,8 @@ const LABEL_SCRIPT = `${SCRIPT}
   export function Rebuild(ctx) { const label = find(ctx, "label"); ctx.setVariableOn(label, "size", ctx.getVariableFrom(label, "size") + 1); }
   export function FocusList(ctx) { call(ctx, "list", "setFocusTarget"); }
 `;
+/** A picture beside them: the actor's next visual is prepared first and takes its place from a promise. */
+const PICTURE: More = ["picture", "SpriteComponent", -110, {}];
 const NUMBER: More = ["number", "2DNumericInputComponent", 0, { value: 7, max: 100, step: 1 }];
 const LIST: More = ["list", "2DDropdownComponent", 0, { options: ["a", "b", "c"], selectedIndex: 0 }];
 
@@ -288,6 +290,43 @@ describe("a control whose actor is drawn anew", () => {
     game.run("Set3");
     expect(values()).toEqual([3, 3]);
     expect(game.focus("slider")).toEqual([true, true]);
+  });
+
+  it("hears the answers that come after a visual prepared first has taken its place and before the next frame", async () => {
+    const game = await conversation(`${LABEL_SCRIPT}
+      export function Say(ctx) { ctx.setVariableOn(find(ctx, "field"), "text", "said"); }`, [], [LABEL, PICTURE]);
+    const slider = () => [game.component("slider").getVariable("value"), game.visual("slider").properties.value];
+    const rebuilt = async () => {
+      const before = game.visual("slider");
+      game.run("Rebuild");
+      expect(game.visual("slider")).toBe(before);
+      await vi.waitFor(() => expect(game.visual("slider")).not.toBe(before));
+    };
+    game.run("FocusSlider"); game.tick();
+    game.pointer("pointerdown", 50, -60); game.pointer("pointerup", 50, -60);
+    await rebuilt();
+    game.deliver(); game.tick();
+    game.run("Set3");
+    expect(slider()).toEqual([3, 3]);
+
+    game.tap(60); game.deliver(); game.type("typed");
+    await rebuilt();
+    game.deliver(); game.tick();
+    game.run("Say");
+    expect([game.editor()!.value, game.visual("field").properties.text]).toEqual(["said", "said"]);
+  });
+
+  it("goes on in the field the player tapped last, whose neighbour's focus the game still answers", async () => {
+    const game = await conversation(LABEL_SCRIPT, [], [LABEL, NUMBER]);
+    game.tap(60); game.tap(0); game.type("42");
+    const editor = game.editor();
+    game.run("Rebuild"); game.tick();
+    for (let sent = 0; sent < 3; sent += 1) { game.deliver(1); game.tick(); }
+    game.deliver(); game.tick();
+    expect(game.editor()).toBe(editor);
+    expect([...game.focus("field"), ...game.focus("number")]).toEqual([false, false, true, true]);
+    game.key("Enter"); game.deliver();
+    expect(game.component("number").getVariable("value")).toBe(42);
   });
 
   it("keeps a Dropdown's list open", async () => {

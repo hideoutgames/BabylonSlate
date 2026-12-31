@@ -55,6 +55,8 @@ export class UIControls2DInput {
   private unanswered: { serial: number; text: string } | null = null;
   /** The same for every other control's newest sent value, as the properties it shows. */
   private proposed = new WeakMap<UIControl2DMesh, { serial: number; shown: Partial<UIControl2DProperties> }>();
+  /** The controls `left` and `proposed` wait for an answer about, by their visual, so that a new visual goes on waiting (`renew`). */
+  private readonly waiting = new Map<UIControl2DMesh, Target>();
   private editorValue = "";
   private removeSelectionListener: (() => void) | null = null;
   private synchronizingFocus = false;
@@ -108,6 +110,13 @@ export class UIControls2DInput {
   renew(): void {
     if (this.focused) this.renewTarget(this.focused);
     for (const capture of this.captures.values()) this.renewTarget(capture);
+    for (const [visual, target] of this.waiting) {
+      if (!this.left.has(visual) && !this.proposed.has(visual)) { this.waiting.delete(visual); continue; }
+      this.renewTarget(target);
+      if (!visual.mesh.isDisposed()) continue;
+      this.waiting.delete(visual);
+      if (target.visual !== visual) this.waiting.set(target.visual, target);
+    }
   }
 
   private renewTarget(target: Target): void {
@@ -158,6 +167,7 @@ export class UIControls2DInput {
   private event(target: Target, action: SceneLayerControlEvent["action"], value?: SceneLayerControlEvent["value"], secondaryValue?: number): void {
     const numbered = value !== undefined || action === "blur";
     if (numbered) this.serial += 1;
+    if (numbered) this.waiting.set(target.visual, { ...target });
     if (action === "blur") this.left.set(target.visual, { serial: this.serial });
     if (typeof value === "string") this.unanswered = { serial: this.serial, text: value };
     else if (value !== undefined) {
@@ -675,5 +685,6 @@ export class UIControls2DInput {
     if (this.focused && !this.focused.visual.mesh.isDisposed()) { this.expand(this.focused, false); this.focused.visual.setFocused(false); }
     this.focused = this.unanswered = this.pendingEdit = null; this.holdsFocus = false;
     this.left = new WeakMap(); this.proposed = new WeakMap();
+    this.waiting.clear();
   }
 }
