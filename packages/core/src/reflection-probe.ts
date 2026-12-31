@@ -1,3 +1,4 @@
+import { isDefaultActorClassId } from "./default-actor-classes";
 import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 import { identitySerializedTransform, type SerializedComponent, type SerializedTransform } from "./scene";
@@ -82,8 +83,11 @@ const STATIC_COMPONENTS: ReadonlySet<string> = new Set([
   REFLECTION_PROBE_CLASS_ID,
 ]);
 
-/** The engine's logic-free actor class; any other class may run scripts that move it. */
-const PLAIN_ACTOR_CLASS_ID = "Actor";
+/**
+ * The engine's logic-free actor classes: `Actor`, and those Place Actors makes, each an Actor with one component (a
+ * Mesh Actor). Any other class may run scripts that move it.
+ */
+const isLogicFreeClass = (classId: string): boolean => classId === "Actor" || isDefaultActorClassId(classId);
 
 type ProbeActor = {
   id: string;
@@ -102,7 +106,7 @@ export function reflectionProbeStaticActors(actors: readonly ProbeActor[]): Set<
   const isStatic = (actor: ProbeActor, depth: number): boolean => {
     const known = verdicts.get(actor.id);
     if (known !== undefined) return known;
-    let result = actor.classId === PLAIN_ACTOR_CLASS_ID && depth < 64 && actor.components.every((component) => {
+    let result = isLogicFreeClass(actor.classId) && depth < 64 && actor.components.every((component) => {
       if (component.destroyed) return true;
       if (component.classId === "RigidBodyComponent") return component.properties?.motionType === "static";
       return STATIC_COMPONENTS.has(component.classId);

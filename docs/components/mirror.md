@@ -45,7 +45,7 @@ The reflective side faces the actor's local −Z, the same side a Plane mesh sho
 | Reflects | The mirror draws | The rest of the reflection |
 | --- | --- | --- |
 | Everything | Every opaque surface and the sky. | Nothing: the whole reflection is live. |
-| Moving Actors | Only actors that can move: everything a [Reflection Probe](reflection-probe.md#how-it-works) leaves out, such as characters, physics bodies that are not static, and scripted and spawned actors. | The Reflection Probe the mirror stands in, or the scene's [environment lighting](../graphics/lighting.md#environment-lighting) when it stands in none. |
+| Moving Actors | Only actors that can move: everything a [Reflection Probe](reflection-probe.md#how-it-works) leaves out, such as characters, physics bodies that are not static, and scripted and spawned actors, and a static actor from when a script moves it. | The Reflection Probe the mirror stands in, or the scene's [environment lighting](../graphics/lighting.md#environment-lighting) when it stands in none. |
 | Environment | Nothing. | The same probe or environment, alone. |
 
 - **Moving Actors** costs a draw for each moving actor the mirror can show, and nothing while it can show none.

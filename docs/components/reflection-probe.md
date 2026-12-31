@@ -22,7 +22,7 @@ Select an actor, then choose **Add Component > Rendering > Reflection Probe**. Y
 
 - Each surface reflects the probe whose box contains its centre. Where boxes overlap, the smallest one wins; outside every box, surfaces reflect the scene's [environment lighting](../graphics/lighting.md#environment-lighting).
 - Reflections are projected onto the box, so they line up with walls and floors that match it.
-- A probe captures only static actors: plain actors without scripts whose components never move, such as Meshes, Landscapes, Foliage, 3D Text and the Skybox. Characters, physics bodies that are not static, animated, scripted and spawned actors, particles and Water are left out. [Real-Time Reflections](../graphics/post-processing.md) still show them.
+- A probe captures only static actors: actors of the engine's own kinds, as **Place Actors** makes them, with components that never move: Meshes, Landscapes, Foliage, 3D Text, the Skybox. Characters, physics bodies that are not static, animated, scripted and spawned actors, particles and Water are left out. [Real-Time Reflections](../graphics/post-processing.md) still show them.
 - In the editor, probes recapture shortly after you stop editing. In Play and exported games they capture once the scene has loaded; call [Recapture Reflection Probes](../scripting/class/recapture-reflection-probes.md) after moving static scenery.
 - The editor shows the box and a small mirror ball at its centre that reflects the latest capture.
 
@@ -30,7 +30,8 @@ Select an actor, then choose **Add Component > Rendering > Reflection Probe**. Y
 
 - World scenes only.
 - Actor and component scale change the size. The box stays aligned with the world axes: rotating the probe grows it to enclose the turned box.
-- Instanced copies of a mesh reflect the probe around the first copy.
+- Foliage and Sprites are drawn in groups, and each group reflects the probe around its middle.
+- Hiding the probe's actor turns the probe off until it shows again.
 - Static actors of streamed scenes are not captured.
 
 ## Related

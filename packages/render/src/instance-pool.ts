@@ -59,6 +59,8 @@ export interface InstanceGroupKey {
    * carries: one batch draws at one place in the order, so members sorted apart draw in groups of their own.
    */
   readonly sortKey?: string;
+  /** The Reflection Probe the members reflect (`ReflectionProbes`): a batch binds one environment cube, its source's. */
+  readonly probe?: string;
 }
 
 /** Why a mesh draws unpooled (v1). */
@@ -156,7 +158,7 @@ function materialId(material: Material | null): number {
 }
 
 function groupId(key: InstanceGroupKey): string {
-  return `${key.geometry.key}|${materialId(key.material)}|${key.receiveShadows ? 1 : 0}|${key.castShadows === false ? 0 : 1}|${key.renderingGroupId}|${key.sortKey ?? ""}|${key.mirrored ? 1 : 0}`;
+  return `${key.geometry.key}|${materialId(key.material)}|${key.receiveShadows ? 1 : 0}|${key.castShadows === false ? 0 : 1}|${key.renderingGroupId}|${key.sortKey ?? ""}|${key.mirrored ? 1 : 0}|${key.probe ?? ""}`;
 }
 
 const sources = new WeakMap<Mesh, InstanceGroupKey>();
@@ -171,6 +173,15 @@ function adoptInstancedBuffers(member: InstancedMesh, source: Mesh): void {
   const buffers: Record<string, unknown> = {};
   for (const kind in source.instancedBuffers) buffers[kind] = kind in own ? own[kind] : source.instancedBuffers[kind];
   member.instancedBuffers = buffers as InstancedMesh["instancedBuffers"];
+}
+
+/**
+ * The Reflection Probe a group's members reflect, for the mesh that draws them: the group's source or a level of detail
+ * drawn for it. Null: none; undefined: `mesh` draws no group.
+ */
+export function groupReflectionProbe(mesh: AbstractMesh): string | null | undefined {
+  const key = sources.get((mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh as Mesh);
+  return key && (key.probe ?? null);
 }
 
 /** Whether `mesh` is a pool group's hidden source. */
@@ -215,6 +226,7 @@ export class SceneInstancePool {
     group.members.add(member);
     member.onDisposeObservable.addOnce(() => this.left(member));
     key.geometry.joined?.(group.source);
+    this.onJoined?.(member);
     return member;
   }
 
@@ -246,6 +258,14 @@ export class SceneInstancePool {
     this.emptied(previous);
     // Both groups' batches draw through their sources, whose variants the member's arrival and departure can change.
     markSceneReadinessDirty(this.scene, "instanceRekey", [member, next.source, ...(previous.source.isDisposed() ? [] : [previous.source])]);
+  }
+
+  /** Told of each new member, before its caller places it (`ReflectionProbes`). */
+  onJoined?: (member: InstancedMesh) => void;
+
+  /** Calls `visit` on every member, which may move the one it is given to another group (it can then be visited again). */
+  forEachMember(visit: (member: InstancedMesh) => void): void {
+    for (const group of this.groups.values()) for (const member of group.members) visit(member);
   }
 
   /** `member`'s group key, or undefined for a mesh outside the pool. */

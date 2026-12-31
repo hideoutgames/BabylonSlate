@@ -13,8 +13,10 @@ import { openMainScene, openTestProject } from "./open-test-project";
 import { setPreviewScene } from "./preview-parity";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 
-const EYE: [number, number, number] = [0, 150, -250];
-const BALL: [number, number, number] = [0, 120, 100];
+/** The room stands 30 m from the world's origin, where the mesh a batch draws from stands: each shape reflects by its own place. */
+const AT = 3_000;
+const EYE: [number, number, number] = [AT, 150, -250];
+const BALL: [number, number, number] = [AT, 120, 100];
 
 /** Mean brightness of the canvas centre, where the ball sits. */
 function centreBrightness(canvas: Locator): Promise<number> {
@@ -36,7 +38,7 @@ function centreBrightness(canvas: Locator): Promise<number> {
  * A closed, lightless room around a grey ball, under the default sky: only image-based lighting
  * reaches the ball. Without the probe it takes the sky's light; with it, the captured room's. The grey
  * walls reflect only part of the sky light that reaches them, so the room lights the ball more dimly
- * than the sky does, whatever the sky's colours.
+ * than the sky does, whatever the sky's colours. Its actors are the kind Place Actors makes.
  */
 function room(probe: boolean): SerializedScene {
   const scene = createDefaultScene();
@@ -49,22 +51,24 @@ function room(probe: boolean): SerializedScene {
   const camera = scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!;
   camera.transform = { position: EYE, rotation: lookAtRotation(EYE, BALL), scale: [1, 1, 1] };
   const wall = (id: string, position: [number, number, number], scale: [number, number, number]) =>
-    createActor(id, id, { transform: { ...identitySerializedTransform(), position, scale }, components: [createMeshComponent(`${id}-mesh`, "box")] });
+    createActor(id, id, { classId: "MeshActor", transform: { ...identitySerializedTransform(), position, scale }, components: [createMeshComponent(`${id}-mesh`, "box")] });
   scene.actors = [
     camera,
     createActor("sky", "Skybox", { components: [createSkyboxComponent("sky-component")] }),
-    wall("floor", [0, -10, 0], [8, 0.2, 8]),
-    wall("ceiling", [0, 410, 0], [8, 0.2, 8]),
-    wall("north", [0, 200, 410], [8, 4.4, 0.2]),
-    wall("south", [0, 200, -410], [8, 4.4, 0.2]),
-    wall("east", [410, 200, 0], [0.2, 4.4, 8]),
-    wall("west", [-410, 200, 0], [0.2, 4.4, 8]),
+    wall("floor", [AT, -10, 0], [8, 0.2, 8]),
+    wall("ceiling", [AT, 410, 0], [8, 0.2, 8]),
+    wall("north", [AT, 200, 410], [8, 4.4, 0.2]),
+    wall("south", [AT, 200, -410], [8, 4.4, 0.2]),
+    wall("east", [AT + 410, 200, 0], [0.2, 4.4, 8]),
+    wall("west", [AT - 410, 200, 0], [0.2, 4.4, 8]),
     createActor("ball", "Ball", {
+      classId: "MeshActor",
       transform: { ...identitySerializedTransform(), position: BALL, scale: [1.2, 1.2, 1.2] },
       components: [createMeshComponent("ball-mesh", "sphere")],
     }),
     createActor("probe", "Reflection Probe", {
-      transform: { ...identitySerializedTransform(), position: [0, 200, 0] },
+      classId: "ReflectionProbeActor",
+      transform: { ...identitySerializedTransform(), position: [AT, 200, 0] },
       components: [{ id: "probe-box", classId: "ReflectionProbeComponent", properties: { ...parseReflectionProbeProperties({ size: [800, 400, 800], enabled: probe }) }, parentId: null }],
     }),
   ];

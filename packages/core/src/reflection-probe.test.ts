@@ -21,8 +21,13 @@ describe("reflection probes", () => {
       actor("shelf", [{ classId: "MeshComponent" }], { parentId: "wall" }),
       actor("orphan", [{ classId: "MeshComponent" }], { parentId: "gone" }),
       actor("cleared", [{ classId: "MeshComponent" }, { classId: "MovementComponent", destroyed: true }]),
+      // What Place Actors makes: classes of the engine's own, without scripts.
+      actor("placed wall", [{ classId: "MeshComponent" }], { classId: "MeshActor" }),
+      actor("placed sky", [{ classId: "SkyboxComponent" }], { classId: "SkyboxActor" }),
+      actor("placed fire", [{ classId: "ParticleComponent" }], { classId: "ParticleActor" }),
+      actor("placed crate", [{ classId: "MeshComponent" }, { classId: "RigidBodyComponent" }], { classId: "MeshActor" }),
     ]);
-    expect([...statics].sort()).toEqual(["cleared", "ground", "shelf", "sky", "wall"]);
+    expect([...statics].sort()).toEqual(["cleared", "ground", "placed sky", "placed wall", "shelf", "sky", "wall"]);
   });
 
   it("keeps a cycle of parents movable instead of recursing forever", () => {
