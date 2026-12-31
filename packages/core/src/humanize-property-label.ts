@@ -32,8 +32,13 @@ function titleCaseWord(word: string): string {
   const key = word.toLowerCase();
   if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
   // Capitals an author typed stay: an acronym this table lacks (`HRTF`) and a member named `HP` read as written.
-  return startsWithoutCapital(word) ? word : word.charAt(0).toUpperCase() + word.slice(1);
+  if (startsWithoutCapital(word)) return word;
+  return (word.charAt(0).toUpperCase() + word.slice(1))
+    .replace(PREFIXED_NAME, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
 }
+
+/** One letter and an apostrophe start a name of two words (`O'Brien`, `L'Écran`), but for the English contractions of I. */
+const PREFIXED_NAME = /^((?!I)\p{L}\p{M}*['’])(\p{Ll})(?=\p{L})/u;
 
 /**
  * Whether a word's first letter stays as typed: in the Latin alphabet, one whose capital is two letters (`ß`); in any

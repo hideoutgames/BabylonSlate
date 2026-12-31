@@ -85,6 +85,11 @@ describe("humanizePropertyLabel", () => {
     expect(["скорость", "ταχύτητα", "élan", "ходьба и бег"].map(humanizePropertyLabel)).toEqual(["Скорость", "Ταχύτητα", "Élan", "Ходьба и Бег"]);
   });
 
+  it("capitalizes the word after a name's first letter and an apostrophe, and none in a contraction", () => {
+    expect(["o'brien", "l'écran d’or", "D'artagnan"].map(humanizePropertyLabel)).toEqual(["O'Brien", "L'Écran D’Or", "D'Artagnan"]);
+    expect(["i'll wait", "x's place", "don't move", "enemy's o'clock"].map(humanizePropertyLabel)).toEqual(["I'll Wait", "X's Place", "Don't Move", "Enemy's O'Clock"]);
+  });
+
   it("writes iOS and macOS as one word, as the platform lists do", () => {
     expect(["iOS", "macOS", "macOS Signing", "Notarized macOS game"].map(humanizePropertyLabel)).toEqual(["iOS", "macOS", "macOS Signing", "Notarized macOS Game"]);
     expect(formatMemberName("onIOS")).toBe("On iOS");
