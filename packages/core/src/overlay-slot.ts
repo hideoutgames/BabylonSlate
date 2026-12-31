@@ -339,12 +339,12 @@ const FILL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: 
 const CENTER_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", ...SLOT_FIELD_DEFAULTS });
 /** Top-left: Overlay Box and Uniform Grid. */
 const LEFT_TOP_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "left", verticalAlignment: "top", ...SLOT_FIELD_DEFAULTS });
-/** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */
 /**
  * Whether a component whose `enabled` holds `enabled` is switched off with what it holds: a Post-Processing Panel's
  * Enabled only stops its Material, so its content is laid out and takes input as under any other element.
  */
 export const overlayComponentOff = (classId: string, enabled: unknown): boolean => enabled === false && classId !== "2DPostProcessingPanelComponent";
+/** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */
 const PANEL_LIKE_CLASSES: ReadonlySet<string> = new Set(["2DPanelComponent", "2DTextureComponent", "2DMaterialComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]);
 const FILL_BOX_CLASSES: ReadonlySet<string> = new Set([OVERLAY_SIZE_BOX_CLASS_ID, "2DSafeAreaComponent"]);
 const hasButton = (components: readonly SlotActorComponent[]) => components.some((component) => !component.destroyed && component.classId === OVERLAY_BUTTON_CLASS_ID);
