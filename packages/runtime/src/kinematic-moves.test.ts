@@ -75,6 +75,25 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
     } finally { game.runtime.stop(); }
   });
 
+  it.each([["", 60], ["", 20], ["ctx.lineTrace({ x: 0, y: 9000, z: 0 }, { x: 0, y: -9000, z: 0 });", 60]])("tells the speed of its last step, and none once it stays or is teleported %s at %i frames a second", async (trace, fps) => {
+    const speeds: number[][] = [];
+    (globalThis as { __speeds?: number[][] }).__speeds = speeds;
+    const game = await play(kind, [lift()], moving(`
+      const speed = () => ctx.physicsVelocity(ctx.self, false).y / ${M};
+      const before = speed();
+      if (t < 1) ctx.setActorLocation(ctx.self, { x: 0, y: p.y + ${3 * M} * dt, z: 0 });
+      else if (t > 1.5 && t < 2) ctx.teleportActor(ctx.self, { x: 0, y: p.y + ${3 * M} * dt, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false);
+      ${trace}
+      globalThis.__speeds.push([t, before, speed()]);`), fps);
+    try {
+      game.run(2);
+      const during = (from: number, to: number) => new Set(speeds.filter(([t]) => t! > from && t! < to).flatMap(([, before, after]) => [Math.round(before!), Math.round(after!)]));
+      expect([...during(0.2, 1)]).toEqual([3]);
+      expect([...during(1.2, 1.5)]).toEqual([0]);
+      expect([...during(1.55, 2)]).toEqual([0]);
+    } finally { game.runtime.stop(); }
+  });
+
   it("pushes what is in its way", async () => {
     const game = await play(kind, [
       block("floor", kind, [0, -0.5], "static", [50, 0.5]), block("door", kind, [-1.2, 1], "kinematic", [0.1, 0.9], { classId: "Mover" }), block("crate", kind, [0, 0.26], "dynamic", [0.25, 0.25]),
