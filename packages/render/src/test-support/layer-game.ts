@@ -64,7 +64,13 @@ export async function layerGame(components: SerializedComponent[], source: strin
   runtimeRef.current = runtime;
   runtime.realizePlayWorld();
   const live = runtime.createSceneLayer("form")!;
-  const frame = () => renderLoop.mock.calls[0]?.[0]?.();
+  /** Until the view reports that it drew: it skips a frame asked for too soon after the last, and controls follow their visuals as one draws. */
+  const frame = () => {
+    const drawnAt = () => handle.scheduler.gateState().lastRenderAt, last = drawnAt(), until = performance.now() + 2000;
+    handle.scheduler.invalidate("snapshot");
+    while (drawnAt() === last && performance.now() < until) renderLoop.mock.calls[0]?.[0]?.();
+    expect(drawnAt()).not.toBe(last);
+  };
   const tick = () => {
     runtime.tick();
     const pose = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
