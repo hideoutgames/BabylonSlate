@@ -100,8 +100,10 @@ function strings(value: unknown): string[] {
   }
   return [...new Set(value as string[])];
 }
+const isSaveGameComponent = (item: ActorComponent): boolean => !item.destroyed && item.classId === "SaveGameComponent";
+const hasSaveGameComponent = (actor: Actor): boolean => actor.components.some(isSaveGameComponent);
 function selection(actor: Actor): Selection | null {
-  const component = actor.components.find((item) => !item.destroyed && item.classId === "SaveGameComponent");
+  const component = actor.components.find(isSaveGameComponent);
   if (!component) return null;
   const components: Record<string, string[]> = Object.create(null);
   const selectedComponents = component.getVariable("componentVariables");
@@ -174,8 +176,15 @@ export class SaveGameWorld {
     return this.identity.get(actor) ?? actor.guid;
   }
 
-  /** Whether an actor a save names is there again when it loads: one the save restores, or one placed in the Scene. */
-  private nameable(actor: Actor): boolean { return this.identity.has(actor) || !this.host.isSpawned(actor); }
+  /**
+   * Whether an actor a save names is there again when it loads: one the save restores, or one placed in the Scene. A
+   * spawned one is restored while it has its Save Game component, which Remove Component may have taken.
+   */
+  private nameable(actor: Actor): boolean {
+    if (!this.host.isSpawned(actor)) return true;
+    const id = this.identity.get(actor);
+    return id !== undefined && this.tracked.get(id)?.actor === actor && hasSaveGameComponent(actor);
+  }
 
   get hasFinalState(): boolean { return this.final !== null; }
 

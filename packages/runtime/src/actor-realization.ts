@@ -219,6 +219,8 @@ export class ActorRealization {
     });
     streams.adoptSpawned(options.streamOwner, actor);
     attachSerializedComponents(world, actor, options.components, { freshIds: true });
+    // No Scene places it, so no load of a save finds it again.
+    this.host.boundaries().markSpawned(actor);
     return this.finishScripted(actor);
   }
 
