@@ -686,6 +686,25 @@ it.each([
   }
 });
 
+it.each([["3d", 0], ["2d", 0], ["3d", 0.5], ["2d", 0.5]] as const)("reports how fast a %s Dynamic body of Friction %s slides once Movement is turned off", async (kind, friction) => {
+  const { track, events } = await record(kind, [ground("floor", kind, -10, 60)], STAND, 260, {
+    start: 5, each: 'if (frame === 80) ctx.setVariable("off", (motor.setVariable("enabled", false), true));',
+    components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1 } },
+      { id: "hull", classId: "ColliderComponent", properties: { friction, shape: { kind: kind === "3d" ? "capsule" : "capsule2d", radius: 40, halfHeight: 50 } } },
+    ] as SerializedComponent[],
+  });
+  expect(track[78]!.speed).toBeGreaterThan(490);
+  for (let i = 83; i < 259; i++) {
+    // A tick's Speed is what the step before left: the way of the tick after it, but for what friction takes in one.
+    expect(Math.abs(track[i]!.speed - (track[i + 1]!.x - track[i]!.x) * 60), `tick ${i}`).toBeLessThan(15);
+    expect(track[i]!.moving).toBe(track[i]!.speed > 1);
+  }
+  if (friction === 0) expect(track.at(-1)!.speed).toBeGreaterThan(400);
+  else expect(track.at(-1)!.speed).toBe(0);
+  expect(events.filter((event) => event.startsWith("left"))).toEqual([]);
+});
+
 it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lift that rises as high above it as off the ground", async (kind) => {
   const lift: SerializedActor = { ...solid("lift", kind, [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Lift" };
   (lift.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };

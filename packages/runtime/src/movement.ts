@@ -352,7 +352,10 @@ export class MovementWorldSync {
       state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
       state.climb = 0; state.lift = 0;
       state.jumpRequested = false; state.jumpRemaining = 0;
-      this.transitions(component, state, state.grounded, false);
+      // Turned off, Movement steers a Dynamic body no more, but that goes on with the speed it has.
+      const body = props.enabled ? null : this.unsteeredVelocity(actor, state, props, physics);
+      if (body) state.velocity = body;
+      this.transitions(component, state, state.grounded, body !== null && speedOf(body, state.free) > MOVING_SPEED);
       return;
     }
     this.advance(actor, component, state, props, dt);
@@ -512,6 +515,14 @@ export class MovementWorldSync {
     const factor = distance > 0 ? Math.min(1, rate * dt / distance) : 0;
     velocity.x += deltaX * factor;
     velocity.z = is2D ? 0 : velocity.z + deltaZ * factor;
+  }
+
+  /** The speed of the Dynamic body Movement would steer; null where its own capsule stands still instead. */
+  private unsteeredVelocity(actor: Actor, state: MovementState, props: MovementProperties, physics: PhysicsWorldSync): Vec3 | null {
+    const drive = physics.movementDrive(actor), body = drive?.dynamic ? physics.movementBody(actor, props, false) : null;
+    if (!body) return null;
+    state.free = this.free(actor, props, drive);
+    return physics.getBackend().kind === "2d" ? { ...body.velocity, z: 0 } : body.velocity;
   }
 
   /** Movement cannot move this actor (another motion owner, or no body): warns once and stands still. */

@@ -75,7 +75,7 @@ With a Dynamic Rigid Body:
 
 - Movement sets the horizontal speed from input using Max Speed, Acceleration, Braking and Air Control. Gravity and collisions decide the vertical speed. With the Rigid Body's Gravity Scale at 0, Movement steers the vertical speed too ([without gravity](#without-gravity)).
 - Jump adds Jump Speed while the actor is on the ground. Coyote Time, Jump Buffer Time and Max Fall Speed work as usual.
-- Turning **Enabled** off only stops the steering: the body goes on with the speed it has, and with a Friction of 0 it slides on. To hold it, set its speed to zero with [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md).
+- Turning **Enabled** off only stops the steering: the body goes on with the speed it has, which **Velocity**, **Speed** and **Is Moving** go on to read, and with a Friction of 0 it slides on. To hold it, set its speed to zero with [Set Physics Linear Velocity](../scripting/class/set-physics-linear-velocity.md).
 - Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
 - The actor keeps the shape of its [Colliders](collider.md) or Mesh collision, so choosing one of them as Movement's **Collider** changes nothing. With no solid shape, Movement adds its capsule.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
