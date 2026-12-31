@@ -28,6 +28,7 @@ import {
 } from "./tilemap-mesh";
 import { retireBoneAttachments, updateBoneAttachments } from "./bone-attachment";
 export { applyAttachToBone } from "./bone-attachment";
+import { forgetPlaySlotOrder } from "./play-slot-order";
 import { slotKeysOf, type SnapshotSceneBinding } from "./snapshot-binding";
 import {
   appliedPlayVisibilityOf,
@@ -169,6 +170,7 @@ export function retirePlaySlot(
   binding: SnapshotSceneBinding,
   slotId: number,
 ): void {
+  forgetPlaySlotOrder(binding, slotId);
   binding.ragdoll?.retire(slotId);
   binding.outlines.delete(slotId);
   binding.deformers.delete(slotId);

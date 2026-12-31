@@ -7,7 +7,8 @@ import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vec
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { sceneShadowController } from "./shadow-controller";
-import { isAuthoredLightEnabled, setAuthoredLightEnabled, setLightHidden } from "./light-policy";
+import { isAuthoredLightEnabled, setAuthoredLightEnabled, setAuthoredLightOrder, setLightHidden } from "./light-policy";
+import { playSlotOrder } from "./play-slot-order";
 import {
   AUTHORED_CAMERA_PREFIX,
   AUTHORED_LIGHT_PREFIX,
@@ -137,6 +138,7 @@ export function createPlayHelperMesh(
     const lightName = `${AUTHORED_LIGHT_PREFIX}${slotId}${lights.has(slotId) ? `|${illuminationPart?.componentId ?? name}` : ""}`;
     const props = illuminationPart?.light ?? binding.lightProps.get(slotId);
     const light = createPlayLight(scene, lightName, kind, props);
+    setAuthoredLightOrder(light, playSlotOrder(binding, slotId));
     if (!lights.has(slotId)) lights.set(slotId, light);
     helper.light = light;
     helper.lightProperties = props;
