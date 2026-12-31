@@ -42,7 +42,7 @@ export class UIControls2DInput {
   private heardFocusCount = 0;
   private editor: HTMLInputElement | null = null;
   private composing = false;
-  /** The text the native editor and the field last agreed on: what the editor holds outside a composition. */
+  /** The text the native editor and the field last agreed on: what the editor of a text holds outside a composition, and that of a number until one is typed. */
   private editorText = "";
   /** The simulation gave the field another text during a composition, which nothing may write into. */
   private overruled = false;
@@ -396,7 +396,9 @@ export class UIControls2DInput {
       else visual.update({ classId: visual.classId, properties: { ...visual.properties, ...proposed.shown } });
     }
     const target = this.focused;
-    if (target?.visual.mesh !== mesh || target.visual.classId !== "2DTextInputComponent") return;
+    if (target?.visual.mesh !== mesh) return;
+    if (target.visual.classId === "2DNumericInputComponent") { this.syncNumber(target); return; }
+    if (target.visual.classId !== "2DTextInputComponent") return;
     const { properties } = target.visual;
     const reply = this.unanswered !== null;
     if (this.unanswered?.serial === answers) this.unanswered = null;
@@ -407,6 +409,13 @@ export class UIControls2DInput {
     // What a graph makes of the typed text is part of the edit; any other text replaces what Escape puts back.
     if (!reply) this.editorValue = properties.text;
     if (!this.composing) this.writeEditor(target, properties.text);
+  }
+
+  /** The simulation has heard nothing of a number being typed: what it sets meanwhile is what Escape puts back, and shows while nothing is typed. */
+  private syncNumber(target: Target): void {
+    if (!this.editor) return;
+    const text = this.editorValue = String(target.visual.properties.value);
+    if (!this.composing && this.editor.value === this.editorText && text !== this.editorText) this.writeEditor(target, text);
   }
 
   /** A caret or selection edge at the end stays at the end; any other keeps its place. */

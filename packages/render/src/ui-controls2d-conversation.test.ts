@@ -261,6 +261,27 @@ describe("controls and a game that hear each other late", () => {
   });
 });
 
+describe("a number the game sets while its field is open", () => {
+  const SET5 = `${SCRIPT}\nexport function Set5(ctx) { call(ctx, "number", "setUIControlValue", { value: 5 }); }`;
+  it("shows in the field and stays when the player leaves it with nothing typed", async () => {
+    const game = await conversation(SET5, [], [NUMBER]);
+    game.tap(0); game.deliver();
+    game.run("Set5");
+    expect(game.editor()!.value).toBe("5");
+    game.tap(-120); game.deliver();
+    expect([game.component("number").getVariable("value"), game.visual("number").properties.value]).toEqual([5, 5]);
+  });
+
+  it("leaves what is being typed alone, and is what Escape puts back", async () => {
+    const game = await conversation(SET5, [], [NUMBER]);
+    game.tap(0); game.deliver(); game.type("42");
+    game.run("Set5");
+    expect(game.editor()!.value).toBe("42");
+    game.key("Escape"); game.deliver();
+    expect([game.component("number").getVariable("value"), game.visual("number").properties.value]).toEqual([5, 5]);
+  });
+});
+
 describe("the key that opens a field", () => {
   it.each(["field", "number"].flatMap((id) => [" ", "Enter"].map((key) => ({ id, key }))))(
     "types nothing into the $id while $key is held, and types again once it is pressed anew", async ({ id, key }) => {
