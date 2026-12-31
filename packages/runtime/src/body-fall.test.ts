@@ -34,6 +34,22 @@ describe("a body's fall", () => {
     expect(ended).toEqual([]);
   });
 
+  it.each([
+    ["a walk uphill", 100, true],
+    ["a rest", 0, false],
+  ])("gives a jump its whole time after %s that lasted longer", (_before, climb, stands) => {
+    const fall = startBodyFall(0, 0);
+    const seconds = 1 / 60, setOff = 3 * climb;
+    for (let tick = 1; tick <= 180; tick++) moveBodyFall(fall, climb * tick * seconds, seconds, -981, REACH, stands);
+    // 6 m a second up: back where it left after 1.22 s.
+    const falls = Array.from({ length: 80 }, (_, index) => {
+      const flown = (index + 1) * seconds;
+      moveBodyFall(fall, setOff + 600 * flown - (981 * flown * flown) / 2, seconds, -981, REACH, false);
+      return fall.falling;
+    });
+    expect(falls.indexOf(false)).toBe(-1);
+  });
+
   it("falls upward the same way where gravity pulls up", () => {
     expect(ticksFalling((time) => -500 * time + (981 * time * time) / 2, 1 / 60, 981, 300)).toBe(Infinity);
     expect(ticksFalling(() => 0, 1 / 60, 981, 300)).toBe(16);

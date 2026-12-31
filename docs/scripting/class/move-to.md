@@ -42,7 +42,7 @@ Sends an actor toward a destination along the navigation mesh.
   - The actor is not standing on the mesh.
 - An actor with a Dynamic [Rigid Body](../../components/rigid-body.md) that falls or jumps onto the destination arrives when it lands: **On Finished** runs once it is within its Nav Agent's **Height** of the ground, or within 75 units when Height is smaller. An actor that stays higher up arrives over the destination:
   - At once when nothing pulls it down, such as a drone with a **Gravity Scale** of 0.
-  - Once it has kept its height for a quarter of a second, for example on a ledge or held up by a script: it moves less than 5 units a second up or down. A flight that was level before it got there counts.
+  - Once it has kept its height for a quarter of a second, for example on a ledge or held up by a script: it moves less than 5 units a second up or down, or even less where gravity is very weak. A flight that was level before it got there counts.
   - When it bobs up and down, once it has come no lower for as long as a jump 400 units (4 m) high takes: 1.8 seconds at normal gravity, longer when gravity is weaker, and never less than half a second.
 
   These are seconds of game time, so an actor that falls in slow motion, or while [**Set Time Dilation**](set-time-dilation.md) stops time, still arrives when it lands.
