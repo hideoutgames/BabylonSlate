@@ -229,7 +229,8 @@ describe("the sun's drawn cascades", () => {
     const text = lightsDebugText({ shadowLights } as RenderDiagnostics);
     expect(text).toContain(`cascades 14.4 m @ ${Math.round(first!.texelsPerMetre)}/m, 9 taps (16 from 12.3 m), 50.0 m @ `);
     // Contact Hardening's search and compare taps, which do not widen.
-    Object.defineProperty(generator, "useContactHardeningShadow", { value: true });
+    generator.useContactHardeningShadow = true;
+    expect(generator.usePercentageCloserFiltering).toBe(false);
     expect(shadowLightDiagnostics(scene, sceneShadowController(scene))[0]!.cascades.map(({ taps, widensAt }) => [taps, widensAt])).toEqual([[48, null], [48, null], [48, null]]);
     const contact = captureShadowDiagnostics(scene).lights[0]!.generator!;
     expect(contact.textureFetches).toEqual([48, 48, 48]);
