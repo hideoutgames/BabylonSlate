@@ -84,7 +84,7 @@ export function runtimeFileData(target: DesktopGameTarget, runtime: Uint8Array, 
   } catch (error) {
     // Out of memory: nothing is damaged.
     if (error instanceof RangeError) throw error;
-    throw new Error(`The ${TARGET_LABEL[target]} player is damaged: ${entry.name} cannot be unpacked.`);
+    throw new Error(`The ${TARGET_LABEL[target]} player is damaged: ${entry.name} cannot be unpacked.`, { cause: error });
   }
 }
 
