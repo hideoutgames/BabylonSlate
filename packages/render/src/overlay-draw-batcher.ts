@@ -18,6 +18,7 @@ import {
   DRAW_BATCH_TEXTURES, drawBatchDefined, drawnProgram, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures, requestBatchProgram, withoutBatchDefines,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
+import { compileAheadBudget } from "./driver-compile";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { LAYER_FULL_CHECK_INTERVAL, verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
@@ -969,6 +970,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private atlas: LayerImageAtlas | null;
   /** The batch programs asked for ahead (`warmPrograms`), by their Material, from one texture up, with the program of the draw they were taken from. */
   private readonly warmed = new Map<Material, { own: Effect; effects: Effect[] }>();
+  /** Whether `warmPrograms` left some to ask for, as the driver had no room for them: it goes on with the next Engine frame. */
+  private warming = false;
   /** The meshes drawn in the Engine frame `drawnFrame` (`drawn`) and in the frame that drew before it (`drawnBefore`). */
   private drawn: AbstractMesh[] = [];
   private drawnBefore: AbstractMesh[] = [];
@@ -1006,9 +1009,15 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /**
    * Asks for the programs that batches of what the Scene shows now can draw with, so that the first of them does not
    * compile one: for each Material with two draws or more, a batch's of one texture and up to as many as its draws
-   * sample. Nothing waits for them; a batch whose program is not ready leaves its members to their own draws.
+   * sample. Nothing waits for them; a batch whose program is not ready leaves its members to their own draws. So they go
+   * behind what a view does wait for: no more at once than the Engine compiles ahead (`compileAheadBudget`), and none
+   * where a request links inside the call, which leaves each to the first draw that needs it.
    */
   warmPrograms(): void {
+    const engine = this.scene.getEngine();
+    let room = compileAheadBudget(engine);
+    this.warming = room <= 0 && !!engine.getCaps().parallelShaderCompile;
+    if (room <= 0) return;
     const drawn = new Map<Material, { subMesh: SubMesh; draws: number; textures: Set<BaseTexture> }>();
     for (const mesh of this.scene.meshes) {
       const subMesh = mesh.isEnabled() && mesh.isVisible && mesh.subMeshes?.length === 1 ? mesh.subMeshes[0]! : null, material = subMesh?.getMaterial();
@@ -1031,9 +1040,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         this.warmed.set(material, warmed = { own, effects: [] });
       }
       for (let count = warmed.effects.length + 1; count <= Math.min(DRAW_BATCH_TEXTURES, Math.max(1, textures.size)); count += 1) {
+        if (room <= 0) {
+          this.warming = true;
+          return;
+        }
         const effect = requestBatchProgram(subMesh, count);
         if (!effect) break;
         warmed.effects.push(effect);
+        if (!effect.isReady()) room -= 1;
       }
     }
   }
@@ -1106,7 +1120,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     return this.drawnFrame === this.scene.getEngine().frameId ? this.drawnBefore : this.drawn;
   }
 
-  /** The first pass of an Engine frame starts its list of drawn meshes; the last frame's is kept for `outputs`. */
+  /** The first pass of an Engine frame starts its list of drawn meshes (the last frame's is kept for `outputs`), and asks for programs still to be asked for. */
   private startOutputs(): void {
     const frame = this.scene.getEngine().frameId;
     if (frame === this.drawnFrame) return;
@@ -1115,6 +1129,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.drawn = before;
     before.length = 0;
     this.drawnFrame = frame;
+    if (this.warming) this.warmPrograms();
   }
 
   /** Draws `subMesh` on its own, as `drawOne` draws it, and notes its mesh among the frame's drawn meshes. */
@@ -1145,6 +1160,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.scheduled.length = this.firsts.length = 0;
     this.atlas?.dispose();
     this.atlas = null;
+    this.warming = false;
     for (const material of [...this.warmed.keys()]) this.cool(material);
     this.drawn.length = 0;
     this.drawnBefore.length = 0;

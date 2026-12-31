@@ -1101,6 +1101,7 @@ describe("Scene Layer draw batching", () => {
   it("draws with the program of as many textures as a batch samples, asked for before the layer first shows", async () => {
     const key = { textured: true, backFaceCulling: true, fog: true, role: "world" } as const;
     const { engine, compositor, scene } = host({ webgl2: true });
+    engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
     const images = [0, 1, 2].map(() => layerImage(scene, 16));
     setSceneImagePages(scene, false);
     const sprites = [0, 1, 2].map((index) => sprite(scene, `sprite${index}`, -2 + index * 2, images[index]!));
@@ -1133,6 +1134,34 @@ describe("Scene Layer draw batching", () => {
     // Nothing compiled for it since the layer was prepared.
     expect(programs()).toEqual(warmed);
     expect(sceneDrawBatchWork(scene)).toMatchObject({ mismatches: 0 });
+    await compositor.dispose();
+  });
+
+  it.each([true, false])("asks for its batches' programs behind what the Engine compiles already, as it has room (a driver that compiles in parallel: %s)", async (parallel) => {
+    const { engine, compositor, scene } = host({ webgl2: true });
+    if (parallel) engine.getCaps().parallelShaderCompile = { COMPLETION_STATUS_KHR: 0x91b1 };
+    const ready = Effect.prototype.isReady;
+    let linking = /LEVEL_PROGRAM|HAPTIC_BATCH/;
+    vi.spyOn(Effect.prototype, "isReady").mockImplementation(function (this: Effect) { return !(parallel && linking.test(this.defines)) && ready.call(this); });
+    // Three of the world's programs, which the load waits for.
+    for (let index = 0; index < 3; index += 1) engine.createEffect({ vertex: "world", fragment: "world", vertexSource: "void main() {}", fragmentSource: "void main() {}" },
+      { attributes: [], uniformsNames: [], uniformBuffersNames: [], samplers: [], defines: `#define LEVEL_PROGRAM${index}`, fallbacks: null, onCompiled: null, onError: null } as never, engine);
+    setSceneImagePages(scene, false);
+    for (let index = 0; index < 4; index += 1) sprite(scene, `sprite${index}`, -3 + index * 2, layerImage(scene, 16));
+    /** How many textures each batch program asked for so far samples. */
+    const asked = () => Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects).map((effect) => drawBatchDefined(effect.defines)).filter((count) => count > 0).sort();
+    await compositor.prepare("hud", () => {});
+    // Four may be pending at once.
+    expect(asked()).toEqual(parallel ? [1] : []);
+    // The draw itself asks for the one it needs; meanwhile each sprite draws on its own.
+    expect(layerDraws(engine, compositor)).toBe(parallel ? 4 : 1);
+    expect(asked()).toEqual(parallel ? [1, 4] : [4]);
+    // The world's are done: the others follow in the next frames.
+    linking = /HAPTIC_BATCH/;
+    layerDraws(engine, compositor);
+    expect(asked()).toEqual(parallel ? [1, 2, 3, 4] : [4]);
+    linking = /(?!)/;
+    expect(layerDraws(engine, compositor)).toBe(1);
     await compositor.dispose();
   });
 
