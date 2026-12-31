@@ -192,7 +192,8 @@ export function createPlayGameInput({
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     playCursor?.notePointer(event.pointerType ?? "mouse", x, y);
-    if (!layersTakeInput) return;
+    // Only the left mouse button (or a pen's tip) presses what a layer holds, as in Unreal: any other is the game's, and leaves an edit open.
+    if (!layersTakeInput || event.pointerType !== "touch" && event.button > 0) return;
     // Game views keep no world selection; a ray pick here changed nothing.
     dispatchOverlayPointer("down", x, y, event.pointerId);
     if (editing && !(uiControls.owns(event.pointerId) && editingText())) canvas.focus({ preventScroll: true });

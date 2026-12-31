@@ -14,6 +14,16 @@ const button = (id: string, hitTest: string, size: number, x = 0) => [
 const checkbox = (properties: Record<string, unknown> = {}) => layerPart("check", "2DCheckboxComponent", { width: 20, height: 20, ...properties });
 
 describe("what a tap or click on a Scene Layer reaches", () => {
+  it("clicks with the left mouse button alone", async () => {
+    const game = await layerGame([...button("first", "block", 60), layerPart("check", "2DCheckboxComponent", { width: 40, height: 40 }, { x: 80 })], CLICKED, { handlers: clicks });
+    const press = (x: number, which: number) => { for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0, { button: which }); game.deliver(); };
+    const state = () => [game.actor.getVariable("clicked"), game.component("check").getVariable("checked") === true];
+    for (const which of [1, 2]) { press(0, which); press(80, which); }
+    expect(state()).toEqual([undefined, false]);
+    press(0, 0); press(80, 0);
+    expect(state()).toEqual([["first"], true]);
+  });
+
   it("reaches a control faded to nothing by its own Opacity, as one that its box fades", async () => {
     const game = await layerGame([checkbox({ opacity: 0 })], "");
     game.tap(0); game.deliver();
