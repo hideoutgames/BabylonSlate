@@ -998,6 +998,27 @@ describe("runtime Save Game", () => {
       } finally { next.runtime.stop(); }
     });
 
+    it.each([
+      ["the effect of Spawn Particles at Location", `ctx.spawnParticlesAtLocation("spark", { x: 0, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, { x: 1, y: 1, z: 1 }, false)`],
+      ["the effect of Spawn Particles Attached", `ctx.spawnParticlesAttached("spark", ctx.self, "", { x: 0, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false)`],
+      ["a spawned actor that lost its Save Game component", `(() => { const guard = ctx.spawnActor("Guard"); ctx.registerSaveActor(guard, "guard"); ctx.removeComponent(guard.components.find((entry) => entry.classId === "SaveGameComponent")); return guard; })()`],
+    ])("saves %s, which no load finds again, as empty in a variable that names it", async (_what, target) => {
+      const storage = new MemoryStorage();
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" }] };
+      const scripts = [turret, { ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `ctx.getAllActorsOfClass("Turret")[0].setVariable("target", ${target});`)];
+      const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), scripts, storage);
+      try {
+        expect(first.runtime.getWorld().findActor("turret")!.getVariable("target")).toMatchObject({ destroyed: false });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [turret, scripts[1]!, beginning("Saver", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        expect(next.runtime.getWorld().findActor("turret")!.getVariable("target")).toBeNull();
+      } finally { next.runtime.stop(); }
+    });
+
     it("says at Set Save why an Actor Reference field cannot name such an actor, and runs the rest of the event", async () => {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" })] },
