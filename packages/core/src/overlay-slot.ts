@@ -340,8 +340,8 @@ const CENTER_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment
 /** Top-left: Overlay Box and Uniform Grid. */
 const LEFT_TOP_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "left", verticalAlignment: "top", ...SLOT_FIELD_DEFAULTS });
 /**
- * Whether a component whose `enabled` holds `enabled` is switched off with what it holds: a Post-Processing Panel's
- * Enabled only stops its Material, so its content is laid out and takes input as under any other element.
+ * Whether a component whose `enabled` holds `enabled` takes no input, with what it holds: a Post-Processing Panel's
+ * Enabled only stops its Material, so its content takes input as under any other element. All keep their cell.
  */
 export const overlayComponentOff = (classId: string, enabled: unknown): boolean => enabled === false && classId !== "2DPostProcessingPanelComponent";
 /** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */

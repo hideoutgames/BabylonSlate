@@ -188,6 +188,16 @@ describe("desired sizes", () => {
       expect(result.entries.get("root/inside")!.interactive).toBe(true);
     });
 
+  it.each(["2DSliderComponent", "2DJoystickComponent"])("keeps a %s in its cell, sized by its slot and by Size to Content, with Enabled off", (classId) => {
+    const column = (enabled: boolean) => resolveOverlayLayout([
+      actor("column", [component("box", "2DVerticalBoxComponent", { width: 400, height: 400 })]),
+      ...["first", "second", "third"].map((id) => actor(id, [component("control", classId, { width: 200, height: 40, radius: 20, ...(id === "second" ? { enabled } : {}) })], "column")),
+      { ...actor("panel", [component("surface", "2DPanelComponent")]), layoutContainer: { sizeToContent: true } }, actor("held", [component("control", classId, { width: 200, height: 40, radius: 20, enabled })], "panel"),
+    ]);
+    for (const id of ["first", "second", "third", "panel", "held"]) expect([id, rect(column(false), id)]).toEqual([id, rect(column(true), id)]);
+    expect(column(false).entries.get("second/control")!.interactive).toBe(false);
+  });
+
   it.each([
     ["2DVirtualizedListComponent", {}, [600, 400]], ["2DVirtualizedGridComponent", {}, [600, 400]],
     ["2DScrollBoxComponent", { scrollAxis: "both" }, [600, 400]], ["2DScrollBoxComponent", { scrollAxis: "vertical" }, [50, 400]],

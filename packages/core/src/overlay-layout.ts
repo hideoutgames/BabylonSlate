@@ -601,11 +601,11 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
   /** A node's own stored Visibility (`overlay-visibility.ts`). */
   const stored = (n: Node): OverlayVisibility => n.component ? overlayComponentVisibility(n.component) : overlayActorVisibility(n.actor);
   /**
-   * Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size) and a disabled
-   * component. A 2D Button's Is Enabled only stops its input: a disabled button keeps its place and draws.
+   * Whether a node takes a cell: all but Collapsed (a Hidden one keeps its cell and desired size). A disabled component
+   * keeps it too, as in Unreal: its Enabled only stops its input.
    */
+  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n));
   const off = (n: Node) => !!n.component && overlayComponentOff(n.classId, n.component.properties.enabled);
-  const visible = (n: Node) => overlayVisibilityLaidOut(stored(n)) && (n.classId === "2DButtonComponent" || !off(n));
   const participation = new Map<Node, boolean>();
   function participates(n: Node): boolean {
     const known = participation.get(n);
