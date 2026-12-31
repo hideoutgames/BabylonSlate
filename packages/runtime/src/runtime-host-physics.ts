@@ -148,7 +148,7 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
   return {
     sampleWater: (position, actorId, caller) => {
       // Water is world-only: Scene Layer worlds hold none, so layer callers sample no water.
-      if (callerSceneLayerId(caller)) return { ...emptyWaterSample(), actorId: null };
+      if (callerSceneLayerId(caller)) return { ...emptyWaterSample(), waterDepth: 0, actorId: null };
       // Current at call time in its own state (reused within the tick while nothing it read changed), at the
       // dilated simulated water time; the step keeps its own evaluation and clock.
       return deps.physics().water.query(deps.world().getActors(), deps.waterTime(), position, actorId);

@@ -559,7 +559,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`boxOverlapActors`](class/box-overlap-actors.md)`(center: Vector3, halfSize?: Vector3, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | Returns the actors whose colliders overlap a box at a given point. |
 | [`capsuleOverlapActors`](class/capsule-overlap-actors.md)`(center: Vector3, radius?: Float, halfHeight?: Float, orientation?: Rotator, channel?: CollisionChannel)` | `{ actors: Actor[], count: Int }` | Returns the actors whose colliders overlap a capsule at a given point. |
 | [`moveCharacter`](class/move-character.md)`(target: Actor \| undefined, translation: Vector3, offset?: Float)` | `void` | Moves an actor by a distance, sliding along solid colliders instead of passing through them. Also `this.moveCharacter()` in Code classes of Actor, RenderTargetCapture, SceneLayerActor, SceneLayerActorSwitcher, SceneStreamingActor and the [default actors](../scenes/actors.md#default-actors). |
-| [`sampleWaterSurface`](class/sample-water-surface.md)`(worldPosition: Vector3, waterActor?: Actor)` | `{ found: Bool, surfaceHeight: Float, immersionDepth: Float, surfaceNormal: Vector3, waterVelocity: Vector3, bankDistance: Float, waterActor: Actor }` | Samples the rendered water surface at a world position, including wave motion. |
+| [`sampleWaterSurface`](class/sample-water-surface.md)`(worldPosition: Vector3, waterActor?: Actor)` | `{ found: Bool, surfaceHeight: Float, immersionDepth: Float, waterDepth: Float, surfaceNormal: Vector3, waterVelocity: Vector3, bankDistance: Float, waterActor: Actor }` | Samples the rendered water surface at a world position, including wave motion. |
 
 ## Project
 

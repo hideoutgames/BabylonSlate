@@ -31,18 +31,21 @@ describe("Water graph queries", () => {
         ["begin", "flow.event.beginPlay", {}],
         ["sample", "water.sampleSurface", { "default:position": { x: 0, y: M, z: 0 } }],
         ["log", "debug.log", {}],
+        ["log-body", "debug.log", {}],
       ].map(([id, typeId, properties]) => ({ id: id as string, typeId: typeId as string, properties: properties as Record<string, unknown>, position: { x: 0, y: 0 }, pins: registry.get(typeId as string)!.pins(properties as Record<string, unknown>) })),
       edges: [
         { id: "begin", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "sample", targetPinId: "execIn" },
         { id: "then", sourceNodeId: "sample", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
         { id: "depth", sourceNodeId: "sample", sourcePinId: "depth", targetNodeId: "log", targetPinId: "message" },
+        { id: "next", sourceNodeId: "log", sourcePinId: "execOut", targetNodeId: "log-body", targetPinId: "execIn" },
+        { id: "body-depth", sourceNodeId: "sample", sourcePinId: "waterDepth", targetNodeId: "log-body", targetPinId: "message" },
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "logic", registry });
     const run = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn onBeginPlay;`)();
     run(ctx);
-    // 3 m deep.
-    expect(logs).toEqual(["300"]);
+    // 3 m under the surface of a lake 5 m deep.
+    expect(logs).toEqual(["300", "500"]);
     expect(ctx.sampleWater({ x: 0, y: M, z: 0 }).actor).toBe(lake);
     expect(ctx.sampleWater({ x: 30 * M, y: M, z: 0 })).toMatchObject({ found: false, actor: null });
     expect(ctx.sampleWater({ x: 0, y: M, z: 0 }, new Actor({ guid: "other", classId: "Actor" })).found).toBe(false);
