@@ -718,7 +718,7 @@ describe("applyPlayActiveScene", () => {
   it("selects the destination reverb and clears it for a scene without a bake", () => {
     const bytes = new Uint8Array([2]);
     const applied: Array<Uint8Array | null> = [];
-    const handle = { loadScene: () => {}, applySceneEnvironment: () => {}, resetAudioSession: () => {}, resetParticleSession: () => {},
+    const handle = { loadScene: () => {}, applySceneEnvironment: () => {}, startAudioScene: () => {}, resetParticleSession: () => {},
       setAudioReverbField: (field: Uint8Array | null) => applied.push(field) };
     const options = { handle, scenes: [{ guid: "one", scene }, { guid: "two", scene: other }], boot: { guid: "one", scene }, audioReverbByScene: new Map([["two", bytes]]) };
     applyPlayActiveScene({ ...options, currentSceneGuid: "one", command: { type: "activeScene", sceneAssetGuid: "two" } });
@@ -735,7 +735,7 @@ describe("applyPlayActiveScene", () => {
       applySceneEnvironment: (next: { name: string }) => {
         loaded.push(`env:${next.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {
@@ -772,7 +772,7 @@ describe("applyPlayActiveScene", () => {
       applySceneEnvironment: (next: { name: string }) => {
         loaded.push(`env:${next.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {

@@ -5319,8 +5319,8 @@ function initializeEngine(
     whenWorldShown: (sceneLoadId) => !options.playMode || disposed || worldShownSettled || sceneLoadId !== worldLoadId
       ? Promise.resolve() : new Promise<void>((resolve) => { worldShownWaiters.push(resolve); }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),
-    resetAudioSession: () => {
-      audioService?.resetSession();
+    startAudioScene: () => {
+      audioService?.startScene();
     },
     setAudioReverbField: (bytes) => {
       audioService?.setReverbField(bytes);

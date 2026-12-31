@@ -4,6 +4,8 @@ import {
   AUDIO_PRE_UNLOCK_QUEUE_CAP,
   AUDIO_SPEED_OF_SOUND,
   audioClipCacheKey,
+  createDefaultAudioChannelPayload,
+  createDefaultAudioMixerPayload,
   createDefaultAudioPayload,
   encodeAudioReverbChunk,
   normalizeAudioPayload,
@@ -306,6 +308,8 @@ describe("AudioService", () => {
     });
     const service = new AudioService({
       backend,
+      // As Play and the player do: a stop cancels what is loading.
+      prepareAsset: async () => () => {},
       loadSourceBytes: async () => {
         if (stage === "load") { entered(); await pending; }
         return new Uint8Array([1]);
@@ -316,12 +320,42 @@ describe("AudioService", () => {
     service.handleCommand({ type: "playSound", assetGuid: "jump", volume: 1, frameId: 1, voiceId: "loading" });
     service.handleCommand({ type: "playSound", assetGuid: "jump", volume: 1, frameId: 1, voiceId: "queued" });
     await started;
-    service.resetSession();
+    // As the game stops what its owner leaves behind, before the next Scene is active.
+    for (const voiceId of ["loading", "queued"]) service.handleCommand({ type: "stopSound", voiceId });
+    service.startScene();
     service.handleCommand({ type: "playSound", assetGuid: "jump", volume: 1, frameId: 2, voiceId: "new-scene" });
     resolve();
     await service.flush();
     expect(backend.plays.map((play) => play.voiceId)).toEqual(["new-scene"]);
     expect(service.stats().voices).toBe(1);
+    service.dispose();
+  });
+
+  it.each([true, false])("plays on through a Scene change what the game does not stop: playing, loading or waiting for the first gesture (unlocked %s)", async (unlocked) => {
+    const backend = new FakeAudioPlaybackBackend();
+    let load!: () => void;
+    const loading = new Promise<void>((done) => { load = done; });
+    const service = new AudioService({ backend, loadSourceBytes: async ({ assetGuid }) => { if (assetGuid === "slow") await loading; return new Uint8Array([1]); } });
+    service.setLibrary(library({
+      audio: { music: { ...createDefaultAudioPayload(), loop: true, audioChannelGuid: "bgm" }, slow: createDefaultAudioPayload() },
+      channels: { bgm: createDefaultAudioChannelPayload() }, mixer: { ...createDefaultAudioMixerPayload(), globalVolume: 1, channels: [{ channelGuid: "bgm", volume: 0.5 }] },
+    }));
+    if (unlocked) await service.unlockAsync();
+    service.handleCommand({ type: "setChannelVolume", channelGuid: "bgm", volume: 0.1 });
+    service.handleCommand({ type: "playSound", assetGuid: "music", volume: 1, frameId: 1, voiceId: "music" });
+    service.handleCommand({ type: "playSound", assetGuid: "slow", volume: 1, frameId: 1, voiceId: "slow" });
+    if (unlocked) await vi.waitFor(() => expect(backend.plays.map(({ voiceId }) => voiceId)).toEqual(["music"]));
+    // Still on its way as the Scene changes, a volume of the last Scene does not reach the next.
+    service.handleCommand({ type: "setGlobalVolume", volume: 0 });
+    service.startScene();
+    load();
+    await service.unlockAsync();
+    await service.flush();
+    expect(backend.plays.map(({ voiceId }) => voiceId)).toEqual(["music", "slow"]);
+    expect(backend.stopped).toEqual([]);
+    expect(service.stats().voices).toBe(2);
+    // The Audio Mixer's volumes apply again.
+    expect(backend.gains.get("music") ?? backend.plays[0]!.gain).toBeCloseTo(0.5);
     service.dispose();
   });
 
@@ -3067,9 +3101,9 @@ describe("AudioService streamed starts", () => {
       service.handleCommand({ type: "setVoiceGain", voiceId: "bgm", volume: 0.25 });
       service.handleCommand({ type: "setVoicePaused", voiceId: "bgm", paused: true });
       service.handleCommand({ type: "playSound", assetGuid: "hit", voiceId: "hit", volume: 1, frameId: 1 });
+      await vi.waitFor(() => expect(backend.plays.map((play) => play.voiceId)).toEqual(["bgm", "hit"]));
       service.handleCommand({ type: "stopSound", voiceId: "hit" });
       await vi.waitFor(() => expect(backend.stopped).toEqual(["hit"]));
-      expect(backend.plays.map((play) => play.voiceId)).toEqual(["bgm", "hit"]);
       expect(backend.gains.get("bgm")).toBeUndefined();
       backend.gates.get("bgm")!.resolve();
       await service.flush();
@@ -3142,23 +3176,24 @@ describe("AudioService streamed starts", () => {
     }
   });
 
-  it("cancels a pending streamed start on resetSession, and the next session's commands do not wait for it", async () => {
+  it("cancels a pending streamed start that is stopped as the Scene changes, and the next Scene's commands do not wait for it", async () => {
     const ended: Array<[string, boolean | undefined]> = [];
     const { backend, service } = setup({ onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
     try {
       await service.unlockAsync();
       service.handleCommand({ type: "playSound", assetGuid: "bgm", voiceId: "bgm", volume: 1, frameId: 1 });
       await vi.waitFor(() => expect(backend.gates.has("bgm")).toBe(true));
-      service.resetSession();
-      expect(backend.stopped).toEqual(["bgm"]);
+      service.handleCommand({ type: "stopSound", voiceId: "bgm" });
+      service.startScene();
+      await vi.waitFor(() => expect(backend.stopped).toEqual(["bgm"]));
       service.handleCommand({ type: "playSound", assetGuid: "hit", voiceId: "hit", volume: 1, frameId: 1 });
       await service.flush();
       expect(backend.plays.map((play) => play.voiceId)).toEqual(["bgm", "hit"]);
       backend.gates.get("bgm")!.resolve();
       await service.flush();
       expect(service.stats().voices).toBe(1);
-      // The old session's voice is not reported to the new one.
-      expect(ended).toEqual([]);
+      // Its owner hears that it dropped, not that it finished.
+      expect(ended).toEqual([["bgm", true]]);
     } finally { service.dispose(); }
   });
 

@@ -137,7 +137,7 @@ describe.each(["worker", "in-process"] as const)(
         publishSceneLayerSize() {},
         setSimulationEditMode() {},
         loadScene() {},
-        resetAudioSession() {},
+        startAudioScene() {},
         resetParticleSession() {},
         setAudioReverbField: options.onAudioReverbField ?? (() => {}),
         whenEditorModelsReady: () => Promise.resolve(),

@@ -17,22 +17,19 @@ describe("RuntimeVoices live voices", () => {
     expect(liveIds(voices)).toEqual([]);
   });
 
-  it("moves a replayed voice to the end and forgets every voice with each Scene load after the first", () => {
+  it("moves a replayed voice to the end, and keeps those that play on when a Scene loads", () => {
     const voices = new RuntimeVoices(() => 1);
     voices.observe(play("a"));
     voices.observe(play("b"));
     voices.observe(play("a"));
     expect(liveIds(voices)).toEqual(["b", "a"]);
 
-    // The boot Scene's load keeps the voices it started with.
     voices.observe({ type: "activeScene", sceneAssetGuid: "first", sceneLoadId: 1 });
     expect(liveIds(voices)).toEqual(["b", "a"]);
-    // The same Scene loaded again (a level restart): the host's audio session starts over.
-    voices.observe({ type: "activeScene", sceneAssetGuid: "first", sceneLoadId: 2 });
-    expect(liveIds(voices)).toEqual([]);
-    voices.observe(play("c"));
-    voices.observe({ type: "activeScene", sceneAssetGuid: "second", sceneLoadId: 3 });
-    expect(liveIds(voices)).toEqual([]);
+    // What ended with the first Scene was stopped before the next became active.
+    voices.observe({ type: "stopSound", voiceId: "b" });
+    voices.observe({ type: "activeScene", sceneAssetGuid: "second", sceneLoadId: 2 });
+    expect(liveIds(voices)).toEqual(["a"]);
   });
 
   it("ramps a fading voice each tick, stops it after a fade out and drops the fade with the voice", () => {

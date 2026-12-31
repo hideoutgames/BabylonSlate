@@ -19,7 +19,7 @@ export function applyPlayerActiveScene(
       options?: { sceneAssetGuid?: string },
     ) => void;
     applySceneEnvironment: (scene: SerializedScene) => void;
-    resetAudioSession?: () => void;
+    startAudioScene?: () => void;
     setAudioReverbField?: (bytes: Uint8Array | null) => void;
     resetParticleSession?: () => void;
   },
@@ -39,7 +39,7 @@ export function applyPlayerActiveScene(
   if (!scene) return false;
   handle.loadScene(scene, { sceneAssetGuid: command.sceneAssetGuid });
   handle.applySceneEnvironment(scene);
-  handle.resetAudioSession?.();
+  handle.startAudioScene?.();
   handle.setAudioReverbField?.(audioReverbByScene?.get(command.sceneAssetGuid) ?? null);
   handle.resetParticleSession?.();
   return true;
