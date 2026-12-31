@@ -41,14 +41,15 @@ async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScri
   await runtime.loadPhysics();
   runtime.start();
   const place = (id: string) => runtime.getPhysicsSync()!.getBackend().getBodyTransform(`body:${id}`)!.position;
-  return { runtime, place, run: (seconds: number, each: () => void = () => {}) => { for (let i = 0; i < seconds * fps; i++) { runtime.frame(1 / fps); each(); } } };
+  const asleep = (id: string) => !runtime.getPhysicsSync()!.getBackend().didBodyMoveLastStep!(`body:${id}`);
+  return { runtime, place, asleep, run: (seconds: number, each: () => void = () => {}) => { for (let i = 0; i < seconds * fps; i++) { runtime.frame(1 / fps); each(); } } };
 }
 
 describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s", (kind) => {
   const crateOn = () => block("crate", kind, [0, 0.36], "dynamic", [0.25, 0.25]);
   /** A trigger on a Static actor of its own, attached to `parentId`. */
-  const zone = (id: string, [x, y]: [number, number], [hx, hy]: [number, number], parentId: string, classId = "Actor") => createActor(id, id, {
-    parentId, classId, transform: { position: [x * M, y * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+  const zone = (id: string, [x, y]: [number, number], [hx, hy]: [number, number], parentId: string | undefined, classId = "Actor") => createActor(id, id, {
+    ...(parentId ? { parentId } : {}), classId, transform: { position: [x * M, y * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
       { id: `${id}-body`, classId: "RigidBodyComponent", properties: { motionType: "static" } },
       { id: `${id}-shape`, classId: "ColliderComponent", properties: { shape: boxOf(kind, hx, hy), isTrigger: true } },
@@ -163,22 +164,27 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
   });
 
   // At 20 frames a second the lift passes 10 cm a frame: a range that ran ahead of it and back would find the crate twice.
-  it.each([20, 30, 60])("begins and ends each overlap of a trigger attached to it once at %i frames a second", async (fps) => {
+  // A trace or a character makes physics look at it where it goes before the step takes it there.
+  it.each([[20, ""], [30, ""], [60, ""], [20, "trace"], [60, "trace"], [20, "character"], [60, "character"]])("begins and ends each overlap of a trigger attached to it once at %i frames a second %s", async (fps, seen) => {
     const events: string[] = [];
     (globalThis as { __overlaps?: string[] }).__overlaps = events;
     const hears: CompiledScript = { assetGuid: "Range", classId: "Range", parentClassId: "Actor", anchors: [],
-      entryPoints: ["onBeginOverlap", "onEndOverlap"].map((event) => ({ name: event, event, isAsync: false, componentId: "range-shape" })),
-      source: `export function onBeginOverlap() { globalThis.__overlaps.push("begin"); }
-export function onEndOverlap() { globalThis.__overlaps.push("end"); }` };
+      entryPoints: ["range-shape", "gate-shape"].flatMap((componentId) => ["onBeginOverlap", "onEndOverlap"].map((event) => ({ name: event, event, isAsync: false, componentId }))),
+      source: `const name = (ctx) => ctx.self.guid.includes("gate") ? "gate " : "";
+export function onBeginOverlap(ctx) { globalThis.__overlaps.push(name(ctx) + "begin"); }
+export function onEndOverlap(ctx) { globalThis.__overlaps.push(name(ctx) + "end"); }` };
     const crates = [-1.13, -0.31, 0.52, 1.37].map((y, index) => block(`crate-${index}`, kind, [2, y + 1.5], "dynamic", [0.1, 0.1]));
     for (const crate of crates) (crate.components as SerializedComponent[])[0]!.properties = { motionType: "dynamic", gravityScale: 0 };
-    const game = await play(kind, [lift(), zone("range", [2, -1], [0.2, 0.2], "lift", "Range"), ...crates],
-      [moving(`ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${2 * M} * dt, z: p.z });`), hears], fps);
+    // The lift itself passes a gate that stands still.
+    const gate = zone("gate", [-0.8, 2], [0.1, 0.1], undefined, "Range");
+    const game = await play(kind, [lift(), zone("range", [2, -1], [0.2, 0.2], "lift", "Range"), ...crates, gate, ...(seen === "character" ? [rider()] : [])],
+      [moving(`ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${2 * M} * dt, z: p.z }); ${seen === "trace" ? "ctx.lineTrace({ x: 0, y: 9000, z: 0 }, { x: 0, y: -9000, z: 0 });" : ""}`), hears], fps);
     try {
       // Past the last crate, which ends at 2.97 m.
       const lifted = () => game.runtime.getWorld().findActor("lift")!.transform.position.y;
       for (let frame = 0; frame < 1000 && lifted() < 4.5 * M; frame++) game.run(1 / fps);
-      expect(events).toEqual(["begin", "end", "begin", "end", "begin", "end", "begin", "end"]);
+      expect(events.filter((event) => !event.startsWith("gate"))).toEqual(["begin", "end", "begin", "end", "begin", "end", "begin", "end"]);
+      expect(events.filter((event) => event.startsWith("gate"))).toEqual(["gate begin", "gate end"]);
     } finally { game.runtime.stop(); }
   });
 
@@ -196,12 +202,71 @@ export function onEndOverlap() { globalThis.__overlaps.push("end"); }` };
     } finally { game.runtime.stop(); }
   });
 
+  /** A character that Movement moves by its own capsule, 180 cm tall, standing on the lift. */
+  const rider = () => createActor("rider", "rider", {
+    transform: { position: [0, 1.02 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [{ id: "motor", classId: "MovementComponent", properties: {} }] as SerializedComponent[],
+  });
+
+  it.each([[60, 3], [20, 3], [60, -3], [20, -3], [60, 6]])("keeps a character that Movement moves standing on it, at %i frames a second and %i m a second", async (fps, speed) => {
+    const game = await play(kind, [lift(), rider()], moving(`if (t < 0.3) return; ctx.setActorLocation(ctx.self, { x: 0, y: p.y + ${speed * M} * dt, z: 0 });`), fps);
+    try {
+      const actor = (id: string) => game.runtime.getWorld().findActor(id)!;
+      const gaps: number[] = [], grounded = new Set<unknown>();
+      game.run(0.25);
+      game.run(1.5, () => {
+        // Their bodies: the actor of a character is drawn between its last two steps.
+        gaps.push(game.place("rider").y - game.place("lift").y - 100);
+        grounded.add(actor("rider").components[0]!.getVariable("isGrounded"));
+      });
+      expect(Math.abs(actor("lift").transform.position.y / M)).toBeGreaterThan(4);
+      // Its skin of 1 cm, and never in the lift.
+      expect(Math.min(...gaps)).toBeGreaterThan(0.5);
+      expect(Math.max(...gaps)).toBeLessThan(1.5);
+      expect([...grounded]).toEqual([true]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it.each([[60, ""], [20, ""], [60, "character"]])("wakes a crate asleep on it, and carries it, at %i frames a second %s", async (fps, seen) => {
+    const character = rider();
+    character.transform = { ...character.transform, position: [0.7 * M, 1.02 * M, 0] };
+    const game = await play(kind, [lift(), crateOn(), ...(seen ? [character] : [])], moving(`if (globalThis.__asleep !== ctx.self) return; ctx.setActorLocation(ctx.self, { x: 0, y: p.y + ${3 * M} * dt, z: 0 });`), fps);
+    try {
+      // Until it has not moved for ten frames.
+      let still = 0;
+      for (let frame = 0; frame < 1200 && still < 10; frame++) { game.run(1 / fps); still = game.asleep("crate") ? still + 1 : 0; }
+      expect(game.asleep("crate")).toBe(true);
+      (globalThis as { __asleep?: unknown }).__asleep = game.runtime.getWorld().findActor("lift");
+      const gaps: number[] = [];
+      game.run(1, () => gaps.push(game.place("crate").y - game.place("lift").y - 0.35 * M));
+      expect(game.place("lift").y).toBeGreaterThan(2.5 * M);
+      expect(Math.min(...gaps)).toBeGreaterThan(-0.05 * M);
+      expect(Math.max(...gaps)).toBeLessThan(0.05 * M);
+    } finally { game.runtime.stop(); }
+  });
+
+  it.each([60, 20])("stands still in a pause and goes on with what it carries, at %i frames a second", async (fps) => {
+    const game = await play(kind, [lift(), crateOn(), { ...rider(), transform: { position: [0.7 * M, 1.02 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }],
+      moving(`if (t < 0.3) return; ctx.setActorLocation(ctx.self, { x: 0, y: p.y + ${3 * M} * dt, z: 0 });`), fps);
+    try {
+      const gaps: number[] = [], heights = () => ["lift", "crate", "rider"].map((id) => game.place(id).y);
+      const watch = () => gaps.push(game.place("crate").y - game.place("lift").y - 0.35 * M, game.place("rider").y - game.place("lift").y - 100);
+      game.run(0.25);
+      game.run(0.5, watch);
+      game.runtime.setGamePaused(true);
+      const before = heights();
+      game.run(1);
+      expect(heights()).toEqual(before);
+      game.runtime.setGamePaused(false);
+      game.run(0.5, watch);
+      expect(game.place("lift").y).toBeGreaterThan(2.5 * M);
+      expect(Math.min(...gaps)).toBeGreaterThan(-0.05 * M);
+      expect(Math.max(...gaps)).toBeLessThan(0.05 * M);
+    } finally { game.runtime.stop(); }
+  });
+
   it("leaves the character it carried behind when a script sets it back 20 m", async () => {
-    const rider = createActor("rider", "rider", {
-      transform: { position: [0, 1.02 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-      components: [{ id: "motor", classId: "MovementComponent", properties: {} }] as SerializedComponent[],
-    });
-    const game = await play(kind, [lift(), rider], moving(`if (t < 0.3 || globalThis.__left === ctx.self) return; globalThis.__left = ctx.self; ctx.setActorLocation(ctx.self, { x: ${-20 * M}, y: 0, z: 0 });`), 60);
+    const game = await play(kind, [lift(), rider()], moving(`if (t < 0.3 || globalThis.__left === ctx.self) return; globalThis.__left = ctx.self; ctx.setActorLocation(ctx.self, { x: ${-20 * M}, y: 0, z: 0 });`), 60);
     try {
       game.run(0.5);
       expect(game.place("lift").x).toBeCloseTo(-20 * M, 0);

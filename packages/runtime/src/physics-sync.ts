@@ -223,6 +223,8 @@ export class PhysicsWorldSync {
    * so whatever moves the parent meanwhile takes them along.
    */
   private readonly kinematicGoals = new Map<Actor, { bodyId: string; from: PhysicsTransform | null; goal: PhysicsTransform }>();
+  /** The bodies this step's pass sent on their way (`syncKinematicTarget`), by actor guid. */
+  private readonly sentBodies = new Map<string, string>();
   /** The running frame's steps still to come (`beginSteps`), and how long each is. */
   private stepsLeft = 0;
   private stepSeconds = 1 / 60;
@@ -656,6 +658,7 @@ export class PhysicsWorldSync {
     this.kinematicBodyActors.clear();
     this.kinematicOrigins.clear();
     this.kinematicGoals.clear();
+    this.sentBodies.clear();
     this.kinematicTargets.clear();
     this.characterByActor.clear();
     this.movementControllerDescriptors.clear();
@@ -838,8 +841,56 @@ export class PhysicsWorldSync {
       this.dirtyTransforms.add(actor);
     }
     this.kinematicOrigins.clear();
-    if (this.backend.placeBodies) this.backend.placeBodies(back);
-    else for (const { bodyId, transform } of back) this.backend.teleportBody(bodyId, transform);
+    this.placeAll(back);
+  }
+
+  /** Puts bodies at their poses, each with the velocity its last step gave it where the backend keeps one. */
+  private placeAll(placements: readonly BodyPlacement[]): void {
+    if (placements.length === 0) return;
+    if (this.backend.placeBodies) this.backend.placeBodies(placements);
+    else for (const { bodyId, transform } of placements) this.backend.teleportBody(bodyId, transform);
+  }
+
+  /**
+   * Movement's character controllers are about to solve: each solid kinematic body on its way stands where this step
+   * will leave it, so a character is on a lift where that will be and not where it was. A steered Rigid Body is carried
+   * by the step itself, and looks for its ground before. `launchKinematics` puts them back.
+   */
+  lookAhead(): void {
+    if (this.sentBodies.size === 0) return;
+    const ahead: BodyPlacement[] = [];
+    for (const [actorId, bodyId] of this.sentBodies) {
+      const actor = this.bodyOwnerByActor.get(actorId), to = this.kinematicTargets.get(actorId);
+      if (!actor || !to || this.bodyByActor.get(actorId) !== bodyId || !this.isSolid(actor)) continue;
+      this.noteKinematicOrigin(actor, bodyId, false);
+      if (this.kinematicOrigins.has(actor)) ahead.push({ bodyId, transform: { position: { x: to.px, y: to.py, z: to.pz }, rotation: { x: to.rx, y: to.ry, z: to.rz, w: to.rw } } });
+    }
+    this.sentBodies.clear();
+    this.placeAll(ahead);
+  }
+
+  /** Whether `actor`'s body has a shape that stops a character. */
+  private isSolid(actor: Actor): boolean {
+    const colliders = this.colliders.publishedColliders(actor);
+    if (colliders) for (const collider of colliders.values()) if (!collider.isTrigger) return true;
+    return false;
+  }
+
+  /** After the pre-step hook: a body that Movement looked ahead at, or a script of the hook moved, sets out from where the last step left it. */
+  private launchKinematics(): void {
+    this.sentBodies.clear();
+    if (this.kinematicOrigins.size === 0) return;
+    const back: BodyPlacement[] = [], on: BodyPlacement[] = [];
+    for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
+      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
+      const to = this.backend.getBodyTransform(bodyId);
+      if (!to || this.outrunsStep(pose, to)) continue;
+      back.push({ bodyId, transform: pose });
+      on.push({ bodyId, transform: to });
+    }
+    this.kinematicOrigins.clear();
+    this.placeAll(back);
+    for (const { bodyId, transform } of on) this.backend.setBodyTargetTransform(bodyId, transform);
   }
 
   /**
@@ -1703,6 +1754,8 @@ export class PhysicsWorldSync {
     ) {
       if (prev.settleTicks <= 0) return;
       prev.settleTicks--;
+      this.backend.setBodyTargetTransform(bodyId, pose);
+      return;
     } else if (this.backend.readBodyTransform(bodyId, this.standingScratch) && this.outrunsStep(this.standingScratch, pose)) {
       this.placeKinematic(bodyId, pose);
       this.recordKinematicTargetWritten(actorId, pose);
@@ -1716,6 +1769,7 @@ export class PhysicsWorldSync {
         px: p.x, py: p.y, pz: p.z, rx: r.x, ry: r.y, rz: r.z, rw: r.w, settleTicks: 1,
       });
     }
+    this.sentBodies.set(actorId, bodyId);
     this.backend.setBodyTargetTransform(bodyId, pose);
   }
 
@@ -1779,6 +1833,7 @@ export class PhysicsWorldSync {
     if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     this.flushPlacements();
+    this.launchKinematics();
     if (this.backend.idle) {
       if (this.forcedReadback.size) this.forcedReadback.clear();
       return;
