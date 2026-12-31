@@ -101,6 +101,9 @@ describe("Water graph queries", () => {
     expect(water.sample({ x: 40 * M, y: -M, z: 0 }).found).toBe(false);
     expect(water.sample({ x: 48 * M, y: -M, z: 0 }).found).toBe(true);
     expect(water.sample({ x: -20 * M, y: -0.5 * M, z: 2.5 * M }).found).toBe(false);
+    // Under the hull there is water, and over the hole in the surface none.
+    expect(water.sample({ x: -20 * M, y: -3 * M, z: 2.5 * M })).toMatchObject({ found: true, depth: 3 * M });
+    expect(water.sample({ x: -20 * M, y: 5 * M, z: 2.5 * M }).found).toBe(false);
     // Moving the boat carries its hole with it.
     boat.transform.position.x = -60 * M;
     water.update([ocean, island, boat], 0);
@@ -108,6 +111,19 @@ describe("Water graph queries", () => {
     hull.setVariable("enabled", false);
     water.update([ocean, island, boat], 0);
     expect(water.sample({ x: -60 * M, y: -0.5 * M, z: 0 }).found).toBe(true);
+  });
+
+  it("keeps a room wholly under water dry, with water above it and below", () => {
+    const ocean = new Actor({ guid: "ocean", classId: "Actor" });
+    ocean.attachComponent(new ActorComponent({ classId: "GlobalWaterVolumeComponent", variables: { assetGuid: "calm" } }));
+    const station = new Actor({ guid: "station", classId: "Actor" });
+    station.transform.position.y = -20 * M;
+    station.attachComponent(new ActorComponent({ classId: "WaterRemovalVolumeComponent", variables: { shape: "box", width: 8 * M, height: 4 * M, length: 8 * M } }));
+    const water = new WaterWorld();
+    water.setContent({ calm: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
+    water.update([ocean, station], 0);
+    const wet = (y: number) => water.sample({ x: 0, y: y * M, z: 0 }).found;
+    expect([-1, -17.9, -18.1, -20, -21.9, -22.1].map(wet)).toEqual([true, true, false, false, false, true]);
   });
 });
 

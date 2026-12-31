@@ -124,15 +124,21 @@ export interface WaterCutters {
   landscapes: ReadonlyArray<{ data: LandscapeProperties; transform: Transform }>;
 }
 
-/** True where a removal volume contains the surface point, or terrain rises to or above it. */
-export function waterCutAt(cutters: WaterCutters, point: Vec3): boolean {
+/**
+ * True where the water with its surface at `surface`, straight above or below `position`, is taken away from `position`:
+ * a removal volume holds the position, or terrain rises to the surface or above it. Under a volume there is water, and a
+ * volume wholly under water keeps what is in it dry. A position above the water asks for the surface itself, which a
+ * volume that holds it removes from sight.
+ */
+export function waterCutAt(cutters: WaterCutters, surface: Vec3, position: Vec3 = surface): boolean {
+  const y = Math.min(position.y, surface.y);
   for (const { volume, transform } of cutters.removals) {
     if (!volume.enabled) continue;
-    if (worldToLocalInto(transform, point.x, point.y, point.z, localScratch) && waterRemovalDistance(volume, localScratch) < 0) return true;
+    if (worldToLocalInto(transform, surface.x, y, surface.z, localScratch) && waterRemovalDistance(volume, localScratch) < 0) return true;
   }
   for (const { data, transform } of cutters.landscapes) {
-    const ground = landscapeWorldHeightAt(data, transform, point.x, point.z);
-    if (ground !== null && ground >= point.y) return true;
+    const ground = landscapeWorldHeightAt(data, transform, surface.x, surface.z);
+    if (ground !== null && ground >= surface.y) return true;
   }
   return false;
 }
