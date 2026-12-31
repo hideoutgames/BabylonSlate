@@ -20,7 +20,7 @@ interface PhysicsHostDeps {
   physicsFor(actor: Actor): PhysicsWorldSync | null;
   /** The same world for a script that has just written the actor's pose: where layout draws it can wait until something asks. */
   placedIn(actor: Actor): PhysicsWorldSync | null;
-  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved">;
+  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved" | "setCollisionEnabled">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
   movement: Pick<MovementWorldSync, "addImpulse" | "arrive">;
   /** Keeps the crowd agent of an actor a script placed where the script put it. */
@@ -204,7 +204,10 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
         world.setActorLinearVelocity(actor.guid, velocity.linear);
       if (velocity.angular) world.setActorAngularVelocity(actor.guid, velocity.angular);
     },
-    setActorCollisionEnabled: (actor, enabled) => deps.physicsFor(actor)?.setActorCollisionEnabled(actor, enabled),
+    setActorCollisionEnabled: (actor, enabled) => {
+      deps.physicsFor(actor)?.setActorCollisionEnabled(actor, enabled);
+      deps.ragdolls.setCollisionEnabled(actor, enabled);
+    },
     isActorCollisionEnabled: (actor) => deps.physicsFor(actor)?.isActorCollisionEnabled(actor) ?? true,
     moveCharacter: (actor, translation, dt, offset, collider) => {
       const target = actor;
