@@ -3,6 +3,7 @@ import { Button } from "@haptic/ui/components/button";
 import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { CommitTextInput } from "./commit-text-input";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ListRowActions } from "./list-row-actions";
 import { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 
@@ -53,7 +54,8 @@ function moveItem(values: readonly string[], index: number, delta: number): stri
 
 /**
  * Reorderable named string rows with a compact up / down / trash cluster. A row's text applies once per edit, never
- * per keystroke: hosts drop blank and repeated names, so a half-typed one would take its row with it.
+ * per keystroke: hosts drop blank and repeated names, so a half-typed one would take its row with it. Where the editor
+ * is read-only (`useEditorReadOnly`) its own controls are off; a host's `renderItem` and `addActions` see to theirs.
  */
 export function NamedListEditor({
   values,
@@ -70,6 +72,7 @@ export function NamedListEditor({
   renderItem,
   "data-testid": testId,
 }: NamedListEditorProps) {
+  const readOnly = useEditorReadOnly();
   const [draft, setDraft] = useState("");
   /** The name last refused, until the field changes; it may be free again once a row has gone. */
   const [refused, setRefused] = useState<string | null>(null);
@@ -123,6 +126,7 @@ export function NamedListEditor({
                 id={`${rootId}-${index}-value`}
                 aria-label={`${itemLabel} ${index + 1}`}
                 className={`${ROW_FIELD} ${ROW_ITEM}`}
+                disabled={readOnly}
                 value={value}
                 onCommit={(text) => {
                   // An empty name is ignored: only the trash button removes a row.
@@ -163,6 +167,7 @@ export function NamedListEditor({
             variant="outline"
             size="sm"
             className={`${ROW_CONTROL} w-fit`}
+            disabled={readOnly}
             data-testid={`${rootId}-add`}
             onClick={onAdd}
           >
@@ -176,6 +181,7 @@ export function NamedListEditor({
             id={`${rootId}-add-value`}
             aria-label={addLabel}
             className={`${ROW_FIELD} min-w-0 flex-1`}
+            disabled={readOnly}
             value={draft}
             placeholder={addPlaceholder}
             aria-invalid={error !== undefined}
@@ -193,6 +199,7 @@ export function NamedListEditor({
             variant="outline"
             size="sm"
             className={ROW_CONTROL}
+            disabled={readOnly}
             data-testid={`${rootId}-add`}
             onClick={addDraft}
           >

@@ -2,6 +2,7 @@ import type { Key, ReactNode } from "react";
 import { Button } from "@haptic/ui/components/button";
 import { FieldGroup } from "@haptic/ui/components/field";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ListRowActions } from "./list-row-actions";
 import { InheritanceReset, inheritedEditorProps, inheritedLabelProps, type ValueInheritance } from "./value-inheritance";
 
@@ -68,6 +69,7 @@ export function EntryListEditor<T>({
   columnHeadings,
   "data-testid": testId,
 }: EntryListEditorProps<T>) {
+  const readOnly = useEditorReadOnly();
   const rootId = testId ?? "entry-list";
   const countLabel = `${items.length} ${
     items.length === 1 ? countNoun.one : countNoun.other
@@ -142,7 +144,7 @@ export function EntryListEditor<T>({
           size={touchAdaptive ? "sm" : "touch"}
           className={cn("w-fit", touchAdaptive && "pointer-coarse:min-h-[var(--touch-control)]")}
           data-testid={`${rootId}-add`}
-          disabled={items.length >= maxItems}
+          disabled={readOnly || items.length >= maxItems}
           onClick={() => {
             if (onAdd) onAdd();
             else if (onCreate) onChange([...items, onCreate()]);
