@@ -74,6 +74,17 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("hp")).toBe("Hp");
   });
 
+  it("capitalizes no symbol, no script without capitals for titles and no letter whose capital is two", () => {
+    // Micro, not mega, and lambda, not its capital.
+    for (const symbol of ["µs", "μs", "λ1", "θ", "Δx", "αblend"]) expect(humanizePropertyLabel(symbol)).toBe(symbol);
+    expect(formatMemberName("wait_µs")).toBe("Wait µs");
+    // Georgian writes a title without capitals; ß has none of its own.
+    expect(humanizePropertyLabel("სიჩქარე")).toBe("სიჩქარე");
+    expect(humanizePropertyLabel("ßwert")).toBe("ßwert");
+    // Whole words of an alphabet with capitals still take one.
+    expect(["скорость", "ταχύτητα", "élan", "ходьба и бег"].map(humanizePropertyLabel)).toEqual(["Скорость", "Ταχύτητα", "Élan", "Ходьба и Бег"]);
+  });
+
   it("leaves a name typed all in capitals as it was typed, its short words included", () => {
     for (const name of ["GO TO DOOR", "HP PER HIT", "SRGB", "BY", "ÉCRAN À GAUCHE"]) {
       expect(humanizePropertyLabel(name)).toBe(name);

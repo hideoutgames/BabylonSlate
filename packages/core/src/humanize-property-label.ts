@@ -30,9 +30,17 @@ function titleCaseWord(word: string): string {
   const key = word.toLowerCase();
   if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
   // Capitals an author typed stay: an acronym this table lacks (`HRTF`) and a member named `HP` read as written.
-  // A lone letter outside the Latin alphabet is a symbol (`π`), which its capital would change.
-  if (/^\p{L}$/u.test(word) && !/^\p{Script=Latin}$/u.test(word)) return word;
-  return word.charAt(0).toUpperCase() + word.slice(1);
+  return startsWithoutCapital(word) ? word : word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * Whether a word's first letter stays as typed: in the Latin alphabet, one whose capital is two letters (`ß`); in any
+ * other, a symbol, which its capital would change (`π` alone, `λ1`, `µs`: a letter that starts no word of its own
+ * alphabet), and Georgian, which writes titles without capitals.
+ */
+function startsWithoutCapital(word: string): boolean {
+  if (/^\p{Script=Latin}/u.test(word)) return word.charAt(0).toUpperCase().length > 1;
+  return !/^\p{L}\p{M}*\p{L}/u.test(word) || /\p{Script=Latin}|^\p{Script=Georgian}/u.test(word);
 }
 
 function titleCaseToken(token: string): string {
