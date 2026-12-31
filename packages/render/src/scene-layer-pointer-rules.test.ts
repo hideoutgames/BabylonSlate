@@ -25,6 +25,19 @@ describe("what a tap or click on a Scene Layer reaches", () => {
     expect(checked()).toBe(true);
   });
 
+  it("widens it on a panel that blocks too, and not behind one", async () => {
+    const checked = async (z: number, mouse?: object) => {
+      const panel = layerPart("panel", "2DPanelComponent", { hitTest: "block" }, { scale: [2, 2] });
+      const game = await layerGame([{ ...panel, transform: { ...panel.transform!, position: [0, 0, z] } }, checkbox()], "");
+      for (const type of ["pointerdown", "pointerup"]) game.pointer(type, 16, 0, mouse);
+      game.deliver();
+      return game.component("check").getVariable("checked") === true;
+    };
+    expect(await checked(0)).toBe(true);
+    expect(await checked(0, {})).toBe(false);
+    expect(await checked(-1)).toBe(false);
+  });
+
   it("clicks with the left mouse button alone", async () => {
     const game = await layerGame([...button("first", "block", 60), layerPart("check", "2DCheckboxComponent", { width: 40, height: 40 }, { x: 80 })], CLICKED, { handlers: clicks });
     const press = (x: number, which: number) => { for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0, { button: which }); game.deliver(); };

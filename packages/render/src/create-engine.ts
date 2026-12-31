@@ -1414,11 +1414,11 @@ function initializeEngine(
     : null;
   onRollback(() => playFreeCam?.dispose());
   // Assigned once SceneLayer picking exists; a HUD control keeps its drag.
-  let overlayBlocksPointer: (canvasX: number, canvasY: number) => boolean = () => false;
+  let overlayBlocksPointer: (canvasX: number, canvasY: number, finger: boolean) => boolean = () => false;
   const playFreeCamInput: PlayFreeCamInputHandle | null = playFreeCam
     ? attachPlayFreeCamInput(canvas, playFreeCam, {
         mode: options.viewportMode ?? "3d",
-        blockPointer: (x, y) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y),
+        blockPointer: (x, y, finger) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y, finger),
       })
     : null;
   onRollback(() => playFreeCamInput?.dispose());
@@ -1968,7 +1968,7 @@ function initializeEngine(
   };
   notifyOverlayResize();
 
-  const overlayPointerWalk = (canvasX: number, canvasY: number, finger = true) => {
+  const overlayPointerWalk = (canvasX: number, canvasY: number, finger: boolean) => {
     if (!sceneLayerCompositor || !acceptsGameInput()) return null;
     const mapped = mapCanvasPointer(scene, canvasX, canvasY, pointerCanvas());
     const canvasSize = pointerCanvas();
@@ -1980,18 +1980,18 @@ function initializeEngine(
     );
   };
   /** A blocking HUD hit owns the pointer, as it does for world input. */
-  overlayBlocksPointer = (canvasX, canvasY) => overlayPointerWalk(canvasX, canvasY)?.blocked ?? false;
+  overlayBlocksPointer = (canvasX, canvasY, finger) => overlayPointerWalk(canvasX, canvasY, finger)?.blocked ?? false;
 
   const dispatchOverlayPointer = (
     phase: OverlayPointerPhase,
     canvasX: number,
     canvasY: number,
-    pointerId?: number,
-    finger?: boolean,
+    pointerId: number,
+    finger: boolean,
   ): boolean => {
     const walked = overlayPointerWalk(canvasX, canvasY, finger);
     if (!walked) return false;
-    if (phase === "down" && !binding.paused && pointerId !== undefined) {
+    if (phase === "down" && !binding.paused) {
       if (uiControls.down(pointerId, walked.targets, canvasX, canvasY)) return true;
       if (joysticks.down(pointerId, walked.targets, canvasX, canvasY)) return true;
     }

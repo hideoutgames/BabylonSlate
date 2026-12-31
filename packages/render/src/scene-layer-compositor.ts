@@ -1462,9 +1462,10 @@ export class SceneLayerCompositor {
   }
 
   /**
-   * Hits in one layer along `ray` (layer space): the pickable meshes front first, down to one that blocks, then, where
-   * none does (with `minWorld`), every touch target whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
-   * or a World host's target), which Post-Processing Panels clip picks by.
+   * Hits in one layer along `ray` (layer space): the pickable meshes front first, down to one that blocks. With
+   * `minWorld`, where no touch target blocks, every one in front of what does whose widened laid-out box holds `point`
+   * comes before it: a small button on a panel. `panelPoint` is the pointer in the pixels the layer draws to (the
+   * output, or a World host's target), which Post-Processing Panels clip picks by.
    */
   private pickLayer(
     layer: LayerRecord,
@@ -1516,8 +1517,10 @@ export class SceneLayerCompositor {
       if (hit.hit) consider(candidate, hit.distance);
     }
     // The nearest first, and at one depth (one Z-Order) the one the paint order draws last.
-    found.sort((a, b) => a.depth - b.depth || b.key - a.key);
-    for (const { mesh: picked } of found) {
+    const nearer = (a: { depth: number; key: number }, b: { depth: number; key: number }) => a.depth - b.depth || b.key - a.key;
+    found.sort(nearer);
+    let blocked: { depth: number; key: number; push: () => void } | undefined;
+    for (const { mesh: picked, depth, key } of found) {
       let mesh: {
         name: string;
         parent: unknown;
@@ -1544,7 +1547,7 @@ export class SceneLayerCompositor {
         "";
       if (!actorGuid) continue;
       const hitTest = parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore");
-      pushHit(
+      const push = () => pushHit(
         picked,
         layer.layerId,
         actorGuid,
@@ -1554,6 +1557,8 @@ export class SceneLayerCompositor {
         metadata?.overlayJoystickMeshName,
         metadata?.overlayControlMeshName,
       );
+      if (hitTest === "block" && touch && !isOverlayTouchTarget(metadata)) { blocked = { depth, key, push }; break; }
+      push();
       if (hitTest === "block") return;
     }
 
@@ -1572,7 +1577,8 @@ export class SceneLayerCompositor {
         (slotMatch ? this.slotActor.get(Number(slotMatch[1])) : undefined) ??
         "";
       if (!actorGuid) continue;
-      mesh.computeWorldMatrix(true);
+      const world = mesh.computeWorldMatrix(true);
+      if (blocked && nearer({ depth: quantizeOverlayDepth(world.m[14]! - ray.origin.z), key: overlaySortKey(mesh) }, blocked) >= 0) continue;
       // The laid-out box: a render transform moves only what is drawn.
       const box = renderLayoutWorldBounds(mesh);
       if (
@@ -1599,6 +1605,7 @@ export class SceneLayerCompositor {
         metadata.overlayControlMeshName,
       );
     }
+    blocked?.push();
   }
 
   /**
