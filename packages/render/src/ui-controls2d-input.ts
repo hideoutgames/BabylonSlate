@@ -333,18 +333,24 @@ export class UIControls2DInput {
     if (this.ignoredPointers.delete(pointerId)) return true;
     const capture = this.captures.get(pointerId);
     if (!capture) return false;
-    this.captures.delete(pointerId);
-    if (cancelled || !this.usable(capture)) return true;
+    if (cancelled || !this.usable(capture)) { this.captures.delete(pointerId); return true; }
+    // Held until it is over, as a game in the page may have the actor drawn anew for what it hears (`renew`).
+    try { this.finish(capture, x ?? capture.x, y ?? capture.y); } finally { this.captures.delete(pointerId); }
+    return true;
+  }
+
+  /** What letting go of `capture` at a place on the canvas does. */
+  private finish(capture: Capture, x: number, y: number): void {
     const { visual } = capture;
     const p = visual.properties;
-    const local = this.local(capture, x ?? capture.x, y ?? capture.y);
-    if (!local) return true;
-    if (visual.classId === "2DSliderComponent" || visual.classId === "2DRangeSliderComponent") { this.commit(capture); return true; }
-    const inside = (Math.abs(local.x) <= p.width / 2 && Math.abs(local.y) <= p.height / 2)
-      || Math.hypot((x ?? capture.x) - capture.startX, (y ?? capture.y) - capture.startY) < 8;
-    if (capture.list?.scrolled) return true;
+    const local = this.local(capture, x, y);
+    if (!local) return;
+    if (visual.classId === "2DSliderComponent" || visual.classId === "2DRangeSliderComponent") { this.commit(capture); return; }
+    const inside = (Math.abs(local.x) <= p.width / 2 && Math.abs(local.y) <= p.height / 2) || Math.hypot(x - capture.startX, y - capture.startY) < 8;
+    if (capture.list?.scrolled) return;
     const option = visual.classId === "2DDropdownComponent" && Math.abs(local.x) <= p.width / 2 ? visual.optionAt(local.y) : null;
-    if (option !== null) { this.change(capture, option); this.commit(capture); this.expand(capture, false); } else if (inside) {
+    // Closed first, so that what the game makes of the choice finds it closed.
+    if (option !== null) { this.expand(capture, false); this.change(capture, option); this.commit(capture); } else if (inside) {
       if (visual.classId === "2DCheckboxComponent" || visual.classId === "2DToggleComponent" || visual.classId === "2DRadioButtonComponent") {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
       } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
@@ -352,7 +358,6 @@ export class UIControls2DInput {
         this.change(capture, stepUIControl2DValue(p.value, local.y >= 0 ? 1 : -1, p, p.step || 1)); this.commit(capture);
       }
     }
-    return true;
   }
 
   private focus(target: Target | null): void {

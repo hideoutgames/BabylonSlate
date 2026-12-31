@@ -17,6 +17,7 @@ const SCRIPT = `
   export function Edit(ctx) { ctx.self.setVariable("began", call(ctx, "field", "beginTextEditing").success); }
   export function FocusSlider(ctx) { call(ctx, "slider", "setFocusTarget"); }
   export function Set3(ctx) { call(ctx, "slider", "setUIControlValue", { value: 3 }); }
+  export function count(ctx) { ctx.self.setVariable("count", (ctx.self.getVariable("count") || 0) + 1); }
   export function Hide(ctx) { ctx.setElementVisibility(find(ctx, "field"), "hidden"); }
   export function Show(ctx) { ctx.setElementVisibility(find(ctx, "field"), "visible"); }
 `;
@@ -30,6 +31,24 @@ const LABEL_SCRIPT = `${SCRIPT}
 const PICTURE: More = ["picture", "SpriteComponent", -110, {}];
 const NUMBER: More = ["number", "2DNumericInputComponent", 0, { value: 7, max: 100, step: 1 }];
 const LIST: More = ["list", "2DDropdownComponent", 0, { options: ["a", "b", "c"], selectedIndex: 0 }];
+
+/** The two hosts of a game: a worker, which answers late, and the page, where no worker can start, which answers within the view's call. */
+const HOSTS: [string, boolean][] = [["in a worker", false], ["in the page", true]];
+
+describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, atOnce) => {
+  it("closes a Dropdown's list with the choice, also when the choice has the actor drawn anew", async () => {
+    const game = await conversation(LABEL_SCRIPT, [{ name: "Rebuild", event: "onUISelectionChanged", componentId: "list" }], [LABEL, LIST], atOnce);
+    game.tap(0); game.deliver();
+    expect(game.visual("list").expanded).toBe(true);
+    const before = game.visual("list");
+    // The second option, under the control and the first one.
+    game.tap(-80); game.deliver(); game.tick(); game.deliver();
+    expect(game.visual("list")).not.toBe(before);
+    expect([game.component("list").getVariable("selectedIndex"), game.visual("list").expanded]).toEqual([1, false]);
+    expect(game.focus("list")).toEqual([true, true]);
+  });
+
+});
 
 describe("controls and a game that hear each other late", () => {
   it("opens a chat field again whose submit gave the input to the Scene", async () => {
