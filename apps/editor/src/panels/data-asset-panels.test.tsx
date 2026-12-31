@@ -453,6 +453,32 @@ it("duplicates the selected entry's subtree with Mod+D while the tree has focus,
   expect(captured.selectedEntryId).toBe(tree().entries[1]!.id);
 });
 
+it.each(["the tree", "the table"])("asks to remove the selected entry with Delete while %s has the focus, not a field in it", async (where) => {
+  configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }]);
+  const view = render(<KeybindProvider><TreeViewFixture /></KeybindProvider>);
+  const press = (target: HTMLElement) => {
+    act(() => target.focus());
+    fireEvent.keyDown(target, { key: "Delete", code: "Delete" });
+  };
+  const list = where === "the tree" ? screen.getByTestId("data-tree-hierarchy") : screen.getByRole("grid", { name: "Branch Entries" });
+  const asked = () => screen.queryByRole("alertdialog");
+  press(list);
+  expect(asked()).toBeNull();
+  act(() => captured.selectEntry("sword"));
+  press(screen.getByRole("textbox", { name: "Sword Damage" }));
+  press(screen.getByRole("textbox", { name: "Search Entries" }));
+  expect(asked()).toBeNull();
+  press(list);
+  expect(within(asked()!).getByRole("heading", { name: "Remove Subtree" })).toBeTruthy();
+  expect(state.apply).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(tree().entries.map((entry) => entry.id)).toEqual(["weapons"]));
+  await waitFor(() => expect(asked()).toBeNull());
+  view.rerender(<KeybindProvider><TreeViewFixture /></KeybindProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Entry Menu for Weapons" }));
+  expect(screen.getByRole("menuitem", { name: /^Remove Subtree/ }).textContent).toMatch(/Del|⌫|⌦/);
+});
+
 it("moves entries by canonical paths, excludes descendants from destinations, and retains authored values", async () => {
   configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
   tree().entries[1]!.parentId = "weapons";

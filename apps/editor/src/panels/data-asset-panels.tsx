@@ -189,7 +189,7 @@ function useTreeActions(state: TreeState) {
       { id: "move-down", label: "Move Down", disabled: disabled || position >= siblings.length - 1, onSelect: () => void run(() => state.moveEntry(id, siblings[position + 1]!.id, "after")) },
       { type: "separator", id: "entry-separator" },
       { id: "duplicate-entry", label: "Duplicate Subtree", shortcut: keybinds.get("edit.duplicate")?.[0], disabled, onSelect: () => void run(() => state.duplicateEntry(id)) },
-      { id: "remove-entry", label: "Remove Subtree", disabled, variant: "destructive", onSelect: () => setRemoveId(id) },
+      { id: "remove-entry", label: "Remove Subtree", shortcut: keybinds.get("edit.delete")?.[0], disabled, variant: "destructive", onSelect: () => setRemoveId(id) },
     ];
   }, [state, busy, siblingPositions, run, keybinds]);
   const movePath = moveId ? state.index?.pathById.get(moveId) : undefined;
@@ -215,7 +215,7 @@ function useTreeActions(state: TreeState) {
     if (issue) { setError(issue); return; }
     void run(() => state.renameEntry(id, name));
   };
-  return { error, busy, run, menuItems, dialogs, renamingId, setRenamingId, addAndRename, finishRename };
+  return { error, busy, run, menuItems, askToRemove: setRemoveId, dialogs, renamingId, setRenamingId, addAndRename, finishRename };
 }
 
 const NO_ROW_MENU_ITEMS: NestedMenuItem[] = [];
@@ -271,6 +271,12 @@ export function DataTreeHierarchyPanel(_props: IDockviewPanelProps) {
       return true;
     });
   }, [index, query, collapsedIds]);
+  // Delete asks what the row menu's Remove Subtree asks, for a selected entry that shows.
+  useKeybindCommand("edit.delete", () => actions.askToRemove(selectedEntryId), {
+    focusWithinRef: treeRef,
+    edits: true,
+    enabled: () => visible.some((entry) => entry.id === selectedEntryId) && !readOnly && !actions.busy && actions.renamingId === null,
+  });
   // Row menus build their items only while open, from the actions in context, so a selection or
   // toggle does not build a menu for every visible entry.
   const nodes = useMemo<TreeViewNode[]>(() => visible.map((entry) => {
@@ -407,6 +413,13 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
     state.selectEntry(targets[0]!.entryId, false);
   });
   const sortColumn = (field: string) => setSort((previous) => ({ field, direction: previous?.field === field && previous.direction === 1 ? -1 : 1 }));
+  const gridRef = useRef<HTMLDivElement>(null);
+  // Only while the table itself has the focus, not a cell's field or button in it.
+  useKeybindCommand("edit.delete", () => { if (selected) actions.askToRemove(selected.id); }, {
+    focusWithinRef: gridRef,
+    edits: true,
+    enabled: () => selectedIndex >= 0 && !readOnly && !actions.busy && document.activeElement === gridRef.current,
+  });
   if (!tree) return <PanelFrame><DataEmpty title="Data Tree Unavailable">Reopen the asset to reload its data.</DataEmpty></PanelFrame>;
   const entryOptions = pickerEntries(state.index);
   const branchPath = browseBranchId ? index?.pathById.get(browseBranchId) ?? "" : "";
@@ -433,7 +446,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
       </div>
     </div>
     <OperationError message={actions.error} />
-    {!index ? <DataEmpty title="Invalid Hierarchy">Resolve the issues in Validation before editing entries.</DataEmpty> : entries.length === 0 ? <DataEmpty title="No Entries">Add an entry to this branch.</DataEmpty> : filtered.length === 0 ? <DataEmpty title="No Matching Entries">Change the search or filter to show entries.</DataEmpty> : <div role="grid" aria-label="Branch Entries" aria-rowcount={filtered.length + 1} aria-colcount={definition ? visibleFields.length + 2 : 4} aria-activedescendant={selectedIndex >= 0 ? `${gridId}-${selectedEntryId}` : undefined} tabIndex={0} className="min-w-full outline-none" style={{ width: Math.max(420, 265 + (definition ? visibleFields.length * 120 : 190)) }} onKeyDown={(event) => {
+    {!index ? <DataEmpty title="Invalid Hierarchy">Resolve the issues in Validation before editing entries.</DataEmpty> : entries.length === 0 ? <DataEmpty title="No Entries">Add an entry to this branch.</DataEmpty> : filtered.length === 0 ? <DataEmpty title="No Matching Entries">Change the search or filter to show entries.</DataEmpty> : <div ref={gridRef} role="grid" aria-label="Branch Entries" aria-rowcount={filtered.length + 1} aria-colcount={definition ? visibleFields.length + 2 : 4} aria-activedescendant={selectedIndex >= 0 ? `${gridId}-${selectedEntryId}` : undefined} tabIndex={0} className="min-w-full outline-none" style={{ width: Math.max(420, 265 + (definition ? visibleFields.length * 120 : 190)) }} onKeyDown={(event) => {
       if (event.target !== event.currentTarget || event.nativeEvent.isComposing) return;
       let next: number;
       if (event.key === "ArrowDown") next = Math.min(filtered.length - 1, selectedIndex + 1);
