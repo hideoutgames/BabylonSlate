@@ -106,10 +106,11 @@ describe("AnimGraphRuntime", () => {
     const idle = walk.stateMachine.states[0]!.id;
     setStateClip(walk, idle, { assetGuid: "walk", clipName: "walk", durationMs: 1000 });
     addClipState(walk, "hop", "Hop", { assetGuid: "hop", clipName: "hop", durationMs: 1000 });
+    walk.stateMachine.states[1]!.events = { enter: "Hop Started" };
     const player = walk.stateMachine.states[1]!.stateGraph.nodes.find((node) => node.id === "player")!;
     player.data = { ...player.data, rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 1000, x: [0, 0], z: [0, 1], yaw: [0, 0] } } };
     setStateClip(wave, wave.stateMachine.states[0]!.id, { assetGuid: "wave", clipName: "wave", durationMs: 1000 });
-    const { actors, applyRootMotion, emitted, runtime } = setup(walk);
+    const { actors, applyRootMotion, emitted, invokeAnimEvent, runtime } = setup(walk);
     runtime.register("wave", wave);
     const [first] = actors[0]!.components, last = new ActorComponent({ classId: "AnimationGraphComponent", variables: { graphGuid: "wave" } });
     actors[0]!.attachComponent(last);
@@ -131,6 +132,9 @@ describe("AnimGraphRuntime", () => {
     expect(tick()).toEqual(["wave"]);
     expect(sent).toBe(1);
     expect(applyRootMotion).not.toHaveBeenCalled();
+    // Unseen, it still fires its events.
+    expect(invokeAnimEvent.mock.calls.filter(([classId, event]) => classId === "AnimGraph:graph" && event === "onAnimNotify").map((call) => call[5]))
+      .toEqual([{ name: "Hop Started", phase: "event", animation: "" }]);
     // Stopped, it leaves the actor to the graph before it, in the state that one is in by now.
     last.setVariable("tickMode", "never");
     expect(tick()).toEqual(["hop"]);
