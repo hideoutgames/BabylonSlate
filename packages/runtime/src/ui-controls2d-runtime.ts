@@ -253,6 +253,14 @@ export class UIControls2DRuntime {
     else if (this.openList === component) this.openList = null;
   }
 
+  /** Closes the open list of a control that `within` names, in the view too. */
+  closeList(within: (component: ActorComponent) => boolean): void {
+    const list = this.openList;
+    if (!list || !within(list)) return;
+    this.openList = null;
+    this.host.expand(list, false);
+  }
+
   /** Whether the message ends an interaction with the value it proposed last. The view sends each value as it changes and again at the end. */
   private confirms(component: ActorComponent, { action, value, secondaryValue }: ControlInput): boolean {
     const proposed = this.proposals.get(component);

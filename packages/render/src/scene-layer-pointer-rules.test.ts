@@ -75,4 +75,34 @@ describe("what the wheel scrolls on a Scene Layer", () => {
     const short = { ...content!, properties: { ...content!.properties, layoutSize: { minWidth: 100, minHeight: 600 }, layoutSlot: { horizontalAlignment: "left" } } };
     expect(await scrolled([layerPart("background", "2DPanelComponent", { hitTest: "block" }, { scale: [2.4, 2.4] }), scrollBox!, short, check!], 60, 0)).toBe(true);
   });
+
+  /** A page 200 by 200 that starts with a Dropdown 20 high, and its options. */
+  const page = (options: number, ...over: ReturnType<typeof layerPart>[]) => [
+    layerPart("page", "2DScrollBoxComponent", { width: 200, height: 200 }), layerPart("column", "2DVerticalBoxComponent", {}, { parentId: "page" }),
+    layerPart("drop", "2DDropdownComponent", { width: 200, height: 20, options: Array.from({ length: options }, (_, index) => `${index}`), selectedIndex: 0 }, { parentId: "column" }),
+    layerPart("rest", "2DPanelComponent", { hitTest: "block", layoutSize: { minWidth: 200, minHeight: 600 } }, { parentId: "column" }), ...over];
+  const SCROLL = `export function Scroll(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "page"), "scrollY", 30); }`;
+  const opened = async (options: number, ...over: ReturnType<typeof layerPart>[]) => {
+    const game = await layerGame(page(options, ...over), SCROLL);
+    game.tap(90); game.deliver(); game.tick();
+    expect(game.visual("drop").expanded).toBe(true);
+    const state = () => { game.deliver(); game.tick(); return { open: game.visual("drop").expanded, first: game.visual("drop").list.first, page: Number(game.component("page").getVariable("scrollY") ?? 0) }; };
+    return { game, state };
+  };
+
+  it("closes an open Dropdown list whose control the page scrolls away with, by the wheel over it and by a script", async () => {
+    const wheel = await opened(3);
+    // At its start the page goes no further up, and nothing moves.
+    wheel.game.wheel(0, 50, -40);
+    expect(wheel.state()).toEqual({ open: true, first: 0, page: 0 });
+    wheel.game.wheel(0, 50, 40);
+    expect(wheel.state()).toEqual({ open: false, first: 0, page: 40 });
+    // The next press opens it again: the game knows that it is closed.
+    wheel.game.key("Enter");
+    expect(wheel.state().open).toBe(true);
+    const script = await opened(3);
+    script.game.run("Scroll");
+    expect(script.state()).toEqual({ open: false, first: 0, page: 30 });
+  });
+
 });

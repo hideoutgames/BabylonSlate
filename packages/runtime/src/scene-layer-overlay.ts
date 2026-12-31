@@ -550,10 +550,24 @@ export class SceneLayerOverlay {
     const component = actor.components.find(c => c.guid === componentId && isOverlayScrollClass(c.classId) && !c.destroyed);
     const state = this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.scroll;
     if (!component || !state) return;
+    const from = { x: state.x, y: state.y };
     component.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))));
     component.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))));
     this.applyLayouts();
+    this.closeScrolledList(component, from);
     this.host.publishSnapshot();
+  }
+
+  /**
+   * `box` scrolled from where it stood: a Dropdown in it closes its open list, as Unreal's combo box does, for the list is
+   * cut by no box and would stay over what lies where its control went out of this one.
+   */
+  private closeScrolledList(box: ActorComponent, from: { x: number; y: number } | null): void {
+    const owner = box.owner!, entries = this.layout.entries(owner.sceneLayerId!), key = overlayLayoutKey(owner.guid, box.guid);
+    const to = entries.get(key)?.scroll;
+    if (!from || !to || from.x === to.x && from.y === to.y) return;
+    this.deps.uiControls.closeList((control) => control.owner?.sceneLayerId === owner.sceneLayerId &&
+      !!entries.get(overlayLayoutKey(control.owner!.guid, control.guid))?.scrollAncestors?.includes(key));
   }
 
   /** The output in design pixels (`sceneLayerOutputDesignSize`), the Play canvas in pixels and its safe-area insets. */
@@ -702,7 +716,10 @@ export class SceneLayerOverlay {
     if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
+      const laidOut = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
+      const from = laidOut ? { x: laidOut.x, y: laidOut.y } : null;
       this.applyLayouts();
+      this.closeScrolledList(component, from);
       const scroll = this.scrollOffset(component);
       if (scroll) { component.setVariable("scrollX", scroll.x); component.setVariable("scrollY", scroll.y); }
     } else if (isVirtualizedOverlayClass(component.classId)) this.applyLayouts();
