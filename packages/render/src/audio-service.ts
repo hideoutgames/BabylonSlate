@@ -248,6 +248,11 @@ function supersedesQueued(next: QueuedCommand, earlier: QueuedCommand): boolean 
   return !("channelGuid" in next) || next.channelGuid === (earlier as typeof next).channelGuid;
 }
 
+/** The voice whose sound `command` changes or stops; null for a play and for a channel's or the master's volume. */
+function changedVoice(command: QueuedCommand): string | null {
+  return command.type !== "playSound" && "voiceId" in command ? command.voiceId.trim() : null;
+}
+
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
@@ -636,13 +641,21 @@ export class AudioService {
     const named = command.type === "playSound" ? command.voiceId?.trim() : "";
     if (named) this.pendingPlays.set(named, (this.pendingPlays.get(named) ?? 0) + 1);
     if (!this.unlocked) {
+      // Until the gesture every sound is a waiting play: a setting or a stop of one that was dropped acts on nothing.
+      const voice = changedVoice(command);
+      if (voice !== null && !this.queue.some((waiting) => waiting.type === "playSound" && waiting.voiceId?.trim() === voice)) return;
       // Only the latest value counts: a fade's would push the play it belongs to out of the queue.
       const superseded = this.queue.findIndex((waiting) => supersedesQueued(command, waiting));
       if (superseded >= 0) this.queue.splice(superseded, 1);
       this.queue.push(command);
       if (this.queue.length > AUDIO_PRE_UNLOCK_QUEUE_CAP) {
         const [discarded] = this.queue.splice(this.leastAudibleQueued(), 1);
-        if (discarded?.type === "playSound") this.settlePlay(discarded, this.generation);
+        if (discarded?.type === "playSound") {
+          // With what waits to be done to it, which would push others out.
+          const dropped = discarded.voiceId?.trim();
+          if (dropped) this.queue = this.queue.filter((waiting) => changedVoice(waiting) !== dropped);
+          this.settlePlay(discarded, this.generation);
+        }
       }
       this.publishStats();
       return;
