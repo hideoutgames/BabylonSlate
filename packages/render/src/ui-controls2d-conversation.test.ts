@@ -273,6 +273,14 @@ describe("a number the game sets while its field is open", () => {
     expect([game.component("number").getVariable("value"), game.visual("number").properties.value]).toEqual([5, 5]);
   });
 
+  it.each(["", "-"])("stays when the player leaves the field with %j typed, which is no number", async (typed) => {
+    const game = await conversation(SET5, [], [NUMBER]);
+    game.tap(0); game.deliver(); game.type(typed);
+    game.tap(-120);
+    game.run("Set5"); game.deliver();
+    expect([game.component("number").getVariable("value"), game.visual("number").properties.value]).toEqual([5, 5]);
+  });
+
   it("leaves what is being typed alone, and is what Escape puts back", async () => {
     const game = await conversation(SET5, [], [NUMBER]);
     game.tap(0); game.deliver(); game.type("42");

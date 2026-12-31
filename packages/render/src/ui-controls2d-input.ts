@@ -674,9 +674,12 @@ export class UIControls2DInput {
       const text = end === "restore" ? this.editorValue : overruled ? target.visual.properties.text : input.value;
       if (number) {
         const value = Number(text.replace(",", ".")); // Many phone keyboards offer a comma and no point.
-        if (text.trim() && Number.isFinite(value)) this.change(target, clampUIControl2DValue(value, target.visual.properties));
-      } else this.change(target, normalizeUIControl2DText(text, target.visual.properties));
-      if (end === "commit") this.commit(target);
+        // An emptied field, or text that is no number, says nothing: the simulation has its own number still.
+        if (text.trim() && Number.isFinite(value)) { this.change(target, clampUIControl2DValue(value, target.visual.properties)); this.commit(target); }
+      } else {
+        this.change(target, normalizeUIControl2DText(text, target.visual.properties));
+        if (end === "commit") this.commit(target);
+      }
     }
   }
 
