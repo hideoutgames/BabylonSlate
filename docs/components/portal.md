@@ -76,7 +76,7 @@ Call these functions on the Portal component:
 
 Every setting is also a variable you can get and set. Changes show in the next frame. A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it, so a **Width** of 0 sets 1: to close a Portal, call **Disable Portal**. A value that is not a finite number keeps the current one.
 
-[Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through: an actor it moves past a Portal stays on this side. Neither is where a script puts an actor in the frame that spawns it.
+[Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through, nor is a node with its **Teleport** checkbox on, such as [Set Actor Location](../scripting/class/set-actor-location.md): an actor moved past a Portal that way stays on this side. Neither is where a script puts an actor in the frame that spawns it.
 
 ## Walls and floors
 

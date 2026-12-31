@@ -486,3 +486,37 @@ describe("what the renderer hears", () => {
     });
   });
 });
+
+describe("a Kinematic body that a script moves through a Portal", () => {
+  const door = createActor("door", "door", { classId: "Door", transform: at([0, 1.5 * M, -1 * M]), components: [
+    part("body", "RigidBodyComponent", { motionType: "kinematic" }), part("shape", "ColliderComponent", { shape: { kind: "box", halfExtents: { x: 20, y: 20, z: 20 } } }),
+  ] });
+  const moves = (teleport: boolean) => [script("Door", `export function onTick(ctx) { ctx.addActorLocalOffset(ctx.self, { x: 0, y: 0, z: 300 * ctx.deltaSeconds }, ${teleport}); }`, ["onTick"])];
+
+  it.each([30, 60, 90, 144])("comes out of the other one with its body, on its way as before, at %s frames a second", async (fps) => {
+    await play([...chain(), door], { scripts: moves(false), gravity: [0, 0, 0] }, ({ runtime, actor, commands }) => {
+      const backend = runtime.getPhysicsSync()!.getBackend(), poses: { shown: Vec3; body: Vec3 }[] = [];
+      for (let frame = 0; frame < fps * 0.6; frame++) {
+        runtime.frame(1 / fps);
+        poses.push({ shown: { ...actor("door").transform.position }, body: backend.getBodyTransform("body:door")!.position });
+      }
+      expect(travels(commands)).toHaveLength(1);
+      const across = poses.findIndex(({ shown }) => shown.x > 10 * M);
+      expect(across).toBeGreaterThan(0);
+      for (const { shown, body } of poses.slice(across)) {
+        expect(shown.x).toBeCloseTo(20 * M, 1);
+        // The body is at most one step behind, and never on its way between the rooms.
+        expect(body.x).toBeCloseTo(20 * M, 1);
+        expect(Math.abs(body.z - shown.z)).toBeLessThan(300 / 60 + 300 / fps + 0.1);
+      }
+      for (let i = across + 1; i < poses.length; i++) expect(poses[i]!.shown.z - poses[i - 1]!.shown.z).toBeCloseTo(-300 / fps, 1);
+    });
+  });
+
+  it("passes the opening by with the node's Teleport on", async () => {
+    await play([...chain(), door], { scripts: moves(true), gravity: [0, 0, 0] }, ({ run, commands }) => {
+      expect(run(60, "door").at(-1)!.z).toBeCloseTo(2 * M, 0);
+      expect(travels(commands)).toEqual([]);
+    });
+  });
+});
