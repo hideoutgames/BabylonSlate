@@ -182,6 +182,57 @@ export function onEndOverlap() { globalThis.__overlaps.push("end"); }` };
     } finally { game.runtime.stop(); }
   });
 
+  // Set back 20 m in one frame, over a crate half way there: 1200 m a second at 60 frames a second, 400 m a second a step at 20.
+  it.each([60, 20])("is put at a place more than 200 m a second away, at %i frames a second, and pushes and carries nothing there", async (fps) => {
+    const game = await play(kind, [lift(), crateOn(), block("between", kind, [10, 0], "dynamic", [0.25, 0.25], { classId: "Floating" })],
+      moving(`if (t < 0.3 || globalThis.__setBack === ctx.self) return; globalThis.__setBack = ctx.self; ctx.setActorLocation(ctx.self, { x: ${20 * M}, y: 0, z: 0 });`), fps);
+    try {
+      game.runtime.getPhysicsSync()!.setActorLinearVelocity("between", { x: 0, y: 0, z: 0 });
+      game.run(0.5);
+      expect(game.place("lift").x).toBeCloseTo(20 * M, 0);
+      expect(Math.abs(game.place("crate").x)).toBeLessThan(0.01 * M);
+      expect(Math.abs(game.place("between").x - 10 * M)).toBeLessThan(0.01 * M);
+      expect(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.x).toBeCloseTo(0);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("leaves the character it carried behind when a script sets it back 20 m", async () => {
+    const rider = createActor("rider", "rider", {
+      transform: { position: [0, 1.02 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      components: [{ id: "motor", classId: "MovementComponent", properties: {} }] as SerializedComponent[],
+    });
+    const game = await play(kind, [lift(), rider], moving(`if (t < 0.3 || globalThis.__left === ctx.self) return; globalThis.__left = ctx.self; ctx.setActorLocation(ctx.self, { x: ${-20 * M}, y: 0, z: 0 });`), 60);
+    try {
+      game.run(0.5);
+      expect(game.place("lift").x).toBeCloseTo(-20 * M, 0);
+      expect(Math.abs(game.runtime.getWorld().findActor("rider")!.transform.position.x)).toBeLessThan(0.01 * M);
+    } finally { game.runtime.stop(); }
+  });
+
+  // 80 m a second at 20 frames a second is 4 m a frame, and 1.33 m in each of its steps.
+  it.each([[60, 80, 0], [20, 80, 0], [20, 190, 0], [20, 210, 1], [60, 190, 0], [60, 210, 1]])(
+    "goes there in its steps at %i frames a second and %i m a second, or is put there above 200", async (fps, speed, put) => {
+      const game = await play(kind, [lift()], moving(`if (t < 0.3) return; ctx.setActorLocation(ctx.self, { x: p.x + ${speed * M} * dt, y: 0, z: 0 });`), fps);
+      try {
+        game.run(0.5);
+        const at = game.runtime.getWorld().findActor("lift")!.transform.position.x;
+        expect(at).toBeCloseTo(game.place("lift").x, 0);
+        expect(at / M).toBeGreaterThan(speed * 0.15);
+        expect(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.x / M).toBeCloseTo(put ? 0 : speed, 0);
+      } finally { game.runtime.stop(); }
+    });
+
+  // 14 turns a second are 84 degrees in a step at 60, and 16 are 96: the turn is judged as the way is.
+  it.each([[60, 14, 0], [60, 16, 1], [30, 14, 0]])("turns there in its steps at %i frames a second and %i turns a second, or is put there above 15", async (fps, turns, put) => {
+    const game = await play(kind, [lift()], moving(`if (t < 0.3) return; ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll: ${turns * 360} * t });`), fps);
+    try {
+      game.run(0.5);
+      const { z } = game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.angular;
+      // Rapier counts no more than an eighth of a turn a step as speed, though the body turns all the way.
+      expect(Math.abs(z) / (2 * Math.PI)).toBeCloseTo(put ? 0 : kind === "2d" ? 7.5 : turns, 1);
+    } finally { game.runtime.stop(); }
+  });
+
   it("carries what stands on it when a Tween moves it", async () => {
     const to = { x: 0, y: 3 * M, z: 0 };
     const script = compileClassScript({ registry, classId: "Mover", graph: { id: "event-graph", kind: "event",
