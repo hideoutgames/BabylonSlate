@@ -1,6 +1,7 @@
 import { renderActorEffectToRef, renderLayoutWorldMatrix } from "./render-transform";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -25,8 +26,12 @@ export const POST_PROCESS_PANEL_HIDDEN_MASK = 0x20000000;
 /** The id of a panel's single pass in the stack its view attaches. */
 export const POST_PROCESS_PANEL_ENTRY_ID = "panel";
 
-/** The panel's result drawn at its place in the layer, blended by its alpha as the shared stack's result is over the world. */
-const PANEL_RESULT: UnlitMaterialKey = { textured: true, backFaceCulling: false, fog: false, role: "world" };
+/**
+ * The panel's result drawn at its place in the layer: premultiplied colour over what is beneath, which shows through by
+ * one minus its coverage, as the shared stack's result is over the world. A role of its own, so that nothing else in the
+ * layer's Scene draws with an instance that blends so.
+ */
+const PANEL_RESULT: UnlitMaterialKey = { textured: true, backFaceCulling: false, fog: false, role: "panel" };
 
 /** A panel's view: draws its content through its Material into its output (`createView`). */
 export interface PostProcessPanelView {
@@ -449,7 +454,7 @@ export class ScenePostProcessPanels {
     resultQuads.add(quad);
     setUnlitMaterial(quad, PANEL_RESULT, {
       texture: output, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
-    });
+    }).alphaMode = Constants.ALPHA_PREMULTIPLIED;
     const objectList: FrameGraphObjectList = { meshes: [], particleSystems: null };
     const stack: ScenePostProcessEntry[] = [{
       id: POST_PROCESS_PANEL_ENTRY_ID, materialGuid: panel.spec.materialGuid, enabled: true,

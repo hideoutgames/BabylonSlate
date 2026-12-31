@@ -5,6 +5,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
@@ -124,6 +125,8 @@ describe("ScenePostProcessPanels", () => {
     expect(quad.isEnabled()).toBe(true);
     expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([100, 50, 400, 200]);
     expect(quad.isPickable).toBe(false);
+    // Its image holds premultiplied colour: blended by its alpha once more, half-opaque content would come out at a quarter.
+    expect(quad.material!.alphaMode).toBe(Constants.ALPHA_PREMULTIPLIED);
   });
 
   it("clamps a partly off-screen panel's target and clips content of a panel wholly off screen", () => {
