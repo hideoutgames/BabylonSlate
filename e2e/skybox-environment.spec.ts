@@ -98,3 +98,39 @@ test("a Skybox environment source lights surfaces from the sky in the editor and
   await play.screenshot({ path: testInfo.outputPath("play-skybox.png") });
   expect(filterErrors).toEqual([]);
 });
+
+test("Image-Based Lighting off darkens what a Cubemap sky lights, not the sky's own picture", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openMinimalTestProject(page, await minimalProjectFiles());
+  await openMainScene(page);
+  const viewport = page.getByTestId("viewport-canvas");
+  /** The ball at the centre, which only the sky lights, and the sky over it, from one picture. */
+  const brightness = () => viewport.evaluate((node: HTMLCanvasElement) => {
+    if (!node.width || !node.height) return { ball: 0, sky: 0 };
+    const copy = document.createElement("canvas");
+    copy.width = copy.height = 16;
+    const context = copy.getContext("2d")!;
+    const side = Math.min(node.width, node.height) * 0.1;
+    const mean = (top: number) => {
+      context.drawImage(node, (node.width - side) / 2, top, side, side, 0, 0, 16, 16);
+      const pixels = context.getImageData(0, 0, 16, 16).data;
+      return pixels.reduce((sum, value, index) => index % 4 === 3 ? sum : sum + value, 0) / (pixels.length / 4 * 3);
+    };
+    return { ball: mean((node.height - side) / 2), sky: mean(0) };
+  });
+  const scene = skyLitScene("skybox");
+  Object.assign(scene.actors.find((actor) => actor.id === "sky")!.components[0]!.properties, { sky: "cubemap" });
+  scene.settings.environmentLighting = { intensity: 1 };
+  await setPreviewScene(page, scene);
+  await expect(page.getByTestId("viewport-panel")).toHaveAttribute("data-scene-ready", "true", { timeout: 30_000 });
+  await expect.poll(async () => (await brightness()).ball, { timeout: 20_000 }).toBeGreaterThan(40);
+  const lit = await brightness();
+  expect(lit.sky).toBeGreaterThan(40);
+
+  scene.settings.environmentLighting = { enabled: false };
+  await setPreviewScene(page, scene);
+  await expect.poll(async () => (await brightness()).ball, { timeout: 20_000 }).toBeLessThan(10);
+  const unlit = await brightness();
+  console.log(`cubemap sky: ${JSON.stringify({ lit, unlit })}`);
+  expect(Math.abs(unlit.sky - lit.sky)).toBeLessThan(2);
+});
