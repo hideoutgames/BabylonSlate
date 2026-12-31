@@ -10,8 +10,11 @@ const M = UNITS_PER_METRE;
 type Kind = "3d" | "2d";
 const registry = createDefaultNodeRegistry();
 
+const boxOf = (kind: Kind, hx: number, hy: number) =>
+  kind === "3d" ? { kind: "box", halfExtents: { x: hx * M, y: hy * M, z: hx * M } } : { kind: "box2d", halfExtents: { x: hx * M, y: hy * M } };
+
 function block(id: string, kind: Kind, [x, y]: [number, number], motionType: string, [hx, hy]: [number, number], extra: Partial<SerializedActor> = {}): SerializedActor {
-  const shape = kind === "3d" ? { kind: "box", halfExtents: { x: hx * M, y: hy * M, z: hx * M } } : { kind: "box2d", halfExtents: { x: hx * M, y: hy * M } };
+  const shape = boxOf(kind, hx, hy);
   return createActor(id, id, {
     transform: { position: [x * M, y * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
     components: [
@@ -43,6 +46,14 @@ async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScri
 
 describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s", (kind) => {
   const crateOn = () => block("crate", kind, [0, 0.36], "dynamic", [0.25, 0.25]);
+  /** A trigger on a Static actor of its own, attached to `parentId`. */
+  const zone = (id: string, [x, y]: [number, number], [hx, hy]: [number, number], parentId: string, classId = "Actor") => createActor(id, id, {
+    parentId, classId, transform: { position: [x * M, y * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [
+      { id: `${id}-body`, classId: "RigidBodyComponent", properties: { motionType: "static" } },
+      { id: `${id}-shape`, classId: "ColliderComponent", properties: { shape: boxOf(kind, hx, hy), isTrigger: true } },
+    ] as SerializedComponent[],
+  });
   const lift = () => block("lift", kind, [0, 0], "kinematic", [1, 0.1], { classId: "Mover" });
 
   it.each([
@@ -116,6 +127,58 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
       expect(Math.max(...heights)).toBeGreaterThan(1.9);
       expect(heights.at(-1)).toBeLessThan(1.8);
       expect(heights.at(-1)).toBeGreaterThan(1);
+    } finally { game.runtime.stop(); }
+  });
+
+  // The lift goes up 3 m a second in Event Tick; between the steps of a frame its Event Physics Tick writes its place again.
+  it.each([20, 30])("keeps what is attached to it where it was authored at %i frames a second, whatever writes it between two steps", async (fps) => {
+    const script: CompiledScript = { assetGuid: "Mover", classId: "Mover", parentClassId: "Actor", anchors: [],
+      entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
+      source: `let step = 0;
+export function onTick(ctx) { const p = ctx.self.transform.position; step = 0; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${3 * M} * ctx.deltaSeconds, z: p.z }); }
+export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (++step === 2) ctx.setActorLocation(ctx.self, { x: p.x + 0.5, y: p.y, z: p.z }); }` };
+    const game = await play(kind, [
+      lift(), block("door", kind, [2, 1], "kinematic", [0.1, 0.5], { parentId: "lift" }), block("handle", kind, [0.3, 0], "kinematic", [0.05, 0.05], { parentId: "door" }),
+      zone("range", [0, 1], [0.5, 0.5], "lift"),
+    ], script, fps);
+    try {
+      const own = (id: string) => { const { x, y } = game.runtime.getWorld().findActor(id)!.transform.position; return [x / M, y / M]; };
+      const off = new Set<string>();
+      let from = 0;
+      game.run(1, () => {
+        const at = game.place("lift");
+        for (const [id, x, y] of [["door", 2, 1], ["handle", 0.3, 0], ["range", 0, 1]] as const) {
+          const [ownX, ownY] = own(id);
+          if (Math.hypot(ownX! - x, ownY! - y) > 1e-4) off.add(`${id} at ${ownX}, ${ownY}`);
+        }
+        for (const [id, x, y] of [["door", 2, 1], ["handle", 2.3, 1], ["range", 0, 1]] as const) {
+          const body = game.place(id);
+          if (Math.hypot(body.x - at.x - x * M, body.y - at.y - y * M) > 0.01) off.add(`the body of ${id} ${body.x - at.x}, ${body.y - at.y} from the lift`);
+        }
+        expect(at.y).toBeGreaterThan(from);
+        from = at.y;
+      });
+      expect([...off]).toEqual([]);
+    } finally { game.runtime.stop(); }
+  });
+
+  // At 20 frames a second the lift passes 10 cm a frame: a range that ran ahead of it and back would find the crate twice.
+  it.each([20, 30, 60])("begins and ends each overlap of a trigger attached to it once at %i frames a second", async (fps) => {
+    const events: string[] = [];
+    (globalThis as { __overlaps?: string[] }).__overlaps = events;
+    const hears: CompiledScript = { assetGuid: "Range", classId: "Range", parentClassId: "Actor", anchors: [],
+      entryPoints: ["onBeginOverlap", "onEndOverlap"].map((event) => ({ name: event, event, isAsync: false, componentId: "range-shape" })),
+      source: `export function onBeginOverlap() { globalThis.__overlaps.push("begin"); }
+export function onEndOverlap() { globalThis.__overlaps.push("end"); }` };
+    const crates = [-1.13, -0.31, 0.52, 1.37].map((y, index) => block(`crate-${index}`, kind, [2, y + 1.5], "dynamic", [0.1, 0.1]));
+    for (const crate of crates) (crate.components as SerializedComponent[])[0]!.properties = { motionType: "dynamic", gravityScale: 0 };
+    const game = await play(kind, [lift(), zone("range", [2, -1], [0.2, 0.2], "lift", "Range"), ...crates],
+      [moving(`ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${2 * M} * dt, z: p.z });`), hears], fps);
+    try {
+      // Past the last crate, which ends at 2.97 m.
+      const lifted = () => game.runtime.getWorld().findActor("lift")!.transform.position.y;
+      for (let frame = 0; frame < 1000 && lifted() < 4.5 * M; frame++) game.run(1 / fps);
+      expect(events).toEqual(["begin", "end", "begin", "end", "begin", "end", "begin", "end"]);
     } finally { game.runtime.stop(); }
   });
 

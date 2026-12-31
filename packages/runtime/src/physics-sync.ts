@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { inverseQuat, multiplyQuats, multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, slerpQuats, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, slerpQuats, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
@@ -30,7 +30,7 @@ import {
 } from "./physics-preparation";
 import { PhysicsConstraintSync, type UnjoinedConstraint } from "./physics-constraint-sync";
 import { componentActorTransform } from "./component-actor-transform";
-import { actorParentGuid, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
+import { actorParentGuid, composeParentChildTransform, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import {
   MOVEMENT_BODY_PROPERTIES,
@@ -62,14 +62,9 @@ function posePart({ position: p, rotation }: PhysicsTransform, to: PhysicsTransf
   };
 }
 
-/** `goal` of a body that a step left at `from`, once its parent has moved it to `now`: the parent moves the goal the same way. */
-function carriedPose(goal: PhysicsTransform, from: PhysicsTransform, now: Transform): PhysicsTransform {
-  const { position: f } = from, { position: n } = now, { position: g } = goal;
-  const turn = multiplyQuats(now.rotation, inverseQuat(from.rotation));
-  // What reading the pose back rounds off is no move.
-  if (Math.hypot(n.x - f.x, n.y - f.y, n.z - f.z) < 0.01 && Math.abs(turn.w) > 1 - 1e-8) return goal;
-  const way = rotateQuatVec(turn, { x: g.x - f.x, y: g.y - f.y, z: g.z - f.z });
-  return { position: { x: n.x + way.x, y: n.y + way.y, z: n.z + way.z }, rotation: multiplyQuats(turn, goal.rotation) };
+/** Whether two poses are one, but for what reading a pose back from the backend rounds off. */
+function samePose({ position: p, rotation: r }: PhysicsTransform, { position: q, rotation: t }: PhysicsTransform): boolean {
+  return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.01 && Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1 - 1e-8;
 }
 
 /** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
@@ -211,8 +206,12 @@ export class PhysicsWorldSync {
    * moved it: the next step takes it there from here, pushing what is in its way (`moveKinematics`).
    */
   private readonly kinematicOrigins = new Map<Actor, { bodyId: string; pose: PhysicsTransform }>();
-  /** Kinematic bodies that a frame's further steps still take to where a script moved them; null until the first has composed that pose. */
-  private readonly kinematicGoals = new Map<Actor, { bodyId: string; goal: PhysicsTransform | null }>();
+  /**
+   * Kinematic bodies that the running frame's steps still take to where a script moved them. `goal` is that place, and
+   * `from` where the first step sets out from (null once it has): both as the actor's own transform under its parent,
+   * so whatever moves the parent meanwhile takes them along.
+   */
+  private readonly kinematicGoals = new Map<Actor, { bodyId: string; from: PhysicsTransform | null; goal: PhysicsTransform }>();
   /** The running frame's steps still to come (`beginSteps`). */
   private stepsLeft = 0;
   private readonly placementBatch: PendingPlacement[] = [];
@@ -272,6 +271,8 @@ export class PhysicsWorldSync {
         this.bodyOwnerByActor.get(actor.guid) !== actor &&
         !this.hosting.isHosted(actor.guid)
       ) return;
+      // Its goal was a place under the parent it had.
+      this.kinematicGoals.delete(actor);
       this.dirtyStructure.add(actor);
       this.markDescendantsDirty(actor.guid, this.dirtyStructure);
       if (previousParentGuid !== null) {
@@ -754,10 +755,35 @@ export class PhysicsWorldSync {
   beginSteps(steps: number): void {
     this.stepsLeft = steps;
     if (steps <= 1) return;
+    /** Where each moved body stands before the first step. */
+    const starts = new Map<Actor, PhysicsTransform>();
     for (const [actor, { actorId, bodyId, jump }] of this.placements) {
-      if (!jump && !this.isStaticBody(actorId)) this.kinematicGoals.set(actor, { bodyId, goal: null });
+      if (jump || this.isStaticBody(actorId)) continue;
+      const pose = this.kinematicOrigins.get(actor)?.pose ?? this.backend.getBodyTransform(bodyId);
+      if (pose) starts.set(actor, pose);
     }
-    for (const [actor, { bodyId }] of this.kinematicOrigins) this.kinematicGoals.set(actor, { bodyId, goal: null });
+    for (const [actor, { pose }] of this.kinematicOrigins) starts.set(actor, pose);
+    for (const [actor, pose] of starts) {
+      const { position, rotation } = actor.transform, parent = this.parentOf(actor);
+      const goal = { position: { ...position }, rotation: { ...rotation } };
+      const from = parent
+        ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]]))
+        : pose;
+      if (!samePose(from, goal)) this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, goal });
+    }
+  }
+
+  private parentOf(actor: Actor): Actor | undefined {
+    const guid = actorParentGuid(actor);
+    return guid === null ? undefined : this.findLiveActor(guid);
+  }
+
+  /** The world transform of `actor` with each body of `starts` that it is or hangs from still standing there. */
+  private standingWorld(actor: Actor, starts: ReadonlyMap<Actor, PhysicsTransform>): Transform {
+    const { transform } = actor, parent = this.parentOf(actor);
+    const world = parent ? composeParentChildTransform(this.standingWorld(parent, starts), transform) : transform;
+    const start = starts.get(actor);
+    return start ? { ...start, scale: world.scale } : world;
   }
 
   /**
@@ -788,18 +814,20 @@ export class PhysicsWorldSync {
   }
 
   /**
-   * After the pass, which sent a body that sets out the whole way and one under way only as far as it has come: each of
-   * `kinematicGoals` goes its share of what is left.
+   * Before a step's pass: each of `kinematicGoals` is taken its share of what is left. The share is written to its actor
+   * as physics' write, so that the pass composes everything under it from there and sends the body itself.
    */
   private shareKinematicMoves(): void {
     const { stepsLeft } = this;
     for (const [actor, move] of this.kinematicGoals) {
-      const { bodyId } = move;
-      const from = this.bodyByActor.get(actor.guid) === bodyId && this.bodyOwnerByActor.get(actor.guid) === actor &&
-        this.appliedBodyProperties.get(actor.guid)?.value.motionType === "kinematic" ? this.backend.getBodyTransform(bodyId) : null;
-      if (!from) { this.kinematicGoals.delete(actor); continue; }
-      const now = this.passWorldTransform(actor), goal = (move.goal = move.goal ? carriedPose(move.goal, from, now) : physicsPose(now));
-      this.backend.setBodyTargetTransform(bodyId, stepsLeft > 1 ? posePart(from, goal, 1 / stepsLeft) : goal);
+      if (this.bodyByActor.get(actor.guid) !== move.bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor || !this.staysKinematic(actor)) {
+        this.kinematicGoals.delete(actor);
+        continue;
+      }
+      const { position, rotation } = stepsLeft > 1 ? posePart(move.from ?? actor.transform, move.goal, 1 / stepsLeft) : move.goal;
+      move.from = null;
+      actor.writeTransformPoseFromPhysics(position, rotation);
+      this.dirtyTransforms.add(actor);
     }
     if (stepsLeft <= 1) this.kinematicGoals.clear();
   }
@@ -1711,8 +1739,8 @@ export class PhysicsWorldSync {
    */
   step(dt: number, world: World, time = 0, gravity = STANDARD_GRAVITY, beforeStep?: () => unknown): void {
     this.moveKinematics();
-    this.syncFromWorld(world);
     if (this.kinematicGoals.size > 0) this.shareKinematicMoves();
+    this.syncFromWorld(world);
     if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
     this.flushPlacements();
