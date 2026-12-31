@@ -218,13 +218,9 @@ export class RuntimeVoices {
       // As the host applies it.
       this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
     } else if (command.type === "activeScene") {
-      // Hosts reset their audio session for every Scene load after the boot Scene's, the same Scene loaded again
-      // (a level restart) included.
+      // Hosts return the volumes to the Audio Mixer's for every Scene load after the boot Scene's, the same Scene loaded
+      // again (a level restart) included. The sounds that ended with the last Scene were stopped one by one.
       if (this.activeSceneLoadId !== undefined && command.sceneLoadId !== this.activeSceneLoadId) {
-        this.live.clear();
-        this.fades.clear();
-        this.pitches.clear();
-        this.paused.clear();
         this.sessionGlobalVolume = null;
         this.sessionChannelVolumes.clear();
       }

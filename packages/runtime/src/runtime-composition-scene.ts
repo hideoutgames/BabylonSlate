@@ -14,6 +14,7 @@ import { SceneStreams } from "./scene-streams";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
 import { SimulationWaits } from "./simulation-waits";
+import { voiceOwner } from "./runtime-game-pause";
 
 export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
   return new OwnerAdmission({
@@ -122,6 +123,9 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     resetForSceneLoad: () => {
       rt.subsystems.resetForSceneLoad();
       rt.boundaries.resetForSceneLoad();
+      // A sound ends with its owner. Those of the Game Instance, a Game Subsystem and a Scene Layer that stays play on.
+      for (const [voiceId, ownerGuid] of rt.voices.liveVoiceOwners())
+        if (!voiceOwner(rt.world, ownerGuid)) rt.emit({ type: "stopSound", voiceId });
       // The departing Scene's post-process passes went with it.
       rt.scriptHost.releaseRetiredPostProcessPreloads();
     },
