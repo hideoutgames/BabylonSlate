@@ -465,6 +465,7 @@ export interface ScriptHostServices {
     translation: Vec3,
     dt: number,
     offset?: number,
+    collider?: ActorComponent | null,
   ): void;
   /** Publish an explicit authored transform to its owning physics world. */
   teleportActor?(actor: Actor, options?: TeleportOptions): void;

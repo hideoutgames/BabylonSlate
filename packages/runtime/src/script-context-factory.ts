@@ -1514,7 +1514,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const push = () => services.addImpulse?.(target, given, strength, "Add Impulse");
           if (!services.runOnceSpawned?.(target, push)) push();
         },
-        moveCharacter(actor, translation, offset) {
+        moveCharacter(actor, translation, offset, collider) {
           const { deltaSeconds } = this;
           const target = asActor(actor);
           if (!target) return;
@@ -1523,6 +1523,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             translation,
             deltaSeconds,
             offset,
+            asActorComponent(collider),
           );
         },
         playSound(asset, volume, pitch) {
