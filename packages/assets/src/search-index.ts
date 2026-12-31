@@ -278,7 +278,8 @@ export class ProjectSearchIndex {
 
     if (header.type !== "Class") return;
     this.add({
-      id: `class:${header.name}`,
+      // By guid: two folders may hold Classes of one name.
+      id: `class:${header.guid}`,
       kind: "class",
       label: header.name,
       description: header.parentClass

@@ -296,6 +296,18 @@ describe("ProjectSearchIndex", () => {
     expect(index.query("uniqueBodyTokenShouldNotMatch")).toEqual([]);
   });
 
+  it("tells two Classes of one name in different folders apart", async () => {
+    const storage = await createStorage();
+    for (const folder of ["assets", "assets/enemies"]) await writeDocument(storage, `${folder}/Hero.class.hasset`, { guid: `hero-in-${folder}`, type: "Class", name: "Hero", payload: { nodes: [], edges: [] } });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    const classes = index.query("hero").filter((entry) => entry.kind === "class");
+    // The search window goes from row to row by their ids.
+    expect([classes.length, new Set(classes.map((entry) => entry.id)).size]).toEqual([2, 2]);
+  });
+
   it("indexes logic graph nodes stored on Class assets", async () => {
     const storage = await createStorage();
     await writeDocument(storage, "assets/hero.class.hasset", {
