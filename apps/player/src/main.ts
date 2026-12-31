@@ -242,7 +242,6 @@ async function launchLoaded(
     const errors: unknown[] = [];
     for (const release of [
       () => gameStop.ending(ended, releaseSaves),
-      () => window.removeEventListener("message", onSessionMessage),
       () => window.clearInterval(memoryInterval),
       () => layoutObserver?.disconnect(),
       () => { void previewDiagnostics?.close(); },
@@ -394,7 +393,8 @@ async function launchLoaded(
   function onSessionMessage(event: MessageEvent) {
     if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin))
       return;
-    if (stopped) return;
+    // A game that has ended still answers the console, that it stopped: the editor's Stop waits for an answer.
+    if (stopped && event.data?.type !== PREVIEW_CONSOLE_REQUEST_MESSAGE) return;
     if (previewMode && session.previewDiagnostics && event.data?.type === "haptic-preview-diagnostic-control") {
       if (previewDiagnostics) { previewDiagnostics.receive(event); return; }
       if (event.data?.action !== "open" || preparingDiagnostics) return;
