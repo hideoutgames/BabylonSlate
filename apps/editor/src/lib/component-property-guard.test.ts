@@ -88,9 +88,6 @@ const EDITED_ELSEWHERE: ReadonlySet<string> = new Set([
   ...["2DPainterComponent", "2DJoystickComponent", "2DTextComponent", "2DRichTextComponent"].map((classId) => `${classId}.tint`),
 ]);
 
-/** Offered to scripts without a use: a virtualized collection is always its Width by its Height (`overlayBoxFixedAxes`). */
-const WITHOUT_USE: ReadonlySet<string> = new Set(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"].flatMap((classId) => ["widthMode", "heightMode"].map((key) => `${classId}.${key}`)));
-
 describe("every engine component", () => {
   it.each(ENGINE_COMPONENT_CLASS_IDS)("%s starts with, shows, Resets to and reads one default", (classId) => {
     const world = worldOf(classId);
@@ -154,7 +151,7 @@ describe("every engine component", () => {
 
   it.each(ENGINE_COMPONENT_CLASS_IDS)("%s has no Set for a property it does not use: a row shows each, or it is listed", (classId) => {
     const shown = new Set(allRows(classId).map(({ key }) => key));
-    const unseen = [...settable(classId)].filter((key) => !shown.has(key) && !SIDES.test(key) && !EDITED_ELSEWHERE.has(key) && !EDITED_ELSEWHERE.has(`${classId}.${key}`) && !WITHOUT_USE.has(`${classId}.${key}`));
+    const unseen = [...settable(classId)].filter((key) => !shown.has(key) && !SIDES.test(key) && !EDITED_ELSEWHERE.has(key) && !EDITED_ELSEWHERE.has(`${classId}.${key}`));
     expect(unseen).toEqual([]);
   });
 });

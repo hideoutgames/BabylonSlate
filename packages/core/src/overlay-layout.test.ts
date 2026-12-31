@@ -188,6 +188,16 @@ describe("desired sizes", () => {
       expect(result.entries.get("root/inside")!.interactive).toBe(true);
     });
 
+  it.each([
+    ["2DVirtualizedListComponent", {}, [600, 400]], ["2DVirtualizedGridComponent", {}, [600, 400]],
+    ["2DScrollBoxComponent", { scrollAxis: "both" }, [600, 400]], ["2DScrollBoxComponent", { scrollAxis: "vertical" }, [50, 400]],
+  ] as const)("grows a %s (%o) with its actor's scale on each side its content never sizes, whatever mode is stored", (classId, properties, [width, height]) => {
+    const holder = actor("holder", [component("box", classId, { width: 300, height: 200, widthMode: "content", heightMode: "content", ...properties }), component("item", "2DPainterComponent", { width: 50, height: 60 }, "box")]);
+    holder.transform = { ...holder.transform, scale: [2, 2, 1] };
+    const result = rect(resolveOverlayLayout([holder]), "holder/box");
+    expect([result.width, result.height]).toEqual([width, height]);
+  });
+
   it.each(["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"])(
     "reports a slotted %s as its Padding alone when empty, whatever its scale or Size to Content", (classId) => {
       for (const sizeToContent of [false, true]) {

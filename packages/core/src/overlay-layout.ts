@@ -54,10 +54,11 @@ export function parseOverlayLayoutProperties(value: Record<string, unknown> = {}
   // A Size Box has no Width or Height of its own: it is always its overrides or its content, clamped. A Named Slot is
   // always its content.
   const sizeBox = classId === OVERLAY_SIZE_BOX_CLASS_ID || classId === OVERLAY_NAMED_SLOT_CLASS_ID;
+  const fixed = overlayBoxFixedAxes(classId, value.scrollAxis);
   return {
     width: positive(value.width, box ? 400 : 100), height: positive(value.height, box ? 400 : 100),
-    widthMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.widthMode, box ? "fixed" : "content"),
-    heightMode: spacer ? "fixed" : sizeBox ? "content" : mode(value.heightMode, box ? "fixed" : "content"),
+    widthMode: spacer || fixed.width ? "fixed" : sizeBox ? "content" : mode(value.widthMode, box ? "fixed" : "content"),
+    heightMode: spacer || fixed.height ? "fixed" : sizeBox ? "content" : mode(value.heightMode, box ? "fixed" : "content"),
     gap: positive(value.gap),
     paddingLeft: positive(value.paddingLeft), paddingRight: positive(value.paddingRight), paddingTop: positive(value.paddingTop), paddingBottom: positive(value.paddingBottom),
     scrollX: positive(value.scrollX), scrollY: positive(value.scrollY), scrollAxis: value.scrollAxis === "horizontal" || value.scrollAxis === "both" ? value.scrollAxis : "vertical",
@@ -76,7 +77,7 @@ export function overlayPanelBoxAuthoringProperties(classId: string): Record<stri
   return { width, height, widthMode, heightMode, ...(classId === OVERLAY_WRAP_BOX_CLASS_ID ? { gap } : {}), ...padding, ...own };
 }
 /**
- * The axes on which a box is its Width or Height whatever its Width Mode or Height Mode says: its content never sizes a
+ * The axes on which a box is its Width or Height, its mode reading Fixed whatever is stored: its content never sizes a
  * Scroll Box along its scroll axis (it would have nothing to scroll), nor a virtualized list or grid at all.
  */
 export function overlayBoxFixedAxes(classId: string, scrollAxis: unknown): { width: boolean; height: boolean } {
@@ -786,7 +787,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     });
     const innerMain = inner[main];
     // Measuring, or a content-sized box at its desired size: Fill children take their desired size, and any extra is shared by weight.
-    const contentSized = innerMain === undefined || (main === 0 ? n.props.widthMode : n.props.heightMode) === "content" && !(scroll);
+    const contentSized = innerMain === undefined || (main === 0 ? n.props.widthMode : n.props.heightMode) === "content";
     const remaining = innerMain === undefined ? fillDesired : Math.max(0, innerMain - autoTotal - fillMargins - gap);
     const cells: number[] = children.map((child, index) => {
       const s = child.slot!;
@@ -1057,8 +1058,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
         return [w, box.heightOverride ?? overlaySizeBoxExtent(contentSize(n, w)[1], undefined, box.minDesiredHeight, box.maxDesiredHeight)];
       }
       if (isBox(n)) {
-        const held = overlayBoxFixedAxes(n.classId, n.props.scrollAxis);
-        const fixedW = n.props.widthMode === "fixed" || held.width, fixedH = n.props.heightMode === "fixed" || held.height;
+        const fixedW = n.props.widthMode === "fixed", fixedH = n.props.heightMode === "fixed";
         const w = width ?? (fixedW ? n.props.width : undefined);
         if (fixedH && w !== undefined) return [w, n.props.height];
         const content = contentSize(n, w);
