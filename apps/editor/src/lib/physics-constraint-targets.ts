@@ -1,4 +1,5 @@
 import type { SerializedScene } from "@haptic/core";
+import { classLabel } from "./code-members";
 import { sceneActorDisplayNames } from "./scene-actor-names";
 
 /** Authorable body candidates; runtime diagnostics report missing or invalid collision. */
@@ -16,7 +17,7 @@ export function physicsConstraintTargets(scene: SerializedScene, ownerId: string
   )).map((actor) => ({
     id: actor.id,
     label: names.get(actor.id)!,
-    description: actor.classId,
+    description: classLabel(actor.classId),
     group: "Physics Actors",
   }));
 }
