@@ -637,6 +637,28 @@ describe("Havok explicit native motion", () => {
     }
   });
 
+  it.each([5, 20, 40, 43, 80])("turns a kinematic body all of %i degrees in one step", async (degrees) => {
+    const backend = await create();
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      const half = (degrees * Math.PI) / 360, target = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } };
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      const { rotation } = backend.getBodyTransform("body")!;
+      expect(rotation.y).toBeCloseTo(target.rotation.y, 5);
+      expect(rotation.w).toBeCloseTo(target.rotation.w, 5);
+      expect(backend.getBodyVelocity("body")!.angular.y).toBeCloseTo(((degrees * Math.PI) / 180) * 60, -1);
+      // It stays there, natively too.
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      expect(backend.getBodyTransform("body")!.rotation.y).toBeCloseTo(target.rotation.y, 5);
+    } finally {
+      backend.dispose();
+    }
+  });
+
   it("applies kinematic targets through reused native vectors and rejects a bad one", async () => {
     const backend = await create();
     body(backend, "lift", "kinematic", pose(0, 0, 20));
