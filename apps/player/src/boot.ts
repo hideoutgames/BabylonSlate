@@ -791,7 +791,7 @@ function initializePlayer(
       recordDiagnostic({ ...sceneLoadFailure(scene, error), severity: "error" });
       const sceneLoadPhase = loadingRoot.dataset.sceneLoadPhase;
       try { options.onDiagnostic?.(diagnostics); }
-      finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase }); }
+      finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase, workerReport: lastWorkerError }); }
     },
   });
   own(() => sceneReadiness.dispose());

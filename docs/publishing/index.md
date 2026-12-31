@@ -271,7 +271,7 @@ The report is plain text. It holds:
 - the engine version;
 - what failed: starting the game, loading a scene (with the scene's name and project path, and the loading step), the game worker, or a game script that ran into an infinite loop;
 - whether the game had [restarted](#when-the-game-loses-its-graphics-while-it-starts) before that;
-- the full error message and its stack trace, with any underlying causes, and, when the game worker failed, the last error the game code reported;
+- the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
 - the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
 
 The screen and the report name your assets by type, name and project path, and actors by name, instead of showing their ids. When a file of the game is missing or damaged, for example a data file left out of an upload, the error says which one, for example `Scene "Main" (assets/Main.hasset) could not be downloaded: where the game is hosted, its data file assets/data-1-4f0c2a9be317.bin was not handed out (HTTP 404).` An id stays where the export has no name for it, such as an asset that is not part of the export.

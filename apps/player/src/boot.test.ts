@@ -1475,6 +1475,9 @@ describe("player startup and Stop ownership", () => {
     sessions.push(session);
     const worker = TestWorker.instances[0]!;
     worker.command({ channel: "command", payload: { type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 } });
+    // The last error the game code reported before goes into the report as well.
+    for (const message of ["first is not a function", "last is not a function"])
+      worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1, message } });
     worker.command({ channel: "command", payload: { type: "sceneLoadFailed", sceneAssetGuid: "world", sceneLoadId: 1,
       message: "Stalled compiling \"glow\" for \"actor-12|9ab1\"\nsecond line" } });
     const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
@@ -1485,6 +1488,8 @@ describe("player startup and Stop ownership", () => {
     const report = screen.querySelector('[data-testid="player-error-details"]')?.textContent;
     expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
+    expect(report).toContain("Worker error: last is not a function\n");
+    expect(report).not.toContain("first is not a function");
     expect(report).toContain("Packaged for: web\n");
   });
 
