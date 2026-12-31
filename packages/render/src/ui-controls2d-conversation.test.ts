@@ -25,8 +25,8 @@ type More = [id: string, classId: string, y: number, properties: Record<string, 
 /**
  * A game and its Play view as a worker joins them: what the view tells the game waits until `deliver`, and what the game
  * says in return reaches the view then. The layer holds one actor with a text field above a slider and what `more` adds;
- * `source` is its Class's script, whose functions `run` calls but for those `handlers` binds to events. With `atOnce` the
- * game runs in the page, as where no worker can, and answers within the view's own call.
+ * `source` is its Class's script, whose functions `run` calls and `handlers` bind to events. With `atOnce` the game runs in
+ * the page, as where no worker can, and answers within the view's own call.
  */
 async function conversation(source: string, handlers: Handler[] = [], more: More[] = [], atOnce = false) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -39,13 +39,13 @@ async function conversation(source: string, handlers: Handler[] = [], more: More
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: SIZE, height: SIZE, right: SIZE, bottom: SIZE, x: 0, y: 0, toJSON: () => ({}) });
   canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
   document.body.append(canvas);
-
   canvas.focus();
 
   const sent: ViewControl[] = [];
   const runtimeRef: { current: RuntimeDriver | null } = { current: null };
   const port = runtimePort(() => null, () => runtimeRef.current);
-  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send: (control) => { if (atOnce && runtimeRef.current) port.send(control); else sent.push(control); } }) });
+  const send = (control: ViewControl) => { if (atOnce && runtimeRef.current) port.send(control); else sent.push(control); };
+  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send }) });
   const control = (id: string, classId: string, y: number, properties: Record<string, unknown>): SerializedComponent => ({ id, classId,
     properties: { width: 200, height: 40, ...properties }, transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
   const layer = createDefaultSceneLayer();
@@ -110,7 +110,6 @@ const SCRIPT = `
   export function SceneOnly(ctx) { ctx.setInputMode("Scene Only"); }
   export function Both(ctx) { ctx.setInputMode("Scene & Layers"); }
   export function Edit(ctx) { ctx.self.setVariable("began", call(ctx, "field", "beginTextEditing").success); }
-  export function FocusField(ctx) { call(ctx, "field", "setFocusTarget"); }
   export function FocusSlider(ctx) { call(ctx, "slider", "setFocusTarget"); }
   export function Set3(ctx) { call(ctx, "slider", "setUIControlValue", { value: 3 }); }
   export function Hide(ctx) { ctx.setElementVisibility(find(ctx, "field"), "hidden"); }
