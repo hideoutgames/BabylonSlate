@@ -34,7 +34,7 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | --- | --- |
 | Texture | The tile sheet. |
 | Atlas Width, Atlas Height | Read-only. Filled in from the Texture. |
-| Tile Width, Tile Height | Size of one tile in pixels. Default 16. Choose **Confirm Tile Size** to rebuild the grid. |
+| Tile Width, Tile Height | Size of one tile in pixels. Default 16. The sheet is cut again when you press Enter or leave the field, not while you type, and one Undo puts back the tiles with their collision and autotiles. A size below 1, or one that cuts the sheet into more than 262,144 tiles, is refused. |
 | Margin | Border around the sheet, in pixels. |
 | Spacing | Gap between tiles, in pixels. |
 
