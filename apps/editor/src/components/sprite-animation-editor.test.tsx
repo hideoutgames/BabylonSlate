@@ -17,6 +17,7 @@ import {
   SpriteAnimationPreview,
   SpriteAnimationPreviewPanel,
 } from "./sprite-animation-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -660,4 +661,13 @@ describe("SpriteAnimation editor", () => {
     rerender(<SpriteAnimationDetails payload={next as unknown as Record<string, unknown>} onChange={onChange} />);
     expect(screen.getByTestId("sprite-animation-selected-frame").textContent).toBe("Frame 2");
   });
+});
+
+it("takes no edit of a read-only Sprite Animation's frames", async () => {
+  const onChange = vi.fn();
+  const payload = createDefaultSpriteAnimationPayload();
+  payload.frames = [...payload.frames, structuredClone(payload.frames[0]!)];
+  render(<ReadOnlyEditor><SpriteAnimationDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(onChange).not.toHaveBeenCalled();
 });

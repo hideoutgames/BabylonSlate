@@ -19,13 +19,13 @@ import {
   type ParticleLibraryEmitter,
   type ParticleSystemPayload,
 } from "@haptic/assets";
-import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import {
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
 } from "../context/document-context";
+import { EditButton } from "../components/edit-button";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { assetTypeLabel } from "@haptic/core";
@@ -331,7 +331,7 @@ export function ParticleSystemEditor({
                   {`Emitter ${index + 1}`}
                 </FieldLabel>
                 <AssetPickerControl value={item}>
-                  <Button
+                  <EditButton
                     type="button"
                     id={id}
                     variant="outline"
@@ -345,7 +345,7 @@ export function ParticleSystemEditor({
                     ) : (
                       <span className="text-destructive">Missing Emitter</span>
                     )}
-                  </Button>
+                  </EditButton>
                 </AssetPickerControl>
               </Field>
             );

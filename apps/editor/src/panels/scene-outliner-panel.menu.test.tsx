@@ -9,6 +9,7 @@ import { SceneEditingProvider } from "../context/scene-editing-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (
   typeof window !== "undefined" &&
@@ -1042,4 +1043,13 @@ describe("SceneOutlinerPanel menus", () => {
     fireEvent.click(screen.getByTestId("outliner-menu-actor-1"));
     expect(screen.queryByTestId("outliner-open-actor-actor-1")).toBeNull();
   });
+});
+
+it("takes no edit of a read-only Scene's actors and folders, which can still be selected and copied", async () => {
+  harness.scene = { ...createDefaultScene(), actors: [createActor("crate", "Crate"), createActor("lamp", "Lamp")], folders: [{ id: "props", name: "Props", parentId: null }] } as unknown as typeof harness.scene;
+  render(<ReadOnlyEditor><EditorSessionStateProvider><SceneEditingProvider><SceneOutlinerPanel {...({} as IDockviewPanelProps)} /></SceneEditingProvider></EditorSessionStateProvider></ReadOnlyEditor>);
+  const pressed = await tryEveryCommand();
+  expect(applySceneChange).not.toHaveBeenCalled();
+  expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
+  expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
 });

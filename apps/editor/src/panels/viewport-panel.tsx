@@ -6,7 +6,7 @@ import { useSceneTools } from "../context/scene-tools-context";
 import { attachSceneBrushInput, type SceneBrushState } from "@haptic/render";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ContextMenuOverlay, useContextMenu } from "@haptic/editor-kit";
+import { ContextMenuOverlay, useContextMenu, useEditorReadOnly } from "@haptic/editor-kit";
 import { FocusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -99,6 +99,7 @@ function viewportSceneMode(mode: SceneMode | undefined): "design" | "landscape" 
 
 export function ViewportPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const dropViewportId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -336,7 +337,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
     ...sceneTools, scene, mode: sceneMode,
-    enabled: activeDocumentId === documentId && sceneReady && !sceneLoad.open && !playing && !preparing,
+    enabled: !readOnly && activeDocumentId === documentId && sceneReady && !sceneLoad.open && !playing && !preparing,
     group: group ? { ...group, models: group.models.filter((model) => assetRegistry?.getByGuid?.(model.modelGuid)?.header.type === "Model") } : undefined,
   };
   useEffect(() => {
@@ -462,7 +463,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     });
   }, [applySceneChange, documentId]);
 
-  const dropDisabled = !sceneReady || dropReady?.scene !== scene ||
+  const dropDisabled = readOnly || !sceneReady || dropReady?.scene !== scene ||
     dropReady?.handle !== engineRef.current || playing || preparing || !scene?.actors.some(
     (actor) => !actor.locked && selectedActorIdSet.has(actor.id),
   );
@@ -745,7 +746,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
             onChange={(next) => sessionState.saveLayerPreviewSize(documentId, next)}
           />
         ) : undefined}
-        brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: !sceneReady || playing || preparing } : null}
+        brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: readOnly || !sceneReady || playing || preparing } : null}
         fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} />}
       />
       <canvas

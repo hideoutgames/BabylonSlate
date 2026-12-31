@@ -11,6 +11,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@haptic/ui/components/tooltip";
+import { useEditorReadOnly } from "./editor-read-only";
 import { NestedMenu, type NestedMenuItem } from "./nested-menu";
 
 export type ValueModeOption<M extends string> = {
@@ -66,6 +67,7 @@ export function ValueModeField<M extends string>({
   disabled,
   "data-testid": testId,
 }: ValueModeFieldProps<M>) {
+  const readOnly = useEditorReadOnly();
   const current = options.find((option) => option.value === value) ?? options[0];
   if (!current) return null;
   const Icon = current.icon;
@@ -102,7 +104,7 @@ export function ValueModeField<M extends string>({
                 size="icon-xs"
                 className="text-muted-foreground aria-expanded:text-foreground pointer-coarse:size-[var(--touch-control)]"
                 aria-label={`${label} Value Mode, ${current.label}`}
-                disabled={disabled}
+                disabled={disabled || readOnly}
                 data-testid={testId}
               />
             }

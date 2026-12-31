@@ -6,6 +6,7 @@ import { ENGINE_ENUMS } from "@haptic/scripting";
 import { SaveGameFieldsPanel, SaveGameDefinitionPanel } from "./save-game-panels";
 import { SaveGameEditingProvider } from "../context/save-game-editing-context";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 // Base UI forwards native checkbox/switch activation through PointerEvent.
 if (typeof window.PointerEvent === "undefined") {
@@ -395,4 +396,10 @@ describe("Save Games linked to a Data Definition", () => {
     fireEvent.click(await screen.findByTestId("search-item-__none__"));
     await waitFor(() => expect(harness.definition).toEqual({ id: "definition", schemaVersion: 1, fields: [{ id: "coins-id", name: "Coins", type: "int", defaultValue: 5 }] }));
   });
+});
+
+it("takes no edit of a read-only Save Game's fields", async () => {
+  render(<ReadOnlyEditor>{editor()}</ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.apply).not.toHaveBeenCalled();
 });

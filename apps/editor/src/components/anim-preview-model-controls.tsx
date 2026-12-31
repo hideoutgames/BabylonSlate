@@ -1,3 +1,4 @@
+import { useEditorReadOnly } from "@haptic/editor-kit";
 import type { AnimEvalState } from "@haptic/anim-graph";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -21,6 +22,8 @@ export function AnimPreviewModelControls({
   /** Test ids `${prefix}-model` and `${prefix}-bones`. */
   testIdPrefix: string;
 }) {
+  // The document keeps the Model it is previewed on.
+  const readOnly = useEditorReadOnly();
   const { models, model, skeletonKind } = preview;
   return (
     <>
@@ -28,7 +31,7 @@ export function AnimPreviewModelControls({
         value={model?.header.guid ?? NO_PREVIEW_MODEL}
         onValueChange={(guid) => onModelChange(guid || null)}
         items={models.map((asset) => ({ value: asset.header.guid, label: asset.header.name }))}
-        disabled={models.length === 0}
+        disabled={readOnly || models.length === 0}
       >
         <SelectTrigger size="sm" aria-label="Preview Model" className="w-32" data-testid={`${testIdPrefix}-model`}>
           <SelectValue placeholder="No Model" />

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Trash2Icon } from "lucide-react";
 import type { AnimBranchFilter } from "@haptic/core";
 import { LabelHint, PropertyGrid, SearchDialog } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { layeredBlendBranchLists, patchLayeredBlendBranches } from "../lib/layered-blend-branches";
 
 /**
@@ -52,7 +52,7 @@ export function LayeredBlendBranchFilters({
                   orientation="horizontal"
                 />
               </div>
-              <IconActionButton
+              <IconActionButton edits
                 label={`Remove ${branch.bone}`}
                 variant="ghost"
                 data-testid={`layered-blend-branch-remove-${index}-${row}`}
@@ -62,7 +62,7 @@ export function LayeredBlendBranchFilters({
               </IconActionButton>
             </div>
           ))}
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             size="sm"
@@ -72,7 +72,7 @@ export function LayeredBlendBranchFilters({
             onClick={() => setPicking(index)}
           >
             Add Branch
-          </Button>
+          </EditButton>
         </div>
       ))}
       {bones.length === 0 ? <div className="text-muted-foreground px-1 text-sm">Set the graph's Skeleton to pick bones.</div> : null}

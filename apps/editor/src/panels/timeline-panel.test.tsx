@@ -14,6 +14,7 @@ import { KeybindProvider } from "../context/keybind-context";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { setEditorQuiet } from "../lib/editor-quiet";
 import { TimelinePanel } from "./timeline-panel";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {}
@@ -597,3 +598,10 @@ describe("Timeline window", () => {
   });
 });
 
+it("takes no edit of a read-only clip, whose keys can still be selected", async () => {
+  harness.scene = sceneWith(animated());
+  render(<ReadOnlyEditor><SceneToolsProvider><SelectClip id="intro" /><TimelinePanel {...panel} /></SceneToolsProvider></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.applySceneChange).not.toHaveBeenCalled();
+  expect((screen.getByTestId("timeline-length") as HTMLInputElement).disabled).toBe(true);
+});

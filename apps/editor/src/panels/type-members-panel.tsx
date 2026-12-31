@@ -7,6 +7,7 @@ import {
   TypeColorMark,
   pinPickerColorVar,
   pinPickerLabel,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -54,6 +55,7 @@ const fieldPickerType = (field: StructField) =>
 export function TypeMembersPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
+  const readOnly = useEditorReadOnly();
   const { applyAssetDocumentChange } = useDocumentActions();
   const { selectedMemberId, setSelectedMemberId } = useTypeAssetEditing();
   const doc = useOpenDocument(documentId);
@@ -104,12 +106,14 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   };
   useKeybindCommand("edit.duplicate", duplicateSelected, {
     focusWithinRef: panelRef,
+    edits: true,
     enabled: () => selectedIndex !== null && renamingId === null,
   });
   const duplicateButton = (label: string, testId: string) => {
     const chord = keybinds.get("edit.duplicate")?.[0];
     return (
       <IconActionButton
+        edits
         label={label}
         {...(chord ? { shortcut: chord } : {})}
         disabled={selectedIndex === null}
@@ -129,6 +133,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
+              edits
               label="Add Member"
               onClick={() => {
                 const next = addEnumMember(asset);
@@ -141,6 +146,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             </IconActionButton>
             {duplicateButton("Duplicate Member", "enum-duplicate-member")}
             <IconActionButton
+              edits
               label="Remove Member"
               disabled={selectedIndex === null}
               onClick={() => {
@@ -191,6 +197,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                     max={ENUM_VALUE_MAX}
                     className="h-6 min-h-6 w-16 text-xs"
                     value={member.value}
+                    disabled={readOnly}
                     aria-label={`${member.name} value`}
                     onChange={(value) => commit(patchEnumMember(asset, index, { value }))}
                   />
@@ -239,6 +246,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
+              edits
               label="Add Field"
               onClick={() => {
                 const next = addStructureField(asset);
@@ -251,6 +259,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             </IconActionButton>
             {duplicateButton("Duplicate Field", "structure-duplicate-field")}
             <IconActionButton
+              edits
               label="Remove Field"
               disabled={selectedIndex === null}
               onClick={() => {
@@ -349,12 +358,13 @@ function MoveButtons({
   onUp: (event: MouseEvent) => void;
   onDown: (event: MouseEvent) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   return (
     <>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} up`} disabled={first} onClick={onUp}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} up`} disabled={readOnly || first} onClick={onUp}>
         <ChevronUpIcon />
       </Button>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} down`} disabled={last} onClick={onDown}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} down`} disabled={readOnly || last} onClick={onDown}>
         <ChevronDownIcon />
       </Button>
     </>

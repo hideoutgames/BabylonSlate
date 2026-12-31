@@ -31,6 +31,7 @@ import {
   type AtlasTileGridHandle,
   type AtlasTileMark,
   type ContextMenuItem,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import {
   AlertDialog,
@@ -108,6 +109,7 @@ import { useOptionalTilesetEditing } from "../context/tileset-editing-context";
 import { autotilePieceName } from "../lib/autotile-piece-name";
 import { useCoarsePointer } from "../shell/use-platform-layout";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { useTexturePreview } from "./texture-preview-status";
 
 const STYLE_NAMES: Record<TilesetTerrainStyle, string> = { sides: "4 Sides", blob: "Blob" };
@@ -309,6 +311,8 @@ export function TilesetAutotiles({
   onChange: (next: Record<string, unknown>, mergeKey: string) => void;
 }) {
   const layoutLabelId = useId();
+  // Its sheet and slots still select while the editor is read-only; a tap or drag then gives no piece a tile.
+  const readOnly = useEditorReadOnly();
   const tileset = useMemo(() => ensureTilesetTiles(normalizeTilesetPayload(payload)), [payload]);
   const terrains = useMemo(() => tileset.terrains ?? [], [tileset]);
   const terrainName = (id: string) => terrains.find((terrain) => terrain.id === id)?.name ?? id;
@@ -531,6 +535,7 @@ export function TilesetAutotiles({
   };
 
   const onSheetTap = (tileId: number) => {
+    if (readOnly) return;
     if (blockGroup) applyBlock(blockGroup, tileId);
     else if (selectedMask !== null) assign(selectedMask, tileId, true);
   };
@@ -551,7 +556,7 @@ export function TilesetAutotiles({
     ghostRef.current = ghost;
     if (ghost) ghost.style.transform = `translate(${dragPointRef.current.x + 8}px, ${dragPointRef.current.y + 8}px)`;
   };
-  const tileDrag: AtlasTileDrag | undefined = !blockGroup
+  const tileDrag: AtlasTileDrag | undefined = !blockGroup && !readOnly
     ? {
         start: (tileId) => {
           dragTileRef.current = tileId;
@@ -603,7 +608,7 @@ export function TilesetAutotiles({
   const onSlotKeyDown = (event: ReactKeyboardEvent, mask: number) => {
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      clearPiece(mask);
+      if (!readOnly) clearPiece(mask);
       return;
     }
     const next = neighbourPiece(groups, visibleMasks, mask, event.key);
@@ -669,10 +674,10 @@ export function TilesetAutotiles({
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button type="button" size="touch" onClick={createAutotile} data-testid="tileset-autotiles-empty-new">
+          <EditButton type="button" size="touch" onClick={createAutotile} data-testid="tileset-autotiles-empty-new">
             <PlusIcon data-icon="inline-start" />
             New Autotile
-          </Button>
+          </EditButton>
         </EmptyContent>
       </Empty>
     );
@@ -707,6 +712,7 @@ export function TilesetAutotiles({
         >
           <ColumnHeader title="Autotiles">
             <IconActionButton
+              edits
               label="New Autotile"
               variant="ghost"
               size="touch-icon"
@@ -766,7 +772,7 @@ export function TilesetAutotiles({
                     >
                       <DropdownMenuTrigger
                         render={
-                          <Button
+                          <EditButton
                             type="button"
                             variant="ghost"
                             size="touch-icon"
@@ -838,6 +844,7 @@ export function TilesetAutotiles({
                           <span className="min-w-0 flex-1 truncate text-left">Next to {other.name}</span>
                         </RowButton>
                         <IconActionButton
+                          edits
                           label={`Remove Next to ${other.name}`}
                           variant="ghost"
                           size="touch-icon"
@@ -881,6 +888,7 @@ export function TilesetAutotiles({
                     const next = value[0] as TilesetTerrainStyle | undefined;
                     if (next) requestLayout(next);
                   }}
+                  disabled={readOnly}
                   aria-labelledby={layoutLabelId}
                 >
                   <ToggleGroupItem value="sides" className="text-xs" data-testid="tileset-autotiles-layout-sides">
@@ -917,7 +925,7 @@ export function TilesetAutotiles({
                   ) : "Not in the preview"}
                 </span>
                 {selectedTileId !== null ? (
-                  <Button
+                  <EditButton
                     type="button"
                     variant="outline"
                     size="touch"
@@ -927,7 +935,7 @@ export function TilesetAutotiles({
                   >
                     <XIcon data-icon="inline-start" />
                     Clear
-                  </Button>
+                  </EditButton>
                 ) : null}
               </div>
             ) : null}
@@ -1391,6 +1399,7 @@ function BlockToggle({
   pressed: boolean;
   onPressedChange: (pressed: boolean) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const label = `Assign ${group.title} From a Block on the Sheet`;
   return (
     <Tooltip>
@@ -1400,6 +1409,7 @@ function BlockToggle({
             size="sm"
             className="size-7 min-w-7 px-0 text-muted-foreground pointer-coarse:size-[var(--touch-control)]"
             pressed={pressed}
+            disabled={readOnly}
             onPressedChange={onPressedChange}
             aria-label={label}
             data-testid={`tileset-autotiles-block-${group.id}`}
@@ -1492,7 +1502,7 @@ function PieceSlot({
         )}
       </Button>
       {showClear ? (
-        <Button
+        <EditButton
           type="button"
           variant="outline"
           tabIndex={-1}
@@ -1503,7 +1513,7 @@ function PieceSlot({
           data-testid={`tileset-autotiles-slot-${mask}-clear`}
         >
           <XIcon />
-        </Button>
+        </EditButton>
       ) : null}
     </div>
   );

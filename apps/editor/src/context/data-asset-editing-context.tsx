@@ -1,3 +1,4 @@
+import { useEditorReadOnly } from "@haptic/editor-kit";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { buildDataTreeIndex, createDataTreeEntry, inheritedDataTreeDefinition, isDataTreeAsset, structFieldKey, type DataTreeAsset, type DataTreeEntry, type DataTreeIndex } from "@haptic/core";
 import {
@@ -39,6 +40,7 @@ function useDataTreeState() {
   const documents = useDocumentActions();
   const { assetRegistry } = useRegistryState();
   const { sourceControl } = useSourceControl();
+  const editorReadOnly = useEditorReadOnly();
   const catalog = useDataCatalog();
   const { assets, byGuid, types, schemas } = catalog;
   const definitions = useMemo(() => new Map(types.dataDefinitions.map((entry) => [entry.guid, entry])), [types]);
@@ -47,7 +49,7 @@ function useDataTreeState() {
   const hierarchy = useMemo(() => tree ? buildDataTreeIndex(tree) : null, [tree]);
   const index = hierarchy?.index ?? null;
   const indexed = assets.find((asset) => asset.path === doc?.ref.path);
-  const assetReadOnly = Boolean(indexed && assetRegistry?.getRoot(indexed.rootId)?.readOnly) || Boolean(doc && sourceControl.isDocumentReadOnly(doc.ref.path));
+  const assetReadOnly = editorReadOnly || Boolean(indexed && assetRegistry?.getRoot(indexed.rootId)?.readOnly) || Boolean(doc && sourceControl.isDocumentReadOnly(doc.ref.path));
   const readOnly = assetReadOnly || !index;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);

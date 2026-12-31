@@ -1,9 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, type PropertyRow } from "@haptic/editor-kit";
+import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, type PropertyRow, useEditorReadOnly } from "@haptic/editor-kit";
 import { clampAudioGain, normalizeAudioMixerPayload, validateAudioMixer, type AudioMixerPayload } from "@haptic/assets";
-import { Button } from "@haptic/ui/components/button";
 import { Slider } from "@haptic/ui/components/slider";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
@@ -11,6 +10,7 @@ import { AUDIO_MIXER_EMPTY_CHANNELS_COPY, applyMixerChannelPick, type MixerChann
 import { audioPickerAssets } from "../lib/audio-picker-assets";
 import { asRecord } from "../lib/as-record";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 
 const VOLUME_MARKS = [1, 0.75, 0.5, 0.25, 0];
 
@@ -25,6 +25,7 @@ function MixerStrip({ name, volume, onVolumeChange, volumeRowId, action, childre
   children: ReactNode;
   testId: string;
 }) {
+  const readOnly = useEditorReadOnly();
   const headingId = useId();
   return (
     <section
@@ -49,6 +50,7 @@ function MixerStrip({ name, volume, onVolumeChange, volumeRowId, action, childre
         </div>
         <Slider
           orientation="vertical"
+          disabled={readOnly}
           aria-label={`${name} Fader`}
           className="w-10 [&_[data-slot=slider-thumb]]:h-7 [&_[data-slot=slider-thumb]]:w-10 [&_[data-slot=slider-thumb]]:rounded-md"
           value={volume}
@@ -136,6 +138,7 @@ export function AudioMixerPanel(_props: IDockviewPanelProps) {
                 testId={`audio-mixer-channel-${index}`}
                 action={(
                   <IconActionButton
+                    edits
                     label={`Remove ${name}`}
                     size="icon-sm"
                     variant="ghost"
@@ -152,7 +155,7 @@ export function AudioMixerPanel(_props: IDockviewPanelProps) {
               </MixerStrip>
             );
           })}
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             className="h-auto min-h-72 min-w-36 flex-1 flex-col gap-2 rounded-lg border-dashed bg-transparent whitespace-normal text-muted-foreground"
@@ -166,7 +169,7 @@ export function AudioMixerPanel(_props: IDockviewPanelProps) {
                 {AUDIO_MIXER_EMPTY_CHANNELS_COPY}
               </span>
             ) : null}
-          </Button>
+          </EditButton>
         </div>
       </div>
       <AssetPicker

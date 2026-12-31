@@ -14,6 +14,7 @@ import {
   type AssetPickerEntry,
   type ClassPickerEntry,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import {
   normalizeRenderEffectsOverrides,
@@ -75,6 +76,7 @@ export interface SceneDetailsSettingsProps {
  * pickers. Hook-free, so the Inspector's state survives a selection change.
  */
 export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: SceneDetailsSettingsProps) {
+  const readOnly = useEditorReadOnly();
   const listId = useId();
   const {
     scene,
@@ -280,6 +282,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
                     data-testid={`scene-layer-${index}-enabled`}
                     title={item.enabled !== false ? "Enabled" : "Disabled"}
                     checked={item.enabled !== false}
+                    disabled={readOnly}
                     onCheckedChange={(enabled) =>
                       onChange({ ...item, enabled })
                     }
@@ -296,6 +299,7 @@ export const SceneDetailsSettings = memo(function SceneDetailsSettings(props: Sc
                     id={`${listId}-${index}-z`}
                     data-testid={`scene-layer-${index}-z-order`}
                     className="h-7 w-12 px-1.5 pointer-coarse:h-[var(--touch-control)]"
+                    disabled={readOnly}
                     aria-label={`Layer ${index + 1} Z-Order`}
                     value={item.zOrder}
                     onChange={(zOrder) => onChange({ ...item, zOrder })}

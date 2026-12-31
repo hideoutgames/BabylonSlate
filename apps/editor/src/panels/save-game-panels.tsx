@@ -19,8 +19,11 @@ import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, InheritanceReset, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
   classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
+import { EditButton } from "../components/edit-button";
 import { Button } from "@haptic/ui/components/button";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import { Empty, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
@@ -309,7 +312,7 @@ export function SaveGameFieldsPanel(_props: IDockviewPanelProps) {
       <div>{linked ? source ? <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!openAsset?.canOpen(source.guid)}
         onClick={() => openAsset?.openAsset(source.guid)} data-testid="save-game-open-data-definition">Open {source.name}</Button> : null
         : <PinTypeMenu title="Field Type" types={types} labels={FIELD_PICKER_LABELS} onSelect={(type) => addField(type as FieldPickerType)} data-testid="save-game-add-field-menu">
-          <Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!definition} data-testid="save-game-add-field"><PlusIcon data-icon="inline-start" />Add Field</Button>
+          <EditButton size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!definition} data-testid="save-game-add-field"><PlusIcon data-icon="inline-start" />Add Field</EditButton>
         </PinTypeMenu>}</div>
       <SearchInput value={query} onChange={setQuery} placeholder="Search Fields" aria-label="Search Fields" data-testid="save-game-fields-search" />
       {error ? <Alert variant="destructive"><AlertTitle>Invalid Save Definition</AlertTitle><AlertDescription>{error}</AlertDescription></Alert> : null}
@@ -381,6 +384,9 @@ function FieldDefaultEditor({ field, followed, overridden, onChange, onReset, on
 
 export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
+  // Project Settings can still name a read-only asset, but not while every document is.
+  const settingsLocked = useAuthoringLock().readOnly;
   const { stored, definition, selectedField, followedDefault, select, error, commit, linked } = useSaveGameDocument();
   const { updateProjectSettings } = useDocumentActions();
   const { projectDocument } = useProjectState();
@@ -448,7 +454,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
           onPick={(structId) => patch({ structId, defaultValue: saveFieldDefault({ ...selectedField, structId }, catalog.schemas) })} /> : null}
         {selectedField.type === "enum" ? <TypeReferenceRow fieldId={selectedField.id} kind="Enum" value={selectedField.enumId} choices={enums} disabled={linked}
           onPick={(enumId) => patch({ enumId, defaultValue: saveFieldDefault({ ...selectedField, enumId }, catalog.schemas) })} /> : null}
-        <Field><FieldLabel>Container</FieldLabel><ToggleGroup variant="outline" size="sm" spacing={1} value={[selectedField.container ?? "single"]} aria-label="Container" disabled={linked} onValueChange={(values) => {
+        <Field><FieldLabel>Container</FieldLabel><ToggleGroup variant="outline" size="sm" spacing={1} value={[selectedField.container ?? "single"]} aria-label="Container" disabled={linked || readOnly} onValueChange={(values) => {
           const value = values[0];
           if (value !== "single" && value !== "array" && value !== "map") return;
           if (value === (selectedField.container ?? "single")) return;
@@ -478,7 +484,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
             saveTypeDefault(selectedField.keyType ?? "string", selectedField.keyStructId ?? selectedField.keyEnumId, catalog.schemas),
           ) as SaveGameValue} />
         {linked ? null
-          : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
+          : <div className="flex flex-wrap gap-2"><EditButton size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Duplicate ${selectedField.name}`} data-testid="save-game-duplicate-field" onClick={() => {
             const index = stored.fields.findIndex((field) => field.id === selectedField.id);
             const original = stored.fields[index];
             if (!original) return;
@@ -486,7 +492,7 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
             const fields = [...stored.fields];
             fields.splice(index + 1, 0, copy);
             void commit({ ...stored, fields }).then((applied) => { if (applied) select(copy.id); });
-          }}>Duplicate Field</Button><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Remove ${selectedField.name}`} onClick={() => {
+          }}>Duplicate Field</EditButton><EditButton size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" aria-label={`Remove ${selectedField.name}`} onClick={() => {
             // Get and Set Save Field nodes name the field by id, so every script is checked.
             deleteCheck.requestDelete({
               owner: path ? { path, content: stored } : null,
@@ -498,11 +504,11 @@ export function SaveGameDefinitionPanel(_props: IDockviewPanelProps) {
                 void commit({ ...current, fields }).then((applied) => { if (applied) select(fields[0]?.id ?? null); });
               },
             });
-          }}>Remove Field</Button></div>}
+          }}>Remove Field</EditButton></div>}
       </FieldSet> : <Empty><EmptyHeader><EmptyTitle>No Field Selected</EmptyTitle></EmptyHeader></Empty>}
       <FieldSet className="gap-2">
         <LabelHint hint="The project default Save Game adds its fields to NodeGraphs."><FieldLegend>Save Setup</FieldLegend></LabelHint>
-        <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!guid || !projectDocument || isDefault} onClick={() => { if (guid && settings) updateProjectSettings({ saveGame: { ...settings, definitionGuid: guid } }); }}>{isDefault ? "Project Default" : "Use as Project Default"}</Button></div>
+        <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={!guid || !projectDocument || isDefault || settingsLocked} onClick={() => { if (guid && settings) updateProjectSettings({ saveGame: { ...settings, definitionGuid: guid } }); }}>{isDefault ? "Project Default" : "Use as Project Default"}</Button></div>
         {isDefault && settings ? <PropertyGrid rows={[
           { id: `${documentId}-save-default-slot`, kind: "text", label: "Default Slot", value: settings.defaultSlot, description: "Save Game and Load Game use this slot when none is specified.", onChange: (defaultSlot) => updateProjectSettings({ saveGame: { ...settings, defaultSlot } }) },
           { id: `${documentId}-save-default-profile`, kind: "text", label: "Default Profile", value: settings.defaultProfile, description: "Keeps each player's saves together.", onChange: (defaultProfile) => updateProjectSettings({ saveGame: { ...settings, defaultProfile } }) },

@@ -7,6 +7,7 @@ import {
   assetRowIdentity,
   unresolvedPickerLabel,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { CopyPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -80,7 +81,8 @@ export function AnimationEventsEditor({
   const { assetRegistry } = useRegistryState();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [pick, setPick] = useState<{ eventId: string; assetType: "Audio" | "ParticleSystem" } | null>(null);
-  const disabled = !onChange;
+  const readOnly = useEditorReadOnly();
+  const disabled = !onChange || readOnly;
   const patch = (id: string, change: Partial<EditableAnimationEvent>, field?: string) =>
     onChange?.(
       events.map((event) => (event.id === id ? { ...event, ...change } : event)),

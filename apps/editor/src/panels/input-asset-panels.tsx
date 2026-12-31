@@ -13,7 +13,6 @@ import {
   SearchDropdown,
   type PropertyRow,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
 import {
   Empty,
@@ -29,6 +28,7 @@ import {
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useInputAssetEditing } from "../context/input-asset-editing-context";
 import { IconActionButton } from "../components/icon-action-button";
+import { EditButton } from "../components/edit-button";
 
 type Binding = InputAssetPayload["bindings"][number];
 const DEVICES: Array<{ id: InputDevice; label: string }> = [
@@ -182,9 +182,9 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
               ])
             }
           >
-            <Button size="sm" variant="outline">
+            <EditButton size="sm" variant="outline">
               Add Control
-            </Button>
+            </EditButton>
           </SearchDropdown>
           {isAxis && (
             <SearchDropdown
@@ -201,9 +201,9 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                 select(bindings[0]?.id ?? null);
               }}
             >
-              <Button size="sm" variant="outline">
+              <EditButton size="sm" variant="outline">
                 Add Preset
-              </Button>
+              </EditButton>
             </SearchDropdown>
           )}
         </>
@@ -296,7 +296,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                   data-testid={`input-control-${binding.id}`}
                 />
                 {binding.device === "key" && (
-                  <Button
+                  <EditButton
                     size="sm"
                     variant="outline"
                     onClick={() => {
@@ -309,7 +309,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                     {listening === binding.id
                       ? "Press a Key (Esc Cancels)"
                       : "Listen"}
-                  </Button>
+                  </EditButton>
                 )}
                 {isAxis && (
                   <span className="text-xs text-muted-foreground">
@@ -322,6 +322,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                   </span>
                 )}
                 <IconActionButton
+                  edits
                   variant="ghost"
                   className="ml-auto pointer-coarse:min-w-[var(--touch-control)]"
                   label={`Duplicate Control ${index + 1}`}
@@ -337,6 +338,7 @@ export function InputBindingsPanel(_props: IDockviewPanelProps) {
                   <CopyPlusIcon />
                 </IconActionButton>
                 <IconActionButton
+                  edits
                   variant="ghost"
                   className="pointer-coarse:min-w-[var(--touch-control)]"
                   label={`Remove Control ${index + 1}`}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { setTouchTargetScale, setTouchUi } from "@haptic/editor-kit";
 import { BlackboardInspector, BlackboardKeys } from "./blackboard-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 /** The AI Blackboard's own tab, when it is open. */
 const board = vi.hoisted(() => ({ content: null as Record<string, unknown> | null }));
@@ -344,4 +345,11 @@ describe("BlackboardEditor", () => {
       act(() => { setTouchTargetScale(1); setTouchUi(false); });
     }
   });
+});
+
+it("takes no edit of a read-only Blackboard", async () => {
+  const onChange = vi.fn();
+  render(<ReadOnlyEditor><BlackboardEditor payload={{ name: "AI", keys: [{ name: "alert", type: { kind: "bool" } }, { name: "ammo", type: { kind: "int" } }] }} onChange={onChange} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(onChange).not.toHaveBeenCalled();
 });

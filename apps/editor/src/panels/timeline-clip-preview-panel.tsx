@@ -9,7 +9,7 @@ import { ViewportJoystickOverlay } from "../components/viewport-joystick";
 import { ViewportToolbar } from "../components/viewport-toolbar";
 import { ViewportFpsCounter } from "../components/viewport-fps-counter";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
-import { prefersReducedMotion } from "@haptic/editor-kit";
+import { prefersReducedMotion, useEditorReadOnly } from "@haptic/editor-kit";
 import { selectProxies, selectProxy, TimelineClipAssetSource, useSelectedProxies, useTimelineClipAsset } from "../components/timeline-clip-asset-editor";
 import { usePlay } from "../context/play-context";
 import { useProjectState, useRegistryState } from "../context/document-context";
@@ -338,6 +338,11 @@ function ClipPreview(_props: IDockviewPanelProps) {
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setTool(gizmoTool);
   }, [gizmoTool, engineEpoch]);
+
+  const readOnly = useEditorReadOnly();
+  useEffect(() => {
+    engineRef.current?.editor?.setReadOnly(readOnly);
+  }, [readOnly, engineEpoch]);
 
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setSpace(gizmoSpace);

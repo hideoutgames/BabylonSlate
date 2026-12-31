@@ -13,6 +13,7 @@ import {
   selectProxy,
   timelineProxyClassEntries,
 } from "./timeline-clip-asset-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({
   kind: "timeline-clip-3d" as "timeline-clip-2d" | "timeline-clip-3d",
@@ -213,4 +214,11 @@ describe("Timeline Clip asset proxies", () => {
     fireEvent.click(screen.getByText("Hall"));
     expect(last().timelineAsset).toBe("hall");
   });
+});
+
+it("takes no edit of a read-only clip's proxies", async () => {
+  harness.content = addTimelineProxy(harness.content as SerializedTimelineClipAsset, "actor", "Actor", "hero", "Hero");
+  render(<ReadOnlyEditor><TimelineClipProxiesPanel {...panel} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
 });

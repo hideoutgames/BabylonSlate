@@ -22,6 +22,8 @@ import {
   type ContextMenuItem,
   type TreeSelectOptions,
   type TreeViewNode,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import {
   carriesLoadingPolicy,
@@ -600,6 +602,9 @@ export function blueprintTreeNodes(
   return rows;
 }
 
+/** The menu items that change no Class. */
+const READ_ONLY_MENU_ITEMS = ["select", "deselect", "add-watch", "remove-watch", "copy", "open-parent"];
+
 function ClassMembersView({
   graph,
   onGraphChange,
@@ -638,6 +643,7 @@ function ClassMembersView({
   /** A Scene or Scene Layer Script's placed actors (`sceneActorRows`), from the live document. */
   sceneActors?: readonly SceneActorRow[];
 }) {
+  const readOnly = useEditorReadOnly();
   const watchStore = useWatchStore();
   const touchSizing = usePhoneTouchSizing();
   const keybinds = useKeybindings();
@@ -1027,6 +1033,7 @@ function ClassMembersView({
                 data-testid={`class-add-${section.id}-menu`}
               >
                 <IconActionButton
+                  edits
                   variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1058,6 +1065,7 @@ function ClassMembersView({
                 data-testid={event ? "add-event-menu" : "add-function-menu"}
               >
                 <IconActionButton
+                  edits
                   variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1073,6 +1081,7 @@ function ClassMembersView({
           ...row,
           trailing: (
             <IconActionButton
+              edits
               variant="ghost"
                   label={addLabel}
               size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1288,7 +1297,7 @@ function ClassMembersView({
     id: "paste",
     label: "Paste",
     shortcut: keybinds.get("edit.paste")?.[0],
-    disabled: !graph || !sessionState.hasCopiedClassMembers(),
+    disabled: readOnly || !graph || !sessionState.hasCopiedClassMembers(),
     testId: "class-menu-paste",
     onSelect: pasteMembers,
   });
@@ -1312,7 +1321,7 @@ function ClassMembersView({
   ): ContextMenuItem[] => {
     const member = rowById.get(id);
     const single = targets.length === 1;
-    return [
+    const items: ContextMenuItem[] = [
       ...(single && member?.kind === "variable"
         ? [
             { id: "get", label: "Get", onSelect: () => spawnAccess("get", id) },
@@ -1397,6 +1406,7 @@ function ClassMembersView({
           ]
         : []),
     ];
+    return readOnly ? readOnlyMenuItems(items, READ_ONLY_MENU_ITEMS) : items;
   };
 
   // The tree background and the section and folder rows only paste.
@@ -1413,15 +1423,18 @@ function ClassMembersView({
   });
   useKeybindCommand("edit.paste", pasteMembers, {
     ...treeKeys,
+    edits: true,
     enabled: () => Boolean(graph) && sessionState.hasCopiedClassMembers(),
   });
   useKeybindCommand("edit.duplicate", () => duplicateMembers(selectionIds), {
     ...treeKeys,
+    edits: true,
     enabled: () => canCopy(selectionIds),
   });
   // A row being renamed keeps the key: its name field edits text.
   useKeybindCommand("edit.delete", () => deleteMembers(selectionIds), {
     ...treeKeys,
+    edits: true,
     enabled: () => renamingId === null && selectionIds.length > 0 && canDelete(selectionIds),
   });
 
@@ -1504,7 +1517,8 @@ function ClassMembersView({
             }
             openMenuAt(x, y, entryMenuItems(id, targets, previous));
           }}
-          onExternalDrop={(id, clientX, clientY) => {
+          // A drop adds nodes to the graph.
+          onExternalDrop={readOnly ? undefined : (id, clientX, clientY) => {
             // Released on an input it snapped to: the Get, wired there, with no Get / Set choice.
             const value = valueDropOf(id);
             if (value && canvasDropApi?.valueDrag?.drop(clientX, clientY, value.node, value.pin.id)) return;

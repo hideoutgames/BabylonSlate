@@ -8,7 +8,7 @@ import {
 } from "@haptic/core";
 import { draftArea, useTextDraft } from "@haptic/editor-kit";
 import { IconActionButton } from "./icon-action-button";
-import { Button } from "@haptic/ui/components/button";
+import { EditButton } from "./edit-button";
 import { cn } from "@haptic/ui/lib/utils";
 import type { Diagnostic } from "@haptic/scripting";
 import { usePublishDocumentDiagnostics } from "../lib/document-diagnostics";
@@ -248,7 +248,7 @@ export function CodeAssetEditor({ active }: { active: boolean }) {
                     <span className="min-w-0 truncate">{entry.message.replace(/^Line \d+: /, "")}</span>
                   </button>
                   {entry.code === CODE_OVERRIDE_KEYWORD ? (
-                    <Button size="xs" variant="outline" className="shrink-0" onClick={() => fix(entry)} data-testid="code-problem-fix">Add Override</Button>
+                    <EditButton size="xs" variant="outline" className="shrink-0" onClick={() => fix(entry)} data-testid="code-problem-fix">Add Override</EditButton>
                   ) : null}
                 </div>
               );
@@ -285,7 +285,7 @@ function CodeSourceMissing({ documentId, path, parentClass, assets }: {
       <div role="status" className="flex flex-wrap items-center gap-2 p-2 text-xs" data-testid="code-source-missing">
         <CircleXIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <span className="min-w-0">The source file {codeSourceFileName(path)} is missing.</span>
-        <Button size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</Button>
+        <EditButton size="xs" variant="outline" onClick={create} data-testid="code-source-create">Create From Template</EditButton>
         {error ? <span role="alert" className="text-destructive">{error}</span> : null}
       </div>
     </div>

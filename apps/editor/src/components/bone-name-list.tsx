@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Trash2Icon } from "lucide-react";
 import { LabelHint, SearchDialog } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 
 /**
  * A list of bone names picked from a Skeleton: each row shows the name as it is, with Remove; Add picks a bone not yet
@@ -34,7 +34,7 @@ export function BoneNameList({
       {value.map((bone) => (
         <div key={bone} className="flex min-w-0 items-center gap-1 px-1">
           <span className="min-w-0 flex-1 truncate text-sm" title={bone}>{bone}</span>
-          <IconActionButton
+          <IconActionButton edits
             label={`Remove ${bone}`}
             variant="ghost"
             data-testid={`${testId}-remove-${bone}`}
@@ -44,12 +44,12 @@ export function BoneNameList({
           </IconActionButton>
         </div>
       ))}
-      <Button
+      <EditButton
         type="button" variant="outline" size="sm" className="ml-1 w-fit" disabled={bones.length === 0}
         data-testid={`${testId}-add`} onClick={() => setPicking(true)}
       >
         {addLabel}
-      </Button>
+      </EditButton>
       <SearchDialog
         open={picking}
         onOpenChange={setPicking}

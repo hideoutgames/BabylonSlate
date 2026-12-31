@@ -5,6 +5,8 @@ import { TypeMembersPanel } from "./type-members-panel";
 import { TypeDetailsPanel } from "./type-details-panel";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -103,6 +105,35 @@ afterEach(() => {
 });
 
 describe("type asset member table", () => {
+  it.each(["enum", "structure"] as const)("takes no edit of a read-only %s, whose members can still be selected", async (kind) => {
+    harness.kind = kind;
+    harness.content = {
+      kind, guid: "e1", name: "Colors",
+      members: [{ id: "a", name: "None", value: 0 }, { id: "b", name: "Red", value: 1 }],
+      fields: [{ id: "a", name: "Health", typeId: "float" }, { id: "b", name: "Armor", typeId: "int" }],
+    };
+    const windows = (readOnly: boolean) => (
+      <KeybindProvider>
+        <EditorReadOnlyContext.Provider value={readOnly}>
+          <TypeAssetEditingProvider>
+            <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+            <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+          </TypeAssetEditingProvider>
+        </EditorReadOnlyContext.Provider>
+      </KeybindProvider>
+    );
+    const { unmount } = render(windows(true));
+    await tryEveryCommand();
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
+    expect(screen.getAllByRole("treeitem").some((row) => row.getAttribute("aria-selected") === "true")).toBe(true);
+    unmount();
+    // The same presses edit it once it can be edited.
+    render(windows(false));
+    await tryEveryCommand();
+    expect(applyAssetDocumentChange).toHaveBeenCalled();
+  });
+
   it("adds an enum member in the table", () => {
     render(
       <TypeAssetEditingProvider>

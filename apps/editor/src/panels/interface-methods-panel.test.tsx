@@ -5,6 +5,7 @@ import { InterfaceMethodsPanel } from "./interface-methods-panel";
 import { InterfacePreviewPanel } from "./interface-preview-panel";
 import { InterfaceDetailsPanel } from "./interface-details-panel";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -202,4 +203,16 @@ describe("ScriptInterface methods and preview", () => {
       }));
     });
   });
+});
+
+it("takes no edit of a read-only Script Interface", async () => {
+  render(
+    <ReadOnlyEditor>
+      <TypeAssetEditingProvider>
+        <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>
+    </ReadOnlyEditor>,
+  );
+  await tryEveryCommand();
+  expect(applyAssetDocumentChange).not.toHaveBeenCalled();
 });

@@ -29,7 +29,7 @@ export {
   useScrollMemory,
   type ScrollMemoryBinding,
 } from "./use-scroll-memory";
-export { EditorReadOnlyContext, useEditorReadOnly } from "./editor-read-only";
+export { EditorReadOnlyContext, readOnlyMenuItems, useEditorReadOnly } from "./editor-read-only";
 export { DisclosureSection, type DisclosureSectionProps } from "./disclosure-section";
 export { ToolbarStrip } from "./toolbar-strip";
 export { SelectableText } from "./selectable-text";

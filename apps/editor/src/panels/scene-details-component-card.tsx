@@ -13,6 +13,7 @@ import {
   walkAncestry,
   type DocumentationOwner,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import {
   normalizeRenderTargetCaptureProperties,
@@ -169,7 +170,8 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
     navBake,
   } = props;
   const detailsId = useId();
-  const startRename = () => setRenamingComponentKey(`${actorId}:${component.id}`);
+  const readOnly = useEditorReadOnly();
+  const startRename = () => { if (!readOnly) setRenamingComponentKey(`${actorId}:${component.id}`); };
   /** Writes a property edited outside the rows; `undefined` stores nothing. */
   const setProperty = (property: string, value: unknown) => updateActor((entry) => ({
     ...entry,
@@ -195,7 +197,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
       return [
         ...(documentation ? [documentation] : []),
         { type: "separator", id: "component-remove-separator" },
-        { id: "component-remove", label: "Remove", icon: <Trash2Icon />, variant: "destructive", onSelect: removeComponent },
+        { id: "component-remove", label: "Remove", icon: <Trash2Icon />, variant: "destructive", disabled: readOnly, onSelect: removeComponent },
       ];
     },
   });
@@ -275,7 +277,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
         )}
         <div className="flex shrink-0 items-center text-muted-foreground">
           {multiSelection ? null : (
-            <IconActionButton
+            <IconActionButton edits
               variant="ghost"
               label={`Move ${title} Up`}
               disabled={!canMoveUp}
@@ -293,6 +295,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             </IconActionButton>
           )}
           <IconActionButton
+            edits
             variant="ghost"
             label={`Remove ${title}`}
             onClick={removeComponent}
@@ -310,7 +313,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             className="pointer-coarse:min-h-[var(--touch-control)]"
             aria-label={`Edit ${title} in Viewport`}
             aria-pressed={shapeEditing}
-            disabled={actorLocked || multiSelection}
+            disabled={readOnly || actorLocked || multiSelection}
             onClick={() => setShapeEditTarget({ actorId, componentId: component.id })}
             data-testid={`component-shape-edit-${component.id}`}
           >

@@ -13,9 +13,10 @@ import {
   type TreeViewNode,
   useAssetCreate,
   TablerMovieIcon,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
-import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import {
   ClipboardPasteIcon,
@@ -30,6 +31,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
+import { EditButton } from "../components/edit-button";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
 import { useOptionalProjectSearch } from "../context/project-search-context";
 import { bindTimelineClip, projectTimelineClips, timelineAssetClips, timelineBindBlocker } from "../lib/timeline-asset-index";
@@ -88,6 +90,7 @@ function clipBadges(clip: SerializedTimelineClip) {
 /** Timeline mode: the document's Timeline Clips. Create, rename, duplicate, copy, paste and delete them here. */
 export function TimelineClipsPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const { scene, currentScene, clips, clip: selected, commit, setClipId, documentPath, documentId } = useTimelineScene();
   // Timeline Asset › Open asks this document to show one of its clips.
   const focusRequest = usePendingTimelineClipFocus(documentId);
@@ -217,16 +220,16 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
     { id: "delete-clip", label: "Delete", icon: <Trash2Icon />, variant: "destructive", shortcut: keybinds.get("edit.delete")?.[0],
       testId: "timeline-clip-menu-delete", onSelect: () => remove(id) },
   ];
-  const { menu, closeMenu, openMenuAt, bind: backgroundMenu } = useContextMenu({ items: () => [pasteItem()] });
+  const { menu, closeMenu, openMenuAt, bind: backgroundMenu } = useContextMenu({ items: () => readOnly ? readOnlyMenuItems([pasteItem()]) : [pasteItem()] });
   const onBackground = (event: { target: EventTarget | null }) =>
     !(event.target instanceof Element && event.target.closest('[role="treeitem"]'));
 
   const listKeys = { focusWithinRef: listRef };
   useKeybindCommand("edit.copy", () => { if (selected) copy(selected.id); }, { ...listKeys, enabled: () => Boolean(selected) });
-  useKeybindCommand("edit.paste", paste, { ...listKeys, enabled: () => canPaste });
-  useKeybindCommand("edit.duplicate", () => { if (selected) duplicate(selected.id); }, { ...listKeys, enabled: () => Boolean(selected) });
+  useKeybindCommand("edit.paste", paste, { ...listKeys, edits: true, enabled: () => canPaste });
+  useKeybindCommand("edit.duplicate", () => { if (selected) duplicate(selected.id); }, { ...listKeys, edits: true, enabled: () => Boolean(selected) });
   useKeybindCommand("edit.delete", () => { if (selected) remove(selected.id); },
-    { ...listKeys, enabled: () => Boolean(selected) && renamingId === null });
+    { ...listKeys, edits: true, enabled: () => Boolean(selected) && renamingId === null });
 
   const nodes: TreeViewNode[] = clips.map((clip) => ({
     id: clip.id,
@@ -244,12 +247,12 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
     <div className="flex min-h-0 flex-1 flex-col" data-testid="timeline-clips-panel">
       <ToolbarStrip data-testid="timeline-clips-toolbar">
         {clips.length
-          ? <><span className="flex-1" /><IconActionButton label="New Clip" variant="ghost" disabled={!scene} onClick={create} data-testid="timeline-clips-new">
+          ? <><span className="flex-1" /><IconActionButton edits label="New Clip" variant="ghost" disabled={!scene} onClick={create} data-testid="timeline-clips-new">
             <PlusIcon />
           </IconActionButton></>
-          : <Button size="sm" variant="ghost" disabled={!scene} onClick={create} data-testid="timeline-clips-new">
+          : <EditButton size="sm" variant="ghost" disabled={!scene} onClick={create} data-testid="timeline-clips-new">
             <PlusIcon data-icon="inline-start" />New Clip
-          </Button>}
+          </EditButton>}
       </ToolbarStrip>
       <div
         ref={listRef}
@@ -272,7 +275,7 @@ export function TimelineClipsPanel(_props: IDockviewPanelProps) {
           onRenameDone={finishRename}
           onContextMenu={(id, x, y) => {
             setClipId(id);
-            openMenuAt(x, y, rowItems(id));
+            openMenuAt(x, y, readOnly ? readOnlyMenuItems(rowItems(id), ["copy-clip", "show-timeline"]) : rowItems(id));
           }}
         /> : <Empty className="h-full gap-3 p-4" data-testid="timeline-clips-empty">
           <EmptyHeader>

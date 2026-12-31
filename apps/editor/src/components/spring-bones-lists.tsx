@@ -11,9 +11,9 @@ import {
   type AnimSpringCollider,
 } from "@haptic/core";
 import { PropertyGrid, SearchDialog, type PropertyRow } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { BoneNameList } from "./bone-name-list";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { FINE_LENGTH_ROW } from "../lib/component-property-row-helpers";
 
 function boneOptions(bones: readonly string[], current: string): Array<{ value: string; label: string }> {
@@ -99,7 +99,7 @@ export function SpringBonesLists({
           <div key={index} className="flex flex-col gap-1 rounded-sm border border-border p-1" data-testid={`spring-collider-${index}`}>
             <div className="flex min-w-0 items-center gap-1 px-1">
               <span className="min-w-0 flex-1 truncate text-sm">{`${ANIM_SPRING_COLLIDER_LABELS[collider.kind]} on ${collider.bone}`}</span>
-              <IconActionButton
+              <IconActionButton edits
                 label={`Remove Collider ${index + 1}`}
                 variant="ghost"
                 data-testid={`spring-collider-remove-${index}`}
@@ -114,12 +114,12 @@ export function SpringBonesLists({
             />
           </div>
         ))}
-        <Button
+        <EditButton
           type="button" variant="outline" size="sm" className="ml-1 w-fit" disabled={bones.length === 0}
           data-testid="spring-collider-add" onClick={() => setPicking(true)}
         >
           Add Collider
-        </Button>
+        </EditButton>
       </div>
       {bones.length === 0 ? <div className="text-muted-foreground px-1 text-sm">Set the graph's Skeleton to pick bones.</div> : null}
       <SearchDialog

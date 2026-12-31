@@ -33,6 +33,7 @@ import {
   AnimGraphVariablesPanel,
   useAnimGraphDocument,
 } from "./anim-graph-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -1527,4 +1528,15 @@ describe("AnimGraphEditor while a Simulation debugs the graph", () => {
     expect(observedDocs[0]!.catalog).toBe(observedDocs[1]!.catalog);
     expect(observedDocs[0]!.catalogByGuid).toBe(observedDocs[1]!.catalogByGuid);
   });
+});
+
+it("takes no edit of a read-only Animation Graph's variables and states", async () => {
+  const graph = createDefaultAnimGraph("Hero", { dimension: "3d" });
+  graph.variables = [{ id: "speed", name: "Speed", typeId: "float", defaultValue: 0 }, { id: "armed", name: "Armed", typeId: "bool", defaultValue: false }];
+  renderAnimGraph(graph, "anim-graph-3d", undefined, ReadOnlyEditor);
+  store.applyAssetDocumentChange.mockClear();
+  // The Variables window: its variables, and the states below them.
+  await tryEveryCommand(screen.getByTestId("anim-graph-parameters").parentElement!);
+  expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
+  expect((screen.getByTestId("anim-graph-variable-name-speed") as HTMLInputElement).disabled).toBe(true);
 });

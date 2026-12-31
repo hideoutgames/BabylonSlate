@@ -38,7 +38,7 @@ import {
   rangeSelectTreeIds,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
-import { Button } from "@haptic/ui/components/button";
+import { EditButton } from "./edit-button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@haptic/ui/components/dropdown-menu";
@@ -235,15 +235,15 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
       icon: <span className="flex shrink-0 items-center [&_svg]:size-3.5" style={color ? { color } : undefined}>{proxy.represents === "actor" ? <BoxIcon /> : <BoxesIcon />}</span>,
       // The name and Class shorten as the window narrows; the delete button always stays in view.
       preview: <span className="block truncate text-xs text-muted-foreground" title={proxy.classId}>{proxy.classId}</span>,
-      trailing: <Button size={touch ? "touch-icon" : "icon-xs"} variant="ghost" aria-label={`Delete ${proxy.name}`} data-testid={`timeline-proxy-delete-${proxy.id}`}
+      trailing: <EditButton size={touch ? "touch-icon" : "icon-xs"} variant="ghost" aria-label={`Delete ${proxy.name}`} data-testid={`timeline-proxy-delete-${proxy.id}`}
         onClick={(event) => { event.stopPropagation(); commit(removeTimelineProxy(payload, proxy.id), `timeline-clip-asset:remove-proxy:${proxy.id}`); }}>
         <Trash2Icon />
-      </Button>,
+      </EditButton>,
     };
   });
 
   const addMenu = <DropdownMenu modal={false}>
-    <DropdownMenuTrigger render={<Button size="sm" variant="ghost" data-testid="timeline-proxies-add"><PlusIcon data-icon="inline-start" />Proxy</Button>} />
+    <DropdownMenuTrigger render={<EditButton size="sm" variant="ghost" data-testid="timeline-proxies-add"><PlusIcon data-icon="inline-start" />Proxy</EditButton>} />
     <DropdownMenuContent align="end">
       <DropdownMenuGroup>
         <DropdownMenuItem onClick={() => { setProxyName(""); setAdding("actor"); }} data-testid="timeline-proxies-add-actor"><BoxIcon />Actor Proxy…</DropdownMenuItem>

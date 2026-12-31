@@ -8,7 +8,6 @@ import {
   assetRowIdentity,
   unresolvedPickerLabel,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { FieldDescription } from "@haptic/ui/components/field";
 import {
   normalizeMaterialInstanceDocument,
@@ -19,6 +18,7 @@ import {
   useOpenDocument,
   useRegistryState,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useMaterialEditing } from "../context/material-editing-context";
 import { isMaterialSamplerTextureAsset, materialDomainsFromAssets } from "../lib/content-browser-helpers";
@@ -128,7 +128,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
             <FieldDescription className="min-w-0 flex-1">
               {`Unused overrides: ${unused.join(", ")}`}
             </FieldDescription>
-            <Button
+            <EditButton
               size="sm"
               variant="outline"
               onClick={() => commit({
@@ -138,7 +138,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
               data-testid="material-instance-remove-unused"
             >
               Remove Unused
-            </Button>
+            </EditButton>
           </div>
         ) : null}
       </div>

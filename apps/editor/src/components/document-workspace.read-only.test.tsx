@@ -21,7 +21,7 @@ vi.mock("../shell/dockview-shell", async () => {
 
 afterEach(cleanup);
 
-it("disables the fields of a document in read-only content, such as an engine plugin's, and of no other", () => {
+it("disables the fields of a document that takes no edit: one in read-only content, such as an engine plugin's, or one a teammate has locked", () => {
   const plugin = (folderPath: string, readOnly: boolean) => ({ folderPath, settingsPath: `${folderPath}/plugin.hasset`, readOnly });
   const familyDisabled = (path: string) => {
     const id = `sprite:${path}`;
@@ -31,7 +31,7 @@ it("disables the fields of a document in read-only content, such as an engine pl
       openDocuments: [{ id, ref: { kind: "sprite", path, label: path }, content: createDefaultSpritePayload(), layout: null }],
       projectDocument: { metadata: { name: "Test" }, settings: { editorUtilityObjects: [] } },
       assetRegistry: null,
-      sourceControl: { enabled: false, lockPrompt: [] },
+      sourceControl: { enabled: false, lockPrompt: [], isDocumentReadOnly: (at: string) => at === "assets/Locked.hasset" },
       pluginDescriptors: [plugin("engine-content", true), plugin("plugins/mine", false)],
     };
     render(<DocumentWorkspace />);
@@ -39,5 +39,5 @@ it("disables the fields of a document in read-only content, such as an engine pl
     cleanup();
     return disabled;
   };
-  expect(["engine-content/assets/Star.hasset", "plugins/mine/assets/Star.hasset", "assets/Star.hasset"].map(familyDisabled)).toEqual([true, false, false]);
+  expect(["engine-content/assets/Star.hasset", "plugins/mine/assets/Star.hasset", "assets/Star.hasset", "assets/Locked.hasset"].map(familyDisabled)).toEqual([true, false, false, true]);
 });

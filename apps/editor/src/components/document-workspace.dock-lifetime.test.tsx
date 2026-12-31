@@ -110,7 +110,7 @@ function Editor({ initialTabs, coldTabs = [] }: { initialTabs: string[]; coldTab
     })),
     projectDocument: { metadata: { name: "Test" }, settings: { editorUtilityObjects: [] } },
     assetRegistry: null,
-    sourceControl: { enabled: false, lockPrompt: [] },
+    sourceControl: { enabled: false, lockPrompt: [], isDocumentReadOnly: () => false },
     registerDockviewApi,
     unregisterDockviewApi,
     captureLayoutForId,

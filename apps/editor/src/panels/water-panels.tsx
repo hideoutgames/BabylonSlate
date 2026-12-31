@@ -5,6 +5,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { IDockviewPanelProps } from "dockview-react";
 import { AssetPicker, PanelFrame, PropertyGrid, assetRowIdentity, humanizePropertyLabel, prefersReducedMotion, useAssetCreate, useAssetOpen, type PropertyRow } from "@haptic/editor-kit";
 import { ViewportZoomControls } from "../components/viewport-zoom-controls";
+import { EditButton } from "../components/edit-button";
 import {
   createDefaultWaterDefinition, normalizeWaterBody, normalizeWaterDefinition, resolveWaterStyling, UNITS_PER_METRE, WATER_STYLES, waterStylingValues, type RenderSettings, type WaterDefinition,
 } from "@haptic/core";
@@ -14,7 +15,6 @@ import {
   MaterialLibrary, installTextureBytes, acquireMaterialTexture, materialTextureSampling, resourceCacheForEngine, type RenderShadingSettings,
 } from "@haptic/render";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
-import { Button } from "@haptic/ui/components/button";
 import {
   useDocumentActions,
   useProjectState,
@@ -158,7 +158,7 @@ export function WaterDetailsPanel(_props: IDockviewPanelProps) {
   };
   return <PanelFrame data-testid="water-details-panel"><div className="min-h-0 flex-1 overflow-auto p-2"><PropertyGrid rows={rows} />
     {!water.materialGuid && createAsset?.canCreate("Material") ? <div className="flex flex-col gap-2 pt-2">
-      <div><Button size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</Button></div>
+      <div><EditButton size="sm" variant="outline" className="pointer-coarse:min-h-[var(--touch-control)]" disabled={deriving === "busy"} onClick={editAsMaterial} data-testid="water-edit-as-material">Edit as Material</EditButton></div>
       {deriving && deriving !== "busy" ? <Alert variant="destructive"><AlertTitle>Could Not Create Material</AlertTitle><AlertDescription>{deriving}</AlertDescription></Alert> : null}
     </div> : null}</div>
     <AssetPicker open={picking} onOpenChange={setPicking} allowedTypes={["Material", "MaterialInstance"]} assets={pickerAssets} createTypes={["Material"]} createOptions={{ waterMaterial: shading }} onPick={(materialGuid) => { if (materialSlotTakes("surface", materialGuid, domainOf)) commit({ ...water, materialGuid }); setPicking(false); }} />

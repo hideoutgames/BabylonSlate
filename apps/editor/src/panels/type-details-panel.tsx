@@ -1,4 +1,5 @@
 import { useDataEntryPaths } from "../context/data-tree-catalog-context";
+import { EditButton } from "../components/edit-button";
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { carriesLoadingPolicy } from "@haptic/core";
@@ -16,7 +17,6 @@ import {
   typeAssetRowIdentity,
   type PropertyRow,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { defaultValueForMember, keepsTypeClassId } from "@haptic/scripting";
 import {
   useDocumentActions,
@@ -248,7 +248,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                 {isEnum ? "Enum Type" : "Record Type"}
               </div>
               <AssetPickerControl value={typeClassId}>
-                <Button
+                <EditButton
                   type="button"
                   variant="outline"
                   className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
@@ -260,7 +260,7 @@ export function TypeDetailsPanel(_props: IDockviewPanelProps) {
                     typeAssetIdentity,
                     "Pick Type",
                   )}
-                </Button>
+                </EditButton>
               </AssetPickerControl>
             </div>
           ) : null}

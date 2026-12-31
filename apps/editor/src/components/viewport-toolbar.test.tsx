@@ -17,6 +17,7 @@ import { KeybindProvider } from "../context/keybind-context";
 import { AppSettingsProvider } from "../context/app-settings-context";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({
   gizmoTool: "translate" as "none" | "translate" | "rotate" | "scale",
@@ -1172,4 +1173,12 @@ describe("ViewportToolbar in brush modes", () => {
     for (const label of ["Minimum Spacing", "Maximum Slope", "Align to Surface", "Random Rotation"]) expect(within(popup).getByText(label)).toBeTruthy();
     expect(screen.queryByTestId("viewport-game-camera-toggle")).toBeNull();
   });
+});
+
+it("switches a read-only Scene's view without editing the Scene, with no gizmo tool and no Grid Settings", async () => {
+  render(<ReadOnlyEditor><TooltipProvider><ViewportToolbar onDrop={vi.fn()} dropDisabled /></TooltipProvider></ReadOnlyEditor>);
+  for (const { label } of GIZMO_LABELS) expect(screen.getByRole<HTMLButtonElement>("button", { name: label }).disabled).toBe(true);
+  await tryEveryCommand(screen.getByRole("toolbar", { name: "Snapping and Selection" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Grid Settings" }).disabled).toBe(true);
+  expect(harness.applySceneChange).not.toHaveBeenCalled();
 });

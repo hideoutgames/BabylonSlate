@@ -6,6 +6,7 @@ import {
   useContextMenuGesture,
   type NestedMenuItem,
   TablerPointer2Icon,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
@@ -149,6 +150,7 @@ export function ViewportToolbar({
   /** The FPS readout, right-aligned under the view island. */
   fps?: ReactNode;
 }) {
+  const readOnly = useEditorReadOnly();
   const { documentId } = useDocumentWorkspace();
   const { applySceneChange } = useDocumentActions();
   const { projectDocument } = useProjectState();
@@ -168,7 +170,7 @@ export function ViewportToolbar({
   const snapMenu = useContextMenuGesture({
     exclusive: true,
     suppressClickAfterHold: true,
-    onMenu: () => openPopup("grid", "gizmo-snap-toggle"),
+    onMenu: () => { if (!gridLocked) openPopup("grid", "gizmo-snap-toggle"); },
   });
   const gameCameraMenu = useContextMenuGesture({
     exclusive: true,
@@ -263,9 +265,10 @@ export function ViewportToolbar({
   // Select moves nothing; snapping then names the Move step a later drag uses.
   const snapToolLabel = TOOLS.find((tool) => tool.id === (gizmoTool === "none" ? "translate" : gizmoTool))?.label;
 
+  // These switch this tab's view at once; a Scene that takes an edit keeps them too.
   const setMode = (next: "2d" | "3d") => {
     setViewportMode(next);
-    if (scene && scene.viewportMode !== next) {
+    if (scene && !readOnly && scene.viewportMode !== next) {
       void applySceneChange(documentId, { ...scene, viewportMode: next });
     }
   };
@@ -277,7 +280,7 @@ export function ViewportToolbar({
 
   const toggleSnap = (enabled: boolean) => {
     setSnapEnabled(enabled);
-    if (scene && scene.settings.grid.snapEnabled !== enabled) {
+    if (scene && !readOnly && scene.settings.grid.snapEnabled !== enabled) {
       void applySceneChange(documentId, {
         ...scene,
         settings: {
@@ -290,7 +293,7 @@ export function ViewportToolbar({
 
   const toggleGrid = (enabled: boolean) => {
     setGridVisible(enabled);
-    if (scene && scene.settings.grid.showGrid !== enabled) {
+    if (scene && !readOnly && scene.settings.grid.showGrid !== enabled) {
       void applySceneChange(documentId, {
         ...scene,
         settings: {
@@ -303,7 +306,7 @@ export function ViewportToolbar({
 
   const toggleNavmesh = (enabled: boolean) => {
     setNavmeshVisible(enabled);
-    if (scene && scene.settings.showNavmesh !== enabled) {
+    if (scene && !readOnly && scene.settings.showNavmesh !== enabled) {
       void applySceneChange(documentId, {
         ...scene,
         settings: { ...scene.settings, showNavmesh: enabled },
@@ -511,6 +514,7 @@ export function ViewportToolbar({
         }] satisfies NestedMenuItem[])
       : []),
   ];
+  const gridLocked = readOnly && scene !== null;
   const gridValue: SnapValues = {
     gridSize: scene?.settings.grid.tileSize ?? gridSize,
     snapTranslate: scene?.settings.grid.snapTranslate ?? snapTranslate,
@@ -570,6 +574,7 @@ export function ViewportToolbar({
       type: "panel",
       id: "grid-size",
       label: "Grid Settings",
+      disabled: gridLocked,
       testId: `${testIdPrefix}viewport-grid-size`,
       contentTestId: `${testIdPrefix}viewport-grid-settings-panel`,
       content: <GridSettingsFields value={gridValue} onSubmit={applyGridSettings} />,
@@ -612,7 +617,8 @@ export function ViewportToolbar({
                 size="sm"
                 spacing={0}
                 orientation="vertical"
-                value={[gizmoTool]}
+                disabled={readOnly}
+                value={[readOnly ? "none" : gizmoTool]}
                 onValueChange={(value) => {
                   const next = value[0] as GizmoTool | undefined;
                   if (next) setGizmoTool(next);
@@ -721,6 +727,7 @@ export function ViewportToolbar({
                       size="sm"
                       className="toolbar-island-caret-button"
                       aria-label="Grid Settings"
+                      disabled={gridLocked}
                       aria-haspopup="dialog"
                       aria-expanded={gridSettingsOpen}
                       onClick={() => {

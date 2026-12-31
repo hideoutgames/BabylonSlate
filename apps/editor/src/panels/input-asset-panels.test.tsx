@@ -6,6 +6,7 @@ import {
   InputBindingDetailsPanel,
 } from "./input-asset-panels";
 import { InputAssetEditingProvider } from "../context/input-asset-editing-context";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const apply = vi.hoisted(() => vi.fn(async () => true));
 const documentKind = vi.hoisted(() => ({ value: "input-action" }));
@@ -280,4 +281,13 @@ describe("input asset editor", () => {
       }),
     );
   });
+});
+
+it.each(["input-action", "input-axis"])("takes no edit of a read-only %s", async (kind) => {
+  documentKind.value = kind;
+  render(<ReadOnlyEditor><Editor /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(apply).not.toHaveBeenCalled();
+  // Nor does it wait for a key to bind.
+  expect(screen.queryByText(/Press a key/)).toBeNull();
 });

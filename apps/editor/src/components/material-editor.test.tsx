@@ -23,6 +23,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness: {
   content: Record<string, unknown>;
@@ -1445,4 +1446,17 @@ describe("Material Named Reroutes", () => {
     expect(await screen.findByTestId("material-rename-node")).toBeTruthy();
     expect(screen.queryByTestId("material-preview-node")).toBeNull();
   });
+});
+
+it("takes no edit of a read-only Material Function's pins, nor of a Material's preview mesh", async () => {
+  harness.kind = "material-function";
+  harness.content = createDefaultMaterialFunctionDocument("Tint") as unknown as Record<string, unknown>;
+  const view = render(<ReadOnlyEditor><MaterialFunctionInterfacePanel {...panelProps} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  view.unmount();
+  harness.kind = "material";
+  harness.content = createDefaultMaterialDocument("Rock") as unknown as Record<string, unknown>;
+  render(<ReadOnlyEditor><MaterialPreviewPanel {...panelProps} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
 });

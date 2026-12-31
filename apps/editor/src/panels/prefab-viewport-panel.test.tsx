@@ -70,6 +70,7 @@ const {
       setSelectedActors: vi.fn(),
       syncSelectionDebug: vi.fn(),
       setLinkedScaleActors: vi.fn(),
+      setReadOnly: vi.fn(),
       gizmos: { setTool: vi.fn(), setSpace: vi.fn(), setSnap: vi.fn() },
       grid: { setVisible: vi.fn() },
       setGridSettings: vi.fn(),

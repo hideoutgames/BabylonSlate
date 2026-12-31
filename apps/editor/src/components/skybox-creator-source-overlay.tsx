@@ -7,7 +7,7 @@ import {
   type SkyboxCreatorSourcePlacement,
   type SkyboxCreatorSourcePlacementHandle,
 } from "@haptic/assets";
-import { usePressedPointers } from "@haptic/editor-kit";
+import { usePressedPointers, useEditorReadOnly } from "@haptic/editor-kit";
 import { cn } from "@haptic/ui/lib/utils";
 
 const HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
@@ -88,6 +88,7 @@ export function SkyboxCreatorSourceOverlay({
   onChange: (next: SkyboxCreatorSourcePlacement) => void;
   getNetRect?: () => DOMRect | undefined;
 }) {
+  const readOnly = useEditorReadOnly();
   const hostRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragSession | null>(null);
   const pointers = usePressedPointers(() => finish());
@@ -127,7 +128,7 @@ export function SkyboxCreatorSourceOverlay({
 
   const begin = (kind: "rotate" | SkyboxCreatorSourcePlacementHandle, event: PointerEvent) => {
     const host = netRect();
-    if (!host) return;
+    if (!host || readOnly) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -200,7 +201,9 @@ export function SkyboxCreatorSourceOverlay({
         data-testid="skybox-creator-source"
         data-rotation={rotation}
         className={cn(
-          "pointer-events-auto absolute cursor-move touch-none border border-primary",
+          "absolute touch-none border border-primary",
+          // Where the editor is read-only the net pans under the image too.
+          !readOnly && "pointer-events-auto cursor-move",
           live ? "border-solid" : "border-dashed",
         )}
         style={frame}
@@ -215,7 +218,7 @@ export function SkyboxCreatorSourceOverlay({
             className="pointer-events-none absolute inset-0 h-full w-full max-w-none select-none object-fill opacity-50"
           />
         ) : null}
-        <span aria-hidden className="pointer-events-none absolute bottom-full left-1/2 h-5 w-px -translate-x-1/2 bg-primary" />
+        {readOnly ? null : <><span aria-hidden className="pointer-events-none absolute bottom-full left-1/2 h-5 w-px -translate-x-1/2 bg-primary" />
         <button
           type="button"
           data-testid="skybox-creator-source-rotate"
@@ -236,7 +239,7 @@ export function SkyboxCreatorSourceOverlay({
           >
             <span className="absolute left-1/2 top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-background bg-primary" />
           </button>
-        ))}
+        ))}</>}
       </div>
     </div>
   );

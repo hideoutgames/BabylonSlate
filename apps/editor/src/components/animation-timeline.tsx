@@ -11,7 +11,6 @@ import {
   type KeySelectMode,
   type KeyframeTimelineTrackRow,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { PlusIcon } from "lucide-react";
 import {
   DEFAULT_ANIMATION_EVENT_TRIGGER_WEIGHT,
@@ -21,6 +20,7 @@ import {
   type AnimationPayload,
 } from "@haptic/assets";
 import { useDocumentActions, useOpenDocument } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useOptionalAnimationEditing } from "../context/animation-editing-context";
 import type { AnimationPreviewClock } from "../lib/animation-preview-clock";
@@ -115,14 +115,14 @@ export function AnimationEventTimeline({
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="animation-timeline">
       <ToolbarStrip className="shrink-0 gap-1 py-1">
-        <Button type="button" variant="outline" size="sm" data-testid="animation-timeline-add-event" onClick={() => add(false)}>
+        <EditButton type="button" variant="outline" size="sm" data-testid="animation-timeline-add-event" onClick={() => add(false)}>
           <PlusIcon data-icon="inline-start" aria-hidden />
           Add Event
-        </Button>
-        <Button type="button" variant="outline" size="sm" data-testid="animation-timeline-add-window" onClick={() => add(true)}>
+        </EditButton>
+        <EditButton type="button" variant="outline" size="sm" data-testid="animation-timeline-add-window" onClick={() => add(true)}>
           <PlusIcon data-icon="inline-start" aria-hidden />
           Add Window
-        </Button>
+        </EditButton>
       </ToolbarStrip>
       <KeyframeTimeline
         className="min-h-0 flex-1"

@@ -6,6 +6,7 @@ import { keyRefId, type KeyRef } from "./keyframe-timeline-model";
 import { NumericDragField } from "./numeric-drag-field";
 import { dispatchPointerEvent } from "./test-support/pointer-events";
 import { setTouchTargetScale, setTouchUi } from "./touch-ui";
+import { EditorReadOnlyContext } from "./editor-read-only";
 
 // Lanes 400 px wide showing a 4 s clip between gutters of 10 and 24 px: 91.5 px per second, so t sits at x = 91.5t + 10.
 const WIDTH = 400;
@@ -120,6 +121,18 @@ describe("KeyframeTimeline", () => {
     press("pointermove", x(1.51), y(1));
     press("pointerup", x(1.51), y(1));
     expect(onMove.mock.calls.map(([delta, phase]) => [Number(delta.toFixed(4)), phase])).toEqual([[0, "start"], [0.5, "move"], [0.5, "end"]]);
+  });
+
+  it("moves neither a key nor the clip's end where the editor is read-only, and still selects the key", () => {
+    const onMove = vi.fn(), onLength = vi.fn();
+    render(<EditorReadOnlyContext.Provider value><Harness onMove={onMove} onLength={onLength} /></EditorReadOnlyContext.Provider>);
+    press("pointerdown", x(1), y(1));
+    press("pointermove", x(1.51), y(1));
+    press("pointerup", x(1.51), y(1));
+    expect(screen.getByTestId("selected").textContent).toBe("k1");
+    for (const handle of screen.queryAllByTestId(/length/)) for (const type of ["pointerdown", "pointermove", "pointerup"] as const) act(() => dispatchPointerEvent(handle, type, { pointerType: "mouse", clientX: x(2), clientY: 4 }));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onLength).not.toHaveBeenCalled();
   });
 
   it("marquees keys across rows with the mouse", () => {

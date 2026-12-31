@@ -8,6 +8,7 @@ import { EditorSessionStateProvider } from "../context/editor-session-state-cont
 import { GraphEditingProvider, useGraphEditing, useGraphSelection } from "../context/graph-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
 import { addClassMember, addVariableAccessNode, ensureEventNodeOnGraph } from "../lib/class-members";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 type PointerInit = {
   clientX?: number;
@@ -1028,3 +1029,13 @@ describe("Events add menu", () => {
   });
 });
 
+it("takes no edit of a read-only Class's members, which can still be selected and copied", async () => {
+  harness.path = "assets/Hero.class.hasset";
+  harness.graphs = { "assets/Hero.class.hasset": heroGraph(), "assets/Enemy.class.hasset": enemyGraph() };
+  render(<ReadOnlyEditor>{panel()}</ReadOnlyEditor>);
+  const pressed = await tryEveryCommand();
+  expect(applyGraphChange).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
+  expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
+  expect(selected()).toHaveLength(1);
+});

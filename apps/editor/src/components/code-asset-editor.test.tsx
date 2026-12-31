@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { ValidationProvider, useValidation } from "../context/validation-context";
 import { CodeAssetEditor } from "./code-asset-editor";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
 
 const harness = vi.hoisted(() => ({
   compiles: 0,
@@ -212,4 +213,18 @@ it("moves to the method chosen in Search Project, and again when it is chosen ag
     expect(choose("assets/Hero.code.hasset")).toHaveBeenCalledOnce();
     expect(line()).toBe("4");
   }
+});
+
+it("offers neither Add Override nor Create From Template where the source is read-only", async () => {
+  harness.registry = { list: () => [] };
+  const shown = async (content: Record<string, unknown>) => {
+    harness.documents = [{ id: "code:H", ref: { kind: "code", path: "assets/Hero.code.hasset", label: "Hero" }, content }];
+    render(<EditorReadOnlyContext.Provider value>{tab()}</EditorReadOnlyContext.Provider>);
+    await settle();
+  };
+  await shown({ source: "", sourceMissing: true });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Create From Template" }).disabled).toBe(true);
+  cleanup();
+  await shown({ source: "export default class Hero extends Actor {\n  beginPlay() {\n    super.beginPlay();\n  }\n}\n" });
+  expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Add Override" }, { timeout: 10_000 })).disabled).toBe(true);
 });
