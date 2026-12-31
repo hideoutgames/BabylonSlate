@@ -32,7 +32,7 @@ Content plugins: PluginSettings identity, discovery and enablement, mounted cont
 
 - On disk: `plugins/<folder>/<name>.plugin.hasset` (PluginSettings at the plugin root) and `plugins/<folder>/assets/` with its own `.blobs`, so a `.hplugin` is self-contained ([containers.md](containers.md)).
 - `.hplugin` uses the project-tree codec with `kind: "plugin"`; `plugin.json` is the container manifest only, derived at export. In-project discovery scans for `type: "PluginSettings"` and never needs `plugin.json`. Archives are never listed as assets.
-- PluginSettings is editor-only (`isEditorOnlyAssetType`), stripped from Play and export, and not a New Asset type; **New Plugin** in Project Settings creates the folder and settings.
+- PluginSettings is editor-only (`isEditorOnlyAssetType`), stripped from Play and export, and not a New Asset type; **New Plugin** in Project Settings creates the folder and settings and switches the plugin on.
 - Fields: `displayName`, `pluginGuid`, author-controlled string `version`, `description`, `author`, `category`, optional Lucide `iconKey` (never generated art), `experimental` / `beta` (confirm before enable), `editorUtilityObjects`, `enabledByDefault`, recorded `engineVersion` and `pluginDependencies[] { guid, version }`.
 - Compatibility stamps are recorded automatically from `release/version.json` and installed dependency versions only when the author Version or a plugin-owned asset document actually changes; reads, imports, re-exports and metadata-only saves preserve them.
 
