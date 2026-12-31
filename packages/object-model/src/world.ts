@@ -178,6 +178,13 @@ export class World {
    * The runtime sets it before each tick.
    */
   gamePaused = false;
+  /**
+   * This is the first tick of the pause: whatever it stops is visited once more with `TickContext.inputOnly`, so an
+   * input it holds ends for it. The runtime sets it before each tick.
+   */
+  pauseBegins = false;
+  /** This tick's context for what the pause stops: null once it has stopped. */
+  private stoppedCtx: TickContext | null = null;
   readonly rng: Rng;
   private readonly guidFactory?: GuidFactory;
   private readonly onPhase?: PhaseHook;
@@ -1087,6 +1094,11 @@ export class World {
     return actor.sceneLayerId !== null && this.findSceneLayer(actor.sceneLayerId)?.tickOnPause === true;
   }
 
+  /** What `actor` ticks with: null where the game's pause has stopped it. */
+  private contextOf(actor: Actor, ctx: TickContext): TickContext | null {
+    return !this.gamePaused || this.ticksWhilePaused(actor) ? ctx : this.stoppedCtx;
+  }
+
   /** Scene work continues only while the session lives and the scene may tick. */
   private sceneTickable(): boolean {
     return !this.ended && this.canTickScene();
@@ -1096,26 +1108,26 @@ export class World {
     if (phase !== "gameInstance" && !this.canTickScene()) return;
     this.onPhase?.(phase, this.clock.dt, ctx.tickIndex);
 
+    /** What does not tick on pause gets this. */
+    const rest = this.gamePaused ? this.stoppedCtx : ctx;
     this.ticking = true;
     try {
       switch (phase) {
         case "gameInstance":
-          if (this.gamePaused) {
-            if (this.gameInstance?.tickOnPause) this.gameInstance.callOnTick(ctx);
-            break;
-          }
-          this.gameInstance?.callOnTick(ctx);
+          if (this.gameInstance?.tickOnPause) this.gameInstance.callOnTick(ctx);
+          else if (rest) this.gameInstance?.callOnTick(rest);
+          if (!rest) break;
           for (const subsystem of liveInto(this.gameSubsystems, this.tickGameSubsystems)) {
             if (this.ended) break;
-            subsystem.callOnTick(ctx);
+            subsystem.callOnTick(rest);
           }
           break;
         case "sceneSubsystems":
-          if (this.gamePaused) break;
+          if (!rest) break;
           for (const subsystem of liveInto(this.sceneSubsystems, this.tickSceneSubsystems)) {
             if (!this.sceneTickable()) break;
             if (!subsystem.ended && this.canTickSceneSubsystem(subsystem)) {
-              subsystem.callOnTick(ctx);
+              subsystem.callOnTick(rest);
             }
           }
           break;
@@ -1126,7 +1138,7 @@ export class World {
           this.tickComponents(ctx);
           break;
         case "objects":
-          if (!this.gamePaused) this.tickObjects(ctx);
+          if (rest) this.tickObjects(rest);
           break;
         case "physics":
           if (!this.gamePaused) this.onPhysics?.(ctx);
@@ -1191,9 +1203,10 @@ export class World {
       for (let i = 0; i < iteration.length; i++) {
         const actor = iteration.list[i]!;
         if (!actor.ticks || !actor.tickEnabled || actor.destroyed) continue;
-        if (this.gamePaused && !this.ticksWhilePaused(actor)) continue;
+        const own = this.contextOf(actor, ctx);
+        if (!own) continue;
         if (!this.sceneTickable()) break;
-        if (this.canTickActor(actor)) actor.callOnTick(ctx);
+        if (this.canTickActor(actor)) actor.callOnTick(own);
       }
     } finally {
       iteration.list = list;
@@ -1223,7 +1236,8 @@ export class World {
         const actor = list[this.tickComponentCursors[depth]!]!;
         if (actor.spawnOrder >= phaseSpawnCutoff) break;
         if (actor.destroyed) continue;
-        if (this.gamePaused && !this.ticksWhilePaused(actor)) continue;
+        const own = this.contextOf(actor, ctx);
+        if (!own) continue;
         const components = actor.components;
         const count = components.length;
         // No hook runs before the first ticking component, so the list is still as the actor started.
@@ -1236,7 +1250,7 @@ export class World {
           if (!ticksNow(component)) continue;
           if (!this.sceneTickable()) { tickable = false; break; }
           if (!this.canTickActor(actor)) break;
-          component.callOnTick(ctx);
+          component.callOnTick(own);
         }
       }
     } finally {
@@ -1275,6 +1289,7 @@ export class World {
       this.flushDeferred();
       const tickIndex = this.clock.advance();
       const ctx = this.tickContext(tickIndex);
+      this.stoppedCtx = this.gamePaused && this.pauseBegins ? { ...ctx, inputOnly: true } : null;
       for (const phase of TICK_PHASES) {
         if (this.ended) break;
         this.runPhase(phase, ctx);

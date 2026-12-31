@@ -27,7 +27,7 @@ Pauses or resumes the game.
   - every actor in a Scene Layer that has **Tick on Pause**, and that layer's Scene Layer Script;
   - the Game Instance, when its class has **Tick on Pause** in **Game Instance Defaults**, or sets `this.tickOnPause` in its code.
 - Those keep their Event Tick, input events, [**Delay**](delay.md) nodes and tweens, and their sounds keep playing. Everything else holds where it is: other actors, Game and Scene Subsystems, physics, animation, timelines, behaviour trees, navigation, particles and other sounds.
-- A key or button let go during the pause runs no **Released** in the objects that were paused: see [Event Input Action](event-input-action.md).
+- Every key, button and stick held as the pause begins runs **Released** once in the objects that the pause stops, and each finger a cancelled [**Event On Touch Ended**](event-on-touch-ended.md), so what a graph started in **Started** ends. An input still held when the game resumes, pressed before the pause or during it, does nothing there until it is let go and pressed again.
 - A mouse [locked to the view](../../input/index.md#mouse-lock) stays locked, so what ticks on pause can still look around. Show the menu's cursor with [**Show Cursor**](show-cursor.md), which lets the mouse go.
 - Taps, clicks and other UI events still reach every actor, so a pause menu button can resume the game.
 - [**Get Game Time in Seconds**](get-game-time-in-seconds.md) stops while the game is paused. [**Get Real Time in Seconds**](get-real-time-in-seconds.md) keeps counting.
