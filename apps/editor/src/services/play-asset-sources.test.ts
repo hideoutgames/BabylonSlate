@@ -871,10 +871,10 @@ describe("Play source ownership", () => {
         },
         documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
         guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
-      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+      readAssetChunk: async () => null, projectDocument: () => project, onGameScriptsCompiled: () => {},
     });
     const preparing = acquirePlayAssetSources({ registry, project, createScope: (owner) => loading.createScope(owner),
-      compile: (required, storedDocuments) => playContent.collectPlayPreviewScripts(required, [], project, { storedDocuments }) },
+      compile: (required, storedDocuments) => playContent.compileGameScripts(required, [], project, { storedDocuments }) },
     ["script"], { consumer: "Spawn Actor", signal: new AbortController().signal });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waited = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2_000); });
@@ -2096,9 +2096,9 @@ describe("Play Behaviour Trees", () => {
         loadDocument: async (_kind: string, path: string) => structuredClone(registry.getByPath(path)!.header.payload),
         documentContentFromStored: (_kind: string, stored: { payload: unknown }) => structuredClone(stored.payload),
         guidForPath: (path: string) => registry.getByPath(path)?.header.guid ?? null } as unknown as ProjectService,
-      readAssetChunk: async () => null, projectDocument: () => project, onPreviewScriptsCompiled: () => {},
+      readAssetChunk: async () => null, projectDocument: () => project, onGameScriptsCompiled: () => {},
     });
-    const compile = vi.fn(playContent.collectPlayPreviewScripts);
+    const compile = vi.fn(playContent.compileGameScripts);
     // One press of Play with the tree open and edited to `tree`, or as saved.
     const play = async (tree?: BehaviourTreeDocument) => {
       const ref = createDocumentRef("behaviour-tree", "assets/tree.hasset");

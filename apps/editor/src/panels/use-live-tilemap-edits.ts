@@ -1,8 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { sceneComponentAssetGuids } from "@haptic/assets";
 import type { SerializedScene } from "@haptic/core";
 import type { EngineHandle } from "@haptic/render";
 import { useRegistryState } from "../context/document-context";
-import { tilemapAssetGuidsFromScene } from "../lib/play-content";
 import { openDocumentPayloadRevision } from "../lib/scene-viewport-assets";
 import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 
@@ -36,7 +36,7 @@ export function useLiveTilemapEdits({
 
   useEffect(() => {
     void registryEpoch;
-    const referenced = new Set(tilemapAssetGuidsFromScene(scene));
+    const referenced = new Set(sceneComponentAssetGuids(scene, "Tilemap"));
     const open = new Map<string, { content: object; dirty: boolean }>();
     for (const doc of documents) {
       const guid = assetRegistry?.getByPath?.(doc.ref.path)?.header.guid;

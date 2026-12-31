@@ -48,7 +48,7 @@ import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-pr
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, LayoutActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
-import type { PlayScriptCompileOptions } from "../services/play-content-service";
+import type { GameScriptCompileOptions } from "../services/play-content-service";
 import type { PlayContentDocument } from "../services/play-asset-sources";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
@@ -297,7 +297,7 @@ export interface DocumentContextValue {
   prepareAreaEmission: ProjectService["prepareAreaEmission"];
   /** Converts an environment Texture's kept `.hdr` again at another Face Size; false when nothing was written. */
   reconvertHdrEnvironment: ProjectService["reconvertHdrEnvironment"];
-  collectPlayAreaEmissions: (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs?: boolean) => Promise<Map<string, import("@haptic/assets").AreaEmissionPixels>>;
+  collectEditorAreaEmissions: (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs?: boolean) => Promise<Map<string, import("@haptic/assets").AreaEmissionPixels>>;
   retryTextureEncoding: (
     guid: string,
     options?: { maxDimension?: number; force?: boolean; payload?: Record<string, unknown> },
@@ -643,8 +643,8 @@ export interface DocumentContextValue {
   writeAssetThumbnail: (assetGuid: string, bytes: Uint8Array, expected?: AssetThumbnailWriteIdentity) => Promise<void>;
   thumbnailVersions: ThumbnailVersions;
   thumbnailsEnabled: boolean;
-  /** Compile requested Play graphs, or every graph for explicit project compilation. */
-  collectPlayPreviewScripts: (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions) => Promise<{
+  /** Compiles the game's scripts: of the assets asked for (Play, Simulation, the export's error check), or of the whole project (Compile). */
+  compileGameScripts: (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions) => Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }>;
@@ -654,19 +654,19 @@ export interface DocumentContextValue {
   checkOpenGraphs: OpenGraphChecks["check"];
   /** Calls `listener` with what a save or an export found on the open graph documents. */
   subscribeGraphChecks: OpenGraphChecks["subscribe"];
-  collectEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
+  compileEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
     path: string,
   ) => Promise<unknown | null>;
-  /** Sprite payloads referenced by the Play scene for clip UV seeks. */
-  collectPlaySpritePayloads: (
+  /** The Sprites a scene names, sized from their Textures, for the editor's viewports and previews. */
+  collectEditorSpritePayloads: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<Map<string, SpritePayload>>;
-  collectPlayWaterContent: (requiredGuids?: ReadonlySet<string>) => Promise<Map<string, WaterDefinition>>;
-  collectPlayRenderTargets: (requiredGuids?: ReadonlySet<string>) => Promise<{ renderTargets: Map<string, RenderTargetPayload>; renderTargetTextures: Map<string, RenderTargetTexturePayload> }>;
-  collectPlayTilemapContent: (
+  collectEditorWaterContent: (requiredGuids?: ReadonlySet<string>) => Promise<Map<string, WaterDefinition>>;
+  collectEditorRenderTargets: (requiredGuids?: ReadonlySet<string>) => Promise<{ renderTargets: Map<string, RenderTargetPayload>; renderTargetTextures: Map<string, RenderTargetTexturePayload> }>;
+  collectEditorTilemapContent: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<{
@@ -674,7 +674,7 @@ export interface DocumentContextValue {
     tilesets: Map<string, TilesetPayload>;
   }>;
   /** GPU texture bytes (KTX2 or LOD-downsampled source) for sprite, tileset, and material `textureGuid`s. */
-  collectPlayTextureBytes: (
+  collectEditorTextureBytes: (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids?: readonly string[],
@@ -684,28 +684,28 @@ export interface DocumentContextValue {
     preserveSourceGuids?: ReadonlySet<string>,
   ) => Promise<Map<string, Uint8Array>>;
   /** Authored Texture payload pixels for overlay 2DTexture world size. */
-  collectPlayTexturePixelSizes: (
+  collectEditorTexturePixelSizes: (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids?: readonly string[],
     spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>,
   ) => Map<string, { width: number; height: number }>;
   /** Facetype JSON bytes for Text3DComponent Font references. */
-  collectPlayFontFacetypeBytes: (
+  collectEditorFontFacetypeBytes: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<Map<string, Uint8Array>>;
   /** MSDF JSON + PNG pairs for overlay 2D Text. */
-  collectPlayFontMsdfPair: (
+  collectEditorFontMsdfPair: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<Map<string, { json: Uint8Array; png: Uint8Array }>>;
   /** FontFace source bytes for Bitmap 2D Text. */
-  collectPlayFontFaceEntries: (requiredGuids?: ReadonlySet<string>) => Promise<
+  collectEditorFontFaceEntries: (requiredGuids?: ReadonlySet<string>) => Promise<
     import("@haptic/render").FontAssetEntry[]
   >;
   /** Compiled CSS stacks for Bitmap overlay 2D Text. */
-  collectPlayFontCssStacks: () => {
+  collectEditorFontCssStacks: () => {
     fontDefaultGuid: string | null;
     fontCssStack: string;
     fontCssStackByGuid: Map<string, string>;
@@ -713,24 +713,25 @@ export interface DocumentContextValue {
     fontPixelSizeByGuid: Map<string, number>;
   };
   /** Model source bytes for scene MeshComponent `assetGuid`s. */
-  collectPlayModelBytes: (
+  collectEditorModelBytes: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
     requiredGuids?: ReadonlySet<string>,
   ) => Promise<Map<string, Uint8Array>>;
-  /** Model material slots for Play and the editor viewport. */
-  collectPlayModelPayloads: (
+  /** The Models a scene names, with their Material slots, for the editor's viewports and previews. */
+  collectEditorModelPayloads: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
   ) => Promise<Map<string, import("@haptic/assets").ModelPayload>>;
-  /** Mixer/channel/attenuation/Audio metadata for Play; source bytes load on first playSound. */
+  /** The Input Actions and Axes a package of the project holds, for Play; `payloads` are those already read, by guid. */
   collectPlayInputAssets: (payloads?: ReadonlyMap<string, unknown>) => Promise<InputAssetDefinition[]>;
-  collectPlayAudio: (requiredGuids?: ReadonlySet<string>) => Promise<{
+  /** The project's audio mixer, channels, attenuations and Audio settings, for the Scene and Prefab viewports' audio debug view; an Audio asset's bytes load when first played. */
+  collectEditorAudio: (requiredGuids?: ReadonlySet<string>) => Promise<{
     library: import("../lib/play-audio").PlayAudioLibrary;
     loadSourceBytes: import("../lib/play-audio").PlayAudioSourceLoader;
   }>;
   /** Surface, post-process, and particle materials plus transitive Material Functions. */
-  collectPlayMaterialLibrary: (
+  collectEditorMaterialLibrary: (
     scene?: SerializedScene | null,
     extraScenes?: readonly SerializedScene[],
     extraMaterialGuids?: readonly string[],

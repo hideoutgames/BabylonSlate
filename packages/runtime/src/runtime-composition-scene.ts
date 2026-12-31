@@ -257,6 +257,7 @@ export function createOverlay(rt: RuntimeComposition, options: RuntimeDriverOpti
     world: rt.world,
     focusNavigation: options.focusNavigation,
     layersTakeInput: () => rt.inputMode.layersTakeInput(),
+    layerHidden: (layer) => rt.sceneRealizer.hidden && layer.ownerSceneGuid !== null && layer.ownerSceneGuid === rt.playSceneGuid,
     admission: rt.admission,
     uiControls: rt.uiControls,
     render: rt.renderEmitter,

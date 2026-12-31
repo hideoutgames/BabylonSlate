@@ -434,6 +434,12 @@ const RESTORED_CONTEXT_SETTLE_MS = 5000;
  */
 const RESTORED_FRAME_MAX_MS = 250;
 /**
+ * A loaded Play view keeps its last picture until its game has begun (`worldCover`) or says that a blocking load keeps it
+ * from beginning. This is only a guard against a case nobody thought of, in milliseconds: past it the view draws
+ * whatever it waits for, so no fault can leave the picture standing.
+ */
+const WORLD_COVER_GUARD_MS = 3000;
+/**
  * A compile hold (`onCompileHold`) pauses Play only once the view has held its image this long, so a
  * brief wait costs no stop; the release is immediate.
  */
@@ -626,9 +632,35 @@ function initializeEngine(
   /**
    * Play: the loaded world draws but does not show until its game has begun, so nobody sees it as the load left it (rest
    * poses, the default camera). `begun` once `sceneBegan` came for this load: the frame that applies the pose sent before
-   * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it.
+   * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it. The view draws
+   * no frame that could not lift the cover, unless a blocking load holds the game, one of the `layers` the load began with
+   * (the Scene's own, which the game waits for before it begins) still loads, or it is past `holdUntil`
+   * (`performance.now()`, see `holdPictureForWorld`).
    */
-  let worldCover: { sceneLoadId: number; begun: boolean } | null = null;
+  let worldCover: { sceneLoadId: number; begun: boolean; holdUntil: number; layers: Set<string> } | null = null;
+  /**
+   * The Scene's own layers (its HUD, its Layer Components' layers), which show when its world does: while the world loads or
+   * waits under its cover they draw before the frame is cleared, so their programs are ready, and take no input until a
+   * frame that shows them was presented. Those of a Scene the game leaves go with its world.
+   */
+  const worldLayers = new Set<string>();
+  const worldLayersHidden = () => worldLoading || worldCover !== null;
+  const layerHidden = (layerId: string) => worldLayers.has(layerId) && worldLayersHidden();
+  /** Whether a frame that shows the current world load was presented, or that load failed: nothing waits for it any more. */
+  let worldShownSettled = false;
+  /** `whenWorldShown` callers of the current world load. */
+  const worldShownWaiters: Array<() => void> = [];
+  /** Whether a layer is there for the player to use: loaded, and in the presented picture where the Scene owns it. */
+  const layerTakesInput = (layerId: string) => layerLoads.get(layerId)?.ready !== false &&
+    !(worldLayers.has(layerId) && (worldLayersHidden() || !worldShownSettled));
+  const settleWorldShown = () => {
+    worldShownSettled = true;
+    for (const resolve of worldShownWaiters.splice(0)) resolve();
+  };
+  /** The load whose world the frame being drawn shows without the cover, null for any other frame. */
+  let frameShowsWorldLoad: number | null = null;
+  /** The same for the last presented frame, until the Engine frame that presented it ends. */
+  let presentedWorldLoad: number | null = null;
   let worldSceneAssetGuid: string | null = null;
   // A world load's model and foliage instances compile in its warm-up, under final lighting, not as they publish.
   // The editor's blocking load holds while its generation is current, Play's while its scene load is.
@@ -699,7 +731,7 @@ function initializeEngine(
       if (id === "world") {
         endStartingDraw();
         releaseStaged();
-        if (!superseded) endTextureHandover();
+        if (!superseded) { endTextureHandover(); settleWorldShown(); }
       }
       pendingPresentations.delete(id);
       pending.timer.cancel();
@@ -1045,13 +1077,42 @@ function initializeEngine(
   let stepRepeated = false;
   /** Debug (`renderreset idle`): until then the view renders nothing, so the GPU idles with no resource changed. */
   let idleUntil = 0;
+  /**
+   * Play: the loaded world waits under its cover for the pose its game begins with, so a frame drawn now would take the
+   * shown picture (a loading screen its game already removed) away with no world in its place. A blocking load started in
+   * Begin Play keeps the game from beginning, and has a loading screen of its own to draw, so the picture waits only
+   * before and after it.
+   */
+  const holdsPictureForWorld = () => worldCover !== null && !worldLoading && !sceneStreamingPaused &&
+    !(worldCover.begun && appliedSnapshotIdentity) && performance.now() < worldCover.holdUntil && !worldLayersLoading();
+  const worldLayersLoading = () => {
+    for (const layerId of worldCover?.layers ?? []) if (layerLoads.get(layerId)?.ready === false) return true;
+    return false;
+  };
+  /**
+   * Starts the guard's time, as the last thing known to keep the game from beginning ends: the world or a layer of its
+   * Scene presented, a blocking load settled, or the page, whose game stood still while hidden, shows again.
+   */
+  const holdPictureForWorld = () => {
+    if (worldCover && !worldLoading) worldCover.holdUntil = performance.now() + WORLD_COVER_GUARD_MS;
+  };
+  /**
+   * A Scene Layer went while the world is still covered. It may be the loading screen, of a game that took longer than the
+   * guard to load: the picture is held anew, before a frame draws without it (during a blocking load, from that load's
+   * end). Not when a lost context took the picture.
+   */
+  const holdPictureOfRemovedLayer = () => {
+    if (worldCover?.holdUntil !== -Infinity) holdPictureForWorld();
+  };
   const shouldRenderFrame = (now: number, loadingFrame?: boolean) => {
     if (now < idleUntil) return false;
     // Debug (`gpuprobe serial`): the probe renders its frames one at a time, each after the GPU finished the last.
     if (existingGpuProbe(engine)?.holding) return false;
     noteFrameDemand();
     return (worldLoading || runtimeScalability?.canPresent !== false) && !rttPresent?.isPresenting() && ((loadingFrame ?? hasLoadingFrame()) || (hasReadyContent() &&
-      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now, performance.now()) : scheduler.shouldRender(now, false, performance.now()))));
+      (hasPendingOwners() ? scheduler.shouldRenderReadyOwners(now, performance.now()) : scheduler.shouldRender(now, false, performance.now())))) &&
+      // Last, so the scheduler still reads each check, and takes the time held here for no long frame.
+      !holdsPictureForWorld();
   };
   /** Whether this view's canvas had a layout box at its last admission. */
   let laidOut = true;
@@ -1788,6 +1849,8 @@ function initializeEngine(
         // pixels instead, but not the world, nor a World Layer Component in it.
         enlargedPixels: (worldHost) => pixelatedUpscaling(playOutput) && (worldHost || lockedNativeScale === 1),
         isLayerReady: (layerId) => layerLoads.get(layerId)?.ready !== false,
+        isLayerHidden: layerHidden,
+        takesInput: layerTakesInput,
         // The Scene Layer post-processing passes' Scene follows the world's settings and keeps full quality, as layer Scenes do.
         preparePostProcessScene: (layerScene) => {
           followSceneRenderSettings(layerScene, scene);
@@ -1861,7 +1924,7 @@ function initializeEngine(
   };
   const overlayPointerState = createOverlayPointerState();
   const joysticks = new Joystick2DInput(
-    id => layerLoads.get(id)?.ready === false ? undefined : sceneLayerCompositor?.layers().find(layer => layer.layerId === id),
+    id => !layerTakesInput(id) ? undefined : sceneLayerCompositor?.layers().find(layer => layer.layerId === id),
     pointerCanvas,
     (controlId, value) => options.onTouchAxis?.(controlId, value),
   );
@@ -1872,8 +1935,14 @@ function initializeEngine(
     event => { options.onSceneLayerControl?.(event); scheduler.invalidate("selection"); },
     canvas,
     options.onSceneLayerFocusNavigate,
+    layerTakesInput,
   );
   onRollback(() => uiControls.reset());
+  /** Lets go of every stick and control the player can no longer use: each frame, and at once where frames wait or a layer goes. */
+  const refreshLayerInput = () => {
+    joysticks.refresh();
+    uiControls.refresh();
+  };
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
   onRollback(() => overlayLayouts.dispose());
   const playCursor = options.playMode ? attachPlayCursor(canvas) : null;
@@ -2927,10 +2996,12 @@ function initializeEngine(
       // Likewise its textures: the handed-over ones it did not lease are flushed.
       endTextureHandover();
     }
+    if (!pending.owner || worldCover?.layers.has(pending.owner.layerId)) holdPictureForWorld();
     pending.resolve();
   }
-  function acknowledgeFrameCopy(owners = [...frameOwners], receipt = pendingPerformanceReceipt, copyMs = 0, frameReport = pendingFrameReportReceipt) {
+  function acknowledgeFrameCopy(owners = [...frameOwners], receipt = pendingPerformanceReceipt, copyMs = 0, frameReport = pendingFrameReportReceipt, showsWorldLoad = frameShowsWorldLoad) {
     presentationStats.copied += 1;
+    if (showsWorldLoad !== null) presentedWorldLoad = showsWorldLoad;
     frameReportFeed.complete(frameReport, loadGeneration);
     if (receipt) performanceFeed.complete(receipt, copyMs, performance.now(), loadGeneration);
     if (!frameWasLoading) framePresented = true;
@@ -3154,6 +3225,7 @@ function initializeEngine(
     frameCopyReady = false;
     pendingPerformanceReceipt = null;
     pendingFrameReportReceipt = null;
+    frameShowsWorldLoad = null;
     frameOwners.clear();
     const measurePhases = framePhaseLeaseFrames > 0 || performanceFeed.active;
     if (framePhaseLeaseFrames > 0) framePhaseLeaseFrames--;
@@ -3368,14 +3440,22 @@ function initializeEngine(
       // its output and then turned incoherent (readiness changed during the draw) shows that whole frame instead
       // (`registered-view-admission.ts`).
       if (!coherentFrame && !worldDrewOutput && registeredView) holdPresentedImage(engine, registeredView);
-      if (worldCover) {
-        // Under the cover the world only draws: the layers, a loading screen among them, show over the clear colour, as in
-        // the loading frames before.
-        if (worldCover.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
-        else if (coherentFrame) engine.clear(scene.clearColor, true, true, true);
+      if (worldCover?.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
+      if (worldLayersHidden()) {
+        // The Scene's own layers draw with its world, where neither shows: the clear takes both.
+        if (sceneLayerCompositor && !layersHidden) {
+          enterDrawPass(engine, "layers", true);
+          try {
+            sceneLayerCompositor.renderHidden(presentingLayers, (layerId, draw, fallback) => drawOwner(`layer:${layerId}`, draw, fallback));
+          } finally {
+            leaveDrawPass(engine);
+          }
+        }
+        // The other layers, a loading screen among them, show over the clear colour. Also in a frame found incoherent once
+        // the world had drawn its output, which may reach the canvas.
+        if (coherentFrame || worldDrewOutput) engine.clear(scene.clearColor, true, true, true);
       }
-      joysticks.refresh();
-      uiControls.refresh();
+      refreshLayerInput();
       if (sceneLayerCompositor && !layersHidden) {
         enterDrawPass(engine, "layers", true);
         try {
@@ -3407,11 +3487,13 @@ function initializeEngine(
       // depth and stencil before they read them leaves nothing the next frame reads (`backbuffer-invalidate.ts`).
       if (options.playMode && !rttPresent && sceneLayerCompositor && !layersHidden && sceneLayerCompositor.depthClears)
         invalidateBackbufferDepthStencil(engine);
+      frameShowsWorldLoad = worldLoading || worldCover ? null : worldLoadId;
       if (rttPresent) {
+        const showsWorldLoad = frameShowsWorldLoad;
         const owners = [...frameOwners];
         const copyStart = profileReceipt ? performance.now() : 0;
         void rttPresent.blit().then(() => {
-          acknowledgeFrameCopy(owners, profileReceipt, profileReceipt ? performance.now() - copyStart : 0, frameReportReceipt);
+          acknowledgeFrameCopy(owners, profileReceipt, profileReceipt ? performance.now() - copyStart : 0, frameReportReceipt, showsWorldLoad);
         }, (error: unknown) => {
           if (frameReportReceipt) frameReportFeed.cancel(`Frame presentation failed: ${String(error)}`);
           if (!owners.length && !disposed) console.warn(`[render] RTT presentation failed: ${String(error)}`);
@@ -3487,13 +3569,24 @@ function initializeEngine(
   };
   const presentationObserver = engine.onEndFrameObservable.add(() => {
     if (presentationStats.attempted === attemptedAtFrameEnd) {
-      const standsStill = contextLost || !laidOut || !hasReadyContent() ||
+      // The picture held for the world stands still, but the game may tick next: it must not read a stick that is gone.
+      const holds = holdsPictureForWorld();
+      if (holds) refreshLayerInput();
+      const standsStill = contextLost || !laidOut || !hasReadyContent() || holds ||
         (registeredView !== null && !registeredViewIsEnabled(registeredView));
       scheduler.noteUndrawnFrame(engine.getDeltaTime(), standsStill);
     }
     attemptedAtFrameEnd = presentationStats.attempted;
     snapshotAdmitted = false;
     if (!registeredView && !rttPresent && frameCopyReady) acknowledgeFrameCopy();
+    if (presentedWorldLoad !== null) {
+      if (presentedWorldLoad === worldLoadId && !worldShownSettled) {
+        settleWorldShown();
+        // The Scene's own layers take input from here on: an edit the game opened in one of them opens.
+        refreshLayerInput();
+      }
+      presentedWorldLoad = null;
+    }
     if (framePresented) {
       if (pictureRequests.length) {
         const shown = registeredView && viewPresentedDirectly(engine, registeredView) ? engine.getRenderingCanvas() : canvas;
@@ -3613,7 +3706,10 @@ function initializeEngine(
   const onVisibility = () => {
     const hidden = document.visibilityState === "hidden";
     // Shown again: the first game frame carries no elapsed time (the game did not run while hidden).
-    if (!hidden && !scheduler.gateState().documentVisible) gameFrames?.resetClock();
+    if (!hidden && !scheduler.gateState().documentVisible) {
+      gameFrames?.resetClock();
+      holdPictureForWorld();
+    }
     // The system may drop a hidden page's canvas: the first frame shown again is submitted whatever it repeats.
     repeatedFrames?.release();
     scheduler.setDocumentVisible(!hidden);
@@ -3630,6 +3726,8 @@ function initializeEngine(
     repeatedFrames?.release();
     if (disposed) return;
     contextLost = true;
+    // The picture is gone with the context: nothing is left to hold.
+    if (worldCover) worldCover.holdUntil = -Infinity;
     framePhase?.wake();
     framePacing?.retime();
     stubWebGlDraws(engine, false);
@@ -3683,7 +3781,7 @@ function initializeEngine(
     options,
     pointerCanvas,
     sceneLayerCompositor,
-    layerLoads,
+    layerTakesInput,
     overlayLayouts,
     acceptsGameInput,
     joysticks,
@@ -3805,6 +3903,7 @@ function initializeEngine(
       runtimeScalability?.dispose();
       loadGeneration += 1;
       cancelPresentation(new Error("Scene loading was disposed."));
+      settleWorldShown();
       engine.onContextLostObservable.remove(contextLostObserver);
       engine.onContextRestoredObservable.remove(contextRestoredObserver);
       engine.onEndFrameObservable.remove(presentationObserver);
@@ -4235,7 +4334,10 @@ function initializeEngine(
         worldSceneAssetGuid = command.sceneAssetGuid;
         postProcessParameters.clear();
         worldLoading = true;
-        worldCover = options.playMode ? { sceneLoadId: command.sceneLoadId, begun: false } : null;
+        worldCover = options.playMode ? { sceneLoadId: command.sceneLoadId, begun: false, holdUntil: 0, layers: new Set() } : null;
+        // Whoever waited for the load this one replaces waits no longer.
+        settleWorldShown();
+        worldShownSettled = false;
         firstDraws?.pause();
         const sceneLoadId = command.sceneLoadId;
         instanceCompileHold = () => worldLoading && sceneLoadId === worldLoadId;
@@ -4262,6 +4364,7 @@ function initializeEngine(
       }
       if (command.type === "sceneLoadFailed" && command.sceneLoadId === worldLoadId) {
         worldCover = null;
+        settleWorldShown();
         instanceCompileHold = null;
         releaseStaged();
         endTextureHandover();
@@ -4275,6 +4378,11 @@ function initializeEngine(
         }
       }
       if (command.type === "sceneLayerCreate") {
+        // Those made once the world presented, in Begin Play, are none the game waits for.
+        if (command.ownerSceneGuid !== null && command.ownerSceneGuid === worldSceneAssetGuid) {
+          worldLayers.add(command.layerId);
+          if (worldLoading) worldCover?.layers.add(command.layerId);
+        }
         const layer = sceneLayerCompositor?.create(command);
         // Layers follow the world view's project settings (Water) but keep full
         // quality whatever the tier (`pinFullRenderQuality`).
@@ -4300,7 +4408,10 @@ function initializeEngine(
         particleService?.retireSlots((slotId) => sceneLayerCompositor?.layerIdForSlot(slotId) === command.layerId);
         cancelPresentation(new Error("SceneLayer was removed."), `layer:${command.layerId}`);
         layerLoads.delete(command.layerId);
+        worldLayers.delete(command.layerId);
         sceneLayerCompositor?.remove(command.layerId);
+        holdPictureOfRemovedLayer();
+        refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -4312,10 +4423,13 @@ function initializeEngine(
           overlayLayouts.remove(layerId);
           cancelPresentation(new Error("SceneLayer was removed."), `layer:${layerId}`);
           layerLoads.delete(layerId);
+          worldLayers.delete(layerId);
         }
         particleService?.retireSlots((slotId) => { const layerId = sceneLayerCompositor?.layerIdForSlot(slotId); return layerId != null && !hosted(layerId); });
         for (const slotId of [...pendingOverlayAssign.keys()]) if (!hosted(sceneLayerCompositor?.layerIdForSlot(slotId))) pendingOverlayAssign.delete(slotId);
         sceneLayerCompositor?.clear(true);
+        holdPictureOfRemovedLayer();
+        refreshLayerInput();
         syncPlayComposition();
         scheduler.invalidate("snapshot");
       }
@@ -4678,6 +4792,7 @@ function initializeEngine(
       return { accepted: true };
     },
     setSceneStreamingPaused: (paused: boolean) => {
+      if (sceneStreamingPaused && !paused) holdPictureForWorld();
       sceneStreamingPaused = paused;
       applyPause();
     },
@@ -5201,6 +5316,8 @@ function initializeEngine(
       framePacing?.retime();
       return promise;
     }),
+    whenWorldShown: (sceneLoadId) => !options.playMode || disposed || worldShownSettled || sceneLoadId !== worldLoadId
+      ? Promise.resolve() : new Promise<void>((resolve) => { worldShownWaiters.push(resolve); }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),
     resetAudioSession: () => {
       audioService?.resetSession();

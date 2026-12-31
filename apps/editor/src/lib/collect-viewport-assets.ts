@@ -9,7 +9,7 @@ import {
   materialInstanceTextureGuidsFromScenes,
   modelSlotMaterialGuidsFromPayloads,
   postProcessTextureGuidsFromScenes,
-  textureGuidsFromPlayPayloads,
+  textureGuidsFromPayloads,
 } from "./play-content";
 import { fontGuidsForSceneRepresentation, fontMsdfMapsFromPairs } from "./play-fonts";
 import { sceneViewportRequiredAssets } from "./scene-viewport-assets";
@@ -17,25 +17,25 @@ import { sceneViewportRequiredAssets } from "./scene-viewport-assets";
 /** The document actions a viewport's assets are read with. */
 export type ViewportAssetCollectors = Pick<
   DocumentContextValue,
-  | "collectPlaySpritePayloads"
-  | "collectPlayWaterContent"
-  | "collectPlayRenderTargets"
-  | "collectPlayTilemapContent"
-  | "collectPlayTextureBytes"
-  | "collectPlayTexturePixelSizes"
-  | "collectPlayFontFacetypeBytes"
-  | "collectPlayAreaEmissions"
-  | "collectPlayFontMsdfPair"
-  | "collectPlayFontFaceEntries"
-  | "collectPlayFontCssStacks"
-  | "collectPlayModelBytes"
-  | "collectPlayModelPayloads"
-  | "collectPlayMaterialLibrary"
+  | "collectEditorSpritePayloads"
+  | "collectEditorWaterContent"
+  | "collectEditorRenderTargets"
+  | "collectEditorTilemapContent"
+  | "collectEditorTextureBytes"
+  | "collectEditorTexturePixelSizes"
+  | "collectEditorFontFacetypeBytes"
+  | "collectEditorAreaEmissions"
+  | "collectEditorFontMsdfPair"
+  | "collectEditorFontFaceEntries"
+  | "collectEditorFontCssStacks"
+  | "collectEditorModelBytes"
+  | "collectEditorModelPayloads"
+  | "collectEditorMaterialLibrary"
   | "getOpenDocuments"
 >;
 
 /** `ViewportAssets` as the engine installs them (`setMeshAssets`), with the project's font stacks. */
-export function viewportMeshAssets(assets: ViewportAssets, fontCss: ReturnType<DocumentContextValue["collectPlayFontCssStacks"]>) {
+export function viewportMeshAssets(assets: ViewportAssets, fontCss: ReturnType<DocumentContextValue["collectEditorFontCssStacks"]>) {
   return {
     spritePayloads: assets.sprites,
     tilemaps: assets.tileContent.tilemaps,
@@ -140,18 +140,18 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
   const { materials: requiredMaterialGuids, textures: prefetchedTextureGuids } = requiredMaterialsAndTextures(
     required, catalog, [...settingsTextures, ...componentTextures], named.get("AreaEmission") ?? []);
   const readTextures = (guids: readonly string[]) =>
-    collectors.collectPlayTextureBytes(new Map(), new Map(), guids, undefined, false, editorLod, preserveSourceGuids);
+    collectors.collectEditorTextureBytes(new Map(), new Map(), guids, undefined, false, editorLod, preserveSourceGuids);
 
-  const spritesWork = started(collectors.collectPlaySpritePayloads(scene));
-  const tileContentWork = started(collectors.collectPlayTilemapContent(scene));
-  const watersWork = started(collectors.collectPlayWaterContent(required));
-  const renderTargetsWork = started(collectors.collectPlayRenderTargets(required));
-  const modelBytesWork = started(collectors.collectPlayModelBytes(scene, [], required));
-  const modelPayloadsWork = started(collectors.collectPlayModelPayloads(scene));
+  const spritesWork = started(collectors.collectEditorSpritePayloads(scene));
+  const tileContentWork = started(collectors.collectEditorTilemapContent(scene));
+  const watersWork = started(collectors.collectEditorWaterContent(required));
+  const renderTargetsWork = started(collectors.collectEditorRenderTargets(required));
+  const modelBytesWork = started(collectors.collectEditorModelBytes(scene, [], required));
+  const modelPayloadsWork = started(collectors.collectEditorModelPayloads(scene));
   const materialsWork = started(
     !hasOpenModelOrWater
-      ? collectors.collectPlayMaterialLibrary(scene, [], requiredMaterialGuids)
-      : Promise.all([modelPayloadsWork, watersWork]).then(([payloads, waterContent]) => collectors.collectPlayMaterialLibrary(
+      ? collectors.collectEditorMaterialLibrary(scene, [], requiredMaterialGuids)
+      : Promise.all([modelPayloadsWork, watersWork]).then(([payloads, waterContent]) => collectors.collectEditorMaterialLibrary(
           scene,
           [],
           [...modelSlotMaterialGuidsFromPayloads(payloads), ...[...waterContent.values()].flatMap((water) => water.materialGuid ? [water.materialGuid] : [])],
@@ -160,23 +160,23 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
   const prefetchedTexturesWork = prefetchedTextureGuids.length > 0 ? started(readTextures(prefetchedTextureGuids)) : null;
   const texturesWork = started(Promise.all([spritesWork, tileContentWork, materialsWork]).then(async ([spritePayloads, tiles, materialLibrary]) => {
     const extraTextureGuids = [...settingsTextures, ...materialLibrary.textureGuids, ...componentTextures];
-    const pixelSizes = () => collectors.collectPlayTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids);
+    const pixelSizes = () => collectors.collectEditorTexturePixelSizes(spritePayloads, tiles.tilesets, extraTextureGuids);
     if (!prefetchedTexturesWork) {
-      const bytes = await collectors.collectPlayTextureBytes(spritePayloads, tiles.tilesets, extraTextureGuids, undefined, false, editorLod, preserveSourceGuids);
+      const bytes = await collectors.collectEditorTextureBytes(spritePayloads, tiles.tilesets, extraTextureGuids, undefined, false, editorLod, preserveSourceGuids);
       return { bytes, pixelSizes: pixelSizes() };
     }
     const prefetched = await prefetchedTexturesWork;
-    const wanted = new Set<string>([...textureGuidsFromPlayPayloads(spritePayloads, tiles.tilesets), ...extraTextureGuids]);
+    const wanted = new Set<string>([...textureGuidsFromPayloads(spritePayloads, tiles.tilesets), ...extraTextureGuids]);
     const bytes = new Map([...prefetched].filter(([guid]) => wanted.has(guid)));
     const prefetchedSet = new Set(prefetchedTextureGuids);
     const missing = [...wanted].filter((guid) => guid && !prefetchedSet.has(guid));
     if (missing.length > 0) for (const [guid, data] of await readTextures(missing)) bytes.set(guid, data);
     return { bytes, pixelSizes: pixelSizes() };
   }));
-  const fontFacetypeWork = started(collectors.collectPlayFontFacetypeBytes(scene));
-  const areaEmissionsWork = started(collectors.collectPlayAreaEmissions([scene]));
-  const msdfWork = started(collectors.collectPlayFontMsdfPair(scene));
-  const fontFaceEntriesWork = started(collectors.collectPlayFontFaceEntries(bitmapFonts));
+  const fontFacetypeWork = started(collectors.collectEditorFontFacetypeBytes(scene));
+  const areaEmissionsWork = started(collectors.collectEditorAreaEmissions([scene]));
+  const msdfWork = started(collectors.collectEditorFontMsdfPair(scene));
+  const fontFaceEntriesWork = started(collectors.collectEditorFontFaceEntries(bitmapFonts));
   /** The first failure in this order is the one reported. */
   const step = async <T>(work: Promise<T>): Promise<T> => {
     const result = await work;
@@ -203,7 +203,7 @@ export async function collectViewportAssets(scene: SerializedScene, options: Vie
 
 /**
  * The Materials and Textures of the closure `required` to read ahead. A Texture that only a Class's graph or an area
- * light's emission names is left out: the view does not draw a graph's assets, and `collectPlayAreaEmissions` reads an
+ * light's emission names is left out: the view does not draw a graph's assets, and `collectEditorAreaEmissions` reads an
  * emission's prepared pixels. `pictures` are the Textures the scene names to draw. A Texture left out that a Material
  * turns out to sample is read after the Materials, as any other.
  */

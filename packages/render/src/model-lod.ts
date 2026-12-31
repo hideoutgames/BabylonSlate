@@ -808,7 +808,7 @@ export function levelBusyGroups(template: Mesh, request: () => Promise<ModelLodS
  */
 function levelIsReady(this: Mesh, completeCheck = false): boolean {
   const master = this.parent;
-  return Mesh.prototype.isReady.call(this, completeCheck, master instanceof Mesh && master.instances.length > 0);
+  return Mesh.prototype.isReady.call(this, completeCheck, master instanceof Mesh && master.hasInstances);
 }
 
 /** Gives `master` its generated `levels`, children it releases, which the Scene selector draws in its place. */

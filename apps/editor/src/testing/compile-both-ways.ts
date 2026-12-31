@@ -26,9 +26,9 @@ export async function compileBothWays(project: ProjectService, document: Project
     .map((asset) => JSON.parse(new TextDecoder().decode(files.get(asset.path!))) as ScriptBundleEntry);
   const playContent = createPlayContentService({
     documents: new DocumentService(), project, readAssetChunk: async () => null,
-    projectDocument: () => document, onPreviewScriptsCompiled: () => {},
+    projectDocument: () => document, onGameScriptsCompiled: () => {},
   });
-  const { bundles } = await playContent.collectPlayPreviewScripts(new Set(manifest.assets.map((asset) => asset.guid)));
+  const { bundles } = await playContent.compileGameScripts(new Set(manifest.assets.map((asset) => asset.guid)));
   const guidOf = (path: string) => project.registry?.getByPath(path)?.header.guid ?? path;
   const play = bundles.map(({ trustGatedNodes, ...script }): ScriptBundleEntry => {
     void trustGatedNodes;

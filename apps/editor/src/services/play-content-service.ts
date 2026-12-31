@@ -1,6 +1,6 @@
 import { assetLocations } from "../lib/asset-locations";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
-import { behaviourTreePlayDiagnostics } from "./behaviour-tree-play-diagnostics";
+import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 import {
   CODE_ASSET_TYPE,
   documentId,
@@ -31,6 +31,7 @@ import {
   mapBounded,
   normalizeModelPayload,
   refreshStaleTilemaps,
+  sceneComponentAssetGuids,
   type EditorTextureLod,
   type IndexedAsset,
   type ModelPayload,
@@ -72,6 +73,7 @@ import { createAppSettingsStore } from "@haptic/vfs";
 import { collectAreaEmissions } from "../lib/collect-area-emissions";
 import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "../lib/collect-gpu-texture-bytes";
 import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
+import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
@@ -86,21 +88,18 @@ import {
   collectSubsystemClassesForPalette,
   typeSchemasFromGraphAssets,
 } from "../lib/logic-graph-document";
-import { attenuationCurveGuids, createPlayAudioSourceLoader, playAudioLibraryFromAssets } from "../lib/play-audio";
+import { attenuationCurveGuids, createAudioSourceLoader, audioLibraryFromAssets } from "../lib/play-audio";
 import {
   collectAnimGraphCompileDocuments,
-  collectPlayScriptDocuments,
+  collectGameScriptDocuments,
   COLLECTOR_READS,
   materialClosureFromGuids,
-  modelAssetGuidsFromScene,
-  modelGuidsForPlayRetarget,
-  playMaterialGuidsFromSources,
-  playSpritePayloadsFromGuids,
-  playTilemapPayloadsFromGuids,
-  playTilesetPayloadsFromGuids,
-  spriteAssetGuidsFromScene,
-  textureGuidsFromPlayPayloads,
-  tilemapAssetGuidsFromScene,
+  modelGuidsForRetarget,
+  materialGuidsFromSources,
+  spritePayloadsFromGuids,
+  tilemapPayloadsFromGuids,
+  tilesetPayloadsFromGuids,
+  textureGuidsFromPayloads,
   tilesetGuidsFromTilemaps,
   type PlayAnimGraphEntry,
 } from "../lib/play-content";
@@ -116,6 +115,7 @@ import {
   knownClassIdSet,
   uniqueMemberSymbols,
 } from "./graph-validation";
+import { graphDiagnosticsModule } from "./open-graph-checks";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
 import { graphCompileInputs } from "./graph-compile-inputs";
@@ -130,6 +130,10 @@ import {
   GraphScriptCompileCache,
   type GraphCompileDocument,
 } from "./script-compiler";
+
+// The editor's own checks, loaded with the first compile or Play, out of the Homepage's preload.
+const scriptDiagnosticsModule = loadedModule(() => import("../lib/script-graph-diagnostics"));
+const contentDiagnosticsModule = loadedModule(() => import("../lib/content-diagnostics"));
 
 /** Fast 64-bit two-lane FNV-1a hex digest (zero BigInt allocations) for collision-resistant validation catalog keys. */
 function fnv1a64(value: string): string {
@@ -152,8 +156,8 @@ function fnv1a64(value: string): string {
 /** Every document kind `graphSignatureOf` reads: Classes, Animation Graphs, Code, and the asset catalogs they compile against. */
 export const GRAPH_SIGNATURE_KINDS = ["graph", "anim-graph-3d", "anim-graph-2d", "code", "global-event", "save-game", "input-action", "input-axis", "data-definition", "data-tree", "structure", "enum"] as const;
 
-/** How a Play compile differs from the default editor compile. */
-export type PlayScriptCompileOptions = {
+/** How one compile of the game's scripts differs from another. */
+export type GameScriptCompileOptions = {
   /** A Simulation compiles Class graphs and Animation Object graphs with the probes its graph debugger reads. */
   traceExecution?: boolean;
   /**
@@ -187,8 +191,8 @@ export interface PlayContentServiceOptions {
   readAssetChunk: (path: string, chunkId: string) => Promise<Uint8Array | null>;
   /** The open project's settings and scene list, read when a loader runs. */
   projectDocument: () => ProjectDocument | null;
-  /** A whole-project Play compile finished; the owner records the open graphs' signature it compiled. */
-  onPreviewScriptsCompiled: (signature: string) => void;
+  /** A whole-project compile of the game's scripts finished; the owner records the open graphs' signature it compiled. */
+  onGameScriptsCompiled: (signature: string) => void;
 }
 
 export type PlayContentService = ReturnType<typeof createPlayContentService>;
@@ -284,8 +288,8 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
 }
 
 /**
- * Play and export content collection, without React: the `collectPlay*`
- * loaders (open tabs override saved documents), Class / Animation Graph script
+ * Play, export and editor content collection, without React: the `collectEditor*`
+ * loaders of the viewports, previews and bakes (open tabs override saved documents), Class / Animation Graph script
  * compilation with its codegen cache, and the compile signatures that decide
  * when open graphs need Compile. `DocumentProvider` creates one and exposes its
  * functions as actions; each keeps its identity for the service's lifetime.
@@ -355,7 +359,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   /**
    * Compile on Save: warm the codegen cache for open Class and Animation
    * Graphs only, with editor Play's options, and return their signature, which
-   * the caller records as compiled. Play still runs `collectPlayPreviewScripts`
+   * the caller records as compiled. Play still runs `compileGameScripts`
    * for its closure and reuses each graph whose compile key matches.
    */
   const compileOpenGraphs = async (tags: ProjectDocument["settings"]["tags"] | undefined): Promise<string> => {
@@ -467,7 +471,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ]),
     );
     const parentOf = registryClassParentLookup(projectService.registry);
-    return collectPlayScriptDocuments(documents, headers, parentOf);
+    return collectGameScriptDocuments(documents, headers, parentOf);
   };
 
   /**
@@ -619,8 +623,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       stale.set(path, { document, hash, checked: { id: documentId(ref), ref, content: document as OpenDocument["content"], layout: null, dirty: false } });
     }
     if (stale.size > 0) {
-      // Loaded with the first Play, as the content checks are.
-      const { openGraphDiagnostics } = await import("./open-graph-diagnostics");
+      // Loaded with the first compile or Play; the open graphs' check, which shares them, may have loaded them already.
+      const { openGraphDiagnostics } = await graphDiagnosticsModule();
       const checks = await openGraphDiagnostics([...stale.values()].map((entry) => entry.checked), { open: openDocuments, project: projectService, projectDocument });
       for (const { path, rows } of checks) {
         const { document, hash } = stale.get(path)!;
@@ -634,7 +638,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 
-  const collectEditorUtilityScripts = async (): Promise<
+  const compileEditorUtilityScripts = async (): Promise<
     ScriptBundleEntry[]
   > => {
     const assets = projectService.registry?.list() ?? [];
@@ -706,7 +710,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
   };
 
-  const collectPlayPreviewScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: PlayScriptCompileOptions): Promise<{
+  const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{
     bundles: ScriptBundleEntry[];
     diagnostics: Diagnostic[];
   }> => {
@@ -726,7 +730,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const codeDocuments = await loadCodeDocuments(requiredGuids, openDocuments, strict, stored);
     // Behaviour Trees are checked as their editor checks them. Play checks its closure's trees in `checkPlayContent`:
     // these scripts stay cached while a tree changes.
-    const treeDiagnostics = requiredGuids ? [] : await behaviourTreePlayDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
+    const treeDiagnostics = requiredGuids ? [] : await behaviourTreeGameDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
       openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path), knownClassLookup(projectService.registry?.list() ?? []));
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: treeDiagnostics };
@@ -816,7 +820,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
     // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
     // the warnings about components that need each other stay in the editor.
-    const { classAssetLabels, scriptGraphRows } = await import("../lib/script-graph-diagnostics");
+    const { classAssetLabels, scriptGraphRows } = await scriptDiagnosticsModule();
     const catalogs = {
       parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
@@ -892,11 +896,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     bundles.push(...code.bundles);
     diagnostics.push(...code.diagnostics, ...treeDiagnostics);
     // `openDocuments` are the tabs the compile read, so an edit made while it loaded files stays uncompiled.
-    if (!requiredGuids) options.onPreviewScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
+    if (!requiredGuids) options.onGameScriptsCompiled(graphSignatureOf(options.projectDocument()?.settings.tags, openDocuments));
     return { bundles, diagnostics };
   };
 
-  const loadPlayAssetContent = async (
+  const loadAssetContent = async (
     kind:
       | AnimGraphDocumentKind
       | "behaviour-tree"
@@ -977,7 +981,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
   };
 
-  const collectPlaySpritePayloads = async (
+  const collectEditorSpritePayloads = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, SpritePayload>> => {
@@ -988,43 +992,43 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((asset) => [asset.header.guid, asset]),
     );
     const needed = [...new Set([
-      ...spriteAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => spriteAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Sprite"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Sprite")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
-    const loaded = await loadedInOrder(needed, (asset) => loadPlayAssetContent("sprite", asset.path));
-    return playSpritePayloadsFromGuids(
+    const loaded = await loadedInOrder(needed, (asset) => loadAssetContent("sprite", asset.path));
+    return spritePayloadsFromGuids(
       [...loaded.keys()],
       (guid) => loaded.get(guid) ?? null,
       (textureGuid) => texturePixelSizeFromHeader(projectService.registry?.getByGuid(textureGuid)),
     );
   };
 
-  const collectPlayWaterContent = async (requiredGuids?: ReadonlySet<string>): Promise<Map<string, WaterDefinition>> => {
+  const collectEditorWaterContent = async (requiredGuids?: ReadonlySet<string>): Promise<Map<string, WaterDefinition>> => {
     const waters = new Map<string, WaterDefinition>();
     const assets = (projectService.registry?.list() ?? [])
       .filter((asset) => asset.header.type === "Water" && (!requiredGuids || requiredGuids.has(asset.header.guid)));
     for (const [guid, content] of await loadedInOrder(assets.map((asset) => ({ guid: asset.header.guid, asset })),
-      (asset) => loadPlayAssetContent("water", asset.path))) {
+      (asset) => loadAssetContent("water", asset.path))) {
       waters.set(guid, normalizeWaterDefinition(content));
     }
     return waters;
   };
 
-  const collectPlayRenderTargets = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorRenderTargets = async (requiredGuids?: ReadonlySet<string>) => {
     const renderTargets = new Map<string, RenderTargetPayload>();
     const renderTargetTextures = new Map<string, RenderTargetTexturePayload>();
     const assets = (projectService.registry?.list() ?? []).filter((asset) =>
       (asset.header.type === "RenderTarget" || asset.header.type === "RenderTargetTexture") &&
       (!requiredGuids || requiredGuids.has(asset.header.guid)));
     for (const [guid, content] of await loadedInOrder(assets.map((asset) => ({ guid: asset.header.guid, asset })),
-      (asset) => loadPlayAssetContent(asset.header.type === "RenderTarget" ? "render-target" : "render-target-texture", asset.path))) {
+      (asset) => loadAssetContent(asset.header.type === "RenderTarget" ? "render-target" : "render-target-texture", asset.path))) {
       if (projectService.registry?.getByGuid(guid)?.header.type === "RenderTarget") renderTargets.set(guid, normalizeRenderTargetPayload(content));
       else renderTargetTextures.set(guid, normalizeRenderTargetTexturePayload(content));
     }
     return { renderTargets, renderTargetTextures };
   };
 
-  const collectPlayTilemapContent = async (
+  const collectEditorTilemapContent = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<{
@@ -1043,18 +1047,18 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((asset) => [asset.header.guid, asset]),
     );
     const loadedMaps = await loadedInOrder([...new Set([
-      ...tilemapAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => tilemapAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Tilemap"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Tilemap")),
     ])].flatMap((guid) => { const asset = tilemapsByGuid.get(guid); return asset ? [{ guid, asset }] : []; }),
-    (asset) => loadPlayAssetContent("tilemap", asset.path));
-    const tilemaps = playTilemapPayloadsFromGuids(
+    (asset) => loadAssetContent("tilemap", asset.path));
+    const tilemaps = tilemapPayloadsFromGuids(
       [...loadedMaps.keys()],
       (guid) => loadedMaps.get(guid) ?? null,
     );
     const loadedSets = await loadedInOrder([...new Set(tilesetGuidsFromTilemaps(tilemaps))]
       .flatMap((guid) => { const asset = tilesetsByGuid.get(guid); return asset ? [{ guid, asset }] : []; }),
-    (asset) => loadPlayAssetContent("tileset", asset.path));
-    const tilesets = playTilesetPayloadsFromGuids(
+    (asset) => loadAssetContent("tileset", asset.path));
+    const tilesets = tilesetPayloadsFromGuids(
       [...loadedSets.keys()],
       (guid) => loadedSets.get(guid) ?? null,
     );
@@ -1062,14 +1066,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return { tilemaps: refreshStaleTilemaps(tilemaps, tilesets), tilesets };
   };
 
-  const collectPlayAreaEmissions = async (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs = false) => collectAreaEmissions({
+  const collectEditorAreaEmissions = async (scenes: readonly (SerializedScene | null | undefined)[], includeGraphs = false) => collectAreaEmissions({
     assets: projectService.registry?.list() ?? [], scenes,
     graphs: includeGraphs ? (await loadProjectGraphDocuments()).map((entry) => entry.content) : undefined,
     readChunk: (path, id) => readAssetChunk(path, id),
     onDiagnostic: (message) => console.warn(message),
   });
 
-  const collectPlayTextureBytes = async (
+  const collectEditorTextureBytes = async (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids: readonly string[] = [],
@@ -1088,7 +1092,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       ? new Set([...(preserveSourceGuids ?? []), projectLut])
       : preserveSourceGuids;
     const guids = [
-      ...textureGuidsFromPlayPayloads(sprites, tilesets, spriteAnimations),
+      ...textureGuidsFromPayloads(sprites, tilesets, spriteAnimations),
       ...extraGuids,
     ];
     return collectGpuTextureBytes({
@@ -1113,7 +1117,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     });
   };
 
-  const collectPlayTexturePixelSizes = (
+  const collectEditorTexturePixelSizes = (
     sprites: ReadonlyMap<string, SpritePayload>,
     tilesets: ReadonlyMap<string, TilesetPayload>,
     extraGuids: readonly string[] = [],
@@ -1121,13 +1125,13 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   ): Map<string, { width: number; height: number }> => {
     const assets = projectService.registry?.list() ?? [];
     const guids = [
-      ...textureGuidsFromPlayPayloads(sprites, tilesets, spriteAnimations),
+      ...textureGuidsFromPayloads(sprites, tilesets, spriteAnimations),
       ...extraGuids,
     ];
     return texturePixelSizesFromHeaders(assets, guids);
   };
 
-  const collectPlayFontFacetypeBytes = async (
+  const collectEditorFontFacetypeBytes = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, Uint8Array>> => {
@@ -1139,7 +1143,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontMsdfPair = async (
+  const collectEditorFontMsdfPair = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ) => {
@@ -1151,7 +1155,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontFaceEntries = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorFontFaceEntries = async (requiredGuids?: ReadonlySet<string>) => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) => !requiredGuids || requiredGuids.has(asset.header.guid));
     return collectFontAssetEntries(
       workingAssetSources(assets),
@@ -1159,14 +1163,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
   };
 
-  const collectPlayFontCssStacks = () => {
+  const collectEditorFontCssStacks = () => {
     return collectFontCssStacks(
       workingAssetSources(projectService.registry?.list() ?? []),
       options.projectDocument()?.settings.fonts,
     );
   };
 
-  const collectPlayModelBytes = async (
+  const collectEditorModelBytes = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
     requiredGuids?: ReadonlySet<string>,
@@ -1180,10 +1184,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       asset.header.type === "Animation" && (!requiredGuids || requiredGuids.has(asset.header.guid))));
     const modelSkeletons = new Map(assets.filter((asset) => asset.header.type === "Model")
       .map((asset) => [asset.header.guid, normalizeModelPayload(asset.header.payload ?? {}).skeletonGuid] as const));
-    const models = [...new Set(modelGuidsForPlayRetarget(
+    const models = [...new Set(modelGuidsForRetarget(
       [
-        ...modelAssetGuidsFromScene(scene),
-        ...extraScenes.flatMap((entry) => modelAssetGuidsFromScene(entry)),
+        ...sceneComponentAssetGuids(scene, "Model"),
+        ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
       ],
       animationRows,
       modelSkeletons,
@@ -1196,7 +1200,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return bytes;
   };
 
-  const collectPlayModelPayloads = async (
+  const collectEditorModelPayloads = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
   ): Promise<Map<string, ModelPayload>> => {
@@ -1208,10 +1212,10 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     );
     const payloads = new Map<string, ModelPayload>();
     const models = [...new Set([
-      ...modelAssetGuidsFromScene(scene),
-      ...extraScenes.flatMap((entry) => modelAssetGuidsFromScene(entry)),
+      ...sceneComponentAssetGuids(scene, "Model"),
+      ...extraScenes.flatMap((entry) => sceneComponentAssetGuids(entry, "Model")),
     ])].flatMap((guid) => { const asset = byGuid.get(guid); return asset ? [{ guid, asset }] : []; });
-    const contents = await mapBounded(models, COLLECTOR_READS, ({ asset }) => loadPlayAssetContent("model", asset.path));
+    const contents = await mapBounded(models, COLLECTOR_READS, ({ asset }) => loadAssetContent("model", asset.path));
     for (const [index, { guid, asset }] of models.entries()) {
       payloads.set(guid, normalizeModelPayload(contents[index] ?? asset.header.payload ?? {}));
     }
@@ -1236,13 +1240,13 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return mapBounded(assets, COLLECTOR_READS, async (asset) => {
       const type = asset.header.type as InputAssetDefinition["type"];
       const content = payloads?.get(asset.header.guid) ??
-        await loadPlayAssetContent(type === "InputAction" ? "input-action" : "input-axis", asset.path);
+        await loadAssetContent(type === "InputAction" ? "input-action" : "input-axis", asset.path);
       if (!content) throw new PlaySourceError(`Unable to load input asset ${asset.header.name}`, [{ assetGuid: asset.header.guid }]);
       return { ...normalizeInputAssetPayload(type, content), guid: asset.header.guid, name: asset.header.name, type };
     });
   };
 
-  const collectPlayAudio = async (requiredGuids?: ReadonlySet<string>) => {
+  const collectEditorAudio = async (requiredGuids?: ReadonlySet<string>) => {
     const assets = (projectService.registry?.list() ?? []).filter((asset) => !requiredGuids || requiredGuids.has(asset.header.guid));
     const audioAssets = assets.filter((asset) =>
       ["Audio", "AudioMixer", "AudioChannel", "SoundAttenuation"].includes(
@@ -1259,7 +1263,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
               ? "sound-attenuation"
               : "audio";
       const content =
-        (await loadPlayAssetContent(kind, asset.path)) ?? asset.header.payload;
+        (await loadAssetContent(kind, asset.path)) ?? asset.header.payload;
       return {
         guid: asset.header.guid,
         type: asset.header.type,
@@ -1273,14 +1277,14 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     payloads.push(...await mapBounded(curveAssets, COLLECTOR_READS, async (asset) => ({
       guid: asset.header.guid,
       type: asset.header.type,
-      payload: (await loadPlayAssetContent("float-curve", asset.path)) ?? asset.header.payload,
+      payload: (await loadAssetContent("float-curve", asset.path)) ?? asset.header.payload,
     })));
     return {
-      library: playAudioLibraryFromAssets({
+      library: audioLibraryFromAssets({
         mixerGuid: options.projectDocument()?.settings.audio.audioMixerGuid ?? null,
         assets: payloads,
       }),
-      loadSourceBytes: createPlayAudioSourceLoader({
+      loadSourceBytes: createAudioSourceLoader({
         assets: audioAssets.map((asset, index) => ({
           guid: asset.header.guid,
           path: asset.path,
@@ -1293,7 +1297,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     };
   };
 
-  const collectPlayMaterialLibrary = async (
+  const collectEditorMaterialLibrary = async (
     scene?: SerializedScene | null,
     extraScenes: readonly SerializedScene[] = [],
     extraMaterialGuids: readonly string[] = [],
@@ -1320,11 +1324,11 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
               ? "material-instance"
               : null;
       if (!kind) return;
-      const content = await loadPlayAssetContent(kind, asset.path);
+      const content = await loadAssetContent(kind, asset.path);
       if (content) loaded.set(guid, content);
     };
     const needed = new Set(
-      playMaterialGuidsFromSources(
+      materialGuidsFromSources(
         [scene, ...extraScenes],
         extraMaterialGuids,
       ),
@@ -1374,12 +1378,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
   /**
    * Play's content checks (`PlayAssetSourceHost.checkContent`): every Scene, Scene Layer, Timeline Clip asset and raw
    * document of a Play closure, as the open document's Compiler Results checks it (`contentDiagnostics`), and every
-   * Behaviour Tree against its Blackboard (`behaviourTreePlayDiagnostics`). Each document's content rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
+   * Behaviour Tree against its Blackboard (`behaviourTreeGameDiagnostics`). Each document's content rows are kept per payload object and the catalogs they read, so a Play that reads the same documents
    * under the same Enums, Structures, Classes and Timeline Clips checks none of them again. The checks load with the first
    * Play, out of the Homepage's preload.
    */
   const checkPlayContent = async (documents: readonly PlayContentDocument[], values: RuntimeValueContext): Promise<Diagnostic[]> => {
-    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await import("../lib/content-diagnostics");
+    const { CONTENT_DIAGNOSTIC_TYPES, contentDiagnosticContextKey, contentDiagnostics, dataTreeKeyOfRows, projectContentDiagnosticContext } = await contentDiagnosticsModule();
     const registry = projectService.registry;
     // An Animation Graph's variable defaults are among its own checks (`checkAnimGraphDocuments`).
     const checked = documents.filter((document) => CONTENT_DIAGNOSTIC_TYPES.has(document.type) && !isAnimGraphAssetType(document.type));
@@ -1388,7 +1392,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const context = projectContentDiagnosticContext({ assets, openDocuments: [...documentService.getState().openDocuments.values()], values });
     const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
     const payloads = new Map(documents.map((document) => [document.path, document.payload]));
-    const treeDiagnostics = await behaviourTreePlayDiagnostics(
+    const treeDiagnostics = await behaviourTreeGameDiagnostics(
       documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
@@ -1412,23 +1416,23 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       compileCache.clear();
       animGraphChecks.clear();
     },
-    collectPlayPreviewScripts,
-    collectEditorUtilityScripts,
-    collectPlaySpritePayloads,
-    collectPlayWaterContent,
-    collectPlayRenderTargets,
-    collectPlayTilemapContent,
-    collectPlayAreaEmissions,
-    collectPlayTextureBytes,
-    collectPlayTexturePixelSizes,
-    collectPlayFontFacetypeBytes,
-    collectPlayFontMsdfPair,
-    collectPlayFontFaceEntries,
-    collectPlayFontCssStacks,
-    collectPlayModelBytes,
-    collectPlayModelPayloads,
+    compileGameScripts,
+    compileEditorUtilityScripts,
+    collectEditorSpritePayloads,
+    collectEditorWaterContent,
+    collectEditorRenderTargets,
+    collectEditorTilemapContent,
+    collectEditorAreaEmissions,
+    collectEditorTextureBytes,
+    collectEditorTexturePixelSizes,
+    collectEditorFontFacetypeBytes,
+    collectEditorFontMsdfPair,
+    collectEditorFontFaceEntries,
+    collectEditorFontCssStacks,
+    collectEditorModelBytes,
+    collectEditorModelPayloads,
     collectPlayInputAssets,
-    collectPlayAudio,
-    collectPlayMaterialLibrary,
+    collectEditorAudio,
+    collectEditorMaterialLibrary,
   };
 }

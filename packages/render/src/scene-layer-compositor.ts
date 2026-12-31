@@ -116,6 +116,10 @@ export interface SceneLayerCompositorOptions {
   engine: AbstractEngine;
   postProcessingEnabled?: () => boolean;
   isLayerReady?: (layerId: string) => boolean;
+  /** A layer of a world that does not show: it draws in `renderHidden`, before the frame is cleared, and not in `render`. */
+  isLayerHidden?: (layerId: string) => boolean;
+  /** Whether a layer is hit by pointers; `isLayerReady` when missing. */
+  takesInput?: (layerId: string) => boolean;
   /** Attaches the shared stack's enabled passes to the renderer of the Scene they run in. */
   attachLayerPostProcess?: (
     view: SceneLayerPostProcessView,
@@ -264,6 +268,8 @@ type LayerStack = {
 export class SceneLayerCompositor {
   private readonly engine: AbstractEngine;
   private readonly isLayerReady: (layerId: string) => boolean;
+  private readonly isLayerHidden: (layerId: string) => boolean;
+  private readonly takesInput: (layerId: string) => boolean;
   private readonly postProcessingEnabled: () => boolean;
   private readonly attachLayerPostProcess?: SceneLayerCompositorOptions["attachLayerPostProcess"];
   private readonly preparePostProcessScene?: SceneLayerCompositorOptions["preparePostProcessScene"];
@@ -317,6 +323,8 @@ export class SceneLayerCompositor {
   constructor(options: SceneLayerCompositorOptions) {
     this.engine = options.engine;
     this.isLayerReady = options.isLayerReady ?? (() => true);
+    this.isLayerHidden = options.isLayerHidden ?? (() => false);
+    this.takesInput = options.takesInput ?? this.isLayerReady;
     this.postProcessingEnabled = options.postProcessingEnabled ?? (() => true);
     this.attachLayerPostProcess = options.attachLayerPostProcess;
     this.preparePostProcessScene = options.preparePostProcessScene;
@@ -1086,7 +1094,7 @@ export class SceneLayerCompositor {
     let best: { record: LayerRecord; u: number; v: number; distance: number } | null = null;
     for (const record of this.byId.values()) {
       const host = record.host;
-      if (!host || !isWorldHost(record) || !host.drawn || !host.props.receiveInput || !host.props.visible || !this.isLayerReady(record.layerId)) continue;
+      if (!host || !isWorldHost(record) || !host.drawn || !host.props.receiveInput || !host.props.visible || !this.takesInput(record.layerId)) continue;
       const node = host.props.ownerSlotId === null ? null : this.hostNode(host.props.ownerSlotId, host.props.componentId) ?? null;
       if (!node || !node.isEnabled() || !host.quad?.mesh.isEnabled()) continue;
       const hit = layerQuadHit(cursor, node, host.props);
@@ -1169,20 +1177,73 @@ export class SceneLayerCompositor {
     stats.ms = performance.now() - start;
   }
 
+  /**
+   * Draws the layers of a world that does not show (`isLayerHidden`), before the caller clears the frame and `render` draws
+   * the others: their loading presentations complete and what they draw is compiled by the frame that shows them. Their
+   * passes run over them only in a frame that shows no other layer, whose composite takes the same output.
+   */
+  renderHidden(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+    this.resize();
+    this.placeScreenHosts(presentingLayers);
+    const draws = (record: LayerRecord) => this.isLayerReady(record.layerId) || presentingLayers.has(record.layerId);
+    const hidden = this.drawOrder().filter((record) => this.isLayerHidden(record.layerId) && draws(record));
+    if (!hidden.length) return;
+    const stack = this.stack;
+    let passesReady = !stack;
+    if (stack) try { passesReady = this.stackReady(stack); } catch { passesReady = false; }
+    let cleared = false;
+    let failed = false;
+    for (const record of hidden) {
+      this.measureContent(record);
+      this.bindHudCamera(record);
+      this.fitDepth(record);
+      draw(record.layerId, () => {
+        const validate = this.validates(presentingLayers, record.layerId);
+        const result = stack ? this.renderIntoStack(record, cleared, validate) : this.renderOverWorld(record, validate);
+        if (!result.rendered) {
+          failed = true;
+          return false;
+        }
+        cleared = true;
+        return result.readyForPresentation && passesReady;
+      }, () => {});
+    }
+    if (!stack || !cleared || failed || this.drawOrder().some((record) => !this.isLayerHidden(record.layerId) && draws(record))) return;
+    stack.scene.autoClear = true;
+    stack.scene.autoClearDepthAndStencil = true;
+    stack.renderer.render(false);
+    // Its output holds what must not show: no later frame may take it for the last composite.
+    stack.presented = false;
+  }
+
+  /** One layer straight over the world, clearing only depth and stencil. */
+  private renderOverWorld(record: LayerRecord, validate: boolean): ReturnType<SceneRenderCoordinator["render"]> {
+    record.scene.autoClear = false;
+    record.scene.autoClearDepthAndStencil = this.depthClears;
+    return this.renderLayer(record, validate);
+  }
+
+  /** One layer into the shared target, which the frame's first one clears (`cleared`: it has been). */
+  private renderIntoStack(record: LayerRecord, cleared: boolean, validate: boolean): ReturnType<SceneRenderCoordinator["render"]> {
+    record.scene.autoClear = !cleared;
+    record.scene.autoClearDepthAndStencil = !cleared || this.depthClears;
+    // The shared target holds premultiplied colour and coverage, which the blit composites as such.
+    beginPremultipliedLayerContent(this.engine);
+    try { return this.renderLayer(record, validate); } finally { endPremultipliedLayerContent(this.engine); }
+  }
+
   /** No passes: each layer draws straight over the world, clearing only depth and stencil. */
   private renderDirect(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
     let drawn = 0;
     let presentable = 0;
     for (const record of this.drawOrder()) {
-      if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
+      if (this.isLayerHidden(record.layerId) || (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId))) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
       this.fitDepth(record);
       drawn += 1;
       draw(record.layerId, () => {
-        record.scene.autoClear = false;
-        record.scene.autoClearDepthAndStencil = this.depthClears;
-        const result = this.renderLayer(record, this.validates(presentingLayers, record.layerId));
+        const result = this.renderOverWorld(record, this.validates(presentingLayers, record.layerId));
         if (!result.rendered) {
           this.drawHeld();
           return false;
@@ -1207,18 +1268,13 @@ export class SceneLayerCompositor {
     let passesReady = false;
     try { passesReady = this.stackReady(stack); } catch { passesReady = false; }
     for (const record of this.drawOrder()) {
-      if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
+      if (this.isLayerHidden(record.layerId) || (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId))) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
       this.fitDepth(record);
       attempted = true;
       draw(record.layerId, () => {
-        record.scene.autoClear = !cleared;
-        record.scene.autoClearDepthAndStencil = !cleared || this.depthClears;
-        // The shared target holds premultiplied colour and coverage, which the blit composites as such.
-        beginPremultipliedLayerContent(this.engine);
-        let result: ReturnType<SceneRenderCoordinator["render"]>;
-        try { result = this.renderLayer(record, this.validates(presentingLayers, record.layerId)); } finally { endPremultipliedLayerContent(this.engine); }
+        const result = this.renderIntoStack(record, cleared, this.validates(presentingLayers, record.layerId));
         if (!result.rendered) {
           failed = true;
           return false;
@@ -1337,7 +1393,7 @@ export class SceneLayerCompositor {
     const ordered = this.drawOrder();
     for (let index = ordered.length - 1; index >= 0; index--) {
       const layer = ordered[index]!;
-      if (!this.isLayerReady(layer.layerId)) continue;
+      if (!this.takesInput(layer.layerId)) continue;
       // A Screen Layer Component off the output this frame shows nothing to hit.
       if (layer.host && !layer.host.shown) continue;
       this.bindHudCamera(layer);
@@ -1526,7 +1582,7 @@ export class SceneLayerCompositor {
   hitTargets(): Array<{ layerId: string; mesh: string; x: number; y: number }> {
     const points: Array<{ layerId: string; mesh: string; x: number; y: number }> = [];
     for (const layer of this.drawOrder()) {
-      if (!this.isLayerReady(layer.layerId)) continue;
+      if (!this.takesInput(layer.layerId)) continue;
       this.bindHudCamera(layer);
       const size = pickBufferSize(layer.scene);
       const viewport = new Viewport(0, 0, size.width, size.height);

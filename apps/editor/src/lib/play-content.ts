@@ -32,7 +32,7 @@ import {
   normalizeMaterialInstanceDocument,
 } from "@haptic/shader-graph";
 
-function filterPlayScriptDocuments<
+function filterGameScriptDocuments<
   T extends { path: string; content: SerializedGraph },
 >(
   graphs: ReadonlyArray<T>,
@@ -52,7 +52,7 @@ function filterPlayScriptDocuments<
  */
 export const COLLECTOR_READS = 6;
 
-export function collectPlayScriptDocuments(
+export function collectGameScriptDocuments(
   classGraphs: ReadonlyArray<{ path: string; content: SerializedGraph }>,
   headers: Record<string, { type: string; parentClass?: string | null }>,
   parentOf: (id: string) => string | null | undefined,
@@ -62,7 +62,7 @@ export function collectPlayScriptDocuments(
   classId?: string;
   parentClassId?: string | null;
 }> {
-  return filterPlayScriptDocuments(classGraphs, headers, parentOf).map(
+  return filterGameScriptDocuments(classGraphs, headers, parentOf).map(
     (graph) => ({
       ...graph,
       parentClassId: headers[graph.path]?.parentClass ?? null,
@@ -73,15 +73,6 @@ export function collectPlayScriptDocuments(
 export type PlayAnimGraphEntry = { guid: string; document: unknown };
 export type PlayBehaviourTreeEntry = { guid: string; document: unknown };
 export type PlayBlackboardEntry = { guid: string; document: unknown };
-
-/** Sprite asset guids referenced by scene SpriteComponents. */
-export const spriteAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Sprite");
-
-/** Tilemap asset guids referenced by scene TilemapComponents. */
-export const tilemapAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Tilemap");
-
-/** Model asset guids of scene Meshes and Foliage strokes. */
-export const modelAssetGuidsFromScene = (scene: SerializedScene | null | undefined): string[] => sceneComponentAssetGuids(scene, "Model");
 
 /** Compile inputs for Animation Object + transition-rule scripts. */
 export function collectAnimGraphCompileDocuments(
@@ -95,8 +86,8 @@ export function collectAnimGraphCompileDocuments(
   }));
 }
 
-/** Parsed Sprites for Play and the viewports, each sized from its Texture. */
-export function playSpritePayloadsFromGuids(
+/** Parsed Sprites for the editor's viewports, previews and thumbnails, each sized from its Texture. */
+export function spritePayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
   textureSizeForGuid: (guid: string) => { width: number; height: number } | null | undefined,
@@ -110,7 +101,7 @@ export function playSpritePayloadsFromGuids(
   return map;
 }
 
-export function playTilemapPayloadsFromGuids(
+export function tilemapPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
 ): Map<string, TilemapPayload> {
@@ -139,7 +130,7 @@ export function tilesetGuidsFromTilemaps(
 }
 
 /** Texture asset guids referenced by loaded sprite / tileset payloads. */
-export function textureGuidsFromPlayPayloads(
+export function textureGuidsFromPayloads(
   sprites: ReadonlyMap<string, SpritePayload> | undefined,
   tilesets: ReadonlyMap<string, TilesetPayload> | undefined,
   spriteAnimations?: ReadonlyMap<string, SpriteAnimationPayload>,
@@ -202,7 +193,7 @@ export function postProcessMaterialGuidsFromScene(
   );
 }
 
-/** Surface plus post-process Material guids from every Play library scene. */
+/** Surface plus post-process Material guids from every one of `scenes`. */
 export function materialGuidsFromScenes(
   scenes: readonly (SerializedScene | null | undefined)[],
 ): string[] {
@@ -222,7 +213,7 @@ export function materialGuidsFromScenes(
 }
 
 /** Scene materials plus extra guids, de-duplicated. */
-export function playMaterialGuidsFromSources(
+export function materialGuidsFromSources(
   scenes: readonly (SerializedScene | null | undefined)[],
   extraGuids: readonly string[] = [],
 ): string[] {
@@ -304,7 +295,7 @@ export function materialClosureFromGuids(
  * Scene Models plus the Models whose files hold the clips they play from elsewhere: retargeted Animations, and other
  * Models' Animations on the same Skeleton. `modelSkeletons` gives each Model's Skeleton guid.
  */
-export function modelGuidsForPlayRetarget(
+export function modelGuidsForRetarget(
   sceneModelGuids: readonly string[],
   animations: ReadonlyArray<{ guid: string; payload: unknown }>,
   modelSkeletons: ReadonlyMap<string, string | null> = new Map(),
@@ -324,7 +315,7 @@ export function modelGuidsForPlayRetarget(
   return [...guids];
 }
 
-/** Slot Material guids Play must compile so Model overrides are not pink. */
+/** Slot Material guids a viewport must compile so Model overrides are not pink. */
 export function modelSlotMaterialGuidsFromPayloads(
   payloads: ReadonlyMap<string, ModelPayload> | undefined,
 ): string[] {
@@ -346,7 +337,7 @@ export function environmentTextureGuidsFromScenes(scenes: readonly (SerializedSc
   return [...guids];
 }
 
-export function playTilesetPayloadsFromGuids(
+export function tilesetPayloadsFromGuids(
   guids: readonly string[],
   payloadForGuid: (guid: string) => unknown | null,
 ): Map<string, TilesetPayload> {

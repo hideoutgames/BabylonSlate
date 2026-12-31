@@ -73,6 +73,8 @@ interface PendingScene extends SceneLoadIdentity {
   scheduled: boolean;
   failed: boolean;
   completed: boolean;
+  /** Completed, but its world is not on screen yet: the load is still reported. */
+  awaitsShown: boolean;
   layer?: SceneLayerLoadIdentity;
   /** A Layer Component's layer, which Clear Scene Layers leaves to its component. */
   hosted?: boolean;
@@ -102,6 +104,8 @@ export function createSceneLoadReadiness(options: {
     whenMaterialTexturesReady: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
     prewarmSceneMaterials: (owner?: SceneLayerLoadIdentity, onProgress?: (count: SceneLoadCount) => void) => Promise<void>;
     presentFirstFrame: (owner?: SceneLayerLoadIdentity) => Promise<void>;
+    /** Settles once the main Scene's world is on screen, which it is only after its game began; absent: with its first frame. */
+    whenWorldShown?: (sceneLoadId: number) => Promise<void>;
   };
   loading?: LoadingHost;
   activate: (scene: SceneLoadIdentity) => void;
@@ -116,7 +120,7 @@ export function createSceneLoadReadiness(options: {
   let disposed = false;
   const isCurrent = (scene: PendingScene) => !disposed && (scene.layer ? layers.get(scene.layer.layerId) === scene : current === scene) && !scene.failed;
   const publishProgress = () => {
-    const pending = [current, ...layers.values()].find((scene) => scene && !scene.completed);
+    const pending = [current, ...layers.values()].find((scene) => scene && !scene.completed) ?? (current?.awaitsShown ? current : null);
     options.loading?.progress(pending?.progress ?? null);
   };
   const progress = (scene: PendingScene, value: number, phase: SceneLoadPhase, count?: SceneLoadCount) => {
@@ -141,7 +145,7 @@ export function createSceneLoadReadiness(options: {
   const begin = (identity: SceneLoadIdentity, notifyPainted: boolean, layer?: SceneLayerLoadIdentity): PendingScene => {
     const previous = layer ? layers.get(layer.layerId) : current;
     if (previous) release(previous);
-    const scene: PendingScene = { ...identity, activated: Boolean(layer), scheduled: false, failed: false, completed: false, layer,
+    const scene: PendingScene = { ...identity, activated: Boolean(layer), scheduled: false, failed: false, completed: false, awaitsShown: false, layer,
       progress: { ...identity, ...layer, phase: "Preparing Scene", progress: 0 }, controller: new AbortController(), release: null };
     if (layer) layers.set(layer.layerId, scene);
     else current = scene;
@@ -190,10 +194,17 @@ export function createSceneLoadReadiness(options: {
         await options.handle.presentFirstFrame(scene.layer);
         if (!isCurrent(scene)) return;
         scene.completed = true;
+        scene.awaitsShown = !scene.layer && options.handle.whenWorldShown !== undefined;
         release(scene, false);
         publishProgress();
         if (scene.layer) options.onLayerReady?.(scene.layer);
         else options.onReady(scene);
+        if (!scene.awaitsShown) return;
+        // The game had to be told first: its first tick is what the world shows from.
+        await options.handle.whenWorldShown?.(scene.sceneLoadId);
+        if (!isCurrent(scene)) return;
+        scene.awaitsShown = false;
+        publishProgress();
       })().catch((error: unknown) => fail(scene, error));
   };
   return {

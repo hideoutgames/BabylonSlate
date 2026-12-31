@@ -57,7 +57,7 @@ function graphAnimationGuids(doc: AnimGraphDocument): string[] {
 function usePreviewClock(api: IDockviewPanelProps["api"]) {
   const { doc, graphGuid } = useAnimGraphDocument();
   const session = useAnimGraphPreview();
-  const { collectPlayPreviewScripts } = useDocumentActions();
+  const { compileGameScripts } = useDocumentActions();
   const shown = usePreviewLoopActive(api);
   // Kept by content: the rules compile with the Enums' current member names, so a rename in an Enum's tab compiles again.
   const catalogEnums = useDataCatalog().schemas.enums;
@@ -74,7 +74,7 @@ function usePreviewClock(api: IDockviewPanelProps["api"]) {
     if (!graphGuid) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void collectPlayPreviewScripts(new Set([graphGuid]))
+      void compileGameScripts(new Set([graphGuid]))
         .then(async ({ bundles }) => {
           if (cancelled) return;
           await session.loadScripts(bundles);
@@ -85,7 +85,7 @@ function usePreviewClock(api: IDockviewPanelProps["api"]) {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [collectPlayPreviewScripts, doc, enums, graphGuid, session]);
+  }, [compileGameScripts, doc, enums, graphGuid, session]);
 
   useEffect(() => {
     session.setActive(shown);

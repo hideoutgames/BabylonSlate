@@ -6,12 +6,13 @@ import type { Diagnostic } from "@haptic/scripting";
 type TreeAsset = { path: string; header: { guid: string; type: string } };
 
 /**
- * Behaviour Tree validation for Play and Compile: every tree among `assets` (Play's closure, or the whole project),
+ * Behaviour Tree validation for a game's compile (Play, the toolbar's Compile, the export's error check) and for the
+ * open documents' Compiler Results: every tree among `assets` (Play's closure, a game's documents, or the whole project),
  * each checked against its Blackboard's keys, as the tree's editor checks it. Rows name the tree's asset and document,
  * so they group under it and open it. `read` returns a document's content, open or stored; a tree or Blackboard that
  * cannot be read is left to the loader that reports it. `hasClass` knows the whole project's Classes (`knownClassLookup`).
  */
-export async function behaviourTreePlayDiagnostics(
+export async function behaviourTreeGameDiagnostics(
   assets: readonly TreeAsset[],
   read: (kind: "behaviour-tree" | "blackboard", path: string) => Promise<unknown>,
   hasClass: (classId: string) => boolean,

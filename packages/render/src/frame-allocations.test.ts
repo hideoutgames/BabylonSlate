@@ -8,6 +8,8 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
@@ -108,6 +110,24 @@ it("asks whether a graph Material is ready without allocating once it is, and ea
   await material.forceCompilationAsync(mesh);
   expect(material.isReadyForSubMesh(mesh, subMesh!)).toBe(true);
   expect(allocatedBytesPerCall(() => { material.isReadyForSubMesh(mesh, subMesh!); })).toBeLessThan(4);
+});
+
+it("evaluates and lists a source without allocating, with its instances and once they are gone", () => {
+  const scene = sceneOf(), source = MeshBuilder.CreateBox("source", {}, scene), instance = source.createInstance("instance");
+  type Lists = {
+    _registerInstanceForRenderId(instance: InstancedMesh, renderId: number): void;
+    _preActivateForIntermediateRendering(renderId: number): void;
+    _getInstancesRenderList(subMeshId: number): { visibleInstances: (InstancedMesh[] | null)[] };
+  };
+  const lists = source as unknown as Lists;
+  lists._registerInstanceForRenderId(instance, scene.getRenderId());
+  const pass = () => { lists._preActivateForIntermediateRendering(scene.getRenderId()); return lists._getInstancesRenderList(0).visibleInstances[0]!.length; };
+  expect(pass()).toBe(1);
+  expect(allocatedBytesPerCall(pass)).toBeLessThan(4);
+  // Each pass has a render id of its own.
+  const later = () => { scene.incrementRenderId(); return pass(); };
+  expect(later()).toBe(0);
+  expect(allocatedBytesPerCall(later)).toBeLessThan(4);
 });
 
 it("fills, visits and empties a frame's own set and map in the room they keep", () => {

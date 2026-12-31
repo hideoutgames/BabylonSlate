@@ -819,13 +819,13 @@ describe("DocumentProvider actions and route", () => {
     const ref = { kind: type === "Code" ? "code" as const : "global-event" as const, path: asset.path, label: "Door" };
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
-    await act(() => actions.collectPlayPreviewScripts());
+    await act(() => actions.compileGameScripts());
     expect(documents().graphsNeedCompile).toBe(false);
 
     const content = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as Record<string, unknown>;
     await act(() => actions.applyAssetDocumentChange(id, { ...content, ...patch }));
     expect(documents().graphsNeedCompile).toBe(true);
-    await act(() => actions.collectPlayPreviewScripts());
+    await act(() => actions.compileGameScripts());
     expect(documents().graphsNeedCompile).toBe(false);
   });
 
@@ -841,7 +841,7 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.applyGraphChange(id, { ...graph, members: [
       ...(graph.members ?? []), { id: "speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 3 },
     ] }));
-    await act(() => actions.collectPlayPreviewScripts());
+    await act(() => actions.compileGameScripts());
     expect(documents().graphsNeedCompile).toBe(false);
 
     expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBeNull();
@@ -2417,8 +2417,8 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.applyGraphChange(id, withSpeed(19)));
     const guid = documents().assetRegistry!.list().find(asset => asset.path === MAIN_CLASS_FILE)!.header.guid;
     const required = new Set([guid]);
-    const captured = await actions.collectPlayPreviewScripts(required, snapshot);
-    const current = await actions.collectPlayPreviewScripts(required);
+    const captured = await actions.compileGameScripts(required, snapshot);
+    const current = await actions.compileGameScripts(required);
     expect(captured.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
       .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 7 });
     expect(current.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
@@ -2441,14 +2441,14 @@ describe("DocumentProvider actions and route", () => {
     const storage = registry.storageFor("project");
     const before = storage.getReadMetrics!().actualBytesRead;
     const required = new Set<string>();
-    expect(await actions.collectPlayPreviewScripts(required)).toEqual({ bundles: [], diagnostics: [] });
-    expect(await actions.collectEditorUtilityScripts()).toEqual([]);
-    expect(await actions.collectPlayFontFaceEntries(required)).toEqual([]);
-    expect((await actions.collectPlayWaterContent(required)).size).toBe(0);
-    const targets = await actions.collectPlayRenderTargets(required);
+    expect(await actions.compileGameScripts(required)).toEqual({ bundles: [], diagnostics: [] });
+    expect(await actions.compileEditorUtilityScripts()).toEqual([]);
+    expect(await actions.collectEditorFontFaceEntries(required)).toEqual([]);
+    expect((await actions.collectEditorWaterContent(required)).size).toBe(0);
+    const targets = await actions.collectEditorRenderTargets(required);
     expect(targets.renderTargets.size).toBe(0);
     expect(targets.renderTargetTextures.size).toBe(0);
-    await actions.collectPlayAudio(required);
+    await actions.collectEditorAudio(required);
     const thumbnails = vi.fn();
     const unsubscribe = subscribeModelThumbnailJobs(thumbnails);
     try {

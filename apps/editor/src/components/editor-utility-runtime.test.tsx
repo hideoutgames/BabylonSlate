@@ -26,7 +26,7 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
     openDocuments: [] as Array<{ ref: { kind: string } }>,
-    collectEditorUtilityScripts: vi.fn(async () => [{ classId: "Tools" }]),
+    compileEditorUtilityScripts: vi.fn(async () => [{ classId: "Tools" }]),
     pluginDescriptors: [] as Array<{
       pluginGuid: string;
       settings: { editorUtilityObjects: string[]; enabledByDefault: boolean };
@@ -87,7 +87,7 @@ afterEach(() => {
     settings: { editorUtilityObjects: ["Tools"] },
   };
   docs.openDocuments = [];
-  docs.collectEditorUtilityScripts.mockClear();
+  docs.compileEditorUtilityScripts.mockClear();
   docs.pluginDescriptors = [];
   docs.assetRegistry.getRoot.mockReset();
   docs.assetRegistry.list.mockReset().mockReturnValue([]);
@@ -100,7 +100,7 @@ describe("EditorUtilityRuntime", () => {
     trust.trusted = false;
     render(<EditorUtilityRuntime />);
     await act(async () => { await Promise.resolve(); });
-    expect(docs.collectEditorUtilityScripts).not.toHaveBeenCalled();
+    expect(docs.compileEditorUtilityScripts).not.toHaveBeenCalled();
     expect(load).not.toHaveBeenCalled();
     expect(invokeEvent).not.toHaveBeenCalled();
     expect(hostServices).toHaveLength(0);
@@ -131,7 +131,7 @@ describe("EditorUtilityRuntime", () => {
 
   it("shuts down plugin utilities when their root becomes blocked despite staying enabled", async () => {
     docs.projectDocument = { settings: { editorUtilityObjects: [] } };
-    docs.collectEditorUtilityScripts
+    docs.compileEditorUtilityScripts
       .mockResolvedValueOnce([{ classId: "PluginTools" }])
       .mockResolvedValueOnce([]);
     docs.pluginDescriptors = [
@@ -168,7 +168,7 @@ describe("EditorUtilityRuntime", () => {
       "PluginTools",
       EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
     );
-    expect(docs.collectEditorUtilityScripts).toHaveBeenCalledTimes(2);
+    expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(2);
   });
 
   it("lets editor utility graphs query the live registry, rebuilt after the registry changes", async () => {
@@ -268,7 +268,7 @@ describe("EditorUtilityRuntime", () => {
   it("stops loading an unmounted host's remaining scripts", async () => {
     let finishFirst!: () => void;
     load.mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }));
-    docs.collectEditorUtilityScripts.mockResolvedValueOnce([{ classId: "Tools" }, { classId: "More" }]);
+    docs.compileEditorUtilityScripts.mockResolvedValueOnce([{ classId: "Tools" }, { classId: "More" }]);
     const view = render(<EditorUtilityRuntime />);
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
     view.unmount();
@@ -284,7 +284,7 @@ describe("EditorUtilityRuntime", () => {
         EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
-    const loads = docs.collectEditorUtilityScripts.mock.calls.length;
+    const loads = docs.compileEditorUtilityScripts.mock.calls.length;
     invokeEvent.mockClear();
     docs.projectDocument = {
       settings: { editorUtilityObjects: ["Tools"] },
@@ -292,7 +292,7 @@ describe("EditorUtilityRuntime", () => {
     await act(async () => {
       view.rerender(<EditorUtilityRuntime />);
     });
-    expect(docs.collectEditorUtilityScripts).toHaveBeenCalledTimes(loads);
+    expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(loads);
     expect(invokeEvent).not.toHaveBeenCalled();
   });
 
@@ -348,7 +348,7 @@ describe("EditorUtilityRuntime", () => {
         EDITOR_UTILITY_EVENTS.startup, expect.any(EngineObject),
       );
     });
-    const loads = docs.collectEditorUtilityScripts.mock.calls.length;
+    const loads = docs.compileEditorUtilityScripts.mock.calls.length;
     invokeEvent.mockClear();
     docs.pluginDescriptors = [
       {
@@ -362,7 +362,7 @@ describe("EditorUtilityRuntime", () => {
     await act(async () => {
       view.rerender(<EditorUtilityRuntime />);
     });
-    expect(docs.collectEditorUtilityScripts).toHaveBeenCalledTimes(loads);
+    expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(loads);
     expect(invokeEvent).not.toHaveBeenCalled();
   });
 });

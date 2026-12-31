@@ -127,6 +127,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/post-process-buffers-proof").then(({ runPostProcessBuffersProof }) => Object.assign(window, { __postProcessBuffersProof: runPostProcessBuffersProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldTangentProof")) {
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("disposedInstanceProof")) {
+  void import("./testing/disposed-instance-proof").then(({ runDisposedInstanceProof }) => Object.assign(window, { __disposedInstanceProof: runDisposedInstanceProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("twoSidedProof")) {
   void import("./testing/two-sided-proof").then(({ runTwoSidedProof }) => Object.assign(window, { __twoSidedProof: runTwoSidedProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("unlitGeometryNormalProof")) {

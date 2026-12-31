@@ -67,6 +67,8 @@ interface SceneLayerOverlayDeps {
   focusNavigation: Partial<FocusNavigationSettings> | undefined;
   /** False in Scene Only (Set Input Mode): no focus, no focus navigation, and 2D Buttons take no press or hover. */
   layersTakeInput: () => boolean;
+  /** A layer of a Scene that does not show yet. */
+  layerHidden: (layer: SceneLayer) => boolean;
   admission: OwnerAdmission;
   uiControls: UIControls2DRuntime;
   render: Pick<RenderCommandEmitter, "emitMeshAssignment" | "emitOverlayButtonMaterial" | "refreshOverlayButtons" | "flushComponentTransforms">;
@@ -213,6 +215,7 @@ export class SceneLayerOverlay {
     this.buttonHelpers = new SceneLayerButtonHelpers({ world, slot: (actor) => host.slot(actor), render: deps.render });
     this.focus = new SceneLayerFocusNavigation(world, deps.focusNavigation, {
       canRun: (actor) => admission.canTickActor(actor),
+      hidden: (layer) => deps.layerHidden(layer),
       event: (actor, component, event) => {
         if (isUIControl2DClass(component.classId) && (event === "onFocusEnter" || event === "onFocusLeave")) {
           const slotId = host.slot(actor);
