@@ -1,109 +1,14 @@
 // @vitest-environment jsdom
-import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { isPlayEngineCommandType, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedComponent } from "@haptic/core";
-import { createInProcessRuntime, runtimePort, viewToRuntimeCallbacks, type RuntimeDriver, type ViewControl } from "@haptic/runtime";
-import { createEngine } from "./editor-engine";
-import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
-import { mockCubeTextureIO } from "./texture-test-fixtures";
-import { uiControl2DMesh } from "./ui-controls2d-mesh";
+import { describe, expect, it } from "vitest";
+import { layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
 
-const cleanup: Array<() => void> = [];
-afterEach(() => {
-  while (cleanup.length) cleanup.pop()!();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
-
-const SIZE = 256;
-
-type Handler = { name: string; event: string; componentId: string };
 /** One more component of the Class: its id, class, height above the middle and properties. */
 type More = [id: string, classId: string, y: number, properties: Record<string, unknown>];
 
-/**
- * A game and its Play view as a worker joins them: what the view tells the game waits until `deliver`, and what the game
- * says in return reaches the view then. The layer holds one actor with a text field above a slider and what `more` adds;
- * `source` is its Class's script, whose functions `run` calls and `handlers` bind to events. With `atOnce` the game runs in
- * the page, as where no worker can, and answers within the view's own call.
- */
-async function conversation(source: string, handlers: Handler[] = [], more: More[] = [], atOnce = false) {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  const engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: SIZE, renderHeight: SIZE, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 4 }));
-  mockCubeTextureIO(engine);
-  const renderLoop = vi.spyOn(engine, "runRenderLoop");
-  const canvas = document.createElement("canvas");
-  canvas.tabIndex = 0; canvas.width = canvas.height = SIZE;
-  for (const side of ["clientWidth", "clientHeight"]) Object.defineProperty(canvas, side, { value: SIZE });
-  canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: SIZE, height: SIZE, right: SIZE, bottom: SIZE, x: 0, y: 0, toJSON: () => ({}) });
-  canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
-  document.body.append(canvas);
-  canvas.focus();
-
-  const sent: ViewControl[] = [];
-  const runtimeRef: { current: RuntimeDriver | null } = { current: null };
-  const port = runtimePort(() => null, () => runtimeRef.current);
-  const send = (control: ViewControl) => { if (atOnce && runtimeRef.current) port.send(control); else sent.push(control); };
-  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send }) });
-  const control = (id: string, classId: string, y: number, properties: Record<string, unknown>): SerializedComponent => ({ id, classId,
-    properties: { width: 200, height: 40, ...properties }, transform: { position: [0, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
-  const layer = createDefaultSceneLayer();
-  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: SIZE, height: SIZE } };
-  layer.actors = [createActor("form", "Form", { classId: "Form", components: [
-    control("field", "2DTextInputComponent", 60, { text: "hi" }), control("slider", "2DSliderComponent", -60, { min: 0, max: 10, step: 1 }),
-    ...more.map((entry) => control(...entry)),
-  ] })];
-  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { form: layer },
-    onCommand: (command: CommandMessage) => {
-      // No loading screen: the layer is in the picture as soon as it exists.
-      if (command.type === "sceneLayerLoading") return;
-      if (command.type === "snapshotLayout" || isPlayEngineCommandType(command.type)) handle.applyCommand(command);
-    } });
-  cleanup.push(() => { runtime.stop(); handle.dispose(); engine.dispose(); });
-  const functions = [...source.matchAll(/export function (\w+)/g)].map(([, name]) => name!);
-  await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [], source,
-    entryPoints: [...functions.map((name) => ({ name, event: name, isAsync: false })), ...handlers.map((handler) => ({ ...handler, isAsync: false }))] }]);
-  runtimeRef.current = runtime;
-  runtime.realizePlayWorld();
-  const live = runtime.createSceneLayer("form")!;
-  const frame = () => renderLoop.mock.calls[0]?.[0]?.();
-  const tick = () => {
-    runtime.tick();
-    const pose = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
-    if (runtime.copySnapshot(pose)) handle.pushSnapshot(pose);
-    frame();
-  };
-  /** The game hears the view's messages, or the first `count` of them. */
-  const deliver = (count = sent.length) => { for (const message of sent.splice(0, count)) port.send(message); };
-  runtime.start();
-  deliver(); tick(); deliver();
-  const form = runtime.getWorld().findActor(`${live.guid}:form`)!;
-  const component = (id: string) => form.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
-  const visual = (id: string) => {
-    const scene = handle.sceneLayerScenes().find((entry) => entry.layerId === live.guid)!.scene;
-    return uiControl2DMesh(scene.meshes.find((mesh) => mesh.name.endsWith(`|${component(id).guid}`)) as never)!;
-  };
-  const pointer = (type: string, x: number, y: number) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true, bubbles: true }),
-    { pointerId: 1, clientX: SIZE / 2 + x, clientY: SIZE / 2 - y, pointerType: "touch", button: 0, buttons: type === "pointerup" ? 0 : 1 }));
-  const editor = () => document.querySelector<HTMLInputElement>("[data-testid=scene-layer-native-input]");
-  const type = (text: string) => { editor()!.value = text; editor()!.dispatchEvent(new InputEvent("input")); };
-  return {
-    runtime, handle, frame, tick, deliver, component, visual, pointer, editor, type,
-    tap: (y: number) => { pointer("pointerdown", 0, y); pointer("pointerup", 0, y); },
-    /** A key goes down, or repeats while it is held, on what has the page's focus; a text field takes the character it types. */
-    key: (key: string, repeat = false) => {
-      const at = document.activeElement!;
-      if (!at.dispatchEvent(new KeyboardEvent("keydown", { key, code: key, repeat, bubbles: true, cancelable: true }))) return;
-      if (!(at instanceof HTMLInputElement) || key.length > 1) return;
-      at.setRangeText(key, at.selectionStart!, at.selectionEnd!, "end");
-      at.dispatchEvent(new InputEvent("input"));
-    },
-    run: (event: string) => runtime.invokeScriptEvent("Form", event, form),
-    /** Whether a control has the focus: in the game, and as the view draws it. */
-    focus: (id: string) => [component(id).getVariable("focused") === true, visual(id).focused],
-  };
-}
+/** A game whose layer holds a text field above a slider and what `more` adds (`layerGame`). */
+const conversation = (source: string, handlers: LayerGameHandler[] = [], more: More[] = [], atOnce = false) => layerGame(
+  ([["field", "2DTextInputComponent", 60, { text: "hi" }], ["slider", "2DSliderComponent", -60, { min: 0, max: 10, step: 1 }], ...more] satisfies More[])
+    .map(([id, classId, y, properties]) => layerPart(id, classId, { width: 200, height: 40, ...properties }, { y })), source, { handlers, atOnce });
 
 const SCRIPT = `
   const find = (ctx, id) => ctx.getComponentById(ctx.self, id), call = (ctx, id, name, args = {}) => ctx.callComponentFunction(find(ctx, id), name, args);
