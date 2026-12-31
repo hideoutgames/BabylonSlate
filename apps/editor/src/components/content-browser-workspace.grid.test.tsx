@@ -1642,6 +1642,25 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(assets).toHaveLength(1);
   });
 
+  it("says where a plugin file is imported, picked alone or among others, instead of leaving it out unsaid", async () => {
+    installRegistry([]);
+    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockResolvedValue([texture(0)]) };
+    render(<ContentBrowserWorkspace />);
+    const pick = (...names: string[]) => fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: names.map((name) => {
+      const file = new File([new Uint8Array([1])], name);
+      Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1]).buffer });
+      return file;
+    }) } });
+    pick("Weather.hplugin");
+    expect(await screen.findByText("Import Failed")).toBeTruthy();
+    expect(screen.getByText(/^Weather\.hplugin: .*Project Settings > Plugins/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("import-errors-dismiss"));
+    await waitFor(() => expect(screen.queryByText("Import Failed")).toBeNull());
+    pick("Rock.png", "Weather.hplugin");
+    expect(await screen.findByText("Import Partially Completed")).toBeTruthy();
+    expect(screen.getByText(/^Weather\.hplugin: /)).toBeTruthy();
+  });
+
   it("shows each file's import progress and cancels the import, removing the assets it made", async () => {
     const assets: IndexedAsset[] = [];
     installRegistry(assets);

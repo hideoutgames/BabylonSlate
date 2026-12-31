@@ -29,12 +29,6 @@ export function isHpluginFile(name: string): boolean {
   return name.toLowerCase().endsWith(".hplugin");
 }
 
-export function filterHpluginFiles<T extends { name: string }>(
-  files: readonly T[],
-): T[] {
-  return files.filter((file) => !isHpluginFile(file.name));
-}
-
 export interface ContentBrowserRoot {
   id: string;
   label: string;

@@ -33,7 +33,7 @@ import type { useDocumentActions } from "../context/document-context";
 import type { useOptionalPlay } from "../context/play-context";
 import { enqueueModelThumbnailJobs } from "../lib/model-thumbnail-queue";
 import { freeFolderName, joinAssetFolderPath, runWithContentBrowserImportBusy } from "../lib/content-browser-helpers";
-import { filterHpluginFiles, type contentBrowserFolderOps } from "../lib/plugin-ui";
+import { isHpluginFile, type contentBrowserFolderOps } from "../lib/plugin-ui";
 import type { ImportProgress, ImportProgressDialogProps } from "./import-progress-dialog";
 
 /** What Import reads from the Content Browser and acts through. */
@@ -304,11 +304,15 @@ export function useContentBrowserImportFlow(deps: ContentBrowserImportFlowDeps) 
       importRunningRef.current = true;
       try {
         const { signal } = controller;
-        const errors: string[] = [];
+        const errors = files.filter((file) => isHpluginFile(file.name))
+          .map((file) => `${file.name}: a plugin is imported in Project Settings > Plugins, with Import Plugin`);
         const createdGuids: string[] = [];
         let importedCount = 0;
-        const incoming = filterHpluginFiles(files);
-        if (incoming.length === 0) return;
+        const incoming = files.filter((file) => !isHpluginFile(file.name));
+        if (incoming.length === 0) {
+          setImportErrors(errors);
+          return;
+        }
         importAbortRef.current = controller;
         const createdModels: Array<{
           guid: string;

@@ -6,7 +6,6 @@ import {
   contentBrowserRoots,
   contentRootMoveWarnings,
   createProjectPluginAndRevealContent,
-  filterHpluginFiles,
   assetsUsingExtension,
   inboundRefsFromOtherRoots,
   isHpluginFile,
@@ -132,15 +131,9 @@ describe("content browser plugin roots", () => {
     ).toBe(true);
   });
 
-  it("never treats .hplugin files as Content Browser items", () => {
+  it("knows a .hplugin file by its name", () => {
     expect(isHpluginFile("Starter.hplugin")).toBe(true);
     expect(isHpluginFile("hero.class.hasset")).toBe(false);
-    expect(
-      filterHpluginFiles([
-        { name: "Hero.class.hasset" },
-        { name: "Pack.hplugin" },
-      ]).map((file) => file.name),
-    ).toEqual(["Hero.class.hasset"]);
   });
 });
 
