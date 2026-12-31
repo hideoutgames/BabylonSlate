@@ -87,7 +87,7 @@ Type these in the Play [console](../debugging/console.md):
 - An actor that is not standing on the NavMesh does not move. One whose ground a dynamic blocker covers goes on once the ground is free again. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
 - A dynamic Unwalkable blocker blocks nothing on a NavMesh baked without **Support Dynamic Obstacles**, on one that has no room left for all of it, or while a Nav Agent carries it.
 - Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**. A NavMesh baked without **Support Dynamic Obstacles** warns once for the scene instead.
-- On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
+- On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls. Such an actor can hover up to 400 units (4 m) over the NavMesh; higher up, a Move to fails unless the actor falls into that reach.
 - Do not combine a Nav Agent with a Movement component on the same actor.
 
 ## Related

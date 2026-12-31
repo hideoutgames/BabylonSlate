@@ -119,8 +119,10 @@ function scene(actors: SerializedActor[], viewportMode: "2d" | "3d" = "3d"): Ser
   return { name: "Navigation", viewportMode, settings: createDefaultSceneSettings(viewportMode), folders: [], actors };
 }
 
-async function play(actors: SerializedActor[], bytes: Uint8Array, viewportMode: "2d" | "3d" = "3d", dt?: number) {
-  const runtime = createInProcessRuntime({ seed: 1, dt, playScene: scene(actors, viewportMode) });
+async function play(
+  actors: SerializedActor[], bytes: Uint8Array, viewportMode: "2d" | "3d" = "3d", dt?: number, onCommand?: (command: CommandMessage) => void,
+) {
+  const runtime = createInProcessRuntime({ seed: 1, dt, playScene: scene(actors, viewportMode), onCommand });
   await runtime.loadNavMesh(bytes);
   runtime.start();
   runtime.realizePlayWorld();
@@ -635,7 +637,10 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       actors: SerializedActor[], goal: { x: number; y: number; z: number }, limit: number,
       each?: (runtime: Awaited<ReturnType<typeof play>>, tick: number, goal: { x: number; y: number; z: number }) => void,
     ) => {
-      const runtime = await play(actors, await generateNavMesh(ground));
+      const warnings: string[] = [];
+      const runtime = await play(actors, await generateNavMesh(ground), "3d", undefined, (command) => {
+        if (command.type === "diagnostic") warnings.push(command.code);
+      });
       try {
         const actor = runtime.getWorld().findActor("walker")!;
         const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
@@ -650,7 +655,9 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
           runtime.tick();
           result = move();
         }
-        return { result, ticks: y.length, y, end: actor.transform.position.y, bakedGround: navigation.closestNavigablePoint({ x: 0, y: 0, z: 0 })!.y };
+        // The tree asks again, as a Selector does.
+        if (result === "failure") move();
+        return { result, warnings, ticks: y.length, y, end: actor.transform.position.y, bakedGround: navigation.closestNavigablePoint({ x: 0, y: 0, z: 0 })!.y };
       } finally {
         runtime.stop();
       }
@@ -716,6 +723,20 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       expect(chase.ticks).toBeGreaterThanOrEqual(15);
       expect(chase.ticks).toBeLessThanOrEqual(20);
       expect(chase.end / M).toBeCloseTo(3, 1);
+    });
+
+    it("fails with one warning for a body further than the navmesh's reach of 4 m that does not fall into it", async () => {
+      const goal = { x: 4 * M, y: 0, z: 0 };
+      const drone = await run([ball([0, 5 * M, 0], 0), floor], goal, 300);
+      expect([drone.result, drone.ticks, drone.warnings]).toEqual(["failure", 0, ["nav.agent_off_navmesh"]]);
+      const ledge = await run([ball([0, 5 * M, 0], 1), floor, solid("ledge", 4.9 * M, [2, 0.2, 2])], goal, 300);
+      expect([ledge.result, ledge.warnings]).toEqual(["failure", ["nav.agent_off_navmesh"]]);
+      // A quarter of a second at rest.
+      expect(ledge.ticks).toBeGreaterThanOrEqual(15);
+      expect(ledge.ticks).toBeLessThanOrEqual(20);
+      const dropped = await run([ball([0, 6 * M, 0], 1), floor], goal, 300);
+      expect([dropped.result, dropped.warnings]).toEqual(["success", []]);
+      expect(dropped.end / M).toBeCloseTo(0, 1);
     });
   });
 

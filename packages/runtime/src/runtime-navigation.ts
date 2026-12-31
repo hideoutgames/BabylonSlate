@@ -533,9 +533,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   /**
-   * Once per tick, after the crowd step: a walk whose agent arrived within the accept radius succeeds, and one with no
-   * route fails once its agent stops short, which its tracked move reports. Then every move that ended in an
-   * earlier tick hands its result to its On Finished.
+   * Once per tick, after the crowd step: a walk whose agent arrived within the accept radius succeeds, one with no
+   * route fails once its agent stops short, and one of a body the crowd cannot take in fails once that is not falling
+   * into the navmesh's reach, which its tracked move reports. Then every move that ended in an earlier tick hands its
+   * result to its On Finished.
    */
   settleMoves(): void {
     const { nav } = this;
@@ -545,7 +546,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       // Without an On Finished to tell, a stranded agent goes on should a way open later.
       walk.ended = !walk.task && (outcome === "Success" || this.activeMoves.has(actorGuid));
       // The crowd keeps a target it cannot reach, and would take the agent there once the way opens.
-      if (walk.ended && outcome === "Failed") nav.stopAgent(this.navAgentByActor.get(actorGuid)!);
+      const agentId = this.navAgentByActor.get(actorGuid);
+      if (walk.ended && outcome === "Failed" && agentId) nav.stopAgent(agentId);
       this.endMove(actorGuid, outcome);
     }
     if (this.moveRequests.size === 0) return;
@@ -562,9 +564,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const agentId = this.navAgentByActor.get(actorGuid);
     const actor = this.host.world().findActor(actorGuid);
     const position = this.navAgentPoint;
-    if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
-    if (this.isDynamicNavActor(actor)) this.trackFall(actor, walk, position.y);
+    if (!actor) return null;
+    const placed = agentId !== undefined && nav.agentPositionInto(agentId, position);
+    const dynamic = this.isDynamicNavActor(actor);
+    if (dynamic) this.trackFall(actor, walk, placed ? position.y : null);
     if (walk.ended) return null;
+    if (!placed) return dynamic && this.staysWithoutAgent(nav, actor, walk) ? "Failed" : null;
     // Height counts, or the agent would arrive under a destination on the floor above.
     if (Math.hypot(position.x - walk.x, position.y - walk.y, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS &&
       !this.fallingToGround(actor, position.y, DEFAULT_MOVE_TO_ACCEPT_RADIUS, walk)) return "Success";
@@ -624,17 +629,33 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * The record of how the actor's dynamic body falls, moved on by this tick: once, by whoever asks first. `ground` is
-   * the height of the ground its agent stands for.
+   * the height of the ground its agent stands for, null while it has none.
    */
-  private trackFall(actor: Actor, walk: AgentWalk, ground: number): BodyFall {
+  private trackFall(actor: Actor, walk: AgentWalk, ground: number | null): BodyFall {
     const { y } = this.navActorWorldPosition(actor);
     const tick = this.host.tickIndex();
     const fall = walk.fall ??= startBodyFall(y, tick);
     if (fall.tick === tick) return fall;
     fall.tick = tick;
-    const stands = Math.abs(y - ground) <= this.standingReach(actor, DEFAULT_MOVE_TO_ACCEPT_RADIUS);
+    const stands = ground !== null && Math.abs(y - ground) <= this.standingReach(actor, DEFAULT_MOVE_TO_ACCEPT_RADIUS);
     moveBodyFall(fall, y, this.host.deltaSeconds(), this.bodyPull(actor), NAV_QUERY_REACH, stands);
     return fall;
+  }
+
+  /**
+   * Whether a dynamic body with no place in the crowd will get none, so that its move fails: no ground lies in the
+   * navmesh's reach, which warns once, or the crowd is full. It waits while its body falls and may yet come down to the
+   * navmesh; one already past the lowest of it (or the highest, where gravity pulls up) never will.
+   */
+  private staysWithoutAgent(nav: NavigationBackend, actor: Actor, walk: AgentWalk): boolean {
+    if (!this.host.streamActorReady(actor)) return false;
+    const world = this.navActorWorldPosition(actor);
+    const pull = this.bodyPull(actor);
+    const heights = nav.heightRange();
+    if (pull !== 0 && heights && this.trackFall(actor, walk, null).falling &&
+      (pull < 0 ? world.y > heights.min - NAV_QUERY_REACH : world.y < heights.max + NAV_QUERY_REACH)) return false;
+    if (!nav.closestPoint(this.toNav(world))) this.warnMove(actor, "nav.agent_off_navmesh");
+    return true;
   }
 
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
@@ -1412,25 +1433,34 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const position = world
       ? this.nav?.closestPoint(this.toNav(world))
       : agentId ? this.nav?.agentPosition(agentId) : null;
-    const underway: BtResult = replaced ? "failure" : "running";
-    if (!position) return !replaced && dynamic && this.navTargetByActor.has(actor.guid) ? "running" : "failure";
+    const walk = this.navTargetByActor.get(actor.guid);
     const accept =
       typeof node.properties?.acceptRadius === "number" &&
       Number.isFinite(node.properties.acceptRadius)
         ? Math.max(MIN_ACCEPT_RADIUS, node.properties.acceptRadius)
         : DEFAULT_MOVE_TO_ACCEPT_RADIUS;
-    // A physical owner arrives by its own horizontal position, not the nearest
-    // navmesh point, which can lie up to the query reach away.
-    const horizontal = world ? this.toNav(world) : position;
-    const distance = Math.hypot(
-      horizontal.x - target.x,
-      position.y - target.y,
-      horizontal.z - target.z,
-    );
-    // The crowd is surface-based: a body still falling onto the destination has not arrived, as for a graph's Move to.
-    if (distance > accept || this.fallingToGround(actor, position.y, accept, this.navTargetByActor.get(actor.guid))) return underway;
-    this.stopTask(actor.guid, memory);
-    return "success";
+    if (position) {
+      // A physical owner arrives by its own horizontal position, not the nearest
+      // navmesh point, which can lie up to the query reach away.
+      const horizontal = world ? this.toNav(world) : position;
+      const distance = Math.hypot(
+        horizontal.x - target.x,
+        position.y - target.y,
+        horizontal.z - target.z,
+      );
+      // The crowd is surface-based: a body still falling onto the destination has not arrived, as for a graph's Move to.
+      if (distance <= accept && !this.fallingToGround(actor, position.y, accept, walk)) {
+        this.stopTask(actor.guid, memory);
+        return "success";
+      }
+    }
+    if (replaced || !walk || (!position && !dynamic)) return "failure";
+    // A body out of the navmesh's reach that is not falling into it fails, as a graph's Move to does.
+    if (dynamic && !agentId && this.nav && this.staysWithoutAgent(this.nav, actor, walk)) {
+      this.stopTask(actor.guid, memory);
+      return "failure";
+    }
+    return "running";
   }
 
   /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */

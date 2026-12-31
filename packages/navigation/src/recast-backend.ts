@@ -334,6 +334,7 @@ class RecastNavigationBackend implements NavigationBackend {
   private costAreas = new Map<number, number>();
   /** The Walkable Height the navmesh was baked with, in world units; 0 on the X/Y plane, where nothing is overhead. */
   private headroom = 0;
+  private heights: { min: number; max: number } | null = null;
 
   get plane(): NavMeshPlane {
     return this.loaded?.plane ?? "xz";
@@ -356,6 +357,7 @@ class RecastNavigationBackend implements NavigationBackend {
       maxAgentRadius: CROWD_MAX_AGENT_RADIUS,
     });
     this.headroom = loaded.plane === "xz" ? bakedWalkableHeight(this.navMesh) : 0;
+    this.heights = bakedHeights(this.navMesh);
     // Move targets project onto the mesh with the same reach as path queries.
     this.crowd.navMeshQuery.defaultQueryHalfExtents = { ...QUERY_EXTENTS };
     this.applyAreaCosts();
@@ -406,6 +408,10 @@ class RecastNavigationBackend implements NavigationBackend {
     const result = this.query.findClosestPoint(point, { halfExtents: QUERY_EXTENTS });
     if (!result.success) return null;
     return { x: result.point.x, y: result.point.y, z: result.point.z };
+  }
+
+  heightRange(): { readonly min: number; readonly max: number } | null {
+    return this.navMesh ? this.heights : null;
   }
 
   navMeshRevision(): number {
@@ -947,6 +953,18 @@ function bakedWalkableHeight(navMesh: NavMesh): number {
     if (header) return header.walkableHeight();
   }
   return 0;
+}
+
+/** The heights every tile of `navMesh` lies between; null when it has none. */
+function bakedHeights(navMesh: NavMesh): { min: number; max: number } | null {
+  let min = Infinity, max = -Infinity;
+  for (let index = 0; index < navMesh.getMaxTiles(); index += 1) {
+    const header = navMesh.getTile(index).header();
+    if (!header) continue;
+    min = Math.min(min, header.bmin(1));
+    max = Math.max(max, header.bmax(1));
+  }
+  return min <= max ? { min, max } : null;
 }
 
 /** The box Detour searches for a volume's polygons; a cylinder uses its bounding box. */

@@ -50,6 +50,21 @@ describe("recast generate / import round-trip", () => {
     expect(nav.findPath({ x: -4 * M, y: 0, z: -4 * M }, { x: 4 * M, y: 0, z: 4 * M }).length).toBeGreaterThan(1);
   });
 
+  it.each([false, true])("knows the heights its floors lie between, with a tile cache: %s", async (supportDynamicObstacles) => {
+    const low = groundPrism(), high = groundPrism();
+    high.positions = high.positions.map((value, index) => (index % 3 === 1 ? 7 * M : value));
+    const nav = createNavigationBackend();
+    expect(nav.heightRange()).toBeNull();
+    nav.importNavMesh(await generateNavMesh({ ...mergeNavBakeMeshes([low, high]), settings: { supportDynamicObstacles } }));
+    const { min, max } = nav.heightRange()!;
+    expect(min).toBeLessThanOrEqual(nav.closestPoint({ x: 0, y: 0, z: 0 })!.y);
+    expect(min).toBeGreaterThan(-M);
+    expect(max).toBeGreaterThanOrEqual(nav.closestPoint({ x: 0, y: 7 * M, z: 0 })!.y);
+    expect(max).toBeLessThan(10 * M);
+    nav.dispose();
+    expect(nav.heightRange()).toBeNull();
+  });
+
   it("snaps a point onto the mesh", () => {
     const nav = createNavigationBackend();
     nav.importNavMesh(bytes);

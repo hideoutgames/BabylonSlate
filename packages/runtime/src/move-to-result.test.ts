@@ -366,6 +366,89 @@ describe("Move to's On Finished and Result", () => {
       expect(bobbing.finished - lowest).toBeLessThanOrEqual(110);
       expect(bobbing.y[bobbing.finished]! / M).toBeGreaterThan(2.5);
     });
+
+    describe("further from the navmesh than its reach of 4 m", () => {
+      const WARNING = "warning: nav.agent_off_navmesh";
+
+      it("finishes Failed for a drone that hovers there, with one warning however often it is sent", async () => {
+        const y: number[] = [];
+        const first = moveTo("first", at(0), "First"), second = moveTo("second", at(2 * M), "Second");
+        const lines = await play({
+          graph: beginPlayGraph([first, second], [edge("first-finished", "execOut", "second", "execIn")]), navmesh: ground,
+          start: { x: -4 * M, y: 5 * M, z: 0 }, components: body(0), actors: [floor], warnings: true, ticks: 60, during: heights(y),
+        });
+        expect(summary(lines)).toEqual(["Then: None", WARNING, "First: Failed", "Then: None", "Second: Failed"]);
+        // Nothing pulls it, so it waits for nothing: each move ends in the tick after the one it began in (-1: Begin Play).
+        expect(lines.map((line) => line.tick)).toEqual([-1, 0, 0, 0, 1]);
+        expect(y.at(-1)).toBe(5 * M);
+      });
+
+      it("finishes Failed for a body at rest on a ledge there, a quarter of a second after it set out", async () => {
+        const y: number[] = [];
+        const lines = await play({
+          graph: beginPlayGraph([moveTo("move", at(4 * M), "Finished")]), navmesh: ground, warnings: true, ticks: 60,
+          start: { x: 0, y: 5 * M, z: 0 }, components: body(1), actors: [floor, solid("ledge", 4.9 * M, [2, 0.2, 2])], during: heights(y),
+        });
+        expect(summary(lines)).toEqual(["Then: None", WARNING, "Finished: Failed"]);
+        expect(lines[2]!.tick).toBeGreaterThanOrEqual(15);
+        expect(lines[2]!.tick).toBeLessThanOrEqual(20);
+        expect(y.at(-1)! / M).toBeCloseTo(5, 1);
+      });
+
+      it("goes on with a body that falls from there into reach, which walks off and arrives", async () => {
+        const y: number[] = [];
+        const lines = await play({
+          graph: beginPlayGraph([moveTo("move", at(4 * M), "Finished")]), navmesh: ground, warnings: true, ticks: 300,
+          start: { x: 0, y: 6 * M, z: 0 }, components: body(1), actors: [floor], during: heights(y),
+        });
+        expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
+        // 0.64 s until it is in reach, then 3.25 m at 3.5 m/s: long after it landed.
+        expect(lines[1]!.tick).toBeGreaterThan(90);
+        expect(y[lines[1]!.tick]! / M).toBeCloseTo(0, 1);
+      });
+
+      it("waits for a body that a launch carries 10 m up, however long it flies", async () => {
+        const y: number[] = [];
+        const lines = await play({
+          graph: beginPlayGraph([moveTo("move", at(0), "Finished")]), navmesh: ground, warnings: true, ticks: 400,
+          start: { x: -4 * M, y: BAKED_GROUND, z: 0 }, components: body(1), actors: [floor],
+          during: (runtime, tick) => {
+            heights(y)(runtime, tick);
+            if (tick === 10) runtime.getPhysicsSync()!.setActorLinearVelocity("walker", { y: 14 * M });
+          },
+        });
+        expect(summary(lines)).toEqual(["Then: None", "Finished: Success"]);
+        expect(Math.max(...y) / M).toBeGreaterThan(9.5);
+        // 2.85 s in the air, longer than an arc within the navmesh's reach takes.
+        expect(lines[1]!.tick).toBeGreaterThan(10 + 170);
+      });
+
+      it("finishes Failed for a body that falls past the navmesh, once it is out of reach below", async () => {
+        const y: number[] = [];
+        const lines = await play({
+          graph: beginPlayGraph([moveTo("move", at(4 * M), "Finished")]), navmesh: ground, warnings: true, ticks: 150,
+          start: { x: 15 * M, y: 6 * M, z: 0 }, components: body(1), actors: [floor], during: heights(y),
+        });
+        expect(summary(lines)).toEqual(["Then: None", WARNING, "Finished: Failed"]);
+        const finished = lines[2]!.tick;
+        expect(y[finished]!).toBeLessThanOrEqual(-3.8 * M);
+        expect(y[finished - 2]!).toBeGreaterThan(-4.3 * M);
+      });
+
+      it("finishes Failed without a warning for a body that lands when the crowd has no place left", async () => {
+        const crowd = Array.from({ length: 128 }, (_, index) => createActor(`other-${index}`, `Other ${index}`, {
+          transform: { position: [(-8 + (index % 16)) * M, 0, (2 + Math.floor(index / 16) * 0.9) * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+          components: [{ id: "nav", classId: "NavAgentComponent", properties: { radius: 0.3 * M, height: 2 * M } }],
+        }));
+        const lines = await play({
+          graph: beginPlayGraph([moveTo("move", at(4 * M, -4 * M), "Finished")]), navmesh: ground, warnings: true, ticks: 120,
+          start: { x: 0, y: 6 * M, z: -4 * M }, components: body(1), actors: [floor, ...crowd],
+        });
+        expect(summary(lines)).toEqual(["Then: None", "Finished: Failed"]);
+        // It fell for 1.1 s and then rested for a quarter of a second.
+        expect(lines[1]!.tick).toBeGreaterThan(75);
+      });
+    });
   });
 
   it("finishes the first move Aborted when a second Move to supersedes it, and the second with Success", async () => {
