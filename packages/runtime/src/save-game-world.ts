@@ -166,9 +166,14 @@ export class SaveGameWorld {
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
   persistentId(actor: Actor): string {
-    if (!this.identity.has(actor) && this.host.isSpawned(actor)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
+    if (!this.nameable(actor)) {
+      throw new SaveGameError("incompatible", `A save cannot name this ${actor.classId}: it was spawned during play and has no Save Game component, so no load finds it again.`);
+    }
     return this.identity.get(actor) ?? actor.guid;
   }
+
+  /** Whether an actor a save names is there again when it loads: one the save restores, or one placed in the Scene. */
+  private nameable(actor: Actor): boolean { return this.identity.has(actor) || !this.host.isSpawned(actor); }
 
   get hasFinalState(): boolean { return this.final !== null; }
 
@@ -315,15 +320,14 @@ export class SaveGameWorld {
   }
 
   private encode(value: unknown, seen = new Set<object>()): SaveGameValue {
-    // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it.
+    // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it; so
+    // does a spawned actor the save does not hold, which no load finds again.
     if (value instanceof ActorComponent) {
-      if (value.destroyed || !value.owner || value.owner.destroyed) return null;
-      if (!this.identity.has(value.owner) && this.host.isSpawned(value.owner)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
+      if (value.destroyed || !value.owner || value.owner.destroyed || !this.nameable(value.owner)) return null;
       return { $saveReference: "component", actor: this.identity.get(value.owner) ?? value.owner.guid, component: componentId(value) };
     }
     if (value instanceof Actor) {
-      if (value.destroyed) return null;
-      if (!this.identity.has(value) && this.host.isSpawned(value)) throw new SaveGameError("incompatible", "Register spawned reference targets before saving.");
+      if (value.destroyed || !this.nameable(value)) return null;
       return { $saveReference: "actor", actor: this.identity.get(value) ?? value.guid };
     }
     if (value instanceof EngineObject) throw new SaveGameError("incompatible", "Only actor and actor-component object references can be saved.");

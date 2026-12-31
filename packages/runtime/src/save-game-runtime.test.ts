@@ -970,6 +970,52 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("saves a spawned actor without a Save Game component, or a component of one, that a variable names as empty", async () => {
+      const storage = new MemoryStorage();
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" },
+        { id: "m-weapon", name: "weapon", type: "ActorComponent" }, { id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const enemy: CompiledScript = { ...beginning("Enemy", ""), components: [{ id: "gun", classId: "ActorComponent", properties: {} }] };
+      const guard: CompiledScript = { ...beginning("Guard", ""), ...actorSaving({}) };
+      const saver: CompiledScript = { ...beginning("Saver", `const turret = ctx.getAllActorsOfClass("Turret")[0]; const enemy = ctx.spawnActor("Enemy"), guard = ctx.spawnActor("Guard");
+        ctx.registerSaveActor(guard, "guard"); turret.setVariable("target", enemy); turret.setVariable("weapon", enemy.components[0]); turret.setVariable("seen", [enemy, guard, turret]);`) };
+      const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target", "m-weapon", "m-seen"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), [turret, enemy, guard, saver], storage);
+      try {
+        const actor = first.runtime.getWorld().findActor("turret")!, target = actor.getVariable("target");
+        expect(target).toMatchObject({ classId: "Enemy", destroyed: false });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        // Saving empties nothing in the running game.
+        expect(actor.getVariable("target")).toBe(target);
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [turret, enemy, guard, saver], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const world = next.runtime.getWorld(), actor = world.findActor("turret")!;
+        expect(actor.getVariable("target")).toBeNull();
+        expect(actor.getVariable("weapon")).toBeNull();
+        expect(actor.getVariable("seen")).toEqual([null, world.getActors().find((entry) => entry.classId === "Guard"), actor]);
+        expect(next.reports()).toEqual([]);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("says at Set Save why an Actor Reference field cannot name such an actor, and runs the rest of the event", async () => {
+      const commands: CommandMessage[] = [];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" })] },
+        playSceneGuid: "level", onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", storage: new MemoryStorage(),
+        definition: { id: "progress", schemaVersion: 1, fields: [{ id: "boss", name: "Boss", type: "actor", defaultValue: null }] } });
+      try {
+        await runtime.loadScripts([beginning("Enemy", ""), beginning("Saver", `ctx.setSaveField("boss", ctx.spawnActor("Enemy"), "actor", "single"); ctx.log("log", "After", "after");`)]);
+        await runtime.realizePlayWorld();
+        runtime.start();
+        runtime.tick();
+        expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : [])).toEqual([
+          "A save cannot name this Enemy: it was spawned during play and has no Save Game component, so no load finds it again. The field keeps its value."]);
+        expect(commands.some((command) => command.type === "log" && command.category === "After")).toBe(true);
+        expect(service.getSaveData()).toEqual({ Boss: null });
+      } finally { runtime.stop(); }
+    });
+
     it("saves a child whose parent actor was destroyed, as an actor without a parent", async () => {
       const storage = new MemoryStorage();
       const actors = () => [createActor("crate", "Crate"),
