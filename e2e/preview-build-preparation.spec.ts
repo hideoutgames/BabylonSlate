@@ -43,7 +43,7 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await expect(frame).toBeFocused();
   await expect(canvas).toBeFocused();
   await page.getByTestId("preview-build-tools-open").click();
-  await expect(page.getByRole("combobox", { name: /Console Command/ })).toBeFocused();
+  await expect(page.getByTestId("debug-console-input")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(frame).toBeFocused();
   await expect(canvas).toBeFocused();
