@@ -203,7 +203,7 @@ export class UIControls2DInput {
           this.editor.setSelectionRange(capture.selectionAnchor, capture.selectionAnchor);
           this.updateEditing(target);
         }
-      } else this.closeEditor(true); // A Numeric Input's step buttons change the value being typed.
+      } else this.closeEditor("commit"); // A Numeric Input's step buttons change the value being typed.
       return true;
     }
     this.focus(null);
@@ -272,7 +272,7 @@ export class UIControls2DInput {
       return;
     }
     this.pendingEdit = null;
-    this.closeEditor(true);
+    this.closeEditor("commit");
     if (this.focused) {
       if (!this.focused.visual.mesh.isDisposed()) {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
@@ -316,7 +316,7 @@ export class UIControls2DInput {
     this.pendingEdit = null;
     this.synchronizingFocus = true;
     try {
-      this.closeEditor(true);
+      this.closeEditor("commit");
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
@@ -342,7 +342,7 @@ export class UIControls2DInput {
     if (this.focused?.visual.mesh !== mesh) return;
     this.pendingEdit = null;
     if (!this.editor) return;
-    this.closeEditor(true); this.canvas?.focus({ preventScroll: true });
+    this.closeEditor("commit"); this.canvas?.focus({ preventScroll: true });
   }
 
   /** The simulation opened or closed the focused Dropdown's list. */
@@ -403,7 +403,7 @@ export class UIControls2DInput {
         event.preventDefault();
         return false;
       }
-      this.closeEditor(true);
+      this.closeEditor("commit");
       if (this.focused && !this.focused.visual.mesh.isDisposed()) {
         this.expand(this.focused, false); this.focused.visual.setFocused(false);
       }
@@ -416,7 +416,7 @@ export class UIControls2DInput {
       const target = this.focused;
       if (!target || !this.usable(target) || !this.holdsFocus && !this.editor) return false;
       const { visual } = target; const p = visual.properties;
-      if (event.key === "Escape") { this.closeEditor(false); this.expand(target, false); }
+      if (event.key === "Escape") { this.closeEditor("restore"); this.expand(target, false); }
       else if (this.editor) return false;
       else if (event.key === " " || event.key === "Enter") {
         // A held key acts once, as a held gamepad button does.
@@ -493,8 +493,8 @@ export class UIControls2DInput {
       // Held since before, as the key that opened the field or a composition it confirmed: it types and submits nothing
       // until it is pressed again. A held Tab still goes from field to field.
       else if (!pressed.has(key) && event.key !== "Tab") { event.preventDefault(); return; }
-      if (event.key === "Enter") { event.preventDefault(); this.closeEditor(true); this.canvas?.focus({ preventScroll: true }); }
-      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor(false); this.canvas?.focus({ preventScroll: true }); }
+      if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); this.canvas?.focus({ preventScroll: true }); }
+      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); this.canvas?.focus({ preventScroll: true }); }
       else if (event.key === "Tab") this.keyDown(event);
     });
     input.addEventListener("blur", (event) => {
@@ -524,19 +524,20 @@ export class UIControls2DInput {
     }
   }
 
-  private closeEditor(commit: boolean): void {
+  /** Ends the edit: `commit` gives the simulation what was typed, `restore` what the field held before; `keep` says nothing more. */
+  private closeEditor(end: "commit" | "restore" | "keep"): void {
     const input = this.editor; const target = this.focused;
     if (!input) return;
     const overruled = this.overruled;
     this.editor = null; this.composing = this.overruled = false;
     this.removeSelectionListener?.(); this.removeSelectionListener = null;
-    if (target && this.usable(target)) {
-      const text = !commit ? this.editorValue : overruled ? target.visual.properties.text : input.value;
+    if (target && end !== "keep" && this.usable(target)) {
+      const text = end === "restore" ? this.editorValue : overruled ? target.visual.properties.text : input.value;
       if (target.visual.classId === "2DNumericInputComponent") {
         const value = Number(text.replace(",", ".")); // Many phone keyboards offer a comma and no point.
         if (text.trim() && Number.isFinite(value)) this.change(target, clampUIControl2DValue(value, target.visual.properties));
       } else this.change(target, normalizeUIControl2DText(text, target.visual.properties));
-      if (commit) this.commit(target);
+      if (end === "commit") this.commit(target);
     }
     if (target && !target.visual.mesh.isDisposed()) target.visual.setEditing(null);
     input.remove();
@@ -554,18 +555,19 @@ export class UIControls2DInput {
    */
   deactivate(): void {
     for (const id of this.captures.keys()) this.release(id, true);
-    this.ignoredPointers.clear(); this.closeEditor(true);
+    this.ignoredPointers.clear(); this.closeEditor("commit");
     if (this.focused) this.expand(this.focused, false);
   }
 
   /**
-   * Scene Layers lost the input (Scene Only), or the view ends: what is held lets go, an edit is dropped and nothing keeps
-   * the focus. The simulation takes the focus away itself, so it hears of no `blur`: one that came late would end a focus
-   * it gave since. Nothing waits for an answer any more, as all it says from now on is newer than what was sent.
+   * Scene Layers lost the input (Scene Only), or the view ends: what is held lets go, an edit ends and nothing keeps the
+   * focus. A text stays as far as it was typed, which the simulation has heard key by key, and is not submitted; a number
+   * being typed, which it has not, is dropped. The simulation takes the focus away itself, so it hears of no `blur`.
+   * Nothing waits for an answer any more, as all it says from now on is newer than what was sent.
    */
   reset(): void {
     for (const id of this.captures.keys()) this.release(id, true);
-    this.ignoredPointers.clear(); this.closeEditor(false);
+    this.ignoredPointers.clear(); this.closeEditor("keep");
     if (this.focused && !this.focused.visual.mesh.isDisposed()) { this.expand(this.focused, false); this.focused.visual.setFocused(false); }
     this.focused = this.unanswered = this.pendingEdit = null; this.holdsFocus = false;
     this.left = new WeakMap(); this.proposed = new WeakMap();

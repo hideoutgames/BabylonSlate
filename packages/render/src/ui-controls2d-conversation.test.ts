@@ -186,6 +186,34 @@ describe("controls and a game that hear each other late", () => {
     expect(game.component("slider").getVariable("value")).toBe(1);
   });
 
+  it.each([["one the view hears of the answers in", false], ["one that ends before the game hears the view", true]])(
+    "keeps the text typed so far through a Scene Only, %s", async (_name, short) => {
+      const game = await conversation(SCRIPT);
+      game.tap(60); game.deliver(); game.type("typed"); game.deliver();
+      game.run("SceneOnly"); game.tick();
+      expect(game.editor()).toBeNull();
+      if (!short) { game.deliver(); game.tick(); }
+      game.run("Both"); game.tick(); game.deliver();
+      expect([game.component("field").getVariable("text"), game.visual("field").properties.text]).toEqual(["typed", "typed"]);
+    });
+
+  it("shows the game's value again on a slider that was dragged as the game went to Scene Only, and works it by keys once it has the focus", async () => {
+    const game = await conversation(SCRIPT);
+    const values = () => [game.component("slider").getVariable("value"), game.visual("slider").properties.value];
+    game.pointer("pointerdown", 50, -60);
+    expect(values()).toEqual([0, 8]);
+    // The game goes to Scene Only while the press and its value are on their way, so it takes neither.
+    game.run("SceneOnly"); game.tick(); game.deliver();
+    expect(values()).toEqual([0, 0]);
+    game.pointer("pointerup", 50, -60);
+    game.run("Both"); game.tick(); game.deliver();
+    game.run("Set3");
+    expect(values()).toEqual([3, 3]);
+    game.run("FocusSlider");
+    game.key("ArrowRight"); game.deliver();
+    expect(values()).toEqual([4, 4]);
+  });
+
   it("keeps a field open that was tapped, left for another control and tapped again before the game heard of it", async () => {
     const game = await conversation(SCRIPT);
     game.tap(60); game.tap(-60); game.tap(60);
