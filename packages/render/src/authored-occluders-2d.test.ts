@@ -74,6 +74,7 @@ describe("authoredOccluders2D", () => {
     const actor: SerializedActor = createActor("hero", "Hero", { components: [
       { id: "sprite", classId: "SpriteComponent", properties: { assetGuid: "hero" }, transform: turned },
       { id: "map", classId: "TilemapComponent", properties: { assetGuid: "map" }, parentId: "sprite", transform: turned },
+      { id: "map-2", classId: "TilemapComponent", properties: { assetGuid: "map" } },
       { id: "shade", classId: "ColliderComponent", parentId: "map", properties: { shape: { kind: "capsule2d", radius: 0.25, halfHeight: 0.5 }, blocks: "light" } },
       { id: "body", classId: "ColliderComponent", properties: { shape: { kind: "sprite" } } },
     ] });
@@ -109,7 +110,7 @@ describe("authoredOccluders2D", () => {
       const play = sync.lightOutlines(world.findActor("hero")!);
       const assets = { spritePayloads: new Map([["hero", sprite]]), tilemaps: new Map([["map", tilemap]]), tilesets: new Map([["tiles", tileset]]), pixelsPerUnit: 32 };
       const editor = authoredOccluders2D(actor, assets, true);
-      expect(play.length).toBe(5);
+      expect(play.length).toBe(7);
       const rounded = (shapes: typeof play) => shapes.map((shape) => ({ closed: shape.closed, points: shape.points.map((value) => Math.round(value * 1e6) / 1e6 + 0) }));
       expect(rounded(editor.shapes)).toEqual(rounded(play));
       expect(editor.bodyShapes).toEqual([]);

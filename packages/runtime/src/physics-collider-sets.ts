@@ -407,7 +407,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     if (blocking)
       this.collectBlockingVolumeCollider(actor, bodyId, blocking, scale, colliders);
     if (shrunkAway) return;
-    this.tiles.collectTilemap(actor, bodyId, scale, colliders);
+    this.tiles.collectTilemaps(actor, bodyId, scale, colliders);
     this.meshes.collectMeshColliders(actor, bodyId, scale, colliders);
     this.meshes.collectLandscapeColliders(actor, bodyId, scale, colliders);
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);
