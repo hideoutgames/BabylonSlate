@@ -25,6 +25,7 @@ If packaging fails, the reason appears in the **Packaging** window. A part of th
 - A Save Game node that names a field the default Save Game no longer has.
 - An error in a Scene, Scene Layer or Timeline Clip the game includes, or in a [Behaviour Tree](../assets/behaviour-tree.md) it includes, such as a node that has no children. Play lists these as **Content Errors**.
 - A Project Setting that names an asset that no longer exists, or an asset the game requires that is missing or cannot be read.
+- A Texture that an [Area Rect Light](../components/area-rect-light.md) emits and whose emission is not prepared. Open the Texture and choose **Prepare Emission**.
 
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 

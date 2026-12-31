@@ -244,6 +244,10 @@ function namedAsset(asset: ExportIndexedAsset): string {
   return `${assetTypeLabel(asset.type)} "${asset.name}" (${asset.path ?? asset.guid})`;
 }
 
+function missingRequiredAsset(owner: string, guid: string): string {
+  return `${owner} requires asset ${guid}, which is not in the project.`;
+}
+
 /**
  * References that would only be missing from the game. A Project Setting naming what the export cannot pack, and a
  * Class or asset of a left-out plugin that a packed asset needs to load, fail the export; any other reference into a
@@ -452,7 +456,7 @@ function unpackedRequiredDependency(
       const dependency = assets.find((asset) => asset.guid === guid);
       const owner = assets.find((asset) => asset.guid === (entry.ownerGuid ?? entry.guid));
       const requiredBy = owner ? `${assetTypeLabel(owner.type)} "${owner.name}"` : `${assetTypeLabel(entry.type)} ${entry.guid}`;
-      if (!dependency) return `${requiredBy} requires asset ${guid}, which is not in the project.`;
+      if (!dependency) return missingRequiredAsset(requiredBy, guid);
       const named = namedAsset(dependency);
       const plugin = dependency.rootId.startsWith("plugin:") ? dependency.rootId.slice("plugin:".length) : null;
       const reason = plugin && !pluginEnabledGuids.has(plugin)
@@ -530,16 +534,22 @@ export async function collectAndExportGame(
       : asset.type === CODE_ASSET_TYPE ? asset.codeHeader : params.payloadByGuid?.(asset.guid);
     return payload ? [{ guid: asset.guid, type: asset.type, name: asset.name, path: asset.path, parentClass: asset.parentClass, payload }] : [];
   }), classGraphFromHeaderPayload);
-  const requiredEmissions = new Set<string>();
+  /** Each Texture an area light emits, with the first asset that names it. */
+  const requiredEmissions = new Map<string, ExportIndexedAsset>();
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
-    const document = asset?.type === "Scene" ? params.sceneByGuid(guid) : asset?.type === "Class" ? params.graphByGuid(guid) : params.payloadByGuid?.(guid);
-    for (const texture of areaEmissionTextureGuids(document)) requiredEmissions.add(texture);
+    if (!asset) continue;
+    const document = asset.type === "Scene" ? params.sceneByGuid(guid) : asset.type === "Class" ? params.graphByGuid(guid) : params.payloadByGuid?.(guid);
+    for (const texture of areaEmissionTextureGuids(document)) if (!requiredEmissions.has(texture)) requiredEmissions.set(texture, asset);
   }
-  for (const guid of requiredEmissions) {
+  for (const [guid, owner] of requiredEmissions) {
+    const texture = params.assets.find((entry) => entry.guid === guid);
+    if (!texture) return { ok: false, error: missingRequiredAsset(`${assetTypeLabel(owner.type)} "${owner.name}"`, guid) };
     try {
-      if (!params.areaEmissionBytesByGuid?.(guid)) return { ok: false, error: `Texture ${guid} needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.` };
-    } catch (error) { return { ok: false, error: `Area emission ${guid}: ${String(error)}` }; }
+      if (!params.areaEmissionBytesByGuid?.(guid)) return { ok: false, error: `${namedAsset(texture)} needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.` };
+    } catch (error) {
+      return { ok: false, error: `${namedAsset(texture)} has Area Light Emission that cannot be read: ${error instanceof Error ? error.message : String(error)}` };
+    }
   }
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
