@@ -17,8 +17,9 @@ env:
   HAPTIC_EXECUTION_POLICY: hosted-ci
 
 jobs:
-  # static + unit + 6 e2e shards = 8 jobs/PR. Four ready PRs use 32; GitHub
-  # queues jobs beyond the 20-job concurrency cap rather than failing them.
+  # static + 3 unit parts + the unit gate + 6 e2e shards = 11 jobs/PR, at most 10 of them at once: the gate starts
+  # when the parts have ended. Four ready PRs use 44; GitHub queues jobs beyond the 20-job concurrency cap rather
+  # than failing them.
   #
   # Every job checks out the pull-request head with full history and merges the
   # base branch as it is when the job runs (the base's scripts/merge-pr-base.mjs). The
@@ -123,10 +124,12 @@ jobs:
           VITE_BASE_PATH: /BabylonSlate/
           VITE_TEST_MODE: "false"
 
-  unit:
+  # The unit work is `pnpm test:coverage`, and its parts (unitParts in scripts/verification-policy.mjs) run at once,
+  # each in a job of its own with a time limit that fits it. The `unit` job below is the required check for them all.
+  unit-packages:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,13 +151,96 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install
-      # Unsharded: per-package coverage gates need the full Vitest suite.
-      - run: pnpm test:coverage
+      # Unsharded: per-package coverage gates need every package's tests in one Vitest run.
+      - run: pnpm test:coverage --part=packages
+
+  unit-editor-logic:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Merge the current base branch
+        if: github.event_name == 'pull_request'
+        # The base branch's copy of the script: a head cut before it existed has none.
+        run: |
+          git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git show "refs/remotes/origin/$BASE_REF:scripts/merge-pr-base.mjs" > "$RUNNER_TEMP/merge-pr-base.mjs" || cp scripts/merge-pr-base.mjs "$RUNNER_TEMP/merge-pr-base.mjs"
+          node "$RUNNER_TEMP/merge-pr-base.mjs"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install
+      - run: pnpm test:coverage --part=editor-logic
       # The compile-hold gate again with hardware instancing, which turns Play's primitive pooling on in every driver
-      # model.
+      # model. Twelve seconds of the render package's tests, here because this is the shortest part.
       - run: pnpm test packages/render/src/compile-hold-acceptance.test.ts
         env:
           HAPTIC_GATE_INSTANCING: "1"
+
+  unit-editor-dom:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Merge the current base branch
+        if: github.event_name == 'pull_request'
+        # The base branch's copy of the script: a head cut before it existed has none.
+        run: |
+          git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git show "refs/remotes/origin/$BASE_REF:scripts/merge-pr-base.mjs" > "$RUNNER_TEMP/merge-pr-base.mjs" || cp scripts/merge-pr-base.mjs "$RUNNER_TEMP/merge-pr-base.mjs"
+          node "$RUNNER_TEMP/merge-pr-base.mjs"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install
+      - run: pnpm test:coverage --part=editor-dom
+
+  # Branch protection requires this check by name. GitHub counts a skipped required check as passed, and skips a job
+  # whose needs did not all succeed: so this one runs whatever its parts ended as, and fails unless every one of them
+  # succeeded (scripts/verify-unit-gate.mjs). On a draft the parts and this job skip together.
+  unit:
+    needs: [unit-packages, unit-editor-logic, unit-editor-dom]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Merge the current base branch
+        if: github.event_name == 'pull_request'
+        # The base branch's copy of the script: a head cut before it existed has none.
+        run: |
+          git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git show "refs/remotes/origin/$BASE_REF:scripts/merge-pr-base.mjs" > "$RUNNER_TEMP/merge-pr-base.mjs" || cp scripts/merge-pr-base.mjs "$RUNNER_TEMP/merge-pr-base.mjs"
+          node "$RUNNER_TEMP/merge-pr-base.mjs"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # Before any install, on the runner's own Node, as the merge above.
+      - name: Require every part of the unit work
+        run: node scripts/verify-unit-gate.mjs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
 
   e2e:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
