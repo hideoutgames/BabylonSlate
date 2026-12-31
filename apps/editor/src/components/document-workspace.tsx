@@ -18,6 +18,7 @@ import {
   useSourceControl,
   useTabOrder,
 } from "../context/document-context";
+import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { useProjectSearch } from "../context/project-search-context";
 import {
@@ -246,6 +247,7 @@ function DocumentShell({
 }) {
   const { sourceControl } = useSourceControl();
   const authoringLock = useAuthoringLock();
+  const { pluginDescriptors } = useRegistryState();
   // Navigation from outside the document (Session Report rows) moves the keyboard here.
   const shellRef = useRef<HTMLDivElement>(null);
   useDocumentFocusRequest(id, active, shellRef);
@@ -258,7 +260,8 @@ function DocumentShell({
     >
       {/* An authoring lock (Simulation, a pull) outranks source control: offer no Edit Anyway under it. */}
       {authoringLock.readOnly ? null : <DocumentLockBanner path={path} sourceControl={sourceControl} />}
-      <EditorReadOnlyContext.Provider value={authoringLock.readOnly}>
+      {/* A document in read-only content takes no edit, so its fields do not offer one. */}
+      <EditorReadOnlyContext.Provider value={authoringLock.readOnly || isPluginDocumentReadOnly(pluginDescriptors, path)}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           {children}
           <UndoHistoryNotice documentId={id} />
