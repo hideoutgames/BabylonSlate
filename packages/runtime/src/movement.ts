@@ -197,6 +197,17 @@ export class MovementWorldSync {
     }
   }
 
+  /** Teleport with Reset Velocity: the actor arrives at rest. Input and a jump it still owes stay. */
+  resetVelocity(actor: Actor): void {
+    for (const component of actor.components) {
+      const state = this.states.get(component);
+      if (!state) continue;
+      state.velocity = zero(); state.velocityWritten = false;
+      state.climb = 0; state.lift = 0;
+      this.publish(component, state);
+    }
+  }
+
   /**
    * The actor went through a Portal: what moves it turns with it. Its velocity takes the whole turn, so a fall into a
    * floor becomes a leap out of a wall; its input, which steers over the ground, turns by `yaw` degrees, as Input Yaw does.

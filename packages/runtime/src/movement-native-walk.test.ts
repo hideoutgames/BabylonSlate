@@ -218,6 +218,19 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into
   });
 });
 
+describe.each(["3d", "2d"] as const)("Movement without a Rigid Body that is launched or placed in the air on the native %s backend", (kind) => {
+  it.each([[true, 0], [false, 1]])("falls on from a Teleport with Reset Velocity %s at %s times its speed", async (reset, kept) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 50 * M, 0], 80, {
+      start: Infinity, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${40 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset});`,
+    });
+    // The track holds each frame's place as its tick began, and the new place in frame 60's. It fell for a second: 9.8 m/s, 16 cm a tick.
+    const before = track[57]!.y - track[58]!.y, after = track[60]!.y - track[61]!.y;
+    expect(before).toBeGreaterThan(15);
+    expect(after).toBeGreaterThan(kept * before - 1);
+    expect(after).toBeLessThan(kept * before + 1.5);
+  });
+});
+
 /** The samples off the ground, and the events that a run which never leaves it must not have after it first landed. */
 const airborne = (walked: Walk, from: number) => ({
   samples: walked.track.slice(from).filter((sample) => !sample.grounded),
