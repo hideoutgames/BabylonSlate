@@ -310,6 +310,12 @@ export function customWrapper(
   return wrapper;
 }
 
+/**
+ * Pixels a reflected ray moves in one step, in a trace `height` pixels high. It grows with the picture, so the same
+ * Reflection Steps reach as far across a sharp screen as across a 1080-line one at half resolution, where it is 2.
+ */
+export const reflectionStep = (height: number): number => Math.max(2, Math.round(height / 270));
+
 /** Spatial stages and their uniform contracts for the FrameGraph. */
 export function createSpatialStages(
   scene: Scene,
@@ -442,7 +448,7 @@ export function createSpatialStages(
       ssr.camera = camera;
       ssr.maxSteps = reflections.maxSteps;
       ssr.maxDistance = reflections.maxDistance;
-      ssr.step = 2;
+      ssr.step = reflectionStep(height * scale);
       ssr.thickness = reflections.thickness;
       ssr.strength = reflections.strength;
       ssr.useBlur = true;

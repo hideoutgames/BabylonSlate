@@ -44,8 +44,8 @@ function spatialChain(effects: Partial<typeof DEFAULT_RENDER_EFFECTS>, mode = Ca
   disposers.push(() => { scene.dispose(); engine.dispose(); });
   return {
     engine,
-    build: (failure?: EffectCompileFailure) => {
-      const stages = createSpatialStages(scene, camera, sceneRenderingSettings(scene).effectsPlan!, 64, 64, failure);
+    build: (failure?: EffectCompileFailure, height = 64) => {
+      const stages = createSpatialStages(scene, camera, sceneRenderingSettings(scene).effectsPlan!, 64, height, failure);
       disposers.push(() => { for (const stage of stages) stage.wrapper.dispose(); });
       return stages;
     },
@@ -56,6 +56,12 @@ const named = (stages: SpatialStage[], name: string) => stages.findIndex((stage)
 
 const OCCLUSION = { ambientOcclusion: { ...DEFAULT_RENDER_EFFECTS.ambientOcclusion, enabled: true } };
 const REFLECTIONS = { reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enabled: true } };
+/** How far across the picture, as a share of its height, a reflected ray gets in all its steps. */
+const reflectionReach = (height: number, resolutionScale = 0.5) => {
+  const stages = spatialChain({ reflections: { ...REFLECTIONS.reflections, resolutionScale } }).build(undefined, height);
+  const { step, maxSteps } = stages[named(stages, "Scene Reflections")]!.wrapper as unknown as { step: number; maxSteps: number };
+  return step * maxSteps / (height * resolutionScale);
+};
 const FOG = { volumetricLighting: { ...DEFAULT_RENDER_EFFECTS.volumetricLighting, enabled: true } };
 
 /** The chain's compose and what it samples, by the names of the stages that write them. */
@@ -306,4 +312,12 @@ it("writes a view's effects key only when what it names changed", () => {
   expect(liveSceneEffectsKey(scene, camera)).not.toBe(key);
   camera.mode = 0;
   expect(liveSceneEffectsKey(scene, camera)).toBe(key);
+});
+
+it("reflects as far across a sharp screen as across a 1080-line one, and no nearer on a smaller one", () => {
+  const usual = reflectionReach(1080);
+  expect(usual).toBeCloseTo(32 * 2 / 540, 6);
+  for (const [height, scale] of [[2160, 0.5], [4320, 0.5], [1080, 1]] as const) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(usual, 2);
+  for (const height of [1440, 1640]) expect(reflectionReach(height), `${height}`).toBeGreaterThan(usual * 0.95);
+  expect(reflectionReach(720)).toBeGreaterThan(usual);
 });
