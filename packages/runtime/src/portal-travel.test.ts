@@ -297,6 +297,71 @@ describe("what else goes through", () => {
     });
   });
 
+  it("follows an actor's first movement from where it stood, and no placing of one", async () => {
+    // A shot crosses the opening in its first step, 83 cm on.
+    const shot = [part("shell", "RigidBodyComponent", { motionType: "dynamic", mass: 1 }), part("ball", "ColliderComponent", { shape: { kind: "sphere", radius: 5 } })];
+    const FIRE = "ctx.setPhysicsVelocity(ctx.self, false, { x: 0, y: 0, z: 5000 }, false);";
+    const once = (classId: string, body: string) => script(classId, `let done = false;
+      export function onTick(ctx) { if (!done) { done = true; ${body} } }`, ["onTick"]);
+    const crossed = async (z: number, body: string, components: SerializedComponent[] = []) => {
+      let through = false;
+      await play([...chain(), createActor("mover", "mover", { classId: "Mover", transform: at([0, 1.5 * M, z]), components })],
+        { scripts: [once("Mover", body)], gravity: [0, 0, 0] }, ({ run, commands }) => { run(4, "mover"); through = travels(commands).length === 1; });
+      return through;
+    };
+    expect(await crossed(-50, FIRE, shot)).toBe(true);
+    const walk = script("Mover", `let tick = 0;
+      export function onTick(ctx) { if (++tick === 3) ctx.setActorLocation(ctx.self, { x: 0, y: ${1.5 * M}, z: 30 }); }`, ["onTick"]);
+    await play([...chain(), createActor("mover", "mover", { classId: "Mover", transform: at([0, 1.5 * M, -30]) })], { scripts: [walk] }, ({ run, commands }) => {
+      run(4, "mover");
+      expect(travels(commands)).toHaveLength(1);
+    });
+    // One script spawns a body, puts it behind the opening or before it and fires: only the shot is a way.
+    const spawned = (z: number, speed: number) => script("Gun", `let tick = 0;
+      export function onTick(ctx) {
+        if (++tick !== 3) return;
+        const shell = ctx.spawnActor("Shell");
+        ctx.setActorLocation(shell, { x: 0, y: ${1.5 * M}, z: -300 });
+        ctx.setActorLocation(shell, { x: 0, y: ${1.5 * M}, z: ${z} });
+        ctx.setPhysicsVelocity(shell, false, { x: 0, y: 0, z: ${speed} }, false);
+      }`, ["onTick"]);
+    const shell = { ...script("Shell", "", []), components: shot } as unknown as CompiledScript;
+    for (const [z, speed, ways] of [[-50, 5000, 1], [50, 5000, 0]] as const) {
+      await play([...chain(), createActor("gun", "gun", { classId: "Gun", transform: at([0, 0, -900]) })], { scripts: [shell, spawned(z, speed)], gravity: [0, 0, 0] }, ({ run, commands }) => {
+        run(8, "gun");
+        expect(travels(commands), `spawned at ${z}`).toHaveLength(ways);
+      });
+    }
+  });
+
+  it("goes on out of the other portal with its tweens of location, rotation and transform", async () => {
+    // 2 faces +X, so going +Z into 1 is going +X out of it, a quarter turn to the right. 1 is crossed halfway.
+    const way = [portal("one", [0, 1.5 * M, 0], "two"), portal("two", [20 * M, 1.5 * M, 0], null, [0, -90, 0])];
+    const ends = async (tweens: string) => {
+      let end: { position: Vec3; forward: Vec3 } | undefined;
+      await play([...way, createActor("mover", "mover", { classId: "Mover", transform: at([0, 1.5 * M, -100]) })], { gravity: [0, 0, 0], scripts: [script("Mover", `let done = false;
+        export function onTick(ctx) { if (done) return; done = true; ${tweens} }`, ["onTick"])] }, ({ run, actor, commands }) => {
+        const track = run(40, "mover");
+        expect(travels(commands), tweens).toHaveLength(1);
+        // It never shows behind the portal it went into.
+        expect(track.filter(({ x, z }) => x < 10 * M && z > 0), tweens).toEqual([]);
+        end = { position: { ...actor("mover").transform.position }, forward: forward(actor("mover")) };
+      });
+      return end!;
+    };
+    const near = (value: Vec3, [x, y, z]: Triple) => { expect(value.x).toBeCloseTo(x, 3); expect(value.y).toBeCloseTo(y, 3); expect(value.z).toBeCloseTo(z, 3); };
+    const FROM = `{ x: 0, y: ${1.5 * M}, z: -100 }`, TO = `{ x: 0, y: ${1.5 * M}, z: 100 }`;
+    // Turned half a turn by its own tween, on top of the portal's quarter.
+    const both = await ends(`ctx.tweenProperty(ctx.self, "actor.position", "vec3", ${FROM}, ${TO}, 0.5, "linear", "world");
+      ctx.tweenProperty(ctx.self, "actor.rotation", "rotator", { pitch: 0, yaw: 0, roll: 0 }, { pitch: 0, yaw: 180, roll: 0 }, 0.5, "linear", "local");`);
+    near(both.position, [21 * M, 1.5 * M, 0]);
+    near(both.forward, [-1, 0, 0]);
+    const whole = await ends(`const scale = { x: 1, y: 1, z: 1 }, rotation = { x: 0, y: 0, z: 0, w: 1 };
+      ctx.tweenProperty(ctx.self, "actor.transform", "transform", { position: ${FROM}, rotation, scale }, { position: ${TO}, rotation, scale }, 0.5, "linear", "world");`);
+    near(whole.position, [21 * M, 1.5 * M, 0]);
+    near(whole.forward, [1, 0, 0]);
+  });
+
   it("takes in who stands in the way of a portal that moves", async () => {
     const sweeper = script("Sweeper", `export function onTick(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y, z: p.z - 10 }); }`, ["onTick"]);
     const moving = { ...portal("one", [0, 1.5 * M, M], "two"), classId: "Sweeper" };

@@ -480,9 +480,10 @@ export class WaterWorld {
   /**
    * Lift and point drag add to native collision impulses; authored poses are never overwritten. Drag pulls each
    * support toward the water's horizontal velocity (current plus the waves' orbital motion, so hulls sway with the
-   * swell); the vertical spring follows the surface's height rate at the support's X/Z.
+   * swell); the vertical spring follows the surface's height rate at the support's X/Z. The body falls by `gravity` times
+   * its `gravityScale`, which automatic Volume carries; displaced water weighs by `gravity` alone.
    */
-  applyBuoyancy(actor: Actor, bodyId: string, backend: PhysicsBackend, mass: number, gravity: number, dt: number): void {
+  applyBuoyancy(actor: Actor, bodyId: string, backend: PhysicsBackend, mass: number, gravity: number, gravityScale: number, dt: number): void {
     if (backend.kind !== "3d" || dt <= 0 || mass <= 0) return;
     const component = actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && !c.destroyed && c.getVariable("enabled") !== false);
     if (!component) return;
@@ -534,7 +535,7 @@ export class WaterWorld {
         fade = this.bankGain[0]! * this.bankGain[0]!;
       }
       sample.velocity.x += drift.x * fade; sample.velocity.z += drift.z * fade;
-      const volume = props.volume > 0 ? props.volume * Math.abs(transform.scale.x * transform.scale.y * transform.scale.z) : 2 * mass / sample.density;
+      const volume = props.volume > 0 ? props.volume * Math.abs(transform.scale.x * transform.scale.y * transform.scale.z) : 2 * mass * gravityScale / sample.density;
       const response = backend.getBodyImpulseResponse?.(bodyId, UPWARD, point);
       const center = response?.centerOfMass ?? pose.position;
       r.x = point.x - center.x; r.y = point.y - center.y; r.z = point.z - center.z;
@@ -567,7 +568,7 @@ export class WaterWorld {
         solveLinear[i * 4 + j] = response.linear.y;
         solveAngular[i * 4 + j] = response.angular.z * r.x - response.angular.x * r.z;
       }
-      freeLinear[i] = afterDrag.linear.y - sample.velocity.y - Math.max(0, gravity) * dt;
+      freeLinear[i] = afterDrag.linear.y - sample.velocity.y - Math.max(0, gravity) * gravityScale * dt;
       freeAngular[i] = afterDrag.angular.z * r.x - afterDrag.angular.x * r.z;
       impulses[i] = 0;
     }
