@@ -1479,7 +1479,7 @@ export class SceneLayerCompositor {
     const panels = layer.panels;
     // Content a Post-Processing Panel draws is hit only where it shows: inside the panel's rectangle.
     const panelAllows = (mesh: AbstractMesh) => !panels || !panelPoint || panels.allowsPick(mesh, panelPoint.x, panelPoint.y, panelPoint.height);
-    const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y) &&
+    const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y, panels?.drawsTurned(mesh)) &&
       panelAllows(mesh);
     // The ray pick already offers every mesh of the scene to its predicate, in
     // scene order. Collect the interactive ones on that pass instead of walking

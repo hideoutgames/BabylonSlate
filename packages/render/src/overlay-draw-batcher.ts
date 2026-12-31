@@ -558,7 +558,7 @@ function keepsUvs(texture: BaseTexture): boolean {
 /** Whether two clips scissor the same: their rectangles (each layout entry carries its own copy). */
 function sameClip(a: OverlayLayoutRect | null, b: OverlayLayoutRect | null): boolean {
   if (a === b) return true;
-  return !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  return !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.turned?.angle === b.turned?.angle;
 }
 
 /** Whether `a` and `b` (both batchable) bind and draw the same: one draw can draw both. */

@@ -627,6 +627,11 @@ export class ScenePostProcessPanels {
     this.releaseViews();
   }
 
+  /** Whether a turned panel draws `mesh`: upright, and then turned with it, so what cuts the mesh cuts along its own turn. */
+  drawsTurned(mesh: AbstractMesh): boolean {
+    return this.masked.has(mesh) && this.order.some((panel) => panel.unturn && panel.view?.presented && panel.objects.includes(mesh));
+  }
+
   /**
    * Whether a pick at output pixel (`x`, `y` from the top) may hit `mesh`: content a panel draws is hit only inside
    * that panel's rectangle and those of the panels holding it, as it shows; content clipped away whole is never hit.

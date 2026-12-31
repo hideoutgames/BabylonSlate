@@ -782,6 +782,20 @@ describe("Clipping", () => {
     }
   });
 
+  it("says of a turned container's clip what the container itself keeps, also of one in another that stands turned alike", () => {
+    const quarter = Math.PI / 6, turned = { ...identitySerializedTransform(), rotation: [0, 0, Math.sin(quarter / 2), Math.cos(quarter / 2)] as [number, number, number, number] };
+    const page = { ...actor("page", [component("outer", "2DScrollBoxComponent", { width: 200, height: 100 }), component("inner", "2DScrollBoxComponent", { width: 100, height: 300, layoutSlot: { horizontalAlignment: "left" } }, "outer"), component("image", "2DPanelComponent", {}, "inner")]), transform: turned };
+    const clip = (key: string) => {
+      const { turned: box, ...upright } = resolveOverlayLayout([page]).entries.get(key)!.clip!;
+      return [rounded(upright), box && { ...rounded(box), angle: round(box.angle) }];
+    };
+    const [cos, sin] = [Math.cos(quarter), Math.sin(quarter)];
+    expect(clip("page/inner")).toEqual([rounded({ x: 0, y: 0, width: 200 * cos + 100 * sin, height: 200 * sin + 100 * cos }), { x: 0, y: 0, width: 200, height: 100, angle: round(quarter) }]);
+    // The inner box is taller than the outer one, which starts at its top.
+    expect(clip("page/image")[1]).toMatchObject({ width: 100, height: 100 });
+    expect(resolveOverlayLayout([{ ...page, transform: identitySerializedTransform() }]).entries.get("page/image")!.clip!.turned).toBeUndefined();
+  });
+
   it("clips what a Clip container holds to its full rectangle, whatever its padding, and never its own visual", () => {
     for (const padding of [0, 50]) {
       const result = resolveOverlayLayout([panel("panel", "clip", padding), text("label", "panel")], measured);

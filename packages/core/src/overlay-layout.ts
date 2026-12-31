@@ -29,7 +29,9 @@ export const OVERLAY_LAYOUT_CLASSES = ["2DScrollBoxComponent", "2DVerticalBoxCom
   ...OVERLAY_PANEL_BOX_CLASSES] as const;
 export type OverlayLayoutClassId = (typeof OVERLAY_LAYOUT_CLASSES)[number];
 export function isOverlayLayoutClass(classId: string): classId is OverlayLayoutClassId { return (OVERLAY_LAYOUT_CLASSES as readonly string[]).includes(classId); }
-export type OverlayLayoutRect = { x: number; y: number; width: number; height: number };
+export type OverlayLayoutRect = { x: number; y: number; width: number; height: number;
+  /** Of a clip whose container stands turned: the box itself, turned by `angle` (radians) about its own centre, where the rectangle is the upright one around it. */
+  turned?: { x: number; y: number; width: number; height: number; angle: number } };
 /** A box's own size on one axis: its Width or Height, or its children's desired size. Fill is a slot's, never a box's. */
 export type OverlayLayoutMode = "fixed" | "content";
 /** A layout box's (or Spacer's) own properties, in layer units (design pixels). */
@@ -194,6 +196,28 @@ function intersectOverlayRects(a: OverlayLayoutRect | null, b: OverlayLayoutRect
   const bottom = Math.max(a.y - a.height / 2, b.y - b.height / 2), top = Math.min(a.y + a.height / 2, b.y + b.height / 2);
   return { x: (left + right) / 2, y: (bottom + top) / 2, width: Math.max(0, right - left), height: Math.max(0, top - bottom) };
 }
+/**
+ * What two clips leave: their upright rectangles', and what they keep exactly where they stand turned alike. A turned one
+ * with one that is not alike keeps only the upright rectangle, which is all a view that shows it turned can cut to.
+ */
+function intersectOverlayClips(a: OverlayLayoutRect | null, b: OverlayLayoutRect): OverlayLayoutRect {
+  if (!a) return { ...b };
+  const rect = intersectOverlayRects(a, b);
+  if (!a.turned || !b.turned || Math.abs(Math.sin(a.turned.angle - b.turned.angle)) > 1e-9) return rect;
+  const { angle } = b.turned, inFrame = (turned: OverlayLayoutRect) => ({ ...turned, ...turnedPoint(turned.x, turned.y, -angle) });
+  const kept = intersectOverlayRects(inFrame(a.turned), inFrame(b.turned));
+  return { ...rect, turned: { ...kept, ...turnedPoint(kept.x, kept.y, angle), angle } };
+}
+function turnedPoint(x: number, y: number, angle: number): { x: number; y: number } {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return { x: x * c - y * s, y: x * s + y * c };
+}
+/** Whether a clip keeps a point: `turned`, of the rectangle that its container's own turn gives it, where it has one. */
+export function overlayClipContains(clip: OverlayLayoutRect, x: number, y: number, turned: boolean): boolean {
+  if (!turned || !clip.turned) return overlayRectContains(clip, x, y);
+  const { x: offsetX, y: offsetY } = turnedPoint(x - clip.turned.x, y - clip.turned.y, -clip.turned.angle);
+  return overlayRectContains({ ...clip.turned, x: 0, y: 0 }, offsetX, offsetY);
+}
 export function overlayRectContains(rect: OverlayLayoutRect, x: number, y: number): boolean {
   return rect.width > 0 && rect.height > 0 && Math.abs(x - rect.x) <= rect.width / 2 && Math.abs(y - rect.y) <= rect.height / 2;
 }
@@ -217,6 +241,12 @@ function copyTransform(t: SerializedTransform): SerializedTransform {
 function rectAt(world: Pose, width: number, height: number): OverlayLayoutRect {
   const c = Math.abs(Math.cos(world.angle)), s = Math.abs(Math.sin(world.angle));
   return { x: world.x, y: world.y, width: c * width * Math.abs(world.sx) + s * height * Math.abs(world.sy), height: s * width * Math.abs(world.sx) + c * height * Math.abs(world.sy) };
+}
+/** `rectAt` as what cuts: with the box itself where it stands neither upright nor on its side. */
+function clipAt(world: Pose, width: number, height: number): OverlayLayoutRect {
+  const rect = rectAt(world, width, height);
+  return Math.abs(Math.sin(2 * world.angle)) < 1e-9 ? rect
+    : { ...rect, turned: { x: world.x, y: world.y, width: width * Math.abs(world.sx), height: height * Math.abs(world.sy), angle: world.angle } };
 }
 type Size = [number, number];
 type Node = {
@@ -484,7 +514,7 @@ export function sameOverlayLayoutTraits(before: SerializedActor, next: Serialize
   return sameLayoutShape(before, next) && hides(before) === hides(next) && clips(before) === clips(next);
 }
 /** What an arranged child actor is given: its parent's pose, its place and size in its cell, its clip, and what its holders pass down. */
-const GIVEN = 28;
+const GIVEN = 31;
 /** What `source`'s elements switch on for a whole document (`OverlayLayoutOptions.traits`): a document's are any of its trees'. */
 export function overlayLayoutTraits(source: readonly SerializedActor[], canvas?: OverlayLayoutCanvas): OverlayLayoutTraits {
   const sourceById = actorsById(source);
@@ -1263,7 +1293,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
       // full laid-out rectangle, padding aside, and its own visual (the actor's own parts) keeps its incoming clip.
       const effective = overlayClassAlwaysClips(n.classId) ? "clip" : resolveOverlayClipping(n.container?.clipping, mode);
       entry.clipping = effective;
-      if (effective === "clip" && !overlayClassAlwaysClips(n.classId)) childClip = intersectOverlayRects(clip, rect);
+      if (effective === "clip" && !overlayClassAlwaysClips(n.classId)) childClip = intersectOverlayClips(clip, clipAt(world, localSize[0], localSize[1]));
       childMode = maskOwners.has(n) ? "clip" : effective;
       const virtualWindow = virtual ? virtualizedOverlayWindow(n.classId, n.component?.properties ?? {}, innerW / absX, innerH / absY, children.length) : undefined;
       if (virtualWindow) entry.virtual = virtualWindow;
@@ -1274,13 +1304,14 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
         const axis = n.classId === "2DVirtualizedGridComponent" ? "vertical" : n.props.scrollAxis;
         const maxX = axis === "vertical" ? 0 : Math.max(0, contentW - innerW) / absX, maxY = axis === "horizontal" ? 0 : Math.max(0, contentH - innerH) / absY;
         scrollX = Math.min(n.props.scrollX, maxX); scrollY = Math.min(n.props.scrollY, maxY);
-        const viewport = rectAt(compose(world, { ...origin, x: innerCenter[0] / (world.sx || 1), y: innerCenter[1] / (world.sy || 1) }), innerW / absX, innerH / absY);
+        const inner = compose(world, { ...origin, x: innerCenter[0] / (world.sx || 1), y: innerCenter[1] / (world.sy || 1) });
+        const viewport = rectAt(inner, innerW / absX, innerH / absY);
         entry.scroll = { x: scrollX, y: scrollY, maxX, maxY, axis, viewport, scaleX: absX, scaleY: absY };
-        childClip = intersectOverlayRects(clip, viewport);
+        childClip = intersectOverlayClips(clip, clipAt(inner, innerW / absX, innerH / absY));
         ancestors = [...ancestors, n.key];
       }
       if (n.classId === "2DMaskPanelComponent") {
-        childClip = intersectOverlayRects(clip, rectAt(compose(world, { ...origin, x: innerCenter[0] / (world.sx || 1), y: innerCenter[1] / (world.sy || 1) }), innerW / absX, innerH / absY));
+        childClip = intersectOverlayClips(clip, clipAt(compose(world, { ...origin, x: innerCenter[0] / (world.sx || 1), y: innerCenter[1] / (world.sy || 1) }), innerW / absX, innerH / absY));
       }
       const offsetX = innerCenter[0] - scrollX * absX, offsetY = innerCenter[1] + scrollY * absY;
       const done = new Set<Node>();
@@ -1428,6 +1459,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     given[20] = realized ? 1 : 0; given[21] = mode === "clip" ? 1 : 0; given[22] = layoutScale[0]; given[23] = layoutScale[1];
     given[24] = holder ? 1 : 0; given[25] = holder?.drawn === false ? 1 : 0; given[26] = holder?.interactive === false ? 1 : 0;
     given[27] = holdsHitTestable.get(n.parent) === false ? 1 : 0;
+    given[28] = clip?.turned?.angle ?? 0; given[29] = clip?.turned?.width ?? 0; given[30] = clip?.turned?.height ?? 0;
     if (n.pass > 0) {
       const before = n.givenAncestors!;
       let same = before.length === ancestors.length;
@@ -1445,15 +1477,15 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
   // A Mask is an actor decorator: its authored rect clips the owning actor,
   // sibling components and actor descendants without changing their layout.
   for (const [mask, owner] of masks) {
-    const bounds = entries.get(mask.key)?.rect;
-    if (!bounds) continue;
+    if (!entries.has(mask.key)) continue;
+    const bounds = clipAt(mask.world!, mask.size[0], mask.size[1]);
     for (const node of nodes.values()) {
       let ancestor: Node | null = node;
       const seen = new Set<string>();
       while (ancestor && ancestor !== owner && !seen.has(ancestor.key)) { seen.add(ancestor.key); ancestor = ancestor.actualParent; }
       if (ancestor !== owner) continue;
       const entry = entries.get(node.key);
-      if (entry) entry.clip = intersectOverlayRects(entry.clip, bounds);
+      if (entry) entry.clip = intersectOverlayClips(entry.clip, bounds);
     }
   }
   /**
@@ -1467,11 +1499,12 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     if (!entry) return;
     const parsed = parseText2DProperties(node.component.properties, { rich: node.classId === "2DRichTextComponent" });
     if (!layoutText(node) && !(parsed.wrapWidth > 0) && !(parsed.wrapHeight > 0)) return;
-    entry.clip = intersectOverlayRects(entry.clip, entry.rect);
+    const own = clipAt(node.world!, node.size[0], node.size[1]);
+    entry.clip = intersectOverlayClips(entry.clip, own);
     const owner = node.parent;
     if (!node.component.parentId && owner?.classId === "actor" && ownParts(owner).filter(participates).length === 1) {
       const actorEntry = entries.get(owner.key);
-      if (actorEntry) actorEntry.clip = intersectOverlayRects(actorEntry.clip, entry.rect);
+      if (actorEntry) actorEntry.clip = intersectOverlayClips(actorEntry.clip, own);
     }
   }
   const contentSized = new Set<string>();

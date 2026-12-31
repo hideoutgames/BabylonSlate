@@ -625,7 +625,7 @@ describe("SceneLayer clip draw hooks", () => {
     glyph.parent = root;
     // A second clipped actor without children: it owns a clip but is no one's descendant.
     const leaf = new Mesh(mode === "editor" ? "editorActor:leaf" : "actor-2", scene);
-    const apply = (clip: typeof rect | null) => {
+    const apply = (clip: OverlayLayoutRect | null) => {
       const entries = [
         { actorId: "panel", slotId: 1, rect, clip, scrollAncestors: [] },
         { actorId: "leaf", slotId: 2, rect, clip, scrollAncestors: [] },
@@ -643,6 +643,22 @@ describe("SceneLayer clip draw hooks", () => {
     };
     return { scene, root, glyph, leaf, apply, frame, drawn };
   }
+
+  it.each(modes)("cuts along a turned container where the view turns with it, as a turned Post-Processing Panel's does, and to the upright box around it elsewhere (%s)", (mode) => {
+    const { scene, glyph, apply, frame, drawn } = clippedPanel(mode);
+    const angle = Math.PI / 6, across = 4 * (Math.cos(angle) + Math.sin(angle));
+    apply({ x: 0, y: 0, width: across, height: across, turned: { x: 0, y: 0, width: 4, height: 4, angle } });
+    frame();
+    const [x, y, width, height] = drawn(glyph)!;
+    // 5.46 units at 8 px each, out to whole pixels.
+    expect([x, y, width, height]).toEqual([42, 42, 44, 44]);
+    scene.activeCamera!.getViewMatrix(true);
+    (scene.activeCamera as UniversalCamera).rotation.z = angle;
+    scene.updateTransformMatrix(true);
+    expect(drawn(glyph)).toEqual(clipped);
+    // What the turned box cuts away takes no pick there: a corner of the upright one.
+    expect([overlayClipAllowsPoint(glyph, 2.5, 2.5), overlayClipAllowsPoint(glyph, 2.5, 2.5, true), overlayClipAllowsPoint(glyph, 1, 1, true)]).toEqual([true, false, true]);
+  });
 
   it.each(modes)("does not walk the scene's meshes on frames where nothing changed (%s)", async (mode) => {
     const { scene, apply, frame, drawn, glyph } = clippedPanel(mode);

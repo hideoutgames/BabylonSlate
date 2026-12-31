@@ -6,7 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
-import { overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { overlayClipContains, overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
@@ -78,10 +78,10 @@ export function drawUnclipped(mesh: AbstractMesh): void { clips.set(mesh, null);
 export function overlayClipOf(mesh: AbstractMesh): OverlayLayoutRect | null {
   return inheritedClip(mesh);
 }
-/** The same clip is checked by normal ray picks and enlarged touch targets. */
-export function overlayClipAllowsPoint(mesh: AbstractMesh, x: number, y: number): boolean {
+/** The same clip is checked by normal ray picks and enlarged touch targets. `turned`: the view draws the mesh turned upright (`overlayClipPixels`). */
+export function overlayClipAllowsPoint(mesh: AbstractMesh, x: number, y: number, turned = false): boolean {
   const clip = inheritedClip(mesh);
-  return !clip || overlayRectContains(clip, x, y);
+  return !clip || overlayClipContains(clip, x, y, turned);
 }
 // Clipped meshes bind every frame; project their corners through shared scratch.
 const scratchViewport = new Viewport(0, 0, 1, 1);
@@ -93,7 +93,7 @@ const clipHooked = new WeakSet<AbstractMesh>();
 const drawnClips = new WeakMap<AbstractMesh, OverlayLayoutRect>();
 
 function sameRect(a: OverlayLayoutRect | undefined, b: OverlayLayoutRect): boolean {
-  return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.turned?.angle === b.turned?.angle;
 }
 
 /** Ends a clip's scissor. */
@@ -120,14 +120,20 @@ export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: P
   if (!camera) return false;
   const engine = scene.getEngine(), width = engine.getRenderWidth(), height = engine.getRenderHeight();
   camera.viewport.toGlobalToRef(width, height, scratchViewport);
-  // All four corners: a turned Scene Layer camera puts any of them at the screen extremes.
+  // All four corners: a turned Scene Layer camera puts any of them at the screen extremes. A view that is turned, as a
+  // turned Post-Processing Panel's is, may draw a turned container upright, and then cuts exactly along it.
+  const view = scene.getTransformMatrix().m, turned = Math.abs(view[1]!) > 1e-9 || Math.abs(view[4]!) > 1e-9 ? clip.turned : undefined;
+  const box = turned ?? clip, cos = Math.cos(turned?.angle ?? 0), sin = Math.sin(turned?.angle ?? 0);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let corner = 0; corner < 4; corner++) {
-    scratchCorner.set(clip.x + (corner & 1 ? 1 : -1) * clip.width / 2, clip.y + (corner & 2 ? 1 : -1) * clip.height / 2, 0);
+    const x = (corner & 1 ? 1 : -1) * box.width / 2, y = (corner & 2 ? 1 : -1) * box.height / 2;
+    scratchCorner.set(box.x + x * cos - y * sin, box.y + x * sin + y * cos, 0);
     const projected = Vector3.ProjectToRef(scratchCorner, Matrix.IdentityReadOnly, scene.getTransformMatrix(), scratchViewport, scratchProjected);
     minX = Math.min(minX, projected.x); maxX = Math.max(maxX, projected.x);
     minY = Math.min(minY, projected.y); maxY = Math.max(maxY, projected.y);
   }
+  // The turn there and back leaves an edge a hair beside its pixel.
+  if (turned) { minX += 1e-3; minY += 1e-3; maxX -= 1e-3; maxY -= 1e-3; }
   const x = Math.max(0, Math.min(width, Math.floor(minX)));
   const top = Math.max(0, Math.min(height, Math.floor(minY)));
   const right = Math.max(x, Math.min(width, Math.ceil(maxX)));
