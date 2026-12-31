@@ -385,6 +385,8 @@ export class TimelineRuntime {
   /** Stops and returns to the start, or to the end while playing in reverse. */
   stop(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
+    // A Stop shows the clip's start even when it was not playing: what was there before is what a later end restores.
+    if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
     clip.started = true;
     const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
