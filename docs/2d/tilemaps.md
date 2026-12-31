@@ -81,7 +81,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 - **Bucket** with an autotile fills the connected tiles of the autotile you tap, whatever their pieces.
 - Painting single tiles never changes the tiles around them, so you can place a special piece by hand. It stays until one of its Tileset's autotiles changes.
 - Changing an autotile in its Tileset repicks the autotile cells of every map that uses it, on every layer. The open Tilemap shows the new pieces at once and saves them with your next edit; the viewport, Play and exported games show them too.
-- Tiles you add to a Tileset, by importing a larger sheet, are there for every map that uses it without opening the map: autotiles pick them, and [Set Tile](../scripting/class/set-tile.md) places them.
+- Tiles you add to a Tileset, by importing a larger sheet, opening the Tileset so that it takes the new size, and saving it, are there for every map that uses it without opening the map: autotiles pick them, and [Set Tile](../scripting/class/set-tile.md) places them.
 
 ## Map and layer settings
 
