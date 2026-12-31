@@ -137,4 +137,25 @@ describe("controls and a game that hear each other late", () => {
     game.key("ArrowRight"); game.deliver();
     expect(values()).toEqual([4, 4]);
   });
+
+  it("keeps a field open that was tapped, left for another control and tapped again before the game heard of it", async () => {
+    const game = await conversation(MODES, MODE_EVENTS);
+    game.tap(60); game.tap(-60); game.tap(60);
+    const editor = game.editor()!;
+    editor.value = "typed"; editor.dispatchEvent(new InputEvent("input"));
+    game.deliver(); game.tick(); game.deliver();
+    expect(game.editor()).toBe(editor);
+    expect([game.component("field").getVariable("text"), game.component("field").getVariable("focused"), game.visual("field").focused]).toEqual(["typed", true, true]);
+  });
+
+  it("goes on editing a field whose Event On Focus Leave begins to edit it again", async () => {
+    const game = await conversation(MODES, MODE_EVENTS, [{ name: "Edit", event: "onFocusLeave", componentId: "field" }]);
+    game.tap(60); game.deliver();
+    expect(game.editor()).not.toBeNull();
+    game.tap(0);
+    expect(game.editor()).toBeNull();
+    game.deliver();
+    expect(game.component("field").getVariable("focused")).toBe(true);
+    expect(game.editor()).not.toBeNull();
+  });
 });

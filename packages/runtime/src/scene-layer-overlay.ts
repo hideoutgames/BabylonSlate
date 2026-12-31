@@ -164,6 +164,11 @@ export class SceneLayerOverlay {
   private spawnDepth = 0;
   private readonly deps: SceneLayerOverlayDeps;
   private readonly host: SceneLayerOverlayHost;
+  /**
+   * Answers the `blur` under way, between the loss of the focus, which the view knows, and On Focus Leave, which may give
+   * the focus back: that the view must hear.
+   */
+  private answerBlur: (() => void) | null = null;
 
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
@@ -223,7 +228,10 @@ export class SceneLayerOverlay {
           if (slotId !== undefined) host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
             uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
         }
-        if (event === "onFocusLeave") uiControls.noteList(component, false);
+        if (event === "onFocusLeave") {
+          uiControls.noteList(component, false);
+          this.answerBlur?.();
+        }
         if (event === "onFocusActivate") uiControls.activate(component);
         if (event === "onFocusEnter" || event === "onFocusLeave") this.buttons.note(component);
         host.scripts().invokeEvent(actor.classId, event, actor, {}, component.guid);
@@ -604,17 +612,21 @@ export class SceneLayerOverlay {
       if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...state });
     };
+    // Once: after every update the value, text or blur caused, as the view ignores what it hears of it until then.
+    let answered = message.serial === undefined;
+    const answer = () => { if (!answered) { answered = true; say({ answers: message.serial }); } };
     if (message.action === "focus") {
       // The view drew it as focused at the press.
       if (!(takes && this.focus.setFocus(component)) && this.focus.getFocused() !== component) say({ focusRefused: true });
     } else if (takes) {
-      if (message.action === "blur") this.focus.clearFocus(component);
-      else if (message.action === "activate") {
+      if (message.action === "blur") {
+        this.answerBlur = answer;
+        try { this.focus.clearFocus(component); } finally { this.answerBlur = null; }
+      } else if (message.action === "activate") {
         if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
       } else this.deps.uiControls.input(component, message);
     }
-    // After every update the value, text or blur caused: the view ignores what it hears of it until then.
-    if (message.serial !== undefined) say({ answers: message.serial });
+    answer();
   }
 
   pointer(message: Extract<ControlMessage, { type: "sceneLayerPointer" }>): void {
