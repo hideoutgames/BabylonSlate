@@ -1,5 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { TypeColorMark } from "./type-color-mark";
 import type { ClassPickerEntry } from "./class-picker";
 import { classSearchItem } from "./class-search-item";
@@ -117,6 +118,7 @@ export function PinTypePicker({
   "aria-label": ariaLabel = "Type",
   "data-testid": testId = "pin-type-picker",
 }: PinTypePickerProps) {
+  const readOnly = useEditorReadOnly();
   const label = labels?.[value] ?? pinPickerLabel(value);
   return (
     <PinTypeMenu
@@ -131,7 +133,7 @@ export function PinTypePicker({
         type="button"
         variant={compact ? "ghost" : "outline"}
         size={compact ? "xs" : "sm"}
-        disabled={disabled}
+        disabled={disabled || readOnly}
         className={cn(
           "justify-start",
           compact

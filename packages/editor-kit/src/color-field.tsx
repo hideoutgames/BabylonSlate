@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { FieldError } from "@haptic/ui/components/field";
+import { useEditorReadOnly } from "./editor-read-only";
 import { NumericDragField } from "./numeric-drag-field";
 import { SelectAllInput } from "./select-all-input";
 import { useDraftFlush } from "./text-draft";
@@ -47,9 +48,11 @@ export function ColorField({
   alphaMixed = false,
   alphaItemValues,
   onAlphaItemsChange,
-  disabled,
+  disabled: disabledByHost,
   "data-testid": testId,
 }: ColorFieldProps) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const committed = value && !mixed ? colorToHex(value) : "";
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState(false);

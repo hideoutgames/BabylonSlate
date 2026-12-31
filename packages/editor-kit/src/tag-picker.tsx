@@ -4,6 +4,7 @@ import { ChevronDownIcon, TagsIcon, TagIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { Checkbox } from "@haptic/ui/components/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "@haptic/ui/components/dialog";
+import { useEditorReadOnly } from "./editor-read-only";
 import { usePopupOutsideDismiss } from "./use-popup-outside-dismiss";
 import { Field, FieldError, FieldLabel } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
@@ -55,7 +56,9 @@ export type TagPickerProps = TagPickerBaseProps & (
 );
 
 /** Compact readonly identity with a searchable, hierarchical selection popup. */
-export function TagPicker(props: TagPickerProps) {
+export function TagPicker(given: TagPickerProps) {
+  const readOnly = useEditorReadOnly();
+  const props: TagPickerProps = readOnly ? { ...given, disabled: true } : given;
   const context = useTags();
   const entries = props.entries ?? context.entries;
   const onCreate = props.onCreate ?? (props.entries === undefined ? context.onCreate : undefined);

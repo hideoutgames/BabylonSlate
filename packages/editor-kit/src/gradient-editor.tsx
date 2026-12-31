@@ -10,6 +10,7 @@ import {
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ColorField } from "./color-field";
 import {
   clampKeyTimeTo,
@@ -50,9 +51,11 @@ export function GradientEditor({
   onChange,
   "aria-label": ariaLabel,
   constraints = {},
-  disabled = false,
+  disabled: disabledByHost = false,
   "data-testid": testId = "gradient-editor",
 }: GradientEditorProps) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const committed = editorKeys("color", value);
   const [draft, setDraftState] = useState<EditorKey[] | null>(null);
   // Pointer events can arrive before React re-renders, so handlers read the latest draft from a ref.
