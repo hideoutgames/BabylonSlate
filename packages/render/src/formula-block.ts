@@ -66,6 +66,13 @@ export const CHANNEL_FORMULAS = {
   },
 } as const satisfies Record<string, { pins: readonly string[]; formula: Formula }>;
 
+/** What a divisor nearer to 0 counts as, with its sign. */
+export const SMALLEST_DIVISOR = 0.00001;
+/** A / B, with no channel of B nearer to 0 than `SMALLEST_DIVISOR`: a large value there instead of an invalid one. */
+export const DIVIDE_FORMULA: Formula = (a, b) => `${a} / (max(abs(${b}), ${SMALLEST_DIVISOR.toFixed(5)}) * (2.0 * step(0.0, ${b}) - 1.0))`;
+/** A vector at length 1, and one of no length as it is: GLSL's `normalize` of it is undefined. */
+export const UNIT_FORMULA: Formula = (value) => `${value} / max(length(${value}), 1e-9)`;
+
 /** If: `equal` where A and B are within 0.00001 of each other, else `greater` or `less`; without `equal`, `greater` too where they are the same. */
 export const ifFormula = (equalWired: boolean): Formula => equalWired
   ? (a, b, greater, equal, less) => `(abs(${a} - ${b}) > 0.00001 ? (${a} >= ${b} ? ${greater} : ${less}) : ${equal})`

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, type MaterialDomain } from "@haptic/shader-graph";
-import { CHANNEL_FORMULAS, FormulaBlock, ifFormula, type Formula } from "./formula-block";
+import { CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, type Formula } from "./formula-block";
 import { compileMaterialPlan } from "./material-compiler";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 
@@ -47,6 +47,14 @@ describe("channel formulas", () => {
       const start = materialNodeDefinition(type)!.inputs.find((pin) => pin.id === "blend")!.defaultValue![0]!;
       for (const base of [0, 0.3, 0.7, 1]) expect(evaluate(formula, base, start), `${type} of ${base}`).toBeCloseTo(base, 6);
     }
+  });
+});
+
+describe("Divide", () => {
+  it("holds a divisor at 0.00001 or more, with its sign", () => {
+    const divide = (a: number, b: number) => evaluate(DIVIDE_FORMULA, a, b);
+    expect([divide(1, 4), divide(1, -4), divide(0, 0)]).toEqual([0.25, -0.25, 0]);
+    expect([divide(1, 0), divide(1, 0.000001), divide(1, -0.000001)].map(Math.round)).toEqual([100_000, 100_000, -100_000]);
   });
 });
 

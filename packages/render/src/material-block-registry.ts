@@ -3,7 +3,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
-import { BLACK_BODY, CHANNEL_FORMULAS, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, type Formula, type FormulaHelper } from "./formula-block";
+import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, SMALLEST_DIVISOR, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
@@ -547,6 +547,13 @@ const CHANNEL_FORMULA_ADAPTERS = Object.fromEntries(Object.entries(CHANNEL_FORMU
   ({ name, operation }) => formulaBlock(name, Object.fromEntries(pins.map((pin) => [pin, operation.resolvedType])), operation.resolvedType, formula),
 ]));
 
+/** Divides as `DIVIDE_FORMULA` does, whose guard a literal divisor away from 0 has no use for. */
+const divideAdapter: BlockAdapter = (context) => {
+  const { name, operation: { inputs: { b }, resolvedType } } = context;
+  if (b?.kind === "constant" && b.value.every((component) => Math.abs(component) >= SMALLEST_DIVISOR)) return binary(DivideBlock)(context);
+  return formulaBlock(name, { a: resolvedType, b: resolvedType }, resolvedType, DIVIDE_FORMULA);
+};
+
 /** The turn of a color about the grey line, which is a turn of its hue. */
 const hueShiftAdapter: BlockAdapter = ({ name }) => formulaBlock(name, { color: "vec3", shift: "float" }, "vec3",
   (color, shift) => `${color} + hapticRotateAboutAxis(vec3(1.0), ${shift} * 360.0, vec3(0.0), ${color})`, ROTATE_ABOUT_AXIS);
@@ -809,7 +816,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.add": binary(AddBlock),
   "math.subtract": binary(SubtractBlock),
   "math.multiply": binary(MultiplyBlock),
-  "math.divide": binary(DivideBlock),
+  "math.divide": divideAdapter,
   "math.min": binary(MinBlock),
   "math.max": binary(MaxBlock),
   "math.mod": moduloAdapter,
@@ -934,9 +941,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   "vector.normalize": (context) => {
     if (context.operation.resolvedType === "float") return trigonometry(TrigonometryBlockOperations.Sign)(context);
-    const { name } = context;
-    const block = new NormalizeBlock(name);
-    return single(block, { value: block.input }, { out: block.output });
+    const { name, operation: { resolvedType } } = context;
+    return formulaBlock(name, { value: resolvedType }, resolvedType, UNIT_FORMULA);
   },
   "vector.reflect": reflectAdapter,
   "vector.refract": ({ name }) => {
