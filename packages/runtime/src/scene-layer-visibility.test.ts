@@ -58,6 +58,33 @@ describe("Scene Layer Visibility in Play", () => {
     } finally { runtime.stop(); }
   });
 
+  it("takes a tap on each visual of an actor without a button by that visual's own Hit Test", async () => {
+    const document = createDefaultSceneLayer(), commands: CommandMessage[] = [];
+    document.actors = [createActor("card", "Card", { classId: "Card", components: [
+      { id: "back", classId: "2DPanelComponent", properties: {} },
+      { id: "photo", classId: "2DTextureComponent", properties: { hitTest: "block" } },
+      { id: "label", classId: "2DTextComponent", properties: { text: "Hi", hitTest: "passThrough" } },
+      { id: "volume", classId: "2DSliderComponent", properties: {} },
+    ] })];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "card-class", classId: "Card", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "Pass", event: "Pass", isAsync: false }],
+        source: 'export function Pass(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "photo"), "hitTest", "ignore"); }' }]);
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("hud")!, card = () => runtime.getWorld().findActor(`${live.guid}:card`)!;
+      runtime.start(); runtime.tick();
+      const picks = () => {
+        const sent = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === card().guid).at(-1)!;
+        return sent.parts!.map((part) => `${part.componentId} ${part.pick?.hitTest ?? sent.hitTest}`);
+      };
+      expect(picks()).toEqual(["back ignore", "photo block", "label passThrough", "volume block"]);
+      // From a script too, for one that is not the first.
+      runtime.invokeScriptEvent("Card", "Pass", card());
+      runtime.tick();
+      expect(picks()).toEqual(["back ignore", "photo ignore", "label passThrough", "volume block"]);
+    } finally { runtime.stop(); }
+  });
+
   it("lets a Not Hit-Testable actor's picks fall through as Ignore: with its children, or its own visuals only", () => {
     const shown = layer();
     try { expect([shown.hitTest("parent"), shown.hitTest("child")]).toEqual(["block", "block"]); } finally { shown.runtime.stop(); }

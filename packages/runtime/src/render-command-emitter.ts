@@ -761,7 +761,10 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const takesPointer = layerActorTakesPointer(actor, (guid) => world.findActor(guid));
   const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId });
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
+  // With no button to make them clickable, each visual takes a tap by its own setting.
+  const unclicked = !own.length && !overlayButtonHelpers(world, actor).length;
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
+    if (component && unclicked) return { hitTest: takesPointer ? visualHitTestOf(component) : "ignore", hasButton: false };
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // Own buttons take precedence over child actors'.
     const list = ownList.length ? ownList : overlayButtonHelpers(world, actor);
@@ -780,7 +783,7 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const passed = (pick: OverlayPick): OverlayPick => ({ ...pick, hitTest: "ignore", notHitTestable: true });
   const base = pickOf(drawn.find(free) ?? drawn[0]), whole = !takesPointer || drawn.length > 0 && drawn.every(passes) ? passed(base) : base;
   const parts = new Map(drawn.map((component) => {
-    const pick = own.length ? pickOf(component) : base;
+    const pick = own.length || unclicked ? pickOf(component) : base;
     return [component.guid, passes(component) ? passed(pick) : pick] as const;
   }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
     pick.notHitTestable !== whole.notHitTestable));
@@ -806,6 +809,12 @@ function playRenderablesOf(
   buttons: OverlayButtons | undefined,
 ): ActorComponent[] {
   return components.filter(component => isPlayRenderable(component, buttons));
+}
+
+/** How a visual that no button makes clickable takes a tap: by its Hit Test, and a joystick or control that works always. */
+function visualHitTestOf(component: ActorComponent): "ignore" | "block" | "passThrough" {
+  if (component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId)) return component.getVariable("enabled") === false ? "ignore" : "block";
+  return parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore");
 }
 
 function overlayHitTestOf(
