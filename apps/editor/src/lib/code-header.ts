@@ -86,6 +86,12 @@ export function resolveCodeParent(name: string, catalog: CodeParentCatalog, self
   return { error: customCompositeError(name) ?? `Unknown parent ${name}.` };
 }
 
+/** What `extends` writes for the parent class `parentClassId`: the name a Code class's source declares, any other's id. */
+export function codeParentName(parentClassId: string, catalog: Pick<CodeParentCatalog, "codeClasses">): string {
+  for (const [name, entries] of catalog.codeClasses) if (entries.some((entry) => entry.classId === parentClassId)) return name;
+  return parentClassId;
+}
+
 /** The engine base at the root of `parentClassId`'s ancestry. */
 export function codeRootClass(parentClassId: string, parentOf?: (classId: string) => string | null | undefined): string {
   const ancestry = walkAncestry(parentClassId, (id) => parentOf?.(id) ?? engineParentOf(id) ?? null);

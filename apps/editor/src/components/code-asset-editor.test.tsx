@@ -10,6 +10,7 @@ const harness = vi.hoisted(() => ({
   registry: { list: () => [] as unknown[] },
   epoch: 0,
   lock: { readOnly: false, reason: null as string | null, revision: 0 },
+  restored: [] as string[],
 }));
 
 vi.mock("../services/code-compiler", async (importOriginal) => {
@@ -34,6 +35,7 @@ vi.mock("../context/document-context", async () =>
     assetRegistry: harness.registry,
     registryEpoch: harness.epoch,
     getAuthoringLock: () => harness.lock,
+    restoreCodeSource: async (_documentId: string, source: string) => { harness.restored.push(source); },
   })),
 );
 
@@ -74,6 +76,7 @@ const type = async (value: string) => {
 afterEach(() => {
   cleanup();
   search.current = null;
+  harness.restored = [];
   harness.lock = { readOnly: false, reason: null, revision: 0 };
 });
 
@@ -127,6 +130,23 @@ it("leaves Play's results about it alone while its checks load or its source doe
   expect(await sceneRows()).toEqual(played.map((row) => row.code));
   await type("export default class Hero extends Actor {\n}\n");
   expect(await sceneRows()).toEqual([]);
+});
+
+it("writes a missing source with class names its file and its Parent declare, though both file names start with a digit", async () => {
+  // Never edited since New Asset made them: `2D Gate` is a child of `2D Door`.
+  harness.registry = { list: () => [
+    { path: "assets/2D_Door.code.hasset", header: { type: "Code", name: "2D Door", guid: "door", parentClass: "Actor", payload: { codeClassName: "_2D_Door" } } },
+    { path: "assets/2D_Gate.code.hasset", header: { type: "Code", name: "2D Gate", guid: "gate", parentClass: "2D_Door", payload: { codeClassName: "_2D_Gate" } } },
+  ] };
+  harness.documents = [{ id: "code:H", ref: { kind: "code", path: "assets/2D_Gate.code.hasset", label: "2D Gate" }, content: { source: "", sourceMissing: true } }];
+  render(tab());
+  fireEvent.click(screen.getByRole("button", { name: "Create From Template" }));
+  expect(harness.restored).toEqual([expect.stringMatching(/^export default class _2D_Gate extends _2D_Door \{/)]);
+  cleanup();
+  // With its `extends` gone, the problem shows the line to write.
+  harness.documents = [{ id: "code:H", ref: { kind: "code", path: "assets/2D_Gate.code.hasset", label: "2D Gate" }, content: { source: "export default class _2D_Gate {\n}\n" } }];
+  render(tab());
+  await waitFor(() => expect(screen.getByTestId("code-problems").textContent).toContain("class _2D_Gate extends _2D_Door"), { timeout: 10_000 });
 });
 
 it("compiles again when the class it extends joins the project", async () => {
