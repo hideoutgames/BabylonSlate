@@ -21,18 +21,18 @@ Copying an event never breaks this rule; see [Copy and duplicate events](#copy-a
 
 | Parent class | Events |
 | --- | --- |
-| **Actor**, **ActorComponent** | [Event Begin Play](class/event-begin-play.md), [Event Tick](class/event-tick.md), [Event Physics Tick](class/event-physics-tick.md), [Event On Actor Destroyed](class/event-on-actor-destroyed.md) (called **Event Destroyed** on components), and on actors [Event On Portal Traveled](class/event-on-portal-traveled.md) |
+| **Actor**, **Actor Component** | [Event Begin Play](class/event-begin-play.md), [Event Tick](class/event-tick.md), [Event Physics Tick](class/event-physics-tick.md), [Event On Actor Destroyed](class/event-on-actor-destroyed.md) (called **Event Destroyed** on components), and on actors [Event On Portal Traveled](class/event-on-portal-traveled.md) |
 | **Scene Layer Actor** | The Actor events but Portal Traveled, [Event On Scalability Changed](class/event-on-scalability-changed.md), [Event On Scene Layer Actor Switched to](class/event-on-scene-layer-actor-switched-to.md), [Event On Scene Layer Actor Switched From](class/event-on-scene-layer-actor-switched-from.md) |
-| **GameInstance**, **GameSubsystem** | [Event On Init](class/event-on-init.md), Tick, [Event On End](class/event-on-end.md), [Event On Game Loaded](class/event-on-game-loaded.md), Scalability Changed, [Event On First Scene Loaded](class/event-on-first-scene-loaded.md), [Event On Scene Start Loading](class/event-on-scene-start-loading.md), [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md), [Event On Scene Exit](class/event-on-scene-exit.md) |
-| **SceneSubsystem** | On Init, Tick, On End, [Event On Scene Loaded](class/event-on-scene-loaded.md), [Event On Streamed Scene Loaded](class/event-on-streamed-scene-loaded.md), [Event On Streamed Scene Unloaded](class/event-on-streamed-scene-unloaded.md), [Event On Scene Layer Added](class/event-on-scene-layer-added.md), [Event On Scene Layer Removed](class/event-on-scene-layer-removed.md), [Event On Scene Actor Spawned](class/event-on-scene-actor-spawned.md), [Event On Scene Actor Destroyed](class/event-on-scene-actor-destroyed.md) |
+| **Game Instance**, **Game Subsystem** | [Event On Init](class/event-on-init.md), Tick, [Event On End](class/event-on-end.md), [Event On Game Loaded](class/event-on-game-loaded.md), Scalability Changed, [Event On First Scene Loaded](class/event-on-first-scene-loaded.md), [Event On Scene Start Loading](class/event-on-scene-start-loading.md), [Event On Scene Finish Loading](class/event-on-scene-finish-loading.md), [Event On Scene Exit](class/event-on-scene-exit.md) |
+| **Scene Subsystem** | On Init, Tick, On End, [Event On Scene Loaded](class/event-on-scene-loaded.md), [Event On Streamed Scene Loaded](class/event-on-streamed-scene-loaded.md), [Event On Streamed Scene Unloaded](class/event-on-streamed-scene-unloaded.md), [Event On Scene Layer Added](class/event-on-scene-layer-added.md), [Event On Scene Layer Removed](class/event-on-scene-layer-removed.md), [Event On Scene Actor Spawned](class/event-on-scene-actor-spawned.md), [Event On Scene Actor Destroyed](class/event-on-scene-actor-destroyed.md) |
 | **Object** | On Init, and Tick with the **Tickable Object** interface. See [Objects and lifetime](object-lifetime.md). |
-| **DebugCommand** | [Event On Command Run](class/event-on-command-run.md) |
-| **EditorUtilityObject** | [Event On Editor Begin Play](class/event-on-editor-begin-play.md), [Event On Editor Startup](class/event-on-editor-startup.md), [Event On Scene Open](class/event-on-scene-open.md), [Event On Scene Saved](class/event-on-scene-saved.md), [Event On Editor Shutdown](class/event-on-editor-shutdown.md) |
-| **BTTask** | [Event On Activate](class/event-on-activate.md), [Event On Tick](class/event-on-tick.md), [Event On Abort](class/event-on-abort.md) |
-| **BTDecorator** | [Event On Evaluate](class/event-on-evaluate.md) |
-| **BTService** | On Tick |
-| **RichText2DAppearMode** | [Event On Letter Appear](class/event-on-letter-appear.md) |
-| **RichText2DLetterEffect** | [Event On Update Letters](class/event-on-update-letters.md) |
+| **Debug Command** | [Event On Command Run](class/event-on-command-run.md) |
+| **Editor Utility Object** | [Event On Editor Begin Play](class/event-on-editor-begin-play.md), [Event On Editor Startup](class/event-on-editor-startup.md), [Event On Scene Open](class/event-on-scene-open.md), [Event On Scene Saved](class/event-on-scene-saved.md), [Event On Editor Shutdown](class/event-on-editor-shutdown.md) |
+| **BT Task** | [Event On Activate](class/event-on-activate.md), [Event On Tick](class/event-on-tick.md), [Event On Abort](class/event-on-abort.md) |
+| **BT Decorator** | [Event On Evaluate](class/event-on-evaluate.md) |
+| **BT Service** | On Tick |
+| **Rich Text 2D Appear Mode** | [Event On Letter Appear](class/event-on-letter-appear.md) |
+| **Rich Text 2D Letter Effect** | [Event On Update Letters](class/event-on-update-letters.md) |
 
 A [Scene Script](scene-scripts.md) has Begin Play, Tick, Physics Tick and Destroyed; a Scene Layer Script also has Scalability Changed.
 

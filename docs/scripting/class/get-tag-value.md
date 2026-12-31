@@ -20,7 +20,7 @@ Returns the value the tag a Letter Effect or a Rich Text Decorator is running fo
 
 ## Notes
 
-- Only in graphs of Classes whose parent is **RichText2DLetterEffect** or **RichText2DDecorator**.
+- Only in graphs of Classes whose parent is **Rich Text 2D Letter Effect** or **Rich Text 2D Decorator**.
 - In a Letter Effect, reads the `[fx]` tag of the letters that [Event On Update Letters](event-on-update-letters.md) is running for. Key must be one of the keywords the Class lists in its **Get Keys** function; any other key returns an empty string.
 - In a Decorator, reads the tag that its **Decorate** function is turning into markup. Every keyword of the tag can be read.
 - Anywhere else it returns an empty string. Key is not case-sensitive.

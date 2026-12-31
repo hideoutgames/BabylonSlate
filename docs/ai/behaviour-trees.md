@@ -48,7 +48,7 @@ A decorator with an Abort Mode other than None has its condition checked on ever
 
 ## Custom tasks, decorators and services
 
-Create a Class whose parent is **BTTask**, **BTDecorator** or **BTService**. It then appears in **Add Node**, **Add Decorator** or **Add Service**. Composites cannot be custom.
+Create a Class whose parent is **BT Task**, **BT Decorator** or **BT Service**. It then appears in **Add Node**, **Add Decorator** or **Add Service**. Composites cannot be custom.
 
 | Parent class | Events and nodes |
 | --- | --- |
