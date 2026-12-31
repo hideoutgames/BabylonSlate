@@ -22,7 +22,7 @@ interface PhysicsHostDeps {
   placedIn(actor: Actor): PhysicsWorldSync | null;
   ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
-  movement: Pick<MovementWorldSync, "addImpulse" | "resetVelocity">;
+  movement: Pick<MovementWorldSync, "addImpulse" | "arrive">;
   /** Keeps the crowd agent of an actor a script placed where the script put it. */
   navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Simulated water time including the current tick (`WaterClock.time`). */
@@ -215,8 +215,8 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
     teleportActor: (actor, options) => {
       deps.ragdolls.scriptMoved(actor);
       deps.placedIn(actor)?.teleportActor(actor, deps.world(), options);
-      // A Movement without a dynamic Rigid Body keeps its own velocity, which no body holds.
-      if (options?.velocity === "reset") deps.movement.resetVelocity(actor);
+      // Movement holds what no body does: its own velocity without a dynamic Rigid Body, and the ground it may jump from.
+      if (options) deps.movement.arrive(actor, options.velocity === "reset");
       deps.navigation().placeAgent(actor);
     },
   };

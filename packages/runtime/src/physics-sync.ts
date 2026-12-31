@@ -2247,6 +2247,13 @@ export class PhysicsWorldSync {
     return velocity && { velocity: velocity.linear, ground: probeGround ? this.groundUnder(actor, bodyId, props) : null };
   }
 
+  /** Whether there is ground to walk on within Ground Snap Distance below `actor`'s body, where that now is. */
+  standsOnGround(actor: Actor, props: MovementProperties): boolean {
+    this.flushPlacements();
+    const bodyId = this.bodyByActor.get(actor.guid);
+    return bodyId !== undefined && this.bodyOwnerByActor.get(actor.guid) === actor && this.groundUnder(actor, bodyId, props) !== null;
+  }
+
   /**
    * The normal of the ground within Ground Snap Distance below the body: its
    * own solid shapes swept down, starting a little above their pose so a body

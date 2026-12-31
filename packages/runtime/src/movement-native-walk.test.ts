@@ -249,6 +249,27 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body that is laun
     expect(jumped).toBeLessThan(1.9 * M);
   });
 
+  // Coyote Time is 6 ticks: a jump on the tick of the Teleport or a few after it is within it.
+  it.each([
+    ["its capsule", 60, true], ["its capsule", 63, true], ["its capsule", 60, false], ["its capsule", 63, false], ["a Dynamic Rigid Body", 60, true], ["a Dynamic Rigid Body", 63, false],
+  ] as const)("does not jump in the air where a Teleport put it, moved by %s, with Jump on tick %i of the Teleport on 60 and Reset Velocity %s", async (body, jumpAt, reset) => {
+    const { track, events } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 75, {
+      start: Infinity, jumpAt, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${10 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset})`,
+      components: body === "its capsule" ? [] : [{ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1 } }] as SerializedComponent[],
+    });
+    expect(track[58]!.grounded).toBe(true);
+    expect(Math.max(...track.map(({ y }) => y))).toBeLessThan(10.01 * M);
+    expect(track.at(-1)!.y).toBeGreaterThan(9 * M);
+    expect(events.filter((event) => event.startsWith("landed"))).toHaveLength(1);
+  });
+
+  it("jumps from the ground where a Teleport put it, with Jump on the same tick", async () => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 90, {
+      start: Infinity, jumpAt: 60, motor: { jumpBufferTime: 0 }, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: ${3 * M}, y: ${STAND[1]}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false)`,
+    });
+    expect(Math.max(...track.slice(60).map(({ y }) => y)) - STAND[1]).toBeGreaterThan(1.5 * M);
+  });
+
   it.each([[true, 0], [false, 1]])("falls on from a Teleport with Reset Velocity %s at %s times its speed", async (reset, kept) => {
     const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 50 * M, 0], 80, {
       start: Infinity, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${40 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset});`,

@@ -21,6 +21,8 @@ type MovementState = {
   /** The last step was in free movement (its gravity was zero): it steered every axis, and its speed includes Y. */
   free: boolean;
   sinceGround: number;
+  /** A Teleport put the actor elsewhere since the last step: `grounded` is of the ground it had there. */
+  arrived: boolean;
   jumpRemaining: number;
   jumpRequested: boolean;
   /** A script wrote `velocity` since the last step; a steered Rigid Body takes it instead of its own. */
@@ -139,7 +141,7 @@ export class MovementWorldSync {
     let state = this.states.get(component);
     if (!state) {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
-        climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, arrived: false, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
@@ -206,11 +208,17 @@ export class MovementWorldSync {
     }
   }
 
-  /** Teleport with Reset Velocity: the actor arrives at rest. Input and a jump it still owes stay. */
-  resetVelocity(actor: Actor): void {
+  /**
+   * A Teleport put the actor elsewhere, with Reset Velocity at rest. The ground it stood on or has just left (Coyote
+   * Time) is gone, so it jumps only if it stands on some there, as Unreal's TeleportTo looks for the floor anew.
+   * Input and a jump it still owes stay.
+   */
+  arrive(actor: Actor, atRest: boolean): void {
     for (const component of actor.components) {
       const state = this.states.get(component);
       if (!state) continue;
+      state.sinceGround = Infinity; state.arrived = true;
+      if (!atRest) continue;
       state.velocity = zero(); state.velocityWritten = false;
       state.climb = 0; state.lift = 0;
       this.publish(component, state);
@@ -384,7 +392,9 @@ export class MovementWorldSync {
     if (drive?.dynamic) { this.advanceBody(actor, component, state, props, dt, physics, free); return; }
     const is2D = physics.getBackend().kind === "2d";
     state.velocityWritten = false;
-    this.steer(state, state.velocity, props, is2D, state.grounded, free, dt);
+    const onGround = state.grounded && (!state.arrived || physics.standsOnGround(actor, props));
+    state.arrived = false;
+    this.steer(state, state.velocity, props, is2D, onGround, free, dt);
     if (state.frameRootMotion) {
       state.velocity.x = state.frameRootMotion.x;
       state.velocity.z = is2D ? 0 : state.frameRootMotion.z;
@@ -392,12 +402,12 @@ export class MovementWorldSync {
 
     let jumped = false;
     if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
-    else if (state.jumpRequested && (state.grounded || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
+    else if (state.jumpRequested && (onGround || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
     if (!free) {
-      if (jumped || state.grounded) state.velocity.y = takeOff(state, props, jumped);
+      if (jumped || onGround) state.velocity.y = takeOff(state, props, jumped);
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
