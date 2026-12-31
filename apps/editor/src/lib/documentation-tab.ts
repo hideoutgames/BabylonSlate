@@ -19,8 +19,8 @@ export function documentationDocumentId(sessionId: string): string {
 
 /**
  * Shows the page at `href` (a site path with its fragment) in a Documentation tab and brings it to the front: the
- * open one in front most recently, or a new one when there is none or `options.newTab` asks for it. A new tab returns
- * to `activeId` when it closes. Open dialogs, popups and menus close (`announceDocumentationOpened`), and the tab
+ * open one in front most recently, or a new one when there is none or `options.newTab` asks for it. It returns to
+ * `activeId` when it closes. Open dialogs, popups and menus close (`announceDocumentationOpened`), and the tab
  * takes focus.
  */
 export function openDocumentationPage(
@@ -32,7 +32,7 @@ export function openDocumentationPage(
   announceDocumentationOpened();
   const open = new Set(actions.getOpenDocuments().map((doc) => doc.id));
   const reused = options.newTab ? undefined : latestDocumentationSession((id) => open.has(documentationDocumentId(id)));
-  if (reused) navigateDocumentationSession(reused.id, href);
+  if (reused) navigateDocumentationSession(reused.id, href, activeId === documentationDocumentId(reused.id) ? undefined : activeId);
   const session = reused ?? createDocumentationSession(href, activeId);
   return actions.openTransientDocument({
     kind: "documentation",

@@ -8,7 +8,7 @@ Choose **Settings > Documentation** in the toolbar. A **Documentation** tab open
 
 The tab follows the editor's theme: light themes show the light pages and dark themes the dark ones.
 
-The tab is not saved with the project layout. Close it like any other tab; closing it returns you to the tab you opened it from.
+The tab is not saved with the project layout. Close it like any other tab; closing it returns you to the tab you last opened a page from.
 
 ## Open the page for something
 

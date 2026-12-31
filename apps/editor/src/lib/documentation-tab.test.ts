@@ -40,6 +40,9 @@ describe("openDocumentationPage", () => {
       index: 1,
       returnTo: "graph:a",
     });
+    // Used again from another tab, it returns to that one.
+    openDocumentationPage(actions, "scene:b", "/scenes/");
+    expect(getDocumentationSession(session)?.returnTo).toBe("scene:b");
   });
 
   it("opens another tab on request, and a new one once the tab is closed", () => {
