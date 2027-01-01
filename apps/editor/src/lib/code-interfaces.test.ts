@@ -216,7 +216,7 @@ const graphCallerScript = () => compileGraphDocument(graphCaller(), { path: "ass
 async function observe(sessionOf: Session, caller: string, target: string | null): Promise<string[]> {
   const before = sessionOf.logs().length;
   const object = target ? sessionOf.runtime.spawnScriptedActor({ classId: target }) : null;
-  sessionOf.runtime.spawnScriptedActor({ classId: caller, variables: { Target: object } });
+  sessionOf.runtime.spawnScriptedActor({ classId: caller, variables: { $Target: object } });
   await ticks(sessionOf.runtime, 4);
   return sessionOf.logs().slice(before);
 }
@@ -368,7 +368,7 @@ describe("the arrays Engine.Interfaces.call passes and gives back", () => {
     } }], { codeClasses: codeGraphCompileClasses(bundles), scriptInterfaces: [store] });
     const s = await session([...chest, ...bundles]);
     try {
-      s.runtime.spawnScriptedActor({ classId: "Looter", variables: { Chest: s.runtime.spawnScriptedActor({ classId: "Chest" })! } });
+      s.runtime.spawnScriptedActor({ classId: "Looter", variables: { $Chest: s.runtime.spawnScriptedActor({ classId: "Chest" })! } });
       expect(s.errors()).toEqual([]);
       expect(s.logs()).toEqual(["mine mine,chest", "mine,chest"]);
     } finally {

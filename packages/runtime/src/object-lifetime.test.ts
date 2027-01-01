@@ -58,20 +58,20 @@ describe("object lifetime in Play", () => {
     const { scenario, lifetime, keeperActor } = await start();
     const held = new EngineObject({ classId: "Object", guid: "held" });
     lifetime.collector.register(held);
-    keeperActor.setVariable("Seed", held);
+    keeperActor.setVariable("$Seed", held);
     scenario.runtime.invokeScriptEvent("Keeper", "Hold", keeperActor);
     await scenario.tick();
-    expect(keeperActor.getVariable("Seed")).toBeNull();
+    expect(keeperActor.getVariable("$Seed")).toBeNull();
 
     // Two passes run while the Delay waits; only its frame holds the object.
     await scenario.tick(2);
     expect(held.destroyed).toBe(false);
 
     await scenario.tick(2);
-    expect(keeperActor.getVariable("After")).toBe(held);
+    expect(keeperActor.getVariable("$After")).toBe(held);
     expect(held.destroyed).toBe(false);
 
-    keeperActor.setVariable("After", null);
+    keeperActor.setVariable("$After", null);
     await scenario.tick();
     expect(held.destroyed).toBe(true);
     expect(lifetime.lastPass).toMatchObject({ collected: 1, collectable: 0 });
@@ -113,15 +113,15 @@ describe("object lifetime in Play", () => {
       return object;
     });
     scenario.runtime.invokeScriptEvent("Keeper", "Use", keeperActor, { Thing: passed });
-    keeperActor.setVariable("Things", things);
+    keeperActor.setVariable("$Things", things);
     scenario.runtime.invokeScriptEvent("Keeper", "Walk", keeperActor);
-    keeperActor.setVariable("Things", []);
+    keeperActor.setVariable("$Things", []);
 
     // Passes run every 0.25 s; the first item's wait ends after 0.5 s and the event's after 1 s.
     await scenario.tick(2);
     expect([passed, ...things].map((object) => object!.destroyed)).toEqual([false, false, false, false]);
     await scenario.tick(3);
-    expect(keeperActor.getVariable("After")).toBe(passed);
+    expect(keeperActor.getVariable("$After")).toBe(passed);
     expect(passed!.destroyed).toBe(false);
     await scenario.tick(3);
     expect(things.map((object) => object.destroyed)).toEqual([true, true, true]);
@@ -130,10 +130,10 @@ describe("object lifetime in Play", () => {
   it("sets a stored reference to a destroyed actor to None at the next pass", async () => {
     const { scenario, keeperActor } = await start();
     const doomed = scenario.runtime.getWorld().findActor("keeper-2")!;
-    keeperActor.setVariable("Seed", doomed);
+    keeperActor.setVariable("$Seed", doomed);
     scenario.runtime.getWorld().destroyActorInstance(doomed);
     await scenario.tick();
-    expect(keeperActor.getVariable("Seed")).toBeNull();
+    expect(keeperActor.getVariable("$Seed")).toBeNull();
   });
 });
 
@@ -335,7 +335,7 @@ describe("object lifetime across script hot reload", () => {
     classRegistry.register(holderClass("object"));
     const held = new EngineObject({ classId: "Object" });
     lifetime.collector.register(held);
-    holder.setVariable("Slot", held);
+    holder.setVariable("$Slot", held);
     lifetime.request();
     lifetime.afterTick(1, 1 / 60);
     expect(held.destroyed).toBe(false);
@@ -387,7 +387,7 @@ describe("object lifetime collection slices", () => {
     const { world, lifetime } = largeWorld(3000);
     const doomed = world.findActor("actor-0")!;
     const holder = world.findActor("actor-1")!;
-    holder.setVariable("Target", doomed);
+    holder.setVariable("$Target", doomed);
     world.destroyActorInstance(doomed);
     world.flushPending();
 
@@ -396,7 +396,7 @@ describe("object lifetime collection slices", () => {
     expect(work.length).toBeGreaterThan(10);
     expect(Math.max(...work)).toBeLessThanOrEqual(GARBAGE_COLLECTION_SLICE_WORK + LARGEST_OWNER_WORK);
     expect(lifetime.lastPass).toMatchObject({ tickIndex: 60 + work.length - 1, ticks: work.length, collected: 0 });
-    expect(holder.getVariable("Target")).toBeNull();
+    expect(holder.getVariable("$Target")).toBeNull();
   });
 
   it("collects an unreachable object at 3,000 actors with only the finishing tick over budget, below a full pass", () => {
@@ -459,8 +459,8 @@ describe("object lifetime collection slices", () => {
         const created = new EngineObject({ classId: "Object", guid: `object-${tick}` });
         lifetime.collector.register(created);
         // Every third object is held until a later tick lets go of it; the rest are dropped at once.
-        if (tick % 3 === 0) world.findActor(`actor-${tick % 20}`)!.setVariable("Held", [created]);
-        if (tick % 7 === 0) world.findActor(`actor-${(tick * 3) % 20}`)!.setVariable("Held", null);
+        if (tick % 3 === 0) world.findActor(`actor-${tick % 20}`)!.setVariable("$Held", [created]);
+        if (tick % 7 === 0) world.findActor(`actor-${(tick * 3) % 20}`)!.setVariable("$Held", null);
         if (tick % 11 === 0) {
           world.destroyActorInstance(world.findActor(`actor-${100 + tick}`)!);
           world.flushPending();

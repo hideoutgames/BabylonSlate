@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatValue } from "@haptic/core";
+import { classVariableNameOf, formatValue } from "@haptic/core";
 import { compileGraph, type DefaultSchemas, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 
@@ -53,11 +53,12 @@ function run(nodes: GraphNode[], edges: string[], variables: Record<string, unkn
   );
   const module = new Function(`${source.replace(/export /g, "")}\nreturn { run };`)() as { run(ctx: unknown): void };
   const printed: unknown[] = [];
-  const reference = (_target: unknown, name: string) => ({
-    get: () => variables[name], peek: () => variables[name], set: (value: unknown) => { variables[name] = value; },
-  });
+  const reference = (_target: unknown, key: string) => {
+    const name = classVariableNameOf(key)!;
+    return { get: () => variables[name], peek: () => variables[name], set: (value: unknown) => { variables[name] = value; } };
+  };
   module.run({
-    getVariable: (name: string) => variables[name], variableReference: reference,
+    $getVariable: (key: string) => variables[classVariableNameOf(key)!], $variableReference: reference,
     formatValue: (value: unknown) => value, print: (value: unknown) => printed.push(value), ...context,
   });
   return { printed, variables };
@@ -106,6 +107,23 @@ describe("a value a graph finds missing", () => {
       ["start.execOut > print.execIn", "source.value > read.in", "read.out > print.value"], { Item: {} }).printed).toEqual([{ ...STATS, Health: 5 }]);
   });
 
+  it.each(["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__"])("a field or an output named %s that is not there reads as its default, not as what every object inherits", (name) => {
+    const fields = [{ id: "f", name, typeId: "int", defaultValue: 9 }, { id: "g", name: "Other", typeId: "int", defaultValue: 1 }], schemas = { enums: {}, structs: { rec: { name: "Rec", fields } } };
+    const rec = { typeId: "struct", typeClassId: "rec" }, data = { structGuid: "rec", fields }, prints = [0, 1, 2].map((index) => node(`print${index}`, "debug.print"));
+    const call = (id: string, pure: boolean) => node(id, "functions.call", { functionName: "f", classId: "L", static: true, pure, pins: [{ id: "o", name, direction: "out", typeId: "int" }] });
+    expect(run([variable("source", "Item", rec), node("read", "struct.break", data), call("pure", true), call("call", false), ...prints], [
+      "start.execOut > call.execIn", "call.execOut > print0.execIn", "print0.execOut > print1.execIn", "print1.execOut > print2.execIn",
+      "source.value > read.in", "read.f > print0.value", "pure.o > print1.value", "call.o > print2.value",
+    ], { Item: { Other: 1 } }, schemas, { invokeFunction: () => ({}) }).printed).toEqual([9, 0, 0]);
+    const items = { ...rec, container: "array" }, held = Object.fromEntries([["Other", 3], [name, 9]]), pick = { fieldId: "f", fields };
+    const found = run([variable("source", "Items", items), node("read", "array.findByField", { "default:value": 9, ...pick }), node("print", "debug.print")],
+      ["start.execOut > print.execIn", "source.value > read.array", "read.index > print.value"], { Items: [{ Other: 1 }, held] }, schemas).printed;
+    expect(found).toEqual([0]);
+    const sorted = run([variable("source", "Items", items), node("sort", "array.sortByField", { ...pick })], ["start.execOut > sort.execIn", "source.value > sort.target"],
+      { Items: [Object.fromEntries([["Other", 3], [name, 12]]), { Other: 1 }] }, schemas).variables.Items as Array<{ Other: number }>;
+    expect(sorted.map((item) => item.Other)).toEqual([1, 3]);
+  });
+
   it("a Call reads an output its function never set, and an Output node returns a Structure nothing sets, as new values", () => {
     const pins = [{ id: "team", name: "Team", direction: "out", ...ENUM }, { id: "stats", name: "Stats", direction: "out", ...STRUCT }];
     for (const pure of [false, true]) {
@@ -133,6 +151,47 @@ describe("a value a graph finds missing", () => {
     const stats = resize(STRUCT);
     expect(stats).toEqual([STATS, STATS]);
     expect(stats[0]).not.toBe(stats[1]);
+  });
+
+  it.each<[title: string, GraphNode[], string[], read: (run: Run) => unknown]>([
+    ["Set Variable", [variable("source", "Item", STRUCT), node("use", "variables.set", { variableName: "Item", implicitSelf: true, ...STRUCT })], [], ({ variables }) => variables.Item],
+    ["Append Array Item", [variable("source", "Items", { ...STRUCT, container: "array" }), node("use", "array.append")], ["source.value > use.target"], ({ variables }) => (variables.Items as unknown[])[0]],
+    ["a Call", [node("use", "functions.call", { functionName: "f", classId: "L", static: true, pins: [{ id: "in", name: "In", direction: "in", ...STRUCT }] })], [], ({ variables }) => variables.sent],
+  ])("an unconnected Structure input of %s has each field at its default", (_title, nodes, edges, read) => {
+    const sent: Record<string, unknown> = { Items: [] };
+    const result = run(nodes, ["start.execOut > use.execIn", ...edges], sent, typeSchemas,
+      { $setVariable: (key: string, value: unknown) => { sent[classVariableNameOf(key)!] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
+    expect(read(result)).toEqual(STATS);
+  });
+
+  it.each<[title: string, type: Record<string, unknown>, writes: Array<(value: never) => unknown>, expected: unknown]>([
+    ["Structure", STRUCT, [(value: typeof STATS) => (value.Notes as string[]).push("x"), (value: typeof STATS) => value.Counts.set("pear", 1), (value: typeof STATS) => value.Counts.clear(),
+      (value: typeof STATS) => { value.Health = 1; }, (value: typeof STATS) => { value.Spot.Name = "cave"; }], STATS],
+    ["Map", { ...STRUCT, container: "map", keyTypeId: "string" }, [(value: Map<string, unknown>) => value.set("a", 1)], new Map()],
+    ["Array", { ...STRUCT, container: "array" }, [(value: unknown[]) => value.push(1)], []],
+    ["Transform", { typeId: "transform" }, [(value: { position: { x: number } }) => { value.position.x = 4; }],
+      { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }],
+  ])("a script that writes to the %s an unconnected input gave changes no other use of it", (_title, type, writes, expected) => {
+    const set = node("use", "variables.set", { variableName: "Item", implicitSelf: true, ...type });
+    const { source } = compileGraph({ id: "g", kind: "event", nodes: [node("start", "flow.entry"), set], edges: wires("start.execOut > use.execIn") }, { assetGuid: "a", registry, typeSchemas });
+    const module = new Function(`${source.replace(/export /g, "")}\nreturn { run };`)() as { run(ctx: unknown): void };
+    const use = () => { let given: unknown; module.run({ $setVariable: (_key: string, value: unknown) => { given = value; } }); return given; };
+    for (const write of writes) expect(() => write(use() as never)).toThrow(TypeError);
+    expect(use()).toEqual(expected);
+  });
+
+  it("an Execute Script body may change the Structure its own unconnected input gives: the next run gets a new one", () => {
+    const script = node("script", "debug.executeScript", { inputs: [{ name: "item", type: { kind: "structRef", guid: "stats" } }], outputs: [], body: 'ctx.print(item.Notes.length); item.Notes.push("x"); item.Counts.clear();' });
+    const { source } = compileGraph({ id: "g", kind: "event", nodes: [node("start", "flow.entry"), script], edges: wires("start.execOut > script.execIn") }, { assetGuid: "a", registry, typeSchemas });
+    const module = new Function(`${source.replace(/export /g, "")}\nreturn { run };`)() as { run(ctx: unknown): void };
+    const printed: unknown[] = [];
+    for (let time = 0; time < 2; time++) module.run({ print: (value: unknown) => printed.push(value) });
+    expect(printed).toEqual([0, 0]);
+  });
+
+  it("an unconnected Structure field of Make Structure that has no default of its own has each field at its default", () => {
+    const made = run([node("make", "struct.make", statsNode), node("print", "debug.print")], ["start.execOut > print.execIn", "make.out > print.value"]).printed;
+    expect((made[0] as typeof STATS).Spot).toEqual(STATS.Spot);
   });
 
   it("an Any output that was never set is None, which shows as null", () => {

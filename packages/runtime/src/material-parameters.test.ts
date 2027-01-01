@@ -73,7 +73,7 @@ describe("runtime material parameters", () => {
     try {
       await runtime.loadScripts([{ classId: "Hero", parentClassId: "Actor", assetGuid: "hero", anchors: [],
         source: `export function replace(ctx) { const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-          ctx.setVariableOn(mesh, "materialGuid", null); ctx.setVariableOn(mesh, "materialGuid", "mat"); }`,
+          ctx.$setVariableOn(mesh, "materialGuid", null); ctx.$setVariableOn(mesh, "materialGuid", "mat"); }`,
         entryPoints: [{ name: "replace", event: "replace", isAsync: false }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const assignment = commands.findIndex(command => command.type === "assignMaterial" && command.materialAssetGuid === "mat");
@@ -97,8 +97,8 @@ describe("runtime material parameters", () => {
         { classId: "Maker", parentClassId: "Actor", assetGuid: "maker", anchors: [], entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
           source: `let prop;
 export function tick(ctx) {
-            const material = () => ctx.getVariableFrom(ctx.getComponent(prop, "MeshComponent"), "materialObject");
-            if (prop) { ctx.setVariable("gain", ctx.getMaterialFloatParameter(material(), "Gain").value); return; }
+            const material = () => ctx.$getVariableFrom(ctx.getComponent(prop, "MeshComponent"), "materialObject");
+            if (prop) { ctx.$setVariable("gain", ctx.getMaterialFloatParameter(material(), "Gain").value); return; }
             prop = ctx.spawnActor("Prop");
             ctx.setMaterialFloatParameter(material(), "Gain", 0.25);
             ctx.resetMaterialFloatParameter(material(), "Gain");
@@ -121,7 +121,7 @@ export function tick(ctx) {
       materialParameterCatalog: { mat: { domain: "surface", planHash: "mat", parameters: { Gain: { kind: "float", value: 1 }, Tint: { kind: "vec3", value: [1, 1, 1] } } } },
       onCommand: command => commands.push(command) });
     const write = (name: string, value: string) => `export function ${name}(ctx) {
-      const material = ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject");
+      const material = ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject");
       ${value}
       ctx.log("log", "Gain", String(ctx.getMaterialFloatParameter(material, "Gain").value)); }`;
     try {
@@ -130,7 +130,7 @@ export function tick(ctx) {
           write("gainDefault", 'ctx.setMaterialFloatParameter(material, "Gain", 1);'),
           write("gainHalf", 'ctx.setMaterialFloatParameter(material, "Gain", 0.5);'),
           write("tint", 'ctx.setMaterialVector3Parameter(material, "Tint", { x: 1, y: 0.5, z: 0 });'),
-          'export function reassign(ctx) { const mesh = ctx.getComponentById(ctx.self, "mesh-1"); ctx.setVariableOn(mesh, "visible", false); ctx.setVariableOn(mesh, "visible", true); }',
+          'export function reassign(ctx) { const mesh = ctx.getComponentById(ctx.self, "mesh-1"); ctx.$setVariableOn(mesh, "visible", false); ctx.$setVariableOn(mesh, "visible", true); }',
         ].join("\n"),
         entryPoints: ["gainDefault", "gainHalf", "tint", "reassign"].map((name) => ({ name, event: name, isAsync: false })) }]);
       runtime.realizePlayWorld(); runtime.start();
@@ -170,7 +170,7 @@ export function tick(ctx) {
       await runtime.loadScripts([{ classId: "Hero", parentClassId: "Actor", assetGuid: "hero", anchors: [],
         source: `export function onBeginPlay(ctx) {
           const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-          const material = ctx.getVariableFrom(mesh, "materialObject");
+          const material = ctx.$getVariableFrom(mesh, "materialObject");
           ctx.setMaterialVector2Parameter(material, "Tiling", { x: 2, y: 3 });
           ctx.setMaterialVector3Parameter(material, "Glow", { x: 1, y: 0.5, z: 0.25 });
           ctx.setMaterialVector3Parameter(material, "Glow", { x: 1, y: NaN, z: 0 });
@@ -216,12 +216,12 @@ export function tick(ctx) {
     const commands = await execute(
       `export function onBeginPlay(ctx) {
       const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-      const material = ctx.getVariableFrom(mesh, "materialObject");
+      const material = ctx.$getVariableFrom(mesh, "materialObject");
       ctx.setMaterialFloatParameter(material, "Roughness", 0.2);
-      ctx.setVariableOn(mesh, "materialGuid", null);
-      ctx.setVariableOn(mesh, "materialGuid", "mat-rock");
+      ctx.$setVariableOn(mesh, "materialGuid", null);
+      ctx.$setVariableOn(mesh, "materialGuid", "mat-rock");
       ctx.setMaterialFloatParameter(material, "Roughness", 0.9);
-      const replacement = ctx.getVariableFrom(mesh, "materialObject");
+      const replacement = ctx.$getVariableFrom(mesh, "materialObject");
       ctx.setMaterialFloatParameter(replacement, "Roughness", 0.4);
     }`,
       false,
@@ -254,7 +254,7 @@ export function tick(ctx) {
     const commands = await execute(
       `export function onBeginPlay(ctx) {
       const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-      ctx.setVariableOn(mesh, "materialGuid", null);
+      ctx.$setVariableOn(mesh, "materialGuid", null);
     }`,
       false,
       { materialGuid: null, meshKind: "model" },
@@ -271,13 +271,13 @@ export function tick(ctx) {
     const commands = await execute(
       `export function onBeginPlay(ctx) {
       const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-      const material = ctx.getVariableFrom(mesh, "materialObject");
+      const material = ctx.$getVariableFrom(mesh, "materialObject");
       ctx.setMaterialFloatParameter(material, "Roughness", 0.2);
       const extra = ctx.addComponent(ctx.self, "MeshComponent");
-      ctx.setVariableOn(extra, "meshKind", "box");
+      ctx.$setVariableOn(extra, "meshKind", "box");
       ctx.setMaterialFloatParameter(material, "Roughness", 0.3);
       extra.destroyed = true;
-      ctx.setVariableOn(mesh, "meshKind", "sphere");
+      ctx.$setVariableOn(mesh, "meshKind", "sphere");
       ctx.setMaterialFloatParameter(material, "Roughness", 0.4);
     }`,
       false,
@@ -430,7 +430,7 @@ export function tick(ctx) {
     const commands = await execute(
       `export function onBeginPlay(ctx) {
       const mesh = ctx.getComponentById(ctx.self, "mesh-1");
-      const material = ctx.getVariableFrom(mesh, "materialObject");
+      const material = ctx.$getVariableFrom(mesh, "materialObject");
       ctx.setMaterialFloatParameter(material, "", 1);
       ctx.setMaterialFloatParameter(material, "Bad", NaN);
       ctx.setMaterialColorParameter(material, "Bad", {x:0,y:1,z:2,w:Infinity});
@@ -438,9 +438,9 @@ export function tick(ctx) {
       ctx.setMaterialFloatParameter(null, "Bad", 1);
       ctx.setMaterialFloatParameter(mesh, "Bad", 1);
       ctx.setMaterialTextureParameter(material, "Diffuse", null);
-      ctx.setVariableOn(mesh, "materialGuid", "mat-other");
+      ctx.$setVariableOn(mesh, "materialGuid", "mat-other");
       ctx.setMaterialFloatParameter(material, "Stale", 1);
-      const replacement = ctx.getVariableFrom(mesh, "materialObject");
+      const replacement = ctx.$getVariableFrom(mesh, "materialObject");
       ctx.self.destroyed = true;
       ctx.setMaterialFloatParameter(replacement, "Destroyed", 1);
     }`,

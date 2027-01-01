@@ -30,8 +30,8 @@ async function start() {
     } });
   await runtime.loadScripts([{ classId: "Item", parentClassId: "Actor", assetGuid: "item-class", anchors: [], source: "", entryPoints: [] },
     { classId: "Spawner", parentClassId: "Actor", assetGuid: "spawner-class", anchors: [],
-      source: `export function begin(ctx) { ctx.setVariable("item", ctx.spawnActorAsync("Item")); }
-        export function kill(ctx) { ctx.destroyActor(ctx.getVariable("item")); }`,
+      source: `export function begin(ctx) { ctx.$setVariable("item", ctx.spawnActorAsync("Item")); }
+        export function kill(ctx) { ctx.destroyActor(ctx.$getVariable("item")); }`,
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }, { name: "kill", event: "kill", isAsync: false }] }]);
   // The Class is ready, so the Item spawns at once and holds a load of its own.
   runtime.setAssetLoadStates([{ guid: "item-class", state: "ready" }]);

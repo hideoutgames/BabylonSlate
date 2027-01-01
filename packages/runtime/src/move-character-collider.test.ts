@@ -47,9 +47,9 @@ async function walk(parts: Part[], named?: string, { kind = "3d" as Kind, scale 
   runtime.start();
   const mover = runtime.getWorld().findActor("mover")!, part = (id: string | undefined) => mover.components.find((component) => component.guid === id || component.sourceId === id) ?? null;
   try {
-    mover.setVariable("Shape", part(first ?? named));
+    mover.setVariable("$Shape", part(first ?? named));
     for (let i = 0; i < 30; i++) runtime.tick();
-    mover.setVariable("Shape", part(named));
+    mover.setVariable("$Shape", part(named));
     for (let i = 0; i < 90; i++) runtime.tick();
     const { x, y } = mover.transform.position;
     return { x, y, warnings: runtime.getDiagnostics().entries().map((entry) => entry.message) };

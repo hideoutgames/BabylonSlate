@@ -7,6 +7,7 @@ import {
   objectRef,
   pinTypeForVariable,
   mayBeCowContainer,
+  storedVariableKey,
 } from "@haptic/scripting";
 import { declaredValueUnit } from "@haptic/core";
 import { hoistCowHelpers, outputPinType, shareIfContainerType } from "./cow-helpers";
@@ -70,13 +71,6 @@ function usesImplicitSelf(
   );
 }
 
-function storeKeyOf(properties: Record<string, unknown>, name: string): string {
-  const propertyKey = properties.propertyKey;
-  return typeof propertyKey === "string" && propertyKey.length > 0
-    ? propertyKey
-    : name;
-}
-
 /**
  * The object a default actor's wrapper variable lives on: the Target's (or, on the actor's own Class, Self's)
  * forwarded component. Undefined for any other variable node.
@@ -123,23 +117,23 @@ function storedMemberExpr(
   name: string,
 ): string {
   const forwarded = forwardedOwnerExpr(ctx, name);
-  // `ctx.getVariableFrom` makes its reader an owner of an array or Map, unless told that it only looks at it.
+  // `ctx.$getVariableFrom` makes its reader an owner of an array or Map, unless told that it only looks at it.
   const looks = ctx.onlyLooksAtContainer ? ", false" : "";
   if (forwarded) {
-    const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
+    const quoted = JSON.stringify(storedVariableKey(ctx.node.properties));
     const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
     // A missing component reads the value's type default, as an empty Target does.
-    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
+    return `(ctx.$getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
   }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");
   if (typeof componentId === "string" && componentId.length > 0) {
     return `ctx.getComponentById(${target}, ${JSON.stringify(componentId)})`;
   }
-  const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
+  const quoted = JSON.stringify(storedVariableKey(ctx.node.properties));
   // An array or Map that stays in use goes through `__cowShare`; a vector or Structure is asked for only in a project with Code.
-  if (usesImplicitSelf(ctx)) return `ctx.${ctx.mustShareContainer && !mayBeCowContainer(outputPinType(ctx, "value")) ? "keepVariable" : "getVariable"}(${quoted})`;
-  return `ctx.getVariableFrom(${target}, ${quoted}${looks})`;
+  if (usesImplicitSelf(ctx)) return `ctx.${ctx.mustShareContainer && !mayBeCowContainer(outputPinType(ctx, "value")) ? "$keepVariable" : "$getVariable"}(${quoted})`;
+  return `ctx.$getVariableFrom(${target}, ${quoted}${looks})`;
 }
 
 export const variableNodes: NodeDefinition[] = [
@@ -208,20 +202,20 @@ export const variableNodes: NodeDefinition[] = [
         ctx.emit(`${out} = ${ident};`);
         return;
       }
-      const quoted = JSON.stringify(storeKeyOf(ctx.node.properties, name));
+      const quoted = JSON.stringify(storedVariableKey(ctx.node.properties));
       // Evaluate the value once: the stored value and the output are one sample.
       ctx.emit(`${out} = ${value};`);
       const forwarded = forwardedOwnerExpr(ctx, name);
       if (forwarded) {
-        ctx.emit(`ctx.setVariableOn(${forwarded}, ${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariableOn(${forwarded}, ${quoted}, ${out});`);
       } else if (usesImplicitSelf(ctx) && ctx.node.properties.propertyKey) {
         // An engine property takes effect as it is written (a Scene's Gravity), so Self is written as any object is.
-        ctx.emit(`ctx.setVariableOn(ctx.self, ${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariableOn(ctx.self, ${quoted}, ${out});`);
       } else if (usesImplicitSelf(ctx)) {
-        ctx.emit(`ctx.setVariable(${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariable(${quoted}, ${out});`);
       } else {
         ctx.emit(
-          `ctx.setVariableOn(${ctx.input("target")}, ${quoted}, ${out});`,
+          `ctx.$setVariableOn(${ctx.input("target")}, ${quoted}, ${out});`,
         );
       }
     },

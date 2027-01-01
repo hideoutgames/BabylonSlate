@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatEventTitle, formatMemberName, humanizePropertyLabel, lowercaseShortPrepositions } from "./humanize-property-label";
+import { formatEventMemberName, formatEventTitle, formatMemberName, humanizePropertyLabel, lowercaseShortPrepositions } from "./humanize-property-label";
 
 describe("lowercaseShortPrepositions", () => {
   it("lowercases to, by, of, at, for, per, via and as after the first word, the last word included", () => {
@@ -112,6 +112,23 @@ describe("humanizePropertyLabel", () => {
   it("formats an event's title the same way", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
+  });
+});
+
+describe("formatEventMemberName", () => {
+  it.each(["x2UI", "p1HP", "connect p2P", "send a0ID", "On p1UI", "x64OS", "on2FA", "HPÄsZ", "Event event to door", "Open Door_2", "Player 1HP"])(
+    "gives a name it has formatted back as it is, so confirming it renames nothing: %s", (typed) => {
+      const name = formatEventMemberName(typed);
+      expect(formatEventMemberName(name)).toBe(name);
+    });
+
+  it("settles every name put together from words, capitals, digits, prepositions and separators", () => {
+    const parts = ["Event", "event", " ", "_", "-", "to", "To", "by", "a", "B", "HP", "UI", "ID", "x", "1", "2", "_1", "$", "é", "door", "Event "];
+    let seed = 7;
+    const next = (below: number) => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % below;
+    const unsettled = Array.from({ length: 5000 }, () => Array.from({ length: 1 + next(12) }, () => parts[next(parts.length)]).join(""))
+      .filter((typed) => formatEventMemberName(formatEventMemberName(typed)) !== formatEventMemberName(typed));
+    expect(unsettled).toEqual([]);
   });
 });
 

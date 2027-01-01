@@ -194,7 +194,7 @@ describe("another object's Code members, through the engine object's reference",
     expect(Object.hasOwn(plain, "health")).toBe(false);
     // Inside Code, the Poker has no `health`; the Pawn's is its variable.
     expect(poke()).toEqual([false, undefined, 10]);
-    expect(poker.variables.has("Health")).toBe(false);
+    expect(poker.variables.has("$Health")).toBe(false);
     host.dispose();
   });
 
@@ -203,9 +203,9 @@ describe("another object's Code members, through the engine object's reference",
       pawnScript("spawnedAt = 2 + 3;", [{ field: "spawnedAt", variable: "Spawned At" }], {}),
       "return target.spawnedAt;",
     );
-    expect(target.variables.has("Spawned At")).toBe(false);
+    expect(target.variables.has("$Spawned At")).toBe(false);
     expect(poke()).toBe(5);
-    expect(target.getVariable("Spawned At")).toBe(5);
+    expect(target.getVariable("$Spawned At")).toBe(5);
     host.dispose();
   });
 
@@ -254,18 +254,18 @@ describe("another object's Code members, through the engine object's reference",
     setup.services.canRunOwner = (owner) => owner.classId !== "Pawn" || entered;
     setup.services.runOnceSpawned = (_object, call) => { waiting.push(call); return true; };
     await setup.host.replaceScripts([
-      pawnScript("heal(by) { this.self.setVariable('health', by); } async flee() { throw new Error('no way out'); }", [], { heal: "Heal", flee: "Flee" }),
+      pawnScript("heal(by) { this.self.setVariable('$health', by); } async flee() { throw new Error('no way out'); }", [], { heal: "Heal", flee: "Flee" }),
       pokerScript("target.flee(); return target.heal(5);"),
     ]);
     const target = new Actor({ classId: "Pawn" });
     const poker = new Actor({ classId: "Poker" });
     poker.setVariable("target", target);
     setup.host.createContext(poker, 0, 0).invokeFunction(poker, "Poke", {});
-    expect(target.getVariable("health")).toBeUndefined();
+    expect(target.getVariable("$health")).toBeUndefined();
     entered = true;
     for (const call of waiting) call();
     await settle();
-    expect(target.getVariable("health")).toBe(5);
+    expect(target.getVariable("$health")).toBe(5);
     expect(setup.reported).toMatchObject([{ message: "no way out" }]);
     setup.host.dispose();
   });

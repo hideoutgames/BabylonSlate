@@ -79,7 +79,8 @@ export {
 export {
   ClassRegistry,
   MAX_CLASS_INHERITANCE_DEPTH,
-  classVariableValuesByName,
+  classVariableValuesByKey,
+  variableKey,
   hydrateClassVariableValue,
   type ClassDef,
   type ClassKind,
@@ -158,6 +159,7 @@ export {
   runtimeTransformFromSerialized,
   type SceneActorHooks,
   createActorFromSerialized,
+  hydrateContainers,
 } from "./instantiate-scene";
 export {
   createWorldSnapshot,

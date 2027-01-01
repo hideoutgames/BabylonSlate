@@ -75,7 +75,7 @@ describe("Global Event receivers in the script host", () => {
     const log: string[] = [];
     const host = new ScriptHost(services(log));
     await host.replaceScripts([
-      receiverScript("Hero", { [PING]: "ctx.log('log', 'Run', ctx.self.guid); ctx.getVariable('during')?.();" }),
+      receiverScript("Hero", { [PING]: "ctx.log('log', 'Run', ctx.self.guid); ctx.$getVariable('during')?.();" }),
     ]);
     const [first, victim, late] = ["first", "victim", "late"].map((guid) => new Actor({ classId: "Hero", guid }));
     first!.setVariable("during", () => {
@@ -103,7 +103,7 @@ describe("Global Event receivers in the script host", () => {
       }),
       receiverScript("Fan", { [PONG]: "ctx.log('log', 'Fan', 'pong');" }),
       receiverScript("Echo", {
-        [PING]: `ctx.setVariable('depth', (ctx.getVariable('depth') ?? 0) + 1); ctx.callGlobalEvent('${PING}', {});`,
+        [PING]: `ctx.$setVariable('depth', (ctx.$getVariable('depth') ?? 0) + 1); ctx.callGlobalEvent('${PING}', {});`,
       }),
     ]);
     const hero = new Actor({ classId: "Hero", guid: "hero" });

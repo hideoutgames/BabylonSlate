@@ -100,11 +100,11 @@ describe("ScriptContext members", () => {
     const fromA = host.createContext(a, 0.1, 1);
     const fromB = host.createContext(b, 0.2, 2);
 
-    fromA.setVariable("hp", 3);
-    fromB.setVariable("hp", 9);
+    fromA.$setVariable("hp", 3);
+    fromB.$setVariable("hp", 9);
 
-    expect(fromA.getVariable("hp")).toBe(3);
-    expect(fromB.getVariable("hp")).toBe(9);
+    expect(fromA.$getVariable("hp")).toBe(3);
+    expect(fromB.$getVariable("hp")).toBe(9);
     expect(a.getVariable("hp")).toBe(3);
     expect(b.getVariable("hp")).toBe(9);
   });
@@ -113,7 +113,7 @@ describe("ScriptContext members", () => {
     const host = new ScriptHost(services());
     await host.load(script("Hero", [
       "export function onTick(ctx) {",
-      "  ctx.self.setVariable('seen', [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.getVariable('tag'), ctx.args]);",
+      "  ctx.self.setVariable('seen', [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.$getVariable('tag'), ctx.args]);",
       "}",
     ].join("\n"), { entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }));
     const a = new Actor({ classId: "Hero", guid: "a" });
@@ -196,13 +196,13 @@ describe("ScriptContext shape", () => {
 
     const other = new ScriptHost(services()).createContext(null, 0, 0);
     expect(Object.getPrototypeOf(other)).not.toBe(Object.getPrototypeOf(first));
-    expect(other.getVariable).not.toBe(first.getVariable);
+    expect(other.$getVariable).not.toBe(first.$getVariable);
     expect(other.log).not.toBe(first.log);
   });
 
   it("keeps a variable reference writing through its context after the call that made it", () => {
     const hero = new Actor({ classId: "Hero", guid: "hero" });
-    const reference = new ScriptHost(services()).createContext(hero, 0, 0).variableReference(null, "hp", true);
+    const reference = new ScriptHost(services()).createContext(hero, 0, 0).$variableReference(null, "hp", true);
 
     reference?.set(7);
 
@@ -237,7 +237,7 @@ describe("ScriptContext captured by a pending latent run", () => {
       "export async function onTick(ctx) {",
       "  ctx.self.setVariable('runs', (ctx.self.getVariable('runs') ?? 0) + 1);",
       "  await ctx.delay(1);",
-      "  const resumed = [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.getVariable('tag')];",
+      "  const resumed = [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.$getVariable('tag')];",
       "  ctx.self.setVariable('resumed', [...(ctx.self.getVariable('resumed') ?? []), resumed]);",
       "}",
     ].join("\n"), { entryPoints: [{ name: "onTick", event: "onTick", isAsync: true }] }));

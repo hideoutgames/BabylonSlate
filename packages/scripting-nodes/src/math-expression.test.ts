@@ -13,6 +13,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { mathExpressionConstructs, mathExpressionNodePlan, mathNodeEntryFor, MATH_EXPRESSION_NODE_TABLE } from "./math-expression-nodes";
+import { classVariableNameOf } from "@haptic/core";
 
 const registry = createDefaultNodeRegistry();
 
@@ -96,8 +97,8 @@ function context(vars: Map<string, Value>, traced: boolean) {
     self: {},
     debugTrace: traced ? { graph: () => recorder } : null,
     breakpoints: null,
-    getVariable: (name: string) => vars.get(name),
-    setVariable: (name: string, value: Value) => { vars.set(name, value); },
+    $getVariable: (key: string) => vars.get(classVariableNameOf(key)!),
+    $setVariable: (key: string, value: Value) => { vars.set(classVariableNameOf(key)!, value); },
     checkInfiniteLoop() {},
     nullAccess() {},
   };
@@ -290,8 +291,8 @@ describe("Math Expression in Animation Graph transition rules", () => {
     const source = compileTransitionRuleGraph(graph, { assetGuid: "anim", registry }).source;
     const evaluate = new Function(`${source.replace(/export\s+function\s+/g, "function ")}\nreturn evaluate;`)() as
       (ctx: unknown) => { enter: boolean };
-    expect(evaluate({ getVariable: () => 3 }).enter).toBe(false);
-    expect(evaluate({ getVariable: () => 3.5 }).enter).toBe(true);
+    expect(evaluate({ $getVariable: () => 3 }).enter).toBe(false);
+    expect(evaluate({ $getVariable: () => 3.5 }).enter).toBe(true);
   });
 });
 

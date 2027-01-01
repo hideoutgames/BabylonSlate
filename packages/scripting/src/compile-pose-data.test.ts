@@ -19,7 +19,7 @@ function fixture() {
       pins: () => [pin("frame", "frame", "in", FRAME), pin("flipX", "flipX", "in", BOOL, "data", true, false), pin("pose", "frame", "out", FRAME)],
       codegen: structural },
     { id: "speed", title: "Speed", category: "variables", pure: true,
-      pins: () => [pin("value", "value", "out", FLOAT)], codegen: () => ({ value: "ctx.getVariable(\"Speed\")" }) },
+      pins: () => [pin("value", "value", "out", FLOAT)], codegen: () => ({ value: "ctx.$getVariable(\"Speed\")" }) },
     { id: "half", title: "Half", category: "math", pure: true, referentiallyTransparent: true,
       pins: () => [pin("a", "a", "in", FLOAT), pin("out", "out", "out", FLOAT)], codegen: (ctx) => ({ out: `(${ctx.input("a")} / 2)` }) },
   ]);
@@ -55,7 +55,7 @@ describe("compilePoseDataGraph", () => {
     const compiled = compilePoseDataGraph(graph, { assetGuid: "Loco", registry });
     expect(compiled).not.toBeNull();
     expect(compiled!.entryPoints.map((point) => point.name)).toContain("evaluate");
-    const result = evaluate(compiled!.source)({ getVariable: (name: string) => (name === "Speed" ? 3 : undefined) });
+    const result = evaluate(compiled!.source)({ $getVariable: (name: string) => (name === "Speed" ? 3 : undefined) });
     expect(result).toEqual({ blend: { alpha: 1.5 }, run: { playRate: 3 } });
   });
 

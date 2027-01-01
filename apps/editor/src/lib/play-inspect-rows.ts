@@ -1,4 +1,4 @@
-import { assetTypeLabel, formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
+import { assetTypeLabel, classVariableNameOf, formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
 import { normalizeRangeFieldValue } from "@haptic/editor-kit";
 import type {
   ColorValue,
@@ -101,7 +101,7 @@ function vectorValue(value: unknown, axisCount: number): Vector3Value {
 function textFrom(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return "";
-  return formatValue(value);
+  return formatValue(value, { plainReferences: true });
 }
 
 function toRow(source: PlayInspectRowSource, assetOf?: (guid: string) => PlayInspectAsset | undefined): PropertyRow {
@@ -338,10 +338,10 @@ export function playInspectVariableRows(
   return playInspectPropertyRows(
     Object.entries(variables).map(([key, value]) => ({
       id: key,
-      label: key,
+      label: classVariableNameOf(key) ?? key,
       value,
       type: variableTypes?.[key],
-      testId: `debug-inspect-var-${key}`,
+      testId: `debug-inspect-var-${classVariableNameOf(key) ?? key}`,
     })),
     assetOf,
   );

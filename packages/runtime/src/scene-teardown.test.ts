@@ -160,8 +160,8 @@ describe("runtime departing Scene loading", () => {
         actorClass("Boom", "onDestroyed", "ctx.spawnActor('Boom');"),
         actorClass("Enemy", "onDestroyed", "const boom = ctx.spawnActor('Boom'); ctx.log('log', 'Script', boom ? 'boom' : 'none');"),
         { assetGuid: "Late", classId: "Late", parentClassId: "Actor", anchors: [],
-          source: `export async function begin(ctx) { ctx.setVariable("waiting", await ctx.beginDeferredSpawnActorAsync("Boom")); }
-            export function end(ctx) { ctx.finishDeferredSpawnActor(ctx.getVariable("waiting")); }`,
+          source: `export async function begin(ctx) { ctx.$setVariable("waiting", await ctx.beginDeferredSpawnActorAsync("Boom")); }
+            export function end(ctx) { ctx.finishDeferredSpawnActor(ctx.$getVariable("waiting")); }`,
           entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }, { name: "end", event: "onDestroyed", isAsync: false }] },
         actorClass("Bar", "onDestroyed", "ctx.spawnActor('Boom');", "SceneLayerActor"),
       ]);

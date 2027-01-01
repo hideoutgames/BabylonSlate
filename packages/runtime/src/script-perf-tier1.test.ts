@@ -88,10 +88,10 @@ describe("Tier 1 scripting optimizations", () => {
       onCommand: (cmd) => okCommands.push(cmd),
     });
     await okRuntime.loadScripts([toScript(graph, registry, "Summer", "summer-asset")]);
-    const actor = okRuntime.spawnScriptedActor({ classId: "Summer", variables: { sum: 0 } })!;
+    const actor = okRuntime.spawnScriptedActor({ classId: "Summer", variables: { $sum: 0 } })!;
     okRuntime.start();
     okRuntime.tick();
-    expect(actor.getVariable("sum")).toBe(125_250);
+    expect(actor.getVariable("$sum")).toBe(125_250);
     expect(okCommands.filter((c) => c.type === "diagnostic" && c.code === INFINITE_LOOP_DIAGNOSTIC_CODE)).toHaveLength(0);
     okRuntime.stop();
 
@@ -107,7 +107,7 @@ describe("Tier 1 scripting optimizations", () => {
     const script = toScript(graph, registry, "Summer", "summer-asset");
     script.anchors = [];
     await abortRuntime.loadScripts([script]);
-    abortRuntime.spawnScriptedActor({ classId: "Summer", variables: { sum: 0 } });
+    abortRuntime.spawnScriptedActor({ classId: "Summer", variables: { $sum: 0 } });
     abortRuntime.start();
     abortRuntime.tick();
     expect(abortRuntime.getDiagnostics().entries()).toEqual(
@@ -128,10 +128,10 @@ describe("Tier 1 scripting optimizations", () => {
       loopCount: 5,
     });
     await disabledRuntime.loadScripts([toScript(graph, registry, "Summer", "summer-asset")]);
-    const disabledActor = disabledRuntime.spawnScriptedActor({ classId: "Summer", variables: { sum: 0 } })!;
+    const disabledActor = disabledRuntime.spawnScriptedActor({ classId: "Summer", variables: { $sum: 0 } })!;
     disabledRuntime.start();
     disabledRuntime.tick();
-    expect(disabledActor.getVariable("sum")).toBe(125_250);
+    expect(disabledActor.getVariable("$sum")).toBe(125_250);
     disabledRuntime.stop();
   });
 
@@ -180,10 +180,10 @@ describe("Tier 1 scripting optimizations", () => {
       { assetGuid: "lib", classId: "MathLib", source: libCompiled.source, anchors: libCompiled.anchors, entryPoints: libCompiled.entryPoints },
       { assetGuid: "caller", classId: "Caller", source: callerCompiled.source, anchors: callerCompiled.anchors, entryPoints: callerCompiled.entryPoints },
     ]);
-    const actor = runtime.spawnScriptedActor({ classId: "Caller", variables: { answer: 0 } })!;
+    const actor = runtime.spawnScriptedActor({ classId: "Caller", variables: { $answer: 0 } })!;
     runtime.start();
     runtime.tick();
-    expect(actor.getVariable("answer")).toBe(42);
+    expect(actor.getVariable("$answer")).toBe(42);
     runtime.stop();
   });
 
@@ -214,18 +214,18 @@ describe("Tier 1 scripting optimizations", () => {
     child.transform.position = { x: 0, y: 3, z: 4 };
     const a = runtime.spawnScriptedActor({
       classId: "Measurer",
-      variables: { target: child, d: 0 },
+      variables: { $target: child, $d: 0 },
     })!;
     a.transform.position = { x: 10, y: 0, z: 0 };
     const b = runtime.spawnScriptedActor({
       classId: "Measurer",
-      variables: { target: parent, d: 0 },
+      variables: { $target: parent, $d: 0 },
     })!;
     b.transform.position = { x: 7, y: 4, z: 0 };
     runtime.start();
     runtime.tick();
-    expect(a.getVariable("d")).toBeCloseTo(5, 6);
-    expect(b.getVariable("d")).toBeCloseTo(5, 6);
+    expect(a.getVariable("$d")).toBeCloseTo(5, 6);
+    expect(b.getVariable("$d")).toBeCloseTo(5, 6);
     runtime.stop();
   });
 

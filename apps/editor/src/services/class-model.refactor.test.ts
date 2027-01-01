@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GraphClassMember } from "@haptic/core";
+import type { GraphClassMember, GraphClassMemberPin } from "@haptic/core";
 import { replaceClassAssetReferences } from "@haptic/assets";
 import { patchClassMember, removeClassMember } from "../lib/class-members";
 import { defaultNodeRegistry, hydrateSerializedGraphForEditor } from "./graph-validation";
@@ -9,7 +9,7 @@ import { collectOverridableFunctionRows } from "../lib/overridable-functions";
 import { compileGraphDocuments, GraphScriptCompileCache } from "./script-compiler";
 import {
   beginPlay, callEvent, callFn, callParent, chain, customEvent, dispatcherNode, errors, exec, fnGraph, fnMember, FLOAT,
-  getVar, inheritedEvent, link, node, parentLookup, runLogs, say, sayIn, setVar, validateDoc, type ClassDoc,
+  getVar, inheritedEvent, link, node, parentLookup, runLogs, say, sayIn, setVar, validateDoc, wire, type ClassDoc,
 } from "../testing/class-model-kit";
 
 const HEALTH: GraphClassMember = { id: "var-health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 };
@@ -215,6 +215,48 @@ describe("Class member references by id", () => {
       "member.name_shadows_parent: Heal has the same name as a function of Base. Rename it, or override Base's Heal from Add Function",
       "member.name_shadows_parent: Health has the same name as a variable of Base. Rename it",
     ]);
+  });
+
+  it.each(["flow.event.tick", "flow.event.physicsTick"])("Call Parent Event replaces the Delta Seconds of %s with a connected one, and passes the running event's on without", async (type) => {
+    const event = node("p-event", type), heard = say("p-say", "parent", [["seconds", FLOAT]]), parent: ClassDoc = { name: "Base", parent: "Actor", graph: {
+      nodes: [event, heard], edges: [...chain(event, heard), link(event, "deltaSeconds", heard, "seconds")],
+    } };
+    const child = (name: string, above: string, seconds?: number): ClassDoc => {
+      const own = node("event", type), up = callParent("up", type), value = node("value", "literal.makeFloat", { "default:in": seconds });
+      return { name, parent: above, graph: { nodes: [own, up, value], edges: [...chain(own, up), ...(seconds === undefined ? [] : [link(value, "Out", up, "deltaSeconds")])] } };
+    };
+    const docs = [parent, child("Plain", "Base"), child("Slow", "Base", 0.25), child("Below", "Slow")];
+    expect(new Set(await runLogs(docs, ["Plain"], 2))).toEqual(new Set([`parent=[${1 / 60}]`]));
+    expect(new Set(await runLogs(docs, ["Slow"], 2))).toEqual(new Set(["parent=[0.25]"]));
+    expect(new Set(await runLogs(docs, ["Below"], 2))).toEqual(new Set(["parent=[0.25]"]));
+  });
+
+  it.each(["flow.event.tick", "flow.event.physicsTick"])("Call Parent Event's own Delta Seconds output is the run's on %s, or the connected one", async (type) => {
+    const base: ClassDoc = { name: "Base", parent: "Actor", graph: { nodes: [node("p-event", type)], edges: [] } };
+    const child = (seconds?: number): ClassDoc => {
+      const own = node("event", type), up = callParent("up", type), after = say("after", "after", [["seconds", FLOAT]]), value = node("value", "literal.makeFloat", { "default:in": seconds });
+      return { name: "Child", parent: "Base", graph: { nodes: [own, up, after, value], edges: [
+        ...chain(own, up, after), wire("up", "deltaSeconds__out", "after", sayIn("seconds")), ...(seconds === undefined ? [] : [link(value, "Out", up, "deltaSeconds")]),
+      ] } };
+    };
+    expect(new Set(await runLogs([base, child()], ["Child"], 2))).toEqual(new Set([`after=[${1 / 60}]`]));
+    expect(new Set(await runLogs([base, child(0.25)], ["Child"], 2))).toEqual(new Set(["after=[0.25]"]));
+  });
+
+  it("Call Parent Event of a custom event with an input named deltaSeconds leaves the frame's time alone", async () => {
+    const pins: GraphClassMemberPin[] = [{ name: "deltaSeconds", typeId: "float", direction: "out" }];
+    const push = customEvent("push", "Push", pins);
+    const heard = node("heard", "debug.executeScript", { inputs: [{ name: "given", type: FLOAT }], outputs: [], body: 'ctx.log("log", "Kit", given + " in " + ctx.deltaSeconds);' });
+    const base: ClassDoc = { name: "Base", parent: "Actor", graph: {
+      nodes: [push, heard], edges: [...chain(push, heard), link(push, "deltaSeconds", heard, "given")], members: [{ id: "push", kind: "event", name: "Push", pins }],
+    } };
+    const own = inheritedEvent("own", "Push", "push"), up = callParent("up", "flow.event.custom", { eventId: "push", eventName: "Push" });
+    const tick = node("tick", "flow.event.tick"), call = callEvent("call", "push", "Push", "Base"), five = node("five", "literal.makeFloat", { "default:in": 5 });
+    for (const entry of [own, up, call]) entry.data = { ...entry.data, pins };
+    const child: ClassDoc = { name: "Child", parent: "Base", graph: { nodes: [own, up, tick, call, five], edges: [
+      ...chain(tick, call), ...chain(own, up), link(five, "Out", up, "deltaSeconds"),
+    ] } };
+    expect(new Set(await runLogs([base, child], ["Child"], 2))).toEqual(new Set([`5 in ${1 / 60}`]));
   });
 
   it("a Class whose parent Class is missing is reported", () => {

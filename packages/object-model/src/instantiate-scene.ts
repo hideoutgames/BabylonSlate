@@ -13,7 +13,7 @@ import {
 import type { LifecycleHooks } from "./objects";
 import type { Actor } from "./objects";
 import type { World } from "./world";
-import { classVariableValuesByName, hydrateClassVariableValue } from "./class-registry";
+import { classVariableValuesByKey, hydrateClassVariableValue, variableKey, type VariableDef } from "./class-registry";
 import { recordSceneActorProvenance, recordSceneComponentProvenance } from "./scene-provenance";
 
 export type SceneActorHooks = (
@@ -68,6 +68,14 @@ function componentAssetGuid(component: SerializedComponent): string | null {
   );
 }
 
+/** Makes the Arrays and Maps among `values`, stored values by key, as the running object keeps them. */
+export function hydrateContainers(values: Record<string, unknown>, defs: readonly VariableDef[]): void {
+  for (const variable of defs) {
+    const key = variableKey(variable);
+    if (variable.container && Object.hasOwn(values, key)) values[key] = hydrateClassVariableValue({ ...variable, defaultValue: values[key] });
+  }
+}
+
 /**
  * Build one unspawned Actor from a scene or SceneLayer document row so callers
  * can yield between owned preparations. Caller then `spawnActorNow`s it.
@@ -85,12 +93,9 @@ export function createActorFromSerialized(
     return null;
   }
   const defs = world.classRegistry.inheritedVariables(serialized.classId);
-  // Engine properties by key, then the Class variables' values, which the document keys by member id, by name.
-  const variables = { ...structuredClone(serialized.properties ?? {}), ...classVariableValuesByName(defs, serialized.variables) };
-  for (const variable of defs) {
-    if (!Object.hasOwn(variables, variable.name) || !variable.container) continue;
-    variables[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: variables[variable.name] });
-  }
+  // Engine properties by key, then the Class variables' values, which the document keys by member id, by theirs.
+  const variables = { ...structuredClone(serialized.properties ?? {}), ...classVariableValuesByKey(defs, serialized.variables) };
+  hydrateContainers(variables, defs);
   const actor = world.createActor({
     guid: serialized.id,
     classId: serialized.classId,
@@ -143,12 +148,8 @@ export function attachSerializedComponents(
   );
   for (const component of activeComponents) {
     const defs = world.classRegistry.inheritedVariables(component.classId);
-    const properties = { ...structuredClone(component.properties), ...classVariableValuesByName(defs, component.variables) };
-    for (const variable of defs) {
-      if (Object.hasOwn(properties, variable.name) && variable.container) {
-        properties[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: properties[variable.name] });
-      }
-    }
+    const properties = { ...structuredClone(component.properties), ...classVariableValuesByKey(defs, component.variables) };
+    hydrateContainers(properties, defs);
     if (component.classId === "DeformerComponent" && typeof properties.targetMeshComponentId === "string") {
       const target = activeComponents.find((entry) => entry.classId === "MeshComponent" && entry.id === properties.targetMeshComponentId)
         ?? activeComponents.find((entry) => entry.classId === "MeshComponent" && entry.sourceId === properties.targetMeshComponentId);

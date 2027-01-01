@@ -1,3 +1,5 @@
+export { classVariableKey, classVariableNameOf } from "./class-variable-key";
+export { setOwnValue } from "./own-value";
 export * from "./storage-port";
 export * from "./map-with-concurrency";
 export * from "./command-bus";

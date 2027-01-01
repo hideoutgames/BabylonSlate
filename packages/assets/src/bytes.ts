@@ -1,3 +1,5 @@
+import { setOwnValue } from "@haptic/core";
+
 /** Stable JSON stringify with recursively sorted object keys. */
 export function stableStringify(value: unknown): string {
   return JSON.stringify(sortKeys(value));
@@ -11,7 +13,7 @@ function sortKeys(value: unknown): unknown {
     const obj = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(obj).sort()) {
-      out[key] = sortKeys(obj[key]);
+      setOwnValue(out, key, sortKeys(obj[key]));
     }
     return out;
   }

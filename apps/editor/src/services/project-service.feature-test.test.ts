@@ -887,6 +887,28 @@ describe("FeatureTest starter", () => {
     expect(knockerBundle?.entryPoints.filter((point) => point.event === undefined).map((point) => point.name)).toEqual(["Knock"]);
   }, 60_000);
 
+  it("stores every placed Class variable's value by its member id, never among the engine's properties", async () => {
+    const registry = reopened.registry!, context = registryRuntimeValueContext(registry.list()), misplaced: string[] = [];
+    let placed = 0;
+    for (const asset of registry.list().filter((entry) => ["Scene", "SceneLayer", "Class"].includes(entry.header.type))) {
+      const visit = (value: unknown): void => {
+        if (!value || typeof value !== "object") return;
+        const { classId, properties, defaults, variables } = value as { classId?: unknown; properties?: Record<string, unknown>; defaults?: object; variables?: object };
+        if (typeof classId === "string" && !Array.isArray(value)) {
+          // A Code Component's variables are those of the Code class it names.
+          const code = typeof properties?.codeGuid === "string" ? registry.getByGuid(properties.codeGuid) : undefined;
+          const names = new Set(context.classVariables(code ? classIdFromClassAsset(code) : classId).map((variable) => variable.name));
+          for (const key of Object.keys({ ...properties, ...defaults })) if (names.has(key)) misplaced.push(`${asset.path}: ${classId} ${key}`);
+          if (!Array.isArray(variables)) placed += Object.keys(variables ?? {}).length;
+        }
+        Object.values(value).forEach(visit);
+      };
+      visit((await registry.readAssetDocument(asset.header.guid)).payload);
+    }
+    expect(misplaced).toEqual([]);
+    expect(placed).toBeGreaterThan(0);
+  });
+
   it("wires every script graph to nodes and pins that exist", async () => {
     // A wire naming a pin its node lacks is dropped when the graph loads, so the code after it never runs and no
     // diagnostic says so; a node type nothing registers compiles to nothing.

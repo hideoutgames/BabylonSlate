@@ -2,10 +2,11 @@ import { instrumentJsLoops } from "@haptic/debugger";
 import type { GraphNode, GraphPin } from "./ir";
 import { isPureNode, trustGateOf, type CodegenContext, type UnboxedVector } from "./node-registry";
 import { pinTypeEquals, type PinType } from "./types";
-import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput } from "./variable-references";
+import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput, storedVariableKey } from "./variable-references";
 import { structFieldDefaultLiteral } from "./type-default-literal";
 import { jsIdent, localVariableIdent } from "./compile-events";
 import { mayBeCowContainer } from "./cow-helpers";
+import { tagTextFunction } from "./tags";
 import { pinForCodegen, resolveDataSource, wiredSourceType, type ResolvedDataSource } from "./compile-graph-index";
 import {
   deadReference,
@@ -24,7 +25,6 @@ import {
   cowCopied,
   cowShared,
   emitBody,
-  emptyMapSentinel,
   loopCheck,
   memoExpression,
   memoResultExpression,
@@ -102,14 +102,15 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
 
 /** What an unwired data input of `node` reads: its stored, catalog or type default. */
 function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
+  const { type } = dataPin;
   return disconnectedPinLiteral(
     node,
     dataPin,
     s.options.registry,
-    undefined,
+    type.kind === "structRef" && type.guid !== "engine:TagContainer" ? () => pooledTypeDefault(s, type) : undefined,
     (literal) => poolFrozenConstant(s, literal),
-    () => emptyMapSentinel(s),
     !s.hasExecuteScript,
+    s.options.typeSchemas,
   );
 }
 
@@ -280,20 +281,19 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);
     const reference = `__ref_${local}`;
-    // As `ctx.variableReference`: whoever reads an array or Map through `get` is a second owner of it.
+    // As `ctx.$variableReference`: whoever reads an array or Map through `get` is a second owner of it.
     const read = mayBeCowContainer(sourcePin.type) ? cowShared(s, local) : local;
     s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${read}, peek: () => ${local}, set: value => { ${local} = value; } };`);
     return { reference: () => reference };
   }
-  const property = typeof source.properties.propertyKey === "string" && source.properties.propertyKey
-    ? source.properties.propertyKey : name;
+  const property = storedVariableKey(source.properties);
   const ownerPin = pinForCodegen(source, "target", "in");
   const connected = ownerPin && s.index.incoming(source.id, ownerPin.id);
   const implicitSelf = !ownerPin || (!connected && source.properties.implicitSelf === true);
-  if (implicitSelf) return { reference: () => `ctx.variableReference(null, ${JSON.stringify(property)}, true)` };
+  if (implicitSelf) return { reference: () => `ctx.$variableReference(null, ${JSON.stringify(property)}, true)` };
   const expression = pinExpr(s, source, ownerPin!);
   return {
-    reference: (owner) => `ctx.variableReference(${owner || expression}, ${JSON.stringify(property)}, false)`,
+    reference: (owner) => `ctx.$variableReference(${owner || expression}, ${JSON.stringify(property)}, false)`,
     owner: { expression, variable: name },
   };
 }
@@ -342,7 +342,13 @@ export function inputExpression(s: CodegenState, node: GraphNode, p: GraphPin): 
  */
 function tracedPureOutput(s: CodegenState, node: GraphNode, p: GraphPin, expression: string): string {
   if (!s.traceExecution) return expression;
-  return `__dw(__dbg, ${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${expression})`;
+  const text = tracedText(s, p);
+  return `__dw(__dbg, ${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${expression}${text ? `, ${text}` : ""})`;
+}
+
+/** The function that gives the debugger the paths of the tags in a pin's value, if it can hold any. */
+export function tracedText(s: CodegenState, p: GraphPin): string | undefined {
+  return tagTextFunction(p.type, (source) => { if (!s.hoisted.some((chunk) => chunk.source === source)) s.hoisted.push({ nodeId: "", source }); });
 }
 
 /**
@@ -356,7 +362,8 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
   if (!edge || !s.index.node(edge.sourceNodeId)) return expression;
   const ids = `${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}`;
   const checked = s.checkBreakpoints ? `__bv(__bp, ${ids}, ${expression})` : expression;
-  return s.traceExecution ? `__dv(__dbg, ${ids}, ${checked})` : checked;
+  const text = s.traceExecution ? tracedText(s, p) : undefined;
+  return s.traceExecution ? `__dv(__dbg, ${ids}, ${checked}${text ? `, ${text}` : ""})` : checked;
 }
 
 /** What the chain that runs a node offers it for running its own outputs (compile-exec-chain). */

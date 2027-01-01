@@ -1,5 +1,5 @@
 import { isEditorOnlyAsset, isFunctionLibraryClass, type SerializedGraph } from "@haptic/core";
-import { EngineObject, hydrateClassVariableValue, type ClassRegistry } from "@haptic/object-model";
+import { EngineObject, hydrateClassVariableValue, variableKey, type ClassRegistry } from "@haptic/object-model";
 import type { CompiledScript, ScriptHost } from "@haptic/runtime";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { libraryCallOf } from "./editor-tool-nodes";
@@ -90,7 +90,7 @@ export function createEditorUtilityObjects(
     const variables: Record<string, unknown> = {};
     for (const variable of classes.inheritedVariables(id)) {
       const value = hydrateClassVariableValue(variable);
-      if (value !== undefined) variables[variable.name] = value;
+      if (value !== undefined) variables[variableKey(variable)] = value;
     }
     objects.set(id, new EngineObject({ classId: id, variables, implementedInterfaces: classes.inheritedInterfaces(id) }));
   }

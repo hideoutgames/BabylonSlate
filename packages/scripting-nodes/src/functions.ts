@@ -19,6 +19,7 @@ import {
   type MemberPinRow,
   pinTypeForVariable,
 } from "./member-pins";
+import { ownMember } from "./hoisted-helper";
 import { shareIfContainerType } from "./cow-helpers";
 import { missingValue } from "./type-default";
 
@@ -146,7 +147,7 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
+          `${ownMember(ctx, result, pinDef.name)} ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       const latent =
@@ -200,7 +201,7 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
+          `${ownMember(ctx, result, pinDef.name)} ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       // The parent's implementation waits when the function is latent anywhere in the lineage.

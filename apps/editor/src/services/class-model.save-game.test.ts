@@ -74,7 +74,7 @@ async function saveModeThenLoad(members: EnumMember[]) {
   const storage = new MemoryStorage();
   const first = await session(racer(), storage, { definition: PACE_DEFINITION, enumMembers: [SLOW, FAST] });
   try {
-    first.actor().setVariable("Mode", "Fast");
+    first.actor().setVariable("$Mode", "Fast");
     first.service.getSaveData().Pace = "Fast";
     expect((await first.service.saveGame()).ok).toBe(true);
   } finally { first.stop(); }
@@ -95,7 +95,7 @@ async function saveStatsThenLoad(fields: StructField[]) {
   const storage = new MemoryStorage();
   const first = await session(fighter(), storage, { definition: BEST_DEFINITION, statsFields: [POWER, LUCK] });
   try {
-    first.actor().setVariable("Stats", { Power: 7, Luck: 2 });
+    first.actor().setVariable("$Stats", { Power: 7, Luck: 2 });
     first.service.getSaveData().Best = { Power: 9, Luck: 1 };
     expect((await first.service.saveGame()).ok).toBe(true);
   } finally { first.stop(); }
@@ -107,8 +107,8 @@ async function saveStatsThenLoad(fields: StructField[]) {
 async function saveThenLoad(saved: ClassDoc, loaded: ClassDoc, storage = new MemoryStorage()) {
   const first = await session(saved, storage);
   try {
-    first.actor().setVariable("Health", 42);
-    first.actor().setVariable("Score", 7);
+    first.actor().setVariable("$Health", 42);
+    first.actor().setVariable("$Score", 7);
     expect((await first.service.saveGame()).ok).toBe(true);
   } finally { first.stop(); }
   const next = await session(loaded, storage);
@@ -120,8 +120,8 @@ describe("Save Game by Class member id", () => {
     const { next, result, storage } = await saveThenLoad(hero(), patched(hero(), HEALTH.id, { name: "Vitality" }));
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Vitality")).toBe(42);
-      expect(next.actor().getVariable("Score")).toBe(7);
+      expect(next.actor().getVariable("$Vitality")).toBe(42);
+      expect(next.actor().getVariable("$Score")).toBe(7);
       // The save file keys the value by member id, not by the name it had.
       const [file] = [...storage.files.values()];
       const body = JSON.parse(file!.slice(file!.indexOf("\n") + 1)) as { state: { actors: Array<{ id: string; variables: Record<string, unknown> }> } };
@@ -134,8 +134,8 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveThenLoad(hero(), patched(hero(), SCORE.id, { typeId: "string", defaultValue: "none" }));
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Health")).toBe(42);
-      expect(next.actor().getVariable("Score")).toBe("none");
+      expect(next.actor().getVariable("$Health")).toBe(42);
+      expect(next.actor().getVariable("$Score")).toBe("none");
       expect(next.diagnostics()).toEqual([expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Score saved value 7 is not a String any more; it uses the default\./)]);
     } finally { next.stop(); }
   });
@@ -145,8 +145,8 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveThenLoad(hero(), deleted);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Health")).toBe(42);
-      expect(next.actor().getVariable("Score")).toBeUndefined();
+      expect(next.actor().getVariable("$Health")).toBe(42);
+      expect(next.actor().getVariable("$Score")).toBeUndefined();
       expect(next.diagnostics()).toEqual([expect.stringMatching(new RegExp(`^warning save\\.values_not_restored: .*Hero no longer has the variable a saved value was for \\(${SCORE.id}\\); the value is ignored\\.`))]);
     } finally { next.stop(); }
   });
@@ -156,8 +156,8 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveThenLoad(hero(), unticked);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Health")).toBe(42);
-      expect(next.actor().getVariable("Score")).toBe(0);
+      expect(next.actor().getVariable("$Health")).toBe(42);
+      expect(next.actor().getVariable("$Score")).toBe(0);
       expect(next.diagnostics()).toEqual([expect.stringMatching(/^warning save\.values_not_restored: .*Hero no longer saves Score; its saved value is ignored\./)]);
     } finally { next.stop(); }
   });
@@ -171,8 +171,8 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveThenLoad(copy, patched(copy, `copy-${HEALTH.id}`, { name: "Vitality" }));
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Vitality")).toBe(42);
-      expect(next.actor().getVariable("Score")).toBe(7);
+      expect(next.actor().getVariable("$Vitality")).toBe(42);
+      expect(next.actor().getVariable("$Score")).toBe(7);
     } finally { next.stop(); }
   });
 
@@ -180,7 +180,7 @@ describe("Save Game by Class member id", () => {
     const { next, result, storage } = await saveModeThenLoad([SLOW, { ...FAST, name: "Quick" }]);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Mode")).toBe("Quick");
+      expect(next.actor().getVariable("$Mode")).toBe("Quick");
       expect(next.service.getSaveData().Pace).toBe("Quick");
       // The save file keys Enum values by member id, as documents do.
       const [file] = [...storage.files.values()];
@@ -196,7 +196,7 @@ describe("Save Game by Class member id", () => {
     try {
       expect(result.ok).toBe(true);
       // The game, Code and Log read field names.
-      expect(next.actor().getVariable("Stats")).toEqual({ Strength: 7, Luck: 2 });
+      expect(next.actor().getVariable("$Stats")).toEqual({ Strength: 7, Luck: 2 });
       expect(next.service.getSaveData().Best).toEqual({ Strength: 9, Luck: 1 });
       // The save file keys Structure values by field id, as documents do.
       const [file] = [...storage.files.values()];
@@ -212,7 +212,7 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveStatsThenLoad([POWER, MORALE]);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Stats")).toEqual({ Power: 7, Morale: 5 });
+      expect(next.actor().getVariable("$Stats")).toEqual({ Power: 7, Morale: 5 });
       expect(next.service.getSaveData().Best).toEqual({ Power: 9, Morale: 5 });
       expect(next.diagnostics()).toEqual(expect.arrayContaining([
         expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Stats saved value has fields its Structure no longer has \(Stats\.f-luck\); they are ignored\./),
@@ -225,7 +225,7 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveStatsThenLoad([{ ...POWER, typeId: "string", defaultValue: "none" }, LUCK]);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Stats")).toEqual({ Power: "none", Luck: 2 });
+      expect(next.actor().getVariable("$Stats")).toEqual({ Power: "none", Luck: 2 });
       expect(next.service.getSaveData().Best).toEqual({ Power: "none", Luck: 1 });
       expect(next.diagnostics()).toEqual(expect.arrayContaining([
         expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Stats saved value has fields that no longer take their saved values \(Stats\.Power\); they use their defaults\./),
@@ -238,7 +238,7 @@ describe("Save Game by Class member id", () => {
     const { next, result } = await saveModeThenLoad([SLOW]);
     try {
       expect(result.ok).toBe(true);
-      expect(next.actor().getVariable("Mode")).toBe("Slow");
+      expect(next.actor().getVariable("$Mode")).toBe("Slow");
       expect(next.service.getSaveData().Pace).toBe("Slow");
       expect(next.diagnostics()).toEqual(expect.arrayContaining([
         expect.stringMatching(/^warning save\.values_not_restored: .*Hero's Mode saved value names an Enum member that no longer exists \(m-fast\); it uses the default\./),

@@ -130,8 +130,8 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     const { bundles, diagnostics } = await compile([{ name: "Switcher", parent: "SceneLayerActorSwitcher", source: `export default class Switcher extends SceneLayerActorSwitcher {
   override beginPlay() {
     this.initialIndex = 2;
-    this.log(JSON.stringify([this.initialIndex, this.ctx.getVariableFrom(this.self, "initialIndex")]));
-    this.log(JSON.stringify([this.currentIndex, this.ctx.getVariableFrom(this.self, "currentIndex")]));
+    this.log(JSON.stringify([this.initialIndex, this.ctx.$getVariableFrom(this.self, "initialIndex")]));
+    this.log(JSON.stringify([this.currentIndex, this.ctx.$getVariableFrom(this.self, "currentIndex")]));
     try { this.currentIndex = 5; } catch (error) { this.log(String(error)); }
   }
 }` }]);

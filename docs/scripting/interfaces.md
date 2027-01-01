@@ -31,7 +31,7 @@ Child classes inherit their parent's interfaces and implementations.
 In **Add Node**, choose **Call Interface** followed by the method name. This places a [Call Interface Function](class/call-interface-function.md) node with the method's inputs and outputs.
 
 - Connect **Target** to the object to call. Left unconnected the pin shows **Self** and calls the object running the graph.
-- The caller continues when the method returns.
+- The caller continues when the method returns. It does not wait for a method with a latent node such as [Delay](class/delay.md): the caller continues at once with each output at its default value, and the method finishes on its own. To hand back a late result, call an [Event Dispatcher](event-dispatchers.md) from the method.
 - If the target does not implement the interface, nothing runs: execution continues and the outputs return their default values.
 
 ## In Code

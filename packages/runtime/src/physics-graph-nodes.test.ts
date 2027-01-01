@@ -1,6 +1,6 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { classVariableKey, createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
@@ -107,12 +107,12 @@ describe("physics nodes run from Event Begin Play", () => {
     ]);
     try {
       // Begin Play has run; the Probe read its velocity back in the same chain.
-      expect(xOf(game.actor("probe").getVariable("Velocity"))).toBeCloseTo(100);
-      expect(game.actor("shooter").getVariable("Hit")).toBe(true);
-      expect(game.actor("shooter").getVariable("Distance") as number).toBeCloseTo(4.5 * M, 0);
+      expect(xOf(game.actor("probe").getVariable("$Velocity"))).toBeCloseTo(100);
+      expect(game.actor("shooter").getVariable("$Hit")).toBe(true);
+      expect(game.actor("shooter").getVariable("$Distance") as number).toBeCloseTo(4.5 * M, 0);
       game.tick(2);
       // Impulse 1000 kg·cm/s on 2 kg: 500 cm/s.
-      expect(xOf(game.actor("kicked").getVariable("Velocity"))).toBeCloseTo(500, -1);
+      expect(xOf(game.actor("kicked").getVariable("$Velocity"))).toBeCloseTo(500, -1);
       expect(game.diagnostics()).toEqual([]);
     } finally { game.runtime.stop(); }
   });
@@ -152,7 +152,7 @@ describe("physics nodes run from Event Begin Play", () => {
       const spawned = game.runtime.getWorld().getActors().find((actor) => actor.classId === "Ball")!;
       expect(spawned).toBeDefined();
       // 1000 kg·cm/s on 2 kg along each axis: 500 cm/s.
-      const velocity = spawned.getVariable("Velocity") as { x: number; z: number };
+      const velocity = spawned.getVariable("$Velocity") as { x: number; z: number };
       expect(velocity.x).toBeCloseTo(500, -1);
       expect(velocity.z).toBeCloseTo(500, -1);
     } finally { game.runtime.stop(); }
@@ -201,8 +201,8 @@ async function shoot(graph: LogicGraph, kind: "2d" | "3d" = "3d") {
     body("wall2", [8 * M, 0, 0], undefined, "static", {}, wall),
   ], kind);
   const shooterActor = game.actor("shooter");
-  const hit = (name: string) => (shooterActor.getVariable(name) as { guid?: string } | null)?.guid ?? null;
-  return { game, hit, count: (name: string) => shooterActor.getVariable(name) };
+  const hit = (name: string) => (shooterActor.getVariable(classVariableKey(name)) as { guid?: string } | null)?.guid ?? null;
+  return { game, hit, count: (name: string) => shooterActor.getVariable(classVariableKey(name)) };
 }
 
 describe("trace and sweep nodes: Ignore Self and Actors to Ignore", () => {
@@ -306,7 +306,7 @@ describe("Rigid Body axis locks from a graph", () => {
     const game = await play([compileClassScript({ registry, classId: "Crate", graph, variables: [{ name: "LockedY", type: "bool", defaultValue: false }] as CompiledScript["variables"] })], [crate], kind, true);
     try {
       game.tick(60);
-      expect(game.actor("crate").getVariable("LockedY")).toBe(true);
+      expect(game.actor("crate").getVariable("$LockedY")).toBe(true);
       expect(game.actor("crate").transform.position.y).toBeCloseTo(3 * M, 0);
       game.runtime.invokeScriptEvent("Crate", "Unlock", game.actor("crate"), {});
       game.tick(30);
@@ -365,7 +365,7 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
     const game = await play([oneNodeEvents(calls)], [body("caller", [0, 0, 0], "Caller", "kinematic", {}, cube(20)), ...actors], kind, true);
     const call = (name: string, inputs: Record<string, unknown>) => {
       const self = game.actor("caller");
-      for (const [key, value] of Object.entries(inputs)) self.setVariable(key, value);
+      for (const [key, value] of Object.entries(inputs)) self.setVariable(classVariableKey(key), value);
       game.runtime.invokeScriptEvent("Caller", name, self, {});
       return self;
     };
@@ -386,13 +386,13 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
         const held = y();
         game.tick(10);
         expect(y()).toBe(held);
-        expect(call("Read", { target }).getVariable("motion")).toBe(type);
+        expect(call("Read", { target }).getVariable("$motion")).toBe(type);
         call("Dynamic", { target });
         game.tick(6);
         // From rest: a tenth of a second of gravity is about 6 cm, where its old speed would have carried it 16 cm more.
         expect(held - y()).toBeGreaterThan(3);
         expect(held - y()).toBeLessThan(9);
-        expect(call("Read", { target }).getVariable("motion")).toBe("Dynamic");
+        expect(call("Read", { target }).getVariable("$motion")).toBe("Dynamic");
       }
     } finally { game.runtime.stop(); }
   });
@@ -406,7 +406,7 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
     }, [body("shelf", [5 * M, 0, 0], undefined, "static", {}, cube(50)), body("crate", [5 * M, 75, 0], undefined, "dynamic", { gravityScale: 1 }, cube(25))]);
     try {
       const target = game.actor("shelf");
-      const found = (caller: ReturnType<typeof call>) => (caller.getVariable("found") as { guid: string }[]).map(({ guid }) => guid).sort();
+      const found = (caller: ReturnType<typeof call>) => (caller.getVariable("$found") as { guid: string }[]).map(({ guid }) => guid).sort();
       const upright = { pitch: 0, yaw: 0, roll: 0 }, lying = { pitch: 0, yaw: 0, roll: 90 };
       game.tick(5);
       // Each shape reaches the shelf only when it lies along X, and an overlap lists the calling actor too.
@@ -417,12 +417,12 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
 
       call("Enable", { target, enabled: false });
       expect([box(lying), capsule(lying)]).toEqual([[], []]);
-      expect(call("IsEnabled", { target }).getVariable("isOn")).toBe(false);
+      expect(call("IsEnabled", { target }).getVariable("$isOn")).toBe(false);
       game.tick(30);
       expect(game.actor("crate").transform.position.y).toBeLessThan(0);
       call("Enable", { target, enabled: true });
       expect(box(lying)).toEqual(["shelf"]);
-      expect(call("IsEnabled", { target }).getVariable("isOn")).toBe(true);
+      expect(call("IsEnabled", { target }).getVariable("$isOn")).toBe(true);
     } finally { game.runtime.stop(); }
   });
 
@@ -434,7 +434,7 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
       Locks: { node: "physics.getLockRotation", inputs: ["target"], outputs: { x: "lockedX", z: "lockedZ" } },
     }, [body("wheel", [0, 5 * M, 0], undefined, "dynamic", {}, cube(50))]);
     try {
-      const target = game.actor("wheel"), spin = () => (call("Read", { target }).getVariable("spin") as { z: number }).z;
+      const target = game.actor("wheel"), spin = () => (call("Read", { target }).getVariable("$spin") as { z: number }).z;
       const turn = () => 2 * Math.atan2(target.transform.rotation.z, target.transform.rotation.w) * 180 / Math.PI;
       call("Spin", { target, velocity: vec(0, 0, 90) });
       game.tick(30);
@@ -445,7 +445,7 @@ describe.each(["3d", "2d"] as const)("nodes on another actor in %s", (kind) => {
       expect(spin()).toBeCloseTo(0, 1);
       expect(turn()).toBeCloseTo(45, 0);
       const locks = call("Locks", { target });
-      expect([locks.getVariable("lockedX"), locks.getVariable("lockedZ")]).toEqual([false, true]);
+      expect([locks.getVariable("$lockedX"), locks.getVariable("$lockedZ")]).toEqual([false, true]);
     } finally { game.runtime.stop(); }
   });
 });

@@ -78,7 +78,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "fog"); ctx.setVariableOn(c, "density", 0.4); ctx.setVariableOn(c, "size", { x: 2, y: 4, z: 6 }); ctx.setVariableOn(c, "enabled", false); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "fog"); ctx.$setVariableOn(c, "density", 0.4); ctx.$setVariableOn(c, "size", { x: 2, y: 4, z: 6 }); ctx.$setVariableOn(c, "enabled", false); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const initial = commands.filter((command) => command.type === "setFogVolumes").at(-1)!;
@@ -102,7 +102,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.setVariable("before", ctx.sampleWater({x:500,y:0,z:0}).found); ctx.setVariableOn(c, "width", 200); ctx.setVariable("after", ctx.sampleWater({x:500,y:0,z:0}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "surface"); ctx.$setVariable("before", ctx.sampleWater({x:500,y:0,z:0}).found); ctx.$setVariableOn(c, "width", 200); ctx.$setVariable("after", ctx.sampleWater({x:500,y:0,z:0}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("lake")!;
@@ -124,7 +124,7 @@ describe("component script API", () => {
     });
     try {
       await runtime.loadScripts([
-        script('export function Update(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "stats"), "health", 5); }',
+        script('export function Update(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "stats"), "health", 5); }',
           { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] }),
         // Stats is a project component: only its script reads its variables.
         script("export function onBeginPlay() {}", { assetGuid: "stats-script", classId: "Stats", parentClassId: "ActorComponent" }),
@@ -150,7 +150,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { ctx.setVariable("found", ctx.sampleWater({x:10000,y:-1,z:-10000}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { ctx.$setVariable("found", ctx.sampleWater({x:10000,y:-1,z:-10000}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("global")!;
@@ -173,7 +173,7 @@ describe("component script API", () => {
       ]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { ctx.setVariable("inside", ctx.sampleWater({x:21,y:-0.5,z:0}).found); ctx.setVariable("outside", ctx.sampleWater({x:24,y:-0.5,z:0}).found); }',
+      await runtime.loadScripts([script('export function Update(ctx) { ctx.$setVariable("inside", ctx.sampleWater({x:21,y:-0.5,z:0}).found); ctx.$setVariable("outside", ctx.sampleWater({x:24,y:-0.5,z:0}).found); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("global")!;
@@ -194,7 +194,7 @@ describe("component script API", () => {
       ] }))), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "a-ink"); ctx.setVariableOn(c, "color", { x: 1, y: 0.25, z: 0 }); ctx.setVariableOn(c, "width", 3); ctx.setVariableOn(c, "throughMeshes", true); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "a-ink"); ctx.$setVariableOn(c, "color", { x: 1, y: 0.25, z: 0 }); ctx.$setVariableOn(c, "width", 3); ctx.$setVariableOn(c, "throughMeshes", true); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const before = commands.filter((command) => command.type === "assignMesh").length;
@@ -214,7 +214,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "label"); ctx.setVariableOn(c, "color", { x: 1, y: 0.5, z: 0, w: 1 }); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "label"); ctx.$setVariableOn(c, "color", { x: 1, y: 0.5, z: 0, w: 1 }); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const actor = runtime.getWorld().findActor("hero")!;
@@ -234,7 +234,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "arm"); ctx.setVariableOn(c, "armLength", 6); ctx.setVariableOn(c, "rotationLagSpeed", 4); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "arm"); ctx.$setVariableOn(c, "armLength", 6); ctx.$setVariableOn(c, "rotationLagSpeed", 4); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const assigns = () => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> =>
@@ -259,7 +259,7 @@ describe("component script API", () => {
         { id: "area", classId: "AreaRectLightComponent", properties: { width: 2, textureGuid: "pattern" } },
       ] })]), onCommand: (command) => commands.push(command),
     });
-    await runtime.loadScripts([script('export function onBeginPlay(ctx) { const c = ctx.getComponentById(ctx.self, "area"); ctx.setVariableOn(c, "width", 4); }')]);
+    await runtime.loadScripts([script('export function onBeginPlay(ctx) { const c = ctx.getComponentById(ctx.self, "area"); ctx.$setVariableOn(c, "width", 4); }')]);
     runtime.realizePlayWorld();
     const emissions = commands.filter((command) => command.type === "setAreaLights");
     expect(emissions.at(-1)).toMatchObject({ lights: [{ id: "area", properties: { width: 4, textureGuid: "pattern" } }] });
@@ -275,7 +275,7 @@ describe("component script API", () => {
       ] })]), onCommand: (command) => commands.push(command),
     });
     try {
-      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "glow"); ctx.setVariableOn(c, "intensity", 3); }',
+      await runtime.loadScripts([script('export function Update(ctx) { const c = ctx.getComponentById(ctx.self, "glow"); ctx.$setVariableOn(c, "intensity", 3); }',
         { entryPoints: [{ name: "Update", event: "Update", isAsync: false }] })]);
       runtime.realizePlayWorld();
       const lights = () => commands.filter((command): command is Extract<CommandMessage, { type: "setLights2D" }> => command.type === "setLights2D");
@@ -548,7 +548,7 @@ describe("component script API", () => {
         [
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "c-1");',
-          ...Object.entries(writes).map(([key, value]) => `  ctx.setVariableOn(c, ${JSON.stringify(key)}, ${JSON.stringify(value)});`),
+          ...Object.entries(writes).map(([key, value]) => `  ctx.$setVariableOn(c, ${JSON.stringify(key)}, ${JSON.stringify(value)});`),
           "}",
         ].join("\n"),
       ),
@@ -704,7 +704,7 @@ export function onTick(ctx) {
   if (ctx.tickIndex !== 1) return;
   const sign = ctx.spawnActor("Sign"), lost = ctx.spawnActor("Sign"), text = ctx.getComponent(sign, "Text3DComponent");
   ctx.callComponentFunction(text, "setText", { text: "One" });
-  ctx.setVariableOn(text, "text", "Two");
+  ctx.$setVariableOn(text, "text", "Two");
   ctx.invokeCustomEvent(sign, "Told", {});
   ctx.log("log", "saw", "reads " + text.getVariable("text"));
   ctx.callComponentFunction(ctx.getComponent(lost, "Text3DComponent"), "setText", { text: "Lost" });
@@ -767,7 +767,7 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
           "export function onTick(ctx) {",
           "  if (ctx.tickIndex !== 1) return;",
           '  const rb = ctx.getComponentById(ctx.self, "rb");',
-          '  ctx.setVariableOn(rb, "mass", 10);',
+          '  ctx.$setVariableOn(rb, "mass", 10);',
           "  ctx.addImpulse(ctx.self, { x: 10, y: 0, z: 0 }, 1);",
           "}",
         ].join("\n"),
@@ -878,7 +878,7 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
           "export function onTick(ctx) {",
           "  if (ctx.tickIndex !== 1) return;",
           '  const col = ctx.getComponentById(ctx.self, "col-sensor");',
-          '  ctx.setVariableOn(col, "isTrigger", true);',
+          '  ctx.$setVariableOn(col, "isTrigger", true);',
           "}",
           "export function onBeginOverlap(ctx) {",
           '  ctx.log("log", "Overlap", "yes");',
@@ -1086,7 +1086,7 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
         [
           "export function onBeginPlay(ctx) {",
           '  const c = ctx.getComponentById(ctx.self, "audio-1");',
-          '  ctx.setVariableOn(c, "volume", 0.25);',
+          '  ctx.$setVariableOn(c, "volume", 0.25);',
           "}",
         ].join("\n"),
       ),

@@ -469,4 +469,15 @@ describe("an IDE reads Code assets without errors", () => {
     expect(output).toMatch(/Inherited\.ts\(2,3\): error TS4114:/);
     expect(output).not.toMatch(/[/\\]Marked\.ts/);
   }, 60_000);
+
+  it("offers the script context's variable calls by name, typed, and none of the calls compiled graphs make", () => {
+    const names = scriptContextMemberNames(), dts = hapticDts(codeIdeTypesInput([], names, undefined, codeIdeEngineApiNow()));
+    const context = dts.slice(dts.indexOf("interface ScriptContext {"), dts.indexOf("// Engine base classes"));
+    expect(names.filter((name) => name.startsWith("$") || name === "keepVariable")).toEqual([]);
+    for (const line of [
+      "  getVariable(name: string): any;", "  setVariable(name: string, value: unknown): void;", "  getVariableFrom(object: object | null, name: string): any;",
+      "  setVariableOn(object: object | null, name: string, value: unknown): void;", "  createObject(classId: string, values?: Record<string, unknown>): any;",
+    ]) expect(context.split("\n")).toContain(line);
+    expect(context).not.toContain("$");
+  });
 });

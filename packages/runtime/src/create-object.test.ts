@@ -141,10 +141,10 @@ describe("Create Object Expose on Spawn inputs", () => {
     });
     scenario = await startGraphScenario({ scripts: [tagged, tagger], actors: [createActor("tagger-1", "Tagger", { classId: "Tagger" })] });
     await scenario.tick();
-    const made = scenario.runtime.getWorld().findActor("tagger-1")!.getVariable("Made") as EngineObject;
+    const made = scenario.runtime.getWorld().findActor("tagger-1")!.getVariable("$Made") as EngineObject;
 
     expect(scenario.diagnostics()).toEqual([]);
-    expect([made.getVariable("Label"), made.getVariable("Seen"), made.getVariable("Rank")]).toEqual(["Gold", "Gold", 1]);
+    expect([made.getVariable("$Label"), made.getVariable("$Seen"), made.getVariable("$Rank")]).toEqual(["Gold", "Gold", 1]);
   });
 });
 
@@ -152,31 +152,31 @@ describe("Create Object in Play", () => {
   it("returns an object of the Class after its On Init ran, and ticks it only with Tickable Object", async () => {
     const { scenario, makerActor } = await start();
     await scenario.tick();
-    const held = makerActor.getVariable("Held") as EngineObject;
-    const kept = makerActor.getVariable("Kept") as EngineObject;
+    const held = makerActor.getVariable("$Held") as EngineObject;
+    const kept = makerActor.getVariable("$Kept") as EngineObject;
     expect(held).toBeInstanceOf(EngineObject);
     expect([held.classId, kept.classId]).toEqual(["Counter", "Idle"]);
-    expect([held.getVariable("Ready"), kept.getVariable("Ready")]).toEqual([true, true]);
-    const ticksBefore = held.getVariable("Ticks") as number;
+    expect([held.getVariable("$Ready"), kept.getVariable("$Ready")]).toEqual([true, true]);
+    const ticksBefore = held.getVariable("$Ticks") as number;
 
     await scenario.tick(3);
     // One Tick per tick in the Objects phase; Idle has no Tickable Object.
-    expect(held.getVariable("Ticks")).toBe(ticksBefore + 3);
-    expect(kept.getVariable("Ticks")).toBe(0);
+    expect(held.getVariable("$Ticks")).toBe(ticksBefore + 3);
+    expect(kept.getVariable("$Ticks")).toBe(0);
   });
 
   it("refuses a Class that is not a plain Object class", async () => {
     const { scenario, makerActor } = await start();
     await scenario.tick();
-    expect(makerActor.getVariable("Refused")).toBeNull();
+    expect(makerActor.getVariable("$Refused")).toBeNull();
     expect(scenario.logs("Script")).toContain("Create Object cannot create Maker: choose a Class whose parent is Object.");
   });
 
   it("collects an object once nothing references it: it stops ticking and its waiting Delay never resumes", async () => {
     const { scenario, makerActor, lifetime } = await start();
     await scenario.tick();
-    const held = makerActor.getVariable("Held") as EngineObject;
-    const kept = makerActor.getVariable("Kept") as EngineObject;
+    const held = makerActor.getVariable("$Held") as EngineObject;
+    const kept = makerActor.getVariable("$Kept") as EngineObject;
     const released = variablesAtRelease(held);
 
     scenario.runtime.invokeScriptEvent("Maker", "Drop", makerActor);
@@ -184,13 +184,13 @@ describe("Create Object in Play", () => {
     expect(held.destroyed).toBe(true);
     expect(kept.destroyed).toBe(false);
     expect(lifetime.lastPass).toMatchObject({ collected: 1, collectable: 1 });
-    expect(released.get("Late")).toBe(false);
+    expect(released.get("$Late")).toBe(false);
     // A collected object releases its state.
     expect([...held.variables.keys()]).toEqual([]);
 
     // 0.25 s at the default step: well past the 0.1 s Delay both objects started in On Init.
     await scenario.tick(15);
     // Neither a tick nor the Delay wrote the collected object again.
-    expect([held.getVariable("Ticks"), held.getVariable("Late"), kept.getVariable("Late")]).toEqual([undefined, undefined, true]);
+    expect([held.getVariable("$Ticks"), held.getVariable("$Late"), kept.getVariable("$Late")]).toEqual([undefined, undefined, true]);
   });
 });

@@ -374,14 +374,14 @@ describe("additive scene streaming", () => {
       components: [createMeshComponent("mesh", "box")],
       source: `export function tick(ctx) {
         const other = ctx.getAllActorsOfClass("ChildActor").find(actor => actor !== ctx.self);
-        ctx.setVariable("ownMesh", ctx.getComponentById(ctx.self, "mesh"));
-        ctx.setVariable("otherMesh", ctx.getComponentById(other, "mesh"));
-        ctx.setVariable("sceneMesh", ctx.getComponentById(ctx.getSceneReference(), "mesh"));
-        if (!ctx.getVariable("didSpawn")) {
-          ctx.setVariable("didSpawn", true);
+        ctx.$setVariable("ownMesh", ctx.getComponentById(ctx.self, "mesh"));
+        ctx.$setVariable("otherMesh", ctx.getComponentById(other, "mesh"));
+        ctx.$setVariable("sceneMesh", ctx.getComponentById(ctx.getSceneReference(), "mesh"));
+        if (!ctx.$getVariable("didSpawn")) {
+          ctx.$setVariable("didSpawn", true);
           const spawned = ctx.spawnActor("ChildActor");
           spawned.setVariable("didSpawn", true);
-          ctx.setVariable("spawnedMesh", ctx.getComponentById(spawned, "mesh"));
+          ctx.$setVariable("spawnedMesh", ctx.getComponentById(spawned, "mesh"));
         }
       }`,
       entryPoints: [{ name: "tick", event: "onTick", isAsync: false }] };
@@ -490,7 +490,7 @@ describe("additive scene streaming", () => {
       const { runtime, world, left } = await setup({ child: { ...createDefaultScene(), name: "Child", actors: [createActor("gun", "Gun", { classId: "Gun" })] }, deferred: false,
         yieldControl: async () => { steps++; },
         scripts: [logic("Shot"), { classId: "Gun", parentClassId: "Actor", assetGuid: "gun-script", anchors: [], entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
-          source: "export function tick(ctx) { const last = ctx.getVariable('last'); if (last) ctx.destroyActor(last); ctx.setVariable('last', ctx.spawnActor('Shot')); }" }] });
+          source: "export function tick(ctx) { const last = ctx.$getVariable('last'); if (last) ctx.destroyActor(last); ctx.$setVariable('last', ctx.spawnActor('Shot')); }" }] });
       try {
         await runtime.loadSceneStream(left);
         for (let shot = 0; shot < shots; shot++) runtime.tick();
@@ -556,8 +556,8 @@ describe("additive scene streaming", () => {
       assetCatalog: [{ guid: "sparks", name: "Sparks", type: "ParticleSystem", path: "assets/Sparks.particles.hasset", dependencies: [], requiredDependencies: [] }],
       scripts: [{ classId: "Emitter", parentClassId: "Actor", assetGuid: "emitter-script", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
         source: `export function begin(ctx) {
-  ctx.setVariable("here", ctx.spawnParticlesAtLocation("sparks", ctx.self.transform.position).guid);
-  ctx.setVariable("held", ctx.spawnParticlesAttached("sparks", ctx.self, "", { x: 0, y: 2, z: 0 }).guid);
+  ctx.$setVariable("here", ctx.spawnParticlesAtLocation("sparks", ctx.self.transform.position).guid);
+  ctx.$setVariable("held", ctx.spawnParticlesAttached("sparks", ctx.self, "", { x: 0, y: 2, z: 0 }).guid);
 }` }] });
     try {
       await runtime.loadSceneStream(left);
@@ -651,7 +651,7 @@ describe("additive scene streaming", () => {
     const logs = (category: string) => commands.flatMap((command) => command.type === "log" && command.category === category ? [command.message] : []);
     try {
       const actor = spawns(runtime).spawnScriptedActor({ classId: "Remote" })!;
-      const call = (name: string) => { actor.setVariable("Do", name); runtime.tick(); actor.setVariable("Do", ""); };
+      const call = (name: string) => { actor.setVariable("$Do", name); runtime.tick(); actor.setVariable("$Do", ""); };
       const state = () => { runtime.tick(); return logs("Read").slice(-reads.length).join(" "); };
       expect(state()).toBe("Unloaded 0 false Child");
       call("UnloadBlocking");
@@ -682,7 +682,7 @@ describe("additive scene streaming", () => {
         if (ctx.self.getVariable("parentId") !== "left") return;
         const target = ctx.getAllActorsOfClass("SceneStreamingActor").find(actor => actor.guid === "right");
         try { await ctx.loadSceneBlocking(target); } catch (error) { ctx.log("log", "test", "ended " + error.message); throw error; }
-        ctx.setVariable("continued", true);
+        ctx.$setVariable("continued", true);
         ctx.spawnActor("Spawned");
       }
       export function end(ctx) { ctx.spawnActor("Spawned"); }`,
@@ -778,7 +778,7 @@ describe("additive scene streaming", () => {
     let hold = false;
     const releases: Array<() => void> = [];
     const leafScript = logic("LeafActor");
-    leafScript.source += '\nexport function end(ctx) { ctx.setVariable("destroyedCount", Number(ctx.getVariable("destroyedCount") ?? 0) + 1); }';
+    leafScript.source += '\nexport function end(ctx) { ctx.$setVariable("destroyedCount", Number(ctx.$getVariable("destroyedCount") ?? 0) + 1); }';
     leafScript.entryPoints.push({ name: "end", event: "onDestroyed", isAsync: false });
     const child = { ...createDefaultScene(), actors: [marker("nested", 0, "leaf")] };
     const { runtime, world, left, right } = await setup({ child, deferred: false,

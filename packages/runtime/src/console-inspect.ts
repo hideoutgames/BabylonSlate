@@ -1,3 +1,4 @@
+import { classVariableNameOf } from "@haptic/core";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 
 /** Console display of one coordinate: four decimals, with float noise and -0 shown as 0. */
@@ -37,7 +38,7 @@ export function formatInspectActor(
   if (position) lines.push(`  position ${formatPosition(position, ", ")}`);
   const keys = Object.keys(node.variables).sort();
   for (const key of keys) {
-    lines.push(`  ${key}=${JSON.stringify(node.variables[key])}`);
+    lines.push(`  ${classVariableNameOf(key) ?? key}=${JSON.stringify(node.variables[key])}`);
   }
   return lines.join("\n");
 }

@@ -62,12 +62,12 @@ describe("render target graph runtime", () => {
         source: `export function Update(ctx) {
           const actors = ctx.getAllActorsOfClass("Actor");
           const subject = actors.find(actor => actor.guid === "subject");
-          ctx.setVariable("mode", ctx.getRenderTargetMode(ctx.getRenderTargetTextureTarget("image")));
+          ctx.$setVariable("mode", ctx.getRenderTargetMode(ctx.getRenderTargetTextureTarget("image")));
           ctx.setRenderTargetCaptureProperty(ctx.self, "actorIds", [subject, subject]);
           ctx.setRenderTargetCaptureProperty(ctx.self, "captureOnlyActors", true);
-          ctx.setVariable("selected", ctx.getRenderTargetCaptureProperty(ctx.self, "actorIds"));
+          ctx.$setVariable("selected", ctx.getRenderTargetCaptureProperty(ctx.self, "actorIds"));
           const lens = ctx.getComponentById(ctx.self, "lens");
-          ctx.setVariable("reflected", ctx.getVariableFrom(lens, "actorIds"));
+          ctx.$setVariable("reflected", ctx.$getVariableFrom(lens, "actorIds"));
           ctx.captureRenderTarget(ctx.self);
         }`,
       }]);
@@ -110,10 +110,10 @@ describe("render target graph runtime", () => {
         anchors: [], entryPoints: [{ name: "Update", event: "Update", isAsync: false }],
         source: `export function Update(ctx) {
           ctx.setRenderTargetCaptureProperty(ctx.self, "quality", "Full Quality");
-          ctx.setVariable("kept", ctx.getRenderTargetCaptureProperty(ctx.self, "quality"));
+          ctx.$setVariable("kept", ctx.getRenderTargetCaptureProperty(ctx.self, "quality"));
           ctx.setRenderTargetCaptureProperty(ctx.self, "quality", "fast");
           ctx.setRenderTargetCaptureProperty(ctx.self, "updateRate", "Every 2nd Frame");
-          ctx.setVariable("rate", ctx.getRenderTargetCaptureProperty(ctx.self, "updateRate"));
+          ctx.$setVariable("rate", ctx.getRenderTargetCaptureProperty(ctx.self, "updateRate"));
           ctx.setRenderTargetCaptureProperty(ctx.self, "updateRate", "every2ndFrame");
         }`,
       }]);
@@ -141,14 +141,14 @@ describe("render target graph runtime", () => {
         anchors: [], entryPoints: [{ name: "Update", event: "Update", isAsync: false }],
         source: `export function Update(ctx) {
           const lens = ctx.getComponentById(ctx.self, "lens");
-          ctx.setVariableOn(lens, "actorIds", [ctx.self]);
-          const selected = ctx.getVariableFrom(lens, "actorIds"); selected.length = 0;
+          ctx.$setVariableOn(lens, "actorIds", [ctx.self]);
+          const selected = ctx.$getVariableFrom(lens, "actorIds"); selected.length = 0;
           ctx.setRenderTargetCaptureProperty(ctx.self, "actorIds", ["capture"]);
-          ctx.setVariable("selected", ctx.getRenderTargetCaptureProperty(ctx.self, "actorIds"));
+          ctx.$setVariable("selected", ctx.getRenderTargetCaptureProperty(ctx.self, "actorIds"));
           ctx.setRenderTargetCaptureProperty(ctx.self, "actorIds", []);
           ctx.captureRenderTarget(null);
-          ctx.setVariable("missingMode", ctx.getRenderTargetMode("missing"));
-          ctx.setVariable("missingTexture", ctx.getRenderTargetTextureTarget("missing"));
+          ctx.$setVariable("missingMode", ctx.getRenderTargetMode("missing"));
+          ctx.$setVariable("missingTexture", ctx.getRenderTargetTextureTarget("missing"));
         }`,
       }]);
       runtime.realizePlayWorld();

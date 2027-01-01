@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { engineParentOf } from "@haptic/editor-kit";
+import { createActor, type GraphClassMember } from "@haptic/core";
 import type { SerializedPin } from "@haptic/graph-ui";
 import { classHierarchyFromParentOf } from "./graph-class-symbols";
-import { scriptCatalogPaletteNode } from "./script-palette";
+import { beginPlay, chain, compileDocs, getVar, node, play, say, sayIn, wire, type ClassDoc } from "../testing/class-model-kit";
+import { enumToStringPaletteNode, scriptCatalogPaletteNode } from "./script-palette";
 import { scriptPinConversion } from "./script-pin-conversion";
 
 const USER_PARENTS: Record<string, string> = {
@@ -21,7 +23,10 @@ function input(type: SerializedPin["type"]): SerializedPin {
   return { id: "value", name: "Value", kind: "data", direction: "in", type };
 }
 
-const convert = () => scriptPinConversion({ hierarchy, paletteNodeFor: (nodeType) => scriptCatalogPaletteNode(nodeType) });
+const TEAM = { guid: "team", name: "Team", members: [{ id: "m-red", name: "RedOnes", value: 0 }, { id: "m-blue", name: "Blue", value: 1 }] };
+const convert = () => scriptPinConversion({
+  hierarchy, paletteNodeFor: (nodeType) => scriptCatalogPaletteNode(nodeType), enumToStringFor: (guid) => (guid === TEAM.guid ? enumToStringPaletteNode(TEAM) : undefined),
+});
 
 describe("scriptPinConversion", () => {
   it.each([
@@ -88,6 +93,38 @@ describe("scriptPinConversion", () => {
     expect(pins.find((pin) => pin.id === "in")).toMatchObject({ direction: "in", type: { kind: sourceKind } });
     expect(pins.find((pin) => pin.id === "out")).toMatchObject({ direction: "out", type: { kind: targetKind } });
   });
+
+  it("converts a Tag into a String input with To String (Tag), and an Enum with its own To String, and neither back", () => {
+    const wireOf = (type: SerializedPin["type"]): SerializedPin => ({ ...reference("Actor"), type }), text = input({ kind: "string" });
+    expect(convert()(wireOf({ kind: "tag" }), text)).toEqual({ label: "Convert to String", inPinId: "value", outPinId: "out", paletteNode: scriptCatalogPaletteNode("tags.toString") });
+    const team = convert()(wireOf({ kind: "enumRef", guid: "team" }), text)!;
+    expect(team).toMatchObject({ label: "Convert to String", inPinId: "in", outPinId: "out", paletteNode: { nodeType: "enum.toString", title: "Team to String", defaultData: { enumGuid: "team" } } });
+    expect(team.paletteNode.pins!.find((pin) => pin.id === "in")).toMatchObject({ direction: "in", type: { kind: "enumRef", guid: "team" } });
+    expect(convert()(wireOf({ kind: "enumRef", guid: "gone" }), text)).toBeNull();
+    for (const type of [{ kind: "tag" }, { kind: "enumRef", guid: "team" }]) expect(convert()(wireOf({ kind: "string" }), input(type))).toBeNull();
+  });
+
+  it.each([["Play", {}], ["a release export", { stripDevelopmentOnly: true }], ["the debugger's trace", { instrumentExecutionTrace: true }]])(
+    "gives a Tag's path and an Enum's member name once the converters are in the graph: %s", async (_mode, compile) => {
+      const begin = beginPlay(), show = say("show", "text", [["tag", { kind: "string" }], ["none", { kind: "string" }], ["team", { kind: "string" }]]);
+      const members = [
+        { id: "v-tag", kind: "variable", name: "Kind", typeId: "tag", defaultValue: 2 }, { id: "v-none", kind: "variable", name: "Unset", typeId: "tag", defaultValue: 0 },
+        { id: "v-team", kind: "variable", name: "Side", typeId: "enum", typeClassId: "team", defaultValue: "RedOnes" },
+      ] as GraphClassMember[];
+      const converted = members.map((member, index) => {
+        const { paletteNode, inPinId, outPinId } = convert()({ ...reference("Actor"), type: member.typeId === "enum" ? { kind: "enumRef", guid: "team" } : { kind: "tag" } }, input({ kind: "string" }))!;
+        const read = getVar(`read${index}`, member, "Hero"), to = node(`to${index}`, paletteNode.nodeType ?? paletteNode.id, paletteNode.defaultData);
+        return { nodes: [read, to], edges: [wire(read.id, "value", to.id, inPinId), wire(to.id, outPinId, "show", sayIn(["tag", "none", "team"][index]!))] };
+      });
+      const hero: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+        nodes: [begin, show, ...converted.flatMap((entry) => entry.nodes)], edges: [...chain(begin, show), ...converted.flatMap((entry) => entry.edges)], members,
+      } };
+      const tagRegistry = { tags: [{ id: 1, path: "Enemy", parentId: 0 }, { id: 2, path: "Enemy.Boss", parentId: 1 }], nextId: 3 };
+      const session = await play(compileDocs([hero], { tagRegistry, enums: { team: TEAM }, ...compile }), [createActor("hero", "Hero", { classId: "Hero" })]);
+      session.stop();
+      expect(session.logs()).toEqual(['text=["Enemy.Boss","","RedOnes"]']);
+    },
+  );
 
   it.each([
     ["int", "bool"],

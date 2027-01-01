@@ -55,7 +55,7 @@ describe("ScriptHost save APIs", () => {
     await first.load({ assetGuid: "saving", classId: "Saver", source: compiledSaving.source, anchors: compiledSaving.anchors, entryPoints: compiledSaving.entryPoints });
     const saver = new Actor({ classId: "Saver" });
     first.invokeEvent("Saver", "onBeginPlay", saver);
-    await vi.waitFor(() => expect(saver.getVariable("Done")).toBe(true));
+    await vi.waitFor(() => expect(saver.getVariable("$Done")).toBe(true));
 
     // Play 2: a new service on the same storage; Load Game "B", then Get Save Coins.
     const loading: LogicGraph = { id: "loading", kind: "event", nodes: [node("begin", "flow.event.beginPlay"),
@@ -68,7 +68,7 @@ describe("ScriptHost save APIs", () => {
     await second.load({ assetGuid: "loading", classId: "Loader", source: compiledLoading.source, anchors: compiledLoading.anchors, entryPoints: compiledLoading.entryPoints });
     const loader = new Actor({ classId: "Loader" });
     second.invokeEvent("Loader", "onBeginPlay", loader);
-    await vi.waitFor(() => expect(loader.getVariable("Loaded")).toBe(222));
+    await vi.waitFor(() => expect(loader.getVariable("$Loaded")).toBe(222));
 
     const slotA = new SaveGameService({ projectId: "project", definition, storage: disk });
     expect(await slotA.loadGame({ slot: "A" })).toMatchObject({ ok: true, value: { slot: "A", sequence: 1 } });

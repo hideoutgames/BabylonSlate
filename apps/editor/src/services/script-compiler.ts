@@ -28,6 +28,7 @@ import {
   compilePoseDataGraph,
   compileTransitionRuleGraph,
   collectLatentFunctions,
+  defaultValueForMember,
   enumValueOrFirstMember,
   slotValueForRuntime,
   type TypeSchemas,
@@ -371,15 +372,19 @@ function withEntryTitle(
 }
 
 /**
- * A variable's default as the game reads it: a single Enum variable is never empty (unset or empty, it starts as its
- * enum's first member), and every Enum value in it is a member name, not the member id the document stores.
+ * A variable's default as the game reads it: a single variable whose document stores none, as an Object one's does not,
+ * starts at its type's default, so an object never set is the same null a node without one returns. A single Enum
+ * variable is never empty (unset or empty, it starts as its enum's first member), and every Enum value in it is a
+ * member name, not the member id the document stores.
  */
 function withVariableRuntimeDefault<T extends Pick<GraphClassMember, "typeId" | "typeClassId" | "container" | "keyTypeId" | "keyTypeClassId" | "defaultValue">>(
   member: T,
   schemas: RuntimeValueContext["schemas"],
 ): T {
-  const single = member.typeId === "enum" && member.container !== "array" && member.container !== "map";
-  const stored = single ? enumValueOrFirstMember(member.defaultValue, member.typeClassId, schemas.enums) : member.defaultValue;
+  const single = member.container !== "array" && member.container !== "map";
+  const stored = !single ? member.defaultValue
+    : member.typeId === "enum" ? enumValueOrFirstMember(member.defaultValue, member.typeClassId, schemas.enums)
+      : member.defaultValue === undefined ? defaultValueForMember(member.typeId, member.typeClassId, schemas) : member.defaultValue;
   const defaultValue = slotValueForRuntime(member, stored, schemas);
   return defaultValue === member.defaultValue ? member : { ...member, defaultValue };
 }
