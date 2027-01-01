@@ -1287,7 +1287,7 @@ function PlayOverlayView({
                 fps: stats.fps, scriptMs: stats.scriptMs, physicsMs: stats.physicsMs, publishMs: stats.publishMs,
                 frameIntervalMs: stats.frameIntervalMs, framesPerSecond: stats.framesPerSecond,
                 physicsStepsPerSecond: stats.physicsStepsPerSecond, physicsStepMs: stats.physicsStepMs,
-                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs,
+                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs, worstTick: stats.worstTick,
                 collectableObjects: stats.collectableObjects, garbageCollectionMs: stats.garbageCollectionMs,
               });
             }

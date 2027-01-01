@@ -230,7 +230,7 @@ Stats is one line of plain text in the corner of the game: the frame rate, with 
 
 In Play and Simulate, the arrow on the line opens it into a panel with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The panel has:
 
-- A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
+- A graph of the last ten seconds of play, with a bar for the slowest tick of each fifth of a second: **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
 - Six numbers that say where the time goes:
 
 | Number | Shows |
@@ -257,6 +257,7 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 **Memory** (`stat memory`) shows the game's **Textures** and **Geometry**, **Objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive), **GC** (how long the last collection took) and what the device reports:
 
+- In Chrome and other browsers built on it, **JS Heap** is the memory of the page's JavaScript, in Play that of the editor.
 - In the desktop app, **Renderer** is the window's process and **GPU Process** the one that holds the game's textures and buffers.
 - In the iOS and Android apps, **App** is the app's own process only: the system runs the web page in a separate process the app cannot measure. **Headroom** (iOS) is what the app may still allocate before iOS closes it, and **Free** is the device's available memory.
 

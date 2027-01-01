@@ -57,7 +57,7 @@ describe("tick phase timing", () => {
     // Real time in twentieths of a millisecond; the clock the pipeline reads steps in whole milliseconds, as WebKit's
     // does outside cross-origin isolation.
     let twentieths = 0;
-    const emitted: Array<{ type: string; phaseMs: number[]; scriptMs: number; physicsMs: number; publishMs: number }> = [];
+    const emitted: Array<{ type: string; phaseMs: number[]; scriptMs: number; physicsMs: number; publishMs: number; worstTick: { scriptMs: number; physicsMs: number } }> = [];
     const publishes = [0.4, 0.6];
     const host = {
       emit: (command: (typeof emitted)[number]) => emitted.push(command),
@@ -83,10 +83,11 @@ describe("tick phase timing", () => {
     pipeline.finishTick(0, [], 1);
     // The first command reports its one tick, in whole milliseconds.
     expect(Number.isInteger(emitted[0]!.scriptMs) && Number.isInteger(emitted[0]!.physicsMs)).toBe(true);
-    const readings: number[] = [];
+    const readings: number[] = [], totals: number[] = [];
     for (let index = 0; index < 20; index++) {
       tick();
       readings.push(pipeline.lastScriptMs);
+      totals.push(pipeline.lastScriptMs + pipeline.lastPhysicsMs);
     }
     // Each tick alone reads 0 or 1 ms.
     expect(readings.every((ms) => ms === 0 || ms === 1)).toBe(true);
@@ -95,6 +96,9 @@ describe("tick phase timing", () => {
     const second = emitted[1]!;
     expect([second.scriptMs, second.physicsMs, second.phaseMs[TICK_TIMING_PHASES.indexOf("actors")]]).toEqual([0.25, 0.5, 0.25]);
     expect(second.publishMs).toBe(0.6);
+    // The slowest of them is told apart, which their mean hides.
+    expect(second.worstTick.scriptMs + second.worstTick.physicsMs).toBe(Math.max(...totals));
+    expect(Math.max(...totals)).toBeGreaterThan(second.scriptMs + second.physicsMs);
     // A command with no tick timed since the last reports the last tick's own timings.
     twentieths += 4000;
     pipeline.finishTick(0, [], 1);

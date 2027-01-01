@@ -48,6 +48,7 @@ export {
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
+  statsGraphSample,
   withGraphSample,
   type GameStats,
   type GameStatsCommand,

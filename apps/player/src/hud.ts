@@ -10,6 +10,7 @@ import {
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
+  statsGraphSample,
   withGraphSample,
   type GameStats,
   type GameStatsCommand,
@@ -127,7 +128,7 @@ export function mountPlayerHud(
   element.replaceChildren(panel);
   let groups: readonly StatGroup[] = [];
   let latest: PlayerHudStats = { ticks: 0, fps: 0, scriptMs: 0, physicsMs: 0, draws: 0, liveActors: 0, snapshotCapacity: 0 };
-  let history: readonly StatsGraphSample[] = [];
+  let history: readonly StatsGraphSample[] = [], sampledTicks: number | undefined;
   const kept = new Map<string, HTMLElement>();
   /** The element `key` names, made the first time. */
   const keep = (key: string, tag: string, className: string, make?: (element: HTMLElement) => void) => {
@@ -224,7 +225,9 @@ export function mountPlayerHud(
   };
   const setStats = (stats: PlayerHudStats) => {
     latest = stats;
-    history = withGraphSample(history, { scriptMs: stats.scriptMs, physicsMs: stats.physicsMs });
+    // A frame rate sample, and a paused game, bring no new tick.
+    if (stats.ticks !== sampledTicks) history = withGraphSample(history, statsGraphSample(stats));
+    sampledTicks = stats.ticks;
     render();
   };
   render();
