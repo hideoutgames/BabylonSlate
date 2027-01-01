@@ -41,12 +41,13 @@ function titleCaseWord(word: string): string {
 const PREFIXED_NAME = /^((?!I)\p{L}\p{M}*['’])(\p{Ll})(?=\p{L})/u;
 
 /**
- * Whether a word's first letter stays as typed: in the Latin alphabet, one whose capital is two letters (`ß`); in any
- * other, a symbol, which its capital would change (`π` alone, `λ1`, `µs`: a letter that starts no word of its own
+ * Whether a word's first letter stays as typed: one whose capital is two letters (`ß`, the Armenian `և`, a Greek `ᾳ`);
+ * and in any alphabet but the Latin, a symbol, which its capital would change (`π` alone, `λ1`, `µs`: a letter that starts no word of its own
  * alphabet), and Georgian, which writes titles without capitals.
  */
 function startsWithoutCapital(word: string): boolean {
-  if (/^\p{Script=Latin}/u.test(word)) return word.charAt(0).toUpperCase().length > 1;
+  if (word.charAt(0).toUpperCase().length > 1) return true;
+  if (/^\p{Script=Latin}/u.test(word)) return false;
   return !/^\p{L}\p{M}*\p{L}/u.test(word) || /\p{Script=Latin}|^\p{Script=Georgian}/u.test(word);
 }
 
