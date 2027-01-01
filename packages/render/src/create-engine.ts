@@ -122,6 +122,8 @@ import { engineCommandBus, isLayerOnlyMeshKind, markSessionTrail, resolvePixelsP
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
+import { allowEmissiveLight, emissiveLightPrepared, followEmissiveLightQuality, prepareEmissiveLight, settleEmissiveLight } from "./emissive-light";
+import { texturesPastEmissiveLight } from "./haptic-lighting-block";
 import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneMaterialQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
 import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
@@ -598,6 +600,8 @@ function initializeEngine(
   if (!presentRtt && !options.previewLighting) allowSceneScreenShadows(scene, () => !spatialEffectsUnsupported(scene));
   // Play's and the player's world view cull by occlusion while the Occlusion Culling setting is on; the editor's does not.
   if (!presentRtt && !options.previewLighting && options.playMode) allowSceneOcclusionCulling(scene, "setting");
+  // A game draws the light of glowing Materials as its Scene's load decides; the editor's view from the first one on.
+  if (!presentRtt && !options.previewLighting) allowEmissiveLight(scene, options.playMode ? "load" : "follow");
   // Mirrors and captures on a reduced Update Rate skip renders only in Play and the player; the editor draws them all.
   if (options.playMode) setSceneHonoursUpdateRates(scene);
   // Every view shares the same graph path for authored and selection outlines.
@@ -1555,7 +1559,34 @@ function initializeEngine(
     const host = options?.scene ?? scene;
     const document = materialDocuments.get(guid);
     if (!document) return null;
+    if (host === scene && document.emitLight?.enabled) noteLateEmissiveLight(guid);
     return materialLibrary.resolve(host, guid, document, options);
+  };
+  /** Once a game: a script brought the first Material with Emit Light after the Scene had loaded without one. */
+  let lateEmissiveLight = false;
+  const noteLateEmissiveLight = (guid: string) => {
+    if (!options.playMode || worldLoading || worldLoadId === 0 || lateEmissiveLight || emissiveLightPrepared(scene)) return;
+    lateEmissiveLight = true;
+    reportMaterialDiagnostic({
+      code: "material.emitLight.late", severity: "warning",
+      message: "It has Emit Light on, but the Scene loaded without such a Material, so it glows and lights nothing. Place an object that uses one in the Scene, or spawn its Class with Preload Class on.",
+    }, guid);
+  };
+  /** Once for each Material: it reads too many textures to take the light of glowing Materials as well. */
+  const crowdedMaterials = new Set<string>();
+  const reportMaterialsWithoutEmissiveLight = () => {
+    if (!emissiveLightPrepared(scene) || !sceneRenderingSettings(scene).emissiveLight) return;
+    for (const [guid, document] of materialDocuments) {
+      if ((document.domain !== "surface" && document.domain !== "landscape") || document.shadingModel === "unlit" || crowdedMaterials.has(guid)) continue;
+      const material = binding.resolveMaterial?.(guid), past = material ? texturesPastEmissiveLight(material) : 0;
+      if (!past) continue;
+      crowdedMaterials.add(guid);
+      const units = Number(material!.metadata.textureUnits);
+      reportMaterialDiagnostic({
+        code: "material.emitLight.textures", severity: "warning",
+        message: `It reads ${units} textures, so it takes no light from Materials with Emit Light on: beside that light a Material has room for ${units - past}.`,
+      }, guid);
+    }
   };
   binding.releaseMaterialInstance = (key, assetGuid) =>
     materialLibrary.releaseInstance(key, assetGuid);
@@ -1834,6 +1865,7 @@ function initializeEngine(
   const applyRenderingQuality = () => {
     const state = sceneRenderingSettings(scene);
     applyQualitySettings(state);
+    void followEmissiveLightQuality(scene).catch((error: unknown) => console.warn(`[render] Emissive light could not load: ${String(error)}`));
     // Fog Volume presence, a published LUT and the effects toggle replan the
     // effects key without touching the quality inputs compared above.
     const effectsKey = state.effectsKey;
@@ -2966,6 +2998,13 @@ function initializeEngine(
     // Built-in water compiles the variant its pass draws when the graph below prepares: which one that is depends on
     // the view's plan, so a warm-up here would compile one nothing draws, and wait for its link.
     let warmed = { done: 0, total: 0 };
+    if (!owner) {
+      // Before any lit program of the load compiles, so none compiles twice.
+      await prepareEmissiveLight(scene, [...materialDocuments.values()].some(({ emitLight }) => emitLight?.enabled))
+        .catch((error: unknown) => console.warn(`[render] Emissive light could not load: ${String(error)}`));
+      scope.assert();
+      if (options.playMode) reportMaterialsWithoutEmissiveLight();
+    }
     await warmSceneMaterials(scope.target, scope.assert, isBuiltInWaterMesh,
       onProgress && ((count) => { warmed = count; onProgress(count); })).catch((error: unknown) => {
       scope.assert();
@@ -3045,6 +3084,7 @@ function initializeEngine(
       if (layer?.loadId === pending.owner.layerLoadId) layer.ready = true;
     } else {
       worldLoading = false;
+      settleEmissiveLight(scene);
       failedMaterials.clear();
       markSessionTrail(`${trailView}: first frame presented`);
       // An edited Scene's Materials come and go: the editor keeps the starting state's Effects only while it draws.

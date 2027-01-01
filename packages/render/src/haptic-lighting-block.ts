@@ -3,6 +3,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { WORLD_DEBUG_NO_LOCAL_LIGHTS_DEFINE, WORLD_DEBUG_NO_SHADOW_TAPS_DEFINE, worldDebugOff } from "./world-debug";
 import { isTileBasedGpu } from "./device-profile";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ThinEngine } from "@babylonjs/core/Engines/thinEngine";
 import {
@@ -23,7 +24,10 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { SphericalHarmonics, type SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
+import { EMIT_LIGHT_MATERIAL_TEXTURES } from "@haptic/shader-graph";
 import { areaEmissionTexture } from "./area-emission-array";
+import { bindEmissiveLight } from "./emissive-light";
+import { EMISSIVE_LIGHT_DEFINE, EMISSIVE_LIGHT_INCLUDE } from "./emissive-light-define";
 import { areaLightLtcTexture, awaitsAreaLightTable } from "./area-light-resources";
 import { CEL_UNIFORMS, bindCelSettings, celFunctions } from "./cel-shader";
 import { onContextRestored } from "./context-restore";
@@ -279,6 +283,32 @@ function celEffect(effect: Effect): boolean {
   return cel;
 }
 
+const emissiveLightEffects = new WeakMap<Effect, boolean>();
+
+/** Whether `effect` reads the light volume of glowing Materials (`emissive-light.ts`). */
+function emissiveLightEffect(effect: Effect): boolean {
+  let reads = emissiveLightEffects.get(effect);
+  if (reads === undefined) {
+    reads = new RegExp(`^#define ${EMISSIVE_LIGHT_DEFINE}$`, "m").test(effect.defines);
+    emissiveLightEffects.set(effect, reads);
+  }
+  return reads;
+}
+
+/** Its GLSL's place in every lit program's source, where no program without the define keeps anything of it. */
+ShaderStore.IncludesShadersStore[EMISSIVE_LIGHT_INCLUDE] ??= "// Emissive light";
+
+/**
+ * How many textures `material`'s graph reads past what a lit program has room for beside the light volume, or 0. Such a
+ * Material draws without the light of glowing Materials: with it, it would not link.
+ */
+export function texturesPastEmissiveLight(material: Material): number {
+  // The block reads the shadow atlas, the screen shadows, the environment and its table, the area lights' table and
+  // emission, and the volume: seven of the sixteen. Contact Hardening reads the atlas once more.
+  const room = EMIT_LIGHT_MATERIAL_TEXTURES - (sceneUsesContactHardeningShadows(material.getScene()) ? 1 : 0);
+  return Math.max(0, Number(material.metadata?.textureUnits ?? 0) - room);
+}
+
 const contactHardeningEffects = new WeakMap<Effect, boolean>();
 
 /** Whether `effect` compiled Contact Hardening (PCSS) and declares `hapticShadowAtlasDepth`. */
@@ -447,6 +477,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     defines.setValue("HAPTIC_BRDF_RGBD", !cel && !!GetEnvironmentBRDFTexture(scene)?.isRGBD, true);
     defines.setValue("HAPTIC_EXACT_SRGB", scene.getEngine().useExactSrgbConversions, true);
     defines.setValue("HAPTIC_TWO_SIDED", !nodeMaterial.backFaceCulling, true);
+    const settings = sceneRenderingSettings(scene);
+    defines.setValue(EMISSIVE_LIGHT_DEFINE, settings.emissiveLight && settings.emissiveLightLoaded && !this.unlit && texturesPastEmissiveLight(nodeMaterial) === 0, true);
     defines.setValue("HAPTIC_LIGHT_LOOP_PROOF", lightLoopProofScenes.has(scene), true);
     defines.setValue("HAPTIC_SCREEN_SHADOWS", screenShadows(scene, nodeMaterial, mesh, this.unlit), true);
   }
@@ -490,6 +522,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // `waterdebug shadows off`: water receives none, to measure what they cost on it.
     const receives = mesh.receiveShadows && !(isWaterSurfaceMesh(mesh) && waterDebugOff(scene, "shadows"));
     effect.setFloat("hapticShadowReceiver", receives ? 1 : 0);
+    if (emissiveLightEffect(effect)) bindEmissiveLight(scene, effect);
     if (screenShadowEffect(effect)) {
       // This pass's screen shadows (a planned view's objects pass), else the placeholder and the read off.
       const screen = screenShadowsForPass(scene, scene.getEngine().currentRenderPassId);
@@ -549,6 +582,12 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     state._emit2DSampler("hapticScreenShadowSampler", "defined(HAPTIC_SCREEN_SHADOWS)");
     state._emitCubeSampler("hapticEnvironmentSampler", "defined(HAPTIC_ENVIRONMENT)");
     state._emit2DSampler("hapticEnvironmentBrdfSampler", "!defined(HAPTIC_CEL)");
+    state._emitUniformFromString("hapticEmissiveVolume", NodeMaterialBlockConnectionPointTypes.Vector4, EMISSIVE_LIGHT_DEFINE);
+    state._emitUniformFromString("hapticEmissivePlace", NodeMaterialBlockConnectionPointTypes.Vector3, EMISSIVE_LIGHT_DEFINE);
+    if (!state.samplers.includes("hapticEmissiveSampler")) {
+      state._samplerDeclaration += `#ifdef ${EMISSIVE_LIGHT_DEFINE}\nuniform highp sampler3D hapticEmissiveSampler;\n#endif\n`;
+      state.samplers.push("hapticEmissiveSampler");
+    }
     state._emit2DSampler("hapticAreaLtcSampler");
     state._emit2DArraySampler("hapticAreaEmissionSampler");
     // The shadow atlas, a depth texture array of pages, compares as it samples (`shadow-atlas.ts`); the build state has

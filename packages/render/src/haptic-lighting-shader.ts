@@ -671,6 +671,9 @@ hapticArea hapticAreaLight(vec3 P, vec3 N, vec3 V, int i, mat3 mInv) {
   return area;
 }
 
+#ifdef HAPTIC_EMISSIVE_LIGHT
+#include<hapticEmissiveLight>
+#endif
 // Every light of the block: diffuse irradiance (before the surface's diffuse colour) and specular radiance.
 void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec3 diffuse, inout vec3 specular) {
   // Before any branch: the shadows' receiver plane reads them.
@@ -799,6 +802,10 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   }
   // The rect lights of P's cluster, in record order: a cluster wholly behind a rect's emitting side drops it, where it
   // adds exactly zero (\`hapticLtcEvaluate\`). The tables' terms are fetched once for all of them.
+#ifdef HAPTIC_EMISSIVE_LIGHT
+  vec4 glow = hapticEmissiveLight(P, N);
+  diffuse += glow.rgb * glow.a;
+#endif
   uint rects = hapticClusterLights(clusterMask.y >> 16, int(hapticCounts.w));
   if (rects == 0u) return;
   hapticLtc ltc = hapticLtcTerms(N, V, surface.roughness);
@@ -907,6 +914,9 @@ void hapticCelAreaLight(vec3 P, vec3 N, vec3 V, int i, out vec3 diffuse, out vec
     specular = hapticLtcEvaluate(N, V, P, mat3(vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0), vec3(t1.z, 0.0, t1.w)), c0, c1, c2, c3, layer);
   }
 }
+#ifdef HAPTIC_EMISSIVE_LIGHT
+#include<hapticEmissiveLight>
+#endif
 // The surface's display colour: the lights and the environment's irradiance on its display base colour. Its highlights
 // fade out as its \`roughness\` rises from one half (none at one).
 vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInfluence, float roughness) {
@@ -1024,6 +1034,11 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
     hapticCelAdd(result, diffuse, 1.0);
     if (highlights) hapticCelHighlight(result, min(hapticCelStrength(areaSpecular) - hapticCelSpecular.z, hapticCelStrength(diffuse) - hapticCelBands.w), color * areaSpecular);
   }
+#ifdef HAPTIC_EMISSIVE_LIGHT
+  // As a light of its strength: its bands and the light mixing are the other lights'.
+  vec4 glow = hapticEmissiveLight(P, N);
+  hapticCelAdd(result, hapticCelRadiance(glow.rgb * HAPTIC_PI) * glow.a, 1.0);
+#endif
   if (hapticCelEnvironment.x > 0.0) hapticCelAdd(result, hapticCelEnvironmentLight(N) * environmentInfluence, 1.0);
   // After the loop, in uniform control flow: the ramp, its edge as wide as the unshadowed light's change across the
   // pixel, then the fill, then the shadow's and the highlight's anti-aliased edges.

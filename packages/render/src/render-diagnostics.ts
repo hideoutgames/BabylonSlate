@@ -198,6 +198,12 @@ export type RenderDiagnostics = {
      */
     lightClusters?: { slots: number; builds: number; checks: number; mismatches: number };
     /**
+     * The light volume of glowing Materials (`emissive-light-volume.ts`): the lights it holds, those whose change waits
+     * for its turn, and the work done so far (`EMISSIVE_FRAME_WORK`'s units), which stands still while nothing changes.
+     * Absent where the Scene draws none.
+     */
+    emissiveLight?: { lights: number; waiting: number; work: number };
+    /**
      * The view's strict outline cull (`SharedOutlineView.cullDiagnostics`): periodic checks of its kept candidate split
      * against a fresh one and those that replaced it (`splitChecks`, `healedSplits`), and while
      * `verifySharedOutlineCulls` is on, culls also made the full way (`checks`) and those that disagreed (`mismatches`,

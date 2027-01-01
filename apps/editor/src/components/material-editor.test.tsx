@@ -486,6 +486,36 @@ describe("Material details panel", () => {
     expect(lastCommit()).toEqual(before);
   });
 
+  it("turns Emit Light on with its rows, asks for a color Emissive cannot give, and leaves no trace once all is back", async () => {
+    const { rerender } = render(<MaterialDetailsPanel {...panelProps} />);
+    const before = structuredClone(harness.content), again = () => { harness.content = lastCommit() as unknown as Record<string, unknown>; rerender(<MaterialDetailsPanel {...panelProps} />); };
+    const shown = () => ["emitLightSource", "emitLightColor", "emitLightIntensity", "emitLightRange"].filter((id) => screen.queryByTestId(`property-${id}`));
+    expect(shown()).toEqual([]);
+    fireEvent.click(screen.getByTestId("property-emitLight"));
+    expect(lastCommit().emitLight).toEqual({ enabled: true, source: "emissive", color: [1, 1, 1], intensity: 1, range: 500 });
+    again();
+    expect(shown()).toEqual(["emitLightSource", "emitLightIntensity", "emitLightRange"]);
+    fireEvent.change(screen.getByTestId("property-emitLightRange"), { target: { value: "800" } });
+    expect(lastCommit().emitLight?.range).toBe(800);
+    fireEvent.click(screen.getByTestId("property-emitLightSource"));
+    const custom = await screen.findByRole("option", { name: "Custom" });
+    fireEvent.pointerDown(custom, { pointerType: "mouse" });
+    fireEvent.click(custom);
+    expect(lastCommit().emitLight?.source).toBe("custom");
+    again();
+    expect(shown()).toContain("emitLightColor");
+    harness.content = { ...before, emitLight: { enabled: true, source: "emissive", color: [1, 1, 1], intensity: 1, range: 500 } };
+    rerender(<MaterialDetailsPanel {...panelProps} />);
+    fireEvent.click(screen.getByTestId("property-emitLight"));
+    expect(lastCommit()).toEqual(before);
+  });
+
+  it("offers Emit Light to Surface Materials alone", () => {
+    harness.content = createDefaultMaterialDocument("Ground", "landscape") as unknown as Record<string, unknown>;
+    render(<MaterialDetailsPanel {...panelProps} />);
+    expect(screen.queryByTestId("property-emitLight")).toBeNull();
+  });
+
   it("hides material settings and shows node details when a node is selected", () => {
     harness.selectedNodeId = "output";
     render(<MaterialDetailsPanel {...panelProps} />);

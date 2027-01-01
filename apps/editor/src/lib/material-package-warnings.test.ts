@@ -47,4 +47,21 @@ describe("materialPackageWarnings", () => {
     fails(rock, "low");
     expect(named({ rock })).toEqual(['Material "rock"']);
   });
+
+  it("names a Material that reads too many textures to take light, in a game with Emit Light alone", () => {
+    const rock = createDefaultMaterialDocument("Rock"), position = { x: 0, y: 0 };
+    let last = "";
+    for (let index = 0; index < 10; index++) {
+      const sample = `s${index}`, sum = `a${index}`;
+      rock.nodes.push({ id: sample, type: "texture.sample", position, properties: { textureGuid: `t${index}` } }, { id: sum, type: "math.add", position, properties: {} });
+      rock.edges.push({ id: `b${index}`, sourceNodeId: sample, sourcePinId: "rgb", targetNodeId: sum, targetPinId: "b" });
+      if (last) rock.edges.push({ id: `l${index}`, sourceNodeId: last, sourcePinId: "out", targetNodeId: sum, targetPinId: "a" });
+      last = sum;
+    }
+    rock.edges = rock.edges.filter(({ targetPinId }) => targetPinId !== "baseColor");
+    rock.edges.push({ id: "out", sourceNodeId: last, sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" });
+    const lamp = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "custom", color: [1, 1, 1], intensity: 1, range: 500 } } satisfies MaterialDocument;
+    expect(named({ rock, lamp: { ...lamp, emitLight: { ...lamp.emitLight, enabled: false } } })).toEqual([]);
+    expect(named({ rock, lamp })).toEqual(['Material "rock"']);
+  });
 });

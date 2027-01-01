@@ -1,8 +1,12 @@
 import type { AssetRegistry } from "@haptic/assets";
+import { emittedLightColor } from "@haptic/shader-graph/emit-light";
 import {
+  EMIT_LIGHT_MATERIAL_TEXTURES,
   lowerMaterialDocumentCached,
+  materialTextureUnits,
   validateMaterialDocument,
   validateMaterialFunctionDocument,
+  type MaterialBuildPlan,
   type MaterialDiagnostic,
   type MaterialDocument,
   type MaterialFunctionDocument,
@@ -17,6 +21,26 @@ export function registryTextureExists(registry: Pick<AssetRegistry, "getByGuid">
     const header = registry?.getByGuid(guid)?.header;
     return header ? isMaterialSamplerTextureAsset(header, cube) : false;
   };
+}
+
+/** Whether Emit Light takes its color from an Emissive that only the GPU works out, so the Material gives off none. */
+export function emitsUnknownColor(plan: MaterialBuildPlan): boolean {
+  return plan.emitLight?.source === "emissive" && emittedLightColor(plan) === null;
+}
+
+/** What keeps a Material with Emit Light on from giving off light, or from taking that of others. */
+function emitLightDiagnostics(plan: MaterialBuildPlan): MaterialDiagnostic[] {
+  if (!plan.emitLight) return [];
+  const rows: MaterialDiagnostic[] = [], textures = materialTextureUnits(plan);
+  if (emitsUnknownColor(plan)) rows.push({
+    severity: "warning", code: "material.emitLight.color",
+    message: "Emit Light finds no color: a texture, Time or another value of each pixel decides Emissive. Set Light Color to Custom and pick one.",
+  });
+  if (plan.shadingModel !== "unlit" && textures > EMIT_LIGHT_MATERIAL_TEXTURES) rows.push({
+    severity: "warning", code: "material.emitLight.textures",
+    message: `This Material reads ${textures} textures, so it gives off light and takes none from other Materials: that needs ${EMIT_LIGHT_MATERIAL_TEXTURES} or fewer.`,
+  });
+  return rows;
 }
 
 /** What the checks of an open Material, Material Function or Material Instance find, before its preview compiles. */
@@ -41,5 +65,5 @@ export function materialDocumentDiagnostics(
   if (rows.some((row) => row.severity === "error")) return rows;
   // What a Static Switch is given is only known once the graph, with its functions, is followed.
   const lowered = lowerMaterialDocumentCached(material, options.functions);
-  return lowered.ok ? rows : [...rows, ...lowered.diagnostics.filter((row) => !rows.some((found) => found.code === row.code && found.nodeId === row.nodeId))];
+  return lowered.ok ? [...rows, ...emitLightDiagnostics(lowered.plan)] : [...rows, ...lowered.diagnostics.filter((row) => !rows.some((found) => found.code === row.code && found.nodeId === row.nodeId))];
 }

@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { EMISSIVE_CELL_SIZE, EMISSIVE_CELLS, EMISSIVE_FRAME_WORK, EMISSIVE_TEXTURE_DEPTH, EmissiveLightVolume, type EmissiveSource } from "./emissive-light-volume";
+
+const [GX, GY, GZ] = EMISSIVE_CELLS, LAYERS = GZ + 2, M = EMISSIVE_CELL_SIZE;
+const ahead = { x: 0, y: 0, z: 0 };
+const wrap = (value: number, count: number) => ((value % count) + count) % count;
+const unhalf = (held: number) => (held & 0x8000 ? -1 : 1) * (held & 0x7c00 ? 2 ** (((held >> 10) & 31) - 15) * (1 + (held & 1023) / 1024) : 0);
+
+/** A box of half sizes `half` (metres) at `at` (metres). */
+const source = (at: [number, number, number], over: Partial<EmissiveSource> & { half?: [number, number, number] } = {}): EmissiveSource => ({
+  box: [...at.map((value) => value * M), 1, 0, 0, 0, 1, 0, 0, 0, 1, ...(over.half ?? [0.3, 0.3, 0.3]).map((value) => value * M)],
+  color: over.color ?? [2, 1, 0.5], range: over.range ?? 5 * M,
+});
+
+/** A volume with the texture its uploads leave on the GPU. */
+function volume() {
+  const texture = new Uint16Array(GX * GY * EMISSIVE_TEXTURE_DEPTH * 4);
+  let uploads = 0;
+  const made: EmissiveLightVolume = new EmissiveLightVolume((x, y, z, w, h, d) => {
+    uploads++;
+    for (let c = z; c < z + d; c++) for (let b = y; b < y + h; b++) {
+      const from = ((c * GY + b) * GX + x) * 4;
+      texture.set(made.data.subarray(from, from + w * 4), from);
+    }
+  });
+  /** The light and its direction in the cell that holds a place in metres, as the shader finds it. */
+  const at = (x: number, y: number, z: number) => {
+    const texel = (((wrap(Math.floor(z), GZ) + 1) * GY + wrap(Math.floor(y), GY)) * GX + wrap(Math.floor(x), GX)) * 4;
+    const read = (from: number) => [0, 1, 2].map((part) => unhalf(texture[from + part]!)) as [number, number, number];
+    return { light: read(texel), toward: read(texel + LAYERS * GY * GX * 4) };
+  };
+  return { made, texture, at, uploads: () => uploads };
+}
+/** Runs frames from `eye` until nothing waits; returns how many it took. */
+function settle(made: EmissiveLightVolume, eye: { x: number; y: number; z: number }): number {
+  for (let frames = 1; frames < 500; frames++) {
+    const before = made.work;
+    made.update(eye, ahead);
+    if (made.work === before && made.waiting === 0 && made.strength === 1) return frames;
+  }
+  throw new Error("The volume never settles.");
+}
+const lamps = Array.from({ length: 20 }, (_, index) => source([(index * 37) % 50 - 25, index % 5, (index * 23) % 50 - 25]));
+
+describe("the light volume of glowing Materials", () => {
+  it("holds a light that fades with distance, ends at its range and comes from the object", () => {
+    const { made, at } = volume();
+    made.set("lamp", source([0.5, 0.5, 0.5]));
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    const near = at(1.5, 0.5, 0.5), far = at(4.5, 0.5, 0.5), past = at(6.5, 0.5, 0.5);
+    expect(near.light[0]).toBeGreaterThan(far.light[0] * 4);
+    expect(far.light[0]).toBeGreaterThan(0);
+    expect(past.light).toEqual([0, 0, 0]);
+    expect(near.light[0] / near.light[1]).toBeCloseTo(2, 2);
+    // From the cell towards the lamp: to -x.
+    expect(near.toward[0]).toBeLessThan(0);
+    expect(near.toward[1]).toBeCloseTo(0);
+  });
+
+  it("lights along the whole of a long object, and never beyond the object's own glow beside it", () => {
+    const { made, at } = volume();
+    made.set("tube", source([0.5, 0.5, 0.5], { half: [6, 0.05, 0.05], color: [1, 1, 1] }));
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    const beside = [-5, 0, 5].map((x) => at(x, 1.5, 0.5).light[0]);
+    for (const light of beside) expect(light).toBeCloseTo(beside[0]!, 2);
+    // 1 as a half float: the light at the surface itself is the brightest there is.
+    expect(made.data.subarray(0, made.data.length / 2).every((held) => held <= 0x3c00)).toBe(true);
+  });
+
+  it("follows the camera with the same texels as a volume built where the camera stands", () => {
+    const moved = volume(), fresh = volume();
+    for (const [index, lamp] of lamps.entries()) { moved.made.set(index, lamp); fresh.made.set(index, lamp); }
+    const end = { x: 11 * M, y: 2.6 * M, z: -13 * M };
+    for (const eye of [{ x: 0, y: 0, z: 0 }, { x: 4 * M, y: 3 * M, z: -5 * M }, { x: 13 * M, y: 1 * M, z: -9 * M }, end]) settle(moved.made, eye);
+    // The window lags by up to a step: build the fresh one where the moved one is.
+    fresh.made.update({ x: moved.made.middle(0), y: moved.made.middle(1), z: moved.made.middle(2) }, ahead);
+    expect(moved.texture).toEqual(fresh.texture);
+    expect(moved.texture).toEqual(moved.made.data);
+  });
+
+  it("does no work and uploads nothing while nothing changes, also when the camera sways within a step", () => {
+    const { made, uploads } = volume();
+    for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
+    settle(made, { x: 0, y: 0, z: 0 });
+    const work = made.work, sent = uploads();
+    for (const x of [1.9, -1.9, 0.4, 1.9]) made.update({ x: x * M, y: 0, z: 0 }, ahead);
+    for (const [index, lamp] of lamps.entries()) made.set(index, { ...lamp, box: lamp.box.map((value, at) => at < 3 ? value + 2 : value) });
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    expect([made.work, uploads(), made.waiting]).toEqual([work, sent, 0]);
+  });
+
+  it("draws lights that moved nearest first, within a frame's share, and each in the end", () => {
+    const { made, at } = volume();
+    const row = Array.from({ length: 24 }, (_, index) => index - 12);
+    const place = (index: number, y: number) => source([row[index]! * 2 + 0.5, y, 0.5], { range: 8 * M });
+    for (const index of row.keys()) made.set(index, place(index, 0.5));
+    const eye = { x: 0, y: 0, z: 0 };
+    settle(made, eye);
+    for (const index of row.keys()) made.set(index, place(index, 4.5));
+    const before = made.work;
+    made.update(eye, ahead);
+    // One layer of cells may go past the share, never a whole light.
+    expect(made.work - before).toBeLessThan(EMISSIVE_FRAME_WORK * 1.5);
+    expect(made.waiting).toBeGreaterThan(0);
+    expect(settle(made, eye)).toBeGreaterThan(2);
+    const fresh = volume();
+    for (const index of row.keys()) fresh.made.set(index, place(index, 4.5));
+    fresh.made.update(eye, ahead);
+    expect(at(0.5, 4.5, 0.5)).toEqual(fresh.at(0.5, 4.5, 0.5));
+    expect(made.data).toEqual(fresh.made.data);
+  });
+
+  it("gives a far light its turn while a near one never rests", () => {
+    const { made, at } = volume();
+    const near = (step: number) => source([2 + step % 2, 1, 2], { range: 15 * M });
+    made.set("near", near(0));
+    made.set("far", source([25.5, 0.5, 0.5]));
+    settle(made, { x: 0, y: 0, z: 0 });
+    made.set("far", source([25.5, 6.5, 0.5]));
+    for (let frame = 1; frame < 120; frame++) { made.set("near", near(frame)); made.update({ x: 0, y: 0, z: 0 }, ahead); }
+    expect(at(25.5, 6.5, 0.5).light[0]).toBeGreaterThan(at(25.5, 0.5, 0.5).light[0]);
+  });
+
+  it("lets go of a light that went out, moved away or was removed", () => {
+    const { made, texture } = volume();
+    made.set("a", source([3, 1, 3]));
+    made.set("b", source([-3, 1, 3]));
+    made.set("c", source([0, 1, -3]));
+    settle(made, { x: 0, y: 0, z: 0 });
+    made.set("a", null);
+    made.set("b", source([-3, 1, 3], { color: [0, 0, 0] }));
+    made.set("c", source([400, 1, -3]));
+    settle(made, { x: 0, y: 0, z: 0 });
+    expect(texture.every((held) => (held & 0x7fff) === 0)).toBe(true);
+  });
+
+  it("goes dark after a jump, builds the new place over some frames and then rises", () => {
+    const { made, texture } = volume();
+    for (const [index, lamp] of lamps.entries()) made.set(index, { ...lamp, box: lamp.box.map((value, at) => at === 0 ? value + 500 * M : value) });
+    settle(made, { x: 0, y: 0, z: 0 });
+    made.update({ x: 500 * M, y: 0, z: 0 }, ahead);
+    expect(made.strength).toBe(0);
+    expect(settle(made, { x: 500 * M, y: 0, z: 0 })).toBeGreaterThan(15);
+    const fresh = volume();
+    for (const [index, lamp] of lamps.entries()) fresh.made.set(index, { ...lamp, box: lamp.box.map((value, at) => at === 0 ? value + 500 * M : value) });
+    fresh.made.update({ x: 500 * M, y: 0, z: 0 }, ahead);
+    expect(texture).toEqual(fresh.texture);
+  });
+
+  it("builds at once under a loading screen, whatever jumps there, until the Scene shows", () => {
+    const { made } = volume();
+    for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
+    made.restart();
+    made.update({ x: 900 * M, y: 0, z: 0 }, ahead);
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    expect([made.strength, made.waiting]).toEqual([1, 0]);
+    made.settle();
+    made.update({ x: 900 * M, y: 0, z: 0 }, ahead);
+    expect(made.strength).toBe(0);
+  });
+});

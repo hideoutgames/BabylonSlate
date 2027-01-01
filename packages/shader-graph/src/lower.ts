@@ -148,6 +148,19 @@ function resolveTextureReads(operations: readonly MaterialOperation[]): void {
   }
 }
 
+/** The most textures a lit Material's graph can read and still take the light of Materials with Emit Light: WebGL2 promises sixteen, and the lighting takes seven with that light. */
+export const EMIT_LIGHT_MATERIAL_TEXTURES = 9;
+
+/** How many textures a surface program of `plan` reads for its graph: each source once for each way it is read, and each scene buffer. */
+export function materialTextureUnits({ operations, bufferRequirements: { sceneColor, sceneDepth, sceneNormal } }: Pick<MaterialBuildPlan, "operations" | "bufferRequirements">): number {
+  let units = Number(sceneColor) + Number(sceneDepth) + Number(sceneNormal);
+  for (const operation of operations) {
+    if (operation.nodeType === "input.mirrorReflection") units++;
+    else if (materialNodeTakesTextureAsset(operation.nodeType) && !operation.inputs.texture) units += materialTextureReads(operation).length;
+  }
+  return units;
+}
+
 export interface MaterialCostFeatures {
   operations: number;
   textureSamples: number;

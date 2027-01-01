@@ -40,6 +40,8 @@ export {
 } from "./document";
 export {
   lowerMaterialDocument,
+  materialTextureUnits,
+  EMIT_LIGHT_MATERIAL_TEXTURES,
   materialCompileKeyFromLowering,
   type MaterialBuildPlan,
   type MaterialBufferRequirements,
