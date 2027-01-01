@@ -60,6 +60,12 @@ export const BY_REFERENCE_ARGS_KEY = "__refs";
 export const REACHED_OUTPUT_KEY = "__reached";
 
 /**
+ * Where a Call names the execution input it was entered by, beside the arguments, when the function has several and that is
+ * not the first. Without it (Code, Call in Editor) the function starts at the first.
+ */
+export const ENTERED_INPUT_KEY = "__entered";
+
+/**
  * Expression for the reference a caller passed for a Pass-By-Reference function input, or null when the
  * function was entered without one (an event, a console command, Call in Editor).
  */
