@@ -106,6 +106,57 @@ describe("the order of Begin Play", () => {
     try { expect(said()).toEqual(["grows.Adds", "grows.Head", "grows.Hand", "grows", "shrinks.Removes", "shrinks"]); } finally { runtime.stop(); }
   });
 
+  /** At the start, in a level that streams in and after Change Scene, which wait for the load, and for a spawned actor: what `seen` finds of each. */
+  async function everyWay<T>(scripts: CompiledScript[], seen: (commands: CommandMessage[]) => T): Promise<T[]> {
+    const commands: CommandMessage[] = [], found: T[] = [];
+    const next = { ...createDefaultScene(), name: "Next", actors: [body("late")] };
+    const { runtime, tick } = await play([body("one"), createSceneStreamingActor("door", "next", "Next")], scripts, { onCommand: (command) => commands.push(command), sceneLibrary: { next } });
+    const note = () => { found.push(seen(commands.splice(0))); };
+    try {
+      await tick();
+      note();
+      await runtime.loadSceneStream(runtime.getWorld().findActor("door")!);
+      await tick();
+      note();
+      await runtime.changeSceneAsync("next");
+      await tick();
+      note();
+      runtime.spawnScriptedActor({ classId: "Body" });
+      await tick();
+      note();
+      return found;
+    } finally { runtime.stop(); }
+  }
+
+  it("comes after Event On Scene Actor Spawned, for the components too", async () => {
+    const watcher = { ...script("Watcher", "SceneSubsystem", ""), entryPoints: [{ name: "spawned", event: "onSceneActorSpawned", isAsync: false }],
+      source: `export function spawned(ctx) { if (ctx.args.actor.classId === "Body") ${say(`"spawned"`)} }` } as CompiledScript;
+    const kinds = await everyWay([...SCRIPTS, watcher], (commands) => commands.flatMap((command) => command.type === "print" && !command.message.startsWith("-") ? [command.message === "spawned" ? "spawned" : command.message.split(".")[1] ?? "actor"] : []));
+    expect(kinds).toEqual(Array.from({ length: 4 }, () => ["spawned", "Head", "Hand", "actor"]));
+  });
+
+  it("comes after the sounds that play on start have begun, so that a component's Begin Play can stop one", async () => {
+    const mute = script("Head", "ActorComponent", `ctx.callComponentFunction(ctx.self.owner.components.find((entry) => entry.classId === "AudioComponent"), "stopAudio", {});`);
+    const speaker = { id: "speaker", classId: "AudioComponent", properties: { audioAssetGuid: "song", playOnStart: true, loop: true } };
+    const loud = script("Body", "Actor", "", { components: [...parts("prefab"), speaker] } as Partial<CompiledScript>);
+    const add = (actor: SerializedActor) => ({ ...actor, components: [...actor.components!, speaker] });
+    // The last two: an actor that leaves stops its own as well.
+    const sounds: string[][] = [], commands: CommandMessage[] = [];
+    const note = () => { sounds.push(commands.splice(0).flatMap((command) => command.type === "playSound" || command.type === "stopSound" ? [command.type] : []).slice(-2)); };
+    const { runtime, tick } = await play([add(body("one"))], [mute, loud], { onCommand: (command) => commands.push(command), sceneLibrary: { next: { ...createDefaultScene(), name: "Next", actors: [add(body("late"))] } } });
+    try {
+      await tick();
+      note();
+      await runtime.changeSceneAsync("next");
+      await tick();
+      note();
+      runtime.spawnScriptedActor({ classId: "Body" });
+      await tick();
+      note();
+      expect(sounds).toEqual([["playSound", "stopSound"], ["playSound", "stopSound"], ["playSound", "stopSound"]]);
+    } finally { runtime.stop(); }
+  });
+
   it("lets an actor's components end before the actor's own Event On Actor Destroyed", async () => {
     const { runtime, said, tick } = await play([body("one")]);
     try {

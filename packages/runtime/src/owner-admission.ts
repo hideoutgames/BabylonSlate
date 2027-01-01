@@ -50,6 +50,8 @@ interface OwnerAdmissionHost {
 interface WaitingOwner {
   owner: EngineObject;
   actions: Array<() => void>;
+  /** An actor's work that comes before its components and itself begin play (`runBeforeCreation`). */
+  ahead: Array<() => void>;
   order: number;
   group: WaitingGroup;
 }
@@ -98,8 +100,9 @@ export class OwnerAdmission {
   /** Nonzero while `flush` runs queued owner work. */
   private flushing = 0;
   private readonly created = new WeakSet<EngineObject>();
-  /** Actors whose scripts are active, with those of the components they came with, and actors that entered play. */
+  /** Actors whose scripts are active, with those of the components they came with. */
   private readonly activated = new WeakSet<Actor>();
+  /** Actors that entered play. */
   private readonly entered = new WeakSet<Actor>();
   private readonly host: OwnerAdmissionHost;
   /** `loadingActors`, bound once: queries run every tick. */
@@ -190,14 +193,29 @@ export class OwnerAdmission {
   run(owner: EngineObject, action: () => void): void {
     if (this.canRunActions(owner)) { action(); return; }
     if (this.host.stopped() || owner.destroyed) return;
+    this.waitingFor(owner).actions.push(action);
+  }
+
+  /**
+   * As `run`, for what comes before an actor and its components begin play: Event On Scene Actor Spawned, and its
+   * sounds and effects that play on start. Other work that waits for an actor (an event it hears) keeps its place.
+   */
+  runBeforeCreation(actor: Actor, action: () => void): void {
+    if (this.canRunActions(actor)) { action(); return; }
+    if (this.host.stopped() || actor.destroyed) return;
+    this.waitingFor(actor).ahead.push(action);
+  }
+
+  private waitingFor(owner: EngineObject): WaitingOwner {
     const waiting = this.pending.get(owner);
-    if (waiting) { waiting.actions.push(action); return; }
+    if (waiting) return waiting;
     const group = this.groupFor(owner);
-    const entry: WaitingOwner = { owner, actions: [action], order: this.nextOrder++, group };
+    const entry: WaitingOwner = { owner, actions: [], ahead: [], order: this.nextOrder++, group };
     this.pending.set(owner, entry);
     this.groups.set(group.key, group);
     group.waiting.set(owner, entry);
     group.newest = entry.order;
+    return entry;
   }
 
   /** As `run`, but behind work already queued for the owner even while that queue drains. */
@@ -262,6 +280,7 @@ export class OwnerAdmission {
         this.entered.add(actor);
         this.host.world().notifyActorEnteringPlay(actor);
         if (!actor.destroyed) this.host.prepareActorCreation?.(actor);
+        this.drainAhead(actor);
       }
       this.created.add(owner);
       this.guard(create);
@@ -437,17 +456,23 @@ export class OwnerAdmission {
     }
   }
 
-  /** An actor's components first, then the actor. */
+  /** An actor's components first, then the actor; the first Begin Play of them brings what comes ahead (`drainAhead`). */
   private drainActor(actor: Actor): void {
     for (const component of [...actor.components]) this.drain(component);
     this.drain(actor);
+  }
+
+  private drainAhead(owner: EngineObject): void {
+    const ahead = this.pending.get(owner)?.ahead;
+    while (ahead?.length && this.canRunActions(owner)) ahead.shift()!();
   }
 
   private drain(owner: EngineObject): void {
     const waiting = this.pending.get(owner);
     if (!waiting) return;
     if (owner.destroyed) { this.drop(owner); return; }
-    while (waiting.actions.length && this.canRunActions(owner)) waiting.actions.shift()!();
-    if (waiting.actions.length === 0 && this.pending.get(owner) === waiting) this.drop(owner);
+    this.drainAhead(owner);
+    while (waiting.actions.length && !waiting.ahead.length && this.canRunActions(owner)) waiting.actions.shift()!();
+    if (waiting.actions.length === 0 && waiting.ahead.length === 0 && this.pending.get(owner) === waiting) this.drop(owner);
   }
 }
