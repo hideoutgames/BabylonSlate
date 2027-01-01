@@ -327,6 +327,27 @@ export function onPhysicsTick(ctx) { globalThis.__seen.push(ctx.self.transform.p
     } finally { game.runtime.stop(); }
   });
 
+  // A thrown crate: a script moves it 3 m a second, and in its last move lets it go.
+  it.each([20, 60, 144].flatMap((fps) => [
+    ["without a move", `if (t < 1) { MOVE } else LET_GO`], ["in the event that moves it", `MOVE if (t >= 1) LET_GO`], ["before it moves it", `if (t >= 1) LET_GO MOVE`],
+    ["after it moved it and made a trace", `MOVE ctx.lineTrace({ x: 0, y: 9000, z: 0 }, { x: 0, y: -9000, z: 0 }); if (t >= 1) LET_GO`],
+  ].flatMap(([how, body]) => [["Set Motion Type", `{ gone = true; ctx.setMotionType(ctx.self, "Dynamic"); }`], ["its component's variable", `{ gone = true; ctx.self.components[0].setVariable("motionType", "dynamic"); }`]]
+    .map(([by, letGo]) => [how, by, fps, body!.replace("MOVE", `ctx.setActorLocation(ctx.self, { x: p.x + ${3 * M} * dt, y: p.y, z: p.z });`).replace("LET_GO", letGo!)] as [string, string, number, string]))))("flies on with the speed it had when a script lets it go %s, by %s, at %i frames a second", async (_how, _by, fps, body) => {
+    const script = moving(`if (gone) return; ${body}`);
+    const game = await play(kind, [block("crate", kind, [0, 50], "kinematic", [0.25, 0.25], { classId: "Mover" })], { ...script, source: `let gone = false;\n${script.source}` }, fps);
+    try {
+      game.run(0.9);
+      const held = game.runtime.getPhysicsSync()!.actorBodyVelocity("crate")!.linear.x;
+      game.run(0.2);
+      const from = game.place("crate"), { linear } = game.runtime.getPhysicsSync()!.actorBodyVelocity("crate")!;
+      // At 144 a step has two or three frames' way in turn.
+      expect([held / M, linear.x / M].map(Math.round)).toEqual(fps === 144 ? [expect.closeTo(3, -1), expect.closeTo(3, -1)] : [3, 3]);
+      game.run(0.5);
+      expect(game.place("crate").x - from.x).toBeCloseTo(linear.x / 2, -1);
+      expect(from.y - game.place("crate").y).toBeGreaterThan(M);
+    } finally { game.runtime.stop(); }
+  });
+
   // A Movement event runs inside the physics step: the body it moves goes there in that step and stays.
   it.each([[0.37, 0], [1, 0], [0.37, 1.13], [-0.83, 0.71], [1.5, -0.25]])("goes where a Movement event moves it, by %f and %f m, and no further", async (x, y) => {
     const hero = createActor("hero", "hero", { classId: "Hero", transform: { position: [0, 1.2 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "walk", classId: "MovementComponent", properties: {} }] as SerializedComponent[] });
