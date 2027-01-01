@@ -1,7 +1,7 @@
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
 import { navMeshRecastConfig } from "./recast-config";
 import { parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings";
-import { NavTileBuilder, tileBorderCells } from "./tile-builder";
+import { NavTileBuilder, tileBorderCells, type BuiltTile } from "./tile-builder";
 import { NavTileDemand, NavTileGrid, type NavTile, type NavTileLimits } from "./tile-grid";
 import { NavTileInput, type NavTileSource } from "./tile-input";
 import type { NavigationBackend } from "./types";
@@ -93,6 +93,21 @@ export class DynamicNavMesh {
   }
 
   private buildTile(tile: NavTile): void {
+    // Done whatever comes of it: a broken tile is not tried again until something near it changes, and stops no other.
+    this.grid.done(tile);
+    this.built++;
+    try {
+      const data = this.dataOf(tile);
+      if (data === "polygons") this.report("polygons", tile);
+      this.backend.putTile(tile.x, tile.z, data === "polygons" ? null : data);
+    } catch (error) {
+      // The ground it had is no longer the level's.
+      this.backend.putTile(tile.x, tile.z, null);
+      this.report("failed", tile, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private dataOf(tile: NavTile): BuiltTile {
     const { input, border } = this, { side } = this.grid;
     input.clear();
     let low = Infinity, high = -Infinity;
@@ -102,18 +117,7 @@ export class DynamicNavMesh {
       if (source.maxY > high) high = source.maxY;
       source.write(input, tile.x * side - border, tile.z * side - border, (tile.x + 1) * side + border, (tile.z + 1) * side + border);
     }
-    // Done whatever comes of it: a broken tile is not tried again until something near it changes, and stops no other.
-    this.grid.done(tile);
-    this.built++;
-    try {
-      const data = this.builder.build(input, tile.x, tile.z, low, high);
-      if (data === "polygons") this.report("polygons", tile);
-      this.backend.putTile(tile.x, tile.z, data === "polygons" ? null : data);
-    } catch (error) {
-      // The ground it had is no longer the level's.
-      this.backend.putTile(tile.x, tile.z, null);
-      this.report("failed", tile, error instanceof Error ? error.message : String(error));
-    }
+    return this.builder.build(input, tile.x, tile.z, low, high);
   }
 
   private report(fault: DynamicNavMeshFault, tile: NavTile | null, reason?: string): void {

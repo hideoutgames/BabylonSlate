@@ -199,6 +199,17 @@ describe("DynamicNavMesh", () => {
     expect(nav.closestPoint(at(1000, 300))).not.toBeNull();
   });
 
+  it("fails the tile of a source that cannot be read once, and builds it again without that source", () => {
+    const { nav, mesh, faults } = dynamic(), broken: NavTileSource = Object.assign(box(300, 300, 50, 50), { write: () => { throw new Error("no triangles"); } });
+    mesh.add(floor(130, 130, 500, 500));
+    mesh.add(broken);
+    for (let tick = 0; tick < 3; tick++) expect(() => mesh.build()).not.toThrow();
+    expect([mesh.built, mesh.waiting, faults]).toEqual([1, 0, ["failed 320, 320"]]);
+    mesh.remove(broken);
+    mesh.build();
+    expect(nav.closestPoint(at(300, 300))).not.toBeNull();
+  });
+
   it("takes away the ground of a tile that Detour takes no more", () => {
     const { nav, mesh, faults } = dynamic(), crate = box(300, 300, 100, 100);
     mesh.add(floor(130, 130, 500, 500));
