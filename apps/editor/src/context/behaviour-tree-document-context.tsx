@@ -30,7 +30,8 @@ import { classListLabels, walkAncestry } from "@haptic/editor-kit";
 import type { PaletteNode } from "@haptic/graph-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { asTree } from "../lib/behaviour-tree-graph-commit";
-import { classIdFromClassAsset, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
 import { folderPathLabel } from "../lib/content-browser-tree";
 import {
   useDocumentActions,
@@ -242,9 +243,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
   );
   // A new object per render would re-render every node through the graph context.
   const diagnostics = useShownGraphRows(workspaceDocumentId, documentPath);
-  const hasClass = useMemo(() => {
+  const classes = useMemo(() => {
     void registryEpoch;
-    return assetRegistry ? knownClassLookup(assetRegistry.list()) : undefined;
+    return assetRegistry ? behaviourTreeClasses(assetRegistry.list()) : undefined;
   }, [assetRegistry, registryEpoch]);
   const found = useMemo(
     () =>
@@ -254,9 +255,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
         graphId: workspaceDocumentId,
         blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
         blackboardKeyEntries: blackboardDocument?.keys,
-        hasClass,
+        classes,
       }),
-    [blackboardDocument, blackboardKeys, doc, documentPath, hasClass, workspaceDocumentId],
+    [blackboardDocument, blackboardKeys, classes, doc, documentPath, workspaceDocumentId],
   );
   const openClass = useCallback(
     (classId: string) => {

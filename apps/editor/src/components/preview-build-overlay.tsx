@@ -51,6 +51,8 @@ function sameNames(next: readonly string[] | undefined, previous: readonly strin
 
 export type PreviewBuildOverlayProps = {
   src: string;
+  /** What the Behaviour Tree Debugger calls a custom task, decorator or service, as the tree's editor does. */
+  treeClassTitle?: (classId: string) => string;
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
   onClose: () => void;
   /** Called after this iframe presentation has unmounted. */
@@ -69,6 +71,7 @@ export type PreviewBuildOverlayProps = {
 
 export function PreviewBuildOverlay({
   src,
+  treeClassTitle,
   iframeRef,
   onClose,
   onDetached,
@@ -476,6 +479,7 @@ export function PreviewBuildOverlay({
           if (!open) void execute("behaviourtreedebug off");
         }}
         trees={trees}
+        classTitle={treeClassTitle}
       />
     </div>
   );

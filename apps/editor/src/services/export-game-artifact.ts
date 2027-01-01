@@ -28,7 +28,8 @@ import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
 import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
-import { classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classParentLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
@@ -325,7 +326,7 @@ export async function exportProjectGameArtifact(
     ({ ...entry, message: entry.message.startsWith(`${name} ›`) ? entry.message : `${name}: ${entry.message}` });
   const included = [...reachableGuids].flatMap((guid) => assetByGuid.get(guid) ?? []);
   const includedByPath = new Map(included.map((asset) => [asset.path, asset.header]));
-  const trees = await behaviourTreeGameDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), knownClassLookup(list));
+  const trees = await behaviourTreeGameDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), behaviourTreeClasses(list));
   const content = [...reachableGuids].flatMap((guid) => {
     const asset = assetByGuid.get(guid);
     if (!asset || !CONTENT_DIAGNOSTIC_TYPES.has(asset.header.type)) return [];

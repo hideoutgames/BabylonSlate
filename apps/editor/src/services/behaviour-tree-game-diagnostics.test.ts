@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { HassetHeader } from "@haptic/assets";
+import type { HassetHeader, IndexedAsset } from "@haptic/assets";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
-import { knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
 import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
 
 const ASSETS = [
@@ -25,27 +25,46 @@ function contents(): Record<string, unknown> {
   };
 }
 
+const classAsset = (path: string, name: string, parentClass: string) =>
+  ({ path, header: { guid: path, type: "Class", name, parentClass, payload: {} } as unknown as HassetHeader }) as IndexedAsset;
+
 describe("behaviourTreeGameDiagnostics", () => {
   const read = async (_kind: string, path: string) => contents()[path];
 
   it("checks each tree against its Blackboard and names the tree's asset and tab", async () => {
-    expect((await behaviourTreeGameDiagnostics(ASSETS, read, () => true)).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
+    expect((await behaviourTreeGameDiagnostics(ASSETS, read, behaviourTreeClasses([]))).map((row) => [row.code, row.assetGuid, row.graphId, row.nodeId])).toEqual([
       ["bt.missing_blackboard_key", "assets/guard.hasset", "behaviour-tree:assets/guard.hasset", "task"],
     ]);
   });
 
   it("reports nothing for a clean tree", async () => {
-    expect(await behaviourTreeGameDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read, () => true)).toEqual([]);
+    expect(await behaviourTreeGameDiagnostics(ASSETS.filter((asset) => asset.header.guid !== "guard"), read, behaviourTreeClasses([]))).toEqual([]);
   });
 
   it("reports a tree's custom task whose Class the project lacks", async () => {
     const tree = createDefaultBehaviourTree("Dig");
     tree.nodes.find((node) => node.id === "task")!.classId = "BTTask_Dig";
     const assets = [{ path: "assets/dig.hasset", header: { guid: "dig", type: "BehaviourTree" } }];
-    const entry = (path: string) => ({ path, header: { guid: "task-class", type: "Class", name: "BTTask_Dig", payload: {} } as unknown as HassetHeader });
+    const entry = (path: string) => classAsset(path, "BTTask_Dig", "BTTask");
     const codes = async (classes: ReturnType<typeof entry>[]) =>
-      (await behaviourTreeGameDiagnostics(assets, async () => tree, knownClassLookup(classes))).map((row) => row.code);
+      (await behaviourTreeGameDiagnostics(assets, async () => tree, behaviourTreeClasses(classes))).map((row) => row.code);
     expect(await codes([])).toEqual(["bt.missing_class"]);
     expect(await codes([entry("assets/BTTask_Dig.class.hasset")])).toEqual([]);
+  });
+
+  /** The messages for the default tree with its task, a decorator and a service of these Classes. */
+  const messagesFor = async (classes: IndexedAsset[], [task, decorator, service]: readonly [string, string, string]) => {
+    const tree = createDefaultBehaviourTree("Guard");
+    Object.assign(tree.nodes.find((node) => node.id === "task")!, {
+      classId: task, children: ["gone"],
+      decorators: [{ id: "d", classId: decorator, abortMode: "none", properties: {} }], services: [{ id: "s", classId: service, intervalMs: 500, randomDeviationMs: 0, properties: {} }],
+    });
+    return (await behaviourTreeGameDiagnostics([ASSETS[0]!], async () => tree, behaviourTreeClasses(classes))).map((row) => row.message);
+  };
+
+  it("calls a custom node by its Class's name, as its editor does", async () => {
+    const messages = await messagesFor([classAsset("assets/Gate_c477a4.class.hasset", "日本 Gate", "BTTask"), classAsset("assets/Night_2.class.hasset", "Night", "BTDecorator"), classAsset("assets/Look.class.hasset", "Look", "BTService")],
+      ["Gate_c477a4", "Night_2", "Look"]);
+    expect(messages).toEqual([expect.stringMatching(/^日本 Gate is a task, so it cannot have children/), expect.stringMatching(/^日本 Gate lists a child that no longer exists/)]);
   });
 });
