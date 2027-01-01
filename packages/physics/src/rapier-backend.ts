@@ -32,9 +32,9 @@ import { sameAxisLocks } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
-import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./collider-validation";
+import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose, normalizePhysicsPoseInto } from "./collider-validation";
 import { colliderPairResponse } from "./collision-response";
-import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
+import { KeptRotation, KeptVector, UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
 import { characterLimits, CharacterSolver, keptFooting, TELEPORT_EPS, type CharacterFooting, type CharacterLimits } from "./character-solver";
 import { RapierCharacterQueries, shapeReach } from "./rapier-characters";
@@ -322,6 +322,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   /** Live colliders requiring JS narrowphase hooks (layers using bits 16..31 or non-zero `overlapMask`). */
   private customHookColliders = 0;
   private disposed = false;
+  /** A pose a command applies at once. */
+  private readonly poseScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
   private queriesDirty = false;
   /** Whether the last step simulated time: while none passes (time dilation 0) touching pairs do not hit again. */
   private timePassed = true;
@@ -517,22 +519,18 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   ): void {
     const record = this.bodies.get(bodyId);
     if (!record) return;
-    transform = normalizedPhysicsPose(transform);
+    const { position, rotation } = normalizePhysicsPoseInto(transform, this.poseScratch);
     for (const { desc, position: at, footing } of this.characters.values()) {
       if (desc.bodyId !== bodyId) continue;
-      if (Math.hypot(transform.position.x - at.x, transform.position.y - at.y) > TELEPORT_EPS) footing.grounded = false;
-      at.x = transform.position.x;
-      at.y = transform.position.y;
+      if (Math.hypot(position.x - at.x, position.y - at.y) > TELEPORT_EPS) footing.grounded = false;
+      at.x = position.x;
+      at.y = position.y;
     }
-    record.body.setTranslation(
-      { x: transform.position.x, y: transform.position.y },
-      true,
-    );
-    record.desc.transform = {
-      position: { ...transform.position, z: 0 },
-      rotation: { ...transform.rotation },
-    };
-    record.body.setRotation(quatToPlanarAngle(transform.rotation), true);
+    record.body.setTranslation(position, true);
+    const { position: p, rotation: r } = record.desc.transform;
+    p.x = position.x; p.y = position.y; p.z = 0;
+    r.x = rotation.x; r.y = rotation.y; r.z = rotation.z; r.w = rotation.w;
+    record.body.setRotation(quatToPlanarAngle(rotation), true);
     this.queriesDirty = true;
     if (options.velocity === "reset") {
       record.body.setLinvel({ x: 0, y: 0 }, true);
@@ -546,9 +544,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (!record) return;
     if (record.desc.motionType !== "kinematic")
       throw new Error("Only kinematic bodies accept motion targets");
-    const pose = normalizedPhysicsPose(transform);
-    record.body.setNextKinematicTranslation(pose.position);
-    record.body.setNextKinematicRotation(quatToPlanarAngle(pose.rotation));
+    const { position, rotation } = normalizePhysicsPoseInto(transform, this.poseScratch);
+    record.body.setNextKinematicTranslation(position);
+    record.body.setNextKinematicRotation(quatToPlanarAngle(rotation));
     this.markBodyAwake(record);
   }
 
