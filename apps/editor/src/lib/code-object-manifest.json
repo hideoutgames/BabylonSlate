@@ -57,7 +57,7 @@
     {"title":"Collision Friction","name":"collisionFriction","type":"Float"},
     {"title":"Sleep Threshold","name":"sleepThreshold","type":"Float"},
     {"title":"Sleep Delay","name":"sleepDelay","type":"Float"},
-    {"title":"Set Attach End To","name":"setAttachEndTo","type":"void","params":[{"name":"actor","type":"Actor"},{"name":"component","type":"ActorComponent"},{"name":"endPosition","type":"Vector3"}]},
+    {"title":"Set Attach End to","name":"setAttachEndTo","type":"void","params":[{"name":"actor","type":"Actor"},{"name":"component","type":"ActorComponent"},{"name":"endPosition","type":"Vector3"}]},
     {"title":"Get Attached Actor","name":"getAttachedActor","type":"Actor","params":[]},
     {"title":"Get Attached Component","name":"getAttachedComponent","type":"ActorComponent","params":[]}
   ]},

@@ -917,7 +917,7 @@ Class: `CableComponent`. See [Cable](../components/cable.md).
 | Collision Friction | `collisionFriction` | `Float` |
 | Sleep Threshold | `sleepThreshold` | `Float` |
 | Sleep Delay | `sleepDelay` | `Float` |
-| Set Attach End To | `setAttachEndTo(actor: Actor, component: ActorComponent, endPosition: Vector3)` | `void` |
+| Set Attach End to | `setAttachEndTo(actor: Actor, component: ActorComponent, endPosition: Vector3)` | `void` |
 | Get Attached Actor | `getAttachedActor()` | `Actor` |
 | Get Attached Component | `getAttachedComponent()` | `ActorComponent` |
 

@@ -998,7 +998,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Sleep Delay", typeId: "float", propertyKey: "sleepDelay" },
     ],
     functions: [
-      { name: "Set Attach End To", runtime: "setCableAttachEndTo", searchAliases: ["rope", "attach", "detach", "target", "grapple", "hook"],
+      { name: "Set Attach End to", runtime: "setCableAttachEndTo", searchAliases: ["rope", "attach", "detach", "target", "grapple", "hook"],
         description: "Attach the cable's end to an actor, or to a component of one, with End Position as the offset from it. With neither, the end lets go and hangs.",
         pins: [EXEC_IN, EXEC_OUT, { name: "actor", typeId: "object", typeClassId: "Actor", direction: "in", emptyIsValue: true },
           { name: "component", typeId: "object", typeClassId: "ActorComponent", direction: "in", emptyIsValue: true },

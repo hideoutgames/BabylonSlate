@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSET_TYPES, assetTypeLabel } from "@haptic/core";
 import { lowercaseShortPrepositions } from "@haptic/editor-kit";
 import { BT_COMPOSITE_CATALOG, BT_DECORATOR_CATALOG, BT_SERVICE_CATALOG, BT_TASK_CATALOG } from "@haptic/behaviour-tree";
+import { ENGINE_CLASS_SCRIPT_APIS } from "@haptic/object-model";
 import { PARTICLE_CATALOG } from "@haptic/particle-graph";
 import { allNodeDefinitions } from "@haptic/scripting-nodes";
 import { MATERIAL_CATALOG } from "@haptic/shader-graph";
@@ -29,6 +30,9 @@ function catalogNames(): { where: string; name: string }[] {
   }
   for (const entry of [...BT_COMPOSITE_CATALOG, ...BT_TASK_CATALOG, ...BT_DECORATOR_CATALOG, ...BT_SERVICE_CATALOG]) {
     add(`behaviour tree ${entry.classId}`, entry.title);
+  }
+  for (const api of ENGINE_CLASS_SCRIPT_APIS) {
+    for (const member of [api.variables, api.functions, api.dispatchers, api.events, api.nativeEvents, api.overridableFunctions].flatMap((list) => list ?? [])) add(`member of ${api.classId}`, member.name);
   }
   for (const type of ASSET_TYPES) add(`asset type ${type}`, assetTypeLabel(type));
   for (const category of [...PROJECT_CATEGORIES, ...ENGINE_CATEGORIES]) add(`settings ${category.id}`, category.label);

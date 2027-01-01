@@ -25,7 +25,7 @@ async function play(actors: SerializedActor[], id: string) {
 const at = (position: [number, number, number]) => ({ transform: { position, rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] } });
 const hook = { id: "hook", classId: "ActorComponent", properties: {}, transform: at([0, 5, 0]).transform };
 
-describe("Set Attach End To", () => {
+describe("Set Attach End to", () => {
   const scene = () => play([
     createActor("owner", "Owner", { classId: "Rig", components: [{ id: "rope", classId: "CableComponent", properties: { gravityScale: 0, numSegments: 2, attachEnd: false } }, { id: "own", classId: "ActorComponent", properties: {} }] }),
     createActor("crane", "Crane", { ...at([10, 0, 0]), components: [hook] }),
@@ -81,13 +81,13 @@ describe("Set Attach End To", () => {
     const crane = actor("crane"), own = component("owner", "own"), held = component("crane", "hook");
     call("setCableAttachEndTo", { actor: crane, component: held });
     call("setCableAttachEndTo", { actor: crane, component: own });
-    expect([attached(call), warnings()]).toEqual([["crane", "hook"], ["warning script.wrong_target: Set Attach End To got a component of another actor than Actor, so the Cable keeps its end. Leave Actor empty to use the component's own."]]);
+    expect([attached(call), warnings()]).toEqual([["crane", "hook"], ["warning script.wrong_target: Set Attach End to got a component of another actor than Actor, so the Cable keeps its end. Leave Actor empty to use the component's own."]]);
     call("setCableAttachEndTo", { actor: actor("owner") });
     runtime.getWorld().destroyActor("crane");
     runtime.tick();
     for (const given of [{ actor: crane }, { component: held }]) call("setCableAttachEndTo", given);
     expect(attached(call)).toEqual(["owner", null]);
-    expect(warnings().slice(1)).toEqual(Array(2).fill(expect.stringMatching(/^warning script\.destroyed_input: Set Attach End To got a destroyed actor or component/)));
+    expect(warnings().slice(1)).toEqual(Array(2).fill(expect.stringMatching(/^warning script\.destroyed_input: Set Attach End to got a destroyed actor or component/)));
     runtime.stop();
   });
 });
@@ -112,8 +112,9 @@ describe("Set Target Mesh", () => {
     runtime.stop();
   });
 
-  it("keeps its Mesh, with a warning, for one of another actor and a destroyed one", async () => {
+  it("keeps its Mesh, with a warning, for one of another actor, a destroyed one and what is no Mesh", async () => {
     const { runtime, commands, component, call, warnings } = await scene();
+    call("setDeformerTargetMesh", { mesh: component("owner", "cage") });
     const foreign = component("other", "foreign");
     call("setDeformerTargetMesh", { mesh: foreign });
     runtime.getWorld().destroyActor("other");
@@ -121,6 +122,7 @@ describe("Set Target Mesh", () => {
     call("setDeformerTargetMesh", { mesh: foreign });
     runtime.tick();
     expect([deformed(commands), warnings()]).toEqual([["body"], [
+      "warning script.wrong_target: Set Target Mesh got something that is no Mesh, so the Deformer keeps its own. Give it a Mesh of its actor, or None to deform none.",
       "warning script.wrong_target: Set Target Mesh got a Mesh of another actor, so the Deformer keeps its own. A Deformer deforms a Mesh of its own actor.",
       "warning script.destroyed_input: Set Target Mesh got a destroyed Mesh, so the Deformer keeps its own. Check it with Is Valid, or give it None to deform none."]]);
     runtime.stop();

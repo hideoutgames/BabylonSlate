@@ -54,10 +54,10 @@ export function componentTargetFunction(
       return {};
     }
     if (!(actor instanceof Actor) || actor.destroyed || target?.destroyed) {
-      return refuse("Set Attach End To got a destroyed actor or component, so the Cable keeps its end. Check it with Is Valid, or give it None to let the end go.", DESTROYED_INPUT);
+      return refuse("Set Attach End to got a destroyed actor or component, so the Cable keeps its end. Check it with Is Valid, or give it None to let the end go.", DESTROYED_INPUT);
     }
-    if (target && target.owner !== actor) return refuse("Set Attach End To got a component of another actor than Actor, so the Cable keeps its end. Leave Actor empty to use the component's own.");
-    if (actor.sceneLayerId) return refuse("Set Attach End To got an actor of a Scene Layer, which a Cable cannot reach, so it keeps its end.");
+    if (target && target.owner !== actor) return refuse("Set Attach End to got a component of another actor than Actor, so the Cable keeps its end. Leave Actor empty to use the component's own.");
+    if (actor.sceneLayerId) return refuse("Set Attach End to got an actor of a Scene Layer, which a Cable cannot reach, so it keeps its end.");
     const offset = vec3Arg(args.endPosition);
     writeProperties(host, component, { targetActorId: actor.guid, targetComponentId: target?.guid ?? "", endPosition: offset, attachEnd: true });
     return {};
@@ -70,7 +70,8 @@ export function componentTargetFunction(
     }
     if (name !== "setDeformerTargetMesh") return undefined;
     const mesh = asActorComponent(args.mesh);
-    if (mesh?.destroyed || args.mesh != null && mesh?.classId !== "MeshComponent") {
+    if (args.mesh != null && mesh?.classId !== "MeshComponent") return refuse("Set Target Mesh got something that is no Mesh, so the Deformer keeps its own. Give it a Mesh of its actor, or None to deform none.");
+    if (mesh?.destroyed) {
       return refuse("Set Target Mesh got a destroyed Mesh, so the Deformer keeps its own. Check it with Is Valid, or give it None to deform none.", DESTROYED_INPUT);
     }
     if (mesh && mesh.owner !== component.owner) return refuse("Set Target Mesh got a Mesh of another actor, so the Deformer keeps its own. A Deformer deforms a Mesh of its own actor.");
