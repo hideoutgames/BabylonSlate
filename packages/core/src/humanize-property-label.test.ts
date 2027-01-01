@@ -117,7 +117,7 @@ describe("humanizePropertyLabel", () => {
 
 describe("formatEventMemberName", () => {
   it.each(["x2UI", "p1HP", "connect p2P", "send a0ID", "On p1UI", "x64OS", "on2FA", "HPÄsZ", "Event event to door", "Open Door_2", "Player 1HP"])(
-    "gives a name it has formatted back as it is, so an event and its Calls keep one name: %s", (typed) => {
+    "gives a name it has formatted back as it is, so confirming it renames nothing: %s", (typed) => {
       const name = formatEventMemberName(typed);
       expect(formatEventMemberName(name)).toBe(name);
     });
