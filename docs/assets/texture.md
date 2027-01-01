@@ -47,7 +47,7 @@ A model imported by an earlier version of Haptic has every image on Albedo. Its 
 
 **Area Light Emission** prepares the Texture for a textured [Rectangular Area Light](../components/area-rect-light.md). Picking the Texture as a light's **Emission Texture** prepares it automatically (the state shows **Preparing**), or choose **Prepare Emission**; **Cancel** stops a preparation you started here. Prepared data is saved with the asset and included in game exports.
 
-A cube Texture's Inspector shows its container, encoding, face size and roughness mip levels. To light a scene with it, set **Environment Source** to **Texture** in the scene's settings and pick it in **Environment Texture**.
+A cube Texture's Inspector shows its container, encoding, face size and roughness mip levels. To light a scene with it, set **Environment Source** to **Texture** in the scene's settings and pick it in **Environment Texture**. To show it on a surface, pick it on a [Cube Texture Sample](../scripting/material/cube-texture-sample.md) in a Material.
 
 A Texture imported from an HDR panorama shows **DDS** and **Linear RGBA16F** and keeps the panorama, so its **Face Size** stays editable:
 

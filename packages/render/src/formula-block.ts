@@ -12,17 +12,17 @@ export interface FormulaHelper { name: string; source: string }
 /** A node that is one formula, in whichever stage reads it. */
 export class FormulaBlock extends NodeMaterialBlock {
   private readonly formula: Formula;
-  private readonly helper: FormulaHelper | undefined;
+  private readonly helpers: readonly FormulaHelper[];
   constructor(
     name: string,
     inputs: Readonly<Record<string, NodeMaterialBlockConnectionPointTypes>>,
     output: NodeMaterialBlockConnectionPointTypes,
     formula: Formula,
-    helper?: FormulaHelper,
+    helpers: FormulaHelper | readonly FormulaHelper[] = [],
   ) {
     super(name, NodeMaterialBlockTargets.Neutral);
     this.formula = formula;
-    this.helper = helper;
+    this.helpers = [helpers].flat();
     for (const [pin, type] of Object.entries(inputs)) this.registerInput(pin, type);
     // Its variable takes this name, and `out` is a word GLSL keeps for itself.
     this.registerOutput("result", output);
@@ -31,7 +31,7 @@ export class FormulaBlock extends NodeMaterialBlock {
   override getClassName(): string { return "FormulaBlock"; }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    if (this.helper) state._emitFunction(this.helper.name, `${this.helper.source}\n`, `// ${this.name}`);
+    for (const { name, source } of this.helpers) state._emitFunction(name, `${source}\n`, `// ${this.name}`);
     state.compilationString += `${state._declareOutput(this.output)} = ${this.formula(...this._inputs.map((input) => input.associatedVariableName))};\n`;
     return this;
   }

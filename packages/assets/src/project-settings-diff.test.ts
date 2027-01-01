@@ -116,7 +116,7 @@ describe("diffProjectVersions", () => {
     const edited = applyScalabilityPatch(low, { ...qualitySettingPatch("resolution", { scale: 1 }), ...qualitySettingPatch("textures", { byteBudget: 512 * 1024 ** 2 }), ...qualitySettingPatch("shadows", { reflections: true }) });
     const at = (exportScalability: unknown) => manifest({ settings: { exportScalability } });
     const label = (name: string) => `Packaged Scalability › ${name}`;
-    const groups = ["Shadows", "Resolution", "Textures", "Geometry", "Water", "Post-Processing", "Lighting"];
+    const groups = ["Shadows", "Resolution", "Textures", "Materials", "Geometry", "Water", "Post-Processing", "Lighting"];
     expect(changes(diff(at(null), at(low)))).toEqual(groups.map((group) => ["export", label(`${group} Quality`), "This Device", "Low"]));
     // One group alone: the rest follow the packaging device in both.
     expect(changes(diff(at(null), at({ quality: { water: low.quality.water } })))).toEqual([["export", label("Water Quality"), "This Device", "Low"]]);

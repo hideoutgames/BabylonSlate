@@ -78,6 +78,7 @@ import { requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
 import {
   lowerMaterialDocument,
+  usesMaterialAttributes,
   validateMaterialDocument,
   materializeMaterialInstances,
   normalizeMaterialDocument,
@@ -1063,6 +1064,14 @@ describe("FeatureTest starter", () => {
         .filter((row) => row.code === "material.ignoredInput")
         .map((row) => `${registry.getByGuid(guid)?.path}: ${row.message}`));
     expect(ignoredInputs).toEqual([]);
+    // Material Attributes: each of their nodes, on a Material in view whose function takes a surface and returns one.
+    const attributes = [...materials].filter(([, material]) => usesMaterialAttributes(material)), used = attributes.flatMap(([, material]) => material.nodes);
+    const called = used.flatMap(({ properties }) => typeof properties.functionGuid === "string" ? [functions[properties.functionGuid]!] : []);
+    expect([...new Set([...used, ...called.flatMap(({ nodes }) => nodes)].map(({ type }) => type).filter((type) => type.startsWith("attributes.")))].sort())
+      .toEqual(["attributes.blend", "attributes.break", "attributes.make", "attributes.set"]);
+    expect(called.some(({ inputs, outputs }) => [inputs, outputs].every((pins) => pins.some(({ type }) => type === "attributes")))).toBe(true);
+    const meshMaterials = new Set((await sceneDocuments()).flatMap(({ actors }) => actors).flatMap(({ components }) => components.map(({ properties }) => properties.materialGuid)));
+    expect(attributes.some(([guid]) => meshMaterials.has(guid))).toBe(true);
     // Every Material domain is showcased, and the Decal domain in every Blend Mode, lit and unlit.
     expect([...new Set([...materials.values()].map((material) => material.domain))].sort())
       .toEqual(["decal", "landscape", "particle", "portal", "postProcess", "surface", "text", "ui"]);
@@ -1157,6 +1166,18 @@ describe("FeatureTest starter", () => {
     expect(document.settings.exportScalability).toEqual(FEATURE_TEST_EXPORT_SCALABILITY);
     const device = applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("ultra"));
     expect(overallQualityLabel(resolveRenderingQuality(packagedScalability(document.settings.exportScalability, device)))).toBe("medium");
+  });
+
+  it("shows Scalability's Materials group: a Material in view draws less at Low", async () => {
+    const asset = reopened.registry!.list().find(({ header }) => header.type === "Material" && header.name === "FT_MatNoiseMasked")!;
+    const material = normalizeMaterialDocument(await reopened.loadDocument("material", asset.path));
+    const nodesAt = (quality: "low" | "medium") => {
+      const lowered = lowerMaterialDocument(material, { quality });
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      return lowered.plan.operations.map(({ nodeType }) => nodeType);
+    };
+    expect(nodesAt("medium")).toContain("color.gradient");
+    expect(nodesAt("low")).not.toContain("color.gradient");
   });
 
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {

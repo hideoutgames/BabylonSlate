@@ -76,6 +76,13 @@ export type CodegenContext = {
    * function Output) goes on from here.
    */
   joinOutput?(fork: string): void;
+  /**
+   * A latent node with one output that waits while the other goes on, each as an output of a Sequence does (a Tween's
+   * Completed beside its Out): `expression` is evaluated now and must `yield` something that does not end in this step;
+   * `waited`'s chain runs once it is true. `now`'s chain runs after the node has started. Nothing runs after the node.
+   * Without a subject input only `now` runs.
+   */
+  waitBeside?(expression: string, waited: string, now: string): void;
   /** Ends the function with this object of outputs, from inside a started chain too. */
   returnValue?(expression: string): void;
   /**
@@ -249,6 +256,11 @@ export type NodeDefinition = {
    * returns this, so Get Actor Scale reads 1 on every axis rather than 0.
    */
   emptySubjectOutputs?: Readonly<Record<string, unknown>>;
+  /**
+   * Its code runs for an empty or destroyed subject too, after the report, and copes with it. For a node that waits: a
+   * Tween without its Target is over in the next tick, where a skipped wait would let a loop run on within the step.
+   */
+  runsWithoutSubject?: true;
   /**
    * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
    * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,

@@ -204,7 +204,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
     expect(custom.rendering).toMatchObject({ width: 300, height: 180, scalingLevel: 1 / 0.75 });
     expect(custom.scalability?.effective).toMatchObject({ frameCap: 24, render: {
       width: 400, height: 240, customResolution: true, blackBars: true,
-      quality: { resolution: { scale: 0.75 }, lighting: { localLightMode: "manual", maxLocalLights: 3 }, textures: { lodBias: 1, anisotropy: 2, byteBudget: 128 * 1024 ** 2 }, geometry: { autoLod: false, lodDistanceScale: 2 }, postprocessing: { resolutionScale: 0.5, antiAliasingQuality: "low" } },
+      quality: { resolution: { scale: 0.75 }, lighting: { localLightMode: "manual", maxLocalLights: 3 }, textures: { lodBias: 1, anisotropy: 2, byteBudget: 128 * 1024 ** 2 }, materials: { qualitySwitch: "high" }, geometry: { autoLod: false, lodDistanceScale: 2 }, postprocessing: { resolutionScale: 0.5, antiAliasingQuality: "low" } },
       antiAliasing: { method: "off" }, occlusionCulling: false,
       shadows: { enabled: false, distance: 8000, fadeFraction: 0.2, mapSize: 512, cascades: 1, filterQuality: "low", autoBias: false, depthBias: 0.002, normalBias: 1, localLightMode: "manual", maxLocalLights: 1, localMapSize: 256 },
       effects: { exposure: 1.5, contrast: 1.2, vignette: { enabled: true, weight: 1.1, color: [0.2, 0.1, 0.3] } },
@@ -244,7 +244,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
 });
 
 const PACKAGED: Record<Exclude<QualityGroup, "resolution">, QualityLevel> = {
-  shadows: "ultra", textures: "high", geometry: "medium", water: "low", postprocessing: "high", lighting: "ultra",
+  shadows: "ultra", textures: "high", materials: "low", geometry: "medium", water: "low", postprocessing: "high", lighting: "ultra",
 };
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 for (const [device, userAgent, touchPoints] of [

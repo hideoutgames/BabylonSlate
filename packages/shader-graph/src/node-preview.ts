@@ -1,3 +1,5 @@
+import { withoutAttributes } from "./material-attributes";
+import { isNumericType } from "./types";
 import { terminalNodeTypeFor } from "./catalog";
 import type { MaterialDocument, MaterialGraphNode } from "./document";
 import { createTypeResolver, type TypeResolverOptions } from "./resolve";
@@ -15,8 +17,8 @@ export interface MaterialNodePreviewOutput {
 }
 
 /**
- * The outputs of a node that **Preview Node** can show: every numeric output, in pin order. A Texture
- * output is not a colour, and output nodes have no outputs, so both give none.
+ * The outputs of a node that **Preview Node** can show: every numeric output, in pin order. A Texture or Material
+ * Attributes output is not a colour, and output nodes have no outputs, so both give none.
  */
 export function materialNodePreviewOutputs(
   document: MaterialDocument,
@@ -26,7 +28,7 @@ export function materialNodePreviewOutputs(
   if (!document.nodes.some((node) => node.id === nodeId)) return [];
   const resolver = createTypeResolver(document, { functions: options.functions });
   return (resolver.definitionOf(nodeId)?.outputs ?? [])
-    .filter((pin) => (resolver.outputType(nodeId, pin.id) ?? pin.type.kind) !== "texture")
+    .filter((pin) => { const type = resolver.outputType(nodeId, pin.id) ?? pin.type.kind; return isNumericType(type) || type === "generic" || type === "wildcard"; })
     .map((pin) => ({ pinId: pin.id, name: pin.name }));
 }
 
@@ -64,7 +66,7 @@ export function materialNodePreviewDocument(
     blendMode: "opaque",
     nodes: [
       ...document.nodes.map((node) => node.id === terminal.id
-        ? { ...node, properties: Object.fromEntries(Object.entries(node.properties).filter(([key]) => !key.startsWith("default:"))) }
+        ? { ...node, properties: Object.fromEntries(Object.entries(withoutAttributes(node.properties)).filter(([key]) => !key.startsWith("default:"))) }
         : node),
       { id: split, type: "vector.split", position: source.position, properties: {} },
       { id: combine, type: "vector.combine", position: source.position, properties: {} },

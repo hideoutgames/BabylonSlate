@@ -341,11 +341,14 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.appendVector` | An Append Vector joins more than 4 channels. Take fewer with **Component Mask** or **Swizzle** first. |
 | `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
 | `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
+| `material.space` | A Vector Transform uses a space that this Material does not have. Choose World or View. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |
 | `material.parameter.duplicateName` | Two parameters share a name. Rename one of them. |
+| `material.staticSwitch.value` | A Static Switch is given a value that can change, but it chooses while the Material compiles. Type a number or connect a Float, or use **Select** instead. |
 | `material.reroute.missingName` | A Named Reroute has no name. Name it. |
+| `material.sceneColorBlend` | **Scene Color** is in an Opaque or Masked Surface Material, which nothing shows through. Set the **Blend Mode** to Translucent, Additive or Multiply. |
 | `material.reroute.duplicateName` | Two Named Reroutes share a name. Rename one of them. |
 | `material.reroute.missingDeclaration` | A node reads a Named Reroute that is gone. Choose another one, or delete the node. |
 | `material.reroute.selfUse` | A Named Reroute uses itself. Remove the wire that leads back to it. |

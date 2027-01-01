@@ -54,6 +54,29 @@ describe("RuntimeMaterialParameters authoring boundary", () => {
     expect(parameters.captureOverrides(component.getVariable("materialObject") as MaterialObject)).toEqual({});
   });
 
+  it("keeps a cube and a picture apart: in what it starts with, takes, captures and resets", () => {
+    const glass: MaterialParameterCatalog = { surface: { ...catalog.surface!, cubeParameters: ["Sky"],
+      parameters: { ...catalog.surface!.parameters, Sky: { kind: "texture", textureAssetGuid: "day" }, Image: { kind: "texture", textureAssetGuid: "wood" } } } };
+    const { component, material } = fixture();
+    component.materialInstance = { materialGuid: "surface", parameters: { Sky: { kind: "texture", textureAssetGuid: "night" }, Image: { kind: "texture", textureAssetGuid: "night" } } };
+    const parameters = new RuntimeMaterialParameters(glass, ["wood"], ["day", "night"]);
+    const values = () => ["Sky", "Image"].map((name) => parameters.get(material, name, "texture")?.kind === "texture" && (parameters.get(material, name, "texture") as { textureAssetGuid: string }).textureAssetGuid);
+    expect(values()).toEqual(["night", "wood"]);
+    expect([parameters.takesCube(material, "Sky"), parameters.takesCube(material, "Image"), parameters.takesCube(material, "Gone")]).toEqual([true, false, false]);
+    for (const [name, guid] of [["Sky", "wood"], ["Image", "day"]] as const) {
+      expect(parameters.refusedTextureKind(material, name, guid)).toContain(guid);
+      expect(parameters.set(material, name, { kind: "texture", textureAssetGuid: guid })).toBe(false);
+    }
+    expect(values()).toEqual(["night", "wood"]);
+    // A Texture that is not loaded is no wrong kind.
+    expect(parameters.refusedTextureKind(material, "Sky", "gone")).toBeNull();
+    expect(parameters.captureOverrides(material)).toEqual({ Sky: { kind: "texture", textureAssetGuid: "night" } });
+    expect(parameters.seed(material, { Sky: { kind: "texture", textureAssetGuid: "wood" } })).toBe(false);
+    expect(parameters.seed(material, { Sky: { kind: "texture", textureAssetGuid: "day" } })).toBe(true);
+    expect(parameters.resetValue(material, "Sky", "texture")).toEqual({ kind: "texture", textureAssetGuid: "day" });
+    expect(parameters.set(material, "Sky", { kind: "texture", textureAssetGuid: null })).toBe(true);
+  });
+
   it("keeps session values for an unchanged definition and rebuilds a changed one from the replacement catalog", () => {
     const { material } = fixture();
     const sibling = fixture().component;

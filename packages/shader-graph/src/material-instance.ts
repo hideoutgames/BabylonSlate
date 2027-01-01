@@ -8,14 +8,20 @@ import {
   type MaterialDocument,
   type MaterialPreviewSettings,
 } from "./document";
-import { isMaterialParameterNode, materialParameterName } from "./parameters";
+import { isMaterialParameterNode, materialParameterKind, materialParameterName } from "./parameters";
 
 /** Parent chains deeper than this are rejected as authoring mistakes. */
 export const MATERIAL_INSTANCE_MAX_DEPTH = 16;
 
 /**
- * A Material Instance reuses its parent's compiled shader and only replaces
- * root parameter values. Parents may be Materials or other instances.
+ * What an Instance sets of one parameter. A Static Switch Parameter's choice is made while the Material compiles, so only
+ * an Instance has it: no component, script or pass can set it (`MaterialParameterValue`).
+ */
+export type MaterialInstanceOverride = MaterialParameterValue | { kind: "staticSwitch"; value: boolean };
+
+/**
+ * A Material Instance replaces root parameter values of its parent, and reuses its compiled shader unless it makes
+ * another choice at a Static Switch Parameter. Parents may be Materials or other instances.
  */
 export interface MaterialInstanceDocument {
   kind: "materialInstance";
@@ -27,7 +33,7 @@ export interface MaterialInstanceDocument {
    */
   domain: MaterialDomain;
   /** Parameter name to value; names or kinds the parent lacks are ignored. */
-  overrides: Record<string, MaterialParameterValue>;
+  overrides: Record<string, MaterialInstanceOverride>;
   preview: MaterialPreviewSettings;
 }
 
@@ -43,7 +49,7 @@ export type MaterialInstanceResolution =
       rootGuid: string;
       root: MaterialDocument;
       /** Merged overrides; nearer instances win. */
-      overrides: Record<string, MaterialParameterValue>;
+      overrides: Record<string, MaterialInstanceOverride>;
     }
   | {
       ok: false;
@@ -77,6 +83,16 @@ export function createDefaultMaterialInstanceDocument(
   };
 }
 
+/** Valid overrides in their saved order, Static Switch Parameters' included. */
+function normalizeMaterialInstanceParameters(value: unknown): Record<string, MaterialInstanceOverride> {
+  const values = normalizeMaterialParameterOverrides(value);
+  return Object.fromEntries(Object.entries(asRecord(value)).flatMap(([name, raw]): [string, MaterialInstanceOverride][] => {
+    const { kind, value: choice } = asRecord(raw);
+    if (kind === "staticSwitch" && typeof choice === "boolean" && name.trim()) return [[name, { kind, value: choice }]];
+    return values[name] ? [[name, values[name]]] : [];
+  }));
+}
+
 export function normalizeMaterialInstanceDocument(
   value: unknown,
   fallbackName = "Material Instance",
@@ -88,7 +104,7 @@ export function normalizeMaterialInstanceDocument(
     name: typeof record.name === "string" && record.name.trim() ? record.name : fallbackName,
     parentGuid: parent || null,
     domain: parseMaterialDomain(record.domain),
-    overrides: normalizeMaterialParameterOverrides(record.overrides),
+    overrides: normalizeMaterialInstanceParameters(record.overrides),
     preview: normalizeMaterialPreviewSettings(record.preview),
   };
 }
@@ -99,7 +115,7 @@ export function resolveMaterialInstance(
   lookup: (guid: string) => MaterialSource | null,
 ): MaterialInstanceResolution {
   const chain: string[] = [];
-  const layers: Array<Record<string, MaterialParameterValue>> = [];
+  const layers: Array<Record<string, MaterialInstanceOverride>> = [];
   let current: string | null = guid;
   while (current) {
     if (chain.includes(current)) {
@@ -112,7 +128,7 @@ export function resolveMaterialInstance(
     const source = lookup(current);
     if (!source) break;
     if (source.kind === "material") {
-      const overrides: Record<string, MaterialParameterValue> = {};
+      const overrides: Record<string, MaterialInstanceOverride> = {};
       for (const layer of [...layers].reverse()) Object.assign(overrides, layer);
       return { ok: true, chain, rootGuid: current, root: source.document, overrides };
     }
@@ -122,19 +138,19 @@ export function resolveMaterialInstance(
   return { ok: false, code: "materialInstance.missingParent", message: "This Material Instance does not lead to a Material: a Parent is missing. Choose another Parent in the Inspector.", chain };
 }
 
-function sameKind(node: { type: string }, value: MaterialParameterValue): boolean {
-  return node.type === `param.${value.kind}`;
+function sameKind(node: { type: string }, value: MaterialInstanceOverride): boolean {
+  return materialParameterKind(node.type) === value.kind;
 }
 
 /**
- * The root Material with its parameter defaults replaced. The graph, and so the
- * generated shader, is unchanged: renderers share the root's GPU program and
- * only upload different uniform values and textures.
+ * The root Material with its parameter defaults replaced. The graph, and so the generated shader, is unchanged:
+ * renderers share the root's GPU program and only upload different uniform values and textures. An Instance that turns a
+ * Static Switch Parameter lowers to another plan, whose program it shares with every other of the same choices.
  */
 export function materializeMaterialInstance(
   root: MaterialDocument,
   rootGuid: string,
-  overrides: Readonly<Record<string, MaterialParameterValue>>,
+  overrides: Readonly<Record<string, MaterialInstanceOverride>>,
   instance?: Pick<MaterialInstanceDocument, "name" | "preview">,
 ): MaterialDocument {
   return {
@@ -148,6 +164,7 @@ export function materializeMaterialInstance(
       if (!value || !sameKind(node, value)) return node;
       const properties = { ...node.properties };
       if (value.kind === "texture") properties.textureGuid = value.textureAssetGuid;
+      else if (value.kind === "staticSwitch") properties.value = value.value;
       else properties.value = value.kind === "float" ? [value.value] : [...value.value];
       return { ...node, properties };
     }),

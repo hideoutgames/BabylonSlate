@@ -267,15 +267,15 @@ export function importedGltfMaterial(
   const emission = Array.isArray(source.emissiveFactor) ? source.emissiveFactor : [];
   const strength = number(record(extensions.KHR_materials_emissive_strength).emissiveStrength, 1);
   channel("emissive", [0, 1, 2].map((i) => number(emission[i], 0) * strength), texel(sample("emission", source.emissiveTexture, "color"), "rgb"));
-  // glTF occlusion darkens only indirect light, which is what Environment Influence scales.
-  const occlusion = ignored.has("environmentInfluence") ? null : sample("occlusion", source.occlusionTexture, "data");
+  // glTF occlusion darkens only indirect light, as Ambient Occlusion does.
+  const occlusion = ignored.has("ambientOcclusion") ? null : sample("occlusion", source.occlusionTexture, "data");
   if (occlusion) {
     const strength = add("occlusion-strength", "math.mix", {
       [materialPinDefaultPropertyKey("a")]: [1],
       [materialPinDefaultPropertyKey("alpha")]: [number(record(source.occlusionTexture).strength, 1)],
     });
     wire(occlusion, "r", strength, "b");
-    wire(strength, "out", "output", "environmentInfluence");
+    wire(strength, "out", "output", "ambientOcclusion");
   }
   const normal = sample("normal", source.normalTexture, "data");
   if (normal) {

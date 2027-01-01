@@ -42,10 +42,13 @@ const same = (left: MaterialParameterValue, right: MaterialParameterValue | unde
     : left.kind === "texture" ? left.textureAssetGuid === (right as typeof left).textureAssetGuid
       : left.value.length === (right as typeof left).value.length && left.value.every((channel, index) => Object.is(channel, (right as typeof left).value[index])));
 
+/** Whether the texture parameter `name` takes a cube: a Cube Texture Parameter's does, and a Texture Parameter's takes none. */
+const takesCube = (definition: Definition, name: string): boolean => definition.cubeParameters?.includes(name) === true;
+
 const sameDefinition = (left: Definition, right: Definition): boolean => {
   if (left.domain !== right.domain || left.planHash !== right.planHash) return false;
   const names = Object.keys(left.parameters);
-  return names.length === Object.keys(right.parameters).length &&
+  return names.length === Object.keys(right.parameters).length && String(left.cubeParameters) === String(right.cubeParameters) &&
     names.every((name) => equal(left.parameters[name]!, right.parameters[name]));
 };
 
@@ -53,18 +56,27 @@ const sameDefinition = (left: Definition, right: Definition): boolean => {
 export class RuntimeMaterialParameters {
   private catalog: MaterialParameterCatalog;
   private textures: ReadonlySet<string>;
+  private cubes: ReadonlySet<string>;
   private readonly states = new WeakMap<MaterialInstanceObject, State>();
   constructor(
     catalog: MaterialParameterCatalog | undefined,
     textures: readonly string[] | undefined,
+    cubes?: readonly string[],
   ) {
     this.catalog = normalizeMaterialParameterCatalog(catalog);
     this.textures = new Set(textures);
+    this.cubes = new Set(cubes);
   }
 
   /** Loaded catalog admission for an assignment of that domain (a surface by default); never accepts made-up assets. */
   acceptsAssignment(assetGuid: string, domain: "surface" | "postProcess" = "surface"): boolean {
     return Object.hasOwn(this.catalog, assetGuid) && this.catalog[assetGuid]!.domain === domain;
+  }
+
+  /** Whether the texture parameter `name` takes cubes, and only those. */
+  takesCube(material: MaterialInstanceObject, name: string): boolean {
+    const state = this.state(material);
+    return !!state && takesCube(state.definition, name);
   }
 
   revision(material: MaterialInstanceObject): number { return this.state(material)?.revision ?? -1; }
@@ -79,13 +91,14 @@ export class RuntimeMaterialParameters {
    * session values; a changed one rebuilds each material's defaults and values
    * from the new definition on next use.
    */
-  replaceCatalog(catalog: MaterialParameterCatalog | undefined, textures: readonly string[] | undefined): void {
+  replaceCatalog(catalog: MaterialParameterCatalog | undefined, textures: readonly string[] | undefined, cubes?: readonly string[]): void {
     const previous = this.catalog;
     this.catalog = Object.fromEntries(Object.entries(normalizeMaterialParameterCatalog(catalog)).map(([guid, definition]) => {
       const kept = Object.hasOwn(previous, guid) ? previous[guid]! : undefined;
       return [guid, kept && sameDefinition(kept, definition) ? kept : definition];
     }));
     this.textures = new Set(textures);
+    this.cubes = new Set(cubes);
   }
 
   accepts(
@@ -95,7 +108,16 @@ export class RuntimeMaterialParameters {
   ): boolean {
     const state = this.state(material);
     const expected = state?.defaults.get(name);
-    return !!expected && this.valid(value) && expected.kind === value.kind;
+    return !!expected && this.valid(state!.definition, name, value) && expected.kind === value.kind;
+  }
+
+  /** Why a loaded Texture cannot be set on a texture parameter: one takes cubes and the other takes none. Null where it can, or where there is no such parameter. */
+  refusedTextureKind(material: MaterialInstanceObject, name: string, guid: string): string | null {
+    const state = this.state(material);
+    if (state?.defaults.get(name)?.kind !== "texture") return null;
+    const cube = takesCube(state.definition, name);
+    if (!(cube ? this.textures : this.cubes).has(guid)) return null;
+    return cube ? `The parameter "${name}" takes cube Textures only, and Texture ${guid} is not one` : `The parameter "${name}" takes no cube Textures, and Texture ${guid} is one`;
   }
 
   get(
@@ -158,7 +180,7 @@ export class RuntimeMaterialParameters {
     const state = this.state(material);
     if (!state) return null;
     const assetDefaults = this.catalog[material.materialAssetGuid]!.parameters;
-    if ([...state.values].some(([name, value]) => assetDefaults[name]?.kind !== value.kind || !this.valid(value))) return null;
+    if ([...state.values].some(([name, value]) => assetDefaults[name]?.kind !== value.kind || !this.valid(state.definition, name, value))) return null;
     return Object.fromEntries([...state.values]
       .filter(([name, value]) => state.authoredNames?.has(name) || !equal(value, assetDefaults[name]))
       .map(([name, value]) => [name, copy(value)]));
@@ -169,8 +191,8 @@ export class RuntimeMaterialParameters {
     name: string,
     kind: MaterialParameterValue["kind"],
   ): MaterialParameterValue | null {
-    const value = this.state(material)?.defaults.get(name);
-    return value?.kind === kind && this.valid(value) ? copy(value) : null;
+    const state = this.state(material), value = state?.defaults.get(name);
+    return value?.kind === kind && this.valid(state!.definition, name, value) ? copy(value) : null;
   }
 
   hasPostProcessDefinition(material: PostProcessMaterialObject): boolean {
@@ -180,12 +202,12 @@ export class RuntimeMaterialParameters {
     );
   }
 
-  private valid(value: MaterialParameterValue): boolean {
+  private valid(definition: Definition, name: string, value: MaterialParameterValue): boolean {
     if (!value || typeof value !== "object") return false;
     if (value.kind === "texture")
       return (
         value.textureAssetGuid === null ||
-        this.textures.has(value.textureAssetGuid)
+        (takesCube(definition, name) ? this.cubes : this.textures).has(value.textureAssetGuid)
       );
     return isFiniteMaterialParameterValue(value);
   }
@@ -217,10 +239,10 @@ export class RuntimeMaterialParameters {
         ? authored[name]
         : undefined;
       const value =
-        override?.kind === fallback.kind && this.valid(override)
+        override?.kind === fallback.kind && this.valid(definition, name, override)
           ? override
           : fallback;
-      if (override?.kind === fallback.kind && this.valid(override)) (authoredNames ??= new Set()).add(name);
+      if (override?.kind === fallback.kind && this.valid(definition, name, override)) (authoredNames ??= new Set()).add(name);
       // An unavailable default must not remove the declared parameter: a later
       // valid texture assignment can recover it, while reset remains rejected.
       defaults.set(name, copy(value));
@@ -233,7 +255,7 @@ export class RuntimeMaterialParameters {
       defaults,
       values: new Map(
         [...defaults]
-          .filter(([, value]) => this.valid(value))
+          .filter(([name, value]) => this.valid(definition, name, value))
           .map(([name, value]) => [name, copy(value)]),
       ),
     };

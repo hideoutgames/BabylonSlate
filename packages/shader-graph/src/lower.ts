@@ -1,9 +1,11 @@
 import { APPEND_VECTOR_TYPE } from "./append-vector";
-import { fnv1a } from "@haptic/core";
+import { fnv1a, type QualityLevel } from "@haptic/core";
 import {
   isNamedRerouteDeclarationType,
   isNamedRerouteUsageType,
   materialNodeDefinition,
+  materialNodeSamplesTexture,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   namedRerouteDeclarationId,
   terminalNodeTypeFor,
@@ -18,8 +20,12 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
+import { noiseCost } from "./noise-settings";
+import { isMaterialTextureParameter, materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
-import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
+import { isCompileTimeSwitch, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
+import { attributeBlend, BLEND_ATTRIBUTES_TYPE, BREAK_ATTRIBUTES_TYPE, MAKE_ATTRIBUTES_TYPE, materialAttribute, OUTPUT_ATTRIBUTES_PIN, outputUsesAttributes, SET_ATTRIBUTES_TYPE } from "./material-attributes";
+import { materialDefaultComponents, readMaterialPinDefault, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
 import { conversionFor, convertMaterialValue, isNumericType, type MaterialConversion, type MaterialValueType } from "./types";
 import {
   checkMaterialDocument,
@@ -53,6 +59,8 @@ export type MaterialOperand =
        * bound value (`valueHash`), not code.
        */
       hoisted?: true;
+      /** A number a switch passes on, as a wire would: an input that takes its own literal as a picked color takes this as it is. */
+      wired?: true;
     };
 
 export interface MaterialOperation {
@@ -77,8 +85,9 @@ export const MATERIAL_COLOR_TEXTURE_PIN = ":color";
 /**
  * How a Material reads a texture: by the Filter of the Texture Sample it is picked on, smooth or each texel as a hard
  * square, and as the numbers it stores or as the colors they stand for, which the GPU then makes linear before it blends.
+ * Or as the cube of a Cube Texture Sample or Cube Texture Parameter.
  */
-export type MaterialTextureRead = "linear" | "nearest" | "linearColor" | "nearestColor";
+export type MaterialTextureRead = "linear" | "nearest" | "linearColor" | "nearestColor" | "cube";
 
 export interface MaterialTextureBinding {
   operationId: string;
@@ -88,17 +97,20 @@ export interface MaterialTextureBinding {
 }
 
 /** The ways the readers of `operation`, a texture's source, take it. */
-export function materialTextureReads({ colorTexture, properties }: MaterialOperation): MaterialTextureRead[] {
+export function materialTextureReads({ nodeType, colorTexture, properties }: MaterialOperation): MaterialTextureRead[] {
+  if (materialNodeTakesCubeTexture(nodeType)) return ["cube"];
   const filter = properties.filter === "nearest" ? "nearest" : "linear";
   return [...(colorTexture === "only" ? [] : [filter] as const), ...(colorTexture ? [`${filter}Color`] as const : [])];
 }
 
 /** The nodes that hand a texture on, and the pin they do it at. */
-const TEXTURE_PINS: Readonly<Record<string, string>> = { "param.texture": "out", "texture.sample": "textureOut", "texture.sampleLod": "textureOut" };
+const TEXTURE_PINS: Readonly<Record<string, string>> = {
+  "param.texture": "out", "texture.sample": "textureOut", "texture.sampleLod": "textureOut", "texture.sampleBias": "textureOut", "texture.sampleDerivatives": "textureOut",
+};
 
 /** Whether a node reads its texture as Color. Custom GLSL takes the numbers as they are stored. */
 const readsColor = ({ nodeType, properties }: MaterialOperation) =>
-  (nodeType === "texture.sample" || nodeType === "texture.sampleLod" || nodeType === "texture.triplanar") && properties.colorSpace !== "data";
+  (materialNodeSamplesTexture(nodeType) || nodeType === "texture.triplanar") && properties.colorSpace !== "data";
 
 /**
  * Finds how each texture's source is read (`colorTexture`), and wires every reader to the source itself, past the
@@ -120,7 +132,8 @@ function resolveTextureReads(operations: readonly MaterialOperation[]): void {
       const source = sourceOf(operand);
       if (!source) continue;
       operation.inputs[pinId] = { ...operand, operationId: source.id, pinId: TEXTURE_PINS[source.nodeType]! } as MaterialOperand;
-      reads(source, operation);
+      // Texture Size reads none of its texels, so it has no say in how they upload.
+      if (operation.nodeType !== "texture.size") reads(source, operation);
     }
   }
   for (const [source, reading] of readers) {
@@ -172,6 +185,10 @@ export interface MaterialBuildPlan {
   outputFlags: MaterialOutputFlags;
   /** Scene buffers a post-process plan samples. Surface plans are all false. */
   bufferRequirements: MaterialBufferRequirements;
+  /** The Material's own Static Switch Parameters that the plan passed through, with the choice each was lowered with. */
+  staticSwitches: { name: string; value: boolean }[];
+  /** A Quality Switch is in the way of what the Material shows: another level may lower to another plan. */
+  followsQuality: boolean;
   /** Stable content hash. Node positions and names are deliberately excluded. */
   hash: string;
   /**
@@ -202,6 +219,8 @@ export interface MaterialOutputFlags {
   environmentInfluenceOne: boolean;
   /** Environment Influence is 0, as a literal or a Float Constant node: the light block compiles no environment light. */
   environmentInfluenceZero: boolean;
+  /** Ambient Occlusion is the literal 1: the light block occludes nothing. */
+  ambientOcclusionOne: boolean;
   /** Specular is the literal 0.5, the light block's own default: it reads no specular. */
   specularDefault: boolean;
   /** World Position Offset is absent or a literal of zeros: the stock vertex stage, no offset added. */
@@ -229,6 +248,7 @@ function materialOutputFlags(
     emissiveZero: literal("emissive", (value) => value.every((component) => component === 0)),
     environmentInfluenceOne: literal("environmentInfluence", (value) => value[0] === 1),
     environmentInfluenceZero: environmentScalar === 0,
+    ambientOcclusionOne: literal("ambientOcclusion", (value) => value[0] === 1),
     specularDefault: literal("specular", (value) => value[0] === 0.5),
     identityWorldPositionOffset: !offset || (offset.kind === "constant" && offset.value.every((component) => component === 0)),
   };
@@ -237,6 +257,7 @@ function materialOutputFlags(
 /** The Material Output literals a true flag leaves out of the code: nothing reads them, so none is hoisted. */
 function elidedByFlag(pin: string, flags: MaterialOutputFlags): boolean {
   return (pin === "emissive" && flags.emissiveZero) || (pin === "environmentInfluence" && flags.environmentInfluenceOne) ||
+    (pin === "ambientOcclusion" && flags.ambientOcclusionOne) ||
     (pin === "specular" && flags.specularDefault) || (pin === "worldPositionOffset" && flags.identityWorldPositionOffset);
 }
 
@@ -262,6 +283,8 @@ interface Frame {
    * input the body never reads emits nothing (and requires no scene buffer).
    */
   bindInput?: (pinId: string) => MaterialOperand;
+  /** The call this frame inlines and the frame it is made in, to find what a static choice is given. */
+  caller?: { frame: Frame; node: MaterialGraphNode };
 }
 
 /** Node and input-wire lookups for one graph; the first of duplicates wins, as `find` did. */
@@ -344,10 +367,15 @@ function hashPlan(
   return fnv1a(parts.join("\n"));
 }
 
+/** What a literal gives: its numbers, and whether they are a wired number even where an input picks a color. */
+function describeLiteral({ value, wired }: Extract<MaterialOperand, { kind: "constant" }>): string {
+  return `${value.join("/")}${wired ? ":wired" : ""}`;
+}
+
 function describeOperand(operand: MaterialOperand | null | undefined): string {
   if (!operand) return "none";
   if (operand.kind === "constant") {
-    return `c:${operand.type}:${operand.value.join("/")}`;
+    return `c:${operand.type}:${describeLiteral(operand)}`;
   }
   return `o:${operand.operationId}:${operand.pinId}${
     operand.conversions?.map(({ from, to }) => `:${from}>${to}`).join("") ?? ""
@@ -369,7 +397,7 @@ function isBoundProperty(operation: MaterialOperation, key: string, hoisted: Rea
 
 /**
  * The program and value hashes of a lowered plan (see `MaterialBuildPlan`): hoisted literals are bound values, pin
- * defaults are their operands, and `param.texture` nodes always compile with a texture sampler (binding a neutral
+ * defaults are their operands, and texture parameters always compile with a texture sampler (binding a neutral
  * fallback when unset so bound and unbound instances share one program).
  */
 function hashPlanParts(
@@ -385,7 +413,7 @@ function hashPlanParts(
   const isHoisted = (value: MaterialOperand) => value.kind === "constant" && value.hoisted === true;
   const operand = (value: MaterialOperand | null | undefined): string => {
     if (!value) return "none";
-    if (value.kind === "constant") return isHoisted(value) ? `h:${value.type}` : `c:${value.type}:${value.value.join("/")}`;
+    if (value.kind === "constant") return isHoisted(value) ? `h:${value.type}` : `c:${value.type}:${describeLiteral(value)}`;
     return `o:${positions.get(value.operationId) ?? "?"}:${value.pinId}${
       value.conversions?.map(({ from, to }) => `:${from}>${to}`).join("") ?? ""
     }`;
@@ -402,12 +430,12 @@ function hashPlanParts(
     const keys = Object.keys(operation.properties).sort()
       .filter((key) => key !== "__pins" && !key.startsWith("default:") && !key.startsWith("pinType:"));
     const code = keys.filter((key) => !isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key)).join(",");
-    const hasTexture = bound.has(operation.id) || operation.nodeType === "param.texture";
+    const hasTexture = bound.has(operation.id) || isMaterialTextureParameter(operation.nodeType);
     program.push(`${operation.nodeType}|${operation.resolvedType}|${inputs}|${code}|${hasTexture ? "texture" : ""}`);
     const value = keys.filter((key) => isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key));
     for (const pinId of Object.keys(operation.inputs).sort()) {
       const input = operation.inputs[pinId]!;
-      if (input.kind === "constant" && isHoisted(input)) value.push(`${pinId}=${input.value.join("/")}`);
+      if (input.kind === "constant" && isHoisted(input)) value.push(`${pinId}=${describeLiteral(input)}`);
     }
     for (const binding of bound.get(operation.id) ?? []) value.push(`binding:${binding.textureGuid}:${binding.read ?? "linear"}`);
     if (value.length) values.push(`${index}|${value.join(",")}`);
@@ -415,7 +443,7 @@ function hashPlanParts(
   for (const key of Object.keys(outputs).sort()) {
     program.push(`out:${key}=${operand(outputs[key])}`);
     const output = outputs[key];
-    if (output?.kind === "constant" && isHoisted(output)) values.push(`out:${key}=${output.value.join("/")}`);
+    if (output?.kind === "constant" && isHoisted(output)) values.push(`out:${key}=${describeLiteral(output)}`);
   }
   return { programHash: fnv1a(program.join("\n")), valueHash: fnv1a(values.join("\n")) };
 }
@@ -454,6 +482,8 @@ export function materialCompileKeyFromLowering(
 
 export interface MaterialLowerContext extends MaterialValidationContext {
   functions?: Record<string, MaterialFunctionDocument>;
+  /** The level a Quality Switch takes; without one it takes its Default. */
+  quality?: QualityLevel | null;
 }
 
 /**
@@ -470,6 +500,7 @@ export function lowerMaterialDocument(
   try {
     return lowerWithinBudget(doc, context);
   } catch (error) {
+    if (error instanceof StaticValueUnknown) return { ok: false, diagnostics: [error.diagnostic] };
     if (!(error instanceof PlanTooLarge)) throw error;
     return {
       ok: false,
@@ -491,6 +522,22 @@ export const MATERIAL_MAX_OPERATIONS = 4096;
 
 class PlanTooLarge extends Error {}
 
+/** A Static Switch whose Value only the running shader would know. */
+class StaticValueUnknown extends Error {
+  readonly diagnostic: MaterialDiagnostic;
+  constructor(frame: Frame, node: MaterialGraphNode) {
+    super("static value");
+    this.diagnostic = {
+      code: "material.staticSwitch.value",
+      message: "Static Switch chooses while the Material compiles, so its Value must be a fixed number. Connect a Float or a Function Input that is given one, or use Select or If for a value that changes.",
+      severity: "error",
+      // Inside a Material Function it is the call in the Material itself that can be shown.
+      nodeId: frame.callPath[0] ?? node.id,
+      pinId: frame.callPath.length ? undefined : "value",
+    };
+  }
+}
+
 function lowerWithinBudget(
   doc: MaterialDocument,
   context: MaterialLowerContext,
@@ -507,6 +554,8 @@ function lowerWithinBudget(
   /** Named Reroute usages being followed to their source, by frame prefix and node id. */
   const readingUsages = new Set<string>();
   const picked: { operation: MaterialOperation; textureGuid: string }[] = [];
+  const staticSwitches = new Map<string, boolean>();
+  let followsQuality = false;
 
   const rootFrame: Frame = {
     graph: doc,
@@ -545,6 +594,7 @@ function lowerWithinBudget(
       callPath: [...frame.callPath, callNode.id],
       functionGuid: guid as string,
       functionInterface: fn,
+      caller: { frame, node: callNode },
       bindInput: (pinId) => {
         let operand = bound.get(pinId);
         if (!operand) {
@@ -594,9 +644,91 @@ function lowerWithinBudget(
     const conversion = conversionFor(sourceType, targetType);
     if (!conversion) return operand;
     if (operand.kind === "constant") {
-      return { kind: "constant", type: targetType, value: convertMaterialValue(operand.value, conversion) };
+      return { ...operand, type: targetType, value: convertMaterialValue(operand.value, conversion) };
     }
     return { ...operand, conversions: [...(operand.conversions ?? []), conversion] };
+  }
+
+  /** What a channel of Material Attributes was followed to, by frame, output pin and channel; null where nothing sets it. */
+  const followed = new Map<string, MaterialOperand | null>();
+
+  /** What sets `channel` in the attributes that `pinId` of `node` takes, or null where nothing on the way does. */
+  function attributeInput(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition): MaterialOperand | null {
+    const edge = lookupOf(frame).incoming(node.id, pinId);
+    if (!edge) return null;
+    const key = `${frame.prefix}${edge.sourceNodeId}:${edge.sourcePinId}:${channel.id}`;
+    let operand = followed.get(key);
+    if (operand === undefined) {
+      // Validation rejects a wire that leads back to itself; this keeps lowering finite should one ever get past it.
+      followed.set(key, null);
+      const source = lookupOf(frame).node(edge.sourceNodeId);
+      operand = source ? attributeOutput(frame, source, edge.sourcePinId, channel) : null;
+      followed.set(key, operand);
+    }
+    return operand;
+  }
+
+  /** The same for the attributes an output pin gives. */
+  function attributeOutput(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition): MaterialOperand | null {
+    if (node.type === "function.input") return frame.caller ? attributeInput(frame.caller.frame, frame.caller.node, pinId, channel) : null;
+    if (node.type === "function.call") {
+      const child = frameForCall(frame, node), output = child?.graph.nodes.find((entry) => entry.type === "function.output");
+      return child && output ? attributeInput(child, output, pinId, channel) : null;
+    }
+    if (isNamedRerouteUsageType(node.type)) {
+      const declaration = lookupOf(frame).node(namedRerouteDeclarationId(node));
+      return declaration ? attributeInput(frame, declaration, "in", channel) : null;
+    }
+    if (isCompileTimeSwitch(node.type)) return attributeInput(frame, node, takenPin(frame, node), channel);
+    if (node.type === BLEND_ATTRIBUTES_TYPE) return blendedAttribute(frame, node, channel);
+    if (node.type !== MAKE_ATTRIBUTES_TYPE && node.type !== SET_ATTRIBUTES_TYPE) return null;
+    // Typed in, or by wire. An input's own default sets nothing: it is the Material's.
+    if (lookupOf(frame).incoming(node.id, channel.id) || readMaterialPinDefault(node.properties, channel.id) !== undefined) return operandForInput(frame, node, channel.id);
+    return node.type === SET_ATTRIBUTES_TYPE ? attributeInput(frame, node, "in", channel) : null;
+  }
+
+  function blendedAttribute(frame: Frame, node: MaterialGraphNode, channel: MaterialPinDefinition): MaterialOperand | null {
+    const blend = attributeBlend(node.properties, channel.id);
+    const a = blend === "useB" ? null : attributeInput(frame, node, "a", channel), b = blend === "useA" ? null : attributeInput(frame, node, "b", channel);
+    if (blend !== "blend" || (!a && !b)) return a ?? b;
+    const mixed = emitFor(frame, node, channel.id, "math.mix", channel, { a: attributeValue(frame, node, "a", channel, a), b: attributeValue(frame, node, "b", channel, b), alpha: operandForInput(frame, node, "alpha") });
+    return channel.id === "normal" ? emitFor(frame, node, "length", "vector.normalize", channel, { value: mixed }) : mixed;
+  }
+
+  /**
+   * A channel of what `pinId` takes, `set` if anything does, as a value to compute with: a color that was picked is
+   * linear, and one nobody set is what the Material would draw, as where the output node has nothing wired.
+   */
+  function attributeValue(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition, set: MaterialOperand | null): MaterialOperand {
+    const type = channel.type.kind as MaterialValueType;
+    if (!set && channel.id === "normal") {
+      if (doc.domain === "ui") return { kind: "constant", type, value: [0, 0, 1], wired: true };
+      return { ...emitFor(frame, node, "meshNormal", "input.worldNormal", channel, {}, doc.defaultNormals === "flat" ? { flat: true } : {}), pinId: "normal" };
+    }
+    if (!set && channel.id === "alphaClip") {
+      // Masked cuts by Opacity where there is no Alpha Clip.
+      const opacity = materialAttribute("opacity")!, cut = attributeInput(frame, node, pinId, opacity);
+      return cut ? attributeValue(frame, node, pinId, opacity, cut) : { kind: "constant", type, value: [1], wired: true };
+    }
+    const operand = set ?? constantOperand(type, channel.defaultValue);
+    if (operand.kind !== "constant") return operand;
+    return channel.colorHint && !operand.wired ? emitFor(frame, node, `${channel.id}:${pinId}`, "const.color", channel, {}, { value: operand.value }) : { ...operand, wired: true };
+  }
+
+  /** An operation that no node stands for, made for a channel of `node`. */
+  function emitFor(frame: Frame, node: MaterialGraphNode, name: string, nodeType: string, channel: MaterialPinDefinition, inputs: Record<string, MaterialOperand>, properties: Record<string, unknown> = {}) {
+    const id = `${frame.prefix}${node.id}#${name}`;
+    if (!emitted.has(id)) {
+      if (operations.length >= MATERIAL_MAX_OPERATIONS) throw new PlanTooLarge();
+      const operation: MaterialOperation = { id, nodeType, resolvedType: channel.type.kind as MaterialValueType, inputs, properties, source: sourceOf(frame, node) };
+      emitted.set(id, operation);
+      operations.push(operation);
+    }
+    return { kind: "operation" as const, operationId: id, pinId: "out" };
+  }
+
+  function sourceOf(frame: Frame, node: MaterialGraphNode): MaterialOperation["source"] {
+    return { nodeId: node.id, callPath: frame.callPath, ...(frame.functionGuid ? { functionGuid: frame.functionGuid } : {}) };
   }
 
   /** Resolve a producing pin into an operand, inlining calls and plumbing. */
@@ -648,9 +780,92 @@ function lowerWithinBudget(
       return operandForInput(child, outputNode, pinId);
     }
 
+    if (isCompileTimeSwitch(node.type)) {
+      const chosen = takenPin(frame, node);
+      // At the type every input shares, so the choice never changes what the wires behind it carry.
+      const operand = operandForInput(frame, node, chosen);
+      return operand.kind === "constant" ? { ...operand, wired: true } : operand;
+    }
+
+    if (node.type === BREAK_ATTRIBUTES_TYPE) {
+      const channel = materialAttribute(pinId);
+      return channel ? attributeValue(frame, node, "in", channel, attributeInput(frame, node, "in", channel)) : null;
+    }
+
     const operation = emitOperation(frame, node);
     if (!operation) return null;
     return { kind: "operation", operationId: operation.id, pinId };
+  }
+
+  /** `chosenPin`, and the choice noted for an Instance to change. */
+  function takenPin(frame: Frame, node: MaterialGraphNode): string {
+    const chosen = chosenPin(frame, node);
+    if (node.type === STATIC_SWITCH_PARAMETER_TYPE && !frame.callPath.length) {
+      staticSwitches.set(materialParameterName(node), staticSwitchValue(node.properties));
+    }
+    return chosen;
+  }
+
+  /** A choice that cannot be made is an error in a branch nothing takes now, too: an Instance or another level may. */
+  function checkStaticValues(frame: Frame, node: MaterialGraphNode, seen: Set<string>): void {
+    const key = `${frame.prefix}${node.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (seen.size > MATERIAL_MAX_OPERATIONS * 4) throw new PlanTooLarge();
+    if (node.type === STATIC_SWITCH_TYPE && staticInput(frame, node, "value") === null) throw new StaticValueUnknown(frame, node);
+    const check = (from: Frame, nodeId: string | undefined) => {
+      const source = nodeId === undefined ? undefined : lookupOf(from).node(nodeId);
+      if (source) checkStaticValues(from, source, seen);
+    };
+    if (isNamedRerouteUsageType(node.type)) check(frame, namedRerouteDeclarationId(node));
+    if (node.type === "function.call") {
+      const body = frameForCall(frame, node);
+      if (body) check(body, body.graph.nodes.find((entry) => entry.type === "function.output")?.id);
+    }
+    for (const pin of frame.resolver.definitionOf(node.id)?.inputs ?? []) check(frame, lookupOf(frame).incoming(node.id, pin.id)?.sourceNodeId);
+  }
+
+  /** The input a compile-time switch takes. */
+  function chosenPin(frame: Frame, node: MaterialGraphNode): string {
+    if (node.type === QUALITY_SWITCH_TYPE) {
+      followsQuality = true;
+      const level = context.quality;
+      const pin = level && frame.resolver.definitionOf(node.id)?.inputs.find((entry) => entry.id === level);
+      // Attributes come by wire alone: a number may be left on the input from when the switch had numbers.
+      const typed = pin && frame.resolver.genericOf(node.id) !== "attributes" && resolveMaterialPinDefault(node, pin) !== undefined;
+      return pin && (typed || lookupOf(frame).incoming(node.id, pin.id)) ? pin.id : "default";
+    }
+    const value = node.type === STATIC_SWITCH_PARAMETER_TYPE ? staticSwitchValue(node.properties) : staticInput(frame, node, "value");
+    if (value === null) throw new StaticValueUnknown(frame, node);
+    return (typeof value === "number" ? value > 0.5 : value) ? "whenTrue" : "whenFalse";
+  }
+
+  /** The number an input is given before anything runs, or null where only the shader knows it. */
+  function staticInput(frame: Frame, node: MaterialGraphNode, pinId: string): number | null {
+    const edge = lookupOf(frame).incoming(node.id, pinId);
+    if (edge) return staticOutput(frame, edge.sourceNodeId, edge.sourcePinId);
+    const pin = frame.resolver.definitionOf(node.id)?.inputs.find((entry) => entry.id === pinId);
+    return (pin && resolveMaterialPinDefault(node, pin)?.[0]) ?? 0;
+  }
+
+  function staticOutput(frame: Frame, nodeId: string, pinId: string): number | null {
+    const node = lookupOf(frame).node(nodeId);
+    if (!node) return null;
+    if (node.type === "const.float") return propertyVector(node, "float")?.[0] ?? 0;
+    if (node.type === "function.input") {
+      if (frame.caller) return staticInput(frame.caller.frame, frame.caller.node, pinId);
+      return frame.functionInterface?.inputs.find((entry) => entry.id === pinId)?.defaultValue?.[0] ?? 0;
+    }
+    if (node.type === "function.call") {
+      const body = frameForCall(frame, node), output = body?.graph.nodes.find((entry) => entry.type === "function.output");
+      return body && output ? staticInput(body, output, pinId) : null;
+    }
+    if (isNamedRerouteUsageType(node.type)) {
+      // Validation rejects a declaration that reads itself.
+      const declaration = lookupOf(frame).node(namedRerouteDeclarationId(node));
+      return declaration ? staticInput(frame, declaration, "in") : null;
+    }
+    return isCompileTimeSwitch(node.type) ? staticInput(frame, node, chosenPin(frame, node)) : null;
   }
 
   function emitOperation(
@@ -704,11 +919,7 @@ function lowerWithinBudget(
       resolvedType,
       inputs,
       properties,
-      source: {
-        nodeId: node.id,
-        callPath: frame.callPath,
-        ...(frame.functionGuid ? { functionGuid: frame.functionGuid } : {}),
-      },
+      source: sourceOf(frame, node),
     };
     if (operations.length >= MATERIAL_MAX_OPERATIONS) throw new PlanTooLarge();
     emitted.set(id, operation);
@@ -731,8 +942,14 @@ function lowerWithinBudget(
   const terminalDefinition = materialNodeDefinition(terminalType);
   const outputs: Record<string, MaterialOperand | null> = {};
   if (terminal && terminalDefinition) {
-    const lookup = lookupOf(rootFrame);
+    const graphs = [doc, ...[...functionResolvers.keys()].map((guid) => functions[guid])];
+    if (graphs.some((graph) => graph?.nodes.some((node) => node.type === STATIC_SWITCH_TYPE))) checkStaticValues(rootFrame, terminal, new Set());
+    const lookup = lookupOf(rootFrame), attributes = outputUsesAttributes(terminal);
     for (const pin of terminalDefinition.inputs) {
+      if (attributes) {
+        outputs[pin.id] = attributeInput(rootFrame, terminal, OUTPUT_ATTRIBUTES_PIN, pin) ?? (pin.defaultValue ? constantOperand(pin.type.kind as MaterialValueType, pin.defaultValue) : null);
+        continue;
+      }
       const wired = lookup.incoming(terminal.id, pin.id) !== undefined;
       if (!wired && resolveMaterialPinDefault(terminal, pin) === undefined) {
         outputs[pin.id] = null;
@@ -782,6 +999,8 @@ function lowerWithinBudget(
         textures: [...new Set(textures.map((entry) => entry.textureGuid))].sort(),
       },
       bufferRequirements: bufferRequirementsOf(operations),
+      staticSwitches: [...staticSwitches].map(([name, value]) => ({ name, value })),
+      followsQuality,
       hash: hashPlan(operations, outputs, header),
       hoistedConstants,
       outputFlags,
@@ -850,7 +1069,7 @@ function costOf(operations: readonly MaterialOperation[]): MaterialCostFeatures 
   let customBlocks = 0;
   for (const operation of operations) {
     const definition = materialNodeDefinition(operation.nodeType);
-    weight += definition?.cost ?? 1;
+    weight += noiseCost(operation) ?? definition?.cost ?? 1;
     textureSamples += definition?.samples ?? 0;
     if (definition?.requires?.includes("sceneDepth")) usesSceneDepth = true;
     if (definition?.requires?.includes("sceneNormal")) usesSceneNormal = true;

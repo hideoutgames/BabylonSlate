@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { setNearestTextures, setTextureSamplers } from "@haptic/render";
+import { setNearestTextures, setTextureSamplers, setTextureSizes } from "@haptic/render";
 import {
   DEFAULT_INFINITE_LOOP_DETECTION,
   DEFAULT_LOOP_COUNT,
@@ -100,7 +100,7 @@ import {
   type SessionReportNavigationResult,
 } from "../services/diagnostic-navigation";
 import { requestDocumentFocus } from "../lib/document-focus-request";
-import { readStoredAssetDocument, textureSamplers } from "@haptic/assets";
+import { readStoredAssetDocument, shippedTextureSizes, textureSamplers } from "@haptic/assets";
 import { attachLifecyclePause } from "@haptic/render/lifecycle-pause";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import { setEditorQuiet } from "../lib/editor-quiet";
@@ -684,6 +684,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const engine = engineRef.current;
     if (engine) setTextureSamplers(engine, textureSamplers(assetRegistry?.list() ?? []));
+  }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
+  // Texture Size gives a Texture's size in the game, also where the editor loads a smaller one (Editor Texture LOD, or a
+  // Downsample that no encode has applied yet).
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine) setTextureSizes(engine, shippedTextureSizes(assetRegistry?.list() ?? []));
   }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
   // A lost context means memory pressure: Play releases the editor's views on that Engine from then on.
   useEffect(() => {

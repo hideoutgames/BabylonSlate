@@ -93,6 +93,8 @@ interface EngineNearestTextures {
   switched: boolean;
   /** The sampler settings of the Texture assets that have any (`setTextureSamplers`); empty in most projects. */
   samplers: ReadonlyMap<string, TextureSampler>;
+  /** The sizes the Texture assets have in a game (`setTextureSizes`); empty where the Engine loads them as a game does. */
+  sizes: ReadonlyMap<string, TexturePixelSize>;
   /** The asset each tracked texture draws. */
   readonly assets: WeakMap<Texture, string>;
   /** Each tracked, loaded texture and the sampling mode it loaded with. */
@@ -125,7 +127,7 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   let state = engines.get(engine);
   if (!state) {
     const created: EngineNearestTextures = {
-      enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false, samplers: new Map(), assets: new WeakMap(),
+      enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false, samplers: new Map(), sizes: new Map(), assets: new WeakMap(),
       textures: new Map(), loadedWith: new WeakMap(), colors: new WeakSet(), given: new WeakMap(), rebuilding: new Set(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
@@ -334,6 +336,27 @@ export function textureSamplerOf(engine: AbstractEngine, guid: string): TextureS
   return engines.get(engine)?.samplers.get(guid);
 }
 
+export interface TexturePixelSize { readonly width: number; readonly height: number }
+
+/**
+ * The size each Texture asset has in a game, for an Engine that can load smaller ones (the editor's), or an empty map:
+ * Texture Size then gives a Material the game's (`gameTextureSize`). Every draw binds again after a change.
+ */
+export function setTextureSizes(engine: AbstractEngine, sizes: ReadonlyMap<string, TexturePixelSize>): void {
+  const known = engines.get(engine)?.sizes;
+  if ((known?.size ?? 0) === sizes.size && [...sizes].every(([guid, { width, height }]) => known!.get(guid)?.width === width && known!.get(guid)?.height === height)) return;
+  const state = stateFor(engine);
+  state.sizes = new Map(sizes);
+  queueRebind(engine, state);
+}
+
+/** The size `texture` has in a game: its asset's where the Engine was given that, else its own. */
+export function gameTextureSize(engine: AbstractEngine, texture: BaseTexture): TexturePixelSize {
+  const state = engines.get(engine);
+  const asset = state?.sizes.size ? state.assets.get(texture as Texture) : undefined;
+  return (asset === undefined ? undefined : state!.sizes.get(asset)) ?? texture.getSize();
+}
+
 /** What tells a Material built with the Texture `guid`'s sampler settings from one built with others; empty without any. */
 export function textureSamplerIdentity(engine: AbstractEngine, guid: string): string {
   return samplerKey(textureSamplerOf(engine, guid));
@@ -469,7 +492,7 @@ export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture
  * Puts a texture a Material samples under the Engine's Nearest Texture Filtering, once it has loaded (the upload
  * sets the mode it was created with). Idempotent: the cache hands one texture to many leases. `levelled` is told once
  * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them. `asset`: the
- * Texture asset it draws, for Smooth Filtering. `color`: whether this Material reads it as Color.
+ * Texture asset it draws, for Smooth Filtering and Texture Size. `color`: whether this Material reads it as Color.
  */
 export function trackMaterialTexture(
   engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string, color = false,
