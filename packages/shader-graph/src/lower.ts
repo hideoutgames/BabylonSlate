@@ -219,6 +219,8 @@ export interface MaterialOutputFlags {
   environmentInfluenceOne: boolean;
   /** Environment Influence is 0, as a literal or a Float Constant node: the light block compiles no environment light. */
   environmentInfluenceZero: boolean;
+  /** Ambient Occlusion is the literal 1: the light block occludes nothing. */
+  ambientOcclusionOne: boolean;
   /** Specular is the literal 0.5, the light block's own default: it reads no specular. */
   specularDefault: boolean;
   /** World Position Offset is absent or a literal of zeros: the stock vertex stage, no offset added. */
@@ -246,6 +248,7 @@ function materialOutputFlags(
     emissiveZero: literal("emissive", (value) => value.every((component) => component === 0)),
     environmentInfluenceOne: literal("environmentInfluence", (value) => value[0] === 1),
     environmentInfluenceZero: environmentScalar === 0,
+    ambientOcclusionOne: literal("ambientOcclusion", (value) => value[0] === 1),
     specularDefault: literal("specular", (value) => value[0] === 0.5),
     identityWorldPositionOffset: !offset || (offset.kind === "constant" && offset.value.every((component) => component === 0)),
   };
@@ -254,6 +257,7 @@ function materialOutputFlags(
 /** The Material Output literals a true flag leaves out of the code: nothing reads them, so none is hoisted. */
 function elidedByFlag(pin: string, flags: MaterialOutputFlags): boolean {
   return (pin === "emissive" && flags.emissiveZero) || (pin === "environmentInfluence" && flags.environmentInfluenceOne) ||
+    (pin === "ambientOcclusion" && flags.ambientOcclusionOne) ||
     (pin === "specular" && flags.specularDefault) || (pin === "worldPositionOffset" && flags.identityWorldPositionOffset);
 }
 

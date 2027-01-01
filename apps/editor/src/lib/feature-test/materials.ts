@@ -546,7 +546,7 @@ function mossFunction(name: string): MaterialFunctionDocument {
     [{ id: "out_surface", name: "Result", type: "attributes" }],
     5,
   );
-  node(fn, "moss", "attributes.make", 2, 2, { "default:baseColor": [0.3, 0.45, 0.16], "default:roughness": [0.95] });
+  node(fn, "moss", "attributes.make", 2, 2, { "default:baseColor": [0.3, 0.45, 0.16], "default:roughness": [0.95], "default:ambientOcclusion": [0.6] });
   node(fn, "facing", "input.worldNormal", 0, 1);
   node(fn, "axes", "vector.split", 1, 1);
   node(fn, "amount", "math.smoothstep", 2, 1, { "default:edgeA": [0.25], "default:edgeB": [0.7] });

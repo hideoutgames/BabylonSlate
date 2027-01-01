@@ -23,6 +23,7 @@ In Unreal Engine, Get Material Attributes does the same.
 | Specular | Float |
 | Roughness | Float |
 | Environment Influence | Float |
+| Ambient Occlusion | Float |
 | Normal | Vector3 |
 | Emissive | Vector3 |
 | Opacity | Float |

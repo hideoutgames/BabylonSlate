@@ -1077,21 +1077,23 @@ describe("output inputs the Blend Mode or Shading Model ignores", () => {
       [["opacity", "Opacity is not used when Blend Mode is Masked and Alpha Clip is set, except on a Scene Layer. Disconnect or reset it, or change the Blend Mode."]]],
     ["nothing on a Masked Surface that clips by Opacity", surface("masked"), ["opacity"], {}, []],
     ["the lighting inputs of an Unlit Surface, not its Normal, Emissive or Opacity", surface("translucent", "unlit"),
-      ["metallic", "specular", "roughness", "environmentInfluence", "normal", "emissive", "opacity"], {}, [
+      ["metallic", "specular", "roughness", "environmentInfluence", "ambientOcclusion", "normal", "emissive", "opacity"], {}, [
         ["metallic", "Metallic is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
         ["specular", "Specular is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
         ["roughness", "Roughness is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
         ["environmentInfluence", "Environment Influence is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+        ["ambientOcclusion", "Ambient Occlusion is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
       ]],
     ["a wired Opacity on an Opaque Landscape", surface("opaque", "pbr", "landscape"), ["opacity"], {},
       [["opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode."]]],
     ["a wired Opacity on an Opaque Decal", surface("opaque", "pbr", "decal"), ["opacity"], {},
       [["opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode."]]],
     ["nothing on a Masked Decal, which clips by Opacity", surface("masked", "pbr", "decal"), ["opacity"], {}, []],
-    ["the lighting inputs of an Unlit Decal", surface("translucent", "unlit", "decal"), ["opacity", "normal", "roughness", "metallic", "emissive"], {}, [
+    ["the lighting inputs of an Unlit Decal", surface("translucent", "unlit", "decal"), ["opacity", "normal", "roughness", "metallic", "ambientOcclusion", "emissive"], {}, [
       ["normal", "Normal is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
       ["roughness", "Roughness is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
       ["metallic", "Metallic is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
+      ["ambientOcclusion", "Ambient Occlusion is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model."],
     ]],
     ["nothing on a User Interface Material", surface("translucent", "unlit", "ui"), ["opacity"], {}, []],
     ["nothing on a Particle Material", surface("additive", "unlit", "particle"), ["color"], {}, []],

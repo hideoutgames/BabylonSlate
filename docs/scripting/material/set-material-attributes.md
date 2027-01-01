@@ -16,6 +16,7 @@ Changes single values of a surface that comes on one wire, and passes the others
 | Specular | Float | Blank keeps what comes in. |
 | Roughness | Float | Blank keeps what comes in. |
 | Environment Influence | Float | Blank keeps what comes in. |
+| Ambient Occlusion | Float | Blank keeps what comes in. |
 | Normal | Vector3 | Blank keeps what comes in. |
 | Emissive | Vector3 | Blank keeps what comes in. |
 | Opacity | Float | Blank keeps what comes in. |

@@ -7,7 +7,7 @@ import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { Material } from "@babylonjs/core/Materials/material";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
-import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { NodeMaterial, type NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Observable } from "@babylonjs/core/Misc/observable";
 import { ParticleBlendMultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/Particle/particleBlendMultiplyBlock";
@@ -482,6 +482,24 @@ it("scales only indirect surface lighting with a live Environment Influence para
   expect(result.setParameter("Environment Weight", { kind: "float", value: 0.6 })).toBe(true);
   expect(result.material.getBlockByName(nodeBlockName(doc, "environmentWeight"))).toHaveProperty("value", 0.6);
   result.dispose();
+});
+
+it.each(["surface", "decal"] as const)("compiles Ambient Occlusion into a lit %s that sets it, and nothing of it into one that leaves it at 1", async (domain) => {
+  const scene = host();
+  for (const [value, reads] of [[1, false], [0.4, true]] as const) {
+    const doc = createDefaultMaterialDocument("crease", domain);
+    doc.nodes.find((node) => node.type === `output.${domain}`)!.properties[materialPinDefaultPropertyKey("ambientOcclusion")] = [value];
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "crease" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    expect(await result.ready).toEqual([]);
+    const lighting = result.material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_lighting`) as HapticLightingBlock;
+    expect(lighting.ambientOcclusion.isConnected).toBe(reads);
+    if (reads) expect((lighting.ambientOcclusion.connectedPoint!.ownerBlock as InputBlock).value).toBeCloseTo(0.4, 6);
+    const defines: Record<string, unknown> = {};
+    lighting.prepareDefines({ setValue: (name: string, to: unknown) => { defines[name] = to; } } as unknown as NodeMaterialDefines, result.material, MeshBuilder.CreateBox("box", {}, scene));
+    expect(defines.HAPTIC_MATERIAL_OCCLUSION).toBe(reads);
+    result.dispose();
+  }
 });
 
 it("gives the light block a Specular other than the default, constant or not", async () => {

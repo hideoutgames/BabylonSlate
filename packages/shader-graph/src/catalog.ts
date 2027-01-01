@@ -1835,6 +1835,7 @@ const DECAL_OUTPUT_NODE: MaterialNodeDefinition = {
     { id: "normal", name: "Normal", type: VEC3 },
     { id: "roughness", name: "Roughness", type: FLOAT, defaultValue: [0.5] },
     { id: "metallic", name: "Metallic", type: FLOAT, defaultValue: [0] },
+    { id: "ambientOcclusion", name: "Ambient Occlusion", type: FLOAT, defaultValue: [1] },
     { id: "emissive", name: "Emissive", type: VEC3, colorHint: true, defaultValue: [0, 0, 0] },
   ],
   outputs: [],

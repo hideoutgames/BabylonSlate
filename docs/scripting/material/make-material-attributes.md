@@ -17,6 +17,7 @@ With one wire for a surface, a [Material Function](../../assets/material-functio
 | Specular | Float | 0.5 |
 | Roughness | Float | 0.5 |
 | Environment Influence | Float | 1 |
+| Ambient Occlusion | Float | 1 |
 | Normal | Vector3 |  |
 | Emissive | Vector3 | (0, 0, 0) |
 | Opacity | Float | 1 |

@@ -22,6 +22,7 @@ export const MATERIAL_ATTRIBUTES: readonly Channel[] = [
   { id: "specular", name: "Specular", type: FLOAT, defaultValue: [0.5] },
   { id: "roughness", name: "Roughness", type: FLOAT, defaultValue: [0.5] },
   { id: "environmentInfluence", name: "Environment Influence", type: FLOAT, defaultValue: [1] },
+  { id: "ambientOcclusion", name: "Ambient Occlusion", type: FLOAT, defaultValue: [1] },
   { id: "normal", name: "Normal", type: VEC3 },
   { id: "emissive", name: "Emissive", type: VEC3, colorHint: true, defaultValue: [0, 0, 0] },
   { id: "opacity", name: "Opacity", type: FLOAT, defaultValue: [1] },

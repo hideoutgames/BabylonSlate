@@ -128,6 +128,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("postProcessBuffersProof")) {
   void import("./testing/post-process-buffers-proof").then(({ runPostProcessBuffersProof, runPostProcessPictureProof }) =>
     Object.assign(window, { __postProcessBuffersProof: runPostProcessBuffersProof, __postProcessPictureProof: runPostProcessPictureProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOcclusionProof")) {
+  void import("./testing/material-occlusion-proof").then(({ runMaterialOcclusionProof }) => Object.assign(window, { __materialOcclusionProof: runMaterialOcclusionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialValuesProof")) {
   void import("./testing/material-values-proof").then(({ runMaterialValuesProof }) => Object.assign(window, { __materialValuesProof: runMaterialValuesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOverflowProof")) {

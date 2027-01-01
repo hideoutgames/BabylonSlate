@@ -2596,6 +2596,7 @@ function attachSurfaceShading(
   const influence = environmentOperand && !plan.outputFlags.environmentInfluenceOne
     ? outputPoint("environmentInfluence", `${MATERIAL_BLOCK_PREFIX}_environmentInfluence`, false)
     : null;
+  const occlusion = plan.outputFlags.ambientOcclusionOne ? null : outputPoint("ambientOcclusion", `${MATERIAL_BLOCK_PREFIX}_ambientOcclusion`, false);
   // A non-metal's reflectance, F0 = 0.08 x Specular; the blocks' own default is 0.5 (F0 0.04).
   const specularOperand = plan.outputs.specular;
   const specular = specularOperand && !plan.outputFlags.specularDefault
@@ -2623,6 +2624,7 @@ function attachSurfaceShading(
   (roughness ?? constant(0.5, "roughnessDefault")).connectTo(lighting.roughness);
   normal?.connectTo(lighting.normal);
   influence?.connectTo(lighting.environmentInfluence);
+  occlusion?.connectTo(lighting.ambientOcclusion);
   specular?.connectTo(lighting.specular);
   const alpha = opacity;
   const lit = addColor(lighting.diffuseDirect, lighting.specularDirect, "litColor");
@@ -2727,6 +2729,7 @@ function attachDecalShading(
     (outputPoint("metallic", `${name}_metallic`, false) ?? constant("float", [0], "metallicDefault")).connectTo(lighting.metallic);
     (outputPoint("roughness", `${name}_roughness`, false) ?? constant("float", [0.5], "roughnessDefault")).connectTo(lighting.roughness);
     outputPoint("normal", `${name}_normalInput`, false)?.connectTo(lighting.normal);
+    if (!plan.outputFlags.ambientOcclusionOne) outputPoint("ambientOcclusion", `${name}_ambientOcclusion`, false)?.connectTo(lighting.ambientOcclusion);
     color = add(add(lighting.diffuseDirect, lighting.specularDirect, "litColor"), add(lighting.diffuseIndirect, lighting.specularIndirect, "environmentColor"), "totalLighting");
   }
   if (emissive) color = add(color, multiply(emissive, projection.tint, "tintedEmissive"), "decalEmission");

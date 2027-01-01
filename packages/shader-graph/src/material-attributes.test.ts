@@ -299,7 +299,7 @@ describe("Material Attributes", () => {
     const decal = setMaterialDomain(made(), "decal");
     expect(usesMaterialAttributes(decal)).toBe(true);
     expect(errors(decal)).toEqual([]);
-    expect(Object.keys(planOf(decal).outputs).sort()).toEqual(["baseColor", "emissive", "metallic", "normal", "opacity", "roughness"]);
+    expect(Object.keys(planOf(decal).outputs).sort()).toEqual(["ambientOcclusion", "baseColor", "emissive", "metallic", "normal", "opacity", "roughness"]);
     expect(planOf(decal).outputs.roughness).toMatchObject({ operationId: "shine" });
     const ui = setMaterialDomain(made(), "ui");
     expect(usesMaterialAttributes(ui)).toBe(false);
