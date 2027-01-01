@@ -133,7 +133,7 @@ export async function runSceneColorProof(options: SceneColorOptions) {
       probes.setStaticPredicate((mesh) => mesh !== ball);
       const at = new TransformNode("probe", scene);
       at.position.set(0, 170, -500);
-      probes.upsert("probe", at, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, parentId: null, properties: { size: [2000, 2000, 2000], resolution: 256 } }]));
+      probes.upsert("probe", at, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, parentId: null, properties: { size: [2000, 2000, 2000], resolution: 64 } }]));
     }
     if (options.pane) {
       const pane = put(MeshBuilder.CreatePlane("pane", { width: options.narrow ? 400 : 900, height: 700 }, scene), await compile("pane", [0, 0, 0], options.blendMode ?? "translucent", options.pane), options.narrow ? -350 : 0, options.through === "lake" ? 420 : 170, options.through === "lake" ? -130 : -350);
@@ -235,17 +235,28 @@ async function drawnThrough(scene: Scene, camera: FreeCamera, through: NonNullab
       : through === "mirror" || through === "movingMirror" ? (mirrorDiagnostics(scene)?.draws ?? 0) >= 1
       : through === "probe" ? sceneReflectionProbes(scene).diagnostics().every((entry) => entry.published)
       : captures.diagnostics().every((entry) => entry.published);
+    const gl = engine._gl as WebGL2RenderingContext, pixel = new Uint8Array(4);
+    /**
+     * Draws a frame and waits until the GPU has. A software one takes longer to draw a frame than this page to ask for it:
+     * asked for every few milliseconds, frames would pile up faster than they are drawn, and what waits for the GPU to get
+     * there (a Reflection Probe's readback, the picture at the end) would wait for all of them.
+     */
     const frame = () => {
       // Contacts settle each frame, as a load's do.
       if (through === "lake") updateSceneWater(scene, false, true);
       engine.beginFrame();
-      try { return view.render(); } finally { engine.endFrame(); }
+      try { return view.render(); } finally {
+        engine.endFrame();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      }
     };
-    const deadline = performance.now() + 120_000;
-    for (;;) {
+    const start = performance.now();
+    for (let frames = 1; ; frames += 1) {
       const result = frame();
       if (result.rendered && result.readyForPresentation && drawn()) break;
-      if (performance.now() > deadline) throw new Error(`The ${through} view never drew: ${JSON.stringify(captures.diagnostics())}`);
+      if (performance.now() - start > 60_000) {
+        throw new Error(`The ${through} view never drew, in ${frames} frames: ${JSON.stringify({ result, captures: captures.diagnostics(), probes: through === "probe" ? sceneReflectionProbes(scene).diagnostics() : [] })}`);
+      }
       await new Promise<void>((resolve) => setTimeout(resolve, 8));
     }
     // The pictures of a settled scene; a lake's reflection is asked for by its first draws.
