@@ -107,6 +107,23 @@ describe("a value a graph finds missing", () => {
       ["start.execOut > print.execIn", "source.value > read.in", "read.out > print.value"], { Item: {} }).printed).toEqual([{ ...STATS, Health: 5 }]);
   });
 
+  it.each(["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__"])("a field or an output named %s that is not there reads as its default, not as what every object inherits", (name) => {
+    const fields = [{ id: "f", name, typeId: "int", defaultValue: 9 }, { id: "g", name: "Other", typeId: "int", defaultValue: 1 }], schemas = { enums: {}, structs: { rec: { name: "Rec", fields } } };
+    const rec = { typeId: "struct", typeClassId: "rec" }, data = { structGuid: "rec", fields }, prints = [0, 1, 2].map((index) => node(`print${index}`, "debug.print"));
+    const call = (id: string, pure: boolean) => node(id, "functions.call", { functionName: "f", classId: "L", static: true, pure, pins: [{ id: "o", name, direction: "out", typeId: "int" }] });
+    expect(run([variable("source", "Item", rec), node("read", "struct.break", data), call("pure", true), call("call", false), ...prints], [
+      "start.execOut > call.execIn", "call.execOut > print0.execIn", "print0.execOut > print1.execIn", "print1.execOut > print2.execIn",
+      "source.value > read.in", "read.f > print0.value", "pure.o > print1.value", "call.o > print2.value",
+    ], { Item: { Other: 1 } }, schemas, { invokeFunction: () => ({}) }).printed).toEqual([9, 0, 0]);
+    const items = { ...rec, container: "array" }, held = Object.fromEntries([["Other", 3], [name, 9]]), pick = { fieldId: "f", fields };
+    const found = run([variable("source", "Items", items), node("read", "array.findByField", { "default:value": 9, ...pick }), node("print", "debug.print")],
+      ["start.execOut > print.execIn", "source.value > read.array", "read.index > print.value"], { Items: [{ Other: 1 }, held] }, schemas).printed;
+    expect(found).toEqual([0]);
+    const sorted = run([variable("source", "Items", items), node("sort", "array.sortByField", { ...pick })], ["start.execOut > sort.execIn", "source.value > sort.target"],
+      { Items: [Object.fromEntries([["Other", 3], [name, 12]]), { Other: 1 }] }, schemas).variables.Items as Array<{ Other: number }>;
+    expect(sorted.map((item) => item.Other)).toEqual([1, 3]);
+  });
+
   it("a Call reads an output its function never set, and an Output node returns a Structure nothing sets, as new values", () => {
     const pins = [{ id: "team", name: "Team", direction: "out", ...ENUM }, { id: "stats", name: "Stats", direction: "out", ...STRUCT }];
     for (const pure of [false, true]) {

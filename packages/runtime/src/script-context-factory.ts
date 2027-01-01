@@ -104,7 +104,7 @@ const UNAVAILABLE_EDITOR_DATA = createUnavailableEditorDataApi();
 /** Behaviour Tree hooks of a context without a Behaviour Tree run: they do nothing and read nothing. */
 const NO_BT_HOOK = (): undefined => undefined;
 /** The arguments of a call that passes none: shared, so nothing may write to it. */
-const NO_ARGS: Record<string, unknown> = Object.freeze({});
+const NO_ARGS: Record<string, unknown> = Object.freeze(Object.create(null) as Record<string, unknown>);
 const NO_GAMEPAD_CONNECTIONS: NonNullable<ScriptContext["gamepadConnections"]> = Object.freeze([]);
 /** Device reads with nothing to report. */
 const NO_PRESSED_KEYS: readonly InputKey[] = Object.freeze([]);

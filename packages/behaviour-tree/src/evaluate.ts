@@ -1,3 +1,4 @@
+import { setOwnValue } from "@haptic/core";
 import type {
   BehaviourTreeDocument,
   BlackboardValues,
@@ -52,7 +53,7 @@ function copyAuthoredValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copyAuthoredValue);
   if (!value || typeof value !== "object" || !isPlainData(value)) return value;
   const copy: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) copy[key] = copyAuthoredValue(entry);
+  for (const [key, entry] of Object.entries(value)) setOwnValue(copy, key, copyAuthoredValue(entry));
   return copy;
 }
 

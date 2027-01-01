@@ -1,4 +1,4 @@
-import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
+import { SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
 import {
   Actor, ActorComponent, EngineObject, classVariableValuesByKey, hydrateClassVariableValue, isLockedEngineClassId, variableKey,
   type VariableDef, type World,
@@ -379,7 +379,7 @@ export class SaveGameWorld {
       }
       const out: Record<string, SaveGameValue> = Object.create(null);
       for (const [key, child] of Object.entries(value)) {
-        if (reserved.has(key) || key === "$saveReference") throw new SaveGameError("incompatible", "Saved variable contains a reserved key.");
+        if (key === "$saveReference") throw new SaveGameError("incompatible", "Saved variable contains a reserved key.");
         out[key] = this.encode(child, seen);
       }
       return out;
@@ -510,8 +510,7 @@ export class SaveGameWorld {
     }
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value)) {
-      if (reserved.has(key)) throw new SaveGameError("corrupt", "Saved variable contains a reserved key.");
-      out[key] = this.decode(child as SaveGameValue, targets);
+      setOwnValue(out, key, this.decode(child as SaveGameValue, targets));
     }
     return out;
   }

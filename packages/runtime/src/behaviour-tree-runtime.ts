@@ -1,5 +1,5 @@
 import { BT_DEBUG_GRAPH_ID, type CommandMessage, type DebugBehaviourTree } from "@haptic/bridge";
-import { multiplyQuatsRaw, eulerDegreesToQuaternion } from "@haptic/core";
+import { multiplyQuatsRaw, eulerDegreesToQuaternion, setOwnValue } from "@haptic/core";
 import type { TraceBtState } from "@haptic/debugger";
 import { writeObservedRotation, type Actor, type ActorComponent, type EngineObject, type World } from "@haptic/object-model";
 import type { PhysicsWorldKind } from "@haptic/physics";
@@ -320,7 +320,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
       return null;
     })();
     if (problem === null) {
-      if (!("problem" in board) && board.values) board.values[key] = value;
+      if (!("problem" in board) && board.values) setOwnValue(board.values, key, value);
       return;
     }
     const actor = component.owner;
@@ -400,7 +400,7 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     // Each evaluation owns its data: an object default is never shared with the document or another actor,
     // while a live actor or component default still refers to that object.
     for (const key of document.keys) {
-      if (key.defaultValue !== undefined) values[key.name] = copyPlainData(key.defaultValue);
+      if (key.defaultValue !== undefined) setOwnValue(values, key.name, copyPlainData(key.defaultValue));
     }
     return values;
   }

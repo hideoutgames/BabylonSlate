@@ -180,7 +180,8 @@ describe("bounded runtime Inspector", () => {
       playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] } });
     try {
       await runtime.loadScripts([{ classId: "Hero", assetGuid: "hero-class", parentClassId: "Actor", source: "", anchors: [], entryPoints: [],
-        variables: [{ name: "locked", type: "float", defaultValue: 3 }, { name: "name", type: "string", defaultValue: "Bolt" }] }]);
+        variables: [{ name: "locked", type: "float", defaultValue: 3 }, { name: "name", type: "string", defaultValue: "Bolt" },
+          { name: "door", type: "struct", defaultValue: JSON.parse('{ "locked": true, "guid": "a", "constructor": 2, "__proto__": 4 }') }] }]);
       runtime.realizePlayWorld(); runtime.start(); runtime.pause();
       let requestId = 0;
       const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
@@ -191,6 +192,9 @@ describe("bounded runtime Inspector", () => {
         expect.objectContaining({ key: "$locked", name: "locked", capability: "live", value: 3 }),
         expect.objectContaining({ key: "$name", name: "name", capability: "live", value: "Bolt" }),
       ]));
+      // Every field of a Structure shows, whatever it is called.
+      const door = payload?.kind === "selection" ? payload.properties.find((property) => property.key === "$door")?.value : undefined;
+      expect(Object.entries(door as object)).toEqual([["locked", true], ["guid", "a"], ["constructor", 2], ["__proto__", 4]]);
       expect(await request({ kind: "setProperty", target, sequence: 1, property: "$locked", value: 8 })).toMatchObject({ success: true });
       const hero = runtime.getWorld().findActor("hero")!;
       expect(["$locked", "locked", "$name", "name"].map((key) => hero.getVariable(key))).toEqual([8, false, "Bolt", "Hero"]);

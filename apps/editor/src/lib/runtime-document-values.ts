@@ -20,7 +20,7 @@
  */
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import { walkAncestry } from "@haptic/editor-kit";
-import { CODE_ASSET_TYPE, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, classIdForAssetPath, classVariableKey, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, classIdForAssetPath, classVariableKey, inheritedDataDefinition, setOwnValue, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   typedValueSlotOfPinType,
@@ -242,11 +242,11 @@ export function capturedDocumentValues(type: string, captured: unknown, stored: 
       if (typeof before.Tree === "string" && typeof before.Entry === "string" && Object.hasOwn(before, "EntryId")) return next;
       const out: Record<string, unknown> = {};
       for (const key of Object.keys(next)) {
-        out[key] = Object.hasOwn(original, key) && Object.hasOwn(before, key) ? merge(next[key], original[key], before[key], depth + 1) : next[key];
+        setOwnValue(out, key, Object.hasOwn(original, key) && Object.hasOwn(before, key) ? merge(next[key], original[key], before[key], depth + 1) : next[key]);
       }
       // Keys the game never saw: translation for Play left them out.
       for (const key of Object.keys(before)) {
-        if (!Object.hasOwn(out, key) && !Object.hasOwn(original, key)) out[key] = before[key];
+        if (!Object.hasOwn(out, key) && !Object.hasOwn(original, key)) setOwnValue(out, key, before[key]);
       }
       return out;
     }

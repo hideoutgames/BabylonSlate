@@ -1,5 +1,5 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, CAMERA_FIELD_OF_VIEW_RANGE, clampCameraFieldOfView, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, CAMERA_FIELD_OF_VIEW_RANGE, clampCameraFieldOfView, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, setOwnValue } from "@haptic/core";
 import { RUNTIME_VISIBILITY_TYPE_ID as OVERLAY_VISIBILITY_TYPE_ID } from "@haptic/bridge";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
@@ -385,7 +385,7 @@ export class RuntimeInspector {
       const keys = Object.keys(value);
       if (keys.length > 64) { budget.truncated = true; return { $runtime: "unavailable", reason: "Structure exceeds field budget" }; }
       const result: Record<string, RuntimeInspectorValue> = {};
-      for (const key of keys) if (!FORBIDDEN.has(key)) result[key] = this.encode(value[key], budget, depth + 1, expand);
+      for (const key of keys) setOwnValue(result, key, this.encode(value[key], budget, depth + 1, expand));
       return result;
     }
     return { $runtime: "unavailable", reason: "Unsupported runtime value" };

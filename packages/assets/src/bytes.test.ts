@@ -8,6 +8,10 @@ import {
 } from "./bytes";
 
 describe("stableStringify", () => {
+  it("writes a key called __proto__ like any other", () => {
+    expect(stableStringify({ b: 1, a: JSON.parse('{ "x": 1, "__proto__": 2 }') })).toBe('{"a":{"__proto__":2,"x":1},"b":1}');
+  });
+
   it("sorts object keys recursively so hashes stay order-independent", () => {
     const a = { z: 1, nested: { b: 2, a: 1 }, list: [{ y: 1, x: 0 }] };
     const b = { nested: { a: 1, b: 2 }, list: [{ x: 0, y: 1 }], z: 1 };

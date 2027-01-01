@@ -20,3 +20,12 @@ export function hoistedCall(
   ctx.hoist(`var ${name} = (${params}) => ${body};`);
   return `${name}(${args.join(", ")})`;
 }
+
+/**
+ * `value[name]`, for a name people chose: undefined where `value` is empty or does not hold it itself. Every object
+ * inherits a few names (`constructor`, `toString`), and reading one of those must not give what it inherits.
+ */
+export function ownMember(ctx: Pick<CodegenContext, "hoist">, value: string, name: string): string {
+  if (!(name in Object.prototype)) return `(${value})?.[${JSON.stringify(name)}]`;
+  return hoistedCall(ctx, "__ownMember", "v, k", "v != null && Object.hasOwn(v, k) ? v[k] : undefined", [value, JSON.stringify(name)]);
+}

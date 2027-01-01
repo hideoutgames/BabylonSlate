@@ -6,7 +6,7 @@ import type {
   DebugStep,
 } from "@haptic/bridge";
 import { sameDebugObserveTarget } from "@haptic/bridge";
-import { formatValue } from "@haptic/core";
+import { formatValue, setOwnValue } from "@haptic/core";
 import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World, variableKey, type VariableDef } from "@haptic/object-model";
 import { animGraphGuidOf, behaviourTreeGuidOf, evaluatedBehaviourTreeComponent } from "./component-assets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
@@ -84,7 +84,7 @@ function displayable(value: unknown, depth: number): unknown {
   if (isPlainObject(value)) {
     const shown: Record<string, unknown> = {};
     const keys = Object.keys(value);
-    for (const key of keys.slice(0, DEBUG_VALUE_MAX_ENTRIES)) shown[key] = displayable(value[key], depth + 1);
+    for (const key of keys.slice(0, DEBUG_VALUE_MAX_ENTRIES)) setOwnValue(shown, key, displayable(value[key], depth + 1));
     if (keys.length > DEBUG_VALUE_MAX_ENTRIES) shown["…"] = "…";
     return shown;
   }
