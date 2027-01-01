@@ -198,6 +198,16 @@ describe("what a tap on something disabled on a child actor in a button reaches"
     const { tap, part } = await held(actor("card", "form", [layerPart("back", "2DPanelComponent", {}, { y: -60, scale: [0.2, 0.2] }), layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false }), volume, check]));
     expect([tap(60)[0], part("card", "volume").getVariable("value")]).toEqual([0, 5]);
   });
+
+  it("gives it to the button that is on from a control that a disabled button holds, which takes no input then, also on one actor", async () => {
+    const volume = (parentId: string) => layerPart("volume", "2DSliderComponent", { width: 80, height: 20, min: 0, max: 10, step: 1, value: 0 }, { parentId });
+    const second = layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false, ...sized(90) });
+    const child = await held(actor("card", "form", [second, volume("second"), { ...check, transform: { ...check.transform!, position: [0, 300, 0] } }]));
+    expect([child.tap()[0], child.part("card", "volume").getVariable("value")]).toEqual([1, 0]);
+    const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) }), { ...second, parentId: "first" }, volume("second")], CLICKED, { handlers: clicks.slice(0, 1) });
+    game.tap(0); game.deliver(); game.tick();
+    expect([game.actor.getVariable("clicked"), game.component("volume").getVariable("value"), game.visual("volume").properties.value]).toEqual([["first"], 0, 0]);
+  });
 });
 
 describe("what the wheel scrolls on a Scene Layer", () => {

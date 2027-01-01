@@ -262,7 +262,8 @@ export class UIControls2DInput {
   down(pointerId: number, hits: readonly OverlayPointerHit[], x: number, y: number): boolean {
     if (this.owns(pointerId)) return true;
     for (const hit of hits) {
-      if (!hit.controlMeshName || !hit.componentId) continue;
+      // One that is off, or that a disabled button holds, is part of the button that takes its taps.
+      if (!hit.controlMeshName || !hit.componentId || hit.hasButton) continue;
       const layer = this.layers().find(entry => entry.layerId === hit.layerId);
       const mesh = layer?.scene.getMeshByName(hit.controlMeshName);
       const pressed = mesh && uiControl2DMesh(mesh);

@@ -955,7 +955,7 @@ export type CommandMessage =
       buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
-      /** It is a form control or joystick with Enabled off in a 2D Button, which takes the pointer in its place. */
+      /** It is a form control or joystick in a 2D Button, with Enabled off or in another button that is off: the button takes the pointer in its place. */
       disabledInButton?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
