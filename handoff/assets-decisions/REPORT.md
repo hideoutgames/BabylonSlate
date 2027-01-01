@@ -33,7 +33,7 @@ The own-file times are with the tools' files open. I did not measure a project w
 
 **S4, component events.** An implemented event opens its node. The others are off.
 
-**S5, the missing windows.** Water, Skeleton (a bone and a socket selected), Skybox Creator, Particle System, Landscape Outliner and Settings, Foliage Outliner and Groups, post-process passes, spring bones, Sprite, the Tileset preview, a Scene's component cards, and Material Instance. The helper `whatEdits` tries everything twice, read-only and not. Each case names the commands that must edit in the second run, so a window the helper cannot reach fails. It now also types in fields and picks from asset pickers and lists. None of the 16 cases found a fault. As a counter-check I made the helper ignore the read-only state: all 39 read-only cases in the 33 files then failed, the older ones too.
+**S5, the missing windows.** Water, Skeleton (a bone and a socket selected), Skybox Creator, Particle System, Landscape Outliner and Settings, Foliage Outliner and Groups, post-process passes, spring bones, Sprite, the Tileset preview, a Scene's component cards, and Material Instance. The helper `whatEdits` tries everything twice, read-only and not. Each case names the commands that must edit in the second run, so a window the helper cannot reach fails. It now also types in fields and picks from asset pickers and lists. None of the 15 new cases found a fault. As a counter-check I made the helper ignore the read-only state: all 39 read-only cases in the 33 files then failed, the older ones too.
 
 **S6, one rule.** `textureMapName` alone finds normal, roughness, metalness and occlusion maps, for import and for Create Material. `normal`, `normals` and `normalmap` count anywhere in the name, as import had it, and what is left names the surface: `Wall_Normal_01` joins `Wall_01`. The three statements are corrected. They were also wrong in a second way, which stays and is now said: import looks for the words of Pixel Art, Color Grading and UI first, so `HUD_Normal` imports as UI and Create Material still wires it as a normal map.
 
@@ -145,6 +145,6 @@ At `94d3af677d`:
 
 - The unit count is higher than before because the list now takes every test that imports a changed file by path, mocks included.
 - **Browser version:** the project pins Chromium 1260; this machine has 1243, so the browser specs ran on that.
-- **New tests' times:** this round's 62 cases take 13.2 s together. One takes more than 1.5 s and has a limit of 15 s: the Scene's component cards (2.8 s). Water (1.2 s) has the same limit.
+- **New tests' times:** this round's cases, with the older ones they extend, are 62 and take 13.2 s together. One takes more than 1.5 s and has a limit of 15 s: the Scene's component cards (2.8 s). Water (1.2 s) has the same limit.
 - **Skills used:** writing-tests, wait-efficiently, editor-ui-components, shadcn.
 - Not run: the unfiltered unit suite, coverage and `pnpm verify`, as asked.
