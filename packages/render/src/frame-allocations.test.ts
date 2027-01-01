@@ -26,6 +26,7 @@ import { journalFollows } from "./render-change-journal";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
 import { unlitMaterial } from "./unlit-material";
+import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const engines: NullEngine[] = [];
@@ -181,4 +182,20 @@ it("binds a draw batch's textures and measures a clip a pass without allocating"
   expect(allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); })).toBeLessThan(4);
   expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); })).toBeLessThan(4);
   expect(clips.of(scene, clip, 100, 100)).toBe(measured);
+});
+
+it("gives a control another value, as a game may in every tick, without making its parts' names, options and keys again", () => {
+  const classId = "2DProgressBarComponent", sources = Array.from({ length: 50 }, (_, at) => ({ classId, properties: { value: at / 50 } }));
+  const mesh = createUIControl2DMesh(sceneOf(), "meter", sources[0]!), fill = mesh.getChildMeshes().find(({ name }) => name === "meter:fill")!;
+  // Counted: with coverage on, V8 puts half as much again on the heap for the same work.
+  const made = [vi.spyOn(JSON, "stringify"), vi.spyOn(Object, "fromEntries")];
+  for (const source of sources) uiControl2DMesh(mesh)!.update(source);
+  const calls = made.map((spy) => spy.mock.calls.length);
+  for (const spy of made) spy.mockRestore();
+  expect(calls).toEqual([0, 0]);
+  // And in bytes, far above what its own properties take in any V8, for what another route would make: it was 12,000.
+  let at = 0;
+  expect(allocatedBytesPerCall(() => { uiControl2DMesh(mesh)!.update(sources[at++ % 50]!); }, 500)).toBeLessThan(8_000);
+  uiControl2DMesh(mesh)!.update(sources[25]!);
+  expect(fill.scaling.x).toBeCloseTo(200);
 });

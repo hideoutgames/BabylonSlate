@@ -322,8 +322,11 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
 /** The random layer's canvas: a pixel is two thirds of a unit less a little, so edges fall anywhere in a pixel. */
 const RANDOM_CANVAS = { width: 1437, height: 811 };
 
-/** Fills `scene` with a layer made from `seed`, and `layout` with its boxes' clips. */
-function buildRandomLayer(scene: Scene, seed: number): void {
+/** The turned camera of the random layers, in degrees: some of their turned lists turn with it, and it shows those upright. */
+const RANDOM_TURN = 7;
+
+/** Fills `scene` with a layer made from `seed`, and returns how many of its visuals a turned container cuts. */
+function buildRandomLayer(scene: Scene, seed: number): number {
   const rng = createSeededRng(seed), between = (from: number, to: number) => from + rng.nextFloat() * (to - from), whole = (limit: number) => Math.floor(rng.nextFloat() * limit);
   const { width, height } = RANDOM_CANVAS;
   // Two the shared page takes, and more filtered ones than a batch samples.
@@ -336,15 +339,32 @@ function buildRandomLayer(scene: Scene, seed: number): void {
   });
   const entries: Parameters<OverlayLayoutRenderer["apply"]>[0]["entries"] = [];
   let count = 0;
+  let cutTurned = 0;
   type Box = { x: number; y: number; width: number; height: number };
+  /** The list being added stands turned by `angle` (radians) about its box's middle, its clip with it. */
+  let turn: { angle: number; box: Box } | null = null;
+  /** The clip of a container: its box, or, turned, the upright rectangle around it with the box itself. */
+  const clipOf = (box: Box) => {
+    if (!turn) return { ...box };
+    const cos = Math.abs(Math.cos(turn.angle)), sin = Math.abs(Math.sin(turn.angle));
+    cutTurned += 1;
+    return { x: box.x, y: box.y, width: box.width * cos + box.height * sin, height: box.width * sin + box.height * cos, turned: { ...box, angle: turn.angle } };
+  };
   /** Puts `mesh` over everything before it, inside `clip`. */
   const add = (mesh: Mesh, x: number, y: number, clip: Box | null) => {
     const slotId = (count += 1);
     const root = new Mesh(`actor-${slotId}`, scene);
     mesh.parent = root;
-    root.position.set(x, y, 0.95 - slotId * 0.001);
-    if (rng.nextFloat() < 0.04) root.rotation.z = between(-0.6, 0.6);
-    entries.push({ slotId, actorId: `actor-${slotId}`, rect: clip ?? { x, y, width: 1, height: 1 }, clip: clip && { ...clip }, scrollAncestors: [] });
+    const z = 0.95 - slotId * 0.001;
+    if (turn) {
+      const { angle, box } = turn, cos = Math.cos(angle), sin = Math.sin(angle), dx = x - box.x, dy = y - box.y;
+      root.position.set(box.x + dx * cos - dy * sin, box.y + dx * sin + dy * cos, z);
+      root.rotation.z = angle;
+    } else {
+      root.position.set(x, y, z);
+      if (rng.nextFloat() < 0.04) root.rotation.z = between(-0.6, 0.6);
+    }
+    entries.push({ slotId, actorId: `actor-${slotId}`, rect: clip ?? { x, y, width: 1, height: 1 }, clip: clip && clipOf(clip), scrollAncestors: [] });
   };
   const plain = (box: Box, clip: Box | null) => {
     const mesh = MeshBuilder.CreatePlane(`plain:${count}`, { size: 1 }, scene);
@@ -370,12 +390,14 @@ function buildRandomLayer(scene: Scene, seed: number): void {
       // A list in a box that cuts it, holds it or lets it hang out: rows of a background, an image and a label's block.
       const row = [20, 21.5, 17.7, 24.3][whole(4)]!, rows = 3 + whole(6), box = { ...anywhere(300), width: between(120, 320), height: row * between(1, rows + 1) };
       const clip = rng.nextFloat() < 0.75 ? box : null, scrolled = whole(3) * row * rng.nextFloat();
+      if (rng.nextFloat() < 0.5) turn = { angle: rng.nextFloat() < 0.5 ? RANDOM_TURN * Math.PI / 180 : between(-1.2, 1.2), box };
       for (let index = 0; index < rows; index += 1) {
         const y = box.y + box.height / 2 + scrolled - (index + 0.5) * row;
         plain({ x: box.x, y, width: box.width, height: row }, clip);
         image({ x: box.x - box.width / 2 + row / 2, y, width: row, height: row }, clip);
         if (index % 2) plain({ x: box.x + 20, y, width: box.width / 2, height: row }, clip);
       }
+      turn = null;
     } else if (roll === 2) for (let index = 0; index < 6; index += 1) plain(anywhere(260), null);
     else if (roll === 3) for (let index = 0; index < 6; index += 1) image(anywhere(180), null);
     else if (roll === 4) {
@@ -393,6 +415,7 @@ function buildRandomLayer(scene: Scene, seed: number): void {
     }
   }
   new OverlayLayoutRenderer(() => scene).apply({ type: "sceneLayerLayout", layerId: "random", entries });
+  return cutTurned;
 }
 
 /** Draws the random layers of `seeds`, each under three cameras, batched (with one texture a draw and with several) and one by one: what differed, and the draws of each. */
@@ -406,12 +429,12 @@ export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
   const compositor = new SceneLayerCompositor({ engine });
   const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
   try {
-    const cases: Array<{ seed: number; camera: string; mixing: boolean; batched: number; unbatched: number; differing: number; first: string | null }> = [];
+    const cases: Array<{ seed: number; camera: string; mixing: boolean; batched: number; unbatched: number; cutTurned: number; differing: number; first: string | null }> = [];
     for (const seed of seeds) {
       const layerId = `random-${seed}`, presenting: ReadonlySet<string> = new Set([layerId]);
       const layer = compositor.create({ type: "sceneLayerCreate", layerId, assetGuid: "random", zOrder: 0, ownerSceneGuid: null,
         canvas: { design: { sizeMode: "custom", customSizePx: { ...RANDOM_CANVAS }, rootAnchor: "center", scaling: "fitToScreen" }, rect: { ...RANDOM_CANVAS, center: [0, 0] } } });
-      buildRandomLayer(layer.scene, seed);
+      const cutTurned = buildRandomLayer(layer.scene, seed);
       const draw = async () => {
         const deadline = performance.now() + 30_000;
         for (let ready = 0; ;) {
@@ -435,7 +458,7 @@ export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
           await new Promise<void>((resolve) => setTimeout(resolve, 4));
         }
       };
-      for (const [name, camera] of [["as authored", { x: 0, y: 0, rotation: 0, zoom: 1 }], ["whole pixels", { x: 0, y: 0, rotation: 0, zoom: RANDOM_CANVAS.width / WIDTH }], ["turned", { x: 31.4, y: -12.7, rotation: 7, zoom: 1.13 }]] as const) {
+      for (const [name, camera] of [["as authored", { x: 0, y: 0, rotation: 0, zoom: 1 }], ["whole pixels", { x: 0, y: 0, rotation: 0, zoom: RANDOM_CANVAS.width / WIDTH }], ["turned", { x: 31.4, y: -12.7, rotation: RANDOM_TURN, zoom: 1.13 }]] as const) {
         compositor.setCamera(layerId, camera);
         setSceneDrawBatching(layer.scene, true);
         const single = await draw();
@@ -451,7 +474,7 @@ export async function runSceneLayerBatchingRandom(seeds: readonly number[]) {
             differing += 1;
             first ??= `(${pixel % WIDTH}, ${Math.floor(pixel / WIDTH)}): ${batched.pixels[pixel]!.toString(16)} for ${unbatched.pixels[pixel]!.toString(16)}`;
           }
-          cases.push({ seed, camera: name, mixing, batched: batched.draws, unbatched: unbatched.draws, differing, first });
+          cases.push({ seed, camera: name, mixing, batched: batched.draws, unbatched: unbatched.draws, cutTurned, differing, first });
         }
       }
       compositor.remove(layerId);

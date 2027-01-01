@@ -7,7 +7,8 @@ import { generateSoloNavMesh, generateTileCache, generateTiledNavMesh } from "@r
 import { blockerPrisms } from "./blocker-volumes";
 import { packBakedNavMesh } from "./chunk";
 import { bakedCostArea, COST_VOLUME_SURFACE_MARGIN, destroyTileCache, initNavigation, openCostPolys, walkableTileCacheMeshProcess } from "./recast-backend";
-import { navMeshRecastConfig, SURFACE_ROUNDING, type NavMeshRecastConfig } from "./settings";
+import { navMeshRecastConfig, type NavMeshRecastConfig } from "./recast-config";
+import { SURFACE_ROUNDING } from "./settings";
 import { DEFAULT_NAV_MESH_SETTINGS, type NavMeshGenerateInput } from "./types";
 
 /** Tiled and tile-cache bakes split the input into square tiles of this many cells. */
@@ -76,7 +77,7 @@ export async function generateNavMesh(
   const settings = { ...DEFAULT_NAV_MESH_SETTINGS, ...input.settings };
   const { plane } = settings;
   const config = navMeshRecastConfig(settings);
-  if (input.settings?.supportDynamicObstacles) {
+  if (input.settings?.type === "dynamicObstacles") {
     return packBakedNavMesh({ plane, tileCache: true, data: withBlockers(input, config, () => generateTileCacheData(input, config)) });
   }
   return packBakedNavMesh({ plane, tileCache: false, data: withBlockers(input, config, () => generateNavMeshData(input, config)) });

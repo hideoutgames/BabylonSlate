@@ -56,7 +56,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { startupSceneAdvice } from "../lib/startup-scene-advice";
 import { simulationDefaultsFromSettings } from "../lib/play-debugger-defaults";
 import {
   useActiveDocumentId,
@@ -473,7 +473,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   const startupAsset = projectStartupGuid
     ? assetRegistry?.getByGuid(projectStartupGuid)
     : undefined;
-  const hasStartupScene = startupAsset?.header.type === "Scene";
+  const hasStartupScene = startupAsset?.header.type === "Scene", startupAdvice = startupSceneAdvice(projectStartupGuid);
   // A running session's own Scene, else the open one while Play from Scene is on.
   const playSceneRef = sessionPlayScene ?? (playFromScene ? openPlayScene : null);
   const playSceneGuid = playSceneRef
@@ -1367,6 +1367,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       editorViewsPaused,
       requestPlay,
       canPlay,
+      startupSceneAdvice: startupAdvice,
       previewBuild,
       setPreviewBuild,
       playFromScene,
@@ -1399,6 +1400,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       editorViewsPaused,
       requestPlay,
       canPlay,
+      startupAdvice,
       previewBuild,
       setPreviewBuild,
       playFromScene,
@@ -1561,7 +1563,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             <AlertDialogHeader>
               <AlertDialogTitle>Startup Scene Required</AlertDialogTitle>
               <AlertDialogDescription>
-                {MISSING_STARTUP_SCENE_MESSAGE}
+                {startupAdvice}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

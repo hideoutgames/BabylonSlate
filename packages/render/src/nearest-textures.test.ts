@@ -8,6 +8,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import {
   LEVEL_TEXELS_A_FRAME, nearestTexturesEnabled, nearestTexturesWaiting, observeNearestTextures, pixelArtTextureLevelStats, resampleMaterialTexture,
   retainCutoutTexture, setNearestTextures, setPixelArtLevelFilter, setPixelArtTextures, setPixelArtTextureFilter, setTextureSamplers, trackMaterialTexture,
+  flipsGreenChannel,
 } from "./nearest-textures";
 
 const NEAREST = Constants.TEXTURE_NEAREST_SAMPLINGMODE;
@@ -90,7 +91,9 @@ describe("Nearest Texture Filtering", () => {
     // Any of their settings is a change.
     setTextureSamplers(value, new Map([["leaves", { smoothFiltering: true, wrapU: "clamp" }]]));
     setTextureSamplers(value, new Map());
-    expect(heard).toEqual([true, false, true, true, true]);
+    setTextureSamplers(value, new Map([["leaves", { flipGreenChannel: true }]]));
+    expect(heard).toEqual([true, false, true, true, true, true]);
+    expect([flipsGreenChannel(value, leaves), flipsGreenChannel(value, bark)]).toEqual([true, false]);
   });
 
   it("gives a Nearest texture that loaded with mip levels the picture's filter, and its own one back", () => {

@@ -528,7 +528,7 @@ describe("spawnPlacedActor", () => {
     expect(actor.components[0]?.classId).toBe("NavMeshComponent");
     expect(actor.components[0]?.properties.cellSize).toBe(20);
     expect(actor.components[0]?.properties.tiled).toBe(false);
-    expect(actor.components[0]?.properties.supportDynamicObstacles).toBe(false);
+    expect(actor.components[0]?.properties.type).toBe("static");
     expect(actor.components[0]?.properties.autoBakeOnSave).toBe(false);
   });
 

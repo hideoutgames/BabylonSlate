@@ -10,7 +10,7 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { ISmartArrayLike, SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { Node } from "@babylonjs/core/node";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
-import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
+import type { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import { observeSortedPasses, sceneDrawBatcher, setPresortedPass } from "./draw-batching";
@@ -20,7 +20,8 @@ import { compareOverlayPaintDraws, drawsInOverlayPaintOrder, overlayPaintRevisio
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { computeUnsettledPoses } from "./settled-poses";
-import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
+import { blendedCompare, compareBlendedDraws, setTransparentBlendKeys } from "./transparent-depth-pre-pass";
+import { isSorted2DVisual } from "./sprite-cover-order";
 import { NodeTable } from "./node-table";
 import { blendsWholePaintOrder } from "./unlit-material";
 
@@ -50,7 +51,8 @@ import { blendsWholePaintOrder } from "./unlit-material";
  * - The drawable list's rebuilds (members added, removed or reordered), the readiness revision, the reveal revision,
  *   the camera (view, projection, eye, layer mask) and the renderer's and groups' settings: each reads what it moves.
  * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
- *   the alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name) of one that draws alpha-tested, and each
+ *   the sort keys `compareAlphaTestDraws` reads (sorting metadata and name) of one that draws alpha-tested or sorts by
+ *   Sorting Layer, and each
  *   drawing mesh's submeshes, their Materials and which list each Material puts them in (blending, alpha testing, depth
  *   pre-pass), but for a mesh of the Scene's 2D paint order whose Material blends all of those (`blendsWholePaintOrder`,
  *   the unlit Material): only another rendering group or Material, or the paint order configured otherwise, changes
@@ -210,7 +212,10 @@ interface List {
 
 const NO_CANDIDATES: AbstractMesh[] = [];
 
-/** One Scene Layer's retained draw list (see the module comment). */
+/**
+ * One Scene Layer's retained draw list (see the module comment). What walks every visual in every frame, here and in the
+ * batcher, counts an index: `for...of` makes an object for each step wherever the JavaScript engine does not see through it.
+ */
 export class LayerDrawList {
   private readonly scene: Scene;
   private readonly reader: RenderChangeReader;
@@ -228,6 +233,8 @@ export class LayerDrawList {
   private camera: () => Camera | undefined = () => undefined;
   private objectsOnly = false;
   private readonly entries = new Map<AbstractMesh, Entry>();
+  /** The same entries, for the walk each frame makes. */
+  private readonly walked: Entry[] = [];
   private readonly lists = new Map<number, List>();
   private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
@@ -318,6 +325,7 @@ export class LayerDrawList {
     this.renderer = null;
     this.graph = null;
     this.entries.clear();
+    this.walked.length = 0;
     this.lists.clear();
     this.notReady.clear();
     this.polled.clear();
@@ -467,7 +475,7 @@ export class LayerDrawList {
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
     if (this.notReady.size) for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
     for (const entry of this.polled) this.reread(renderer, entry, true);
-    for (const entry of this.entries.values()) this.poll(renderer, entry);
+    for (let index = 0; index < this.walked.length; index += 1) this.poll(renderer, this.walked[index]!);
     // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.
     const paint = overlayPaintRevision(scene);
     if (paint !== this.paintRevision) {
@@ -530,6 +538,7 @@ export class LayerDrawList {
     this.polled.clear();
     this.blocked = 0;
     for (const mesh of meshes) this.entries.set(mesh, this.create(renderer, mesh));
+    this.walkEntries();
     this.markAll();
     this.work.fullReads += 1;
   }
@@ -547,7 +556,13 @@ export class LayerDrawList {
       this.forget(entry);
       this.entries.delete(mesh);
     }
+    this.walkEntries();
     this.markAll();
+  }
+
+  private walkEntries(): void {
+    this.walked.length = 0;
+    for (const entry of this.entries.values()) this.walked.push(entry);
   }
 
   private create(renderer: ObjectRenderer, mesh: AbstractMesh): Entry {
@@ -609,7 +624,8 @@ export class LayerDrawList {
   /** Sets blended parts' sort keys anew; one whose keys changed is checked in its place. */
   private rekey(parts: readonly Part[]): void {
     const camera = this.camera();
-    for (const part of parts) {
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index]!;
       if ((part.key & 3) !== BLENDED) continue;
       const subMesh = part.subMesh, alphaIndex = subMesh._alphaIndex, distance = subMesh._distanceToCamera;
       setTransparentBlendKeys(subMesh, camera, this.eye);
@@ -655,7 +671,7 @@ export class LayerDrawList {
       const depth = !blends && material.needDepthPrePass && !group.disableDepthPrePass;
       if (depth) entry.blocker ??= "depthPrePass";
       const kind = blends ? BLENDED : tests ? ALPHA_TEST : OPAQUE;
-      if (kind === ALPHA_TEST) entry.sorted = true;
+      if (kind === ALPHA_TEST || (kind === BLENDED && isSorted2DVisual(mesh))) entry.sorted = true;
       entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, fixed, seq: -1, at: -1 });
     }
     if (entry.blocker) this.blocked += 1;
@@ -705,7 +721,10 @@ export class LayerDrawList {
     }
     if (!order) return;
     this.keepPolled(entry);
-    for (const part of entry.parts) this.mark(part.key);
+    for (let step = 0; step < entry.parts.length; step += 1) {
+      const part = entry.parts[step]!;
+      this.mark(part.key);
+    }
   }
 
   private mark(key: number): void {
@@ -729,7 +748,7 @@ export class LayerDrawList {
       const list = this.lists.get(part.key);
       if (!list || list.dirty) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
-      const compare = group._transparentSortCompareFn ?? RenderingGroup.defaultTransparentSortCompare;
+      const compare = blendedCompare(group);
       if (!inPlace(list, part, compare)) list.dirty = true;
     }
     const kept = this.moved.length > 0;
@@ -745,10 +764,12 @@ export class LayerDrawList {
       if (kept) this.work.keptOrders += 1;
       return;
     }
-    for (const mesh of meshes) {
+    for (let step = 0; step < meshes.length; step += 1) {
+      const mesh = meshes[step]!;
       const entry = this.entries.get(mesh);
       if (!entry?.member) continue;
-      for (const part of entry.parts) {
+      for (let index = 0; index < entry.parts.length; index += 1) {
+        const part = entry.parts[index]!;
         const list = this.lists.get(part.key)!;
         if (!list.dirty) continue;
         part.seq = list.parts.length;
@@ -761,7 +782,7 @@ export class LayerDrawList {
       this.work.relists += 1;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const compare = list.kind === OPAQUE ? group._opaqueSortCompareFn : list.kind === ALPHA_TEST ? group._alphaTestSortCompareFn
-        : group._transparentSortCompareFn ?? RenderingGroup.defaultTransparentSortCompare;
+        : blendedCompare(group);
       // As `TransparentDepthPrePass` keys a blended list before it sorts it.
       if (list.kind === BLENDED) {
         const activeCamera = this.camera();
@@ -791,7 +812,8 @@ export class LayerDrawList {
       if (list.subMeshes.length === 0) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const array = list.kind === OPAQUE ? group._opaqueSubMeshes : list.kind === ALPHA_TEST ? group._alphaTestSubMeshes : group._transparentSubMeshes;
-      for (const subMesh of list.subMeshes) array.push(subMesh);
+      const { subMeshes } = list;
+      for (let index = 0; index < subMeshes.length; index += 1) array.push(subMeshes[index]!);
       group._empty = false;
       setPresortedPass(array, true);
       this.installed.push(array);
@@ -885,11 +907,11 @@ function sameParts(a: readonly Part[], b: readonly Part[]): boolean {
 
 /**
  * Whether `part`, whose sort keys moved, still sits in `list`'s order: before its next and after its previous by
- * `compare`, ties by dispatch order (what Babylon's stable sort keeps). Only Babylon's default blended compare and a
+ * `compare`, ties by dispatch order (what Babylon's stable sort keeps). Only the blended pass's own (`compareBlendedDraws`) and a
  * Scene Layer's 2D paint order (`compareOverlayPaintDraws`), consistent orders on finite distances, are trusted this way.
  */
 function inPlace(list: List, part: Part, compare: SortCompare): boolean {
-  if ((compare !== RenderingGroup.defaultTransparentSortCompare && compare !== compareOverlayPaintDraws) || !Number.isFinite(part.subMesh._distanceToCamera)) return false;
+  if ((compare !== compareBlendedDraws && compare !== compareOverlayPaintDraws) || !Number.isFinite(part.subMesh._distanceToCamera)) return false;
   const parts = list.parts, at = part.at;
   if (parts[at] !== part) return false;
   const before = (a: Part, b: Part) => {

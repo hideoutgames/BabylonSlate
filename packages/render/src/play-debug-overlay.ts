@@ -9,3 +9,7 @@ export function markPlayDebugOverlay(mesh: AbstractMesh): void {
   mesh.renderingGroupId = RENDERING_GROUP.world;
   mesh.metadata = { ...(mesh.metadata ?? {}), playDebugOverlay: true };
 }
+
+export function isPlayDebugOverlay(mesh: AbstractMesh): boolean {
+  return (mesh.metadata as { playDebugOverlay?: boolean } | null)?.playDebugOverlay === true;
+}

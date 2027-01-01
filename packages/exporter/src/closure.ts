@@ -20,7 +20,8 @@ import {
   materialParameterTextureGuidsFromGraph,
   renderTargetAssetGuidsFromGraph,
   ok,
-  sceneUsesProjectLut,
+  sceneLut,
+  withoutSceneLut,
   text2dImageGuidsFromScene,
   type AssetPackageQuery,
   type Result,
@@ -427,6 +428,12 @@ export function collectExportReachability(
 
   /** Scans the document and payload of an asset for the references its header omits. */
   const expand: RefExpander = (asset, refs) => {
+    // A LUT the Scene names and does not show is no part of the game.
+    const stored = asset.type === "Scene" ? input.sceneByGuid(asset.guid) : null, lut = stored ? sceneLut(stored, input.colorGrading) : null;
+    const shownOnly = <T>(document: T): T => lut?.shown === false ? withoutSceneLut(document) : document;
+    const sceneDocument = shownOnly(stored);
+    if (lut?.shown) refs.add(lut.guid);
+    else if (lut) refs.delete(lut.guid);
     const collectOverrides = (value: unknown) => {
       const references = actorPropertyReferences(value, classId => {
         const entry = byGuid.get(classId) ?? byClassId.get(classId)?.[0];
@@ -436,10 +443,9 @@ export function collectExportReachability(
       for (const reference of [...references.assetGuids, ...references.classIds]) refs.add(reference);
     };
     if (asset.type === "Scene") {
-      const scene: SerializedScene | null = input.sceneByGuid(asset.guid);
+      const scene = sceneDocument;
       if (scene) {
         if (defaultFontGuid && mayUseDefaultFont(asset, scene)) refs.add(defaultFontGuid);
-        if (input.projectLutGuid && sceneUsesProjectLut(scene)) refs.add(input.projectLutGuid);
         collectTypedRefs(scene, refs);
         collectOverrides(scene);
         for (const guid of text2dImageGuidsFromScene(scene)) refs.add(guid);
@@ -458,7 +464,7 @@ export function collectExportReachability(
         for (const guid of dataGraphAssetDependencies(graph, dataClassReferences, definitionFields)) refs.add(guid);
       }
     }
-    const payload = input.payloadByGuid?.(asset.guid);
+    const payload = shownOnly(input.payloadByGuid?.(asset.guid));
     if (defaultFontGuid && mayUseDefaultFont(asset, payload)) refs.add(defaultFontGuid);
     if (payload) {
       if (asset.type === "SaveGame" && typeof payload === "object" && "dataDefinitionId" in payload && typeof payload.dataDefinitionId === "string") {

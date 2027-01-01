@@ -69,7 +69,7 @@ export interface MaterialTextureGroup {
   maps: Partial<Record<TextureMap, string>>;
   /** The group's first Texture, which the Material is written beside. */
   firstGuid: string;
-  /** Its normal map's green points down (`dx`), so the Material shows the bumps upside down. */
+  /** Its normal map's green points down (`dx`) and nothing turns it round, so the Material shows the bumps upside down. */
   greenDown?: true;
 }
 
@@ -77,13 +77,13 @@ export interface MaterialTextureGroup {
  * Groups Textures by the name they share without their map's word (`Rock_albedo`, `Rock_normal` → `Rock`), by
  * `textureMapName` as image import picks Usage; a Texture without one is its group's Base Color.
  * The first Texture of each slot wins, but a normal map whose green points up, as Materials read it, wins over one
- * whose green points down. Groups keep the order of `textures`.
+ * whose green points down, unless Flip Green Channel turns that one round. Groups keep the order of `textures`.
  */
-export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTextureGroup[] {
+export function materialTextureGroups(textures: readonly (AssetRef & { flipGreenChannel?: boolean })[]): MaterialTextureGroup[] {
   const groups = new Map<string, MaterialTextureGroup>();
   const greenDown = new Set<string>();
   for (const texture of textures) {
-    const map = textureMapName(texture.name);
+    const map = textureMapName(texture.name), down = map?.greenDown && !texture.flipGreenChannel;
     const shared = map?.name || texture.name;
     const slot = map?.map ?? "baseColor";
     const key = shared.toLowerCase();
@@ -91,20 +91,20 @@ export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTe
     const group = groups.get(key) ?? { name: /\p{L}/u.test(shared.replace(/^\d+k$/i, "")) ? shared : texture.name, maps: {}, firstGuid: texture.guid };
     groups.set(key, group);
     const taken = group.maps[slot];
-    if (taken && (slot !== "normal" || map?.greenDown || !greenDown.has(taken))) continue;
+    if (taken && (slot !== "normal" || down || !greenDown.has(taken))) continue;
     group.maps[slot] = texture.guid;
-    if (map?.greenDown) greenDown.add(texture.guid);
+    if (down) greenDown.add(texture.guid);
   }
   for (const group of groups.values()) if (group.maps.normal && greenDown.has(group.maps.normal)) group.greenDown = true;
   return [...groups.values()];
 }
 
-/** What Create Material says of the Materials it made from a normal map whose green points down; null without one. */
+/** What Create Material says of the Materials it made from a normal map that Materials read upside down; null without one. */
 export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "name" | "greenDown">[]): string | null {
   const names = groups.filter((group) => group.greenDown).map((group) => group.name);
   if (names.length === 0) return null;
   const [have, their] = names.length === 1 ? ["has", "its"] : ["have", "their"];
-  return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down. Haptic reads green as up, so ${their} bumps look upside down: use the surface's gl map, or turn ${their} green round before the Normal Map node.`;
+  return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down, so ${their} bumps look upside down. In the Texture, set Usage to Normal and turn on Flip Green Channel.`;
 }
 
 const SLOT_LABEL: Record<TextureMap, string> = {
