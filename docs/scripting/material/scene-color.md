@@ -32,10 +32,11 @@ Use it for glass that bends or tints the view, heat haze, a force field or a mag
 - For glass, set **Shading Model** to Unlit or leave **Base Color** black, connect RGB to **Emissive**, and set **Opacity** to 1, so the scene shows once and not twice.
 - To bend the view, add a small offset to **Screen UV** and connect that to UV: for example the X and Y of a normal map times 0.02.
 - It holds what is solid, with decals: Opaque and Masked materials and the sky. Other see-through surfaces, particles and water are not in it, so a surface with Opacity 1 hides those behind it. An Opaque or Masked material that [reads the scene's depth](../../graphics/materials.md#materials-that-read-the-scenes-depth) is not in it either.
-- With UV connected it reads whatever is there, also an object in front of the surface. Compare [**Scene Depth**](scene-depth.md) at the same UV with [**Pixel Depth**](pixel-depth.md) to leave those out.
-- Fog between the camera and the surface is taken off the color, because the surface gets its own fog: a clear pane looks as if it were not there.
+- With UV connected it reads whatever is there, also an object in front of the surface. Compare [**Scene Depth**](scene-depth.md) at the same UV with [**Pixel Depth**](pixel-depth.md) to leave those out. Past the edge of the screen it repeats the color at the edge, so glass that bends the view shows streaks there: make the offset smaller near the edge.
+- Fog between the camera and the surface is taken off the color, because the surface gets its own fog: a clear pane looks as if it were not there. Where something has less fog than the surface, such as a dark sky, the result can be below 0. Use [**Maximum**](maximum.md) with 0 before a [**Power**](power.md) or a [**Square Root**](square-root.md).
+- With the **Scene Linear** color pipeline the values are linear light before tone mapping, and a bright lamp is far above 1. With **Display Space** they end at 1.
 - It reads black in Fast [Render Target Captures](../../components/render-target-capture.md), Mirrors, Reflection Probes, water's planar reflections and Scene Layers.
-- While such a surface is in view, the picture is [copied once a frame](../../graphics/materials.md#materials-that-show-the-scene-behind-them), at every quality level. A scene without one pays nothing.
+- While such a surface is in view, the picture is [copied once a frame](../../graphics/materials.md#materials-that-show-the-scene-behind-them), at every quality level. The memory for it is taken as soon as the scene holds such a material, in view or not.
 
 ### In Post-Process materials
 
