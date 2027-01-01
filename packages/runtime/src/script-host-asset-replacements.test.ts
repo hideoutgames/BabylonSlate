@@ -36,10 +36,10 @@ it("preserves the previous material on cold failure and publishes only the lates
   expect(mesh.getVariable("materialGuid")).toBe("previous");
   const stale = ctx.setMeshMaterialAsync(mesh, "first");
   const current = ctx.setMeshMaterialAsync(mesh, "second");
-  // The replaced set does not wait for its own asset.
-  expect(await stale).toBeNull();
   loading.pending.get("second")!.resolve();
   await current;
+  // The replaced set does not wait for its own asset.
+  await stale;
   loading.pending.get("first")!.resolve();
   await Promise.resolve();
   expect(mesh.getVariable("materialGuid")).toBe("second");
@@ -64,24 +64,57 @@ describe("a set that comes to nothing while its asset loads", () => {
     const set = { material: (guid: string) => ctx.setMeshMaterialAsync(mesh, guid), texture: (guid: string) => ctx.setMaterialTextureParameterAsync(mesh.getVariable("materialObject"), "Diffuse", guid) };
     const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
     const tick = async () => { for (const resume of ticks.splice(0)) resume(); await settle(); };
-    return { hero, other, mesh, loads, released, errors, bound, set, settle, tick };
+    return { ctx, hero, other, mesh, loads, released, errors, bound, set, settle, tick };
   }
 
-  it.each(["material", "texture"] as const)("lets its graph go on in the next tick when a later %s replaces it, and releases what it loaded for nothing", async (what) => {
-    const { loads, released, bound, mesh, set, settle, tick, errors } = setup();
+  it("lets its graph go on in the next tick when a later texture replaces it, and releases what it loaded for nothing", async () => {
+    const { loads, released, bound, set, settle, tick, errors } = setup();
     const order: string[] = [];
-    void set[what]("first").then((result) => order.push(`first ${String(result)}`));
-    void set[what]("second").then(() => order.push("second"));
+    void set.texture("first").then(() => order.push("first"));
+    void set.texture("second").then(() => order.push("second"));
     await settle();
     expect(order).toEqual([]);
     await tick();
-    expect(order).toEqual([what === "material" ? "first null" : "first undefined"]);
+    expect(order).toEqual(["first"]);
     loads.get("first")!({ success: true });
     await settle();
-    expect([released, bound, mesh.getVariable("materialGuid")]).toEqual([["preload:first"], [], "authored"]);
+    expect([released, bound]).toEqual([["preload:first"], []]);
     loads.get("second")!({ success: true });
     await settle();
     expect([order.at(-1), released, errors]).toEqual(["second", ["preload:first"], []]);
+  });
+
+  it("hands on the Material Object of the latest set when later materials replace it, one after another, and never an empty one", async () => {
+    const { loads, released, mesh, set, settle, tick, errors } = setup();
+    const order: unknown[] = [];
+    const ask = (guid: string) => void set.material(guid).then((material) => order.push([guid, material === mesh.getVariable("materialObject") && material?.materialAssetGuid]));
+    for (const guid of ["first", "second"]) ask(guid);
+    await tick();
+    ask("third");
+    loads.get("first")!({ success: true });
+    await tick();
+    expect([order, released, mesh.getVariable("materialGuid")]).toEqual([[], ["preload:first"], "authored"]);
+    loads.get("third")!({ success: true });
+    await settle();
+    expect(order).toEqual([["third", "third"]]);
+    await tick();
+    expect([order, errors]).toEqual([[["third", "third"], ["first", "third"], ["second", "third"]], []]);
+  });
+
+  it("hands on what the mesh has when the set that replaced it fails, and when something sets the Material at once", async () => {
+    const { loads, errors, mesh, set, settle, tick, ctx } = setup();
+    const order: unknown[] = [];
+    void set.material("first").then((material) => order.push(material?.materialAssetGuid));
+    void set.material("missing").then(() => order.push("on"), () => order.push("failed"));
+    loads.get("missing")!({ success: false, errorMessage: "Missing material" });
+    await settle();
+    await tick();
+    expect(order).toEqual(["failed", "authored"]);
+    void set.material("first").then((material) => order.push(material?.materialAssetGuid));
+    ctx.setMeshMaterial(mesh, "ready");
+    await settle();
+    await tick();
+    expect([order.at(-1), errors]).toEqual(["ready", []]);
   });
 
   it.each(["material", "texture"] as const)("lets another object's graph go on in the next tick when the mesh is destroyed while the %s loads", async (what) => {
@@ -101,6 +134,19 @@ describe("a set that comes to nothing while its asset loads", () => {
     }
   });
 
+  it("goes on once a Texture has loaded for nothing, when the mesh got another Material in between", async () => {
+    const { ctx, loads, bound, mesh, released, set, settle, tick } = setup();
+    const order: string[] = [];
+    void set.texture("first").then(() => order.push("on"));
+    ctx.setMeshMaterial(mesh, "another");
+    await tick();
+    expect(order).toEqual([]);
+    loads.get("first")!({ success: true });
+    await settle();
+    await tick();
+    expect([order, bound, released]).toEqual([["on"], [], ["preload:first"]]);
+  });
+
   it("still ends the graph of a caller that was destroyed, and still tells of an asset that fails though a later one replaced it", async () => {
     const { other, loads, errors, released, set, settle } = setup();
     const order: string[] = [];
@@ -115,17 +161,22 @@ describe("a set that comes to nothing while its asset loads", () => {
     expect([order.at(-1), released]).toEqual(["AbortError", ["preload:second"]]);
   });
 
-  it("goes on tick by tick when two graphs keep replacing each other's material", async () => {
-    const { set, settle, tick } = setup();
+  it.each(["material", "texture"] as const)("goes on tick by tick when two graphs keep replacing each other's %s, with assets that load at once", async (what) => {
+    const { set, settle, tick, loads } = setup();
     let passes = 0;
-    const again = (guid: string): void => { void set.material(guid).then(() => { passes++; if (passes < 50) again(guid); }); };
+    const again = (guid: string): void => {
+      void set[what](guid).then(() => { passes++; if (passes < 50) again(guid); });
+      loads.get(guid)!({ success: true });
+    };
+    void set[what]("first");
+    void set[what]("second").then(() => undefined);
     again("first");
     again("second");
     await settle();
-    for (let count = 1; count <= 4; count++) {
-      await tick();
-      expect(passes).toBe(count);
-    }
+    const before = passes;
+    for (let count = 1; count <= 4; count++) await tick();
+    expect(passes - before).toBeGreaterThan(2);
+    expect(passes).toBeLessThan(50);
   });
 });
 

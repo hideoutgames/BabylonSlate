@@ -3,8 +3,8 @@ import type { MaterialParameterValue } from "@haptic/bridge";
 import type { ScriptHostServices } from "./script-host-services";
 import { assetLoadError } from "./asset-preloads";
 
-/** One set of a scope's material or texture, and whether a later one replaced it. */
-export type MaterialReplacement = { replaced: boolean; onReplaced?: () => void };
+/** One set of a scope's material or texture: the later one that replaced it, whether it is over, and who waits for either. */
+export type MaterialReplacement = { next?: MaterialReplacement; settled?: true; heard?: Array<() => void> };
 
 /** What `ScriptMaterialOwnership` reads from its `ScriptHost`. */
 export interface MaterialOwnershipHost {
@@ -31,10 +31,30 @@ export class ScriptMaterialOwnership {
   beginMaterialReplacement(owner: EngineObject, key: string): MaterialReplacement {
     let latest = this.materialReplacements.get(owner);
     if (!latest) { latest = new Map(); this.materialReplacements.set(owner, latest); }
-    const previous = latest.get(key), replacement: MaterialReplacement = { replaced: false };
+    const previous = latest.get(key), replacement: MaterialReplacement = {};
     latest.set(key, replacement);
-    if (previous) { previous.replaced = true; previous.onReplaced?.(); }
+    if (previous) { previous.next = replacement; this.tell(previous); }
     return replacement;
+  }
+
+  /** The set is over: applied, or come to nothing. */
+  settleReplacement(replacement: MaterialReplacement): void {
+    replacement.settled = true;
+    this.tell(replacement);
+  }
+
+  private tell(replacement: MaterialReplacement): void {
+    for (const hear of replacement.heard?.splice(0) ?? []) hear();
+  }
+
+  /** Waits until the latest of the sets that replaced `replacement`, one after another, is over. */
+  async latestSettled(replacement: MaterialReplacement): Promise<void> {
+    for (let latest = replacement; ;) {
+      while (latest.next) latest = latest.next;
+      if (latest.settled) return;
+      const waited = latest;
+      await new Promise<void>((resolve) => { (waited.heard ??= []).push(resolve); });
+    }
   }
 
   /**
@@ -46,11 +66,11 @@ export class ScriptMaterialOwnership {
     replacement: MaterialReplacement, guid: string, owner: EngineObject | null, current: () => boolean, failed: (error: unknown) => void,
   ): Promise<string | null> {
     const loading = this.prepareMaterialAsset(guid, owner);
-    const replaced = new Promise<null>((resolve) => { replacement.onReplaced = () => resolve(null); });
+    const replaced = new Promise<null>((resolve) => { (replacement.heard ??= []).push(() => resolve(null)); });
     let forNothing = false;
     try {
       const preload = await Promise.race([loading, replaced]);
-      forNothing = replacement.replaced || !current();
+      forNothing = replacement.next !== undefined || !current();
       return forNothing ? null : preload;
     } catch (error) {
       if (current()) throw error;

@@ -943,13 +943,19 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           try {
             if (guid && services.prepareAssets) preload = await host.materials.prepareReplacement(replacement, guid, target, () => host.canInvokeOwner(target), (error) => host.reportLatentError(error, self));
             if (self?.destroyed) throw new LatentCallAborted("The caller was destroyed while the material loaded");
-            if (preload === null) { await nextTick(self); return null; }
+            if (preload === null) {
+              // Replaced, it goes on once the newer one is set, with what the mesh has then: what follows works on that.
+              if (replacement.next) await host.materials.latestSettled(replacement);
+              await nextTick(self);
+              return host.canInvokeOwner(target) ? (target.getVariable("materialObject") as MaterialObject | null) ?? null : null;
+            }
             const material = this.setMeshMaterial(target, guid);
             host.materials.retainMaterialPreload(target, "material", { id: preload, guid });
             preload = "";
             return material;
           } finally {
             if (preload) services.releaseAcquiredAssets?.(preload);
+            host.materials.settleReplacement(replacement);
           }
         },
         async setMaterialTextureParameterAsync(material, name, value) {
@@ -970,6 +976,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             preload = "";
           } finally {
             if (preload) services.releaseAcquiredAssets?.(preload);
+            host.materials.settleReplacement(replacement);
           }
         },
         destroyActor(actor) {
