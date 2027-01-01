@@ -55,7 +55,7 @@ import {
   parseSkyboxProperties,
 } from "@haptic/core";
 import { upsertFogVolumes } from "./fog-volumes";
-import { noteVariantSwap, probeVariantSwaps } from "./variant-swaps";
+import { noteVariantSwap, probeVariantSwaps, toleratedInSteadyFrames } from "./variant-swaps";
 import { isRevealPending } from "./reveal-pending";
 import { verifyScopedReadinessProbes } from "./readiness-scope";
 import { generateModelLods, provideTemplateLods } from "./model-lod";
@@ -1405,6 +1405,43 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(graph.sceneStrictlyReady(camera)).toBe(true);
     expect(askedKept).toHaveBeenCalled();
     expect(scoped()).toBe(named);
+  } finally {
+    graph.dispose();
+  }
+});
+
+it("walks no pass in a steady frame for a particle effect that began or ended its preparation", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene).material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    const steadyProbe = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
+    const walks = graph.strictReadinessChecks;
+    // An effect that prepares: a steady frame passes over its own check, and draws.
+    const preparing = toleratedInSteadyFrames({ isReady: () => false });
+    scene.addIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePreparation", []);
+    expect(steadyProbe()).toBe(true);
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    scene.removeIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePrepared", []);
+    expect(steadyProbe()).toBe(true);
+    expect(graph.strictReadinessChecks).toBe(walks);
+    // Anyone else's check still holds the frame until it is ready.
+    let ready = false;
+    const other = { isReady: () => ready };
+    scene.addIsReadyCheck(other);
+    expect(steadyProbe()).toBe(false);
+    ready = true;
+    expect(steadyProbe()).toBe(true);
+    // A load waits for the effect, so it asks every pass.
+    scene.addIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePreparation", []);
+    const before = graph.strictReadinessChecks;
+    expect(graph.sceneStrictlyReady(camera)).toBe(false);
+    expect(graph.strictReadinessChecks).toBe(before + 1);
   } finally {
     graph.dispose();
   }

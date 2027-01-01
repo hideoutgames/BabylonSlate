@@ -64,7 +64,7 @@ import { ViewOcclusion, type ViewOcclusionDiagnostics } from "./view-occlusion";
 import { RetainedFrustumCull } from "./retained-frustum-cull";
 import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import { HasStencilAspect } from "@babylonjs/core/Materials/Textures/textureHelper.functions";
-import { isSceneFrameReady, type SceneReadinessDirtyReason, withSceneReadinessState } from "./scene-perf";
+import { isSceneFrameReady, readinessChecksPass, type SceneReadinessDirtyReason, withSceneReadinessState } from "./scene-perf";
 import { noteSceneReadinessChange } from "./scene-readiness-signal";
 import type { SceneReadinessScope } from "./scene-readiness-signal";
 import { lastProbedMesh, verifiesScopedReadinessProbes, withReadinessProbeScope } from "./readiness-scope";
@@ -2619,6 +2619,11 @@ export class ForwardSceneFrameGraph {
     this.scopedProbePassed = false;
     if (!scope) return round();
     if (this.measureWork) this.scopedProbes += 1;
+    if (scope.size === 0 && this.asksNothing()) {
+      this.probeSwapped = false;
+      this.scopedProbePassed = true;
+      return true;
+    }
     if (!withReadinessProbeScope(scope, round)) return false;
     // A mark for any mesh made by the probe itself is not covered by it: the next probe asks them all.
     if (this.unscopedMark) {
@@ -2628,6 +2633,17 @@ export class ForwardSceneFrameGraph {
     if (verifiesScopedReadinessProbes() && !this.wholeProbeAgrees(round)) this.scopedMismatches += 1;
     this.scopedProbePassed = true;
     return true;
+  }
+
+  /**
+   * Whether a steady frame's probe limited to no mesh has nothing left to ask: its marks say that a particle effect began
+   * or ended its preparation, or that the Scene's readiness checks changed. Such a frame passes over particle systems, so
+   * only a check its owner did not mark as tolerated can hold it. A swap that waits, or changed outlines, still run the
+   * round, and so does verification, which compares it with a probe of every mesh.
+   */
+  private asksNothing(): boolean {
+    if (!variantSwapsTolerated() || this.variantSwaps || this.outlineDirtyFlag || verifiesScopedReadinessProbes()) return false;
+    return readinessChecksPass(this.scene);
   }
 
   /**
