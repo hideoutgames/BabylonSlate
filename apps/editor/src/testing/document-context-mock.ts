@@ -302,7 +302,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     checkPlayContent: async () => [],
     checkOpenGraphs: async () => [],
     subscribeGraphChecks: unsubscribe,
-    compileEditorUtilityScripts: async () => [],
+    compileEditorUtilityScripts: async () => ({ scripts: [], sources: [], failures: new Map() }),
     loadAssetDocument: async () => null,
     collectEditorSpritePayloads: async () => new Map(),
     collectEditorWaterContent: async () => new Map(),

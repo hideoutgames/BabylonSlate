@@ -1,3 +1,4 @@
+import type { ScriptBundleEntry } from "@haptic/bridge";
 import { isEditorOnlyAsset, isFunctionLibraryClass, type SerializedGraph } from "@haptic/core";
 import { EngineObject, hydrateClassVariableValue, variableKey, type ClassRegistry } from "@haptic/object-model";
 import type { CompiledScript, ScriptHost } from "@haptic/runtime";
@@ -98,11 +99,46 @@ export function createEditorUtilityObjects(
 }
 
 /**
+ * What the compiled `scripts` run, as text: equal for two compiles that would run the same. Left out is what only
+ * names their authoring for diagnostics: the class, the anchors and each entry's node and title.
+ */
+export function editorUtilityScriptsKey(scripts: readonly ScriptBundleEntry[]): string {
+  // By id: Code assets compile in the registry's order, which a save changes.
+  const ordered = [...scripts].sort((a, b) => a.classId < b.classId ? -1 : a.classId > b.classId ? 1 : 0);
+  return JSON.stringify(ordered.map((script) => ({
+    ...script, className: undefined, anchors: undefined,
+    entryPoints: script.entryPoints?.map((entry) => ({ ...entry, nodeId: undefined, graphId: undefined, title: undefined })),
+  })));
+}
+
+/**
  * What the Output Log says of a listed class that has no script to run: one that does not compile, and one whose asset is
  * gone or no longer an Editor Utility Object.
  */
 export const editorUtilityNotStartedMessage = (classId: string) =>
-  `Editor Utility Object ${classId} did not start: it is missing or does not compile. Open it to see its errors and reopen the project, or remove it from the list in Project Settings > General.`;
+  `Editor Utility Object ${classId} did not start: it is missing or does not compile. Open it to fix its errors and choose Restart Tools in the toolbar, or remove it from the list in Project Settings > General.`;
+
+/** What the Output Log says of a running tool that Restart Tools left as it was, because its code does not compile now. */
+export const editorUtilityKeptMessage = (classId: string) =>
+  `Editor Utility Object ${classId} was not restarted and runs on as it was: its code does not compile. Fix its errors and choose Restart Tools again.`;
+
+/**
+ * The class that keeps `classId` from starting with `scripts`: itself or a project parent among `failures` (the classes
+ * that did not compile). Null when it can start, or when it is not there at all.
+ */
+export function editorUtilityFailure(
+  classId: string,
+  scripts: readonly Pick<ScriptBundleEntry, "classId" | "parentClassId">[],
+  failures: ReadonlyMap<string, string>,
+): string | null {
+  const parents = new Map(scripts.map((script) => [script.classId, script.parentClassId ?? null]));
+  const seen = new Set<string>();
+  for (let id: string | null | undefined = classId; id && !seen.has(id); id = parents.get(id)) {
+    if (failures.has(id)) return id;
+    seen.add(id);
+  }
+  return null;
+}
 
 /** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(
@@ -117,24 +153,30 @@ export function fireEditorUtilityEvent(
 
 /**
  * An editor ScriptHost's Delay nodes. `stop`, once On Editor Shutdown has run, drops every waiting Delay and any
- * later one, so no graph carries on in a closed project or beside the utilities that replaced it.
+ * later one, or those of one object alone, so no graph carries on in a closed project or beside the utilities that
+ * replaced it.
  */
-export function createEditorUtilityDelays(): { delay: (seconds: number) => Promise<void>; stop: () => void } {
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+export function createEditorUtilityDelays(): { delay: (seconds: number, owner?: object | null) => Promise<void>; stop: (owner?: object) => void } {
+  const timers = new Map<ReturnType<typeof setTimeout>, object | null>();
+  const ended = new WeakSet<object>();
   let stopped = false;
   return {
-    delay: (seconds) => new Promise((resolve) => {
-      if (stopped) return;
+    delay: (seconds, owner = null) => new Promise((resolve) => {
+      if (stopped || (owner && ended.has(owner))) return;
       const timer = setTimeout(() => {
         timers.delete(timer);
         resolve();
       }, Math.max(0, seconds) * 1000);
-      timers.add(timer);
+      timers.set(timer, owner);
     }),
-    stop: () => {
-      stopped = true;
-      for (const timer of timers) clearTimeout(timer);
-      timers.clear();
+    stop: (owner) => {
+      if (owner) ended.add(owner);
+      else stopped = true;
+      for (const [timer, of] of timers) {
+        if (owner && of !== owner) continue;
+        clearTimeout(timer);
+        timers.delete(timer);
+      }
     },
   };
 }

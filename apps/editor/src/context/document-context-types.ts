@@ -48,7 +48,7 @@ import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-pr
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, LayoutActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
-import type { GameScriptCompileOptions } from "../services/play-content-service";
+import type { EditorUtilityCompile, GameScriptCompileOptions } from "../services/play-content-service";
 import type { PlayContentDocument } from "../services/play-asset-sources";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
@@ -654,7 +654,7 @@ export interface DocumentContextValue {
   checkOpenGraphs: OpenGraphChecks["check"];
   /** Calls `listener` with what a save or an export found on the open graph documents. */
   subscribeGraphChecks: OpenGraphChecks["subscribe"];
-  compileEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
+  compileEditorUtilityScripts: () => Promise<EditorUtilityCompile>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
     path: string,

@@ -799,9 +799,11 @@ describe("compileEditorUtilityScripts", () => {
   ];
   const collect = (editorUtilityObjects: string[]) =>
     createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
+  const named = (guids: readonly string[]) => guids.map((guid) => guid.replace(/^guid-/, "")).sort();
 
   it("loads a listed utility's graph parents and the Editor Function Libraries, and starts only the listed one", async () => {
-    const scripts = await collect(["Tools"]);
+    const { scripts, sources } = await collect(["Tools"]);
+    expect(named(sources)).toEqual(["EdLib", "Tools", "ToolsBase"]);
     expect(scripts.map((script) => script.classId).sort()).toEqual(["EdLib", "Tools", "ToolsBase"]);
     const classes = new ClassRegistry();
     const logs: string[] = [];
@@ -844,7 +846,8 @@ describe("compileEditorUtilityScripts", () => {
       code("CodeCaller", "EditorUtilityObject", "export default class CodeCaller extends EditorUtilityObject {\n  override editorStartup() { ForCode.say(); }\n}\n"),
     ];
     const listed = ["Caller", "CodeCaller"];
-    const scripts = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
+    const { scripts, sources } = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
+    expect(named(sources)).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     const classes = new ClassRegistry();
     const printed: string[] = [];
@@ -895,7 +898,9 @@ describe("compileEditorUtilityScripts", () => {
     const settings = { settings: { editorUtilityObjects: ["Caller"], saveGame: { definitionGuid: "save" } } } as unknown as ProjectDocument;
     const { playContent } = createPlayContent(assets, undefined, settings);
     const { bundles } = await playContent.compileGameScripts(new Set(["guid-Shared"]));
-    const utilityScripts = await createPlayContent(assets, undefined, settings).playContent.compileEditorUtilityScripts();
+    const { scripts: utilityScripts, sources } = await createPlayContent(assets, undefined, settings).playContent.compileEditorUtilityScripts();
+    // What a library's nodes compile from counts too: the Global Event it calls and the Save Game it reads.
+    expect(named(sources)).toEqual(expect.arrayContaining(["Caller", "Shared", "ping", "save"]));
     const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
     expect(compiled.source).toContain("points: 0, bonus: 0");
     expect(compiled.source).toContain('getSaveField("coins", "float"');
@@ -903,7 +908,18 @@ describe("compileEditorUtilityScripts", () => {
     expect(compiled).toEqual(bundles.find((script) => script.classId === "Shared"));
   });
 
+  it("says why a tool gave no script, a graph as well as Code", async () => {
+    const broken = utility("Broken", "EditorUtilityObject", { nodes: [{ id: "startup", type: "flow.event.editorStartup", position, data: {} }], edges: [null] } as unknown as SerializedGraph);
+    const code = { guid: "guid-Coded", type: "Code", name: "Coded", path: "assets/Coded.code.hasset", content: { source: "export default class Coded extends EditorUtilityObject { oops( }" }, parentClass: "EditorUtilityObject" };
+    const { scripts, failures } = await createPlayContent([...ASSETS, broken, code], undefined, { settings: { editorUtilityObjects: ["Tools", "Broken", "Coded"] } } as unknown as ProjectDocument)
+      .playContent.compileEditorUtilityScripts();
+    expect(scripts.map((script) => script.classId)).toContain("Tools");
+    expect([...failures.keys()].sort()).toEqual(["Broken", "Coded"]);
+    for (const reason of failures.values()) expect(reason).toMatch(/\w/);
+    expect(failures.get("Coded")).not.toBe("Its file could not be read.");
+  });
+
   it("loads nothing for a project that lists no utility", async () => {
-    expect(await collect([])).toEqual([]);
+    expect(await collect([])).toEqual({ scripts: [], sources: [], failures: new Map() });
   });
 });

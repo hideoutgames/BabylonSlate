@@ -168,6 +168,18 @@ describe("a slot animation at a Play Rate below 0", () => {
     expect(states.reduce((sum, state) => sum + (state.rootMotion?.z ?? 0), 0)).toBeCloseTo(-2, 6);
   });
 
+  it.each([1, 3, 4])("fires every pass's events once and moves back by each, when a tick goes through the last %s of its passes", (passes) => {
+    const loops = 4, first = (loops - passes + 0.5) * 1000;
+    const play4 = play({ loopCount: loops, blendOutSeconds: 0 });
+    // Half a pass into the last ones, then all the rest in one tick: nothing is left for a later one.
+    let state = evaluateAnimGraph(slots, null, 0, { slotRequests: [play4] });
+    const states = [state];
+    for (const dt of [first / 1000, 10, 0.1]) states.push(state = evaluateAnimGraph(slots, state, dt, {}));
+    expect(fired(states).filter((name) => name === "Early")).toHaveLength(loops);
+    expect(fired(states).filter((name) => name === "Late")).toHaveLength(loops);
+    expect(states.reduce((sum, entry) => sum + (entry.rootMotion?.z ?? 0), 0)).toBeCloseTo(-2 * loops, 6);
+  });
+
   it("blends out before its start, plays its Loop Count, and from a Start Time back to the start", () => {
     expect(phases(played(play({ blendOutSeconds: 0.4 }), 6))).toEqual(["2 blendOut", "4 completed"]);
     const twice = played(play({ loopCount: 2 }), 11);

@@ -92,6 +92,36 @@ const CONTACT_EVENTS = new Set(["onHit", "onBeginOverlap", "onEndOverlap"]);
 /** Key of an overlap's pair, which its End names as its Begin did. */
 const overlapPair = ({ actorAId, colliderAId, actorBId, colliderBId }: PhysicsContactEvent) =>
   `${actorAId}\t${colliderAId ?? ""}\t${actorBId}\t${colliderBId ?? ""}`;
+/** One component's overlap with another actor: its first collider inside begins it, its last one out ends it. */
+interface OverlapSide {
+  /** How many pairs of their colliders overlap. */
+  count: number;
+  /** The last one left in the poll under way, which still begins another: the overlap goes on, unless that one is dropped. */
+  passing: boolean;
+}
+
+/** An overlap whose Begin was dispatched: its two actors, and the side of each. */
+interface OpenOverlap {
+  readonly actors: readonly [Actor, Actor];
+  readonly sides: readonly [OverlapSide, OverlapSide];
+}
+
+/** A value of each component of an actor for each other actor; it goes with either actor. */
+class ActorPairMap<T> {
+  private readonly actors = new WeakMap<Actor, Map<string, WeakMap<Actor, T>>>();
+
+  get(self: Actor, componentId: string | undefined, other: Actor): T | undefined {
+    return this.actors.get(self)?.get(componentId ?? "")?.get(other);
+  }
+
+  set(self: Actor, componentId: string | undefined, other: Actor, value: T): void {
+    let components = this.actors.get(self);
+    if (!components) this.actors.set(self, (components = new Map()));
+    let others = components.get(componentId ?? "");
+    if (!others) components.set(componentId ?? "", (others = new WeakMap()));
+    others.set(other, value);
+  }
+}
 /** Explicit physics components that need their layer's Enable Physics. */
 const LAYER_PHYSICS_COMPONENTS = new Set(["RigidBodyComponent", "ColliderComponent", "BlockingVolumeComponent"]);
 
@@ -338,6 +368,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.layerWorlds.clear();
     this.emptyDebugLayers.clear();
     this.openOverlaps.clear();
+    this.overlapSides = new ActorPairMap();
   }
 
   /**
@@ -710,7 +741,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     }
     // A destroyed actor's overlaps end in its world's first poll after its body retired; after that they are forgotten.
     if (this.openOverlaps.size > 0) {
-      for (const [pair, [actorA, actorB]] of this.openOverlaps) if (actorA.destroyed || actorB.destroyed) this.openOverlaps.delete(pair);
+      for (const [pair, { actors, sides }] of this.openOverlaps) {
+        if (!actors[0].destroyed && !actors[1].destroyed) continue;
+        this.openOverlaps.delete(pair);
+        for (const side of sides) side.count--;
+      }
     }
   }
 
@@ -814,15 +849,40 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     }
   }
 
-  /** The actors of every overlap whose Begin was dispatched, by pair: only those End, whatever became of a side since. */
-  private readonly openOverlaps = new Map<string, readonly [Actor, Actor]>();
+  /** Every overlap whose Begin was dispatched, by pair of colliders: only those End, whatever became of a side since. */
+  private readonly openOverlaps = new Map<string, OpenOverlap>();
+  private overlapSides = new ActorPairMap<OverlapSide>();
+  /** The poll in which each component last heard of each other actor's touch: one with several shapes hits once a step. */
+  private readonly hitPolls = new ActorPairMap<number>();
+  private poll = 0;
+  /** The component of each collider ID of an actor, which is JSON (`componentIdFromColliderPhysicsId`). */
+  private readonly colliderComponents = new WeakMap<Actor, Map<string, string | undefined>>();
+
+  private componentOf(actor: Actor, colliderId: string | undefined): string | undefined {
+    if (colliderId === undefined) return undefined;
+    let components = this.colliderComponents.get(actor);
+    if (!components) this.colliderComponents.set(actor, (components = new Map()));
+    if (!components.has(colliderId)) components.set(colliderId, componentIdFromColliderPhysicsId(colliderId));
+    return components.get(colliderId);
+  }
+
+  private overlapSide(self: Actor, colliderId: string | undefined, other: Actor): OverlapSide {
+    const componentId = this.componentOf(self, colliderId);
+    let side = this.overlapSides.get(self, componentId, other);
+    if (!side) this.overlapSides.set(self, componentId, other, (side = { count: 0, passing: false }));
+    return side;
+  }
 
   private dispatchContacts(sync: PhysicsWorldSync): void {
     const events = sync.getBackend().pollContacts();
     const world = this.host.world();
+    this.poll++;
+    let begun: ReadonlySet<OverlapSide> | undefined;
+    const passing: (() => void)[] = [];
     for (const event of events) {
       if (event.kind === "overlapEnd") {
-        this.dispatchOverlapEnd(event);
+        begun ??= this.newlyBegun(events);
+        this.dispatchOverlapEnd(event, begun, passing);
         continue;
       }
       const actorA = world.findActor(event.actorAId);
@@ -830,50 +890,78 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       if (!actorA || !actorB || actorA.destroyed || actorB.destroyed) continue;
       if (!this.host.canTickActor(actorA) || !this.host.canTickActor(actorB)) continue;
       if (event.kind === "hit") {
-        this.dispatchHit(
-          actorA,
-          actorB,
-          event.location,
-          event.normal,
-          event.colliderAId,
-        );
-        this.dispatchHit(actorB, actorA, event.location, {
-          x: -event.normal.x,
-          y: -event.normal.y,
-          z: -event.normal.z,
-        }, event.colliderBId);
-      } else if (event.kind === "overlapBegin") {
-        this.openOverlaps.set(overlapPair(event), [actorA, actorB]);
-        this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
-        this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
+        this.dispatchHit(actorA, actorB, event.location, event.normal, event.colliderAId, 1);
+        this.dispatchHit(actorB, actorA, event.location, event.normal, event.colliderBId, -1);
+      } else {
+        const sides = [this.overlapSide(actorA, event.colliderAId, actorB), this.overlapSide(actorB, event.colliderBId, actorA)] as const;
+        this.openOverlaps.set(overlapPair(event), { actors: [actorA, actorB], sides });
+        if (beginsSide(sides[0])) this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
+        if (beginsSide(sides[1])) this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
       }
     }
+    // What was to go on with a later Begin that was dropped, such as one of an actor destroyed meanwhile, ends after all.
+    for (const end of passing) end();
+  }
+
+  /**
+   * The sides that an overlap of `events` begins which none of them ends: a body that passes from one shape of an actor
+   * to the next stays with it. The same colliders beginning again are another overlap, as after a change of their
+   * collision settings, which ends and begins for both sides however many Colliders they have.
+   */
+  private newlyBegun(events: readonly PhysicsContactEvent[]): ReadonlySet<OverlapSide> {
+    const world = this.host.world(), ended = new Set<string>(), sides = new Set<OverlapSide>();
+    for (const event of events) if (event.kind === "overlapEnd") ended.add(overlapPair(event));
+    for (const event of events) {
+      if (event.kind !== "overlapBegin" || ended.has(overlapPair(event))) continue;
+      const actorA = world.findActor(event.actorAId), actorB = world.findActor(event.actorBId);
+      if (!actorA || !actorB) continue;
+      sides.add(this.overlapSide(actorA, event.colliderAId, actorB)).add(this.overlapSide(actorB, event.colliderBId, actorA));
+    }
+    return sides;
   }
 
   /**
    * End Overlap reaches every side that stays; one that left while overlapping, destroyed or still unloading with its
-   * streamed Scene (whose bodies retire first), is the other's Instigator, so Begin and End stay paired.
+   * streamed Scene (whose bodies retire first), is the other's Instigator, so Begin and End stay paired. A side that
+   * goes on with one of `begun` waits in `passing` for that one.
    */
-  private dispatchOverlapEnd(event: PhysicsContactEvent): void {
+  private dispatchOverlapEnd(event: PhysicsContactEvent, begun: ReadonlySet<OverlapSide>, passing: (() => void)[]): void {
     const pair = overlapPair(event);
-    const actors = this.openOverlaps.get(pair);
-    if (!actors) return;
+    const open = this.openOverlaps.get(pair);
+    if (!open) return;
     this.openOverlaps.delete(pair);
-    const [actorA, actorB] = actors;
-    const liveA = !actorA.destroyed && this.host.canTickActor(actorA);
-    const liveB = !actorB.destroyed && this.host.canTickActor(actorB);
-    if (liveA) this.dispatchOverlap(actorA, actorB, "onEndOverlap", event.colliderAId);
-    if (liveB) this.dispatchOverlap(actorB, actorA, "onEndOverlap", event.colliderBId);
+    const end = (side: OverlapSide, self: Actor, other: Actor, colliderId: string | undefined) => {
+      if (--side.count > 0) return;
+      const dispatch = () => {
+        if (!self.destroyed && this.host.canTickActor(self)) this.dispatchOverlap(self, other, "onEndOverlap", colliderId);
+      };
+      if (!begun.has(side)) return dispatch();
+      side.passing = true;
+      passing.push(() => {
+        if (!side.passing) return;
+        side.passing = false;
+        dispatch();
+      });
+    };
+    const [actorA, actorB] = open.actors;
+    end(open.sides[0], actorA, actorB, event.colliderAId);
+    end(open.sides[1], actorB, actorA, event.colliderBId);
   }
 
+  /** `sign` turns the contact's normal away from `self`. */
   private dispatchHit(
     self: Actor,
     other: Actor,
     location: { x: number; y: number; z: number },
-    normal: { x: number; y: number; z: number },
-    colliderId?: string,
+    contactNormal: { x: number; y: number; z: number },
+    colliderId: string | undefined,
+    sign: 1 | -1,
   ): void {
     if (!self.generateHitEvents) return;
+    const componentId = this.componentOf(self, colliderId);
+    if (this.hitPolls.get(self, componentId, other) === this.poll) return;
+    this.hitPolls.set(self, componentId, other, this.poll);
+    const normal = sign > 0 ? contactNormal : { x: -contactNormal.x, y: -contactNormal.y, z: -contactNormal.z };
     this.host.scripts().invokeEvent(
       self.classId,
       "onHit",
@@ -890,7 +978,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         location: location,
         normal: normal,
       },
-      componentIdFromColliderPhysicsId(colliderId),
+      componentId,
     );
   }
 
@@ -908,9 +996,16 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       {
         instigator: other,
       },
-      componentIdFromColliderPhysicsId(colliderId),
+      this.componentOf(self, colliderId),
     );
   }
+}
+
+/** Counts a pair of colliders that begins; whether the component's overlap with the other actor begins with it. */
+function beginsSide(side: OverlapSide): boolean {
+  const begins = side.count++ === 0 && !side.passing;
+  side.passing = false;
+  return begins;
 }
 
 /** What the Session Report says about a collision component of `classId` on the actor `name` that its parent components skew. */
