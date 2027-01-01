@@ -51,6 +51,20 @@ describe("what a 2D Button that is off turns off in a game", () => {
     }
   });
 
+  it("keeps the items of a Virtualized List, which it turns off", async () => {
+    for (const held of [true, false]) {
+      const list = { id: "list", classId: "2DVirtualizedListComponent", parentId: held ? "outer" : null, properties: { width: 200, height: 100, itemClassId: "Item", itemCount: 3, itemHeight: 20 } };
+      const game = await play(held ? [createActor("menu", "Menu", { classId: "Menu", components: [button("outer"), list] })]
+        : [createActor("menu", "Menu", { classId: "Menu", components: [button("outer")] }), createActor("card", "Card", { classId: "SceneLayerActor", parentId: "menu", components: [list] })]);
+      try {
+        const items = () => game.world.getActors().filter((entry) => entry.classId === "Item" && !entry.destroyed).length;
+        expect(items()).toBe(3);
+        game.run("Off"); game.runtime.tick();
+        expect([items(), sceneLayerTurnedOff(game.world).has(game.component("list"))]).toEqual([3, true]);
+      } finally { game.runtime.stop(); }
+    }
+  });
+
   it("is settled for what changed, as an Enabled or the tree changes, and not by a tick or another write", async () => {
     const rows = Array.from({ length: 20 }, (_, index) => createActor(`row${index}`, "Row", { classId: "SceneLayerActor", parentId: "box", components: [button(`button${index}`)] }));
     const game = await play([createActor("menu", "Menu", { classId: "Menu", components: [button("outer", { enabled: false })] }), createActor("held", "Held", { classId: "SceneLayerActor", parentId: "menu", components: [button("inner")] }),
