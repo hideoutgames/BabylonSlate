@@ -24,11 +24,11 @@ const CHANGED = "{Counts: {b: 2}, List: [7], Spot: {x: 5, y: 0, z: 0}} {b: 3} {x
 
 /** Giver: its Fill event sets each variable from an unconnected input; Made and Full hold a default inside a value of their own. */
 const giver = (): ClassDoc => {
-  const fill = customEvent("fill", "Fill"), sets = [ITEM, BAG, HOME, MADE].map((entry) => setVar(`set-${entry.name}`, entry, "Giver"));
+  const fill = customEvent("fill", "Fill"), more = customEvent("more", "More"), another = getVar("another", FULL, "Giver"), again = node("again", "array.append"), sets = [ITEM, BAG, HOME, MADE].map((entry) => setVar(`set-${entry.name}`, entry, "Giver"));
   const make = node("make", "struct.make", { structGuid: "rec", fields: FIELDS }), full = getVar("full", FULL, "Giver"), clear = node("clear", "array.clear"), append = node("append", "array.append");
   return { name: "Giver", parent: "Actor", graph: {
-    members: [...MEMBERS, { id: "fill", kind: "event", name: "Fill", pins: [] } as GraphClassMember], nodes: [fill, ...sets, make, full, clear, append],
-    edges: [...chain(fill, ...sets, clear, append), wire("make", "out", "set-Made", "value"), wire("full", "value", "clear", "target"), wire("full", "value", "append", "target")],
+    members: [...MEMBERS, ...[fill, more].map((event) => ({ id: event.id, kind: "event", name: event.data.name, pins: [] }) as unknown as GraphClassMember)], nodes: [fill, ...sets, make, full, clear, append, more, another, again],
+    edges: [...chain(fill, ...sets, clear, append), wire("make", "out", "set-Made", "value"), wire("full", "value", "clear", "target"), wire("full", "value", "append", "target"), exec(more, again), wire("another", "value", "again", "target")],
   } };
 };
 const WRITE = `
@@ -60,10 +60,11 @@ describe("a default a script receives", () => {
       const script = node("script", "debug.executeScript", { inputs: TYPES.map(([name, type]) => ({ name, type })), outputs: [], body: WRITE });
       const named = node("script2", "debug.executeScript", { inputs: [], outputs: [], body: `const giver = ctx.getActorOfClass("Giver"), [item, bag, home, made, full] = ["Item", "Bag", "Home", "Made", "Full"].map((name) => ctx.getVariableFrom(giver, name));${WRITE}` });
       const alone = node("script3", "debug.executeScript", { inputs: [...TYPES.slice(0, 3).map(([name, type]) => ({ name, type }))], outputs: [], body: 'item.List.push(1); bag.set("z", 1); home.x += 1; if (item.List.length !== 1 || bag.size !== 1 || home.x !== 1) throw new Error("a default was changed before");' });
+      const last = customEvent("last", "Last"), end = node("script4", "debug.executeScript", { inputs: [], outputs: [], body: 'ctx.getVariableFrom(ctx.getActorOfClass("Giver"), "Full").at(-1).List.push(4);' });
       const reads = MEMBERS.map((entry) => getVar(`get-${entry.name}`, entry, "Giver", { implicitSelf: false }));
       const writer: ClassDoc = { name: "Writer", parent: "Actor", graph: {
-        members: [byPin, byName, own].map((event) => ({ id: event.id, kind: "event", name: event.data.name, pins: [] }) as unknown as GraphClassMember), nodes: [byPin, byName, own, find, script, named, alone, ...reads],
-        edges: [exec(byPin, script), exec(byName, named), exec(own, alone), ...reads.flatMap((read, index) => [wire("find", "out", read.id, "target"), wire(read.id, "value", "script", `in_${TYPES[index]![0]}`)])],
+        members: [byPin, byName, own, last].map((event) => ({ id: event.id, kind: "event", name: event.data.name, pins: [] }) as unknown as GraphClassMember), nodes: [byPin, byName, own, last, find, script, named, alone, end, ...reads],
+        edges: [exec(byPin, script), exec(byName, named), exec(own, alone), exec(last, end), ...reads.flatMap((read, index) => [wire("find", "out", read.id, "target"), wire(read.id, "value", "script", `in_${TYPES[index]![0]}`)])],
       } };
       const game = await play([giver(), writer], [], compile);
       try {
@@ -78,6 +79,13 @@ describe("a default a script receives", () => {
           expect(game.held(), `${event}, set again`).toBe(DEFAULTS);
         }
         for (let time = 0; time < 2; time++) game.run("Writer", "Own");
+        // What a graph adds to an array the script has already received is the script's to change too.
+        for (const count of [2, 3]) {
+          game.run("Writer", "By_Name");
+          game.run("Giver", "More");
+          game.run("Writer", "Last");
+          expect(game.held()).toContain(`${", {Counts: {a: 1}, List: [4], Spot: {x: 0, y: 0, z: 0}}".repeat(count - 1)}]`);
+        }
         expect(game.problems).toEqual([]);
       } finally { game.stop(); }
     });
