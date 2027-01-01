@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { EngineObject } from "@haptic/object-model";
-import { EditorToolsProvider } from "../context/editor-tools-context";
+import { useEffect } from "react";
+import { EditorToolsProvider, useEditorTools } from "../context/editor-tools-context";
 import { EditorUtilityRuntime, UNTRUSTED_EDITOR_UTILITIES_MESSAGE } from "./editor-utility-runtime";
 import { RestartToolsButton } from "./restart-tools-button";
 import {
@@ -31,7 +32,7 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
     openDocuments: [] as Array<{ ref: { kind: string; path?: string }; content?: unknown }>,
-    compileEditorUtilityScripts: vi.fn(async (): Promise<{ scripts: Array<{ classId: string; source?: string }>; sources: string[]; failures: Map<string, string> }> => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
+    compileEditorUtilityScripts: vi.fn<(options?: { check?: boolean }) => Promise<{ scripts: Array<{ classId: string; source?: string }>; sources: string[]; failures: Map<string, string> }>>(async () => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
     registryEpoch: 0,
     documentRevisions: {} as Record<string, number>,
     pluginDescriptors: [] as Array<{
@@ -322,7 +323,14 @@ describe("EditorUtilityRuntime", () => {
   describe("Restart Tools", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
-    const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /></EditorToolsProvider></TooltipProvider>;
+    const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /><Offered /></EditorToolsProvider></TooltipProvider>;
+    /** What More Actions calls, which is open to a second press. */
+    let offered: (() => Promise<boolean>) | null = null;
+    function Offered() {
+      const { restart } = useEditorTools();
+      useEffect(() => { offered = restart; });
+      return null;
+    }
     const button = () => screen.queryByRole("button", { name: /^Restart Tools/ });
     const events = () => invokeEvent.mock.calls.map((call) => call[1]);
     const looks = () => docs.compileEditorUtilityScripts.mock.calls.length;
@@ -492,6 +500,19 @@ describe("EditorUtilityRuntime", () => {
         await edit();
         await press();
         expect(calls().filter((call) => call.startsWith("Tools"))).toEqual([EDITOR_UTILITY_EVENTS.shutdown, ...START].map((event) => `Tools ${event}`));
+      });
+
+      it("leaves a graph tool with errors running too, though its graph still gives a script", async () => {
+        const { edit, press } = await both();
+        compile({ Tools: "2", More: "2" }, { Tools: "Gone is no function" });
+        await edit();
+        docs.compileEditorUtilityScripts.mockClear();
+        await press();
+        // Only what starts is checked: looking for a change compiles alone.
+        expect(docs.compileEditorUtilityScripts.mock.calls).toEqual([[{ check: true }]]);
+        expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
+        expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Tools does not compile: Gone is no function"]);
+        expect(button()).toBeNull();
       });
 
       it("shuts nothing down when nothing compiles, or when the new code does not load", async () => {

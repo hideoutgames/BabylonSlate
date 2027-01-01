@@ -219,7 +219,7 @@ export function EditorUtilityRuntime() {
     // An edit made while these compile is a change to what then runs.
     const snapshot = latestRef.current.snapshot();
     let sources: readonly string[] | null = null;
-    void latestRef.current.compileScripts().then(async (compiled) => {
+    void latestRef.current.compileScripts({ check: true }).then(async (compiled) => {
       sources = compiled.sources;
       const { scripts, failures } = compiled;
       const session = await load(scripts, registered.filter((classId) => !editorUtilityFailure(classId, scripts, failures)));
@@ -237,7 +237,7 @@ export function EditorUtilityRuntime() {
     // The new code is compiled and loaded before any tool is shut down: one that cannot start leaves what runs alone.
     restartRef.current = async () => {
       const snapshot = latestRef.current.snapshot();
-      const { scripts, sources, failures } = await latestRef.current.compileScripts();
+      const { scripts, sources, failures } = await latestRef.current.compileScripts({ check: true });
       if (cancelled || heldRef.current) return false;
       const fails = (classId: string) => editorUtilityFailure(classId, scripts, failures) !== null;
       const running = sessionsRef.current;
