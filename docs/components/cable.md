@@ -39,8 +39,17 @@ These trade accuracy against cost: **Solver Iterations** (1 to 16, default 6), *
 - World scenes only.
 - The editor shows a gentle simulation without collision. Collision applies only in Play.
 - Collision is one-way. The cable stops on scene colliders, but it does not push them or pull the actors it is attached to.
-- When its Target Actor is destroyed, the end stays attached: it jumps to End Position measured from the cable itself. Turn **Attach End** off from a graph to let it drop instead.
+- When its Target Actor is destroyed, the end stays attached: it jumps to End Position measured from the cable itself. To let it drop instead, call **Set Attach End To** with nothing connected.
 - A cable at rest sleeps and costs almost nothing. Moving an end wakes it.
+
+## Use it in scripts
+
+Get the Cable component in a graph, then call:
+
+- **Set Attach End To**: attaches the end to an **Actor**, or to a **Component** of it, and turns **Attach End** on. **End Position** is the offset from there, 0 by default. A Component alone is enough, its actor follows from it. With neither connected, the end lets go and hangs: **Attach End** turns off.
+- **Get Attached Actor** and **Get Attached Component**: what the end is attached to. Both give None while the end hangs, and when it is only pinned to an End Position of the cable's own.
+
+Set Attach End To keeps the end where it is, with a warning, when the actor or component is destroyed, when the component belongs to another actor than **Actor**, or when the actor is on a Scene Layer. The other settings are variables of the component. **Target Actor ID** and **Target Component ID** hold the same target as text.
 
 ## Related
 
