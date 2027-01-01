@@ -190,6 +190,8 @@ export interface DocumentContextValue {
   lockAuthoring: DocumentService["lockAuthoring"];
   beginSimulationDocument: (id: string) => SimulationDocumentTransaction;
   getAuthoringLock: DocumentService["getAuthoringLock"];
+  /** Why nothing can be saved now, such as during a Simulation; null when Save All would save. Play at a breakpoint locks edits alone. */
+  getSaveRefusal: () => string | null;
   subscribeAuthoringLock: DocumentService["onAuthoringLockChange"];
   lockAuthoringWrites: ProjectService["lockAuthoringWrites"];
   withSceneWrite: ProjectService["withSceneWrite"];
@@ -654,7 +656,7 @@ export interface DocumentContextValue {
   checkOpenGraphs: OpenGraphChecks["check"];
   /** Calls `listener` with what a save or an export found on the open graph documents. */
   subscribeGraphChecks: OpenGraphChecks["subscribe"];
-  compileEditorUtilityScripts: () => Promise<EditorUtilityCompile>;
+  compileEditorUtilityScripts: (options?: { check?: boolean }) => Promise<EditorUtilityCompile>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
     path: string,

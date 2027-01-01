@@ -324,6 +324,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const bump = useCallback(() => setContextTick((v) => v + 1), []);
   const lockAuthoring = useCallback((reason: string) => documentService.lockAuthoring(reason), [documentService]);
   const getAuthoringLock = useCallback(() => documentService.getAuthoringLock(), [documentService]);
+  const getSaveRefusal = useCallback(() => projectService.authoringWriteBlockedReason, [projectService]);
   const subscribeAuthoringLock = useCallback((listener: () => void) => documentService.onAuthoringLockChange(listener), [documentService]);
   const lockAuthoringWrites = useCallback<ProjectService["lockAuthoringWrites"]>(reason => projectService.lockAuthoringWrites(reason), [projectService]);
   useEffect(() => documentService.onAuthoringLockChange(bump), [bump, documentService]);
@@ -1103,6 +1104,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       setSourceControlAdoption,
       beginSimulationDocument,
       getAuthoringLock,
+      getSaveRefusal,
       subscribeAuthoringLock,
       lockAuthoringWrites,
       registerBeforeTransition,
@@ -1181,6 +1183,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
       setSourceControlAdoption,
       beginSimulationDocument,
       getAuthoringLock,
+      getSaveRefusal,
       subscribeAuthoringLock,
       lockAuthoringWrites,
       registerBeforeTransition,

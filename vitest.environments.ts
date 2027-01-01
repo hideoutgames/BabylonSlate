@@ -35,3 +35,11 @@ export const domLogicTests = [
   "packages/vfs/src/import-picker.test.ts",
   "packages/vfs/src/save-file.test.ts",
 ];
+
+/**
+ * How long a unit test may take, unless it sets its own limit. The speed of CI's runners varies by up to five times
+ * between two runs of the same test, so there it is longer: a limit close to a test's usual time fails at random.
+ */
+export function unitTestTimeout(env: Readonly<Record<string, string | undefined>> = process.env): number {
+  return env.CI && env.CI !== "false" ? 15_000 : 5_000;
+}

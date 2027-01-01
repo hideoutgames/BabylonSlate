@@ -104,6 +104,8 @@ interface OverlapSide {
 interface OpenOverlap {
   readonly actors: readonly [Actor, Actor];
   readonly sides: readonly [OverlapSide, OverlapSide];
+  /** One of them was seen destroyed: the next poll is the last that can end it. */
+  left?: boolean;
 }
 
 /** A value of each component of an actor for each other actor; it goes with either actor. */
@@ -739,12 +741,17 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     if (this.layerWorlds.size > 0) {
       for (const entry of this.layerWorlds.values()) if (entry.sync) this.dispatchContacts(entry.sync);
     }
-    // A destroyed actor's overlaps end in its world's first poll after its body retired; after that they are forgotten.
+    // A destroyed actor's overlaps end in its world's first poll after its body retired, which is the next one for an
+    // actor that left during this one; after that they are forgotten.
     if (this.openOverlaps.size > 0) {
-      for (const [pair, { actors, sides }] of this.openOverlaps) {
-        if (!actors[0].destroyed && !actors[1].destroyed) continue;
+      for (const [pair, open] of this.openOverlaps) {
+        if (!open.actors[0].destroyed && !open.actors[1].destroyed) continue;
+        if (!open.left) {
+          open.left = true;
+          continue;
+        }
         this.openOverlaps.delete(pair);
-        for (const side of sides) side.count--;
+        for (const side of open.sides) side.count--;
       }
     }
   }
