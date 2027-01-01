@@ -189,6 +189,25 @@ describe("Sequence", () => {
       expect(run.lines.join(" ").replace(/\d /g, "")).toBe(expected);
     });
 
+    it.each([
+      ["a Delay", ["poll held d1 callPoll"]],
+      ["an output of a Sequence, while another one waits longer", ["poll seq", "seq:0 held d1 callPoll", "seq:1 d4 X"]],
+      ["a function that waits", ["poll held work callPoll"]],
+      ["a loop that is left while an output waits", ["poll loop2", "loop2:loopBody seq", "loop2:completed held d1 callPoll", "seq:0 d3 X", "seq:1 break"]],
+      ["an output of a Sequence in a loop that is left", ["poll loop2", "loop2:loopBody seq", "seq:0 d3 X", "seq:1 held d1 callPoll break"]],
+      ["an event it calls in turn", ["poll d1 callOther", "other held callPoll"]],
+    ])("keeps no record of the runs before when an event starts itself again after %s", async (_how, lines) => {
+      // How many runs the one that logs still knows: itself and those that started it.
+      const held = node("held", "debug.executeScript", { inputs: [], outputs: [], body: 'let known = 0; for (let run = ctx.$runs.current; run; run = run.parent) known++; ctx.log("log", "Kit", String(known));' });
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
+      const made = flowGraph(["begin callFirst", ...lines], [beginPlay(), held, customEvent("poll", "Poll"), customEvent("other", "Other"), callEvent("callFirst", "poll", "Poll", "Main"), callEvent("callPoll", "poll", "Poll", "Main"), callEvent("callOther", "other", "Other", "Main"), callFn("work", WORK, "Main")]);
+      const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in d1 fn-out"], [fn.input, fn.output]) })], 40, compile);
+      const known = run.lines.flatMap((line) => line.split(" ").slice(1)).map(Number).filter((count) => !Number.isNaN(count));
+      expect(run.problems).toEqual([]);
+      expect(known.length).toBeGreaterThan(30);
+      expect(Math.max(...known)).toBeLessThan(12);
+    });
+
     it.each([["is stopped", false], ["destroys its object", true]])("runs nothing more after a function whose loop was left while an output still waits, when the game %s", async (_how, destroys) => {
       const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
       const body = flowGraph(["fn-in loop2", "loop2:loopBody seq", "seq:0 d9 A", "seq:1 B break"], [fn.input]);

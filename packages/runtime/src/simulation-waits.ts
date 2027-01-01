@@ -3,7 +3,10 @@ import type { SceneStreams } from "./scene-streams";
 import type { SessionBoundaries } from "./session-boundaries";
 import type { SimulationBlocks } from "./simulation-blocks";
 
-/** A run of a graph that waits, or of one output of a Sequence in it; `parent` is the run whose step started it. */
+/**
+ * A run of a graph that waits, or of one output of a Sequence in it; `parent` is the run whose step started it, without the
+ * ones that are over (the driver drops them: `LATENT_DRIVER`).
+ */
 export type ScriptRun = { readonly parent: ScriptRun | null };
 
 /** The run whose graph executes now: the compiled driver (`LATENT_DRIVER`) sets it around each of a run's steps. */
