@@ -176,6 +176,25 @@ function adoptInstancedBuffers(member: InstancedMesh, source: Mesh): void {
 }
 
 /**
+ * Has `source` draw with the Effects `from` draws the same Material with until its own are linked, as Babylon keeps a
+ * changed Material's (`allowShaderHotSwapping`): members that drew go on drawing where the other group's variant, such
+ * as one with another Reflection Probe, has still to compile. Each pass keeps an Effect `source` has already.
+ */
+function drawWithVariantsOf(source: Mesh, from: Mesh): void {
+  source.subMeshes?.forEach((part, index) => {
+    from.subMeshes?.[index]?._drawWrappers.forEach((drawn, pass) => {
+      // A shadow pass's defines are text: its Effect does not differ between the groups.
+      if (!drawn?.effect?.isReady() || typeof drawn.defines === "string") return;
+      const own = part._getDrawWrapper(pass, true)!;
+      if (own.effect?.isReady()) return;
+      // Held by both: the group it came from can go meanwhile. Without defines the next probe asks for the new variant.
+      drawn.effect._refCount += 1;
+      own.setEffect(drawn.effect, null);
+    });
+  });
+}
+
+/**
  * The Reflection Probe a group's members reflect, for the mesh that draws them: the group's source or a level of detail
  * drawn for it. Null: none; undefined: `mesh` draws no group.
  */
@@ -240,7 +259,10 @@ export class SceneInstancePool {
     if (previous.key.geometry.key !== key.geometry.key) throw new Error(`"${member.name}" cannot change geometry in place`);
     const next = this.group(key);
     if (next === previous) return;
-    if (hasDrawn(member)) previous.drawn = true;
+    if (hasDrawn(member)) {
+      previous.drawn = true;
+      if (previous.key.material === key.material) drawWithVariantsOf(next.source, previous.source);
+    }
     previous.source.removeInstance(member);
     previous.members.delete(member);
     (member as unknown as { _sourceMesh: Mesh })._sourceMesh = next.source;
