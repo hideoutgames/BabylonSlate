@@ -559,8 +559,8 @@ export class SceneLayerOverlay {
   }
 
   /**
-   * `box` scrolled from where it stood: a Dropdown in it closes its open list, as Unreal's combo box does, for the list is
-   * cut by no box and would stay over what lies where its control went out of this one.
+   * `box` scrolled from where it stood: a Dropdown in it closes its open list, for the list is cut
+   * by no box and would stay over what lies where its control went out of this one.
    */
   private closeScrolledList(box: ActorComponent, from: { x: number; y: number } | null): void {
     const owner = box.owner!, entries = this.layout.entries(owner.sceneLayerId!), key = overlayLayoutKey(owner.guid, box.guid);
