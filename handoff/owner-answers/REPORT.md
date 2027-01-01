@@ -38,7 +38,7 @@ One detail: a sound that the new Scene plays as it begins is held until the next
 
 # 2. Saves skip a Class that changed
 
-**State: done and can be reviewed.** Branch `agent/saves-skip-class-s15x`, head `5627854da9`, one commit.
+**State: the four points of the review are built, see "After the review" below. They can be reviewed.** Branch `agent/saves-skip-class-s15x`, head `241329d0f8`.
 
 **What happens now:** the save loads. The actor is left out, and one warning a load names it with its Class.
 
@@ -50,8 +50,6 @@ One detail: a sound that the new Scene plays as it begins is held until the next
 | The same, but the game destroyed it before the load | Stays destroyed | The same |
 | The same, and the save holds it as destroyed | Stays as it is | The same |
 | The saved Class was deleted, and the Scene places another one | As the placed ones above | The same |
-
-**Still refused:** a spawned actor whose Class the game has but cannot spawn, for example because its script did not load. The data is not lost for good there, so I kept the error `incompatible` rather than drop it.
 
 **A case you did not name:** a spawned actor of another Class under the same id (the second row). It refused the whole save too. I treat it like the placed one.
 
@@ -67,6 +65,34 @@ One detail: a sound that the new Scene plays as it begins is held until the next
 | Tooling | 316 of 316 |
 | Browser: saves in Play, a Preview Build and an export | 5 of 5 |
 | Types of the runtime, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+## After the review
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| S1 | `5a117a2e13`, `e3c763c339`, `241329d0f8` | See below |
+| S2 | `ca77ea8e26` | A variable of a Class is empty after the load when the live actor it names is not of that Class, in an array too. One of type Actor still names it. **Not covered:** the keys of a Map and the fields of a Structure keep such a reference |
+| S3 | `3b5e7eb037` | The rider keeps its present parent and its present place, with a warning. Its saved place counts from the saved parent, so it would be wrong without it. Longer chains over such an actor are found too |
+| S4 | `978117d839` | "40 actors of the deleted Class Enemy are left out." A spawned actor whose id an actor of another Class has now is counted the same way. Placed actors keep their name and Class |
+
+**S1, what happens now:**
+- **Load Game loads the Classes first.** It asks only for those of spawned actors that the load has to make. Load Game was latent already, so nothing changes for a graph: the game goes on while they load.
+- **Each restored actor holds its Class** while it lives, as Spawn Actor does. It did not before.
+- **One list for every host.** A Class counts as gone when the game's asset catalog does not have it. In Play that catalog lists what a package would hold, and it did so already for the Asset Registry nodes.
+- **What still refuses a save:** a Class that the game has and cannot load or spawn. The message is "The save needs the Class Enemy, which could not load:" and the reason. Save Games has this one exception.
+
+**Tests of S1:** three in the worker, all failed first. The browser test `e2e/save-spawned-classes.spec.ts` plays two versions of one game in Play, a Preview Build and a package at one address. In the second version the Class is still in the project and nothing names it. Play failed first with "Actor definition is unavailable: Enemy". It passed 5 of 5 runs in a row, at about 70 seconds each. It does not cover a package with the debugger.
+
+**Found on the way, for later:** Play lets Code spawn a Class that only a text names, such as `"Enemy"`. A package does not hold that Class, so the same line fails there. That is a difference between Play and a package outside this work.
+
+| Check at `e3c763c339` | Result |
+| --- | --- |
+| All tests of the runtime | 283 files, 4,215 passed, 31 skipped |
+| Eleven more packages, or the parts of them that concern games | 380 files, 6,087 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 160 files, 2,537 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: saves | 6 of 6 |
+| Types of the runtime, the player and the editor, eslint, public hygiene, import cycles | Clean at `241329d0f8`. The commit before it had one type error, in the browser test |
 
 # 3. Components begin before their actor
 
