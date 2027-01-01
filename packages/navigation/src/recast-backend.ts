@@ -3,6 +3,7 @@ import {
   CrowdAgent,
   Detour,
   NavMesh,
+  NavMeshParams,
   NavMeshQuery,
   TileCache,
   TileCacheMeshProcess,
@@ -10,6 +11,7 @@ import {
   crowdAgentParamsDefaults,
   init,
   statusDetail,
+  statusSucceed,
   type CrowdAgentParams,
   type CylinderObstacle,
   type Obstacle,
@@ -27,6 +29,8 @@ import {
   type NavObstacleKind,
   type NavObstacleRefused,
   type NavPoint,
+  type NavTileData,
+  type NavTileLayout,
   type NavigationBackend,
 } from "./types";
 
@@ -340,7 +344,45 @@ class RecastNavigationBackend implements NavigationBackend {
 
   importNavMesh(bytes: Uint8Array): void {
     // A failed decode leaves the current navmesh, crowd and obstacles live.
-    const loaded = loadNavMesh(bytes);
+    this.install(loadNavMesh(bytes));
+    this.headroom = this.plane === "xz" ? bakedWalkableHeight(this.navMesh!) : 0;
+  }
+
+  openTiles({ plane, side, maxTiles, maxPolys, walkableHeight }: NavTileLayout): void {
+    const navMesh = new NavMesh();
+    const params = NavMeshParams.create({ orig: { x: 0, y: 0, z: 0 }, tileWidth: side, tileHeight: side, maxTiles, maxPolys });
+    const opened = navMesh.initTiled(params);
+    Raw.destroy(params.raw);
+    if (!opened) {
+      navMesh.destroy();
+      throw new Error("Recast could not open a navmesh for tiles.");
+    }
+    this.install({ plane, imported: { navMesh, tileCache: null }, layers: null, meshProcess: null });
+    this.headroom = plane === "xz" ? walkableHeight : 0;
+  }
+
+  putTile(x: number, z: number, data: NavTileData | null): void {
+    const navMesh = this.navMesh;
+    if (!navMesh) return;
+    const { raw } = navMesh;
+    const present = raw.getTileRefAt(x, z, 0);
+    if (!present && !data) return;
+    if (present) raw.removeTile(present);
+    if (data) {
+      const ref = new Raw.UnsignedIntRef();
+      const status = raw.addTile(data, Detour.DT_TILE_FREE_DATA, 0, ref);
+      Raw.destroy(ref);
+      const added = statusSucceed(status);
+      // The mesh owns the bytes of a tile it took; the object that held them is ours to free.
+      data.isView = added;
+      Raw.destroy(data);
+      if (!added) throw new Error("Recast could not add a tile to the navmesh.");
+    }
+    this.meshRevision += 1;
+  }
+
+  /** Makes `loaded` the live navmesh, with a query and an empty crowd of its own. */
+  private install(loaded: LoadedNavMesh): void {
     if (!this.holdsModule) {
       holdNavigation();
       this.holdsModule = true;
@@ -354,7 +396,6 @@ class RecastNavigationBackend implements NavigationBackend {
       maxAgents: CROWD_MAX_AGENTS,
       maxAgentRadius: CROWD_MAX_AGENT_RADIUS,
     });
-    this.headroom = loaded.plane === "xz" ? bakedWalkableHeight(this.navMesh) : 0;
     // Move targets project onto the mesh with the same reach as path queries.
     this.crowd.navMeshQuery.defaultQueryHalfExtents = { ...QUERY_EXTENTS };
     this.applyAreaCosts();

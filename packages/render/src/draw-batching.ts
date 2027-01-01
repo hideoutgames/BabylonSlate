@@ -72,9 +72,41 @@ export function observeSortedPasses(scene: Scene, observer: SortedPassObserver |
   else sortedObservers.delete(scene);
 }
 
+/** Lists noted whole before some of their draws moved (`noteWholePass`): what is left of one is not noted again. */
+const notedWhole = new WeakSet<object>();
+
 /** A batching Scene's pass is about to hand `count` entries of `sorted`, from the group array `list`, to its batcher. */
 export function noteSortedPass(scene: Scene, list: object, sorted: readonly SubMesh[], count: number): void {
+  if (!notedWhole.has(list)) sortedObservers.get(scene)?.(list, sorted, count);
+}
+
+/** Notes `list` with every draw it was given, in order, before some of them move elsewhere (`covered-draws.ts`). */
+export function noteWholePass(scene: Scene, list: object, sorted: readonly SubMesh[], count: number): void {
+  notedWhole.add(list);
   sortedObservers.get(scene)?.(list, sorted, count);
+}
+
+/** A new frame filled `list`: it is noted as it draws again. */
+export function forgetWholePass(list: object): void {
+  notedWhole.delete(list);
+}
+
+/** What an opaque or alpha-tested pass draws last, while it is `armed`: what it takes out of the list does not draw before. */
+export interface PassEnding {
+  armed: boolean;
+  take(list: SmartArray<SubMesh>): void;
+  draw(): void;
+}
+const endings = new WeakMap<object, PassEnding>();
+
+/** What the next pass that draws `list` draws last, when it is armed. */
+export const passEnding = (list: object): PassEnding | undefined => { const ending = endings.get(list); return ending?.armed ? ending : undefined; };
+
+/** Ends the next pass that draws `list` (a rendering group's alpha-tested `SmartArray`, never an empty one) with `ending`. */
+export function endSortedPass(list: object, ending: PassEnding): void {
+  if (endings.get(list) === ending) return;
+  installSortedRender();
+  endings.set(list, ending);
 }
 
 type SortCompare = (a: SubMesh, b: SubMesh) => number;
@@ -91,7 +123,8 @@ type RenderingGroupStatics = {
   _RemoveRetired(subMeshes: SmartArray<SubMesh>, group?: RenderingGroup): void;
 };
 
-const renderOpaque = (subMesh: SubMesh): void => { subMesh.render(false); };
+/** Draws `subMesh` unblended, as Babylon draws an opaque or alpha-tested one. */
+export const renderOpaque = (subMesh: SubMesh): void => { subMesh.render(false); };
 let installed = false;
 
 /** Whether `subMesh` was released by its mesh after it was queued (Babylon's own queue check). */
@@ -125,14 +158,14 @@ function setBuiltInSortKeys(subMeshes: SmartArray<SubMesh>, sortCompareFn: Nulla
  * place in draw order (`setPresortedPass`), then the batcher draws them. An entry its mesh released after it was queued
  * leaves the list instead of drawing, as Babylon's loop skips it. Blended lists draw through the objects pass's own
  * sorted loop (`TransparentDepthPrePass`), which asks the batcher itself; every other Scene, a blended list and a Scene
- * whose active meshes are frozen keep Babylon's loop.
+ * whose active meshes are frozen keep Babylon's loop. A list with an ending (`endSortedPass`) draws it after its rest.
  */
 function installSortedRender(): void {
   if (installed) return;
   installed = true;
   const groups = RenderingGroup as unknown as RenderingGroupStatics;
   const renderSorted = groups._RenderSorted;
-  groups._RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group) => {
+  const render: RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group) => {
     const scene = !transparent && subMeshes.length > 0 ? subMeshes.data[0]!.getMesh().getScene() : undefined;
     const batcher = scene && !scene._activeMeshesFrozenButKeepClipping ? batchers.get(scene) : undefined;
     if (!batcher) {
@@ -159,5 +192,16 @@ function installSortedRender(): void {
     if (sortCompareFn && count > 1 && !isPresorted) sorted.sort(sortCompareFn);
     noteSortedPass(scene!, subMeshes, sorted, count);
     batcher.draw(sorted, count, false, renderOpaque);
+  };
+  groups._RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group) => {
+    const ending = endings.get(subMeshes);
+    if (!ending?.armed) {
+      render(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
+      return;
+    }
+    ending.armed = false;
+    ending.take(subMeshes);
+    if (subMeshes.length > 0) render(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
+    ending.draw();
   };
 }

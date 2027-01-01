@@ -45,6 +45,8 @@ function commitPickerOptionKeyDown(
 export interface SearchDialogItem {
   id: string;
   label: string;
+  /** What the filter matches and ranks by in place of `label`, where that only tells rows of one name apart (`Enemy (Content)`). */
+  name?: string;
   /** Secondary line, also matched by the filter. */
   description?: string;
   group?: string;
@@ -146,7 +148,7 @@ export function filterSearchItems(
   for (const item of items) {
     if (item.pinned) pinned.push(item);
     else {
-      const text = `${item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`.toLowerCase();
+      const text = `${item.name ?? item.label} ${item.description ?? ""} ${item.searchOnly ? "" : item.group ?? ""} ${item.keywords ?? ""}`.toLowerCase();
       if (holdsSearchWords(text, words)) matches.push(item);
     }
   }
@@ -154,19 +156,19 @@ export function filterSearchItems(
 }
 
 /**
- * The result Enter takes while something is typed, highlighted until the user moves: the item whose label matches
- * best (exactly, from its start, anywhere), else the first one listed. Never a pinned row, so Enter creates nothing,
- * and a row that empties the field only for its whole name.
+ * The result Enter takes while something is typed, highlighted until the user moves: the item whose name (or label, where
+ * it has none) matches best (exactly, from its start, anywhere), else the first one listed. Never a pinned row, so Enter
+ * creates nothing, and a row that empties the field only for its whole name.
  */
 export function bestSearchItem(items: readonly SearchDialogItem[], query: string): SearchDialogItem | undefined {
   const needle = query.trim().toLowerCase();
   if (!needle) return undefined;
   const results = items.filter((item) => !item.pinned && (!item.clears || item.label.toLowerCase() === needle));
-  const labelled = (matches: (label: string) => boolean) => results.find((item) => matches(item.label.toLowerCase()));
-  return labelled((label) => label === needle)
-    ?? labelled((label) => label.startsWith(needle))
-    ?? labelled((label) => label.includes(needle))
-    ?? labelled((label) => holdsSearchWords(label, searchWords(query)))
+  const named = (matches: (name: string) => boolean) => results.find((item) => matches((item.name ?? item.label).toLowerCase()));
+  return named((name) => name === needle)
+    ?? named((name) => name.startsWith(needle))
+    ?? named((name) => name.includes(needle))
+    ?? named((name) => holdsSearchWords(name, searchWords(query)))
     ?? results[0];
 }
 

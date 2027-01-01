@@ -14,7 +14,7 @@ import { createInProcessRuntime, type RuntimeDriverOptions } from "@haptic/runti
 import { loadCodeTools } from "../lib/code-tools";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { documentValuesForRuntime, runtimeValueContextFromAssets } from "../lib/runtime-document-values";
-import { beginPlay, chain, compileDocs, FLOAT, getVar, link, node, say, setVar, type ClassDoc } from "../testing/class-model-kit";
+import { beginPlay, chain, compileDocs, exec, FLOAT, getVar, link, node, say, setVar, type ClassDoc } from "../testing/class-model-kit";
 import { compileCodeDocumentsWith } from "./code-compiler";
 
 const ACTOR_NAMES = ["name", "visible", "locked", "parentId", "actorTags", "ownerId"];
@@ -122,7 +122,7 @@ describe("Class variables named like a value the engine keeps", () => {
     const tween = node("tween", "tween.float", { "default:a": 2, "default:b": 8, "default:duration": 0.05 });
     const reads = ["tween", "done"].flatMap((target) => members.map((member) => getVar(`${target}-${member.name}`, member, "Hero")));
     const hero: ClassDoc = { name: "Hero", parent: "Actor", graph: { members, nodes: [begin, tween, done, ...reads], edges: [
-      ...chain(begin, tween, done), link(reads[0]!, "value", tween, "Target"), link(reads[2]!, "value", done, "visible"), link(reads[3]!, "value", done, "name"),
+      exec(begin, tween), exec(tween, done, "Completed"), link(reads[0]!, "value", tween, "Target"), link(reads[2]!, "value", done, "visible"), link(reads[3]!, "value", done, "name"),
     ] } };
     const play = await session(compileDocs([hero], compile), [createActor("a", "Hero", { classId: "Hero" })]);
     try {

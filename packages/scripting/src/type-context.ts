@@ -148,4 +148,6 @@ export type ValidateOptions = {
    * JavaScript.
    */
   transformScriptBody?: import("@haptic/core").ScriptBodyTransform;
+  /** Whether a node that is not latent by itself waits: a Call of a function that waits. Without it none does. */
+  callWaits?: (node: import("./ir").GraphNode) => boolean;
 };

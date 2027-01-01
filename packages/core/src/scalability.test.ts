@@ -50,6 +50,19 @@ describe("runtime scalability session", () => {
     expect(session().settings.requested.render.cel).toMatchObject({ outlinesEnabled: true, outlineColor: [0.03, 0.03, 0.03], outlineWidth: 1.5 });
     for (const path of ["cel.outlinesEnabled", "cel.outlineColor", "cel.outlineWidth"]) expect(renderingApplicationPolicy(path)).toBe("live");
   });
+  it("takes the level of Quality Switches from a script, apart from the texture quality, and refuses one that does not exist", () => {
+    const { settings } = session();
+    expect(settings.request({ kind: "patch", render: { quality: { materials: { qualitySwitch: "high" } } } }).status).toBe("rebuildPending");
+    expect(settings.requested.render.quality.materials).toMatchObject({ qualitySwitch: "high", preset: "custom" });
+    settings.request({ kind: "preset", preset: "low", group: "textures" });
+    expect(settings.requested.render.quality.materials.qualitySwitch).toBe("high");
+    expect(settings.request({ kind: "patch", render: { quality: { materials: { qualitySwitch: "epic" as never } } } }))
+      .toMatchObject({ status: "failed", message: "Unsupported value for quality.materials.qualitySwitch." });
+    settings.request({ kind: "preset", preset: "low" });
+    expect(settings.requested.render.quality.materials).toMatchObject({ qualitySwitch: "low", preset: "low" });
+    // Each Material is built beside the one that draws, so a change never holds the picture.
+    expect(renderingApplicationPolicy("quality.materials.qualitySwitch")).toBe("live");
+  });
   it("keeps requested values separate from renderer-confirmed values and ignores stale completions", () => {
     const { settings } = session();
     expect(settings.snapshot().effective).toBeNull();

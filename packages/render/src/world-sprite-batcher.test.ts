@@ -1,4 +1,6 @@
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -46,6 +48,7 @@ import {
 import { createSpriteBounds } from "./sprite-batch-handle";
 import { unlitBinding } from "./unlit-material-blocks";
 import { spriteTintOf } from "./sprite-tint";
+import { sceneCoverPlanner } from "./sprite-cover-order";
 import {
   REBASE_DISTANCE,
   batchedSpriteOf,
@@ -571,6 +574,81 @@ describe("WorldSpriteBatcher", () => {
       expect(batchMesh.position.x).toBe(1_000_000 + REBASE_DISTANCE * 2);
       expect(matrixData[12]).toBeCloseTo(2.25 - REBASE_DISTANCE * 2, 5);
       expect(batchMesh.getBoundingInfo().boundingBox.minimumWorld.x).toBeCloseTo(1_000_001.75);
+    } finally {
+      disposeSnapshotBinding(lwBinding);
+      lwScene.dispose();
+      lwEngine.dispose();
+    }
+  });
+
+  it("keeps a batch's bounds those of its sprites as they move, made anew only as one leaves a side it held", () => {
+    const places = Array.from({ length: 12 }, (_, slotId): Placement => ({ slotId, x: slotId * 10, y: (slotId % 3) * 5, z: 0 }));
+    for (const { slotId } of places) assignSprite(scene, binding, slotId, "sprite-a");
+    let frame = 0;
+    const place = () => { applySnapshotToScene(scene, binding, makeSnapshot(++frame, places)); findWorldSpriteBatcher(scene)!.flush(); };
+    place();
+    const batch = drawingBatches(scene)[0]!;
+    expect([drawingBatches(scene).length, batch.thinInstanceCount]).toEqual([1, 12]);
+    const walks = () => worldSpriteBatchStats(scene)!.boundsWalks;
+    const shown = () => { const { minimumWorld: min, maximumWorld: max } = batch.getBoundingInfo().boundingBox; return [min.x, min.y, min.z, max.x, max.y, max.z]; };
+    /** The box of every sprite as it stands, a unit wide and high. */
+    const exact = () => (["x", "y", "z"] as const).map((axis) => places.map((place) => place[axis]!)).flatMap((all, axis) => [{ axis, at: Math.min(...all) - (axis < 2 ? 0.5 : 0) }, { axis: axis + 3, at: Math.max(...all) + (axis < 2 ? 0.5 : 0) }])
+      .sort((a, b) => a.axis - b.axis).map(({ at }) => at);
+    const close = () => shown().forEach((value, side) => expect(value, `side ${side}`).toBeCloseTo(exact()[side]!, 4));
+    close();
+    // Inside the box, and over the side that another holds, no walk; outward neither.
+    const before = walks();
+    for (let step = 0; step < 20; step += 1) { places[5]!.x = 20 + step * 3; places[4]!.y = 5 + (step % 4); places[11]!.x! += 2; place(); close(); }
+    expect(walks()).toBe(before);
+    // Two that held a side leave it in one frame: one walk.
+    places[0]!.x = 40; places[11]!.x = 50;
+    place(); close();
+    expect(walks()).toBe(before + 1);
+    // Standing still, none.
+    place();
+    expect(walks()).toBe(before + 1);
+    let seed = 7;
+    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
+    for (let step = 0; step < 300; step += 1) {
+      for (const place of places) if (random() < 0.3) { place.x = random() * 400 - 200; place.y = random() * 200 - 100; if (random() < 0.2) place.z = Math.round(random() * 4) / 2; }
+      place(); close();
+    }
+  });
+
+  it("keeps a batch's world bounds as the Large World anchor moves while one of its sprites covers a see-through one", () => {
+    const lwEngine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1, ...largeWorldEngineOptions(true) });
+    lwEngine.getCaps().instancedArrays = true;
+    const lwScene = new Scene(lwEngine, { useFloatingOrigin: true }), camera = new UniversalCamera("camera", new Vector3(1_000_000, 0, -1000), lwScene);
+    camera.setTarget(new Vector3(1_000_000, 0, 0));
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 450; camera.orthoBottom = -450;
+    lwScene.activeCamera = camera;
+    lwScene.floatingOriginOffset.set(1_000_000, 0, 0);
+    setSceneWorldSpriteBatching(lwScene, true);
+    const lwBinding = createSnapshotSceneBinding();
+    lwBinding.resourceCache = resourceCache;
+    lwBinding.textureBytes = binding.textureBytes;
+    lwBinding.spritePayloads = binding.spritePayloads;
+    try {
+      for (const slotId of [0, 1, 2]) assignSprite(lwScene, lwBinding, slotId, "sprite-a", { primaryComponentId: "sprite", sortingLayer: "Default", orderInLayer: slotId ? 1 : 0 });
+      // The first lies under the second; the third, far to the right, is in the batch of the second and covers nothing.
+      applySpriteLookCommand(lwBinding, { type: "setSpriteLook", slotId: 0, componentId: "sprite", look: { tint: [1, 1, 1, 0.5], flipX: false, flipY: false } });
+      applySnapshotToScene(lwScene, lwBinding, makeSnapshot(1, [{ slotId: 0, x: 1_000_000 }, { slotId: 1, x: 1_000_000.25 }, { slotId: 2, x: 1_000_200 }]));
+      const lwBatcher = findWorldSpriteBatcher(lwScene)!, planner = sceneCoverPlanner(lwScene)!;
+      const frame = () => { lwScene.incrementRenderId(); lwBatcher.flush(); return (planner(camera) as unknown as { drawCopies: boolean[]; drawCount: number }); };
+      const plan = frame();
+      expect(plan.drawCopies.slice(0, plan.drawCount)).toContain(true);
+      const batch = drawingBatches(lwScene).find((mesh) => mesh.thinInstanceCount === 2)!;
+      const { copies } = lwBatcher as unknown as { copies: Array<{ mesh: Mesh }> };
+      /** The bounds of the batch, and of the copy that draws its cover once more: one probe lights both. */
+      const along = () => [batch, ...copies.map(({ mesh }) => mesh)].map((mesh) => { const { minimumWorld, maximumWorld } = mesh.getBoundingInfo().boundingBox; return [minimumWorld.x - 1_000_000, maximumWorld.x - 1_000_000]; });
+      expect(along()).toEqual([[-0.25, 200.5], [-0.25, 200.5]]);
+      // The eye's anchor alone moves: all stand still, in view.
+      lwScene.floatingOriginOffset.set(1_000_000 + REBASE_DISTANCE * 2, 0, 0);
+      for (let moved = 0; moved < 2; moved += 1) {
+        frame();
+        expect(along()).toEqual([[-0.25, 200.5], [-0.25, 200.5]]);
+      }
     } finally {
       disposeSnapshotBinding(lwBinding);
       lwScene.dispose();

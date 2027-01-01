@@ -58,10 +58,10 @@ describe("what Play shows of a component", () => {
   it.each(PLAYED.flatMap(([when, meshKind, classIds]) => classIds.map((classId) => [classId, when, meshKind] as const)))("%s: %s, as %s", (classId, when, meshKind) => {
     const drawn = { drawn: new Set(["component"]) } as unknown as Parameters<typeof isPlayRenderable>[1];
     expect({
-      world: isPlayRenderable(component(classId), undefined),
-      layer: isPlayRenderable(component(classId, { layer: true }), undefined),
-      renderInGame: isPlayRenderable(component(classId, { properties: { renderInGame: true } }), undefined),
-      button: isPlayRenderable(component(classId), drawn),
+      world: isPlayRenderable(component(classId), undefined, "3d"),
+      layer: isPlayRenderable(component(classId, { layer: true }), undefined, "3d"),
+      renderInGame: isPlayRenderable(component(classId, { properties: { renderInGame: true } }), undefined, "3d"),
+      button: isPlayRenderable(component(classId), drawn, "3d"),
       meshKind: playMeshKindOf(component(classId)),
     }).toEqual({
       world: when === "always" || when === "off a Scene Layer",
@@ -73,9 +73,9 @@ describe("what Play shows of a component", () => {
   });
 
   it("shows nothing of a destroyed or editor-only component, and nothing of an unknown class", () => {
-    expect(isPlayRenderable(component("MeshComponent", { destroyed: true }), undefined)).toBe(false);
-    expect(isPlayRenderable(component("MeshComponent", { properties: { editorOnly: true } }), undefined)).toBe(false);
-    expect(isPlayRenderable(component("DoorComponent"), undefined)).toBe(false);
+    expect(isPlayRenderable(component("MeshComponent", { destroyed: true }), undefined, "3d")).toBe(false);
+    expect(isPlayRenderable(component("MeshComponent", { properties: { editorOnly: true } }), undefined, "3d")).toBe(false);
+    expect(isPlayRenderable(component("DoorComponent"), undefined, "3d")).toBe(false);
     expect(playMeshKindOf(component("DoorComponent"))).toBeNull();
   });
 

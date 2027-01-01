@@ -358,7 +358,7 @@ describe("P11 §18 acceptance", () => {
     soloBytes = await generateNavMesh(groundPrism());
     tileBytes = await generateNavMesh({
       ...groundPrism(),
-      settings: { supportDynamicObstacles: true },
+      settings: { type: "dynamicObstacles" },
     });
     floor2d = await generateNavMesh({
       ...recastWalkableQuadFromXy({
@@ -367,7 +367,7 @@ describe("P11 §18 acceptance", () => {
         maxX: 10 * M,
         maxY: 10 * M,
       }),
-      settings: { plane: "xy", supportDynamicObstacles: true },
+      settings: { plane: "xy", type: "dynamicObstacles" },
     });
   });
 

@@ -12,6 +12,7 @@ import { parseLandscapeProperties, UNITS_PER_METRE, type LandscapeProperties, ty
 import type { MeshAssetContext } from "./mesh-assets";
 import { RENDERING_GROUP } from "./sorting";
 import { applyMaterialBounds } from "./material-bounds";
+import { setOwnVertexCount } from "./mesh-component-bounds";
 import { sceneLodDistanceScale, sceneRenderingSettings } from "./render-settings";
 import { markSmoothNormalShadowCaster } from "./shadow-bias";
 
@@ -504,6 +505,7 @@ export function createLandscapeMesh(scene: Scene, name: string, properties: unkn
       vertex.colors = chunk.colors;
       vertex.indices = layout.indices;
       vertex.applyToMesh(mesh, true);
+      setOwnVertexCount(mesh.geometry!, (w + 1) * (d + 1));
       applyChunkLod(chunk, 0);
       chunkGeometries.set(mesh, mesh.geometry);
       chunkOf.set(mesh, chunk);

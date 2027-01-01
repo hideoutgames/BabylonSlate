@@ -72,6 +72,7 @@ export function runtimeOptionsFromLoadControl(
   | "particleParameterCatalog"
   | "globalParameterCatalog"
   | "materialTextureAssetGuids"
+  | "materialCubeTextureAssetGuids"
   | "renderTargets"
   | "renderTargetTextures"
   | "audioAssetGuids"
@@ -142,6 +143,7 @@ export function runtimeOptionsFromLoadControl(
     ...(msg.particleParameterCatalog !== undefined ? { particleParameterCatalog: msg.particleParameterCatalog } : {}),
     ...(msg.globalParameterCatalog !== undefined ? { globalParameterCatalog: msg.globalParameterCatalog } : {}),
     ...(msg.materialTextureAssetGuids !== undefined ? { materialTextureAssetGuids: msg.materialTextureAssetGuids } : {}),
+    ...(msg.materialCubeTextureAssetGuids !== undefined ? { materialCubeTextureAssetGuids: msg.materialCubeTextureAssetGuids } : {}),
     renderTargets: msg.renderTargets,
     renderTargetTextures: msg.renderTargetTextures,
     ...(msg.project ? { project: msg.project } : {}),

@@ -26,7 +26,7 @@ import {
 } from "@haptic/core";
 import {
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   type AssetPickerEntry,
   type ClassPickerEntry,
   type PropertyRow,
@@ -79,12 +79,7 @@ export function sceneDetailsSettingsRows(input: SceneDetailsSettingsRowsInput): 
       disabled: true,
       onPick: () => {},
       onChange: () => {},
-      ...classRowIdentity(
-        classEntries.find(
-          (entry) => entry.id === projectDocument?.settings.gameInstanceClass,
-        ),
-        projectDocument?.settings.gameInstanceClass,
-      ),
+      ...pickedClassIdentity(classEntries, projectDocument?.settings.gameInstanceClass),
     },
     {
       kind: "enum",

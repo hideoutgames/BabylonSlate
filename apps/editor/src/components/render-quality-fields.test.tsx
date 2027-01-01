@@ -101,6 +101,19 @@ it("keeps a manually matched tier Custom through saved normalization until expli
   expect(selected("Textures Quality")).toBe("Ultra");
 });
 
+it("sets the level Materials are compiled for with the Materials level, or by hand, and leaves it when Textures are lowered", async () => {
+  render(<Fields />);
+  expect(selected("Quality Switch")).toBe("Medium");
+  await select("Materials Quality", "High");
+  expect(selected("Quality Switch")).toBe("High");
+  await select("Textures Quality", "Low");
+  expect([selected("Materials Quality"), selected("Quality Switch"), selected("Overall Quality")]).toEqual(["High", "High", "Custom"]);
+  await select("Quality Switch", "Ultra");
+  expect(selected("Materials Quality")).toBe("Custom");
+  await select("Overall Quality", "Low");
+  expect([selected("Materials Quality"), selected("Quality Switch")]).toEqual(["Low", "Low"]);
+});
+
 it("sets how many samples a Pixel Art game pixel is chosen from with the device's Resolution level, and by hand within 2 to 4", async () => {
   render(<Fields />);
   const samples = () => screen.getByLabelText<HTMLInputElement>("Pixel Art Samples").value;

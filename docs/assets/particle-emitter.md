@@ -23,7 +23,7 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 | Spawn | **Spawn Rate**, **Bursts** |
 | Shape | **Shape** |
 | Initialize | **Initialize Particle**, **Scale**, **Rotation** |
-| Over Life | **Speed Over Life**, **Speed Limit**, **Drag** |
+| Over Life | **Speed Over Life**, **Speed Limit**, **Drag**, **Dynamic Parameters** |
 | Forces | **Gravity** |
 | Render | **Render**: Blend Mode and Billboard |
 

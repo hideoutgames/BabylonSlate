@@ -4,8 +4,9 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
+import { FrameSet, parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
 import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
@@ -63,29 +64,37 @@ export function uiControl2DMesh(mesh: AbstractMesh): UIControl2DMesh | undefined
 
 /** Authored materials are borrowed. Texture bindings retain and release their own leases. */
 export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContext): void {
-  for (const mesh of [root, ...root.getChildMeshes()]) {
-    const visual = controls.get(mesh);
-    if (!visual) continue;
-    for (const surface of visual.surfaces) {
-      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
-      const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
-      // Only a User Interface Material; any other leaves the part as a missing one does.
-      const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
-      if (textureGuid && !materialGuid) {
-        if (!restoreAlbedoMaterial(surface.mesh)) surface.fallback.apply();
-        applyAlbedoTexture(surface.mesh, mesh.getScene(), textureGuid, assets, { alwaysBlend: true });
-      } else {
-        applyAlbedoTexture(surface.mesh, mesh.getScene(), null, assets);
-        // A part that draws its Material keeps it: every changed value comes through here, and a swap to the fallback and
-        // back would have the layer check all it draws for readiness again.
-        if (material) surface.mesh.material = material;
-        else surface.fallback.apply();
-      }
-      if (surface.role === "background") {
-        for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
-      }
+  refreshControl(root, assets);
+  for (const mesh of root.getChildMeshes()) refreshControl(mesh, assets);
+}
+
+function refreshControl(mesh: AbstractMesh, assets?: MeshAssetContext): void {
+  const visual = controls.get(mesh);
+  if (!visual) return;
+  for (const surface of visual.surfaces) {
+    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
+    const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
+    // Only a User Interface Material; any other leaves the part as a missing one does.
+    const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
+    if (textureGuid && !materialGuid) {
+      if (!restoreAlbedoMaterial(surface.mesh)) surface.fallback.apply();
+      applyAlbedoTexture(surface.mesh, mesh.getScene(), textureGuid, assets, { alwaysBlend: true });
+    } else {
+      applyAlbedoTexture(surface.mesh, mesh.getScene(), null, assets);
+      // A part that draws its Material keeps it: every changed value comes through here, and a swap to the fallback and
+      // back would have the layer check all it draws for readiness again.
+      if (material) surface.mesh.material = material;
+      else surface.fallback.apply();
+    }
+    if (surface.role === "background") {
+      for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
     }
   }
+}
+
+/** Writes `vector` where it differs: Babylon marks one written with the values it has as changed, and its mesh is posed again. */
+function setVector(vector: Vector3, x: number, y: number, z: number): void {
+  if (vector.x !== x || vector.y !== y || vector.z !== z) vector.set(x, y, z);
 }
 
 /** Native SceneLayer surfaces and Text2D glyphs, shared by authoring and Play. */
@@ -156,7 +165,13 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     };
     /** The middle of an open list's row, `row` counted from its top. */
     const rowY = (row: number) => (list.up ? shownList().count - row : -(row + 1)) * visual.properties.height;
-    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap") => {
+    /**
+     * The parts and labels the render under way shows: switched once they are all known, and only where that differs, so
+     * a value a game moves every frame leaves the parts that stay shown unasked (each switch has a mesh's readiness
+     * asked again).
+     */
+    const shown = new FrameSet<Mesh>();
+    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap", z = lift(-0.02)) => {
       const p = visual.properties;
       const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
       let entry = labels.get(id);
@@ -176,16 +191,22 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         entry = { mesh: next, key };
         labels.set(id, entry);
       }
-      entry.mesh.position.set(x, y, lift(-0.02));
+      setVector(entry.mesh.position, x, y, z);
       const measured = text2DMeshLayout(entry.mesh);
-      entry.mesh.scaling.setAll(fit === "shrink" && measured && measured.width > width ? width / measured.width : 1);
-      entry.mesh.setEnabled(true);
+      const scale = fit === "shrink" && measured && measured.width > width ? width / measured.width : 1;
+      setVector(entry.mesh.scaling, scale, scale, scale);
+      shown.add(entry.mesh);
       applyOverlayVisualStyle(entry.mesh, p);
     };
-    const place = (part: Mesh, width: number, height: number, x = 0, y = 0) => {
-      part.setEnabled(width > 0 && height > 0);
-      part.scaling.set(Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
-      part.position.x = x; part.position.y = y;
+    const place = (part: Mesh, width: number, height: number, x = 0, y = 0, z = part.position.z) => {
+      if (width > 0 && height > 0) shown.add(part);
+      setVector(part.scaling, Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
+      setVector(part.position, x, y, z);
+    };
+    const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption, listBar];
+    const showParts = () => {
+      for (const part of parts) if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part));
+      for (const { mesh: text } of labels.values()) if (text.isEnabled(false) !== shown.has(text)) text.setEnabled(shown.has(text));
     };
     /**
      * Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's.
@@ -220,8 +241,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         topLeftVertexData(discIndicator ? CreateDiscVertexData({ radius: 0.5, tessellation: 48 }) : CreatePlaneVertexData({ size: 1 })).applyToMesh(indicator);
         dimensions = shapeKey;
       }
-      for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);
-      for (const entry of labels.values()) entry.mesh.setEnabled(false);
+      shown.clear();
       const interactive = stampPick();
       // The background and its option rows draw this binding: the colour reaches them at their next draws.
       // Written only when focus changes it.
@@ -252,8 +272,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const thumbSize = Math.min(p.width, p.height) * 0.65;
         place(thumb, thumbSize, thumbSize, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
       } else if (kind === "2DTextInputComponent") {
-        const shown = editingText ?? p.text;
-        label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
+        const text = editingText ?? p.text;
+        label("label", text || editingText !== null ? uiControl2DDisplayText(text, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
       } else if (kind === "2DNumericInputComponent") {
         label("label", editingText ?? String(p.value), p.width * 0.78, p.height * 0.9, -p.width * 0.1, 0, "shrink");
         label("increment", "+", p.width * 0.2, p.height * 0.45, p.width * 0.4, p.height * 0.25);
@@ -282,7 +302,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
           if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
           else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
-          caret.position.z = lift(-0.06); selection.position.z = lift(-0.025);
+          setVector(caret.position, caret.position.x, caret.position.y, lift(-0.06));
+          setVector(selection.position, selection.position.x, selection.position.y, lift(-0.025));
           caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
@@ -307,24 +328,22 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       }
       for (let at = 0; open && at < count; at++) {
         const index = first + at;
-        label(`option-label:${index}`, p.options[index]!, p.width * 0.94, p.height * 0.9, 0, rowY(at), "ellipsis");
+        label(`option-label:${index}`, p.options[index]!, p.width * 0.94, p.height * 0.9, 0, rowY(at), "ellipsis", -0.05);
         const text = labels.get(`option-label:${index}`)!.mesh;
         drawUnclipped(text);
-        text.position.z = -0.05;
         for (const child of text.getChildMeshes()) child.alphaIndex = 32;
       }
       const selectedRow = menu[p.selectedIndex - first];
       if (selectedRow) {
-        place(selectedOption, p.width, p.height, 0, selectedRow.position.y);
-        selectedOption.position.z = -0.045;
+        place(selectedOption, p.width, p.height, 0, selectedRow.position.y, -0.045);
         applyOverlayVisualStyle(selectedOption, p);
-      } else selectedOption.setEnabled(false);
+      }
       if (open && count < p.options.length) {
         const width = Math.min(p.width * 0.03, p.height * 0.12), whole = count * p.height, share = whole / p.options.length;
-        place(listBar, width, share * count, p.width / 2 - width, rowY(0) + p.height / 2 - share * (first + count / 2));
-        listBar.position.z = -0.055;
+        place(listBar, width, share * count, p.width / 2 - width, rowY(0) + p.height / 2 - share * (first + count / 2), -0.055);
         applyOverlayVisualStyle(listBar, p);
-      } else listBar.setEnabled(false);
+      }
+      showParts();
       for (const row of menu) {
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };

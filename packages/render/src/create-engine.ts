@@ -115,14 +115,15 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
 import type {
+  QualityLevel,
   SerializedScene,
 } from "@haptic/core";
 import { engineCommandBus, isLayerOnlyMeshKind, markSessionTrail, resolvePixelsPerUnit, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
-import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
-import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
+import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneMaterialQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
+import { cookComplexCollisionMesh, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
   readSnapshotHeader,
@@ -177,7 +178,7 @@ import {
   ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
-  assetTextureSampling, materialTextureSampling,
+  assetTextureSampling, environmentContainer, materialTextureSampling,
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
@@ -1498,6 +1499,7 @@ function initializeEngine(
   onRollback(releaseGlobalParameters);
   const materialLibrary = new MaterialLibrary({
     globalParameters,
+    isCubeTexture: (guid) => { const source = binding.textureBytes?.get(guid); return source !== undefined && environmentContainer(source) !== null; },
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
     textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
@@ -1517,6 +1519,7 @@ function initializeEngine(
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(read)));
     },
     onTextureError: reportMaterialDiagnostic,
+    warmReplacement: (materialScene, material) => warmDecalMaterials(materialScene, [material]),
     onMaterialFailure: (assetGuid, diagnostics) => {
       // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build is none.
       failedMaterials.set(assetGuid, diagnostics);
@@ -1685,6 +1688,13 @@ function initializeEngine(
   };
   onRollback(retireAttachedStack);
 
+  // Full Quality captures run the scene view's stack, with the parameter
+  // writes made so far; later writes reach both through the parameter command.
+  const attachCapturePostProcess = (camera: Camera | null, resolutionScale: number) => renderTargetCaptures.setPostProcess(
+    postProcessingEnabled && camera ? (renderer, captureCamera) => renderer.attachPostProcess({
+      scene, camera: captureCamera, library: materialLibrary, stack: postProcessParameters.effective(postProcessStack),
+      documentFor: (guid) => materialDocuments.get(guid) ?? null, resolutionScale,
+    }) : null);
   const rebuildPostProcessStack = () => {
     const camera = scene.activeCamera;
     const stack = postProcessParameters.effective(postProcessStack);
@@ -1694,12 +1704,7 @@ function initializeEngine(
     retireAttachedStack();
     appliedPostProcessKey = key;
     appliedPostProcessCamera = camera;
-    // Full Quality captures run the scene view's stack, with the parameter
-    // writes made so far; later writes reach both through the parameter command.
-    renderTargetCaptures.setPostProcess(postProcessingEnabled && camera ? (renderer, captureCamera) => renderer.attachPostProcess({
-      scene, camera: captureCamera, library: materialLibrary, stack: postProcessParameters.effective(postProcessStack),
-      documentFor: (guid) => materialDocuments.get(guid) ?? null, resolutionScale,
-    }) : null);
+    attachCapturePostProcess(camera, resolutionScale);
     if (!postProcessingEnabled || !camera) return;
     attachedStack = worldRenderer.attachPostProcess({
       scene,
@@ -1736,6 +1741,8 @@ function initializeEngine(
       "layers.clears": sceneLayerCompositor?.depthClears === false ? "off" : "on",
       // Whether a layer leaves out a depth-stencil clear the backbuffer already holds (`layerdebug skipclears`).
       "layers.skipclears": sceneLayerCompositor?.skipClears === false ? "off" : "on",
+      // Whether one draw of a layer samples several textures (`layerdebug mixtextures`).
+      "layers.mixtextures": sceneLayerCompositor?.mixTextures ? "on" : "off",
     };
   };
   // `postprocessing off` stops drawing the post-processing passes' programs and the Material variants they draw; they
@@ -1770,6 +1777,33 @@ function initializeEngine(
   let appliedSessionOverrides: unknown;
   let appliedRuntimeOverrides: unknown;
   let appliedLocalOverrides: unknown;
+  /** From the start, before anything is acquired: a change during the first load counts too. */
+  let appliedMaterialQuality: QualityLevel = sceneMaterialQuality(scene);
+  /** The level changed, and Materials that hold a Quality Switch may still be built for the one before. */
+  let materialQualityStale = false;
+  /** Has one more Material follow the level. A build is JavaScript, which a frame has room for once (`refreshQuality`). */
+  const followMaterialQuality = () => {
+    const quality = sceneMaterialQuality(scene);
+    if (quality !== appliedMaterialQuality) {
+      materialQualityStale = true;
+      appliedMaterialQuality = quality;
+      if (postProcessStack.some(({ materialGuid }) => {
+        const document = materialDocuments.get(materialGuid);
+        return document !== undefined && materialLibrary.followsQuality(scene, document);
+      })) {
+        if (!attachedStack || attachedStack.refreshMaterials())
+          attachCapturePostProcess(scene.activeCamera, fullQuality ? 1 : resolveSceneRenderingQuality(scene).postprocessing.resolutionScale);
+        else {
+          materialRevision += 1;
+          rebuildPostProcessStack();
+        }
+      }
+    }
+    if (!materialQualityStale) return;
+    materialQualityStale = materialLibrary.refreshQuality() || particleService?.refreshMaterials(quality) === true;
+    freezeLibraryMaterials();
+    scheduler.invalidate("asset");
+  };
   const applyTextureAnisotropy = (texture: BaseTexture) => {
     const anisotropy = fullQuality ? sceneRenderingSettings(scene).textureAnisotropy : appliedQuality?.textures.anisotropy ?? 4;
     applyMaterialTextureAnisotropy(texture, Math.min(anisotropy, engine.getCaps().maxAnisotropy ?? 1));
@@ -1816,6 +1850,7 @@ function initializeEngine(
     if (appliedWaterRevision !== undefined && appliedWaterRevision !== waterRevision)
       worldRenderer.invalidate();
     appliedWaterRevision = waterRevision;
+    followMaterialQuality();
   };
   // Apply at the host boundary below, never inside Scene.render.
   scene.onNewTextureAddedObservable.add(applyTextureAnisotropy);
@@ -2919,6 +2954,12 @@ function initializeEngine(
     // A previous load's starting-state draw stops first (its Effects go after the warm-ups below, which may share them).
     if (!owner) startingDraw?.cancel();
     applyRenderingQuality();
+    // What the load built before its level changed is built again now, all at once: no frame waits for it here. What the
+    // line above or an earlier change started is waited for too, or the warm-up would compile the level before.
+    if (!owner) {
+      await materialLibrary.followQuality();
+      scope.assert();
+    }
     // Water's blend and placement (flat) are otherwise first settled by the first frame's update, after the shader
     // warm-up and the graph's probes compiled every variant without them: each then compiles twice. Copy intent is
     // counted at creation and changes later only for water disabled through an ancestor or `setEnabled`.
@@ -4665,7 +4706,7 @@ function initializeEngine(
         engineDebugged = true;
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
-        const key = command.part === "clears" ? "depthClears" : "skipClears";
+        const key = command.part === "clears" ? "depthClears" : command.part === "skipclears" ? "skipClears" : "mixTextures";
         if (sceneLayerCompositor[key] !== command.enabled) {
           sceneLayerCompositor[key] = command.enabled;
           scheduler.invalidate("asset");
@@ -5046,7 +5087,7 @@ function initializeEngine(
           // The samplings the scope's Materials take each texture in (`MaterialTextureRead`).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
           for (const [, document] of prepared.materialDocuments ?? []) {
-            const lowered = materialLibrary.planFor(document);
+            const lowered = materialLibrary.planFor(scene, document);
             if (!lowered.ok) continue;
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
@@ -5060,9 +5101,7 @@ function initializeEngine(
           const albedo2D = albedo2DTextureGuids(prepared.assets);
           type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
           const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
-            const isCube = bytes instanceof Blob
-              ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
-              : environmentTextureContainer(bytes) !== null;
+            const isCube = environmentContainer(bytes) !== null;
             if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
             const samplings = [...materialSamplings.get(guid)?.values() ?? []];
             if (albedo2D.has(guid)) samplings.push(ALBEDO_2D_TEXTURE_SAMPLING);

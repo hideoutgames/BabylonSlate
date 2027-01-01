@@ -288,6 +288,37 @@ it.each([
   }
 });
 
+it.each([["material:textureCube", "Pick Cube Texture", "night"], ["material:texture", "Pick Texture", "wood"]])("lists the Textures that a parameter of the type %s takes", async (typeId, title, fits) => {
+  const texture = (guid: string, type: string, payload: Record<string, unknown>) => ({ path: `assets/${guid}.hasset`, header: { guid, name: guid, type, parentClass: null, payload } });
+  const assets = [texture("night", "Texture", { dimension: "cube", container: "dds" }), texture("wood", "Texture", {})];
+  documents.value = { activeDocumentId: "scene", assetRegistry: { list: () => assets } };
+  const writes: unknown[] = [];
+  const component: RuntimeObjectIdentity = { ...target, componentGuid: "visual", componentToken: 2 };
+  const store = new SimulationInspectionStore();
+  store.attach(async action => {
+    if (action.kind === "identities") return reply({ kind: "identities", unchanged: true, rows: [] });
+    if (action.kind === "setMaterialParameter") {
+      writes.push(action.value);
+      return reply({ kind: "mutation", target: component, sequence: 1, effectiveValue: action.value }, 1);
+    }
+    return reply({ kind: "selection", target: component, classId: "MeshComponent", transform: identitySerializedTransform(), transformCapability: "live",
+      materialGuid: "glass", properties: [{ key: "material:Sky", name: "Sky", typeId, capability: "live", value: { kind: "texture", textureAssetGuid: null } }] });
+  });
+  store.select(component);
+  const view = render(<DocumentWorkspaceProvider documentId="scene"><SimulationInspector store={store} panel={{} as IDockviewPanelProps} /></DocumentWorkspaceProvider>);
+  try {
+    fireEvent.click(await screen.findByTestId("property-simulation-material:Sky"));
+    expect(await screen.findByText(title)).toBeTruthy();
+    const item = await screen.findByTestId(`search-item-${fits}`);
+    expect(assets.filter(({ header }) => screen.queryByTestId(`search-item-${header.guid}`)).map(({ header }) => header.guid)).toEqual([fits]);
+    fireEvent.click(item);
+    await waitFor(() => expect(writes).toEqual([{ kind: "texture", textureAssetGuid: fits }]));
+  } finally {
+    view.unmount();
+    documents.value = { activeDocumentId: "scene", assetRegistry: null };
+  }
+});
+
 it("opens a component's properties at its page's settings, and an actor's and the Local Transform at the Simulation Inspector", async () => {
   const openPage = vi.fn();
   const component: RuntimeObjectIdentity = { ...target, componentGuid: "lamp", componentToken: 2 };

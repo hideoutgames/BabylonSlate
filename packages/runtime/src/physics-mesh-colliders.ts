@@ -300,7 +300,8 @@ export class MeshColliders {
   }
 }
 
-function meshAssetGuid(component: ActorComponent): string | null {
+/** The Model a Mesh component draws, or null for a built-in shape. */
+export function meshAssetGuid(component: ActorComponent): string | null {
   const variable = component.getVariable("assetGuid");
   if (typeof variable === "string") return variable.trim() || null;
   return component.assetGuid;

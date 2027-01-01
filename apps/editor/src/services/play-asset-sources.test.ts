@@ -962,15 +962,21 @@ describe("Play source ownership", () => {
     const storage = new MemoryStorageAdapter();
     await storage.pickProjectFolder();
     await storage.mkdir("assets");
-    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) =>
-      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) => {
+      const { dependencies, requiredDependencies } = collectAssetDependencyMetadata(type, payload);
+      return storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
         header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
-          dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [] },
+          dependencies, requiredDependencies, dependencyMetadataVersion: 1, requiredVariableNames: [] },
         chunks,
       }));
+    };
     await write("lut", "Texture", { width: 4, height: 4, usage: "colorGrading" }, [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1]) }]);
     await write("graded", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: true } } } });
     await write("plain", "Scene", { actors: [] });
+    for (const [name, grading] of [["gone-off", { enabled: false, lutTextureGuid: "gone" }], ["gone-unset", { lutTextureGuid: "gone" }]] as const) await write(name, "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: grading } } });
+    // Each names the project's LUT and shows none.
+    await write("off", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: false, lutTextureGuid: "lut" } } } });
+    await write("unset", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { lutTextureGuid: "lut" } } } });
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const loading = createRegistryAssetLoadingService(registry, { projectId: "lut" });
@@ -986,6 +992,14 @@ describe("Play source ownership", () => {
     };
     expect(await textures("graded")).toEqual(["lut"]);
     expect(await textures("plain")).toEqual([]);
+    expect([await textures("off"), await textures("unset")]).toEqual([[], []]);
+    // With the project's switch on, the Scene without one of its own shows it.
+    project.settings.render.effects!.colorGrading.enabled = true;
+    expect(await textures("unset")).toEqual(["lut"]);
+    // A project LUT that is gone stops only what shows it.
+    project.settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "gone" };
+    expect([await textures("plain"), await textures("gone-off"), await textures("gone-unset")]).toEqual([[], [], []]);
+    await expect(textures("graded")).rejects.toThrow("Project Settings > LUT Texture names an asset that does not exist: gone.");
     loading.dispose();
   });
 

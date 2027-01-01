@@ -59,7 +59,7 @@ These calls read and set variables by the names you see in the **Class** window:
 | `await ctx.beginDeferredSpawnActorAsync("Enemy", transform, { Health: 50 })` | The same, but the actor begins play only when you pass it to `ctx.finishDeferredSpawnActor`. |
 | `ctx.createObject("Item", { Count: 3 })` | Creates an object whose variables start at these values. |
 
-- A later tween of the same value ends the script at the `await` of the earlier one: nothing after it runs, as after a [Tween](class/tween-float.md) node.
+- An `await` of a tween goes on once the tween is over, as **Completed** of a [Tween](class/tween-float.md) node runs: also in the frame after a later tween of the same value ended it, or after it could not start.
 - They reach the variables a Class or its parent declares, whatever they are called. A name that is none of them reads `undefined` and sets nothing, and the **Output Log** warns once.
 - On a component they also reach its properties, by the names their **Get** nodes show: with a Fog Volume component on the input `fog`, `ctx.setVariableOn(fog, "Density", 0.4)` sets its Density as the **Set** node does.
 - The engine's own values of an actor, such as whether it is visible, are no variables: use the functions for them, such as `ctx.setActorHidden(actor, true)`.

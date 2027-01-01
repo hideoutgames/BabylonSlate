@@ -333,6 +333,7 @@ export {
   PickerIdentity,
   assetRowIdentity,
   classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   type PickerIdentityProps,
   typeAssetRowIdentity,

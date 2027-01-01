@@ -229,7 +229,8 @@ function textureSourceSize(bytes: Uint8Array): TextureSourceSize | null {
   return ktx2 ?? sniffImageSize(bytes);
 }
 
-function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
+/** The container of a cube's bytes; null for a picture's. */
+export function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
   if (bytes instanceof Uint8Array) return environmentTextureContainer(bytes);
   if (bytes.type === "application/vnd.babylon.env") return "env";
   if (bytes.type === "image/vnd-ms.dds") return "dds";
@@ -1318,8 +1319,12 @@ export const MATERIAL_TEXTURE_SAMPLING: TextureSamplingOptions = {
   invertY: false,
 };
 
-/** A Material's sampling of a texture for how it reads it: Nearest is pixel art's, without the flip. */
+/** As the Scene's environment takes its cube, so both share one upload. */
+const CUBE_TEXTURE_SAMPLING: TextureSamplingOptions = { isCube: true };
+
+/** A Material's sampling of a texture for how it reads it: Nearest is pixel art's, without the flip, and a cube a cube's. */
 export function materialTextureSampling(read?: MaterialTextureRead): TextureSamplingOptions | undefined {
+  if (read === "cube") return CUBE_TEXTURE_SAMPLING;
   if (read === "linearColor") return { color: true };
   if (read === "nearestColor") return { ...PIXEL_ART_TEXTURE_SAMPLING, color: true };
   return read === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
@@ -1330,9 +1335,11 @@ const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_AD
 /**
  * `sampling` as a Material takes the Texture `guid`, with the settings of its asset: its wrap, no pixel art's nearest
  * texels under Smooth Filtering, and its Mipmaps, which a Linear sample has unless they are off and a Nearest one only
- * where they are on. Nearest ones then blend at a distance, as glTF's NEAREST with LINEAR_MIPMAP_LINEAR does.
+ * where they are on. Nearest ones then blend at a distance, as glTF's NEAREST with LINEAR_MIPMAP_LINEAR does. A cube has
+ * none of these settings.
  */
 export function assetTextureSampling(engine: AbstractEngine, guid: string, sampling?: TextureSamplingOptions): TextureSamplingOptions {
+  if (sampling?.isCube) return CUBE_TEXTURE_SAMPLING;
   const taken: TextureSamplingOptions = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
   const asset = textureSamplerOf(engine, guid);
   if (!asset) return taken;
@@ -1358,6 +1365,11 @@ export function assetTextureSampling(engine: AbstractEngine, guid: string, sampl
   return taken;
 }
 
+/**
+ * The Texture `assetGuid` for a Material, in the sampling its node asks for (`materialTextureSampling`): null where that
+ * is a cube and the asset a picture, or the other way round. The compiler gives a cube to Cube Texture Samples alone, so
+ * the lease passes for one of a `Texture` on its way there.
+ */
 export function acquireMaterialTexture(
   cache: TextureResources,
   assetGuid: string,
@@ -1365,13 +1377,14 @@ export function acquireMaterialTexture(
   bytes: Uint8Array | Blob,
   options: TextureSamplingOptions = {},
 ): ResourceLease<Texture> | null {
-  if (environmentContainer(bytes)) return null;
+  if ((environmentContainer(bytes) !== null) !== (options.isCube === true)) return null;
   const lease = cache.acquireTexture(
     assetGuid,
     engine,
     bytes,
     assetTextureSampling(engine, assetGuid, options),
   );
+  if (options.isCube) return lease as ResourceLease<BaseTexture> as ResourceLease<Texture>;
   if (lease.resource.isCube) { lease.release(); return null; }
   // The cache's own uploads are Textures; an injected cache (a preview's or a test's) may hand back anything.
   if (lease.resource instanceof Texture) {

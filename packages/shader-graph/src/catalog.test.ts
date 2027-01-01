@@ -125,13 +125,13 @@ describe("material node catalog", () => {
     ]);
   });
 
-  it("scopes the scene's color and normal to post-process graphs, and its depth to those and Surface ones but no Landscape's", () => {
-    expect(nodeIsLegalInDomain("input.sceneColor", "postProcess")).toBe(true);
-    expect(nodeIsLegalInDomain("input.sceneColor", "surface")).toBe(false);
+  it("scopes the scene's normal to post-process graphs, and its color and depth to those and Surface ones but no Landscape's", () => {
+    expect(nodeIsLegalInDomain("input.sceneNormal", "postProcess")).toBe(true);
+    expect(nodeIsLegalInDomain("input.sceneNormal", "surface")).toBe(false);
     expect(nodeIsLegalInDomain("input.sceneDepth", "postProcess")).toBe(true);
     expect(nodeIsLegalInDomain("input.sceneDepth", "surface")).toBe(true);
     // What reads the solid scene's depth draws after it, and the ground is that depth.
-    for (const type of ["input.sceneDepth", "input.depthFade"]) expect(nodeIsLegalInDomain(type, "landscape"), type).toBe(false);
+    for (const type of ["input.sceneDepth", "input.depthFade", "input.sceneColor"]) expect(nodeIsLegalInDomain(type, "landscape"), type).toBe(false);
     expect(nodeIsLegalInDomain("input.pixelDepth", "landscape")).toBe(true);
     expect(nodeIsLegalInDomain("input.depthFade", "postProcess")).toBe(false);
     expect(nodeIsLegalInDomain("input.sceneNormal", "postProcess")).toBe(true);
@@ -144,7 +144,7 @@ describe("material node catalog", () => {
     expect(parseMaterialDomain("decal")).toBe("decal");
     expect(materialNodeDefinition("output.decal")).toMatchObject({ title: "Decal Output", terminal: "decal" });
     expect(materialNodeDefinition("output.decal")?.inputs.map((pin) => pin.name))
-      .toEqual(["Base Color", "Opacity", "Normal", "Roughness", "Metallic", "Emissive"]);
+      .toEqual(["Base Color", "Opacity", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Emissive"]);
     for (const type of ["input.uv", "input.worldPosition", "input.worldNormal", "input.worldTangent", "input.viewDirection",
       "input.cameraPosition", "input.objectPosition", "shading.normalMap", "shading.fresnel", "texture.triplanar", "texture.sample",
       "input.screenUv", "math.mix", "noise.voronoi"]) expect(nodeIsLegalInDomain(type, "decal"), type).toBe(true);
@@ -229,7 +229,7 @@ describe("material node catalog", () => {
     const surface = materialPaletteEntries("surface").map((row) => row.type);
     expect(surface).toContain("output.surface");
     expect(surface).not.toContain("output.postProcess");
-    expect(surface).not.toContain("input.sceneColor");
+    expect(surface).toContain("input.sceneColor");
     expect(surface).not.toContain("input.sceneNormal");
     expect(surface).not.toContain("input.particleColor");
     const particle = materialPaletteEntries("particle").map((row) => row.type);

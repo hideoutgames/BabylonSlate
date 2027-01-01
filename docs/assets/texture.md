@@ -26,10 +26,11 @@ Double-tap the asset to open it. The window has **Preview** and an **Inspector**
 | Wrap U, Wrap V | What Materials draw beyond the image's edges, side to side (U) and up and down (V). **Repeat** starts the image again and is the default. **Clamp** goes on with the color at the edge, for labels and decals. **Mirror** turns every other copy around, which hides the seams of an image that does not tile. |
 | Mipmaps | Whether Materials draw smaller versions of the image at a distance, which keeps far surfaces from shimmering. **Automatic**, the default, does so except where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** is **Nearest**. **On** does so there too: texels stay hard-edged up close and blend far away. **Off** always draws the full image, which can shimmer. |
 | Smooth Filtering | Off by default. Materials blend this Texture's pixels and, unless **Mipmaps** is **Off**, use smaller versions of it at a distance, even where a [Texture Sample](../scripting/material/texture-sample.md)'s **Filter** or the project's **Nearest Texture Filtering** asks for hard-edged ones. Turn it on when an imported model shows lines or blocks that should be smooth. Shown for Albedo, Normal, Mask and Pixel Art only; Sprites, tiles and 2D images keep their hard pixels. |
+| Flip Green Channel | Off by default. Turn it on for a normal map made for DirectX, whose bumps look upside down without it: its green points down, and Haptic reads green as up. Materials then turn the green around as they read the map. Shown for Normal only. [Import](../editor/importing.md#textures) turns it on for a file marked `dx`. |
 | Compression Quality | Effort of the GPU compression, from 0 (fastest) to 3 (best); 1 by default. 2 takes three to four times as long as 1 and is only slightly closer to the source. Shown for Albedo, Normal, Mask and Particle only. |
 | Dependencies | How many assets this Texture depends on. Read-only; shown when there are any. |
 
-**Wrap U**, **Wrap V** and **Mipmaps** apply in every Material that samples the Texture, also on decals, particles and in previews. To draw one image in two ways, import it twice. Sprites, tiles, Tilemaps, 2D Textures and 2D Panels never draw past the image's edge and have hard pixels of their own, so these settings change nothing there. They are not shown for **Skybox** and **Color Grading LUT**.
+**Wrap U**, **Wrap V**, **Mipmaps** and **Flip Green Channel** apply in every Material that samples the Texture, also on decals, particles and in previews. To draw one image in two ways, import it twice. Sprites, tiles, Tilemaps, 2D Textures and 2D Panels never draw past the image's edge and have hard pixels of their own, so these settings change nothing there. They are not shown for **Skybox** and **Color Grading LUT**.
 
 **Compression** shows a state: **Not Compressed**, **Queued**, **Encoding**, **Compressed** or **Failed**. Albedo, Normal, Mask and Particle Textures are compressed in the background. The other usages stay uncompressed so their pixels are exact. If encoding fails, the Inspector shows the error and **Retry Encoding**.
 
@@ -47,7 +48,7 @@ A model imported by an earlier version of Haptic has every image on Albedo. Its 
 
 **Area Light Emission** prepares the Texture for a textured [Rectangular Area Light](../components/area-rect-light.md). Picking the Texture as a light's **Emission Texture** prepares it automatically (the state shows **Preparing**), or choose **Prepare Emission**; **Cancel** stops a preparation you started here. Prepared data is saved with the asset and included in game exports.
 
-A cube Texture's Inspector shows its container, encoding, face size and roughness mip levels. To light a scene with it, set **Environment Source** to **Texture** in the scene's settings and pick it in **Environment Texture**.
+A cube Texture's Inspector shows its container, encoding, face size and roughness mip levels. To light a scene with it, set **Environment Source** to **Texture** in the scene's settings and pick it in **Environment Texture**. To show it on a surface, pick it on a [Cube Texture Sample](../scripting/material/cube-texture-sample.md) in a Material.
 
 A Texture imported from an HDR panorama shows **DDS** and **Linear RGBA16F** and keeps the panorama, so its **Face Size** stays editable:
 

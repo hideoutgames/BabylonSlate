@@ -257,7 +257,7 @@ export function createWaits(rt: RuntimeComposition): SimulationWaits {
 export function createSimulation(rt: RuntimeComposition, options: RuntimeDriverOptions): SimulationSession {
   return new SimulationSession({
     baseline: options.sessionMode === "simulate" ? options.playScene ?? null : null,
-    assetGuids: options.simulationAssetGuids ?? [...Object.keys(options.materialParameterCatalog ?? {}), ...(options.materialTextureAssetGuids ?? []), ...(options.audioAssetGuids ?? [])],
+    assetGuids: options.simulationAssetGuids ?? [...Object.keys(options.materialParameterCatalog ?? {}), ...(options.materialTextureAssetGuids ?? []), ...(options.materialCubeTextureAssetGuids ?? []), ...(options.audioAssetGuids ?? [])],
     dataAssets: options.sessionMode === "simulate" ? options.dataAssets : undefined,
   }, {
     world: () => rt.world,

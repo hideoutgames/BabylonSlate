@@ -51,6 +51,8 @@ describe("resolveTypeVisual", () => {
 
   it("recognizes Material Object references as objects with the material glyph", () => {
     expect(walkAncestry("MaterialObject", engineParentOf)).toEqual(["MaterialObject", "Object"]);
+    // Every component, a Code Component too: a wire to an Actor Component input asks for its parents.
+    for (const id of ENGINE_COMPONENT_CLASS_IDS) expect(walkAncestry(id, engineParentOf)).toEqual([id, "ActorComponent", "Object"]);
     const visual = resolveTypeVisual({ classId: "MaterialObject" });
     expect(visual.family).toBe("class");
     expect(visual.icon).toBe(resolveTypeVisual({ assetType: "Material" }).icon);

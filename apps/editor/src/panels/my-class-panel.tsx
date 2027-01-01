@@ -223,6 +223,8 @@ export type MembersForGraphOptions = {
   parentGraphs?: Record<string, SerializedGraph>;
   assetType?: string | null;
   classId?: string;
+  /** A project Class's name (`classAssetLabels`), for the rows that say which Class a member comes from. */
+  classNameOf?: (classId: string) => string | undefined;
   scriptInterfaces?: import("../lib/logic-graph-document").ScriptInterfaceCatalogEntry[];
 };
 
@@ -808,6 +810,7 @@ function ClassMembersView({
         parentClass: membersOptions?.parentClass,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         assetType: membersOptions?.assetType,
       }),
     [classId, graph, membersOptions],
@@ -819,6 +822,7 @@ function ClassMembersView({
         classId,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         scriptInterfaces: membersOptions?.scriptInterfaces,
       }),
     [classId, graph, membersOptions],

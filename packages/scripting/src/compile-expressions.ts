@@ -69,9 +69,9 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
       s.exprCache.set(key, lit);
       return lit;
     }
-    // Nothing passes through, or a dangling wire (reported as ref.missing_*): the type default.
+    // Nothing passes through: the output's type default. A dangling wire (reported as ref.missing_*): the input's.
     if (source.kind === "default") {
-      const lit = pooledTypeDefault(s, dataPin.type);
+      const lit = pooledTypeDefault(s, source.pin?.type ?? dataPin.type);
       s.exprCache.set(key, lit);
       return lit;
     }
@@ -388,6 +388,7 @@ export interface NodeOutputs {
   run(expression: string, pinId: string): void;
   fork(expression: string, pinId: string): string;
   join(fork: string): void;
+  waitBeside(expression: string, waited: string, now: string): void;
   returnValue(expression: string): void;
   select(expression: string, outputs: readonly { literal: string; pinId: string }[], otherwise: string): void;
   enteredBy: string | undefined;
@@ -465,6 +466,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       runOutputIf(expression: string, pinId: string) { outputs.run(expression, pinId); },
       forkOutputIf(expression: string, pinId: string) { return outputs.fork(expression, pinId); },
       joinOutput(fork: string) { outputs.join(fork); },
+      waitBeside(expression: string, waited: string, now: string) { outputs.waitBeside(expression, waited, now); },
       returnValue(expression: string) { outputs.returnValue(expression); },
       selectOutput(expression: string, cases: readonly { literal: string; pinId: string }[], otherwise: string) { outputs.select(expression, cases, otherwise); },
       enteredBy: outputs.enteredBy,

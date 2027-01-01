@@ -131,7 +131,9 @@ export function applyAuthoredMaterialInstance(
   const live = new Set(targets);
   for (const target of owned.originals.keys()) if (!live.has(target)) owned.originals.delete(target);
   for (const target of targets) {
-    if (target.material !== owned.active?.material && target.material !== owned.pending?.material)
+    // The checkerboard of a copy that failed since goes with the copy: it is not what the mesh drew before it.
+    if (target.material !== owned.active?.material && target.material !== owned.pending?.material &&
+      !(isMaterialFallback(target.material) && owned.originals.has(target)))
       owned.originals.set(target, target.material);
   }
   owned.apply = options.apply ?? ((material) => {

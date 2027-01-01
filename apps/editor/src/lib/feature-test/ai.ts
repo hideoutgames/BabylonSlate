@@ -187,7 +187,7 @@ export async function buildFeatureTestAi(ctx: FeatureTestContext): Promise<void>
 
 /**
  * `AI and Navigation` zone: floor, a barrier with a center gap, the NavMesh
- * (bake bounds inside the zone, tile cache for dynamic obstacles), static /
+ * (bake bounds inside the zone, Type Dynamic Obstacles), static /
  * cost / dynamic blockers with captions, four crowd guards and the sentry.
  */
 export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void> {
@@ -216,9 +216,8 @@ export async function placeFeatureTestAi(ctx: FeatureTestContext): Promise<void>
     actor("ft-ai-navmesh", "Arena NavMesh", tf(zone.at(6, 0, -9)), [
       comp("ft-ai-navmesh-navmesh", "NavMeshComponent", {
         ...NAV_RECAST,
-        tiled: true,
-        // Tile cache: required for the dynamic unwalkable blocker to carve at runtime.
-        supportDynamicObstacles: true,
+        // Required for the dynamic unwalkable blocker to carve at runtime.
+        type: "dynamicObstacles",
         // The scaffold bake is authoritative; Bake NavMesh in Details re-bakes on demand.
         autoBakeOnSave: false,
         bakeBoundsEnabled: true,

@@ -13,7 +13,7 @@ describe("featureTestNavBakeInput", () => {
       walkableClimb: 25,
       walkableRadius: 45,
       tiled: true,
-      supportDynamicObstacles: true,
+      type: "dynamicObstacles",
     };
     const scene: SerializedScene = {
       name: "Nav",

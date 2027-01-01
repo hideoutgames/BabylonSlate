@@ -17,6 +17,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
+import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
@@ -40,7 +41,7 @@ import {
   type MaterialParameterValue,
 } from "@haptic/core";
 import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
-import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
+import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, setSceneTextureMixing, warmSceneDrawBatches, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -167,6 +168,7 @@ const scratchLayoutPick = new Matrix();
 const scratchPickRay = new Ray(Vector3.Zero(), Vector3.Forward());
 const scratchLayoutInverse = new Matrix();
 const scratchHostView = new Matrix();
+const scratchHostPlanes = Array.from({ length: 6 }, () => new Plane(0, 0, 0, 0));
 /** The world matrix picking rays are cast with (Babylon reads it, never writes it). */
 const scratchIdentity = Matrix.Identity();
 
@@ -359,6 +361,7 @@ export class SceneLayerCompositor {
     syncEngineDefaultMaterialEmission(scene, true);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
+    setSceneTextureMixing(scene, this.texturesMix);
     // Most of a HUD's meshes are hidden actor roots and disabled control parts: the mesh loop and the cull read only
     // those that can draw (`layer-drawable-meshes.ts`).
     keepLayerDrawableMeshes(scene);
@@ -577,6 +580,17 @@ export class SceneLayerCompositor {
    * same, with fewer clears. Off, every layer clears as `depthClears` says.
    */
   skipClears = true;
+  private texturesMix = false;
+  /**
+   * Debug (`layerdebug mixtextures on`): a batch of a layer's draws may sample up to four textures, to measure what that
+   * saves and costs. Off, the default, draws share a batch only where they sample one texture, or images of the shared
+   * page. The picture is the same.
+   */
+  get mixTextures(): boolean { return this.texturesMix; }
+  set mixTextures(enabled: boolean) {
+    this.texturesMix = enabled;
+    for (const layer of this.byId.values()) setSceneTextureMixing(layer.scene, enabled);
+  }
   /** `engine`'s backbuffer depth tracker. */
   private readonly backbuffer: BackbufferDepthTracker;
   /** The backbuffer's clear counts as this frame's layer work started (`LayerFrameStats.backbuffer`). */
@@ -930,6 +944,7 @@ export class SceneLayerCompositor {
       try {
         await renderer.prepare(assertCurrent);
         assertCurrent();
+        if (current()) warmSceneDrawBatches(layer.scene);
         if (passes && current()) await passes.prepare(assertCurrent);
       } catch (error) {
         assertCurrent();
@@ -995,7 +1010,8 @@ export class SceneLayerCompositor {
     this.worldHostDraws = 0;
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
-    const planes = camera ? Frustum.GetPlanes(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView)) : null;
+    const planes = camera ? scratchHostPlanes : null;
+    if (camera) Frustum.GetPlanesToRef(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView), scratchHostPlanes);
     const view = camera ? worldView(camera) : null;
     for (const record of this.byId.values()) {
       const host = record.host;
@@ -1361,6 +1377,7 @@ export class SceneLayerCompositor {
       const ready = record.renderer.isReady();
       record.probedReady = ready;
       if (!ready) return false;
+      warmSceneDrawBatches(record.scene);
     }
     // A layer reaches the screen only through the passes while there are any.
     return !checked || !this.stack || this.stackReady(this.stack);

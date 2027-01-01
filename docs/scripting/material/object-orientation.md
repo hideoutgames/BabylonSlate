@@ -14,6 +14,6 @@ Returns the direction the mesh's own up axis (Y) points in the world.
 
 ## Notes
 
-- On an imported Model it is the up axis of the whole Model, however its file turns the mesh inside it. Only where one file uses the same mesh several times at different angles can copies read as one another.
+- On an imported Model it is the up axis of the whole Model, however its file turns the mesh inside it. Where one file uses the same mesh several times, every copy reads as the first, which is wrong for one at another angle.
 - The same for every pixel of one mesh, and separate for each instance.
 - Only in Surface and Landscape materials.
