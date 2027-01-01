@@ -183,7 +183,7 @@
 | `timeline.property_unavailable` | A track animates a property its target no longer has, so Play skips it. Choose another property, or delete the track. |
 | `timeline.proxy_kind_mismatch` | A Timeline proxy stands in for the other kind of object. Use the bind node for its kind. |
 | `timeline.proxy_member_missing` | A node names a proxy its clip no longer has, or none. Pick a proxy in the **Inspector**. |
-| `component.only_first_used` | An actor has two components of a kind it uses one of (Render Target Capture, Rigid Body or Nav Agent), so the later one does nothing. Remove it, or put it on a child actor. |
+| `component.only_first_used` | An actor has two components of a kind it uses one of (Render Target Capture, Rigid Body, Nav Agent or Scene Streaming), so the later one does nothing. Remove it, or put it on a child actor. |
 | `physics.collider_without_body` | A collider has no Rigid Body on its actor, so it is not simulated. Add a Rigid Body, or turn on what the message names. |
 | `physics.collider_other_world` | A Collider has a shape that only the other **Physics World** has, such as a Sphere in a 2D scene, so it does nothing. Choose another **Shape Kind**. |
 | `physics.body_without_collider` | A Rigid Body has no collider on its actor, so it collides with nothing. Add a collider. |
