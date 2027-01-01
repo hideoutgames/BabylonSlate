@@ -1,6 +1,6 @@
 # Audit: debugging
 
-**State: all parts are done and can be reviewed. Part 1 is the console commands, part 2 everything else. Code head: `6ab70fc435`.**
+**State: reviewed. Everything is on the clean branch `agent/debugging-audit-clean-s15q`: see "After the review" at the end.**
 
 Branch: `agent/feature-audit-debugging-s15j`, cut from `main` at `5ab9b56261`. It changes nothing that the clean physics and Scenes branches fix.
 
@@ -117,5 +117,61 @@ There is no triangle count in Stats, and no page promises one.
 | Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 They ran at `f39f44eba6`, where the one test failed that `6ab70fc435` corrects. That file ran again after it.
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
+
+# After the review
+
+Branch to take: `agent/debugging-audit-clean-s15q`, head `6cfd44b027`, cut from `main` at `0434b61e37`. It has the ten commits of the audit and the eight below, nothing under `handoff/`, and can be merged whole. `0be9a5a675` and `54af210b33` are the two that belong together.
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| 1 | `e791f3e439` | The page's memory counters are in a file of their own, `player-debug-memory.js`. Packaging leaves it out of a plain export, and a game without the debugger never looks for it or checks a command for it. The browser test reads every script file of both exports: with the debugger only that file holds the counters, without it none does |
+| 2 | `aa468886b5` | The GPU probes give back what they hold first, then the frame limit returns to its default. Tested for `framesinflight off` before, during and between bursts. The first of the three failed before |
+| 3 | `69e6463d03`, `335e16017b` | See below. **It found a new fault** |
+| 4 | `539b91f447`, `1d1b959ce2` | The reference and the comments are right again. A graph's breakpoints are one object for the whole session now, so a change also reaches a node that waits for its value. The second commit tests breakpoints on Sequence outputs that wait together: set from the start, set while both wait, removed from one, moved to the other |
+| 5 | `7c99abd9b7` | Play takes a sample as the game's message arrives, one for each that brings new ticks, by the same function as the player. The timer is gone |
+| 6 | `6cfd44b027` | The pages say that a Simulation records no trace. The game and the Profiler both refuse it there, so I corrected the pages |
+
+**The new fault, `335e16017b`.** `wireframe` and `showbounds` answered "on" and drew nothing for most objects. They left out instances, which most placed meshes are, and meshes without a Material of their own. A box placed in a new Scene is both. Neither the old browser test nor my ledger saw it, because both compared only the answers. You were right to ask for effects.
+
+**The browser test now:**
+- It takes every command from the engine's own list. A new command that takes a value fails the test until it has a line, or is named as left out. Left out today: `quit`, which ends the test instead, and `dumplog`, whose text is each build's own log.
+- `quality`, its seven groups and `help` are in. Each group is set to Low first, since every device starts with other values.
+- It checks what happens, in Play, a Preview Build, an export with the debugger and a plain one: the four parts of Stats, the lists of lights, sounds and occlusion, the picture with `wireframe`, `showbounds`, `showcollision` and `worlddebug` on and off again, `slomo`, `destroyactor`, `collections nudge` in the log, `changescene` and `quit`.
+- It runs for 37 seconds, where it took 11.
+
+## What the ledger covers of the two pages
+
+Every name in bold in `docs/debugging` exists in the editor: 301 names, of which 7 are examples or are put together from parts.
+
+| Part | Held by |
+| --- | --- |
+| Profiler: Summary, All Measurements, comparing, history, opening and exporting | Tests of the window, the store and the recorder |
+| Profiler: Timeline, its tracks, ranges, markers, over budget, memory | Tests of the window |
+| Profiler: Scripts | Measured, and tests |
+| Profiler: frame capture | A browser test. That its stages are complete and in order is not checked |
+| Traces: recording, budget, ticks dropped, kept traces, the three windows | Tests of the recorder, the editor and the list |
+| Debugging: Esc, breakpoints, Debug Instance, Watches, stepping, stopping in Play, the Session Report | Tests, many in the browser |
+| Debugging: the toolbar and hiding it, double-tap to stop, the debug tools' height | **Not covered by me.** I did not look for their tests |
+| Debugging: the Simulation Inspector (Pending, Applied, Restart Required) | **Not covered by me** |
+| Debugging: Stats in the iOS, Android and desktop apps | **Not covered:** it needs the apps |
+| Profiler: GPU Timing, Long Tasks | **Not covered:** the software GPU here has no timers |
+
+## The two questions, corrected
+
+1. **Breakpoints in Code:** a stop would come at the end of the tick, when the local values of the line are gone. So it shows where and who, but not the locals. Medium to large work. I still recommend it, but less urgently than I wrote.
+2. **Step Over and Step Out:** I wrote that everything is recorded already. That was wrong: a step does not say how deep in calls it is. Small to medium work. I still recommend it.
+
+## Checks at `6cfd44b027`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 283 files, 4,197 passed, 31 skipped |
+| Debugger, exporter, physics, much of the renderer, and seven more packages | 411 files, 6,543 passed, 8 skipped |
+| Editor (Play, diagnostics, console, Stats and more), Feature Test, docs, player | 228 files, 3,142 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: the commands in four builds, the console, breakpoints, graphs and trees in a Simulation, the Profiler, Preview Build, an exported game | 21 of 21 |
+| Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 Skills used: writing-tests, babylonjs, wait-efficiently.
