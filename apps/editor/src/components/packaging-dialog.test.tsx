@@ -598,27 +598,36 @@ it.each(["locked", "assets-failed"] as const)("packages nothing when saving ends
 
 it("says why, as a Preview Build does, when the project takes no edits and so cannot be saved first, such as in a Simulation", async () => {
   project.unsaved = { projectDirty: true };
-  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
   await renderDialog();
   const press = () => act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
   await press();
-  const reason = "Stop the Simulation to edit. Press it again once the documents can be edited.";
+  const reason = "Read-only during Simulation Play. Press it again once the documents can be edited.";
   expect(screen.getByTestId("packaging-error").textContent).toBe(reason);
   expect(screen.queryByTestId("play-unsaved-dialog")).toBeNull();
-  expect(appendLog).toHaveBeenCalledWith("Packaging did not start: Stop the Simulation to edit.");
+  expect(appendLog).toHaveBeenCalledWith("Packaging did not start: Read-only during Simulation Play.");
 
   // The lock that comes while the question is open is named too.
   lock.current = { readOnly: false, reason: null };
   await press();
-  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
   saveAll.mockResolvedValueOnce("authoring-locked");
   await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
   expect(screen.getByTestId("packaging-error").textContent).toBe(reason);
   expect(exportGameArtifact).not.toHaveBeenCalled();
 });
 
+it("says so when another operation alone holds the project's files", async () => {
+  project.unsaved = { projectDirty: true };
+  saveAll.mockResolvedValueOnce("authoring-locked");
+  await renderDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(screen.getByTestId("packaging-error").textContent).toBe("Your changes cannot be saved right now, so nothing was packaged.");
+});
+
 it("packages a saved project while it takes no edits", async () => {
-  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
   exportGameArtifact.mockResolvedValue(err("stop here"));
   await renderDialog();
   await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });

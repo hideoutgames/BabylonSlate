@@ -117,8 +117,7 @@ export function useGameExport(
         return null;
       });
       // These have no dialog of their own; the others say what was not saved.
-      if (outcome === "authoring-locked") refuseLocked();
-      if (outcome === "recovery-pending") setError("Your changes cannot be saved right now, so nothing was packaged.");
+      if (outcome === "recovery-pending" || (outcome === "authoring-locked" && !refuseLocked())) setError("Your changes cannot be saved right now, so nothing was packaged.");
       if (outcome === "folder-missing") setError("The project's folder cannot be found, so your changes were not saved and nothing was packaged.");
       const latest = latestProjectRef.current;
       // A project closed meanwhile has nothing left to package.
