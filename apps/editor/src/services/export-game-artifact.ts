@@ -1,4 +1,4 @@
-import { resolvePixelsPerUnit } from "@haptic/core";
+import { resolvePixelsPerUnit, sceneLut } from "@haptic/core";
 import {
   CODE_ASSET_TYPE,
   DEFAULT_PLAY_FRAME_CAP,
@@ -239,6 +239,11 @@ export async function exportProjectGameArtifact(
   // What the game names but would not ship is found before anything heavy is loaded.
   const missingBuiltIn = missingBuiltInAssetError(reachability.unresolvedRefs, rootSettings.defaultFontGuid);
   if (missingBuiltIn) return { ok: false as const, error: missingBuiltIn };
+  const grading = exportDocument?.settings.render.effects?.colorGrading;
+  const lutShown = grading?.enabled === true || reachability.guids.some((guid) => {
+    const lut = assetByGuid.get(guid)?.header.type === "Scene" ? sceneLut(preloadedJson.get(guid), grading) : null;
+    return lut?.shown === true && lut.guid === grading?.lutTextureGuid;
+  });
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
   const everyPlugin = namesOutside ? await listEveryPlugin() : available;
@@ -249,7 +254,7 @@ export async function exportProjectGameArtifact(
     unsavedPaths,
     plugins,
     parentOf: classParentLookup(everyPlugin),
-    setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
+    setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref, lutShown) : null,
     offExtensionWith: (ref) => projectService.extensions.offExtensionWith(ref),
   });
   if (references.errors.length > 0) return { ok: false as const, error: references.errors.join("\n") };

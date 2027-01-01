@@ -125,14 +125,14 @@ export function exportRootSettings(settings: {
   renderSettings: RenderProjectSettings;
   sceneLayerPostProcessStack?: readonly SceneLayerPostProcessEntry[];
   alwaysPackageFolders?: readonly string[];
-}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "projectLutGuid" | "defaultFontGuid" | "alwaysPackageFolders"> {
+}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "colorGrading" | "defaultFontGuid" | "alwaysPackageFolders"> {
   return {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
     renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
       ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
-    projectLutGuid: settings.renderSettings.effects?.colorGrading.lutTextureGuid ?? null,
+    colorGrading: settings.renderSettings.effects?.colorGrading,
     // Not a root: an export ships it only when a reached text may draw with it.
     defaultFontGuid: settings.defaultFontGuid ?? null,
     alwaysPackageFolders: settings.alwaysPackageFolders,
@@ -266,8 +266,8 @@ function leftOutReason(asset: ExportIndexedAsset, { unsavedPaths, plugins }: Lef
 
 /**
  * The Project Settings (their row's label and the guid they hold; `OPEN_SCENE`: the open Scene, which no row names) that
- * name one of `leftOut`, the assets the export leaves out. For those `leftOutReferenceProblems` never sees: without its Startup Scene nothing is walked, and the App
- * Icon is not part of what the game loads.
+ * name one of `leftOut`, the assets the export leaves out. For those `leftOutReferenceProblems` never sees: without its
+ * Startup Scene nothing is walked, and the App Icon is not part of what the game loads.
  */
 export function leftOutSettingProblems(settings: ReadonlyArray<readonly [label: string | typeof OPEN_SCENE, guid: string | null]>, leftOut: readonly ExportIndexedAsset[], from: LeftOutFrom): string[] {
   return settings.flatMap(([label, guid]) => {

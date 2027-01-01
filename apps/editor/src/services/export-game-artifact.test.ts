@@ -638,6 +638,26 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'The open Scene "Cave" (assets/Cave.scene.hasset) is left out: it is not saved yet. Save All to include it.');
   });
 
+  it.each([
+    ["nothing names it", undefined, []],
+    ["the Scene names it and keeps Color Grading off", { enabled: false, lutTextureGuid: "wood" }, []],
+    ["the Scene names it and leaves the switch to the project", { lutTextureGuid: "wood" }, []],
+    ["the Scene turns Color Grading on over it", { enabled: true },
+      'Project Settings > LUT Texture names Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+  ])("is not stopped by a project LUT it cannot pack unless a Scene shows it: %s", async (_what, colorGrading, expected) => {
+    const scene = createDefaultScene("3d");
+    if (colorGrading) scene.settings.effectsOverrides = { colorGrading };
+    const named = collectAssetDependencyMetadata("Scene", scene as never);
+    expect(await exportArena({ dependencies: named.dependencies, requiredDependencies: named.requiredDependencies },
+      (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual(expected);
+  });
+
+  it("warns of a project LUT nothing shows when something else uses its Texture and the game would miss it", async () => {
+    const scene = createDefaultScene("3d");
+    expect(await exportArena({ dependencies: ["wood"] }, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual([
+      'Scene "Arena" uses Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export left out: its plugin "Tools" is disabled.']);
+  });
+
   it("warns about a Soft reference, and says nothing of an asset the game does not ship", async () => {
     expect(await exportArena({ dependencies: ["wood"] })).toEqual([
       'Scene "Arena" uses Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export left out: its plugin "Tools" is disabled.',

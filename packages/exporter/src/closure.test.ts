@@ -895,14 +895,18 @@ describe("collectExportReachability", () => {
     ["the Scene names a LUT of its own", { enabled: true, lutTextureGuid: "lut-2" }, false],
     ["the Scene turns Color Grading on without a LUT", { enabled: true, lutTextureGuid: null }, false],
     ["the Scene keeps Color Grading off", { enabled: false }, false],
+    ["the Scene names it and keeps Color Grading off", { enabled: false, lutTextureGuid: "lut-1" }, false],
+    ["the Scene names it and leaves the switch to the project", { lutTextureGuid: "lut-1" }, false],
+    ["the Scene names it and turns Color Grading on", { enabled: true, lutTextureGuid: "lut-1" }, true],
   ])("packs the project LUT while project Color Grading is off only for a Scene that shows it: %s", (_case, colorGrading, packed) => {
     const scene = createDefaultScene();
     scene.settings.effectsOverrides = colorGrading ? { colorGrading } : {};
     const result = collectExportReachability({
       startupSceneGuid: "scene-1",
-      projectLutGuid: "lut-1",
+      colorGrading: { enabled: false, lutTextureGuid: "lut-1" },
       assets: [
-        asset({ guid: "scene-1", type: "Scene", name: "Main" }),
+        // Its header lists what its settings name.
+        asset({ guid: "scene-1", type: "Scene", name: "Main", dependencies: colorGrading && "lutTextureGuid" in colorGrading && colorGrading.lutTextureGuid ? [colorGrading.lutTextureGuid] : [] }),
         asset({ guid: "lut-1", type: "Texture", name: "Warm LUT" }),
         asset({ guid: "lut-2", type: "Texture", name: "Scene LUT" }),
       ],
@@ -913,6 +917,20 @@ describe("collectExportReachability", () => {
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.value.guids.includes("lut-1")).toBe(packed);
+  });
+
+  it("packs a LUT the Scene does not show when the Scene uses the same Texture elsewhere, and the one it shows by the project's switch", () => {
+    const reached = (on: boolean, colorGrading: Record<string, unknown>, actors: SerializedScene["actors"] = []) => {
+      const scene = { ...createDefaultScene(), actors };
+      scene.settings.effectsOverrides = { colorGrading };
+      const result = collectExportReachability({ startupSceneGuid: "scene-1", colorGrading: { enabled: on, lutTextureGuid: null }, pluginEnabledGuids: new Set(), parentOf: () => null, sceneByGuid: () => scene, payloadByGuid: () => scene, graphByGuid: () => null,
+        assets: [asset({ guid: "scene-1", type: "Scene", name: "Main", dependencies: ["lut-2"] }), asset({ guid: "lut-2", type: "Texture", name: "Scene LUT" })] });
+      if (!result.ok) throw new Error(result.error);
+      return result.value.guids.includes("lut-2");
+    };
+    const sprite = createActor("sign", "Sign", { components: [{ id: "sprite", classId: "SpriteComponent", properties: { textureGuid: "lut-2" } }] as never });
+    expect([reached(false, { enabled: false, lutTextureGuid: "lut-2" }), reached(false, { enabled: false, lutTextureGuid: "lut-2" }, [sprite])]).toEqual([false, true]);
+    expect([reached(false, { lutTextureGuid: "lut-2" }), reached(true, { lutTextureGuid: "lut-2" })]).toEqual([false, true]);
   });
 
   it("includes the project AudioMixer, its channels, Audio attenuation refs and a Custom falloff's Float Curve", () => {
