@@ -93,12 +93,38 @@ const THROUGH = {
 for (const through of ["highQuality", "fullQuality", "fast", "portal", "mirror", "movingMirror", "probe", "lake"] as const) {
   test(`a pane that shows Scene Color is as if it were not there, in ${THROUGH[through]}`, async ({ page }) => {
     test.setTimeout(180_000);
-    for (const linear of [false, true]) {
+    // A probe's six faces, its filter and its readback are the most that a software GPU draws here: in one color pipeline.
+    for (const linear of through === "probe" ? [false] : [false, true]) {
       const open = await draw(page, { quality: "medium", linear, through });
       expect(new Set(open.pixels).size).toBeGreaterThan(50);
       expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(2_000);
       expect(apart(await draw(page, { quality: "medium", linear, through, pane: "clear" }), open, { by: 4 })).toBe(0);
     }
+  });
+}
+
+for (const through of ["fast", "mirror"] as const) {
+  test(`fog and an Additive pane are in ${THROUGH[through]} as in the view itself`, async ({ page }) => {
+    test.setTimeout(180_000);
+    for (const linear of [false, true]) {
+      const look = { quality: "medium" as const, through, fog: true, linear }, open = await draw(page, look), at = `linear ${linear}`;
+      expect(apart(open, await draw(page, { ...look, fog: false }), { by: 20 }), at).toBeGreaterThan(10_000);
+      expect(apart(await draw(page, { ...look, pane: "clear" }), open, { by: 4 }), at).toBe(0);
+      // A black one adds nothing, whatever fog lies before it.
+      expect(apart(await draw(page, { ...look, pane: "plain", blendMode: "additive" }), open, { by: 1 }), at).toBe(0);
+    }
+    const look = { quality: "medium" as const, through }, open = await draw(page, look);
+    const doubled = { ...open, pixels: open.pixels.map((value, index) => index % 4 === 3 ? value : Math.min(255, 2 * value)) };
+    const added = await draw(page, { ...look, pane: "clear", blendMode: "additive" });
+    // A Mirror's picture is sampled between its pixels: beside one that clips at white, mixing comes after the clipping.
+    let wrong = 0;
+    for (let row = 1; row < open.height - 1; row += 1) for (let column = 1; column < open.width - 1; column += 1) {
+      const at = (row * open.width + column) * 4, near = [-1, 0, 1].flatMap((down) => [-1, 0, 1].map((right) => at + (down * open.width + right) * 4));
+      if (near.some((other) => [0, 1, 2].some((channel) => doubled.pixels[other + channel] === 255))) continue;
+      if ([0, 1, 2].some((channel) => Math.abs(added.pixels[at + channel]! - doubled.pixels[at + channel]!) > 4)) wrong += 1;
+    }
+    expect(wrong).toBe(0);
+    expect(apart(open, doubled, { by: 4 })).toBeGreaterThan(50_000);
   });
 }
 

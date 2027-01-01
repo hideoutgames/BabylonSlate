@@ -44,7 +44,7 @@ The reflective side faces the actor's local −Z, the same side a Plane mesh sho
 
 | Reflects | The mirror draws | The rest of the reflection |
 | --- | --- | --- |
-| Everything | Every opaque surface and the sky. | Nothing: the whole reflection is live. |
+| Everything | Every opaque surface and the sky, and [see-through parts](#notes) of meshes. | Nothing: the whole reflection is live. |
 | Moving Actors | Only actors that can move: everything a [Reflection Probe](reflection-probe.md#how-it-works) leaves out, such as characters, physics bodies that are not static, and scripted and spawned actors, and a static actor from when a script moves it. | The Reflection Probe the mirror stands in, or the scene's [environment lighting](../graphics/lighting.md#environment-lighting) when it stands in none. |
 | Environment | Nothing. | The same probe or environment, alone. |
 
@@ -74,7 +74,7 @@ Assign a Material with a [**Mirror Reflection**](../scripting/material/mirror-re
 - World scenes only.
 - Actor and component scale also change the size.
 - A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it: a **Width** of 0 sets 1. A value that is not a finite number keeps the current one.
-- Mirrors reflect opaque surfaces and the sky. Transparent surfaces, particles, water and other mirrors don't appear in the reflection.
+- Mirrors reflect opaque surfaces and the sky. A see-through part shows when the same mesh also has an Opaque or Masked Material, such as the glass of a window in its frame. A mesh that is see-through in every part is left out, and so are particles, water and other mirrors.
 - No reflection is drawn for orthographic cameras; the surface keeps its last reflection, or shows black before its first. A mirror that does not reflect everything shows its probe or environment instead of black.
 - Render Target Captures that see a mirror show the reflection drawn for the main camera.
 - Reflection Probes don't capture mirrors.
