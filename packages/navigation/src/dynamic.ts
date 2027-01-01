@@ -1,0 +1,15 @@
+/**
+ * What only a Dynamic NavMesh needs: the game worker imports this on demand, so a game without one loads none of it.
+ */
+export { DynamicNavMesh, type DynamicNavMeshFault } from "./dynamic-navmesh";
+export { DYNAMIC_NAVMESH } from "./dynamic-tuning";
+export {
+  colliderLocalSolid,
+  recastMeshesFromCollider2d,
+  recastWalkableQuadFromXy,
+  solidBlockerMesh,
+  xyBoundsFromActors,
+  type NavColliderShape,
+} from "./blockers";
+export { NavHeightSource, NavTriangleSource, type NavHeightGrid } from "./tile-sources";
+export type { NavTileSource } from "./tile-input";

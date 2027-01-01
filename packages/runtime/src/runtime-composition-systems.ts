@@ -26,7 +26,7 @@ import { RuntimeConsole } from "./runtime-console";
 import { recordDiagnostic } from "./runtime-error-reporting";
 import { createWorldInputProvider } from "./runtime-host-input";
 import { RuntimeInspectorService } from "./runtime-inspector-service";
-import { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf, RuntimeNavigation } from "./runtime-navigation";
 import { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { RuntimeParticleEffects } from "./runtime-particle-effects";
 import { RuntimePropertyWrites } from "./runtime-property-writes";
@@ -91,6 +91,8 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     },
     tickIndex: () => rt.world.clock.tickIndex,
     seed: () => rt.seed,
+    dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
+    viewActor: () => rt.camera.cameraActor(),
   }, nowMs);
 }
 

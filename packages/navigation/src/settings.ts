@@ -37,7 +37,7 @@ function asPlane(value: unknown, fallback: NavMeshPlane): NavMeshPlane {
 }
 
 function asType(value: unknown, fallback: NavMeshType): NavMeshType {
-  return value === "static" || value === "dynamicObstacles" ? value : fallback;
+  return value === "static" || value === "dynamicObstacles" || value === "dynamic" ? value : fallback;
 }
 
 function asVector3(

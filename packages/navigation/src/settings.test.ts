@@ -100,7 +100,7 @@ describe("nav mesh settings", () => {
 
   it("reads the Type, and Static when it is missing or unknown, and bakes with it", () => {
     expect(navMeshGenerateSettings({ type: "dynamicObstacles" }).type).toBe("dynamicObstacles");
-    for (const type of [undefined, "dynamic", true]) expect(navMeshGenerateSettings({ type }).type).toBe("static");
+    for (const type of [undefined, "baked", true]) expect(navMeshGenerateSettings({ type }).type).toBe("static");
   });
 
   it("parses bake bounds vectors when enabled", () => {

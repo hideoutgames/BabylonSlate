@@ -557,7 +557,7 @@ const ZERO_POINT: NavPoint = { x: 0, y: 0, z: 0 };
  * local Y), a sphere or capsule is its upright bounding cylinder, a convex hull its bounding box, and a triangle mesh
  * its own triangles (wound for Recast as Mesh geometry is). Null for a shape with nothing to bake.
  */
-function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; indices: number[] } | null {
+export function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; indices: number[] } | null {
   switch (shape.kind) {
     case "box":
       return solidBlockerMesh({ kind: "box", pose: ZERO_POINT, size: { x: shape.halfExtents.x * 2, y: shape.halfExtents.y * 2, z: shape.halfExtents.z * 2 } });
