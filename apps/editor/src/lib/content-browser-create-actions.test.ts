@@ -100,9 +100,11 @@ describe("Content Browser Create actions", () => {
       { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k", greenDown: true },
     ]);
     // Occlusion, roughness and metalness in one image join their surface, and are no picture of it.
-    expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm"))).toEqual([
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm", "T_Tile_BaseColor", "T_Tile_OcclusionRoughnessMetallic", "Lamp_metallicRoughness"))).toEqual([
       { name: "brick_2k", maps: { baseColor: "brick_diff_2k", orm: "brick_arm_2k" }, firstGuid: "brick_diff_2k" },
       { name: "slate", maps: { orm: "slate_orm" }, firstGuid: "slate_orm" },
+      { name: "T_Tile", maps: { baseColor: "T_Tile_BaseColor", orm: "T_Tile_OcclusionRoughnessMetallic" }, firstGuid: "T_Tile_BaseColor" },
+      { name: "Lamp", maps: { rm: "Lamp_metallicRoughness" }, firstGuid: "Lamp_metallicRoughness" },
     ]);
     // A name that is only a map's word and a number keeps the word: the number alone would name nothing.
     expect(materialTextureGroups(textures("Color_2", "Normal_2"))).toEqual([{ name: "Color_2", maps: { baseColor: "Color_2", normal: "Normal_2" }, firstGuid: "Color_2" }]);
@@ -155,6 +157,7 @@ describe("Content Browser Create actions", () => {
     };
     expect(wired({ baseColor: "c", orm: "arm" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← arm.g"], samples: ["c color", "arm data"] });
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← r.r"], samples: ["c color", "r data", "arm data"] });
+    expect(wired({ baseColor: "c", rm: "mr", metallic: "m" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← m.r", "roughness ← mr.g"], samples: ["c color", "m data", "mr data"] });
     // With a map of its own for both, the packed one is not sampled: nothing takes its occlusion.
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data"] });
   });
