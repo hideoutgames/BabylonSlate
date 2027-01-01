@@ -727,13 +727,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
           // A collider on a preset keeps what the preset had when it was set to it; physics takes what it has now.
-          if (name === "layer" || name === "mask" || name === "overlapMask") {
-            const preset = services.collisionPresetOf?.(object);
-            if (preset) return preset[name];
-          }
-          const value = object.getVariable(name);
+          const layers = name === "layer" || name === "mask" || name === "overlapMask";
+          const value = (layers ? services.collisionPresetOf?.(object)?.[name] : undefined) ?? object.getVariable(name);
           // Never set, it reads its class default; what a script wrote reads back as written.
-          return value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          const held = value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          // Layer bits read as the bitwise nodes give them: every layer is -1, not the unsigned number that is stored.
+          return layers && typeof held === "number" ? held | 0 : held;
         }
         return object?.getVariable(name);
       };
