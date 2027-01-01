@@ -36,7 +36,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     openDocuments: state.service.getOpenDocumentsOrdered(),
     projectDocument: { metadata: { name: "Test" }, settings: { editorUtilityObjects: [] } },
     assetRegistry: null,
-    sourceControl: { enabled: false, lockPrompt: [] },
+    sourceControl: { enabled: false, lockPrompt: [], isDocumentReadOnly: () => false },
     registerDockviewApi: () => {},
     captureLayoutForId: () => {},
     unregisterDockviewApi: () => {},

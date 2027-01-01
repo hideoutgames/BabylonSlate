@@ -63,6 +63,7 @@ export function editorLatentFunctions(
 export type CustomEventRow = {
   /** The custom event's id: its member's id, or the event node's when it was placed without a member. */
   id: string;
+  /** The name it is stored and runs under (`storedEventName`); lists and titles show it formatted. */
   name: string;
   pins: GraphClassMemberPin[];
 };
@@ -72,28 +73,29 @@ export function isInheritedEventOverrideNode(node: { type: string; data: Record<
   return node.type === "flow.event.custom" && node.data.eventQualifier === "Inherited";
 }
 
+/**
+ * The name a custom event node runs under, as it is stored: the compiled entry, every Call, override, Call Parent and
+ * Create Event go by this text, so no label function touches it. A node stored without a name goes by its title.
+ */
+export function storedEventName(data: Record<string, unknown>): string {
+  if (typeof data.name === "string" && data.name.trim()) return data.name;
+  return typeof data.title === "string" ? formatEventMemberName(data.title) : "";
+}
+
 /** The custom events a Class graph declares: its event members, then the custom event nodes placed without one. */
 export function customEventRows(graph?: SerializedGraph): CustomEventRow[] {
   const byName = new Map<string, CustomEventRow>();
   for (const member of graph?.members ?? []) {
-    if (member.kind !== "event" || !member.name) continue;
-    const name = formatEventMemberName(member.name);
-    if (!name) continue;
-    byName.set(name, {
+    if (member.kind !== "event" || !member.name?.trim()) continue;
+    byName.set(member.name, {
       id: member.id,
-      name,
+      name: member.name,
       pins: member.pins ?? [],
     });
   }
   for (const node of graph?.nodes ?? []) {
     if (node.type !== "flow.event.custom" || isInheritedEventOverrideNode(node)) continue;
-    const raw =
-      typeof node.data.name === "string"
-        ? node.data.name
-        : typeof node.data.title === "string"
-          ? node.data.title
-          : "";
-    const name = formatEventMemberName(raw);
+    const name = storedEventName(node.data);
     if (!name || byName.has(name)) continue;
     const pins = Array.isArray(node.data.pins)
       ? (node.data.pins as GraphClassMemberPin[])
@@ -147,10 +149,7 @@ export function classMemberSymbolsFromGraphs(
   for (const [classId, graph] of Object.entries(graphs)) {
     for (const member of graph.members ?? []) {
       if (member.kind === "interface") continue;
-      const name =
-        member.kind === "event"
-          ? formatEventMemberName(member.name)
-          : member.name;
+      const name = member.name;
       if (!name) continue;
       const symbol: ClassMemberSymbol = {
         id: member.id,
@@ -187,7 +186,7 @@ export function classMemberSymbolsFromGraphs(
     const declaredEvents = new Set(
       (graph.members ?? [])
         .filter((member) => member.kind === "event")
-        .map((member) => formatEventMemberName(member.name)),
+        .map((member) => member.name),
     );
     for (const event of customEventRows(graph)) {
       if (declaredEvents.has(event.name)) continue;

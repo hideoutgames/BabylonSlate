@@ -104,7 +104,7 @@ New assets are named after their source. If an asset of the same type in the fol
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
-A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_albedo`, `Rock_Normal` and `rock-rough` make one Material named `Rock`. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used.
+A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`. [Import](importing.md#textures) picks each Texture's **Usage** by the same rule. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
 
 ## New folders
 
@@ -212,7 +212,7 @@ Deleting asks for confirmation and cannot be undone.
 
 ## Plugin content
 
-Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, move or delete there. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
+Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, rename, duplicate, move or delete there, and those menu entries are off. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
 
 The content folder of an enabled gameplay extension appears when its **Appear in Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
 

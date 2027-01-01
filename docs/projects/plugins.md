@@ -26,9 +26,8 @@ When you disable a plugin, its assets leave the project: they disappear from the
 
 1. In **Project Settings > Plugins**, choose **New Plugin**.
 2. Enter a **Display Name** and choose **Create**.
-3. Turn the plugin on with its switch. A new plugin starts off, and its folder shows in the Content Browser only while it is on.
 
-Haptic creates the plugin's folder and turns on **Show Plugin Content**. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
+Haptic creates the plugin's folder, turns the plugin on in this project and turns on **Show Plugin Content**, so the folder is in the Content Browser. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
 
 To put existing project assets in a plugin, move them into its folder with **Move…** or by dragging them in the folder tree. Moved assets keep their identity, so everything that uses them still does. Haptic warns before a move that makes the plugin use content it would not carry with it, or that an export preset would leave out. See [Move assets](../editor/content-browser.md#move-assets).
 
@@ -46,7 +45,7 @@ Choose **Open** on a plugin to edit its settings in the **Inspector**.
 | Editor Utility Objects | Classes from the plugin that run in the editor while it is enabled. See [Editor Scripting](../scripting/editor-scripting.md). |
 | Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. A dependency that is not in the project shows its GUID and **Missing Plugin**. |
 
-A plugin whose dependency is missing, disabled or circular stays off, and its row shows **Missing Dependency**, **Blocked Dependency** or **Dependency Cycle**. A changed engine or dependency version shows only a warning.
+A plugin that cannot have a plugin it needs stays off, and its row says why: **Missing Dependency** when that plugin is not in the project or is off, **Blocked Dependency** when that plugin is itself kept off this way, and **Dependency Cycle** when plugins need each other. A changed engine or dependency version shows only a warning.
 
 See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
@@ -83,9 +82,9 @@ With a project open, turning **Enable *Plugin Name* by Default** on or off asks 
 
 **Starter Content** is a bundled plugin with a starter Actor Class, **StarterActor**, and no artwork. It is off by default. Turn it on in **Project Settings > Plugins** to use it.
 
-### EditorPrimitives
+### Editor Primitives
 
-**EditorPrimitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Project** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
+**Editor Primitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Project** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
 
 | Model | Shape |
 | --- | --- |

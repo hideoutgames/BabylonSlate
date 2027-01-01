@@ -9,6 +9,8 @@ const harness = vi.hoisted(() => ({
   overrides: {} as Record<string, PluginEnableOverride>,
   lock: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null },
   mounted: [] as Record<string, PluginEnableOverride>[],
+  refuseMount: false,
+  created: 0,
   importPlugin: (async () => ({ status: "kept" })) as (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => Promise<unknown>,
 }));
 
@@ -31,7 +33,16 @@ vi.mock("../context/document-context", async () => {
       assetRegistry: null,
       showPluginContent: false,
       getAuthoringLock: () => harness.lock,
-      applyPluginOverrides: async (next: Record<string, PluginEnableOverride>) => { harness.mounted.push(next); },
+      applyPluginOverrides: async (next: Record<string, PluginEnableOverride>) => {
+        if (harness.refuseMount) throw new Error("Not mounted.");
+        harness.mounted.push(next);
+      },
+      createProjectPlugin: async (name: string) => {
+        harness.created++;
+        const created = { ...plugin("new-pack"), settings: createDefaultPluginSettings({ pluginGuid: "new-pack", displayName: name }) };
+        harness.plugins = [...harness.plugins, created];
+        return created;
+      },
       importPlugin: (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => harness.importPlugin(bytes, decision, options),
       getOpenDocuments: () => [],
       exportPlugin: async () => new Uint8Array([1]),
@@ -68,6 +79,8 @@ beforeEach(() => {
   harness.overrides = {};
   harness.lock = { readOnly: false, reason: null };
   harness.mounted = [];
+  harness.refuseMount = false;
+  harness.created = 0;
 });
 afterEach(() => {
   cleanup();
@@ -101,6 +114,34 @@ describe("Plugin version warnings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(harness.overrides.pack).toEqual({ enabled: false });
+  });
+});
+
+describe("New Plugin", () => {
+  const create = () => {
+    render(<ProjectPluginsSettings />);
+    fireEvent.click(screen.getByRole("button", { name: "New Plugin" }));
+    const dialog = within(screen.getByTestId("settings-plugin-new-dialog"));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "My Pack" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+  };
+
+  it("switches the plugin on, beside the ones already switched, so its folder shows", async () => {
+    harness.overrides = { base: { enabled: false } };
+    create();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable My Pack" }).getAttribute("aria-checked")).toBe("true"));
+    expect(harness.mounted).toEqual([{ base: { enabled: false }, "new-pack": { enabled: true } }]);
+    expect(harness.overrides).toEqual({ base: { enabled: false }, "new-pack": { enabled: true } });
+  });
+
+  it("creates one plugin where switching it on failed the first time", async () => {
+    harness.refuseMount = true;
+    create();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    harness.refuseMount = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(harness.overrides).toEqual({ "new-pack": { enabled: true } }));
+    expect(harness.created).toBe(1);
   });
 });
 

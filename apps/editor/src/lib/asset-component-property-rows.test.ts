@@ -92,10 +92,21 @@ describe("Code Component rows", () => {
     expect(pickRequestTakes(request, null)).toBe(true);
   });
 
+  it("list the class's fields by their ids, whatever name they show, and nothing that has none", () => {
+    const update = vi.fn();
+    const rows = codeComponentPropertyRows("actor", { id: "code", classId: "CodeComponent", properties: { codeGuid: "spin" }, parentId: null, variables: { "code:maxHP": 66 } }, update, {
+      ...codeContext(() => {}),
+      assetPayload: () => ({ variables: [{ id: "code:maxHP", name: "Shown Max HP", typeId: "float", defaultValue: 10 }, { name: "maxHP", typeId: "float", defaultValue: 1 }] }),
+    } as ComponentPropertyContext).slice(1);
+    expect(rows.map((row) => [row.label, (row as { value?: unknown }).value])).toEqual([["Shown Max HP", 66]]);
+    (rows[0] as Extract<PropertyRow, { kind: "number" }>).onChange(70);
+    expect(update).toHaveBeenLastCalledWith("var:code:maxHP", 70);
+  });
+
   describe("with a speed field of 10 in the code", () => {
     const speedContext: ComponentPropertyContext = {
       ...codeContext(() => {}),
-      assetPayload: () => ({ variables: [{ id: "code:speed", name: "speed", typeId: "float" }], variableDefaults: { speed: 10 } }),
+      assetPayload: () => ({ variables: [{ id: "code:speed", name: "speed", typeId: "float", defaultValue: 10 }] }),
     } as ComponentPropertyContext;
     const component = (speed?: number): SerializedComponent => ({ id: "code", classId: "CodeComponent", properties: { codeGuid: "spin" }, parentId: null,
       ...(speed === undefined ? {} : { variables: { "code:speed": speed } }) });

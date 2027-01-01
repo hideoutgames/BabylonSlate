@@ -80,7 +80,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import type { AuthoringDimension } from "./authoring-dimension";
 import { assetHeaderDependencies } from "./asset-header-dependencies";
 import { newAssetFileName } from "./class-asset-lookup";
-import { isCodeClassName } from "./code-source";
+import { codeClassNameOfId } from "./code-class-name";
 import { codeTemplateSource } from "./code-template";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
@@ -262,10 +262,12 @@ export function buildNewAssetResult(options: {
     if (isLockedEngineClassId(classId) || engineParentOf(classId) !== undefined) {
       throw new Error(`"${classId}" is an engine class name. Choose another name.`);
     }
-    const className = isCodeClassName(classId) ? classId : `_${classId}`;
+    const className = codeClassNameOfId(classId);
     const parent = parentClass ?? defaultParentClassForType(type)!;
     const payload = createDefaultCodeAsset(codeTemplateSource(className, parent, options.parentOf, options.codeClassNameOf?.(parent) ?? parent));
-    return { ...documentAsset(type, name, guid, payload as unknown as Record<string, unknown>), parentClass: parent };
+    const asset = documentAsset(type, name, guid, payload as unknown as Record<string, unknown>);
+    // The header names the declared class from the start, as a save's does: a rename changes the file's name, not the source.
+    return { ...asset, payload: { ...asset.payload, codeClassName: className }, parentClass: parent };
   }
 
   if (type === "Sprite") {

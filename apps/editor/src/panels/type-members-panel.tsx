@@ -7,6 +7,7 @@ import {
   TypeColorMark,
   pinPickerColorVar,
   pinPickerLabel,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -54,6 +55,7 @@ const fieldPickerType = (field: StructField) =>
 export function TypeMembersPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
+  const readOnly = useEditorReadOnly();
   const { applyAssetDocumentChange } = useDocumentActions();
   const { selectedMemberId, setSelectedMemberId } = useTypeAssetEditing();
   const doc = useOpenDocument(documentId);
@@ -104,12 +106,65 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
   };
   useKeybindCommand("edit.duplicate", duplicateSelected, {
     focusWithinRef: panelRef,
+    edits: true,
     enabled: () => selectedIndex !== null && renamingId === null,
   });
+  /** The trash button and Delete: what uses the selected row is asked about first. */
+  const removeEnumRow = () => {
+    const asset = asEnumAsset(payload);
+    const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
+    if (selectedIndex === null || !member) return;
+    const enumGuid = typeGuid(asset.guid);
+    // Values that held the member take the first member left; with none left they stay as they are.
+    const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
+    const memberId = enumMemberId(member);
+    const remove = (content: unknown) => {
+      commit(removeEnumMember(asEnumAsset(content as Record<string, unknown>), memberId));
+      setSelectedMemberId(null);
+    };
+    deleteCheck.requestDelete({
+      owner,
+      targets: [{ kind: "enumMember", enumGuid, memberId }],
+      label: member.name,
+      enumReplacement: replacement,
+      enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
+      perform: remove,
+      performWithReferences: replacement === undefined ? undefined : () =>
+        deleteMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement }, () => setSelectedMemberId(null)),
+    });
+  };
+  const removeStructureRow = () => {
+    const asset = asStructureAsset(payload);
+    const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
+    if (selectedIndex === null || !field) return;
+    const structGuid = typeGuid(asset.guid);
+    const fieldId = structFieldKey(field);
+    const remove = (content: unknown) => {
+      commit(removeStructureField(asStructureAsset(content as Record<string, unknown>), fieldId));
+      setSelectedMemberId(null);
+    };
+    // Stored values are keyed by field id: with references, every value of the Structure loses the field.
+    deleteCheck.requestDelete({
+      owner,
+      targets: [{ kind: "structField", structGuid, fieldId }],
+      label: field.name,
+      perform: remove,
+      performWithReferences: () =>
+        deleteMember(structGuid, field.name, { kind: "removeStructField", fieldId }, () => setSelectedMemberId(null)),
+    });
+  };
+  const removeSelected = kind === "enum" ? removeEnumRow : removeStructureRow;
+  useKeybindCommand("edit.delete", removeSelected, {
+    focusWithinRef: panelRef,
+    edits: true,
+    enabled: () => (kind === "enum" || kind === "structure") && selectedIndex !== null && renamingId === null,
+  });
+  const deleteChord = keybinds.get("edit.delete")?.[0];
   const duplicateButton = (label: string, testId: string) => {
     const chord = keybinds.get("edit.duplicate")?.[0];
     return (
       <IconActionButton
+        edits
         label={label}
         {...(chord ? { shortcut: chord } : {})}
         disabled={selectedIndex === null}
@@ -129,6 +184,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
+              edits
               label="Add Member"
               onClick={() => {
                 const next = addEnumMember(asset);
@@ -141,30 +197,11 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             </IconActionButton>
             {duplicateButton("Duplicate Member", "enum-duplicate-member")}
             <IconActionButton
+              edits
               label="Remove Member"
+              {...(deleteChord ? { shortcut: deleteChord } : {})}
               disabled={selectedIndex === null}
-              onClick={() => {
-                const member = selectedIndex === null ? undefined : asset.members[selectedIndex];
-                if (selectedIndex === null || !member) return;
-                const enumGuid = typeGuid(asset.guid);
-                // Values that held the member take the first member left; with none left they stay as they are.
-                const replacement = enumMemberReplacement(asset, selectedIndex) ?? undefined;
-                const memberId = enumMemberId(member);
-                const remove = (content: unknown) => {
-                  commit(removeEnumMember(asEnumAsset(content as Record<string, unknown>), memberId));
-                  setSelectedMemberId(null);
-                };
-                deleteCheck.requestDelete({
-                  owner,
-                  targets: [{ kind: "enumMember", enumGuid, memberId }],
-                  label: member.name,
-                  enumReplacement: replacement,
-                  enumReplacementName: asset.members.find((entry) => enumMemberId(entry) === replacement)?.name,
-                  perform: remove,
-                  performWithReferences: replacement === undefined ? undefined : () =>
-                    deleteMember(enumGuid, member.name, { kind: "removeEnumMember", memberId, replacement }, () => setSelectedMemberId(null)),
-                });
-              }}
+              onClick={removeSelected}
               data-testid="enum-remove-member"
             >
               <Trash2Icon />
@@ -191,6 +228,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
                     max={ENUM_VALUE_MAX}
                     className="h-6 min-h-6 w-16 text-xs"
                     value={member.value}
+                    disabled={readOnly}
                     aria-label={`${member.name} value`}
                     onChange={(value) => commit(patchEnumMember(asset, index, { value }))}
                   />
@@ -239,6 +277,7 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
         toolbar={
           <>
             <IconActionButton
+              edits
               label="Add Field"
               onClick={() => {
                 const next = addStructureField(asset);
@@ -251,27 +290,11 @@ export function TypeMembersPanel(_props: IDockviewPanelProps) {
             </IconActionButton>
             {duplicateButton("Duplicate Field", "structure-duplicate-field")}
             <IconActionButton
+              edits
               label="Remove Field"
+              {...(deleteChord ? { shortcut: deleteChord } : {})}
               disabled={selectedIndex === null}
-              onClick={() => {
-                const field = selectedIndex === null ? undefined : asset.fields[selectedIndex];
-                if (selectedIndex === null || !field) return;
-                const structGuid = typeGuid(asset.guid);
-                const fieldId = structFieldKey(field);
-                const remove = (content: unknown) => {
-                  commit(removeStructureField(asStructureAsset(content as Record<string, unknown>), fieldId));
-                  setSelectedMemberId(null);
-                };
-                // Stored values are keyed by field id: with references, every value of the Structure loses the field.
-                deleteCheck.requestDelete({
-                  owner,
-                  targets: [{ kind: "structField", structGuid, fieldId }],
-                  label: field.name,
-                  perform: remove,
-                  performWithReferences: () =>
-                    deleteMember(structGuid, field.name, { kind: "removeStructField", fieldId }, () => setSelectedMemberId(null)),
-                });
-              }}
+              onClick={removeSelected}
               data-testid="structure-remove-field"
             >
               <Trash2Icon />
@@ -349,12 +372,13 @@ function MoveButtons({
   onUp: (event: MouseEvent) => void;
   onDown: (event: MouseEvent) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   return (
     <>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} up`} disabled={first} onClick={onUp}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} up`} disabled={readOnly || first} onClick={onUp}>
         <ChevronUpIcon />
       </Button>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} down`} disabled={last} onClick={onDown}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${name} down`} disabled={readOnly || last} onClick={onDown}>
         <ChevronDownIcon />
       </Button>
     </>

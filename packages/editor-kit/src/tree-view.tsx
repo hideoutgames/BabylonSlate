@@ -15,6 +15,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { useEditorReadOnly } from "./editor-read-only";
 import { treeGuideSegments, treePath } from "./tree-guides";
 import { InlineRenameInput } from "./inline-rename";
 import { TOUCH_ROW_HEIGHT, useScaledHeight } from "./touch-ui";
@@ -237,7 +238,7 @@ export function TreeView({
   onSelect,
   selectionFollowsFocus = true,
   onToggleExpanded,
-  onReparent,
+  onReparent: reparentRows,
   onExternalDrop,
   onExternalDragMove,
   onExternalDragEnd,
@@ -246,7 +247,7 @@ export function TreeView({
   onActivate,
   onContextMenu,
   renamingId = null,
-  onRenameRequest,
+  onRenameRequest: requestRename,
   onRenameDone,
   validateRename,
   touchRows = false,
@@ -255,6 +256,10 @@ export function TreeView({
   "data-testid": testId,
   "aria-label": accessibleName,
 }: TreeViewProps) {
+  // Renaming and moving a row edit the document.
+  const readOnly = useEditorReadOnly();
+  const onReparent = readOnly ? undefined : reparentRows;
+  const onRenameRequest = readOnly ? undefined : requestRename;
   const scaledRowHeight = useScaledHeight(touchRows ? TOUCH_ROW_HEIGHT : TREE_ROW_HEIGHT);
   const rowHeight = ownRowHeight ?? scaledRowHeight;
   const treeId = useId();

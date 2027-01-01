@@ -7,7 +7,7 @@ Paint 2D levels from a grid of tiles. A **Tileset** slices an image into tiles a
 1. Import your tile sheet as a Texture. See [Importing](../editor/importing.md).
 2. In the **Content Browser**, choose **New Asset > 2D > Tileset**. It opens at once.
 3. Tap **Pick Texture** in the **Preview**, or set **Texture** in the **Inspector**. **Atlas Width** and **Atlas Height** fill in from the image.
-4. Set **Tile Width** and **Tile Height** in pixels (default 16), then tap **Confirm Tile Size**. Set **Margin** (border around the sheet) and **Spacing** (gap between tiles) if your sheet has them.
+4. Set **Tile Width** and **Tile Height** in pixels (default 16); each applies when you press Enter or leave the field. Set **Margin** (border around the sheet) and **Spacing** (gap between tiles) if your sheet has them.
 
 Tiles are numbered from 1, starting at the top-left of the image. In the **Preview**, **Move** pans with one finger and **Select** drags a box to select several tiles. Pinch or scroll to zoom in either tool. With a keyboard, Tab to the sheet, move between tiles with the arrow keys (Home and End go to the ends of a row) and press Enter or Space to select one.
 

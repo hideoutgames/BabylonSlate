@@ -1,4 +1,4 @@
-import { NamedListEditor, NumberField, type ValueInheritance } from "@haptic/editor-kit";
+import { NamedListEditor, NumberField, type ValueInheritance, useEditorReadOnly } from "@haptic/editor-kit";
 import { parseOverlayGridPanelProperties } from "@haptic/core";
 
 const ROW_CONTROL = "min-h-[var(--chrome-row,28px)] pointer-coarse:min-h-[var(--touch-control)]";
@@ -14,6 +14,7 @@ export function GridPanelFillFields({ properties, onChange, inheritance, "data-t
   inheritance?: (key: "columnFill" | "rowFill") => ValueInheritance | undefined;
   "data-testid"?: string;
 }) {
+  const readOnly = useEditorReadOnly();
   const fills = parseOverlayGridPanelProperties(properties);
   const list = (key: "columnFill" | "rowFill", title: string, item: string) => {
     const values = fills[key];
@@ -31,6 +32,7 @@ export function GridPanelFillFields({ properties, onChange, inheritance, "data-t
             aria-label={`${item} ${index + 1}`}
             className={ROW_CONTROL}
             value={Number(value)}
+            disabled={readOnly}
             min={0}
             onChange={(next) => change(String(next))}
             data-testid={`${testId}-${key}-${index}`}

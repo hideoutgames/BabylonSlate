@@ -82,7 +82,7 @@ function inCentimetres(value: Record<string, unknown>): Record<string, unknown> 
 }
 
 describe("buildEditorPrimitivesFiles", () => {
-  it("authors disabled-by-default EditorPrimitives settings and one Model per shape", async () => {
+  it("authors disabled-by-default Editor Primitives settings and one Model per shape", async () => {
     const files = await editorPrimitivesFiles();
     expect(files.map((file) => file.path).sort()).toEqual([
       "assets/Capsule.hasset",
@@ -104,7 +104,7 @@ describe("buildEditorPrimitivesFiles", () => {
     expect(settings.type).toBe(PLUGIN_SETTINGS_TYPE);
     expect(settings.guid).toBe(EDITOR_PRIMITIVES_PLUGIN_GUID);
     expect(settings.payload).toMatchObject({
-      displayName: "EditorPrimitives",
+      displayName: "Editor Primitives",
       pluginGuid: EDITOR_PRIMITIVES_PLUGIN_GUID,
       enabledByDefault: false,
       iconKey: "Box",

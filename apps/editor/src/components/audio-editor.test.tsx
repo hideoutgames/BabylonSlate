@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { setEditorQuiet } from "../lib/editor-quiet";
 import { AudioClips, AudioDetails, AudioPreview } from "./audio-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const audioIO = vi.hoisted(() => ({
   // A WAV by its signature.
@@ -259,4 +260,12 @@ it("labels a clip's Weight in its own window while another sound is open", () =>
   const clips = <AudioClips path="assets/Jump.hasset" assetName="Jump" payload={{ clips: [{ chunkId: "source", name: "Jump", weight: 1 }] }} onChange={vi.fn()} />;
   render(<><div>{clips}</div><div data-testid="shown">{clips}</div></>);
   expect(strayReferences(screen.getByTestId("shown"))).toEqual([]);
+});
+
+it("takes no edit of a read-only Audio asset's clips", async () => {
+  const onChange = vi.fn();
+  render(<ReadOnlyEditor><AudioClips path="assets/Jump.hasset" assetName="Jump" payload={{ clips: [{ chunkId: "source", name: "Jump", weight: 1 }, { chunkId: "clip-2", name: "Jump B", weight: 1 }] }} onChange={onChange} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect((screen.getByTestId("audio-clip-1-weight") as HTMLInputElement).disabled).toBe(true);
+  for (const edit of [onChange, audioIO.pick, audioIO.write, audioIO.remove]) expect(edit).not.toHaveBeenCalled();
 });

@@ -4,7 +4,7 @@ The Game Instance is one object that lives for the whole play session, across sc
 
 ## Set up a Game Instance
 
-1. Create a Class with **GameInstance** as its parent. See [Classes](classes.md). Its graph starts with [Event On Init](class/event-on-init.md) and [Event Tick](class/event-tick.md).
+1. Create a Class with **Game Instance** as its parent. See [Classes](classes.md). Its graph starts with [Event On Init](class/event-on-init.md) and [Event Tick](class/event-tick.md).
 2. In **Project Settings > Game**, set **Game Instance** to your class.
 
 Use it for state that must outlive a scene, such as the score or the chosen character, and to [load saves](save-games.md).
@@ -35,8 +35,8 @@ From any other graph, use [Get Game Instance](class/get-game-instance.md), then 
 
 | Parent Class | Lives for | Good for |
 | --- | --- | --- |
-| **GameSubsystem** | The whole session, like the Game Instance. | Services the whole game uses, such as quests or achievements. |
-| **SceneSubsystem** | One main scene. Each scene load gets a new one. | Managers for one level, such as counting the enemies left. |
+| **Game Subsystem** | The whole session, like the Game Instance. | Services the whole game uses, such as quests or achievements. |
+| **Scene Subsystem** | One main scene. Each scene load gets a new one. | Managers for one level, such as counting the enemies left. |
 
 - There is nothing to register: Play, Preview Build and exported games create every subsystem class automatically.
 - Only classes without subclasses are created. A subsystem class that another subsystem class inherits from serves as a base only.

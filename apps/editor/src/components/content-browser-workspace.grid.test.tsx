@@ -2236,6 +2236,55 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect((screen.getAllByTestId("context-menu-item-new-folder").at(-1) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("offers no change to the files of a read-only root: not in a tile's menu, and a shortcut says why", async () => {
+    docs.thumbnailsEnabled = false;
+    docs.showPluginContent = true;
+    const plugin = {
+      pluginGuid: "starter", source: "engine", folderName: "starter", readOnly: true,
+      folderPath: "plugins/starter", contentPath: "plugins/starter/assets",
+      settingsPath: "plugins/starter/starter.plugin.hasset",
+      settings: { ...createDefaultPluginSettings({ pluginGuid: "starter", displayName: "Starter" }), enabledByDefault: true },
+    };
+    docs.pluginDescriptors = [plugin];
+    const root = projectContentRoot();
+    const crate = { ...texture(0), path: "plugins/starter/assets/Crate.hasset" };
+    crate.header = { ...crate.header, guid: "crate", name: "Crate" };
+    docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
+      getRoot: (id: string) => id === "project" ? root : { ...root, id, pathPrefix: plugin.contentPath, readOnly: true },
+      list: (filter?: { rootId?: string }) => filter?.rootId === "project" ? [] : [crate],
+      getByGuid: (guid: string) => guid === "crate" ? crate : undefined,
+      folderTree: (id: string) => id === "project" ? { name: "assets", path: "assets", children: [], assets: [] }
+        : { name: "assets", path: plugin.contentPath, children: [{ name: "Props", path: `${plugin.contentPath}/Props`, children: [], assets: [] }], assets: ["crate"] },
+    };
+    render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    tapTreeRow(screen.getByTestId("tree-row-plugins/starter/assets"));
+    const items = (tile: HTMLElement) => {
+      fireEvent.contextMenu(tile);
+      const shown = Object.fromEntries([...document.querySelectorAll<HTMLButtonElement>('[data-testid^="context-menu-item-"]')]
+        .map((item) => [item.dataset.testid!.replace("context-menu-item-", ""), !item.disabled]));
+      fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+      return shown;
+    };
+    const refused = { duplicate: false, rename: false, move: false, copy: false, delete: false };
+    expect(items(document.querySelector<HTMLElement>('[data-asset-guid="crate"]')!)).toMatchObject({ ...refused, open: true, select: true, "copy-asset-reference": true });
+    expect(items(screen.getByTestId("content-folder-plugins/starter/assets/Props"))).toMatchObject(refused);
+
+    // The keys do the same work, and a key that did nothing would look broken.
+    const tile = screen.getByTestId("content-item-plugins/starter/assets/Crate.hasset");
+    fireEvent.click(tile);
+    for (const [key, modifiers] of [["F2", {}], ["Delete", {}], ["d", { ctrlKey: true }]] as const) {
+      tile.focus();
+      fireEvent.keyDown(tile, { key, code: key === "d" ? "KeyD" : key, ...modifiers });
+      expect(await screen.findByText("plugins/starter/assets is read-only.")).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByDisplayValue("Crate")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText("plugins/starter/assets is read-only.")).toBeNull();
+    }
+  });
+
   it("searches every sub-folder from the top folder, and only the open folder anywhere else", async () => {
     docs.thumbnailsEnabled = false;
     const named = (guid: string, name: string, path: string): IndexedAsset => {

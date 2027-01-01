@@ -29,6 +29,7 @@ const harness = vi.hoisted(() => {
       setSelectedActors: vi.fn(),
       setGridSettings: vi.fn(),
       grid: { setCameraBounds: vi.fn(), setVisible: vi.fn() },
+      setReadOnly: vi.fn(),
       gizmos: { setTool: vi.fn(), setSpace: vi.fn(), setSnap: vi.fn() },
       zoomDrive: { start: vi.fn(), stop: vi.fn(), step: vi.fn(), dispose: vi.fn() },
       selectedActorTransforms: vi.fn((): Array<{ actorId: string; position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] }> => []),

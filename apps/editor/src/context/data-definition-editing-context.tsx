@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- context module */
+import { useEditorReadOnly } from "@haptic/editor-kit";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { carriesLoadingPolicy, normalizeDataDefinitionAsset, type AssetLoadingPolicy, type DataDefinitionField } from "@haptic/core";
 import { ENGINE_CURVE_STRUCT_IDS, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, ENGINE_RANGE_STRUCT_IDS, ENGINE_STRUCTS, reconcileDataDefinitionDefault, structFieldKey, structInstanceDefaultWithSchema, validateDataDefinition } from "@haptic/scripting";
@@ -20,11 +21,12 @@ function useDataDefinitionState() {
   const documents = useDocumentActions();
   const { assetRegistry } = useRegistryState();
   const { sourceControl } = useSourceControl();
+  const editorReadOnly = useEditorReadOnly();
   const catalog = useDataCatalog();
   const doc = useOpenDocument(documentId);
   const definition = useMemo(() => normalizeDataDefinitionAsset(doc?.content ?? {}), [doc?.content]);
   const asset = catalog.assets.find(entry => entry.path === doc?.ref.path);
-  const readOnly = Boolean(asset && assetRegistry?.getRoot(asset.rootId)?.readOnly) || Boolean(doc && sourceControl.isDocumentReadOnly(doc.ref.path));
+  const readOnly = editorReadOnly || Boolean(asset && assetRegistry?.getRoot(asset.rootId)?.readOnly) || Boolean(doc && sourceControl.isDocumentReadOnly(doc.ref.path));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const selected = definition.fields.find(field => field.id === selectedId) ?? definition.fields[0];

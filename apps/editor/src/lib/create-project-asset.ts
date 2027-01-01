@@ -27,7 +27,7 @@ import {
   type CreatableAssetType,
 } from "./content-browser-helpers";
 import type { AuthoringDimension } from "./authoring-dimension";
-import { isEngineClassId } from "./class-asset-lookup";
+import { codeClassNameFromAsset, isEngineClassId } from "./class-asset-lookup";
 import { newExtensionAssetPayload, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { collectClassGraphsForPalette, collectGraphTypeAssets, typeSchemasFromGraphAssets } from "./logic-graph-document";
 import { PROJECT_CONTENT_ROOT_ID } from "./plugin-ui";
@@ -121,8 +121,7 @@ export async function createProjectAsset(options: {
     // Create Child Code: the child's `extends` names the parent's class as its source declares it.
     codeClassNameOf: (classId) => {
       const parent = options.registry.list?.().find((asset) => asset.header.type === "Code" && classIdFromClassAsset(asset) === classId);
-      const name = parent?.header.payload?.codeClassName;
-      return typeof name === "string" && name ? name : undefined;
+      return parent && codeClassNameFromAsset(parent);
     },
     parentGraphs: type === "Class" ? options.parentGraphs : undefined,
     materialDomain: options.materialDomain,
