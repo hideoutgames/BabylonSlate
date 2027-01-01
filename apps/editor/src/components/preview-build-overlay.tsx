@@ -115,6 +115,8 @@ export function PreviewBuildOverlay({
   /** The game restarts and its new page does not listen yet: what is sent to it now would be lost. */
   const [restarting, setRestarting] = useState(false);
   const restartingRef = useRef(false);
+  /** What a restart cut, for the Profiler to say once it has a session with the new page. */
+  const lostRef = useRef<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const stoppingRef = useRef(false);
   const diagnosticOwner = useRef<{
@@ -263,6 +265,8 @@ export function PreviewBuildOverlay({
       publishTraceStarted: lease.publishTraceStarted, publishTraceEnded: lease.publishTraceEnded,
     };
     diagnosticOwner.current = owner;
+    if (lostRef.current) lease.publishError(lostRef.current);
+    lostRef.current = null;
     return () => {
       if (diagnosticOwner.current === owner) diagnosticOwner.current = null;
       adapter.dispose();
@@ -296,6 +300,11 @@ export function PreviewBuildOverlay({
           request.resolve({ success: false, output: "The game started again before it answered." });
         }
         requests.clear();
+        // What was recorded is in the page that is gone.
+        const { active, tracing } = diagnosticResults?.getSnapshot() ?? { active: null, tracing: null };
+        const cut = active === "frame" ? "frame capture" : active ? "recording" : tracing ? "trace" : null;
+        lostRef.current = cut && `The game started again, so the ${cut} was lost. Record again once it runs.`;
+        if (lostRef.current) pushLog("warning", lostRef.current);
         // As a new page starts: nothing recorded, Stats hidden, no tree shown.
         ready.current = false;
         restartingRef.current = true;
@@ -378,7 +387,7 @@ export function PreviewBuildOverlay({
       }
       requests.clear();
     };
-  }, [closeTool, iframeRef, origin, pushLog]);
+  }, [closeTool, diagnosticResults, iframeRef, origin, pushLog]);
   useEffect(() => {
     if (!consoleOpen) return;
     const refresh = () =>

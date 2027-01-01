@@ -104,3 +104,27 @@ it("holds what is typed, pressed and traced while the restarted page loads, and 
   expect(lines("second")).toEqual(["showpathfinding on", "showfps on", "snapshot start"]);
   expect(screen.getByTestId("preview-build-stats-toggle").getAttribute("aria-pressed")).toBe("true");
 });
+
+it("says that a recording, a frame capture or a trace that the restart cut is lost", async () => {
+  const { loaded, restart, from } = preview();
+  const store = diagnostics.store!;
+  await loaded("first");
+  await openConsole();
+  await act(async () => { await store.startProfile(PROFILE); });
+  await restart();
+  const lost = "The game started again, so the recording was lost. Record again once it runs.";
+  expect(store.getSnapshot()).toMatchObject({ active: null, error: lost });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByText(lost)).toBeTruthy();
+  await loaded("second");
+  await from({ type: PREVIEW_CONSOLE_EVENT_MESSAGE, command: { type: "traceStarted" } });
+  await restart();
+  expect(store.getSnapshot()).toMatchObject({ tracing: null, error: "The game started again, so the trace was lost. Record again once it runs." });
+});
+
+it("says nothing of a recording when none ran", async () => {
+  const { loaded, restart } = preview();
+  await loaded("first");
+  await restart();
+  expect(diagnostics.store!.getSnapshot().error).toBeNull();
+});
