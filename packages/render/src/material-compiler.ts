@@ -31,7 +31,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Material } from "@babylonjs/core/Materials/material";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
-import { ColorEncodingBlock, encodableColor } from "./color-encoding-block";
+import { ColorEncodingBlock, encodableColor, encodeOutputFromZero } from "./color-encoding-block";
 import { checkedShader } from "./checked-shader";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -2334,10 +2334,9 @@ class UserInterfaceFragmentOutputBlock extends FragmentOutputBlock {
   }
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
-    const before = state.compilationString;
+    const start = state.compilationString.length;
     super._buildBlock(state);
-    state.compilationString = before + checkedShader(state.compilationString.slice(before.length), "encoding of a User Interface color")
-      .replace("toGammaSpace(gl_FragColor)", `toGammaSpace(${encodableColor("gl_FragColor")})`).value;
+    encodeOutputFromZero(state, start);
     return this;
   }
 }

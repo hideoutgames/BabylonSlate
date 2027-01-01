@@ -15,12 +15,12 @@ beforeAll(() => {
 afterAll(() => { scene.dispose(); engine.dispose(); });
 
 /** The fragment code of a Material of its kind, as the compiler builds it. */
-async function fragment(domain: MaterialDomain, shadingModel?: MaterialDocument["shadingModel"], blendMode?: MaterialBlendMode): Promise<string> {
+async function fragment(domain: MaterialDomain, shadingModel?: MaterialDocument["shadingModel"], blendMode?: MaterialBlendMode, overlay?: boolean): Promise<string> {
   const doc = createDefaultMaterialDocument("Color", domain);
   Object.assign(doc, shadingModel && { shadingModel }, blendMode && { blendMode });
   const lowered = lowerMaterialDocument(doc);
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "color" });
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "color", overlay });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   await compiled.ready;
   const source = compiled.material.compiledShaders.split("// Fragment shader").slice(1).join("");
@@ -53,11 +53,19 @@ describe("the limit of a scene color", () => {
     for (const color of encoded.filter((value) => value !== "gl_FragColor")) expect(color).toMatch(/^vec4\(max\(.*\.rgb, vec3\(0\.0\)\), .*\.a\)$/);
   });
 
-  it.each(["surface", "ui"] as const)("shows a %s Material's color below 0 as 0, whose power is no number", async (domain) => {
-    const source = (await fragment(domain)).split("void main(void)")[1]!;
-    const shown = [...source.matchAll(domain === "ui" ? /gl_FragColor\s+= toGammaSpace\((.*)\);/g : / = applyImageProcessing\((.*)\);/g)].map(([, color]) => color!);
-    expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatch(/^vec4\(max\((\w+)\.rgb, vec3\(0\.0\)\), \1\.a\)$/);
+  it.each([
+    ["a surface's", "surface", "pbr", "opaque", false],
+    ["an unlit surface's", "surface", "unlit", "opaque", false],
+    ["a User Interface Material's", "ui", undefined, undefined, false],
+    ["a multiplying surface's", "surface", "unlit", "multiply", false],
+    ["a multiplying Decal's", "decal", "pbr", "multiply", false],
+    ...(["opaque", "translucent", "additive", "multiply"] as const).map((blend) => [`an unlit ${blend} surface's in a Scene Layer`, "surface", "unlit", blend, true] as const),
+    ["a lit surface's in a Scene Layer", "surface", "pbr", "opaque", true],
+  ] as const)("shows %s color below 0 as 0, whose power is no number", async (_whose, domain, shading, blend, overlay) => {
+    const source = (await fragment(domain, shading, blend, overlay)).split("void main(void)")[1]!;
+    const shown = [...source.matchAll(/(?:gl_FragColor\s+= toGammaSpace|= applyImageProcessing)\((.*)\);/g)].map(([, color]) => color!);
+    expect(shown.length).toBeGreaterThan(0);
+    for (const color of shown) expect(color).toMatch(/^vec4\(max\((\w+)\.rgb, vec3\(0\.0\)\), \1\.a\)$/);
   });
 
   it.each(["drawn", "captured for its light"])("holds the Atmosphere as it is %s, however bright its sun", (kind) => {
