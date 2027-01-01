@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createActor, createMeshComponent, type ProjectSettings, type SerializedActor } from "../packages/core/src/index";
@@ -41,10 +42,12 @@ function darkRoom(light: Partial<MaterialEmitLight> | null, { script = "say(\"re
 }
 
 /** The picture's mean red, green and blue at two places on the floor: beside the lamp, and as far from it as the other side is. */
-async function floor({ page, canvas, said }: GameHost): Promise<{ near: number[]; far: number[] }> {
+async function floor({ page, canvas, said, name }: GameHost): Promise<{ near: number[]; far: number[] }> {
   await expect(said("ready")).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1_000);
-  const picture = (await canvas.screenshot()).toString("base64");
+  const taken = await canvas.screenshot(), picture = taken.toString("base64");
+  await test.info().attach(name, { body: taken, contentType: "image/png" });
+  if (process.env.EMISSIVE_PICTURES) writeFileSync(`${process.env.EMISSIVE_PICTURES}/${test.info().title.slice(0, 24)}-${name}-${Date.now()}.png`.replaceAll(" ", "_"), taken);
   return page.evaluate(async (data) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const draw = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
@@ -54,7 +57,7 @@ async function floor({ page, canvas, said }: GameHost): Promise<{ near: number[]
       for (let at = 0; at < pixels.length; at++) if (at % 4 < 3) sum[at % 4]! += pixels[at]! / 144;
       return sum.map(Math.round);
     };
-    return { near: mean(0.27, 0.72), far: mean(0.85, 0.72) };
+    return { near: mean(0.3, 0.54), far: mean(0.8, 0.55) };
   }, picture);
 }
 

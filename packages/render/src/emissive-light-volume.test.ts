@@ -57,6 +57,25 @@ describe("the light volume of glowing Materials", () => {
     expect(near.toward[1]).toBeCloseTo(0);
   });
 
+  it("lights the floor an object stands on from above, more the nearer, as a surface there finds it", () => {
+    const { made, at } = volume();
+    // A box of 1.2 m on a floor at its foot, 0.6 m below its middle.
+    made.set("lamp", source([0.5, 0.5, 0.5], { half: [0.6, 0.6, 0.6], color: [1, 1, 1] }));
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    /** What the shader makes of the light at a place of the floor: between the cells about it, for a surface that faces up. */
+    const floor = (x: number) => {
+      let light = 0, up = 0;
+      const y = -0.1, parts = (value: number): [number, number][] => { const low = Math.floor(value - 0.5), share = value - 0.5 - low; return [[low, 1 - share], [low + 1, share]]; };
+      for (const [cx, wx] of parts(x)) for (const [cy, wy] of parts(y)) { const cell = at(cx + 0.5, cy + 0.5, 0.5); light += cell.light[0] * wx * wy; up += cell.toward[1] * wx * wy; }
+      return { light, facing: up / light };
+    };
+    const places = [1.5, 2, 2.5, 3, 3.5, 4].map(floor);
+    for (const { facing } of places) expect(facing).toBeGreaterThan(0.1);
+    const drawn = places.map(({ light, facing }) => light * facing);
+    expect(drawn[0]).toBeGreaterThan(0.03);
+    for (let index = 1; index < drawn.length; index++) expect(drawn[index]).toBeLessThan(drawn[index - 1]!);
+  });
+
   it("lights along the whole of a long object, and never beyond the object's own glow beside it", () => {
     const { made, at } = volume();
     made.set("tube", source([0.5, 0.5, 0.5], { half: [6, 0.05, 0.05], color: [1, 1, 1] }));

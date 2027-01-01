@@ -258,27 +258,26 @@ export class EmissiveLightVolume {
     const ax = Math.max(x0, low[0]!), bx = Math.min(x0 + w, high[0]!), ay = Math.max(y0, low[1]!), by = Math.min(y0 + h, high[1]!);
     const az = Math.max(z0, low[2]!), bz = Math.min(z0 + d, high[2]!);
     if (ax >= bx || ay >= by || az >= bz) return;
-    const { sums } = this, [red, green, blue] = color, own = radius * radius;
+    const { sums } = this, [red, green, blue] = color, own = radius * radius, least = Math.min(box[12]!, box[13]!, box[14]!);
     this.work += (bx - ax) * (by - ay) * (bz - az) * REACHED;
     for (let z = az; z < bz; z++) for (let y = ay; y < by; y++) {
       let index = (((z - z0) * h + (y - y0)) * w + (ax - x0)) * SUMS;
       for (let x = ax; x < bx; x++, index += SUMS) {
         const dx = (x + 0.5) * EMISSIVE_CELL_SIZE - box[0]!, dy = (y + 0.5) * EMISSIVE_CELL_SIZE - box[1]!, dz = (z + 0.5) * EMISSIVE_CELL_SIZE - box[2]!;
-        // From the cell to the nearest point of the box, along its axes: a long tube lights along its whole length.
+        // How far the box is, and where its light comes from: the nearest point of its core, which is the middle of a cube
+        // and the line through a tube. So the floor a lamp stands on is lit from above, and beside a tube all along it.
         let tx = 0, ty = 0, tz = 0, squared = 0;
         for (let axis = 0; axis < 3; axis++) {
           const ux = box[3 + axis * 3]!, uy = box[4 + axis * 3]!, uz = box[5 + axis * 3]!, half = box[12 + axis]!;
-          const along = dx * ux + dy * uy + dz * uz, past = along > half ? along - half : along < -half ? along + half : 0;
-          tx -= past * ux; ty -= past * uy; tz -= past * uz;
+          const along = dx * ux + dy * uy + dz * uz, past = Math.max(0, Math.abs(along) - half), inner = half - least;
+          const off = along > inner ? along - inner : along < -inner ? along + inner : 0;
+          tx -= off * ux; ty -= off * uy; tz -= off * uz;
           squared += past * past;
         }
         const distance = Math.sqrt(squared);
         if (distance >= range) continue;
-        // Inside the box the light comes from its middle.
-        let length = distance;
-        if (distance < 1) { tx = -dx; ty = -dy; tz = -dz; length = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1; }
         const share = squared / (range * range), window = 1 - share * share, from = radius + distance;
-        const strength = window * window * own / (from * from + SOFTNESS), toward = strength * luminance / length;
+        const strength = window * window * own / (from * from + SOFTNESS), toward = strength * luminance / (Math.sqrt(tx * tx + ty * ty + tz * tz) + 1);
         sums[index]! += red * strength; sums[index + 1]! += green * strength; sums[index + 2]! += blue * strength;
         sums[index + 3]! += tx * toward; sums[index + 4]! += ty * toward; sums[index + 5]! += tz * toward;
       }
@@ -332,8 +331,7 @@ export const EMISSIVE_LIGHT_GLSL = `vec4 hapticEmissiveLight(vec3 P, vec3 N) {
   // The last cells before the volume's sides fade out, so none shows as it comes in.
   float fade = clamp((1.0 - max(away.x, max(away.y, away.z))) * 8.0, 0.0, 1.0) * hapticEmissiveVolume.w;
   if (fade == 0.0) return vec4(0.0);
-  // Half a cell off the surface, so a floor does not read the cells below it.
-  vec3 at = (P + hapticEmissivePlace) / ${EMISSIVE_CELL_SIZE}.0 + N * 0.5;
+  vec3 at = (P + hapticEmissivePlace) / ${EMISSIVE_CELL_SIZE}.0;
   vec3 uvw = vec3(at.x / ${GX}.0, at.y / ${GY}.0, (fract(at.z / ${GZ}.0) * ${GZ}.0 + 1.0) / ${EMISSIVE_TEXTURE_DEPTH}.0);
   vec3 light = textureLod(hapticEmissiveSampler, uvw, 0.0).rgb;
   vec3 toward = textureLod(hapticEmissiveSampler, uvw + vec3(0.0, 0.0, 0.5), 0.0).xyz / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 0.00001);
