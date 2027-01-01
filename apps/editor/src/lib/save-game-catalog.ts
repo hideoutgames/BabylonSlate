@@ -151,8 +151,6 @@ function validDefault(field: SaveGameField, value: unknown): SaveGameValue | und
   catch { return undefined; }
 }
 
-const RESERVED_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-
 /**
  * A Save Game linked to a Data Definition takes its fields, field IDs and defaults from that Data Definition each
  * time it is read, so editing the Data Definition updates every Save Game that uses it. A default override wins
@@ -170,8 +168,8 @@ export function resolveSaveGameDefinition(stored: unknown, schemas: TypeSchemas)
   const fields: SaveGameField[] = [];
   for (const source of schema.fields) {
     if (!source.id || !source.name) continue;
-    if (names.has(source.name) || RESERVED_NAMES.has(source.name) || source.name.length > 128) {
-      skipped.push({ name: source.name, reason: "Its name is reserved, too long or used twice." });
+    if (names.has(source.name) || source.name.length > 128) {
+      skipped.push({ name: source.name, reason: "Its name is too long or used twice." });
       continue;
     }
     const field = savedFieldOf(source as StructField & { id: string }, plain);

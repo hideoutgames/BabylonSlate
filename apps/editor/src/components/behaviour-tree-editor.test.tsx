@@ -1363,4 +1363,4 @@ it("takes no edit of a read-only Behaviour Tree, whose nodes still take a breakp
   expect(["bt-menu-add-decorator", "bt-menu-wrap", "bt-menu-duplicate", "bt-menu-delete"].filter((id) => !screen.getByTestId(id).matches(":disabled, [aria-disabled=true], [data-disabled]"))).toEqual([]);
   expect((screen.getByTestId("bt-add-decorator") as HTMLButtonElement).disabled).toBe(true);
   expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);

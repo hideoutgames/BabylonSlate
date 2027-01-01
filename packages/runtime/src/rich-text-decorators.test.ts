@@ -150,7 +150,7 @@ describe("Rich Text Decorators", () => {
       decoratorClass("SpinTag", "RichText2DDecorator", { tag: `{ Tag: "spin" }`, decorate: `return { Markup: "[fx=Turn]" + Content + "[/fx]" };` }),
       { assetGuid: "turn", classId: "Turn", parentClassId: "RichText2DLetterEffect", anchors: [],
         entryPoints: [{ name: "onUpdateLetters", event: "onUpdateLetters", isAsync: false }],
-        source: `export function onUpdateLetters(ctx) { for (const letter of ctx.args.letters) ctx.setVariableOn(letter, "rotation", 5); }` },
+        source: `export function onUpdateLetters(ctx) { for (const letter of ctx.args.letters) ctx.$setVariableOn(letter, "rotation", 5); }` },
     ], { text: "a[spin]bc[/spin]" });
     try {
       runtime.tick();

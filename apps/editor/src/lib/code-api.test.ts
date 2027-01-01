@@ -792,7 +792,7 @@ describe("a defaulted parameter a required one follows", () => {
   it("takes its pin's unwired value when the call passes undefined, as the graph node with that pin unwired", async () => {
     const code = await compile("PainterCode", `export default class PainterCode extends Actor {
   override beginPlay() {
-    const material = this.ctx.getVariableFrom(this.ctx.getComponentById(this.self, "mesh-1"), "materialObject");
+    const material = this.ctx.$getVariableFrom(this.ctx.getComponentById(this.self, "mesh-1"), "materialObject");
     Engine.Material.setMaterialFloatParameter(material, undefined, 0.5);
     Engine.Material.setMaterialFloatParameter(material, "Roughness", 0.25);
   }
@@ -804,7 +804,7 @@ describe("a defaulted parameter a required one follows", () => {
     registry.register({
       id: "test.meshMaterial", title: "Mesh Material", category: "test", internal: true, pure: true,
       pins: () => [{ id: "value", name: "value", kind: "data", direction: "out", type: { kind: "objectRef", classId: "MaterialObject" } }],
-      codegen: () => ({ value: `ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject")` }),
+      codegen: () => ({ value: `ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "mesh-1"), "materialObject")` }),
     });
     const node = (id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode =>
       ({ id, typeId, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties), properties });
@@ -995,11 +995,11 @@ describe("after an await", () => {
     const { runtime, logs, commands } = await session(bundles);
     try {
       const door = runtime.spawnScriptedActor({ classId: "Door" })!;
-      runtime.spawnScriptedActor({ classId: "Lever", variables: { Door: door } });
+      runtime.spawnScriptedActor({ classId: "Lever", variables: { $Door: door } });
       await ticks(runtime, 5);
       expect(problems(commands)).toEqual([]);
       expect(logs()).toEqual(["locked true", "opened"]);
-      expect(door.getVariable("Locked")).toBe(false);
+      expect(door.getVariable("$Locked")).toBe(false);
     } finally {
       runtime.stop();
     }
@@ -1065,7 +1065,7 @@ describe("after an await", () => {
       const waiter = runtime.spawnScriptedActor({ classId: "Waiter" })!;
       await ticks(runtime, 8);
       expect(problems(commands)).toEqual([]);
-      expect(waiter.getVariable("Outcome")).toBe("resumed 0, callback has none");
+      expect(waiter.getVariable("$Outcome")).toBe("resumed 0, callback has none");
     } finally {
       runtime.stop();
     }

@@ -39,7 +39,7 @@ export interface TimelinePropertyTrack {
   /**
    * What the track animates. `property` is a transform channel, `visible`, a component's engine property key, or for
    * `variable` the Class variable's member id (an engine variable without one: its name). Play and Export hand the game
-   * the variable's name.
+   * the key its objects keep the variable under (`classVariableKey`).
    */
   target: { kind: "transform" | "visible" | "variable" | "component"; componentId?: string; property: string };
   valueType: TimelineValueType;

@@ -2,7 +2,7 @@ import { EVENT_DELEGATE_BRAND } from "@haptic/core";
 import { EngineObject } from "@haptic/object-model";
 import type { ScriptContext } from "./script-context-types";
 
-const NO_ARGS: Record<string, unknown> = Object.freeze({});
+const NO_ARGS: Record<string, unknown> = Object.freeze(Object.create(null) as Record<string, unknown>);
 
 /** What a Code function delegate runs: the function, as a call on its object with `ctx` (`CodeClassTable`), and its liveness. */
 export interface CodeDelegateTarget {

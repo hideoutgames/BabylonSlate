@@ -52,7 +52,7 @@ Set a Material's **Domain** to **Landscape** to unlock [Landscape Coordinates](.
 | Setting | Description |
 | --- | --- |
 | Radius | Brush size, in centimetres. Default 400. |
-| Density | Instances per square metre. Default 0.25. |
+| Density | How many of the group's instances the painted ground holds per square metre, counting those already there: painting over it again fills only what is missing. **Minimum Spacing** can keep it lower. Default 1. |
 | Minimum Spacing | Closest distance between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface, in degrees, that receives foliage. Default 60. |
 | Align to Surface | Tilts instances to match the ground. On by default. |
@@ -62,7 +62,9 @@ Each paint stroke becomes one entry in **Foliage Outliner**, with its instance c
 
 ## Things to know
 
-- Each stroke is one undo step. Press <kbd>Escape</kbd> or touch with a second finger to cancel a stroke before you lift.
+- Each stroke is one undo step. Press <kbd>Escape</kbd> or touch with a second finger to cancel a stroke before you lift. After that, **Undo** takes it back.
+- A very wide or dense foliage brush can go on planting for a moment after you lift. The next press or key, or a switch to another window, ends the stroke: it keeps what it has planted so far, as one undo step. Paint over the ground again to fill what is missing.
+- Where **Minimum Spacing** fills the ground before **Density** is reached, a stroke leaves the last gaps open, so about a tenth fewer instances stand there than would fit. Another stroke fills only some of those gaps.
 - A single foliage stroke holds up to 20,000 instances.
 - Foliage is static scenery: it has no collision, scripts or animation.
 - Landscape collision works only in scenes whose **Physics World** is 3D. It needs no Collider or Rigid Body. A trigger that touches the ground overlaps the Landscape.

@@ -417,20 +417,22 @@ export function packFoliageTransforms(transforms: readonly SerializedTransform[]
   return packed;
 }
 
-export function appendFoliageInstance(properties: FoliageProperties, model: FoliageModel, transform: SerializedTransform): FoliageProperties {
-  if (foliageInstanceCount(properties) >= MAX_FOLIAGE_INSTANCES) return properties;
+/** `properties` with `transforms` of `model` appended to its batch, as many as a component still holds. */
+export function appendFoliageInstances(properties: FoliageProperties, model: FoliageModel, transforms: readonly SerializedTransform[]): FoliageProperties {
+  const added = packFoliageTransforms(transforms.slice(0, Math.max(0, MAX_FOLIAGE_INSTANCES - foliageInstanceCount(properties))));
+  if (!added.length) return properties;
   const existing = properties.batches.findIndex((batch) => batch.modelGuid === model.modelGuid && batch.materialGuid === model.materialGuid);
   const cullDistance = number(model.cullDistance, DEFAULT_FOLIAGE_CULL_DISTANCE, 0, MAX_FOLIAGE_DISTANCE);
   const fadeRange = number(model.fadeRange, DEFAULT_FOLIAGE_FADE_RANGE, 0, MAX_FOLIAGE_FADE_RANGE);
   const shadowDistance = number(model.shadowDistance, DEFAULT_FOLIAGE_SHADOW_DISTANCE, 0, MAX_FOLIAGE_DISTANCE);
   const appended = (previous: Float32Array) => {
-    const next = new Float32Array(previous.length + FOLIAGE_FLOATS_PER_INSTANCE);
+    const next = new Float32Array(previous.length + added.length);
     next.set(previous);
-    writeFoliageInstance(next, previous.length, transform);
+    next.set(added, previous.length);
     return next;
   };
   return { ...properties, batches: existing < 0
-    ? [...properties.batches, { modelGuid: model.modelGuid, materialGuid: model.materialGuid, transforms: appended(new Float32Array(0)), cullDistance, fadeRange, shadowDistance }]
+    ? [...properties.batches, { modelGuid: model.modelGuid, materialGuid: model.materialGuid, transforms: added, cullDistance, fadeRange, shadowDistance }]
     : properties.batches.map((batch, index) => index === existing ? { ...batch, transforms: appended(batch.transforms), cullDistance, fadeRange, shadowDistance } : batch) };
 }
 

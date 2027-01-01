@@ -1,5 +1,5 @@
 import type { InfiniteLoopCounter } from "@haptic/debugger";
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, classVariableKey } from "@haptic/core";
 import { Actor, ActorComponent, codeBaseMembersFor, codeBaseTicksOnPause, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject, type GameInstance } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
@@ -688,16 +688,17 @@ export class CodeClassTable {
         const initialised = Object.prototype.hasOwnProperty.call(instance, field);
         const value = initialised ? instance[field] : undefined;
         if (initialised) delete instance[field];
-        const store = (next: unknown) => self.setVariable(variable, next);
+        const key = classVariableKey(variable);
+        const store = (next: unknown) => self.setVariable(key, next);
         const set = (next: unknown) => {
-          if (next !== self.getVariable(variable)) noteStored(self, next);
+          if (next !== self.getVariable(key)) noteStored(self, next);
           store(next);
         };
-        if (initialised && !self.variables.has(variable)) store(value);
+        if (initialised && !self.variables.has(key)) store(value);
         Object.defineProperty(instance, field, {
           configurable: true,
           enumerable: true,
-          get: () => ownValue(self, self.getVariable(variable), store),
+          get: () => ownValue(self, self.getVariable(key), store),
           set,
         });
       }

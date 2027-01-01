@@ -299,7 +299,7 @@ describe("runtime AnimationGraph evaluation", () => {
           (entry) => entry.classId === "AnimationGraphComponent",
         );
       expect(component).toBeDefined();
-      component!.setVariable("moving", true);
+      component!.setVariable("$moving", true);
       runtime.tick();
       runtime.tick();
 

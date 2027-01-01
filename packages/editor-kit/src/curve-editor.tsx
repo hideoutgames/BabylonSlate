@@ -219,6 +219,7 @@ export function CurveEditor({
   "data-testid": testId = "curve-editor",
 }: CurveEditorProps) {
   const readOnly = useEditorReadOnly();
+  // Where the editor is read-only a key can still be selected and its values read; only a host's own `disabled` stops that.
   const disabled = disabledByHost || readOnly;
   const isWindow = layout === "window";
   const touch = useTouchUi();
@@ -1053,7 +1054,7 @@ export function CurveEditor({
         style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, "--curve-key-hit": `${hitFraction(index, channel) * 100}%` } as CSSProperties}
         aria-label={label}
         aria-pressed={isSelected}
-        disabled={disabled}
+        disabled={disabledByHost}
         onPointerDown={(event) => onKeyPointerDown(event, { index, channel }, false)}
         onPointerMove={onHandlePointerMove}
         onPointerUp={onHandlePointerUp}
@@ -1155,7 +1156,7 @@ export function CurveEditor({
                     style={{ left: `${fx * 100}%`, "--curve-key-hit": `${(trackWidth ? hitFraction(index, activeChannel) * trackWidth : 28)}px` } as CSSProperties}
                     aria-label={`Stop ${index + 1}, Time ${key.time.toFixed(2)}`}
                     aria-pressed={isSelected}
-                    disabled={disabled}
+                    disabled={disabledByHost}
                     onPointerDown={(event) => onKeyPointerDown(event, { index, channel: activeChannel }, true)}
                     onPointerMove={onHandlePointerMove}
                     onPointerUp={onHandlePointerUp}

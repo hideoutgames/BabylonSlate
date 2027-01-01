@@ -3,7 +3,7 @@ import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type GraphClassMember, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import {
-  beginPlay, callFn, chain, compileDocs, errors, exec, fnGraph, fnMember, link, node, parentLookup, play, runLogs, say,
+  beginPlay, callFn, callParent, chain, compileDocs, errors, exec, fnGraph, fnMember, link, node, parentLookup, play, runLogs, say,
   sayIn, validateDoc, wire, type ClassDoc, type KitNode,
 } from "../testing/class-model-kit";
 import { CALL_PARENT_FUNCTION_NODE_ID } from "@haptic/scripting-nodes";
@@ -458,6 +458,21 @@ describe("graph overrides of a Code class's methods", () => {
       runtime.stop();
     }
   }
+
+  it("Call Parent Event hands a Code class's tick the Delta Seconds connected to it, in place of the frame's", async () => {
+    const { bundles, header } = await codeClasses({ Base: `export default class Base extends Actor {
+  override tick(deltaSeconds: number) {
+    super.tick(deltaSeconds);
+    this.log("ticked " + deltaSeconds);
+  }
+}
+` });
+    const tick = node("tick", "flow.event.tick"), up = callParent("up", "flow.event.tick"), half = node("half", "math.mul", { "default:b": 30 });
+    const child: ClassDoc = { name: "Child", parent: "Base", graph: {
+      nodes: [tick, up, half], edges: [...chain(tick, up), link(tick, "deltaSeconds", half, "a"), link(half, "Out", up, "deltaSeconds")],
+    } };
+    expect(await codeLogs([...bundles, ...compileDocs([child], { spawnClassGraphs: { Base: header } })], ["Child"])).toEqual(["ticked 0.5"]);
+  });
 
   it("Code's this.method() and another object's Code run the graph override, whose Call Parent chain ends in the Code method", async () => {
     const { bundles, header } = await codeClasses({ Base: BASE, Peek: PEEK });

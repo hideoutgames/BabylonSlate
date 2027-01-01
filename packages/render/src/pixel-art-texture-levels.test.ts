@@ -3,7 +3,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
-import { cutoutMipLevels, givePixelArtMipLevels } from "./pixel-art-texture-levels";
+import { pixelArtMipLevels, givePixelArtMipLevels } from "./pixel-art-texture-levels";
 
 /** An RGBA8 image from one texel per call, rows from the first. */
 function image(width: number, height: number, texel: (x: number, y: number) => [number, number, number, number]): Uint8Array {
@@ -17,14 +17,14 @@ const kept = (level: Uint8Array) => level.filter((_value, index) => index % 4 ==
 
 describe("a cut-out texture's mip levels", () => {
   it("leaves an opaque image to the Engine", () => {
-    expect(cutoutMipLevels(image(8, 8, (x) => [x * 30, 0, 0, 255]), 8, 8)).toBeNull();
+    expect(pixelArtMipLevels(image(8, 8, (x) => [x * 30, 0, 0, 255]), 8, 8)).toBeNull();
   });
 
   it("keeps the shapes of a cut-out finer than its levels, which a mean of their alpha clips whole", () => {
     // Shapes that cover 6 of every 16 texels: the mean alpha of each 4 x 4 block is 96 of 255, under the cutoff.
     const dots = image(16, 16, (x, y) => (x % 4 < 2 && y % 4 < 3 ? [40, 160, 60, 255] : [0, 0, 0, 0]));
     expect(kept(dots)).toBeCloseTo(0.375, 5);
-    const levels = cutoutMipLevels(dots, 16, 16)!;
+    const levels = pixelArtMipLevels(dots, 16, 16)!;
     expect(levels.map((level) => level.length / 4)).toEqual([64, 16, 4, 1]);
     // Every level keeps the image's share, to the texel: none is clipped away, and none fills in. The first holds
     // texels that are whole shape, then half shape; from the second on every texel is the blocks' mean, and the ordered
@@ -42,25 +42,39 @@ describe("a cut-out texture's mip levels", () => {
   it("shows no more of a level than of the image, down to its last texel, and never a texel that holds nothing", () => {
     // One texel in sixteen is there.
     const sparse = image(8, 8, (x, y) => (x % 4 === 0 && y % 4 === 0 ? [200, 200, 200, 255] : [0, 0, 0, 0]));
-    const levels = cutoutMipLevels(sparse, 8, 8)!;
+    const levels = pixelArtMipLevels(sparse, 8, 8)!;
     // One of sixteen, one of four, then the one texel left.
     expect(levels.map(kept)).toEqual([0.0625, 0.25, 1]);
     const empty = image(4, 4, () => [0, 0, 0, 0]);
-    for (const level of cutoutMipLevels(empty, 4, 4)!) expect(kept(level)).toBe(0);
+    for (const level of pixelArtMipLevels(empty, 4, 4)!) expect(kept(level)).toBe(0);
   });
 
   it("keeps the plain means of an image drawn blended, weighting its color by what is there", () => {
     // A smooth fade: every alpha between, so it is no cut-out.
     const fade = image(4, 4, (x, y) => [x < 2 && x + y > 0 ? 200 : 0, 0, 0, (y * 4 + x) * 17]);
-    const [half] = cutoutMipLevels(fade, 4, 4)!;
+    const [half] = pixelArtMipLevels(fade, 4, 4)!;
     // The first block's alpha is the mean of 0, 17, 68 and 85.
     expect(half![3]).toBe(Math.round((0 + 17 + 68 + 85) / 4));
     // Its color is the red of the three texels that are there at all, not a quarter of the black under the fourth.
     expect(half![0]).toBe(200);
   });
 
+  it("averages the colors of an image read as Color as light: a black and white checker is the gray of half its light", () => {
+    const checker = (alpha: (x: number) => number) => image(4, 4, (x, y) => { const level = (x + y) % 2 ? 255 : 0; return [level, level, level, alpha(x)]; });
+    // Opaque: the Engine's levels would be the means of its numbers, 128.
+    const levels = pixelArtMipLevels(checker(() => 255), 4, 4, { light: true, opaque: true })!;
+    expect(levels.map((level) => [...level.subarray(0, 4)])).toEqual([[188, 188, 188, 255], [188, 188, 188, 255]]);
+    // A cut-out: the same colors, where it is there; as data, the means of the numbers.
+    const cutout = checker((x) => (x < 2 ? 255 : 0));
+    expect(pixelArtMipLevels(cutout, 4, 4, { light: true })![0]![0]).toBe(188);
+    expect(pixelArtMipLevels(cutout, 4, 4)![0]![0]).toBe(128);
+    // One color stays itself, whatever the number.
+    for (const level of [0, 1, 5, 11, 60, 128, 254, 255])
+      expect(pixelArtMipLevels(image(2, 2, () => [level, level, level, 255]), 2, 2, { light: true, opaque: true })![0]![0]).toBe(level);
+  });
+
   it("halves an image's odd sides as the GPU does, down to one texel", () => {
-    const levels = cutoutMipLevels(image(6, 3, (x) => [0, 0, 0, x < 3 ? 0 : 255]), 6, 3)!;
+    const levels = pixelArtMipLevels(image(6, 3, (x) => [0, 0, 0, x < 3 ? 0 : 255]), 6, 3)!;
     expect(levels.map((level) => level.length / 4)).toEqual([3, 1]);
   });
 });
@@ -75,7 +89,7 @@ describe("giving a texture its mip levels", () => {
     engines.push(engine);
     const uploads: Array<{ level: number; width: number; height: number; format: number }> = [];
     const gl = {
-      READ_FRAMEBUFFER: 1, COLOR_ATTACHMENT0: 2, TEXTURE_2D: 3, FRAMEBUFFER_COMPLETE: 4, RGBA: 5, RGBA8: 6, UNSIGNED_BYTE: 7,
+      READ_FRAMEBUFFER: 1, COLOR_ATTACHMENT0: 2, TEXTURE_2D: 3, FRAMEBUFFER_COMPLETE: 4, RGBA: 5, RGBA8: 6, UNSIGNED_BYTE: 7, SRGB8_ALPHA8: 8,
       createFramebuffer: () => ({}), deleteFramebuffer: vi.fn(), bindFramebuffer: vi.fn(), framebufferTexture2D: vi.fn(), pixelStorei: vi.fn(),
       checkFramebufferStatus: () => (texels ? 4 : 0),
       readPixels: (_x: number, _y: number, _width: number, _height: number, _format: number, _type: number, out: Uint8Array) => { out.set(texels!); },
@@ -111,6 +125,22 @@ describe("giving a texture its mip levels", () => {
     const unreadable = engineReading(null);
     expect(givePixelArtMipLevels(unreadable.engine, unreadable.internal)).toBe(true);
     expect(unreadable.generated).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds the levels of an opaque image read as Color, and keeps a cut-out's sRGB format", () => {
+    const color = engineReading(image(4, 4, () => [9, 9, 9, 255]));
+    expect(givePixelArtMipLevels(color.engine, color.internal, true)).toBe(true);
+    expect(color.uploads.map(({ format }) => format)).toEqual([6, 6, 6]);
+    expect(color.generated).not.toHaveBeenCalled();
+    const cutout = engineReading(image(4, 4, (x, y) => ((x + y) % 2 ? [0, 0, 0, 0] : [10, 20, 30, 255])));
+    cutout.internal._useSRGBBuffer = true;
+    expect(givePixelArtMipLevels(cutout.engine, cutout.internal)).toBe(true);
+    expect(cutout.uploads.map(({ format }) => format)).toEqual([8, 8, 8]);
+    // The Engine averages an opaque sRGB image as light itself.
+    const srgb = engineReading(image(4, 4, () => [9, 9, 9, 255]));
+    srgb.internal._useSRGBBuffer = true;
+    expect(givePixelArtMipLevels(srgb.engine, srgb.internal, true)).toBe(true);
+    expect([srgb.uploads.length, srgb.generated.mock.calls.length]).toEqual([0, 1]);
   });
 
   it("gives none to block-compressed texels", () => {

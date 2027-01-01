@@ -14,6 +14,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { SUBSYSTEM_GET_NODE_ID, subsystemGetProperties } from "./subsystem";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -157,7 +158,7 @@ describe("Get <Subsystem>", () => {
     expect(diagnostics).toEqual([]);
 
     const compiled = compileGraph(graph, { assetGuid: "hud", registry });
-    const inventory = { vars: { Capacity: 5 } as Record<string, unknown> };
+    const inventory = { vars: { [classVariableKey("Capacity")]: 5 } as Record<string, unknown> };
     const requested: string[] = [];
     const calls: Array<{ target: unknown; name: string; args: unknown }> = [];
     loadExports(compiled.source, ["onInit"]).onInit!({
@@ -165,12 +166,12 @@ describe("Get <Subsystem>", () => {
         requested.push(classId);
         return classId === "InventorySubsystem" ? inventory : null;
       },
-      getVariableFrom: (target: typeof inventory, key: string) => target.vars[key],
+      $getVariableFrom: (target: typeof inventory, key: string) => target.vars[key],
       invokeFunction: (target: unknown, name: string, args: unknown) => {
         calls.push({ target, name, args });
         return { total: 12 };
       },
-      setVariableOn: (target: typeof inventory, key: string, value: unknown) => {
+      $setVariableOn: (target: typeof inventory, key: string, value: unknown) => {
         target.vars[key] = value;
       },
     });
@@ -179,7 +180,7 @@ describe("Get <Subsystem>", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.target).toBe(inventory);
     expect(calls[0]).toMatchObject({ name: "Add_Item", args: { count: 5 } });
-    expect(inventory.vars["Last Total"]).toBe(12);
+    expect(inventory.vars[classVariableKey("Last Total")]).toBe(12);
   });
 });
 

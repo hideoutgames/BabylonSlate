@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { EVENT_DELEGATE_BRAND, formatValue } from "./format-value";
 
+/** An instance with the fields every engine object has. */
+class EngineObject {
+  readonly variables = new Map([["hp", 3]]);
+  constructor(readonly guid: string, readonly classId: string) {}
+}
+
 describe("formatValue", () => {
   it("formats primitives", () => {
     expect(formatValue(null)).toBe("null");
@@ -15,16 +21,10 @@ describe("formatValue", () => {
     expect(formatValue(new Map([["b", 2], ["a", 1]]))).toBe("{b: 2, a: 1}");
   });
 
-  it("formats object refs as ClassName(guid)", () => {
-    expect(
-      formatValue({ guid: "g1", className: "Player" }),
-    ).toBe("Player(g1)");
-    expect(
-      formatValue(
-        { guid: "g2" },
-        { classNameByGuid: new Map([["g2", "Enemy"]]) },
-      ),
-    ).toBe("Enemy(g2)");
+  it("names an engine object by its class and guid, and its plain copy only when asked, as the Play Inspector does", () => {
+    expect(formatValue(new EngineObject("g1", "Player"))).toBe("Player(g1)");
+    expect(formatValue([{ guid: "g1", classId: "Player" }], { plainReferences: true })).toBe("[Player(g1)]");
+    expect(formatValue({ guid: "g1", classId: "Player", count: 2 }, { plainReferences: true })).toBe("{classId: Player, count: 2, guid: g1}");
   });
 
   it("formats structs with sorted keys", () => {
@@ -73,7 +73,6 @@ describe("formatValue", () => {
     expect(formatValue({ score: 0.1 + 0.2, nested: { speed: 2.0000000000000004 } })).toBe("{nested: {speed: 2}, score: 0.3}");
     expect(formatValue([0.1 + 0.2, 1234567890])).toBe("[0.3, 1234567890]");
     expect(formatValue(new Map([[0.1 + 0.2, 89.99999999999999]]))).toBe("{0.3: 90}");
-    expect(formatValue({ tag: "float", value: 0.1 + 0.2 })).toBe("Wildcard(float, 0.3)");
   });
 
   it("writes numbers exactly when asked, as a failed Assert Equal does", () => {
@@ -82,14 +81,22 @@ describe("formatValue", () => {
     expect(formatValue(-0, { exactNumbers: true })).toBe("0");
   });
 
-  it("formats boxed wildcards", () => {
-    expect(formatValue({ tag: "int", value: 3 })).toBe("Wildcard(int, 3)");
+  it.each([
+    ["guid", { guid: "sword", count: 3 }, "{count: 3, guid: sword}"],
+    ["guid and className", { guid: "sword", className: "Weapon", count: 3 }, "{className: Weapon, count: 3, guid: sword}"],
+    ["only guid", { guid: "sword" }, "{guid: sword}"],
+    ["only guid and classId", { guid: "sword", classId: "Weapon" }, "{classId: Weapon, guid: sword}"],
+    ["only guid and className", { guid: "sword", className: "Weapon" }, "{className: Weapon, guid: sword}"],
+    ["tag and value", { tag: "fire", value: 3 }, "{tag: fire, value: 3}"],
+  ])("writes every field of a Structure with the fields %s", (_fields, value, text) => {
+    expect(formatValue(value)).toBe(text);
+    expect(formatValue([value])).toBe(`[${text}]`);
   });
 
   it("golden: nested containers", () => {
     expect(
       formatValue({
-        items: [{ guid: "a", classId: "Actor" }, 1],
+        items: [new EngineObject("a", "Actor"), 1],
         meta: { b: true, a: "x" },
       }),
     ).toBe("{items: [Actor(a), 1], meta: {a: x, b: true}}");

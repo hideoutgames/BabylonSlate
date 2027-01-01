@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { createActor, identitySerializedTransform, packFoliageTransforms, parseLandscapeProperties, type FoliageGroup, type SerializedScene } from "@haptic/core";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
-import { FoliageGroupsPanel, LandscapeOutlinerPanel, LandscapeSettingsPanel } from "./scene-environment-panels";
+import { FoliageGroupsPanel, FoliageOutlinerPanel, LandscapeOutlinerPanel, LandscapeSettingsPanel } from "./scene-environment-panels";
+import { whatEdits } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {}
@@ -17,6 +19,7 @@ const harness = vi.hoisted(() => ({
   actors: [] as SerializedScene["actors"],
   tools: {} as Record<string, unknown>,
   applySceneChange: vi.fn<(id: string, scene: SerializedScene) => Promise<boolean>>(async () => true),
+  selectedActorIds: [] as string[],
   selectActor: vi.fn(),
   frameActor: vi.fn(),
 }));
@@ -34,7 +37,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
     { path: "assets/moss.hasset", header: { guid: MOSS, name: "Moss", type: "Material" } },
   ] },
 })));
-vi.mock("../context/scene-editing-context", () => ({ useSceneEditing: () => ({ selectedActorIds: [], selectActor: harness.selectActor, frameActor: harness.frameActor }) }));
+vi.mock("../context/scene-editing-context", () => ({ useSceneEditing: () => ({ selectedActorIds: harness.selectedActorIds, selectActor: harness.selectActor, frameActor: harness.frameActor }) }));
 vi.mock("../context/scene-tools-context", () => ({ useSceneTools: () => harness.tools }));
 
 const panel = {} as IDockviewPanelProps;
@@ -48,7 +51,7 @@ function setTools(overrides: Record<string, unknown>) {
   };
 }
 
-afterEach(() => { cleanup(); harness.groups = []; harness.actors = []; harness.applySceneChange.mockClear(); harness.selectActor.mockClear(); harness.frameActor.mockClear(); });
+afterEach(() => { cleanup(); harness.groups = []; harness.actors = []; harness.selectedActorIds = []; harness.applySceneChange.mockClear(); harness.selectActor.mockClear(); harness.frameActor.mockClear(); });
 
 describe("Landscape Settings", () => {
   it.each([[null, true], [MOSS, false]])("says that paint needs a Landscape Material (material %s: %s)", (materialGuid, needed) => {
@@ -171,4 +174,21 @@ describe("Foliage Groups", () => {
     expect(saved.actors).toBe(harness.actors);
     expect(harness.tools.setGroupId).toHaveBeenLastCalledWith(groups[1]!.id);
   });
+});
+
+it.each<[string, () => ReactElement, string[]]>([
+  ["Landscape Outliner", () => <LandscapeOutlinerPanel {...panel} />, ["Create Landscape", "Delete Component"]],
+  ["Landscape Settings", () => <LandscapeSettingsPanel {...panel} />, ["field: Name", "field: Size W", "field: Cells", "Landscape Collisions", "choice: NoneClear reference"]],
+  ["Foliage Outliner", () => <FoliageOutlinerPanel {...panel} />, ["Delete Component"]],
+  ["Foliage Groups", () => <FoliageGroupsPanel {...panel} />, ["field: Name", "field: Weight", "New Group", "Duplicate Group", "Delete Group", "choice: TreeModel, assets/tree.hasset", "Remove Model"]],
+])("takes no edit of a read-only Scene in the %s", async (_name, window, expected) => {
+  harness.groups = [{ id: "g", name: "Trees", models: [{ modelGuid: MODEL, materialGuid: null, weight: 1, minScale: 0.8, maxScale: 1.2, cullDistance: 120, fadeRange: 15, shadowDistance: 45 }] }];
+  harness.actors = [
+    createActor("hills", "Hills", { components: [{ id: "land", classId: "LandscapeComponent", properties: { width: 6400, depth: 6400, subdivisions: 64 } }] }),
+    createActor("stroke", "Trees Stroke", { components: [{ id: "foliage", classId: "FoliageComponent", properties: { groupId: "g", batches: [] } }] }),
+  ];
+  harness.selectedActorIds = ["stroke"];
+  setTools({ groupId: "g", landscapeSelection: "hills/land" });
+  const { readOnly, unreached } = await whatEdits(window, () => harness.applySceneChange.mock.calls.length, expected);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
 });

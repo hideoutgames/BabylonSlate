@@ -8,6 +8,7 @@ import { AreaRectLightGroup } from "./area-rect-light";
 import { Light2DGroup, Occluder2DGroup } from "./light-2d-group";
 import type { CreateEngineOptions } from "./create-engine-types";
 import { removeFogVolumes, setFogVolumesVisible, upsertFogVolumes } from "./fog-volumes";
+import { setSceneGameTimeRate } from "./scene-game-time";
 import { removeDecals, setDecalsVisible, setDecalTimeScale, spawnDynamicDecal, upsertDecals } from "./decal-pass";
 import { markLatticeComponentRoot } from "./lattice-deformer";
 import { findSceneReflectionProbes, sceneReflectionProbes } from "./reflection-probes";
@@ -273,8 +274,12 @@ export function createPlayVisualBindings({
       scheduler.invalidate("asset");
     }
   }
-  // Dynamic decal lifetimes follow the simulation time scale, as particles do.
-  if (command.type === "setSimulationTimeScale") setDecalTimeScale(scene, command.scale);
+  // Dynamic decal lifetimes and the world's Materials follow the simulation time scale, as particles do. A Scene Layer's
+  // Materials keep real time, as a menu does that stands over a stopped game.
+  if (command.type === "setSimulationTimeScale") {
+    setDecalTimeScale(scene, command.scale);
+    setSceneGameTimeRate(scene, command.scale);
+  }
   if (command.type === "setLights2D") {
     let group = binding.lights2D.get(command.slotId);
     if (command.lights.length) {

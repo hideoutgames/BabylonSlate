@@ -311,9 +311,9 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     const run = await session(scripts);
     try {
       const enemy = run.runtime.spawnScriptedActor({ classId: enemyClass })!;
-      run.runtime.spawnScriptedActor({ classId: "GraphListener", variables: { Target: enemy } });
-      const listener = run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { Target: enemy } })!;
-      const caller = run.runtime.spawnScriptedActor({ classId: "GraphCaller", variables: { Target: enemy } })!;
+      run.runtime.spawnScriptedActor({ classId: "GraphListener", variables: { $Target: enemy } });
+      const listener = run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { $Target: enemy } })!;
+      const caller = run.runtime.spawnScriptedActor({ classId: "GraphCaller", variables: { $Target: enemy } })!;
       await run.tick();
       const steps: Array<[Actor, string, Record<string, unknown>?]> = [
         [enemy, "Kill", { By: enemy }], [caller, "Fire"], [listener, "Fire"], [listener, "Fire_Short"],
@@ -364,7 +364,7 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     const run = await session([graphScript("GraphChildEnemy", child, "CodeEnemy"), ...await codeBundles([CODE_ENEMY, CODE_LISTENER])]);
     try {
       const enemy = run.runtime.spawnScriptedActor({ classId: "GraphChildEnemy" })!;
-      run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { Target: enemy } });
+      run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { $Target: enemy } });
       await run.tick();
       run.act(enemy, "Kill", { By: enemy });
       run.act(enemy, "Shout");
@@ -416,7 +416,7 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
       run.act(shop, "Open");
       run.act(shop, "Sell");
       expect(run.errors()).toEqual([]);
-      expect([shop.getVariable("Kept"), shop.getVariable("Stock")]).toEqual([["apple"], ["apple", "pear"]]);
+      expect([shop.getVariable("$Kept"), shop.getVariable("$Stock")]).toEqual([["apple"], ["apple", "pear"]]);
     } finally {
       run.runtime.stop();
     }
@@ -444,8 +444,8 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
     const run = await session(scripts);
     try {
       const enemy = run.runtime.spawnScriptedActor({ classId: "CodeEnemy" })!;
-      run.runtime.spawnScriptedActor({ classId: "GraphListener", variables: { Target: enemy } });
-      run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { Target: enemy } });
+      run.runtime.spawnScriptedActor({ classId: "GraphListener", variables: { $Target: enemy } });
+      run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { $Target: enemy } });
       await run.tick();
       // A reload is a load that changes a module; loading unchanged scripts again leaves running Code alone.
       await run.runtime.loadScripts(scripts.map((bundle) => ({ ...bundle, assetGuid: `${bundle.classId}-guid`, source: `${bundle.source}\n// edited` })));
@@ -485,7 +485,7 @@ describe("a Code handler of an Event Dispatcher", () => {
     const run = await session(await codeBundles([CODE_ENEMY, WATCHER]));
     try {
       const enemy = run.runtime.spawnScriptedActor({ classId: "CodeEnemy", transform: at(9) })!;
-      run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { Target: enemy }, transform: at(3) });
+      run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { $Target: enemy }, transform: at(3) });
       await run.tick();
       run.act(enemy, "Kill", { By: enemy });
       await run.tick(2);
@@ -500,8 +500,8 @@ describe("a Code handler of an Event Dispatcher", () => {
     const run = await session(await codeBundles([CODE_ENEMY, WATCHER]));
     try {
       const enemy = run.runtime.spawnScriptedActor({ classId: "CodeEnemy" })!;
-      const watcher = run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { Target: enemy } })!;
-      const other = run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { Target: enemy } })!;
+      const watcher = run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { $Target: enemy } })!;
+      const other = run.runtime.spawnScriptedActor({ classId: "Watcher", variables: { $Target: enemy } })!;
       await run.tick();
       run.runtime.getWorld().destroyActor(watcher.guid);
       await run.tick();
@@ -549,7 +549,7 @@ describe("a Code handler of an Event Dispatcher", () => {
       const run = await session([graphScript("GraphLoop", graphLoop), ...await codeBundles([CODE_ENEMY, codeLoop], ["GraphLoop"])]);
       try {
         const enemy = run.runtime.spawnScriptedActor({ classId: "CodeEnemy" })!;
-        run.runtime.spawnScriptedActor({ classId, variables: { Target: enemy } });
+        run.runtime.spawnScriptedActor({ classId, variables: { $Target: enemy } });
         await run.tick();
         run.act(enemy, "Kill", { By: enemy });
         await run.tick();
@@ -592,8 +592,8 @@ describe("a Code handler of an Event Dispatcher", () => {
       const run = await session([graphScript("GraphThrower", graphThrower), ...await codeBundles([CODE_ENEMY, CODE_LISTENER, codeThrower], ["GraphThrower"])]);
       try {
         const enemy = run.runtime.spawnScriptedActor({ classId: "CodeEnemy" })!;
-        run.runtime.spawnScriptedActor({ classId, variables: { Target: enemy } });
-        run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { Target: enemy } });
+        run.runtime.spawnScriptedActor({ classId, variables: { $Target: enemy } });
+        run.runtime.spawnScriptedActor({ classId: "CodeListener", variables: { $Target: enemy } });
         await run.tick();
         run.act(enemy, "Kill", { By: enemy });
         await run.tick();
@@ -655,7 +655,7 @@ describe("an engine-declared dispatcher from Code", () => {
     try {
       run.runtime.spawnScriptedActor({ classId: "CodeEnemy" });
       const label = run.runtime.getWorld().findActor("label")!;
-      const watcher = run.runtime.spawnScriptedActor({ classId: "Reader", variables: { Target: label } })!;
+      const watcher = run.runtime.spawnScriptedActor({ classId: "Reader", variables: { $Target: label } })!;
       await run.tick();
       run.act(watcher, "Write");
       await run.tick();
@@ -739,8 +739,8 @@ describe("the Event Dispatchers examples in Classes in Code", () => {
     try {
       const label = run.runtime.getWorld().findActor("label")!;
       const foe = run.runtime.spawnScriptedActor({ classId: "Enemy" })!;
-      run.runtime.spawnScriptedActor({ classId: "Scoreboard", variables: { Enemy: foe } });
-      run.runtime.spawnScriptedActor({ classId: "Caption", variables: { Label: label } });
+      run.runtime.spawnScriptedActor({ classId: "Scoreboard", variables: { $Enemy: foe } });
+      run.runtime.spawnScriptedActor({ classId: "Caption", variables: { $Label: label } });
       const pen = run.runtime.spawnScriptedActor({ classId: "Writer" })!;
       await run.tick();
       run.act(foe, "Take_Damage", { Amount: 5, From: foe });

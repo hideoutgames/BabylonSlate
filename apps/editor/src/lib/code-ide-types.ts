@@ -348,13 +348,24 @@ export interface CodeIdeSection {
   render(input: CodeIdeTypesInput): string[];
 }
 
+/** The script context's calls that take variables by name, which scripts write most; the rest of it is untyped. */
+const CONTEXT_VARIABLE_CALLS: Readonly<Record<string, readonly string[]>> = {
+  getVariable: ["/** The variable of this object called `name`, as graphs show it (`\"Max Health\"` for a field `maxHealth`); undefined for a name that is none. */", "getVariable(name: string): any;"],
+  setVariable: ["/** Sets the variable of this object called `name`. A name that is none sets nothing. */", "setVariable(name: string, value: unknown): void;"],
+  getVariableFrom: ["/** `object`'s variable called `name`, as `getVariable` reads this object's. */", "getVariableFrom(object: object | null, name: string): any;"],
+  setVariableOn: ["/** Sets `object`'s variable called `name`. */", "setVariableOn(object: object | null, name: string, value: unknown): void;"],
+  variableReference: ["/** `object`'s variable called `name` for `tweenValue` to move; `own`: this object's. Null for a name that is none. */", "variableReference(object: object | null, name: string, own?: boolean): any;"],
+  createObject: ["/** A new object of Class `classId`; `values` set its variables by their names before On Init. */", "createObject(classId: string, values?: Record<string, unknown>): any;"],
+  spawnActorAsync: ["/** Spawns an actor of Class `classId`, loading it first if it must; `values` set its variables by their names before its Begin Play. */", "spawnActorAsync(classId: string, transform?: unknown, values?: Record<string, unknown>): any;"],
+};
+
 export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [
   { name: "Value types", render: () => [...VALUE_SHAPES] },
   { name: "Event Dispatchers", render: () => [...EVENT_DISPATCHER] },
   {
     name: "Script context",
     render: (input) => ["/** `this.ctx`: the script API of the running call. */", "interface ScriptContext {",
-      ...indent([...input.contextMembers.map((name) => `${name}: any;`), "/** Members added at run time. */", "[member: string]: any;"]), "}"],
+      ...indent([...input.contextMembers.flatMap((name) => CONTEXT_VARIABLE_CALLS[name] ?? [`${name}: any;`]), "/** Members added at run time. */", "[member: string]: any;"]), "}"],
   },
   {
     name: "Engine base classes",

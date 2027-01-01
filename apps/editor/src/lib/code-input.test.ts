@@ -755,7 +755,7 @@ describe("the Feature Test's Code input", () => {
       run.step(key("Space", "up"), key("KeyD", "up"), key("ShiftLeft", "up"));
       expect(x()).toBe(75);
       expect(run.logs()).toEqual(["FT_CodeInput pulse 1"]);
-      expect(host.components[0]!.getVariable("Last Pulse Seconds")).toBe(0);
+      expect(host.components[0]!.getVariable("$Last Pulse Seconds")).toBe(0);
       expect(run.errors()).toEqual([]);
     } finally {
       run.runtime.stop();

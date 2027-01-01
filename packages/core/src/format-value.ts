@@ -1,10 +1,14 @@
 /** Deterministic stringification for Log / Print (engineplan §6). */
 
 export type FormatValueOptions = {
-  classNameByGuid?: ReadonlyMap<string, string>;
   maxDepth?: number;
   /** Write every number in full (`String(n)`) instead of rounding it for display, as a failed Assert Equal does. */
   exactNumbers?: boolean;
+  /**
+   * Write a record of a `guid` and a class alone as the object it stands for, as the Play Inspector's copy of a running
+   * game's values holds one. A running game's own such record is a Structure.
+   */
+  plainReferences?: boolean;
 };
 
 /** Magnitudes below this are float noise and show as 0, as in the editor's number fields. */
@@ -35,14 +39,11 @@ export function formatDisplayNumber(value: number): string {
  */
 export const EVENT_DELEGATE_BRAND: unique symbol = Symbol.for("haptic.eventDelegate");
 
-function formatDelegate(
-  value: Record<PropertyKey, unknown>,
-  classNameByGuid: ReadonlyMap<string, string> | undefined,
-): string | null {
+function formatDelegate(value: Record<PropertyKey, unknown>): string | null {
   if (value[EVENT_DELEGATE_BRAND] !== true) return null;
   const object = value.object;
   const target = object && typeof object === "object"
-    ? formatRef(object as Record<string, unknown>, classNameByGuid)
+    ? formatRef(object as Record<string, unknown>)
     : null;
   return `Delegate(${String(value.name)} on ${target ?? "null"})`;
 }
@@ -56,28 +57,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   );
 }
 
-function formatRef(
-  value: Record<string, unknown>,
-  classNameByGuid: ReadonlyMap<string, string> | undefined,
-): string | null {
-  const guid = value.guid;
-  if (typeof guid !== "string") return null;
-  const className =
-    (typeof value.className === "string" ? value.className : undefined) ??
-    (typeof value.classId === "string" ? value.classId : undefined) ??
-    classNameByGuid?.get(guid) ??
-    "Object";
-  return `${className}(${guid})`;
+const REFERENCE_KEYS: ReadonlySet<string> = new Set(["guid", "className", "classId"]);
+
+/** Whether a value is an instance of a class, as every engine object is and no Structure, whatever its fields are called. */
+function isInstance(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype !== Object.prototype && prototype !== null;
+}
+
+/** `Class(guid)` for a value with a guid and the name of its class, else null. */
+function formatRef(value: Record<string, unknown>): string | null {
+  const className = typeof value.className === "string" ? value.className : value.classId;
+  return typeof value.guid === "string" && typeof className === "string" ? `${className}(${value.guid})` : null;
 }
 
 type FormatContext = {
+  plainReferences: boolean;
   maxDepth: number;
-  classNameByGuid: ReadonlyMap<string, string> | undefined;
   exactNumbers: boolean;
 };
 
 function formatInner(value: unknown, depth: number, context: FormatContext): string {
-  const { maxDepth, classNameByGuid } = context;
+  const { maxDepth } = context;
   if (value === null) return "null";
   if (value === undefined) return "undefined";
   if (typeof value === "string") return value;
@@ -109,12 +110,10 @@ function formatInner(value: unknown, depth: number, context: FormatContext): str
   }
 
   if (isPlainObject(value)) {
-    if ("tag" in value && "value" in value && Object.keys(value).length === 2) {
-      return `Wildcard(${String(value.tag)}, ${formatInner(value.value, depth + 1, context)})`;
-    }
-    const delegate = formatDelegate(value, classNameByGuid);
+    const delegate = formatDelegate(value);
     if (delegate) return delegate;
-    const ref = formatRef(value, classNameByGuid);
+    const ref = isInstance(value) || (context.plainReferences && Object.keys(value).every((key) => REFERENCE_KEYS.has(key)))
+      ? formatRef(value) : null;
     if (ref) return ref;
 
     const keys = Object.keys(value).sort();
@@ -130,7 +129,7 @@ function formatInner(value: unknown, depth: number, context: FormatContext): str
 
 /**
  * Golden-stable formatting for on-screen and log output.
- * Structs/enums are plain objects; object refs use `guid` + `className`/`classId`.
+ * Structures are plain objects, written with every field; an engine object as `Class(guid)`.
  * Every number, at any depth, goes through `formatDisplayNumber` unless `exactNumbers` is set.
  */
 export function formatValue(
@@ -139,7 +138,7 @@ export function formatValue(
 ): string {
   return formatInner(value, 0, {
     maxDepth: options.maxDepth ?? 6,
-    classNameByGuid: options.classNameByGuid,
     exactNumbers: options.exactNumbers === true,
+    plainReferences: options.plainReferences === true,
   });
 }

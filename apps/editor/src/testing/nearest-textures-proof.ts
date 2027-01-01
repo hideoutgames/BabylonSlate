@@ -2,21 +2,26 @@
  * Test-build-only oracle for Nearest Texture Filtering: a frozen unlit graph Material samples a 4 x 4 checker Texture
  * magnified over three strips that fill a world view. Drawn with the switch off, on, off again, then with a second
  * Material whose Texture loads while the switch is on. Linear filtering blends the checker's cells into greys;
- * nearest leaves only its two colours.
+ * nearest leaves only its two colours. Last, a black and white checker as Color and as Data, magnified, where the filter
+ * blends its texels, and far finer than the view's pixels, where mip levels do: half the light every way. Finer than
+ * the pixels it is drawn as Pixel Art too, from the levels hard texels are given then, also after a lost context.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
-import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
+import { normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
 import {
-  acquireMaterialTexture, MaterialLibrary, materialTextureSampling, resourceCacheForEngine,
-  setNearestTextures, setSceneRenderSettings,
+  acquireMaterialTexture, configureKtx2DecoderRuntime, configureKtx2Transcoder, MaterialLibrary, materialTextureSampling, resourceCacheForEngine,
+  setNearestTextures, setSceneRenderSettings, setTextureSamplers,
 } from "@haptic/render";
+import { setPixelArtTextures } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
+import { allowSceneScreenShadows } from "@haptic/render/render-settings";
+import { loseAndRestoreContext } from "./context-restore-proof";
 import { createDefaultMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 
 const WIDTH = 160;
@@ -38,13 +43,16 @@ async function checkerPng(dark: number, light: number): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-export async function runNearestTexturesProof() {
+/** `ktx2` is the same black and white checker, encoded. */
+export async function runNearestTexturesProof(ktx2: number[]) {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
-  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   engine.setSize(WIDTH, HEIGHT);
+  configureKtx2Transcoder(KhronosTextureContainer2);
+  configureKtx2DecoderRuntime(KhronosTextureContainer2, { caps: engine.getCaps(), renderer: engine.getGlInfo().renderer });
   const scene = new Scene(engine);
   const graph = new ForwardSceneFrameGraph(scene, {});
   try {
@@ -58,9 +66,11 @@ export async function runNearestTexturesProof() {
     const library = new MaterialLibrary({
       acquireTexture: (guid, _scene, filter) => acquireMaterialTexture(cache, guid, engine, textures.get(guid)!, materialTextureSampling(filter)),
     });
-    const material = async (guid: string) => {
+    const material = async (guid: string, colorSpace = "color", tiling = 1, filter = "linear") => {
       const doc = createDefaultMaterialDocument(guid);
-      doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace: "srgb" }, position: { x: 0, y: 0 } });
+      doc.nodes.push({ id: "sample", type: "texture.sample", properties: { textureGuid: guid, colorSpace, filter }, position: { x: 0, y: 0 } });
+      doc.nodes.push({ id: "tiled", type: "texture.transformUv", properties: { [materialPinDefaultPropertyKey("tiling")]: [tiling, tiling] }, position: { x: 0, y: 0 } });
+      doc.edges.push({ id: "uv", sourceNodeId: "tiled", sourcePinId: "out", targetNodeId: "sample", targetPinId: "uv" });
       doc.edges = doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor"));
       doc.edges.push({ id: "base", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
       doc.nodes.find((node) => node.id === "output")!.properties[materialPinDefaultPropertyKey("metallic")] = [0];
@@ -98,12 +108,15 @@ export async function runNearestTexturesProof() {
         low = Math.min(low, pixels[offset]!);
         high = Math.max(high, pixels[offset]!);
       }
-      let between = 0;
+      let between = 0, light = 0;
       for (let offset = 0; offset < pixels.length; offset += 4) {
         const level = (pixels[offset]! - low) / Math.max(1, high - low);
         if (level > 0.2 && level < 0.8) between++;
+        const stored = pixels[offset]! / 255;
+        light += stored <= 0.04045 ? stored / 12.92 : ((stored + 0.055) / 1.055) ** 2.4;
       }
-      return { low, high, between };
+      /** The mean light of the view, 0 to 1. */
+      return { low, high, between, light: light / (pixels.length / 4) };
     };
     const off = await capture();
     setNearestTextures(engine, true);
@@ -114,7 +127,52 @@ export async function runNearestTexturesProof() {
     const late = await material("late");
     for (const strip of strips) strip.material = late;
     const loadedWhileOn = await capture();
-    return { off, on, restored, loadedWhileOn };
+    setNearestTextures(engine, false);
+    const light: Record<string, number> = {};
+    for (const [name, colorSpace, tiling, bytes] of [
+      ["fine color", "color", 400, null], ["fine data", "data", 400, null],
+      ["large color", "color", 1, null], ["large data", "data", 1, null], ["large encoded color", "color", 1, new Uint8Array(ktx2)],
+    ] as const) {
+      textures.set(name, bytes ?? await checkerPng(0, 255));
+      const blended = await material(name, colorSpace, tiling);
+      for (const strip of strips) strip.material = blended;
+      light[name] = (await capture()).light;
+    }
+    // A world view that draws Pixel Art gives hard texels levels: the plain upload's, and an sRGB one's (Mipmaps off).
+    const spread: Record<string, number> = {};
+    setTextureSamplers(engine, new Map([["fine hard sRGB", { mipmaps: "off" }]]));
+    allowSceneScreenShadows(scene, () => false);
+    setPixelArtTextures(engine, scene, true);
+    setSceneRenderSettings(scene, {
+      pixelArt: normalizePixelArtSettings({ enabled: true, height: HEIGHT / 2 }), quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ enabled: false }),
+    });
+    for (const [name, colorSpace, filter] of [["fine hard color", "color", "nearest"], ["fine hard data", "data", "nearest"], ["fine hard sRGB", "color", "linear"]] as const) {
+      setNearestTextures(engine, filter === "linear");
+      textures.set(name, await checkerPng(0, 255));
+      const hard = await material(name, colorSpace, 400, filter);
+      for (const strip of strips) strip.material = hard;
+      const drawn = await capture();
+      light[name] = drawn.light;
+      spread[name] = drawn.high - drawn.low;
+      if (filter === "linear" || colorSpace === "data") continue;
+      // The same after the browser took the graphics context and gave it back.
+      const lease = acquireMaterialTexture(cache, name, engine, textures.get(name)!, materialTextureSampling("nearestColor"))!;
+      const internal = lease.resource.getInternalTexture()!;
+      // As a view's owner does: the graph's targets went with the context.
+      engine.onContextLostObservable.addOnce(() => graph.rebuildGraph());
+      engine.onContextRestoredObservable.addOnce(() => graph.rebuildGraph());
+      await loseAndRestoreContext(engine);
+      for (const deadline = performance.now() + 30_000; !internal.isReady;) {
+        if (performance.now() > deadline) throw new Error("The image did not load again");
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+      lease.release();
+      const restored = await capture();
+      light[`${name}, restored`] = restored.light;
+      spread[`${name}, restored`] = restored.high - restored.low;
+    }
+    setPixelArtTextures(engine, scene, false);
+    return { off, on, restored, loadedWhileOn, light, spread };
   } finally {
     setNearestTextures(engine, false);
     graph.dispose();

@@ -227,9 +227,9 @@ describe("Code containers at runtime, beside a graph Class's", () => {
       runtime.tick();
       const registered = runtime.getWorld().classRegistry.inheritedVariables(classId).filter((variable) => variable.name !== "Total");
       return {
-        scores: actor.getVariable("Scores"),
-        lookup: actor.getVariable("Lookup"),
-        total: actor.getVariable("Total"),
+        scores: actor.getVariable("$Scores"),
+        lookup: actor.getVariable("$Lookup"),
+        total: actor.getVariable("$Total"),
         registered: registered.map(({ name, type, container, keyTypeId, defaultValue }) => ({ name, type, container, keyTypeId, defaultValue })),
         logs: commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []),
         errors: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []),

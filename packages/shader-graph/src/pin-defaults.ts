@@ -12,6 +12,7 @@ import { fitVectorComponents } from "@haptic/core";
 import { componentCount, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { createTypeResolver } from "./resolve";
+import { APPEND_VECTOR_TYPE } from "./append-vector";
 import { materialPinTypePropertyKey, readMaterialPinType } from "./pin-type";
 
 export { materialPinTypePropertyKey, readMaterialPinType } from "./pin-type";
@@ -144,7 +145,10 @@ export function isMaterialGenericInput(
   pinId: string,
   context: MaterialPinDefaultContext = {},
 ): boolean {
-  const definition = createTypeResolver(graph, context).definitionOf(nodeId);
+  // Append Vector resolves to what is on its pins (`appendVectorDefinition`); each has a type of its own all the same.
+  const definition = graph.nodes.some((node) => node.id === nodeId && node.type === APPEND_VECTOR_TYPE)
+    ? materialNodeDefinition(APPEND_VECTOR_TYPE)
+    : createTypeResolver(graph, context).definitionOf(nodeId);
   return definition?.inputs.some((pin) => pin.id === pinId && pin.type.kind === "generic") ?? false;
 }
 

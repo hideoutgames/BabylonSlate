@@ -475,7 +475,7 @@ describe("SaveGameService schema upgrades and portability", () => {
     expect(await make(storage).loadGame()).toMatchObject({ ok: true });
   });
 
-  it("validates field types, array entries, reserved keys and independent defaults before persistence", async () => {
+  it("validates field types, array entries and independent defaults before persistence", async () => {
     const service = make();
     const another = make();
     (service.getSaveData().spawn as { x: number }).x = 8;
@@ -485,7 +485,9 @@ describe("SaveGameService schema upgrades and portability", () => {
     expect(() => service.setField("items-id", [7])).toThrow(SaveGameError);
     service.getSaveData().coins = NaN;
     expect(await service.saveGame()).toMatchObject({ ok: false, error: { code: "invalid" } });
-    expect(() => cloneSaveGameValue(JSON.parse('{"__proto__":{"polluted":true}}'))).toThrow(SaveGameError);
+    // A key called `__proto__` is a value of the copy's own, as a Structure's field of that name is.
+    const copy = cloneSaveGameValue(JSON.parse('{"__proto__":{"polluted":true}}')) as object;
+    expect([Object.keys(copy), Object.getPrototypeOf(copy) === Object.prototype, (copy as { polluted?: boolean }).polluted]).toEqual([["__proto__"], true, undefined]);
     expect(() => cloneSaveGameValue(new Array(2))).toThrow(SaveGameError);
     expect(() => validateSaveGameDefinition({ ...definition, fields: [definition.fields[0], definition.fields[0]] })).toThrow(SaveGameError);
     const data = service.getSaveData();

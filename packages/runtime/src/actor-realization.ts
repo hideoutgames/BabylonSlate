@@ -9,6 +9,7 @@ import { isInfiniteLoopError } from "@haptic/debugger";
 import {
   attachSerializedComponents,
   hydrateClassVariableValue,
+  variableKey,
   isLockedEngineClassId,
   type Actor,
   type ActorComponent,
@@ -167,13 +168,14 @@ export class ActorRealization {
         // The component's own values, which the Scene keys by the Code class's member ids, then the class's defaults.
         const stored = self.storedClassValues;
         for (const variable of this.host.world().classRegistry.inheritedVariables(classId)) {
+          const key = variableKey(variable);
           if (stored && variable.id && Object.hasOwn(stored, variable.id)) {
-            self.setVariable(variable.name, hydrateClassVariableValue({ ...variable, defaultValue: stored[variable.id] }));
+            self.setVariable(key, hydrateClassVariableValue({ ...variable, defaultValue: stored[variable.id] }));
             continue;
           }
-          if (self.variables.has(variable.name)) continue;
+          if (self.variables.has(key)) continue;
           const value = hydrateClassVariableValue(variable);
-          if (value !== undefined) self.setVariable(variable.name, value);
+          if (value !== undefined) self.setVariable(key, value);
         }
         this.admission.runCreation(self, () => scripts().hooksFor(classId)?.onCreation?.(self));
       },

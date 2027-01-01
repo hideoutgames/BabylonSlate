@@ -13,6 +13,7 @@ import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preproc
 import { encodeTranslatedTetrahedronGlb, encodeTriangleGlb, encodeUvSphereGlb } from "./glb-test-fixtures";
 import { createFoliageMesh, foliagePreparation, foliageSourceFingerprint, refreshFoliageMaterials } from "./foliage-mesh";
 import { glbContainerLoadCount } from "./glb-anim";
+import { meshFileAxes } from "./mesh-file-axes";
 import { keepsDrawingOutsideView } from "./play-view-culling";
 import type { ModelLodSet } from "./model-lod";
 /** The levels of detail a Model's cache hands foliage, when a test replaces them (generation is the Model cache's own work). */
@@ -48,6 +49,8 @@ it("shares model vertices while keeping stroke and cell instance buffers indepen
   expect(am.getVertexBuffer(VertexBuffer.PositionKind)!.getWrapperBuffer()).toBe(bm.getVertexBuffer(VertexBuffer.PositionKind)!.getWrapperBuffer());
   expect(glbContainerLoadCount(scene)).toBe(1);
   expect(am.thinInstanceGetWorldMatrices()[1]!.getTranslation().x).toBe(400);
+  // The plants' matrices hold the file's own, its Import Scale among it, which Object Scale leaves out.
+  expect(am.thinInstanceGetWorldMatrices()[0]!.determinant() * meshFileAxes(am).determinant()).toBeCloseTo(1, 6);
   // Read the attributes actually bound for drawing, not the separate CPU matrix cache.
   expect(Array.from(am.getVertexBuffer("world3")!.getFloatData(am.thinInstanceCount)!)).toEqual([0, 0, 0, 1, 400, 0, 0, 1]);
   expect(Array.from(bm.getVertexBuffer("world3")!.getFloatData(bm.thinInstanceCount)!)).toEqual([1200, 0, 0, 1]);

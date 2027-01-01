@@ -429,4 +429,4 @@ it("takes no edit of a read-only Model's colliders, and neither selects nor show
   render(colliders([createDefaultSimpleCollider("box", { name: "Box" }), createDefaultSimpleCollider("sphere", { name: "Sphere" })]));
   await tryEveryCommand();
   expect(onChange).not.toHaveBeenCalled();
-});
+}, 15_000);

@@ -1,4 +1,4 @@
-import { ENGINE_DEFAULT_ACTOR_CLASSES, err, ok, mapFromDefaultEntries, type Result } from "@haptic/core";
+import { classVariableKey, ENGINE_DEFAULT_ACTOR_CLASSES, err, ok, mapFromDefaultEntries, type Result } from "@haptic/core";
 import {
   ENGINE_BT_BUILTIN_CLASSES,
   ENGINE_COMPONENT_CLASS_IDS,
@@ -19,11 +19,13 @@ export const MAX_CLASS_INHERITANCE_DEPTH = 16;
 export type VariableDef = {
   /**
    * The declaring Class member's id: a placed actor's, a component's or a child Class's stored value names the
-   * variable by it (`classVariableValuesByName`); the running object keeps its values by `name`. Engine-owned
+   * variable by it (`classVariableValuesByKey`); the running object keeps its values by `variableKey`. Engine-owned
    * variables have none.
    */
   id?: string;
   name: string;
+  /** A value the engine reads on the object, kept under its plain name. */
+  engineOwned?: true;
   type: string;
   typeClassId?: string;
   defaultValue?: unknown;
@@ -36,6 +38,10 @@ export type VariableDef = {
    */
   instanceDefault?: true;
 };
+
+/** The key an object keeps the variable's value under. */
+export const variableKey = (variable: Pick<VariableDef, "name" | "engineOwned">): string =>
+  variable.engineOwned ? variable.name : classVariableKey(variable.name);
 
 /**
  * Resolve a Class variable's spawn value, including empty Array / Map. Each
@@ -52,11 +58,11 @@ export function hydrateClassVariableValue(variable: VariableDef): unknown {
 }
 
 /**
- * Stored values of Class variables keyed by member id (`variables`), by the variable names `defs` give them. Values
+ * Stored values of Class variables keyed by member id (`variables`), by the keys an object keeps `defs` under. Values
  * whose id names none of `defs`, or that a Float, Int, Bool or String variable does not take, are left out: the
  * document keeps them and the editor reports them.
  */
-export function classVariableValuesByName(
+export function classVariableValuesByKey(
   defs: readonly VariableDef[],
   variables: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
@@ -66,7 +72,7 @@ export function classVariableValuesByName(
     if (!def.id || !Object.hasOwn(variables, def.id)) continue;
     // A value the variable's type no longer takes (it was retyped) leaves its default (`member.value_type_mismatch`).
     if (!storedValueFits(def, variables[def.id])) continue;
-    out[def.name] = structuredClone(variables[def.id]);
+    out[variableKey(def)] = structuredClone(variables[def.id]);
   }
   return out;
 }
@@ -170,8 +176,8 @@ export class ClassRegistry {
       parentClassId: "SceneLayerActor",
       kind: "actor",
       variables: [
-        { name: "sceneLayerActors", type: "class", container: "array", defaultValue: [] },
-        { name: "initialIndex", type: "int", defaultValue: 0 },
+        { name: "sceneLayerActors", engineOwned: true, type: "class", container: "array", defaultValue: [] },
+        { name: "initialIndex", engineOwned: true, type: "int", defaultValue: 0 },
       ],
       implementedInterfaces: [],
     });
@@ -353,18 +359,18 @@ export class ClassRegistry {
     return false;
   }
 
-  /** All variable defs from ancestors then self (self overrides by name). */
+  /** All variable defs from ancestors then self (self overrides one of the same key). */
   inheritedVariables(classId: string): VariableDef[] {
     const chain = this.ancestry(classId).reverse();
-    const byName = new Map<string, VariableDef>();
+    const byKey = new Map<string, VariableDef>();
     for (const id of chain) {
       const def = this.classes.get(id);
       if (!def) continue;
       for (const v of def.variables) {
-        byName.set(v.name, { ...v });
+        byKey.set(variableKey(v), { ...v });
       }
     }
-    return [...byName.values()];
+    return [...byKey.values()];
   }
 
   /** Interface guids declared on ancestors then self, unique, ancestor-first. */
@@ -385,7 +391,7 @@ export class ClassRegistry {
   }
 
   /**
-   * Register `def` if missing; otherwise merge variables (by name) and
+   * Register `def` if missing; otherwise merge variables (by key) and
    * unique-union interface guids. Engine locked classes are left unchanged.
    */
   ensure(def: ClassDef): Result<void, string> {
@@ -398,13 +404,13 @@ export class ClassRegistry {
     if (!existing) {
       return this.register(def);
     }
-    const byName = new Map(
-      existing.variables.map((variable) => [variable.name, { ...variable }]),
+    const byKey = new Map(
+      existing.variables.map((variable) => [variableKey(variable), { ...variable }]),
     );
     for (const variable of def.variables) {
-      byName.set(variable.name, { ...variable });
+      byKey.set(variableKey(variable), { ...variable });
     }
-    existing.variables = [...byName.values()];
+    existing.variables = [...byKey.values()];
     const interfaces = new Set(existing.implementedInterfaces);
     for (const iface of def.implementedInterfaces) {
       interfaces.add(iface);

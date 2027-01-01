@@ -235,9 +235,6 @@ describe("wildcard conversions", () => {
       typeOf: "objectRef:Object",
     });
     expect(convert(blackboard(), toObject, { blackboard: { slot: null } })).toMatchObject({ success: false, value: null });
-    expect(
-      convert(blackboard(), toObject, { blackboard: { slot: { tag: "objectRef:Actor", value: null } } }),
-    ).toMatchObject({ success: false, value: null });
   });
 
   it("reports a typed source's static tag from Type Of and Is", () => {
@@ -247,36 +244,30 @@ describe("wildcard conversions", () => {
     ).toMatchObject({ success: false, value: -1, typeOf: "float", is: true });
   });
 
-  it("tags an untyped runtime value by shape and unwraps a tagged box", () => {
+  it("tags an untyped runtime value by shape", () => {
     expect(
       convert(blackboard(), TO_INT, { blackboard: { slot: 7 }, isTag: "int" }),
     ).toEqual({ success: true, value: 7, typeOf: "int", is: true });
     expect(
       convert(blackboard(), TO_INT, { blackboard: { slot: 2.5 }, fallback: -1, isTag: "int" }),
     ).toEqual({ success: false, value: -1, typeOf: "float", is: false });
+    // A Structure with the fields tag and value is a Structure, whatever its tag says.
     expect(
-      convert(blackboard(), TO_FLOAT, { blackboard: { slot: { tag: "float", value: 3 } } }),
-    ).toMatchObject({ success: true, value: 3, typeOf: "float" });
-    const hero = { classId: "Hero" };
-    expect(
-      convert(blackboard(), wildcardConverterNodeId(objectRef("Object")), {
-        blackboard: { slot: hero },
-      }),
-    ).toMatchObject({ success: true, value: hero, typeOf: "objectRef:Hero" });
+      convert(blackboard(), TO_FLOAT, { blackboard: { slot: { tag: "float", value: 3 } }, fallback: -1 }),
+    ).toMatchObject({ success: false, value: -1, typeOf: "unknown" });
+    const toObject = wildcardConverterNodeId(objectRef("Object"));
+    const hero = new (class { readonly classId = "Hero"; })();
+    expect(convert(blackboard(), toObject, { blackboard: { slot: hero } })).toMatchObject({ success: true, value: hero, typeOf: "objectRef:Hero" });
+    // So is one with a field called classId.
+    expect(convert(blackboard(), toObject, { blackboard: { slot: { classId: "Hero" } } })).toMatchObject({ success: false, value: null, typeOf: "unknown" });
   });
 
-  it("converts an untyped { x, y, z, w } value to Quat and Color, but not a boxed Vec4", () => {
+  it("converts an untyped { x, y, z, w } value to Quat and Color", () => {
     const xyzw = { x: 0, y: 0, z: 0, w: 1 };
     for (const target of [QUAT, COLOR]) {
       expect(
         convert(blackboard(), wildcardConverterNodeId(target), { blackboard: { slot: xyzw } }),
       ).toMatchObject({ success: true, value: xyzw });
-      expect(
-        convert(blackboard(), wildcardConverterNodeId(target), {
-          blackboard: { slot: { tag: "vec4", value: xyzw } },
-          fallback: { x: 9, y: 9, z: 9, w: 9 },
-        }),
-      ).toMatchObject({ success: false, value: { x: 9, y: 9, z: 9, w: 9 } });
     }
   });
 });
@@ -306,7 +297,7 @@ describe("Float to Int", () => {
     };
     const logged: string[] = [];
     loadBeginPlay(compileGraph(graph, { assetGuid: "a", registry }).source)({
-      getVariable: () => value,
+      $getVariable: () => value,
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logged.push(message),
     });

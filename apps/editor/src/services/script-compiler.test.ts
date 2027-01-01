@@ -424,7 +424,7 @@ describe("script compiler service", () => {
       await runtime.loadScripts(scripts);
       const world = runtime.getWorld();
       expect(world.classRegistry.isA("MatchGI", "GameInstance")).toBe(true);
-      expect(world.gameInstance?.getVariable("Score")).toBe(10);
+      expect(world.gameInstance?.getVariable("$Score")).toBe(10);
     } finally {
       runtime.stop();
     }

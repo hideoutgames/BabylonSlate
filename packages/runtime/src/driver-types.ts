@@ -59,6 +59,7 @@ import type { CompiledScript } from "./script-host";
 import type { RuntimeSaveGameOptions } from "./session-boundaries";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { AnchorEntry } from "./stack-map";
+import type { DebugTagPaths } from "./script-debug";
 
 // The runtime driver's public types. `driver.ts` and the package index
 // re-export them, so existing imports keep working.
@@ -373,9 +374,9 @@ export interface RuntimeDriver {
   /**
    * The editor's graph debugger watches `target` and follows `instanceId`: publish `debugRoster` for
    * the target and, for that instance only, a per-tick `executionTrace` (and a Behaviour Tree's
-   * `btState`, starting with its current state). Null `target` stops.
+   * `btState`, starting with its current state). Null `target` stops. `tagPaths` are the project's tags by id.
    */
-  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void;
+  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null, tagPaths?: DebugTagPaths): void;
   /** Replaces the node breakpoints. */
   applyBreakpoints(breakpoints: readonly Breakpoint[]): void;
   /** Global Parameter Collections edited during Play: each listed collection replaces its own. */

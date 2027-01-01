@@ -184,7 +184,7 @@ describe("Scene Layer Script members in Add Node", () => {
     const player = bundles.find((bundle) => bundle.classId === "Player")!;
     expect(player.source).toContain('ctx.invokeFunction(');
     expect(player.source).toContain('"Show_Message"');
-    expect(player.source).toContain('ctx.getVariableFrom(');
+    expect(player.source).toContain('ctx.$getVariableFrom(');
   });
 });
 
@@ -223,7 +223,7 @@ describe("Self in a class's own graph", () => {
     const [bundle] = compileGraphDocuments([
       { path: "assets/Main.scene.hasset", classId: "Scene:main", className: "Main", parentClassId: "Scene", content: graph },
     ]);
-    expect(bundle!.source).toContain('ctx.setVariableOn(ctx.self, "gravity", ');
+    expect(bundle!.source).toContain('ctx.$setVariableOn(ctx.self, "gravity", ');
   });
 
   const selfClassIn = (classId: string) => {

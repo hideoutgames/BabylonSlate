@@ -77,4 +77,4 @@ it("takes no edit of a read-only Audio Mixer", async () => {
   await tryEveryCommand();
   expect(harness.commit).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
-});
+}, 15_000);

@@ -28,7 +28,7 @@ async function fixture(mode: "simulate" | "play" = "simulate", deferMaterialEdit
   return { runtime, commands, request, actor, component };
 }
 const mutation = (target: RuntimeObjectIdentity, sequence: number, value: number): RuntimeInspectorAction =>
-  ({ kind: "setProperty", target, sequence, property: "health", value });
+  ({ kind: "setProperty", target, sequence, property: "$health", value });
 
 describe("runtime Inspector on a Post-Processing Panel", () => {
   it.each([false, true])("assigns only post-process Materials and writes its pass's parameters (deferred material edits %s)", async (deferMaterialEdits) => {
@@ -68,9 +68,9 @@ describe("runtime Inspector on a variable that holds an object", () => {
     const { runtime, request, actor } = await fixture();
     try {
       const world = runtime.getWorld();
-      world.findActor("hero")!.setVariable("target", world.createObject({ classId: "Object" }));
+      world.findActor("hero")!.setVariable("$target", world.createObject({ classId: "Object" }));
       const { payload } = await request({ kind: "selection", target: actor });
-      expect(payload?.kind === "selection" && payload.properties.find((property) => property.key === "target")!.value)
+      expect(payload?.kind === "selection" && payload.properties.find((property) => property.key === "$target")!.value)
         .toEqual({ $runtime: "object", classId: "Object" });
     } finally { runtime.stop(); }
   });
@@ -139,7 +139,7 @@ describe("bounded runtime Inspector", () => {
       runtime.pause();
       const selection = await request({ kind: "selection", target: actor });
       expect(selection.payload).toMatchObject({ kind: "selection", properties: expect.arrayContaining([
-        expect.objectContaining({ key: "health", typeId: "float", capability: "live", value: 10 }),
+        expect.objectContaining({ key: "$health", typeId: "float", capability: "live", value: 10 }),
         // The resolved Actor Defaults Tick Interval, in seconds the tick hook reads every frame: a live edit.
         expect.objectContaining({ key: "tickInterval", name: "Tick Interval", capability: "live", value: 0.5 }),
       ]) });
@@ -151,7 +151,7 @@ describe("bounded runtime Inspector", () => {
       expect(runtime.getWorld().findActor("hero")!.tickInterval).toBe(1);
       const result = await request(mutation(actor, 1, 42));
       expect(result).toMatchObject({ success: true, tickIndex: 0, payload: { kind: "mutation", sequence: 1, effectiveValue: 42 } });
-      expect(runtime.getWorld().findActor("hero")!.getVariable("health")).toBe(42);
+      expect(runtime.getWorld().findActor("hero")!.getVariable("$health")).toBe(42);
       expect((await request(mutation(actor, 1, 9))).success).toBe(false);
       expect((await request(mutation(actor, 2, Infinity))).success).toBe(false);
       expect((await request({ kind: "setProperty", target: actor, sequence: 3, property: "parentId", value: "other" })).success).toBe(false);
@@ -173,6 +173,32 @@ describe("bounded runtime Inspector", () => {
     };
     expect(await names("component")).toContain("Mesh Kind");
     expect(await names("actor")).not.toContain("Mesh Kind");
+  });
+
+  it("shows and sets a Class variable named like a value the engine keeps, which stays as it is", async () => {
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 4, sessionMode: "simulate", playSceneGuid: "root",
+      playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] } });
+    try {
+      await runtime.loadScripts([{ classId: "Hero", assetGuid: "hero-class", parentClassId: "Actor", source: "", anchors: [], entryPoints: [],
+        variables: [{ name: "locked", type: "float", defaultValue: 3 }, { name: "name", type: "string", defaultValue: "Bolt" },
+          { name: "door", type: "struct", defaultValue: JSON.parse('{ "locked": true, "guid": "a", "constructor": 2, "__proto__": 4 }') }] }]);
+      runtime.realizePlayWorld(); runtime.start(); runtime.pause();
+      let requestId = 0;
+      const request = (action: RuntimeInspectorAction) => runtime.requestRuntimeInspector({ sessionGeneration: 4, requestId: ++requestId, action });
+      const tree = await request({ kind: "identities" });
+      const target = (tree.payload?.kind === "identities" ? tree.payload.rows : []).find((row) => row.classId === "Hero")!.identity;
+      const { payload } = await request({ kind: "selection", target });
+      expect(payload?.kind === "selection" && payload.properties).toEqual(expect.arrayContaining([
+        expect.objectContaining({ key: "$locked", name: "locked", capability: "live", value: 3 }),
+        expect.objectContaining({ key: "$name", name: "name", capability: "live", value: "Bolt" }),
+      ]));
+      // Every field of a Structure shows, whatever it is called.
+      const door = payload?.kind === "selection" ? payload.properties.find((property) => property.key === "$door")?.value : undefined;
+      expect(Object.entries(door as object)).toEqual([["locked", true], ["guid", "a"], ["constructor", 2], ["__proto__", 4]]);
+      expect(await request({ kind: "setProperty", target, sequence: 1, property: "$locked", value: 8 })).toMatchObject({ success: true });
+      const hero = runtime.getWorld().findActor("hero")!;
+      expect(["$locked", "locked", "$name", "name"].map((key) => hero.getVariable(key))).toEqual([8, false, "Bolt", "Hero"]);
+    } finally { runtime.stop(); }
   });
 
   it("reads and writes vectors and colors as X, Y, Z, W records, keeping how each is stored", async () => {
@@ -198,12 +224,12 @@ describe("bounded runtime Inspector", () => {
       const write = (classId: string, property: string, value: RuntimeInspectorValue) =>
         request({ kind: "setProperty", target: rows.find((row) => row.classId === classId)!.identity, sequence: ++requestId, property, value });
 
-      expect([await shown("Hero", "spawn"), await shown("Hero", "glow"), await shown("LightComponent", "color"), await shown("SpriteComponent", "tint")])
+      expect([await shown("Hero", "$spawn"), await shown("Hero", "$glow"), await shown("LightComponent", "color"), await shown("SpriteComponent", "tint")])
         .toEqual([{ x: 1, y: 2, z: 3 }, { x: 0, y: 0, z: 1, w: 1 }, { x: 1, y: 0.5, z: 0.25 }, { x: 1, y: 1, z: 1, w: 0.5 }]);
 
-      expect(await write("Hero", "spawn", { x: 4, y: 2, z: 3 })).toMatchObject({ success: true, payload: { effectiveValue: { x: 4, y: 2, z: 3 } } });
-      expect(await write("Hero", "glow", { x: 1, y: 0, z: 1, w: 0.5 })).toMatchObject({ success: true });
-      expect([hero.getVariable("spawn"), hero.getVariable("glow")]).toEqual([{ x: 4, y: 2, z: 3 }, { x: 1, y: 0, z: 1, w: 0.5 }]);
+      expect(await write("Hero", "$spawn", { x: 4, y: 2, z: 3 })).toMatchObject({ success: true, payload: { effectiveValue: { x: 4, y: 2, z: 3 } } });
+      expect(await write("Hero", "$glow", { x: 1, y: 0, z: 1, w: 0.5 })).toMatchObject({ success: true });
+      expect([hero.getVariable("$spawn"), hero.getVariable("$glow")]).toEqual([{ x: 4, y: 2, z: 3 }, { x: 1, y: 0, z: 1, w: 0.5 }]);
       // The renderer reads engine colors as arrays.
       expect(await write("LightComponent", "color", { x: 0, y: 1, z: 0 })).toMatchObject({ success: true, payload: { effectiveValue: { x: 0, y: 1, z: 0 } } });
       expect(await write("SpriteComponent", "tint", { x: 1, y: 0, z: 0, w: 1 })).toMatchObject({ success: true });
@@ -213,12 +239,12 @@ describe("bounded runtime Inspector", () => {
       expect(await write("LightComponent", "outerAngle", 400)).toMatchObject({ success: true, payload: { effectiveValue: 179 } });
       expect(await write("LightComponent", "range", 0)).toMatchObject({ success: true, payload: { effectiveValue: 1 } });
 
-      expect((await write("Hero", "spawn", { x: 4, y: 2 })).success).toBe(false);
+      expect((await write("Hero", "$spawn", { x: 4, y: 2 })).success).toBe(false);
       // A color with an alpha keeps one.
-      for (const [classId, key] of [["Hero", "glow"], ["SpriteComponent", "tint"]] as const) expect((await write(classId, key, { x: 0, y: 0, z: 0 })).success).toBe(false);
-      expect([hero.getVariable("glow"), stored("SpriteComponent", "tint")]).toEqual([{ x: 1, y: 0, z: 1, w: 0.5 }, [1, 0, 0, 1]]);
+      for (const [classId, key] of [["Hero", "$glow"], ["SpriteComponent", "tint"]] as const) expect((await write(classId, key, { x: 0, y: 0, z: 0 })).success).toBe(false);
+      expect([hero.getVariable("$glow"), stored("SpriteComponent", "tint")]).toEqual([{ x: 1, y: 0, z: 1, w: 0.5 }, [1, 0, 0, 1]]);
       // A list of vectors stays a list, paged on request.
-      expect(await shown("Hero", "path")).toEqual({ $runtime: "array", length: 1 });
+      expect(await shown("Hero", "$path")).toEqual({ $runtime: "array", length: 1 });
     } finally { runtime.stop(); }
   });
 
@@ -272,10 +298,10 @@ describe("bounded runtime Inspector", () => {
     const { runtime, request, actor, component, commands } = await fixture();
     try {
       runtime.pause();
-      expect((await request({ kind: "setProperty", target: actor, sequence: 1, property: "target",
+      expect((await request({ kind: "setProperty", target: actor, sequence: 1, property: "$target",
         value: { $runtime: "reference", target: actor } })).success).toBe(true);
-      expect(runtime.getWorld().findActor("hero")!.getVariable("target")).toBe(runtime.getWorld().findActor("hero"));
-      expect((await request({ kind: "setProperty", target: actor, sequence: 2, property: "target",
+      expect(runtime.getWorld().findActor("hero")!.getVariable("$target")).toBe(runtime.getWorld().findActor("hero"));
+      expect((await request({ kind: "setProperty", target: actor, sequence: 2, property: "$target",
         value: { $runtime: "reference", target: component } })).success).toBe(false);
       expect((await request({ kind: "setMaterialParameter", target: component, sequence: 1, materialGuid: "mat",
         parameter: "Gain", value: { kind: "float", value: 0.2 } })).success).toBe(true);
@@ -516,7 +542,7 @@ describe("bounded runtime Inspector", () => {
     const { runtime, request, actor } = await fixture();
     try {
       const world = runtime.getWorld();
-      world.findActor("hero")!.setVariable("inventory", Array.from({ length: 10000 }, (_, index) => `item-${index}`));
+      world.findActor("hero")!.setVariable("$inventory", Array.from({ length: 10000 }, (_, index) => `item-${index}`));
       for (let index = 0; index < 260; index++) world.spawnActorNow(world.createActor({ guid: `extra-${index}`, classId: "Actor" }));
       const first = await request({ kind: "identities" });
       expect(first.payload?.kind).toBe("identities");
@@ -525,7 +551,7 @@ describe("bounded runtime Inspector", () => {
       expect(first.payload.rows.length).toBeLessThanOrEqual(128);
       const second = await request({ kind: "identities", cursor: first.payload.nextCursor });
       expect(second.success).toBe(true);
-      const value = await request({ kind: "value", target: actor, property: "inventory" });
+      const value = await request({ kind: "value", target: actor, property: "$inventory" });
       expect(value.truncated).toBe(true);
       expect(value.payload).toMatchObject({ kind: "value", nextOffset: expect.any(Number) });
       expect(new TextEncoder().encode(JSON.stringify(value)).byteLength).toBeLessThanOrEqual(65536);

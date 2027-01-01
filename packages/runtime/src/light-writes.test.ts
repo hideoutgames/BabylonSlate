@@ -25,10 +25,10 @@ describe("light properties written in Play", () => {
   it("send the light alone, once a tick with everything written to it, and nothing while they hold", async () => {
     let step = 0;
     const { runtime, tick } = await lamp((ctx, light) => {
-      if (step < 2) { ctx.setVariableOn(light as never, "intensity", 2 + step); ctx.setVariableOn(light as never, "color", { x: 1, y: 0.5, z: 0 }); }
+      if (step < 2) { ctx.$setVariableOn(light as never, "intensity", 2 + step); ctx.$setVariableOn(light as never, "color", { x: 1, y: 0.5, z: 0 }); }
       // Written back, and to what it already is: neither is a change by the end of the tick.
-      if (step === 2) { ctx.setVariableOn(light as never, "intensity", 9); ctx.setVariableOn(light as never, "intensity", 3); }
-      if (step === 3) ctx.setVariableOn(light as never, "castShadows", true);
+      if (step === 2) { ctx.$setVariableOn(light as never, "intensity", 9); ctx.$setVariableOn(light as never, "intensity", 3); }
+      if (step === 3) ctx.$setVariableOn(light as never, "castShadows", true);
     });
     try {
       expect(tick()).toEqual([{ type: "setLight", slotId: expect.any(Number), componentId: "glow", light: expect.objectContaining({ intensity: 2, color: [1, 0.5, 0], range: 400, enabled: true, castShadows: false }) }]);
@@ -44,7 +44,7 @@ describe("light properties written in Play", () => {
 
   it("send the actor's assignment for what is not the light's own: its visibility", async () => {
     let hide = false;
-    const { runtime, tick } = await lamp((ctx, light) => { if (hide) { ctx.setVariableOn(light as never, "intensity", 5); ctx.setVariableOn(light as never, "visible", false); hide = false; } });
+    const { runtime, tick } = await lamp((ctx, light) => { if (hide) { ctx.$setVariableOn(light as never, "intensity", 5); ctx.$setVariableOn(light as never, "visible", false); hide = false; } });
     try {
       expect(tick()).toEqual([]);
       hide = true;

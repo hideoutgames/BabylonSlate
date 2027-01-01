@@ -15,7 +15,7 @@ const script: CompiledScript = {
     "  ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 90, roll: 0 });",
     "  ctx.setActorScale(ctx.self, { x: 2, y: 2, z: 2 });",
     "  ctx.setActorTransform(ctx.self, { position: { x: 8, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 2 } });",
-    "  ctx.setVariable('immediateHit', ctx.lineTrace({ x: 8, y: 2, z: 0 }, { x: 8, y: -2, z: 0 }).hit);",
+    "  ctx.$setVariable('immediateHit', ctx.lineTrace({ x: 8, y: 2, z: 0 }, { x: 8, y: -2, z: 0 }).hit);",
     "}",
     "export function reset(ctx) {",
     "  ctx.teleportActor(ctx.self, { x: 12, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, true);",
@@ -175,7 +175,7 @@ it("places a parented body and converts Move Character against its parent's pose
       // A quarter turn about +Y maps local +X to world -Z.
       "  ctx.setActorTransform(carrier, { position: { x: 10, y: 0, z: 0 }, rotation: { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 } });",
       "  ctx.setActorLocation(ctx.self, { x: 1, y: 0, z: 0 });",
-      "  ctx.setVariable('placed', ctx.lineTrace({ x: 10, y: 2, z: -1 }, { x: 10, y: -2, z: -1 }, undefined, { drawDebug: false }).actor);",
+      "  ctx.$setVariable('placed', ctx.lineTrace({ x: 10, y: 2, z: -1 }, { x: 10, y: -2, z: -1 }, undefined, { drawDebug: false }).actor);",
       "  ctx.moveCharacter(ctx.self, { x: 2, y: 0, z: 0 });",
       "}",
       // The carrier moves; the rider's own body is not written before it moves.
