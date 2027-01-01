@@ -86,3 +86,21 @@ it("shows Stats off after the restart, as the new page starts", async () => {
   await restart();
   expect(stats()).toBe("false");
 });
+
+it("holds what is typed, pressed and traced while the restarted page loads, and gives it to that page", async () => {
+  const { received, loaded, restart } = preview();
+  await loaded("first");
+  await openConsole();
+  await restart();
+  fireEvent.change(screen.getByRole("combobox", { name: /Console Command/i }), { target: { value: "showpathfinding on" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run" })); });
+  await act(async () => { fireEvent.click(screen.getByTestId("preview-build-stats-toggle")); });
+  await act(async () => { void diagnostics.store!.startTrace(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(screen.queryByText("Player did not respond to the command")).toBeNull();
+  const lines = (page: "nobody" | "second") => received[page]!.filter((message) => message.type === PREVIEW_CONSOLE_REQUEST_MESSAGE).map((message) => message.line);
+  expect(lines("nobody")).toEqual([]);
+  await loaded("second");
+  expect(lines("second")).toEqual(["showpathfinding on", "showfps on", "snapshot start"]);
+  expect(screen.getByTestId("preview-build-stats-toggle").getAttribute("aria-pressed")).toBe("true");
+});

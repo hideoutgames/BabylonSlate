@@ -133,10 +133,12 @@ export function PreviewBuildOverlay({
       number,
       {
         resolve: (value: { success: boolean; output: string }) => void;
-        timer: ReturnType<typeof setTimeout>;
+        timer?: ReturnType<typeof setTimeout>;
       }
     >(),
   );
+  /** Commands given while the game restarts, sent once its new page listens. */
+  const held = useRef<Array<() => void>>([]);
   const origin = previewTargetFromSrc(src, window.location.href).origin;
   const commands = useMemo(() => {
     const registry = createCommandRegistry({ includeDebug: true });
@@ -159,24 +161,33 @@ export function PreviewBuildOverlay({
   );
   const execute = (line: string, timeoutMs = 10000) =>
     new Promise<{ success: boolean; output: string }>((resolve) => {
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame) {
-        resolve({ success: false, output: "Player is unavailable" });
+      const requestId = ++sequence.current;
+      const deliver = () => {
+        const frame = iframeRef.current?.contentWindow;
+        if (!frame) {
+          pending.current.delete(requestId);
+          resolve({ success: false, output: "Player is unavailable" });
+          return;
+        }
+        const timer = setTimeout(() => {
+          pending.current.delete(requestId);
+          resolve({
+            success: false,
+            output: "Player did not respond to the command",
+          });
+        }, timeoutMs);
+        pending.current.set(requestId, { resolve, timer });
+        frame.postMessage(
+          { type: PREVIEW_CONSOLE_REQUEST_MESSAGE, requestId, line },
+          origin,
+        );
+      };
+      if (!restartingRef.current) {
+        deliver();
         return;
       }
-      const requestId = ++sequence.current;
-      const timer = setTimeout(() => {
-        pending.current.delete(requestId);
-        resolve({
-          success: false,
-          output: "Player did not respond to the command",
-        });
-      }, timeoutMs);
-      pending.current.set(requestId, { resolve, timer });
-      frame.postMessage(
-        { type: PREVIEW_CONSOLE_REQUEST_MESSAGE, requestId, line },
-        origin,
-      );
+      pending.current.set(requestId, { resolve });
+      held.current.push(deliver);
     });
   const recorderCommandRef = useRef<(line: string) => Promise<void>>(async () => undefined);
   recorderCommandRef.current = async (line) => {
@@ -192,6 +203,7 @@ export function PreviewBuildOverlay({
     if (finalization.current) return finalization.current;
     stoppingRef.current = true;
     setStopping(true);
+    held.current = [];
     finalization.current = (async () => {
       const owner = diagnosticOwner.current;
       if (owner) {
@@ -309,6 +321,7 @@ export function PreviewBuildOverlay({
           ready.current = true;
           restartingRef.current = false;
           setRestarting(false);
+          for (const deliver of held.current.splice(0)) deliver();
           setUserCommands(data.commands);
         }
         // The open console polls this catalog; an unchanged list keeps the previous state.
