@@ -3,7 +3,10 @@ import type { SceneStreams } from "./scene-streams";
 import type { SessionBoundaries } from "./session-boundaries";
 import type { SimulationBlocks } from "./simulation-blocks";
 
-/** A run of a graph that waits, or of one output of a Sequence in it; `parent` is the run whose step started it. */
+/**
+ * A run of a graph that waits, or of one output of a Sequence in it; `parent` is the run whose step started it, without the
+ * ones that are over (the driver drops them: `LATENT_DRIVER`).
+ */
 export type ScriptRun = { readonly parent: ScriptRun | null };
 
 /** The run whose graph executes now: the compiled driver (`LATENT_DRIVER`) sets it around each of a run's steps. */
@@ -57,6 +60,16 @@ export class LatentCallAborted extends Error {
     this.name = "AbortError";
     this.replacedBy = replacedBy;
   }
+}
+
+/**
+ * Whether a function whose wait ended with `error` ends what called it too: a later call replaced the wait, Stop or an
+ * unloaded Scene ended it, or the Code it waited for failed. A caller that went on could start the same wait again at once,
+ * and two runs would replace each other without end. After the end of the function's own object, or an error, it goes on.
+ */
+export function endsCaller(error: unknown): boolean {
+  if (error instanceof RuntimeContinuationCancelled) return error.reason !== "ownerDestroyed" && error.reason !== "chainFailed";
+  return error instanceof LatentCallAborted && error.replacedBy !== undefined;
 }
 
 interface SimulationWaitsHost {

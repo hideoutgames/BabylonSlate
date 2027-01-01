@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { installMinimalProject } from "@haptic/assets/test-support/minimal-project";
-import { createDefaultSceneLayer, type GraphClassMember, type SerializedGraph } from "@haptic/core";
+import { createDefaultScene, createDefaultSceneLayer, type GraphClassMember, type SerializedGraph } from "@haptic/core";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { paletteClassMemberCategory, type SerializedPin } from "@haptic/graph-ui";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -17,7 +17,7 @@ import {
 } from "../services/graph-validation";
 import { compileGraphDocuments } from "../services/script-compiler";
 import { classParentLookup } from "./class-asset-lookup";
-import { createSceneLayerScriptGraphsSelector } from "./scene-layer-script-graphs";
+import { createSceneLayerScriptGraphsSelector, embeddedScriptGraphs } from "./scene-layer-script-graphs";
 
 const registry = createDefaultNodeRegistry();
 const parentOf = classParentLookup([]);
@@ -42,6 +42,35 @@ const output = (classId: string): SerializedPin => ({
 });
 
 describe("Scene Layer Script graphs", () => {
+  it("knows which functions of a layer wait, from its header and from its open tab, and keeps a Scene's through a NavMesh bake", async () => {
+    const fn = (id: string, name: string): GraphClassMember => ({ id, kind: "function", name, pins: [] });
+    const chain = (...nodes: SerializedGraph["nodes"]) => ({ nodes, edges: nodes.slice(1).map((node, index) => ({ id: `e${index}`, source: nodes[index]!.id, sourceHandle: "execOut", target: node.id, targetHandle: "execIn" })) });
+    const at = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+    const waiting: SerializedGraph = {
+      nodes: [], edges: [], members: [fn("fade", "Fade In"), fn("both", "Fade Both"), fn("say", "Say")],
+      functionGraphs: {
+        fade: chain(at("wait", "timers.delay")), say: chain(at("log", "debug.log")),
+        both: chain(at("call", "functions.call", { classId: "Widget", memberId: "slide", functionName: "Slide", pins: [] })),
+      },
+    };
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Waits.hproject");
+    await installMinimalProject(storage);
+    const project = new ProjectService(storage);
+    await project.loadCurrentProject();
+    await project.saveDocument("scene-layer", "assets/Hud.scenelayer.hasset", { ...createDefaultSceneLayer(), script: waiting });
+    await project.saveDocument("scene", "assets/Room.scene.hasset", { ...createDefaultScene(), script: waiting });
+    await project.writeSceneNavmeshChunk("assets/Room.scene.hasset", new Uint8Array([1, 2, 3]), { ...createDefaultScene(), script: waiting } as unknown as Record<string, unknown>);
+    const facts = (graph: SerializedGraph | undefined) => graph?.members?.map(({ name, async: waits, calls }) => [name, waits ?? false, calls?.map((call) => call.name) ?? []]);
+    const known = [["Fade In", true, []], ["Fade Both", false, ["Slide"]], ["Say", false, []]];
+    const assets = project.registry!.list(), hud = assets.find((asset) => asset.header.type === "SceneLayer")!, room = assets.find((asset) => asset.path === "assets/Room.scene.hasset")!;
+    const graphs = embeddedScriptGraphs(assets, []);
+    expect(facts(graphs[`SceneLayer:${hud.header.guid}`])).toEqual(known);
+    expect(facts(graphs[`Scene:${room.header.guid}`])).toEqual(known);
+    const open = [{ ref: { kind: "scene-layer", path: hud.path }, content: { ...createDefaultSceneLayer(), script: waiting } }];
+    expect(facts(createSceneLayerScriptGraphsSelector()(assets, open).graphs[`SceneLayer:${hud.header.guid}`])).toEqual(known);
+  });
+
   it("reads each saved layer's script members from its header, and lists a layer saved without them as a class with none", () => {
     const select = createSceneLayerScriptGraphsSelector();
     const bare = { path: "assets/Old.scenelayer.hasset", header: { guid: "old", type: "SceneLayer", name: "Old", payload: {} } };

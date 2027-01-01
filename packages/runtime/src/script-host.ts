@@ -50,7 +50,7 @@ import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
-import { RuntimeContinuationCancelled } from "./simulation-waits";
+import { endsCaller, RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
 import { isThenable, TickWait } from "./tick-wait";
 
@@ -1917,7 +1917,7 @@ export class ScriptHost {
         keepContext = true;
         if (frame?.waits) {
           return TickWait.from(result).then(outputRecord, (error: unknown) => {
-            if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
+            if (endsCaller(error)) throw error;
             this.reportLatentError(error, object);
             return {};
           });
