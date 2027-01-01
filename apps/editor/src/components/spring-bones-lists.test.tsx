@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { normalizeAnimSpringBoneSettings } from "@haptic/core";
 import { SpringBonesLists } from "./spring-bones-lists";
+import { whatEdits } from "../testing/try-every-command";
 
 afterEach(cleanup);
 
@@ -43,4 +44,11 @@ describe("Spring Bones lists", () => {
     fireEvent.click(screen.getByTestId("spring-bones-exclude-remove-Tail2"));
     expect(normalizeAnimSpringBoneSettings(saved).excludeBones).toEqual([]);
   });
+});
+
+it("takes no edit of a read-only Spring Bones node's lists", async () => {
+  const onPatch = vi.fn();
+  const data = { bone: "Tail1", excludeBones: ["Tail2"], colliders: [{ kind: "capsule", bone: "Hips", offset: [0, 0, 0], radius: 10, length: 20, axis: "y" }] };
+  const { readOnly, unreached } = await whatEdits(() => <SpringBonesLists data={data} bones={["Hips", "Tail1", "Tail2"]} onPatch={onPatch} />, () => onPatch.mock.calls.length, ["field: Offset X", "field: Radius", "choice: Hips", "Remove Tail2", "Remove Collider 1"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
 });

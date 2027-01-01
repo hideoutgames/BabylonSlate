@@ -6,6 +6,7 @@ import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
 import { createDefaultWaterDefinition, normalizeWaterDefinition } from "@haptic/core";
 import { AssetCreateProvider, AssetOpenProvider, type AssetCreateApi } from "@haptic/editor-kit";
 import { WaterDetailsPanel } from "./water-panels";
+import { whatEdits } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -159,3 +160,13 @@ describe("WaterDetailsPanel", () => {
     );
   });
 });
+
+it("takes no edit of a read-only Water", async () => {
+  harness.content = createDefaultWaterDefinition() as unknown as Record<string, unknown>;
+  const apply = vi.fn(), createAsset = vi.fn(async () => null);
+  harness.apply = apply;
+  const { readOnly, unreached } = await whatEdits(() => (
+    <AssetCreateProvider value={{ canCreate: () => true, typeLabel: (type: string) => type, createAsset } as unknown as AssetCreateApi}><WaterDetailsPanel {...({} as IDockviewPanelProps)} /></AssetCreateProvider>
+  ), () => apply.mock.calls.length + createAsset.mock.calls.length, ["field: Wave Height", "field: Foam Width", "Object Reflections", "Edit as Material"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

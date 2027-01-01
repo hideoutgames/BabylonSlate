@@ -14,6 +14,7 @@ import {
   type ParticleGraphDocument,
 } from "@haptic/particle-graph";
 import { ParticleSystemEditor, ParticleSystemPreview } from "./particle-system-panels";
+import { whatEdits } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -360,4 +361,13 @@ it("labels its emitters while another Particle System is open", () => {
   const shown = screen.getByTestId("shown");
   expect(shown.querySelector("label[for]")).toBeTruthy();
   expect(strayReferences(shown)).toEqual([]);
+});
+
+it("takes no edit of a read-only Particle System", async () => {
+  const onChange = vi.fn();
+  const payload = {
+    ...createDefaultParticleSystemPayload(), emitterGuids: ["em-1", "em-2"],
+  } as unknown as Record<string, unknown>;
+  const { readOnly, unreached } = await whatEdits(() => <ParticleSystemEditor payload={payload} onChange={onChange} />, () => onChange.mock.calls.length, ["Preview Skybox", "Move row 1 down", "Remove row 2", "choice: SparksBasic Particle Emitter, assets/Sparks.emitter.hasset", "choice: Local"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
 });
