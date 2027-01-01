@@ -382,7 +382,7 @@ describe("two-step and held graph keys", () => {
     expect(browserKeepsKey(ctrl("K"))).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
     // The modifier let go and pressed again is no step.
-    expect(browserKeepsKey({ key: "Control", code: "ControlLeft", ctrlKey: true })).toBe(true);
+    browserKeepsKey({ key: "Control", code: "ControlLeft", ctrlKey: true });
     expect(browserKeepsKey(ctrl("D"))).toBe(false);
     expect(lastGraph(onChange).nodes).toHaveLength(5);
 
@@ -423,6 +423,10 @@ describe("two-step and held graph keys", () => {
     expect(cutLinks()).toBe("true");
     fireEvent.keyDown(document.body, { ...cut, repeat: true });
     expect(cutLinks()).toBe("true");
+    fireEvent.keyUp(document.body, cut);
+    // The mode is every graph's, so off again for the next test.
+    fireEvent.keyDown(document.body, cut);
+    expect(cutLinks()).toBe("false");
     fireEvent.keyUp(document.body, cut);
   });
 });

@@ -153,8 +153,9 @@ it("reads rendering diagnostics only for Stats opened to its panel, while keepin
 
   // `stat draws off` leaves hidden Stats hidden.
   act(() => callbacks.onStatHighlight?.("draws", false));
-  await poll();
-  expect(screen.queryByTestId("stats-hud")).toBeNull();
+  expect(screen.getByTestId("stats-hud").closest("[hidden]")).not.toBeNull();
+  act(() => callbacks.onStatHighlight?.("draws", true));
+  expect(screen.getByTestId("stats-hud").closest("[hidden]")).toBeNull();
 });
 
 it("shows the lights overlay while lights debug is on, with Stats closed, and drops it when it turns off", async () => {

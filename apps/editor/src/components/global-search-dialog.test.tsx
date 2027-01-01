@@ -134,7 +134,7 @@ describe("GlobalSearchDialog", () => {
       kind: "class",
       label,
       keywords: [],
-      target: { kind: "class", classId: label },
+      target: { kind: "class", classId: label, path: `assets/${label}.class.hasset` },
     });
     const alpha = hit("Alpha");
     const beta = hit("Beta");
