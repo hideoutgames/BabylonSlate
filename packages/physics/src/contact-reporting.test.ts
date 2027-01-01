@@ -422,7 +422,7 @@ describe("overlaps Havok does not report as a body enters the world", () => {
     } finally { backend.dispose(); }
   });
 
-  it("ends with the last shape of a body that has several", async () => {
+  it("ends each shape of a body that has several as that shape gets out", async () => {
     const backend = await world();
     try {
       spawn(backend, "zone", "static", { x: -0.6, y: 0, z: 0 }, cube(1), { isTrigger: true });
@@ -433,9 +433,10 @@ describe("overlaps Havok does not report as a body enters the world", () => {
       });
       backend.setBodyLinearVelocity("probe", { x: 6 * M });
       // The feeler ahead is out after 3 steps, the body behind it after 5.
-      const [begin, end, ...more] = overlaps(backend, 20);
-      expect(begin).toBe("1 overlapBegin");
-      expect(["5 overlapEnd", "6 overlapEnd"]).toContain(end);
+      const [first, second, feelerEnd, probeEnd, ...more] = overlaps(backend, 20);
+      expect([first, second]).toEqual(["1 overlapBegin", "1 overlapBegin"]);
+      expect(["3 overlapEnd", "4 overlapEnd"]).toContain(feelerEnd);
+      expect(["5 overlapEnd", "6 overlapEnd"]).toContain(probeEnd);
       expect(more).toEqual([]);
     } finally { backend.dispose(); }
   });

@@ -81,6 +81,17 @@ export function colliderShapes(collider: ColliderRecord): HP_ShapeId[] {
   return collider.proxy ? [collider.shape, collider.proxy] : [collider.shape];
 }
 
+/** The collider a native hit or trigger event named on this body; undefined when it names none and the body has several. */
+export function shapeCollider(record: BodyRecord, shapeHpId: bigint): ColliderRecord | undefined {
+  if (shapeHpId !== 0n) {
+    for (const collider of record.colliders.values()) {
+      if (collider.shape[0] === shapeHpId || collider.proxy?.[0] === shapeHpId) return collider;
+    }
+  }
+  // Havok reports no child shape for a body with a single collider.
+  return record.colliders.size === 1 ? record.colliders.values().next().value : undefined;
+}
+
 /** Whether one of the body's colliders overlaps instead of blocking: a trigger, or a solid with an overlap proxy. */
 export function canOverlap(record: BodyRecord): boolean {
   for (const collider of record.colliders.values()) if (collider.desc.isTrigger || collider.proxy) return true;

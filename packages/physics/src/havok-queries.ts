@@ -29,6 +29,7 @@ import {
   setShapeFilterMasks,
   type BodyRecord,
   type ColliderRecord,
+  shapeCollider,
 } from "./havok-records";
 import {
   checked,
@@ -138,17 +139,6 @@ function blocksAnySolid(record: BodyRecord, other: ColliderRecord): boolean {
     if ((own.desc.layer & other.desc.mask) !== 0 && (other.desc.layer & own.desc.mask) !== 0) return true;
   }
   return false;
-}
-
-/** The collider a query hit named on this body; undefined when it names none and the body has several. */
-function shapeCollider(record: BodyRecord, shapeHpId: bigint): ColliderRecord | undefined {
-  if (shapeHpId !== 0n) {
-    for (const collider of record.colliders.values()) {
-      if (collider.shape[0] === shapeHpId || collider.proxy?.[0] === shapeHpId) return collider;
-    }
-  }
-  // Havok reports no child shape for a body with a single collider.
-  return record.colliders.size === 1 ? record.colliders.values().next().value : undefined;
 }
 
 /** What the queries read from the backend that owns the world. */
@@ -289,30 +279,30 @@ export class HavokQueries {
     ));
   }
 
-  /** Whether two bodies overlap by at least `depth`, as `overlapping` finds them. */
-  overlap(a: BodyRecord, b: BodyRecord, depth: number): boolean {
-    // The one with fewer shapes asks fewer times, and the smaller one meets fewer others.
-    const [from, to] = (a.colliders.size - b.colliders.size || this.reach(a) - this.reach(b)) <= 0 ? [a, b] : [b, a];
+  /** Whether the two colliders overlap by at least `depth`, as native trigger events pair them. */
+  overlap(a: BodyRecord, colliderA: ColliderRecord, b: BodyRecord, colliderB: ColliderRecord, depth: number): boolean {
     let found = false;
-    this.overlapping(from, depth, (other) => { found ||= other === to; });
+    this.colliderOverlaps(a, colliderA, depth, (other, met) => { found ||= other === b && met === colliderB; });
     return found;
   }
 
   /**
-   * Calls `visit`, once or more, with each body that `record` overlaps by at least `depth`, as native trigger events
-   * pair them: shapes whose filters admit each other, a trigger or an overlap proxy on either side.
+   * Calls `visit`, once or more, with each collider that one of `record`'s overlaps by at least `depth`, as native
+   * trigger events pair them: shapes whose filters admit each other, a trigger or an overlap proxy on either side.
    */
-  overlapping(record: BodyRecord, depth: number, visit: (other: BodyRecord) => void): void {
+  overlapping(record: BodyRecord, depth: number, visit: (own: ColliderRecord, other: BodyRecord, met: ColliderRecord) => void): void {
+    // A compound's own query meets no triggers, so each of its shapes asks by itself.
+    for (const own of record.colliders.values()) this.colliderOverlaps(record, own, depth, (other, met) => visit(own, other, met));
+  }
+
+  private colliderOverlaps(record: BodyRecord, { desc, shape, proxy }: ColliderRecord, depth: number, visit: (other: BodyRecord, met: ColliderRecord) => void): void {
     if (!record.inWorld) return;
     const { position, rotation } = record.pose;
-    // A compound's own query meets no triggers, so each of its shapes asks by itself.
-    for (const { desc, shape, proxy } of record.colliders.values()) {
-      const offset = rotateQuatVec(rotation, desc.translation!);
-      const at = { x: position.x + offset.x, y: position.y + offset.y, z: position.z + offset.z };
-      const turned = multiplyQuatsRaw(rotation, desc.rotation!);
-      this.shapeOverlaps(record, shape, at, turned, desc.isTrigger, depth, visit);
-      if (proxy) this.shapeOverlaps(record, proxy, at, turned, true, depth, visit);
-    }
+    const offset = rotateQuatVec(rotation, desc.translation!);
+    const at = { x: position.x + offset.x, y: position.y + offset.y, z: position.z + offset.z };
+    const turned = multiplyQuatsRaw(rotation, desc.rotation!);
+    this.shapeOverlaps(record, shape, at, turned, desc.isTrigger, depth, visit);
+    if (proxy) this.shapeOverlaps(record, proxy, at, turned, true, depth, visit);
   }
 
   private shapeOverlaps(
@@ -322,7 +312,7 @@ export class HavokQueries {
     rotation: Quat,
     isTrigger: boolean,
     depth: number,
-    visit: (other: BodyRecord) => void,
+    visit: (other: BodyRecord, met: ColliderRecord) => void,
   ): void {
     const havok = this.host.havok;
     checked(
@@ -344,8 +334,8 @@ export class HavokQueries {
       const other = otherId === undefined ? undefined : this.host.bodies.get(otherId);
       if (!other) continue;
       const hitShape = hit[1][0];
-      const met = isTrigger ? undefined : shapeCollider(other, hitShape);
-      if (isTrigger || met?.desc.isTrigger || met?.proxy?.[0] === hitShape) visit(other);
+      const met = shapeCollider(other, hitShape);
+      if (met && (isTrigger || met.desc.isTrigger || met.proxy?.[0] === hitShape)) visit(other, met);
     }
   }
 

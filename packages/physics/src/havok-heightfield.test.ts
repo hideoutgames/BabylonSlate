@@ -325,9 +325,11 @@ describe("HeightFieldColliderShape (Havok & Software)", () => {
           if (motionType === "kinematic") backend.setBodyTargetTransform("mover", pose(step * 4, 30, 0));
           else backend.setBodyLinearVelocity("mover", { x: 240, y: 0, z: 0 });
           backend.step(1 / 60);
-          for (const event of backend.pollContacts()) if (event.kind !== "hit") events.push(`${event.kind} ${event.actorAId}|${event.actorBId}`);
+          for (const event of backend.pollContacts()) if (event.kind !== "hit") events.push(`${event.kind} ${event.actorAId}|${event.actorBId} ${event.colliderAId}|${event.colliderBId}`);
         }
-        expect(events).toEqual(["overlapBegin land|mover", "overlapBegin mover|post", "overlapEnd mover|post"]);
+        // Each pair of colliders once.
+        expect(new Set(events).size).toBe(events.length);
+        expect([...new Set(events.map((event) => event.slice(0, event.lastIndexOf(" "))))]).toEqual(["overlapBegin land|mover", "overlapBegin mover|post", "overlapEnd mover|post"]);
       } finally { backend.dispose(); }
     });
   });
