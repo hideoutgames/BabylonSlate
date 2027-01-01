@@ -117,6 +117,7 @@ test("Import Scale changed in a Model shows in the Scene that is open once it is
     if (change === "undo") await page.getByTestId("undo-document").click();
     else { await field.fill(change); await field.press("Enter"); }
     await expect(field).toHaveValue(change === "undo" ? "100" : "200");
+    await expect(page.getByTestId("model-preview-size")).toHaveText(change === "undo" ? "Width 100, Height 100, Depth 100 cm" : "Width 200, Height 200, Depth 200 cm");
     await page.keyboard.press("ControlOrMeta+s");
     await openMainScene(page);
     await expect.poll(isHigh, { timeout: 30_000 }).toBe(change === "200");

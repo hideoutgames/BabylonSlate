@@ -99,6 +99,8 @@ export interface ModelPreviewSource {
   dispose(): void;
   /** Shows the model at another Import Scale, without loading it again; the camera keeps its view of it. */
   setImportScale(importScale: number): void;
+  /** Width, height and depth of what it draws at rest, in centimetres; null where it draws nothing. */
+  size(): Vector3 | null;
   animationGroups: AnimationGroup[];
   meshes: AbstractMesh[];
   hasMesh: boolean;
@@ -171,6 +173,7 @@ export async function loadModelPreviewSource(
         retargetPreviewCamera(camera, camera.target.scale(to / from));
         camera.radius = Math.min(camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS, Math.max(camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS, camera.radius * to / from));
       },
+      size: () => hasMesh ? extent.max.subtract(extent.min).scaleInPlace(wrapper.scaling.x / scale) : null,
       animationGroups: container.animationGroups,
       meshes: container.meshes,
       hasMesh,

@@ -316,9 +316,12 @@ describe("loadModelPreviewSource", () => {
       return Math.max(...boxes.map(({ maximumWorld }) => maximumWorld.x)) - Math.min(...boxes.map(({ minimumWorld }) => minimumWorld.x));
     };
     host.camera.alpha = 0.4;
+    const box = loaded.size()!;
+    expect(box.x).toBeCloseTo(width(), 4);
     const before = width(), { radius, target } = host.camera, aim = target.clone(), file = meshFileMatrix(parts[0]!).determinant();
     loaded.setImportScale(50);
     expect(width()).toBeCloseTo(before / 2, 4);
+    expect(loaded.size()!.subtract(box.scale(0.5)).length()).toBeLessThan(1e-4);
     expect(visualMeshes(host.mesh)).toEqual(parts);
     expect([host.camera.alpha, host.camera.radius]).toEqual([0.4, expect.closeTo(radius / 2, 4)]);
     expect(host.camera.target.subtract(aim.scale(0.5)).length()).toBeLessThan(1e-3);

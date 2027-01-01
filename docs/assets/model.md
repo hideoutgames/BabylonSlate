@@ -62,7 +62,7 @@ A turned box, capsule or cylinder cannot be stretched along one axis. Give an ac
 
 Double-tap the asset to open it. The window has **Preview**, **Colliders** and an **Inspector**.
 
-- **Preview** shows the mesh. A menu at the top right sets the shading to **PBR**, **Unlit** or **Wireframe**.
+- **Preview** shows the mesh, and at the bottom left its size in centimetres at rest: width, height and depth. A menu at the top right sets the shading to **PBR**, **Unlit** or **Wireframe**.
 - **Show Collision** draws the model's colliders; adding one turns it on. Tap anywhere on a drawn collider to select it. With a collider selected, **Move**, **Rotate** and **Scale** set the gizmo.
 - **Colliders** lists the simple collision shapes. **Add** offers **Box**, **Sphere**, **Capsule**, **Cylinder**, **Cone** and **Generated Collision**, a convex shape built from the mesh. **Delete** removes the selected one. Select a shape to edit its **Name**, **Position**, **Rotation**, **Scale** and its size (**Half Extents**, **Radius**, **Half Height** or **Height**). A **Triangle Mesh** comes only from a [collision mesh](#collision-meshes) in the file. The link button beside **Scale** keeps the shape's proportions, in the fields and with the Scale gizmo.
 - The **Inspector** has the material slots, **Import Scale** and **Level of Detail**. The file's animation clips are its [Animation](animation.md) assets, next to the Model in the **Content Browser**.
@@ -87,7 +87,7 @@ A Model that comes in far too small or too large was made in another unit than H
 | A centimetre | 1 |
 | A millimetre, as in many STL files | 0.1 |
 
-A new Model starts with the **Model Import Default Scale** of [Engine Settings](../editor/settings.md), which is 100. Save the Model to see the new size in the scenes that use it.
+A new Model starts with the **Model Import Default Scale** of [Engine Settings](../editor/settings.md), which is 100. The **Preview** shows the new size in centimetres as you type. Save the Model to see it in the scenes that use it.
 
 - The mesh, its levels of detail, its bones and its clips take the new size, with the [Root Motion](animation.md#root-motion) they have. So do **Use Complex Collision** and the shapes under **Colliders**, those you added or edited too.
 - Materials see the Model in its new size: [Vertex Position (Local)](../scripting/material/vertex-position-local.md) counts in centimetres of it.

@@ -65,6 +65,9 @@ const MODEL_PREVIEW_GIZMO_TOOLS: {
   { value: "scale", label: "Scale" },
 ];
 
+/** A length to four digits, and whole from ten metres on. */
+const centimetres = (value: number) => String(value >= 1000 ? Math.round(value) : Number(value.toPrecision(4)));
+
 export function ModelPreviewCanvas({
   payload,
   sourceBytes,
@@ -105,6 +108,7 @@ export function ModelPreviewCanvas({
   const [loadError, setLoadError] = useState<string | null>(null);
   const hostRef = useRef<MaterialPreviewScene | null>(null);
   const loadedRef = useRef<ModelPreviewSource | null>(null);
+  const [size, setSize] = useState<{ x: number; y: number; z: number } | null>(null);
   const presenterRef = useRef<MaterialPreviewPresenter | null>(null);
   const shadingRef = useRef<ViewportShadingOverlay | null>(null);
   const gizmoHostRef = useRef<GizmoHost | null>(null);
@@ -304,6 +308,7 @@ export function ModelPreviewCanvas({
   // Scaled in place: a drag of Import Scale passes many values.
   useEffect(() => {
     loadedRef.current?.setImportScale(model.importScale);
+    setSize(loadedRef.current?.size() ?? null);
     presenterRef.current?.present({ force: true });
   }, [model.importScale, previewGeneration]);
 
@@ -472,6 +477,11 @@ export function ModelPreviewCanvas({
         data-testid="model-preview-canvas"
         aria-busy={!materials.ready}
       />
+      {size && !previewError ? (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 mr-14 rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground tabular-nums" data-testid="model-preview-size">
+          Width {centimetres(size.x)}, Height {centimetres(size.y)}, Depth {centimetres(size.z)} cm
+        </div>
+      ) : null}
       <div className="pointer-events-none absolute bottom-3 right-3 z-10">
         <ViewportZoomControls drive={zoomDrive} testId="model-preview-zoom-controls" />
       </div>
