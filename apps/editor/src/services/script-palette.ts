@@ -5,7 +5,7 @@
  */
 import { isEditorGraphHost, type SerializedGraph } from "@haptic/core";
 import { engineParentOf, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
-import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorNodesFromActorsOnly } from "../lib/class-event-catalog";
+import { isAnimCatalogNode, isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorNodesFromActorsOnly } from "../lib/class-event-catalog";
 import {
   ANIM_NOTIFY_EVENT_TYPE,
   EXTENSION_NODE_TYPE_PREFIX,
@@ -475,6 +475,9 @@ function catalogNodeListed(def: NodeDefinition, options?: ScriptPaletteOptions):
   if (def.internal) return false;
   // Events, custom ones included, belong in the Event Graph; a function runs from its own entry node.
   if (options?.activeFunctionId && isEventEntryNodeType(def.id)) return false;
+  // A rule or pose graph runs no chain, so no event starts one; an Animation Object is sent its animation events only.
+  if (options?.animationGraphHost && isEventEntryNodeType(def.id) &&
+    !(options.animationGraphHost === "object" && (def.id === "flow.event.custom" || isAnimCatalogNode(def.id)))) return false;
   if (isEditorGraphHost(options ?? {}) && !nodeWorksInEditorTool(def, {}, options)) return false;
   // Input events run in the tick that has the input, so only in graphs whose object ticks.
   if (eventNameForEntry({ typeId: def.id, properties: {} }) === INPUT_EVENT &&
