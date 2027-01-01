@@ -23,6 +23,9 @@ export type BodyRecord = {
   pose: PhysicsTransform;
   /** Where the running step turns it, kept from the first time on (`HavokPhysicsBackend.turningBodies`). */
   turn: PhysicsTransform | null;
+  /** A static body of the same shape that queries meet in its place while it stands ahead (`standAhead`), once it has. */
+  standIn: HP_BodyId | null;
+  standsAhead: boolean;
   /** Byte offset inside `HP_World_GetBodyBuffer(worldId)`; refreshed whenever added to the world. */
   worldTransformOffset: number;
   /** Whether `hpBodyId` is currently added to the Havok world. */

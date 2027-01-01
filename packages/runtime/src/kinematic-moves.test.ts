@@ -75,6 +75,24 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
     } finally { game.runtime.stop(); }
   });
 
+  // What looks at the lift where it goes must not take its grip: in 3D a body that leaves the world loses its contacts.
+  it.each([20, 60, 144].flatMap((fps) => ["nothing", "a trace", "a trace, a second move and a second trace", "a character"].map((seen) => [seen, fps] as const)))("carries what stands on it sideways while %s looks at it, at %i frames a second", async (seen, fps) => {
+    const trace = "ctx.lineTrace({ x: p.x, y: 9000, z: 0 }, { x: p.x, y: -9000, z: 0 });", move = (share: number) => `ctx.setActorLocation(ctx.self, { x: p.x + ${share * 1.5 * M} * Math.sin(t) * dt, y: p.y, z: p.z });`;
+    // In 3D the character stays where it is in the world, so the crate must not reach it.
+    const hero = createActor("hero", "hero", { transform: { position: [3 * M, 1.05 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "walk", classId: "MovementComponent", properties: {} }] as SerializedComponent[] });
+    const game = await play(kind, [block("lift", kind, [0, 0], "kinematic", [4, 0.1], { classId: "Mover" }), block("crate", kind, [-1, 0.36], "dynamic", [0.25, 0.25]), ...(seen === "a character" ? [hero] : [])],
+      moving(seen === "a trace" ? `${move(1)} ${trace}` : seen.startsWith("a trace,") ? `${move(0.5)} ${trace} ${move(0.5)} ${trace}` : move(1)), fps);
+    try {
+      game.run(0.2);
+      const from = game.place("crate").x - game.place("lift").x;
+      let furthest = 0;
+      game.run(4, () => { furthest = Math.max(furthest, Math.abs(game.place("crate").x - game.place("lift").x - from)); });
+      expect(game.place("lift").x).toBeGreaterThan(2 * M);
+      // At 144 the steps get two or three frames' way in turn, and it slips a little at each change.
+      expect(furthest).toBeLessThan((fps === 144 ? 0.5 : 0.05) * M);
+    } finally { game.runtime.stop(); }
+  });
+
   it.each([["", 60], ["", 20], ["ctx.lineTrace({ x: 0, y: 9000, z: 0 }, { x: 0, y: -9000, z: 0 });", 60]])("tells the speed of its last step, and none once it stays or is teleported %s at %i frames a second", async (trace, fps) => {
     const speeds: number[][] = [];
     (globalThis as { __speeds?: number[][] }).__speeds = speeds;
@@ -250,7 +268,7 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     } finally { game.runtime.stop(); }
   });
 
-  // A character makes the lift it may meet look ahead. That takes each such body out of the 3D world and back twice a step.
+  // A character makes the lift it may meet look ahead, which costs something for each such body and step.
   it.each([
     ["the one a character walks up to, not those far from it", 0, {}, null, ["near"]], ["none when every character is far", 60, {}, null, []],
     ["none for a Movement that is off", 0, { enabled: false }, null, []], ["none for one that a ragdoll holds", 0, {}, "hero", []],
@@ -267,10 +285,10 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     try {
       const sync = game.runtime.getPhysicsSync()!, backend = sync.getBackend(), ahead = new Set<string>();
       if (held) sync.suppressActorBody(game.runtime.getWorld().findActor(held)!, true);
-      const { placeBodies, teleportBody } = backend, { lookAhead } = sync;
+      const { standAhead, teleportBody } = backend, { lookAhead } = sync;
       let looking = false;
       sync.lookAhead = () => { looking = true; lookAhead.call(sync); looking = false; };
-      if (placeBodies) backend.placeBodies = (bodies) => { if (looking) for (const { bodyId } of bodies) ahead.add(bodyId); placeBodies.call(backend, bodies); };
+      if (standAhead) backend.standAhead = (bodies) => { if (looking) for (const { bodyId } of bodies) ahead.add(bodyId); standAhead.call(backend, bodies); };
       backend.teleportBody = (bodyId, ...rest) => { if (looking) ahead.add(bodyId); teleportBody.call(backend, bodyId, ...rest); };
       game.run(fast ? 0.05 : 0.2);
       expect([...ahead].sort()).toEqual(seen.map((id) => `body:${id}`).sort());

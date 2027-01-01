@@ -49,6 +49,14 @@ export interface PhysicsBackend {
    * backend implements it where doing them together costs less; without it, callers make those two calls.
    */
   placeBodies?(placements: readonly BodyPlacement[]): void;
+  /**
+   * Optional, for a backend whose bodies lose their contacts, and what stands on them its grip, when `placeBodies` puts
+   * them elsewhere. Kinematic bodies stand at a pose for queries and reads only, until `standBack` puts them at the one
+   * the step starts from. Anything else that places such a body ends that.
+   */
+  standAhead?(placements: readonly BodyPlacement[]): void;
+  /** Before the step: each body at its pose, those that stood ahead with the contacts they had. */
+  standBack?(placements: readonly BodyPlacement[]): void;
   /** Copies `transform`, so per-step callers reuse one pose for every kinematic body. */
   setBodyTargetTransform(bodyId: string, transform: PhysicsTransform): void;
   getBodyTransform(bodyId: string): PhysicsTransform | null;
