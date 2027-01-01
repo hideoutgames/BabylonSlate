@@ -205,6 +205,8 @@ interface MaterialLibraryOptions {
   /** Whether the texture `acquireTexture` would lease is already uploaded and ready, so leasing it decodes nothing. */
   textureReady?: (guid: string, filter?: MaterialTextureFilter) => boolean;
   textureIdentity?: (guid: string) => string | undefined;
+  /** Whether an installed Texture is a cube, for a host that can tell: one of the other kind is never set on a texture parameter. */
+  isCubeTexture?: (guid: string) => boolean;
   resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null;
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
    * identity of each function a document reaches, so in-place mutation is not observed. */
@@ -1067,7 +1069,7 @@ export class MaterialLibrary {
     const cube = materialNodeTakesCubeTexture(node.type);
     if (parameter.kind !== "texture" || !this.options.textureIdentity) return validMaterialParameterValue(parameter, this.options.resolveTexture, cube);
     const guid = parameter.textureAssetGuid;
-    return !guid || this.options.textureIdentity(guid) !== undefined;
+    return !guid || (this.options.textureIdentity(guid) !== undefined && (this.options.isCubeTexture?.(guid) ?? cube) === cube);
   }
 
   /**

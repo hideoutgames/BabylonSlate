@@ -28,7 +28,7 @@ import { isMaterialFallback } from "./material-fallback";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import type { MeshAssetContext } from "./mesh-assets";
 import { applyMaterialToVisualMeshes } from "./visual-meshes";
-import { acquireMaterialTexture, bindResourceCacheToHandle, materialTextureSampling, resourceCacheForEngine, type TextureResources } from "./resource-cache";
+import { acquireMaterialTexture, bindResourceCacheToHandle, environmentContainer, materialTextureSampling, resourceCacheForEngine, type TextureResources } from "./resource-cache";
 import { waitUntilReady } from "./preview-readiness";
 import { PreparationTimedOut } from "./scene-render-coordinator";
 import { createHeldThreadBound, createHeldThreadBudget, SCENE_CAPTURE_CEILING_MS, type HeldThreadBudget } from "./stall-deadline";
@@ -74,6 +74,7 @@ export function thumbnailMaterials(
       return bytes ? acquireMaterialTexture(cache, guid, engine, bytes, materialTextureSampling(filter)) : null;
     },
     textureIdentity: (guid) => sources.textureBytes?.has(guid) ? guid : undefined,
+    isCubeTexture: (guid) => { const bytes = sources.textureBytes?.get(guid); return bytes !== undefined && environmentContainer(bytes) !== null; },
     warmFirstAcquisition: true,
   });
   const resolve = (guid: string, options?: MaterialResolveOptions): Material | null => {
