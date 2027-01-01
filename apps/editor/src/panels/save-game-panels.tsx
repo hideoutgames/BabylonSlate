@@ -18,7 +18,7 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, InheritanceReset, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
+  pickedClassIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
   useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
@@ -212,7 +212,7 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
     }
     case "class": {
       const current = typeof value === "string" ? value : null;
-      const identity = classRowIdentity(current ? { id: current, name: catalog.classEntries.find((entry) => entry.id === current)?.name ?? current } : undefined);
+      const identity = pickedClassIdentity(catalog.classEntries, current);
       return <>
         <PropertyGrid rows={decorateRows([{ ...base, kind: "asset", value: current, defaultValue: inherits ? followed as string | null : undefined, ...identity, onChange: (next) => onChange(next || null), onPick: () => setPickerOpen(true) }])} />
         <ClassPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Pick Default Class" allowNone classes={catalog.classEntries} onPick={(classId) => { onChange(classId); setPickerOpen(false); }} />
