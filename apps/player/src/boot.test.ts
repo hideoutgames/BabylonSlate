@@ -7,6 +7,7 @@ import { createActor, createText2DComponent, createDefaultWaterDefinition, creat
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
 import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
+import * as debugMemory from "./debug-memory-loader";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
 import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, GameFrameSource } from "@haptic/bridge";
@@ -646,19 +647,26 @@ describe("player startup and Stop ownership", () => {
       .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
   });
 
-  it("answers the allocations command as Play does, and stops counting with the game", async () => {
-    const { game, canvas } = await backendFixture();
-    const logs: string[] = [], plain = ArrayBuffer;
-    const session = await startPlayerWithEngine({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log") logs.push(String(command.message)); } });
-    sessions.push(session);
-    const post = (payload: object) => TestWorker.instances[0]!.command({ channel: "command", payload: payload as never });
-    post({ type: "setAllocationAccountDebug", enabled: true });
-    expect(globalThis.ArrayBuffer).not.toBe(plain);
-    post({ type: "allocationReport", text: "the worker's table" });
-    expect(logs).toContain("the worker's table");
+  it("counts the page's memory in a game with the debugger, and never loads the counters in a plain one", async () => {
+    const load = vi.spyOn(debugMemory, "loadDebugMemory").mockImplementation(() => import("./debug-memory"));
+    const plain = ArrayBuffer, logs: string[] = [];
+    const play = async (bundleDebugger: boolean) => {
+      const { game, canvas } = await backendFixture();
+      game.manifest.bundleDebugger = bundleDebugger;
+      const session = await startPlayerWithEngine({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log") logs.push(String(command.message)); } });
+      sessions.push(session);
+      const worker = TestWorker.instances.at(-1)!;
+      for (const payload of [{ type: "setAllocationAccountDebug", enabled: true }, { type: "allocationReport", text: "the worker's table" }]) worker.command({ channel: "command", payload: payload as never });
+      return session;
+    };
+    (await play(false)).stop();
+    expect([load.mock.calls.length, logs]).toEqual([0, []]);
+    const session = await play(true);
+    await vi.waitFor(() => expect(logs).toContain("the worker's table"));
+    expect([load.mock.calls.length, globalThis.ArrayBuffer === plain]).toEqual([1, false]);
     session.stop();
     // A stopped game leaves nothing of the counting behind.
-    expect(globalThis.ArrayBuffer).toBe(plain);
+    await vi.waitFor(() => expect(globalThis.ArrayBuffer).toBe(plain));
   });
 
   it("counts a repeated diagnostic on one entry, as Play's Session Report does", async () => {

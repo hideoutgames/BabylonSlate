@@ -12,7 +12,7 @@ import {
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
-import { previewDiagnosticsEntry } from "./vite-preview-diagnostics";
+import { isolatedEntry } from "./vite-isolated-entry";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(rootDir, "../..");
@@ -108,7 +108,8 @@ export default defineConfig({
     havokHostedWasmVitePlugin(),
     rapierHostedWasmVitePlugin(),
     recastHostedWasmVitePlugin(),
-    previewDiagnosticsEntry(rootDir),
+    isolatedEntry(rootDir, "src/preview-diagnostics.ts", "player-preview-diagnostics.js"),
+    isolatedEntry(rootDir, "src/debug-memory.ts", "player-debug-memory.js"),
     bundledPackages.main,
     writePlayerFileList(),
     leaveOutUnusedBabylonModules({ game: true }),
