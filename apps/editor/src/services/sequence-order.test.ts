@@ -144,6 +144,16 @@ describe("Sequence", () => {
         expect([run.lines, run.problems]).toEqual([["0 A B C D", "3 X C D", "5 OTHER", "6 X DONE"], []]);
       });
 
+      it("a later output that does not wait replaces, through an event it calls: only the output that waited ends", async () => {
+        const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), work = (id: string) => callFn(id, WORK, "Main");
+        for (const body of [["fn-in again"], ["fn-in seq", "seq:0 again", "seq:1 C"]]) {
+          const said = body.length > 1 ? " C" : "";
+          const made = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A work1 X", "seq:1 B call1", "pulse work2 Y"], [beginPlay(), pulse(), ...calls("call1"), work("work1"), work("work2")]);
+          const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(body, [fn.input, again()]) }), other], 7, compile, undefined, both);
+          expect([run.lines, run.problems, run.held]).toEqual([[`0 A${said} B${said} A${said} B${said} DONE`, "3 Y", "5 OTHER"], [], 0]);
+        }
+      });
+
       it("the same run replaces, through a function or after it left the loop: only the output that waited ends", async () => {
         const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), work = (id: string) => callFn(id, WORK, "Main");
         const twice = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A work1 X", "seq:1 B d1 work2 Y"], [beginPlay(), work("work1"), work("work2")]);
