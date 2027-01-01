@@ -100,6 +100,8 @@ The **Blend Mode** must be **Translucent**, **Additive** or **Multiply**. The su
 
 While such a Material is in view, the view copies its picture once a frame, at full size. That takes one pass over the screen and 8 bytes of memory for each pixel, about 16 MB at 1920 by 1080, on every quality level. The memory is taken as soon as the scene has loaded such a Material, also for an object that is out of view or that only a script spawns. [Water](water.md) in the same view reads the same copy where its quality level refracts. A scene without such a Material pays nothing.
 
+Each [Mirror](../components/mirror.md), planar [water](water.md) reflection, [Reflection Probe](../components/reflection-probe.md) and [Render Target Capture](../components/render-target-capture.md) that shows such a Material copies its own picture when it draws. Those copies are as large as the picture, so a Mirror with a lower **Resolution Scale** pays less.
+
 Phones and tablets pay more for the pass than computers do: their graphics chips draw the picture in small tiles, and must put it away and fetch it again around the copy. Built-in water with refraction and [decals](../components/decal.md) cause the same once for the view, and share it.
 
 ## Custom GLSL

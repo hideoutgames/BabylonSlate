@@ -74,6 +74,7 @@ export { findSceneShadowController, sceneShadowController, SceneShadowController
 export { ShadowMapRefresh } from "../shadow-map-refresh";
 export { type ShadowParticipation } from "../shadow-mesh-policy";
 export { type RetainedShadowDiagnostics, setRetainedShadowCasters } from "../shadow-retained-casters";
+export { setSceneStaticMeshes } from "../scene-static-meshes";
 export { createSkyboxMesh, resolveSkyboxCubeTexture } from "../skybox";
 export { applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding } from "../snapshot-apply";
 export { skinnedRig, skinnedStrip } from "../skinned-test-fixtures";

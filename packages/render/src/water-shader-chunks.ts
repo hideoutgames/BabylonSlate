@@ -204,6 +204,8 @@ export function planarLookupSource(position: string, eye: string, ray: string, o
   vec2 swPlanarRoom = mix(swPlanarUv0, vec2(1.0) - swPlanarUv0, step(vec2(0.0), swPlanarD)) / max(abs(swPlanarD), vec2(0.000001));
   swPlanarUv = swPlanarUv0 + swPlanarD * clamp(min(swPlanarRoom.x, swPlanarRoom.y), 0.0, 1.0);
   vec4 swPlanarHit = swPlanarTexel(swPlanarUv);
+  // A see-through part drawn over a solid one adds its alpha to that one's 1, which a half-float target keeps.
+  swPlanarHit.a = min(swPlanarHit.a, 1.0);
   vec3 swPlanarColor = swPlanarHit.rgb / max(swPlanarHit.a, 0.001);
   // A point behind the mirrored camera has no projection (its uv would clamp to an edge texel): the sky stays.
   ${out} = vec4(mix(swPlanarColor, SW_TO_LINEAR(swPlanarColor), ${planar}.y), swPlanarHit.a * step(0.000001, swPlanarClip.w));`;
