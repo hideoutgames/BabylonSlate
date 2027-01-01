@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { importImage } from "./importers/image";
+import { textureHoldsColor } from "./texture-compression";
 import { textureMapName } from "./texture-map-name";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -18,8 +19,10 @@ it.each([
   ["roughness", "", "roughness"], ["AO", "", "ao"],
 ] as const)("reads %s as a map of amounts, which imports as Mask whatever the project's filtering", async (name, stem, map) => {
   expect(textureMapName(name)).toEqual({ name: stem, map });
-  expect(await usageOf(name)).toBe("mask");
-  expect(await usageOf(name, true)).toBe("mask");
+  expect(await usageOf(name)).toBe("orm");
+  expect(await usageOf(name, true)).toBe("orm");
+  // The engine's own value for Mask: its smaller sizes average amounts, not colors.
+  expect(textureHoldsColor(await usageOf(name))).toBe(false);
 });
 
 it.each([
