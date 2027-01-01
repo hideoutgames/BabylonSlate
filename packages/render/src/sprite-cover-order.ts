@@ -247,8 +247,6 @@ export class SpriteCoverPlan<Sprite = never> {
   /** Each cut's part of the view, 0 to 1 each way: left, bottom, right and top. */
   cuts: Float64Array = new Float64Array(64);
   drawCount = 0;
-  /** The camera it is made for, whose passes alone it holds for; null while nothing is covered. */
-  camera: Camera | null = null;
   /** Rectangles and places compared by the last plan, for tests of its cost. */
   compared = 0;
 
@@ -313,12 +311,10 @@ export class SpriteCoverPlan<Sprite = never> {
     camera!.getProjectionMatrix();
     const m = this.view = camera!.getTransformationMatrix().m;
     this.upright = Math.abs(m[1]!) < 1e-9 && Math.abs(m[4]!) < 1e-9 && Math.abs(m[3]!) < 1e-9 && Math.abs(m[7]!) < 1e-9;
-    this.camera = camera!;
     return true;
   }
 
   clear(): void {
-    this.camera = null;
     this.orderCount = 0;
     for (let index = 0; index < this.drawCount; index += 1) this.drawMeshes[index] = null;
     this.drawCount = 0;
@@ -775,19 +771,24 @@ function describeMesh(visual: CoverVisual, mesh: AbstractMesh): void {
 }
 
 /** A plan as the passes that draw it read it, whatever its batched sprites are. */
-export type DrawnCoverPlan = Pick<SpriteCoverPlan, "camera" | "drawCount" | "drawMeshes" | "drawBlends" | "drawGroups" | "drawDepths" | "drawCopies" | "drawCuts" | "cuts" | "rankOf">;
+export type DrawnCoverPlan = Pick<SpriteCoverPlan, "drawCount" | "drawMeshes" | "drawBlends" | "drawGroups" | "drawDepths" | "drawCopies" | "drawCuts" | "cuts" | "rankOf">;
 
-const scenePlans = new WeakMap<Scene, DrawnCoverPlan>();
+/** Plans what the pass that draws `camera`'s view now covers; null for a view it plans nothing for. */
+export type CoverPlanner = (camera: Camera) => DrawnCoverPlan | null;
+
+const scenePlanners = new WeakMap<Scene, CoverPlanner>();
 
 /**
- * Gives `scene` a plan made before its frame is culled, which its passes read (`sceneCoverPlan`): the batcher's, which
- * draws covering sprites again on their own. Passes of a Scene without one plan from what they draw.
+ * Has `scene`'s passes ask `planner` for their plan (`sceneCoverPlanner`): the batcher's, which draws covering sprites
+ * again on their own. Each asks as it draws, since a cut is a place on screen: a Camera Shake, a Portal or a Pixel Art
+ * picture's own projection moves the camera after the frame's other preparation. Passes of a Scene without one plan from
+ * what they draw.
  */
-export function setSceneCoverPlan(scene: Scene, plan: DrawnCoverPlan | null): void {
-  if (plan) scenePlans.set(scene, plan);
-  else scenePlans.delete(scene);
+export function setSceneCoverPlanner(scene: Scene, planner: CoverPlanner | null): void {
+  if (planner) scenePlanners.set(scene, planner);
+  else scenePlanners.delete(scene);
 }
 
-export function sceneCoverPlan(scene: Scene): DrawnCoverPlan | undefined {
-  return scenePlans.get(scene);
+export function sceneCoverPlanner(scene: Scene): CoverPlanner | undefined {
+  return scenePlanners.get(scene);
 }

@@ -14,18 +14,20 @@ import type { OverlayLayoutEntry } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
+import { CameraShakeView } from "./camera-shake-view";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { createHeadlessEngine } from "./large-world";
 import { compileMaterialPlan } from "./material-compiler";
 import { applyEditorLayoutClips } from "./overlay-layout-render";
+import { beginProjectionOverscan, endProjectionOverscan } from "./pixel-art-overscan";
 import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
 import { drawOnlySeamlessArea, type SeamlessView } from "./seamless-view";
 import { applyAssignMesh, applySnapshotToScene, applySpriteLookCommand, createSnapshotSceneBinding, disposeSnapshotBinding } from "./snapshot-apply";
 import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
 import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
-import { sceneCoverPlan } from "./sprite-cover-order";
+import { sceneCoverPlanner, setSceneCoverPlanner } from "./sprite-cover-order";
 import { markWaterSurfaceMesh } from "./water-mesh-surface";
 import { batchedSpriteOf, ejectBatchedSprite, findWorldSpriteBatcher, setSceneWorldSpriteBatching, worldSpriteBatcher, worldSpriteBatchStats } from "./world-sprite-batcher";
 
@@ -106,8 +108,8 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   const frame = () => { engine.beginFrame(); try { graph.render(camera); } finally { engine.endFrame(); } };
   return {
     scene, camera, graph, fade, place, visuals, binding,
-    /** What a frame draws, in draw order, in `into`: each draw the visuals it holds. */
-    async draws(into: string[][] = []): Promise<string[][]> {
+    /** What a frame draws, in draw order, in `into`: each draw the visuals it holds. `noted` hears of each as it is made. */
+    async draws(into: string[][] = [], noted?: (names: string[]) => void): Promise<string[][]> {
       // The Null Engine decodes no image: each texture counts as loaded.
       for (const texture of engine.getLoadedTexturesCache()) texture.isReady = true;
       await graph.prepare(camera);
@@ -118,11 +120,48 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
       });
       const draws = into, render = Mesh.prototype.render;
       draws.length = 0;
-      const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { draws.push(members(this)); return render.apply(this, args); });
+      const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { const names = members(this); draws.push(names); noted?.(names); return render.apply(this, args); });
       try { frame(); } finally { spy.mockRestore(); }
       return draws;
     },
   };
+}
+
+/**
+ * Where the picture of a frame is not the one the order of Z-Order, Order in Layer and actor makes: each such point with
+ * what shows there and what should, an opaque Sprite and the see-through ones over it from the bottom up. Each draw counts
+ * with the clip and the view it was made with, at every fourth pixel of 1600 × 900. Sprites only.
+ */
+async function wrongPoints({ scene, visuals, draws }: ReturnType<typeof world>): Promise<Array<{ at: [number, number]; shows: string; should: string }>> {
+  const engine = scene.getEngine(), noted: Array<{ names: string[]; clip: number[] | null; view: Float64Array }> = [];
+  let clip: number[] | null = null;
+  await draws();
+  vi.spyOn(engine, "getRenderWidth").mockReturnValue(1600);
+  vi.spyOn(engine, "getRenderHeight").mockReturnValue(900);
+  vi.spyOn(engine, "enableScissor").mockImplementation((...area) => { clip = area; });
+  vi.spyOn(engine, "disableScissor").mockImplementation(() => { clip = null; });
+  const note = (names: string[]) => { noted.push({ names, clip, view: Float64Array.from(scene.getTransformMatrix().m) }); };
+  await draws([], note);
+  const named = new Map(visuals.map((visual) => [visual.name, visual]));
+  /** Whether `visual`, as `view` shows it, holds the middle of a pixel. */
+  const holds = ({ x = 0, y = 0, z = 0 }: Visual, m: Float64Array, px: number, py: number) => {
+    const across = (px + 0.5) / 800 - 1 - m[8]! * z - m[12]!, up = (py + 0.5) / 450 - 1 - m[9]! * z - m[13]!, det = m[0]! * m[5]! - m[4]! * m[1]!;
+    return Math.abs((across * m[5]! - up * m[4]!) / det - x) < 50 && Math.abs((up * m[0]! - across * m[1]!) / det - y) < 50;
+  };
+  const stack = (names: readonly string[]) => names.filter((_, index) => !names.slice(index + 1).some((name) => named.get(name)!.alpha === undefined)).join();
+  const right = [...visuals].sort((a, b) => (b.z ?? 0) - (a.z ?? 0) || (a.order ?? 0) - (b.order ?? 0) || (a.name < b.name ? -1 : 1));
+  const view = noted.at(-1)!.view, wrong: Array<{ at: [number, number]; shows: string; should: string }> = [];
+  for (let py = 0; py < 900; py += 4) for (let px = 0; px < 1600; px += 4) {
+    const shown: string[] = [];
+    for (const draw of noted) {
+      if (draw.clip && (px < draw.clip[0]! || py < draw.clip[1]! || px >= draw.clip[0]! + draw.clip[2]! || py >= draw.clip[1]! + draw.clip[3]!)) continue;
+      // A nearer opaque one holds its place against a later draw: the depth test.
+      for (const name of draw.names) if (holds(named.get(name)!, draw.view, px, py) && !shown.some((other) => named.get(other)!.alpha === undefined && (named.get(other)!.z ?? 0) < (named.get(name)!.z ?? 0))) shown.push(name);
+    }
+    const shows = stack(shown), should = stack(right.filter((visual) => holds(visual, view, px, py)).map(({ name }) => name));
+    if (shows !== should) wrong.push({ at: [px, py], shows, should });
+  }
+  return wrong;
 }
 
 /** A particle system at depth `z`, which notes its draw in `drawn`. */
@@ -233,6 +272,32 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     vi.spyOn(engine, "disableScissor").mockImplementation(() => { clips.push("end"); });
     expect((await draws()).flat()).toEqual(["b", "c", "d", "a", "b"]);
     expect(clips.slice(-2)).toEqual([[750, 400, 100, 100], "end"]);
+  });
+
+  it("is under what covers it at every pixel, wherever the camera goes before the frame is drawn", async () => {
+    const pile: Visual[] = [{ name: "shadow", x: 30, y: 20, alpha: 0.5 }, { name: "hero", order: 1 }, { name: "mist", order: -1, x: 60, alpha: 0.5 }, { name: "roof", order: 2, x: 90, y: 40 }, { name: "wall", z: 10, x: -20 }];
+    const still = world(batching, pile);
+    expect(await wrongPoints(still)).toEqual([]);
+    vi.restoreAllMocks();
+    // A Camera Shake, made after what the Sprites need: along both axes, then turned and zoomed too.
+    const shaken = new CameraShakeView(still.scene, () => still.camera);
+    for (const offset of [{ x: 10, y: -7, roll: 0, fov: 0 }, { x: -25, y: 4, roll: 6, fov: 8 }]) {
+      shaken.set({ z: 0, pitch: 0, yaw: 0, ...offset });
+      expect(await wrongPoints(still)).toEqual([]);
+      vi.restoreAllMocks();
+    }
+    shaken.set(null);
+    // A Portal moves the camera last of all before the draw.
+    const moved = still.scene.onBeforeRenderObservable.add(() => { still.camera.position.x = 37; });
+    still.scene.onAfterRenderObservable.add(() => { still.camera.position.x = 0; });
+    expect(await wrongPoints(still)).toEqual([]);
+    vi.restoreAllMocks();
+    still.scene.onBeforeRenderObservable.remove(moved);
+    // Pixel Art widens the view for the picture's own passes.
+    const { objects } = still.graph as unknown as { objects: FrameGraphObjectRendererTask };
+    objects.onBeforeTaskExecute.add(() => beginProjectionOverscan(still.camera, { shareX: 0.95, shareY: 0.9, aspect: 16 / 9 }));
+    objects.onAfterTaskExecute.add(() => endProjectionOverscan(still.camera));
+    expect(await wrongPoints(still)).toEqual([]);
   });
 
   it("keeps a pass that shades a part of its target to that part, before and after", async () => {
@@ -384,8 +449,8 @@ describe("the draws of batched Sprites with a see-through one among them", () =>
   it("keep their order in a view other than the one the plan is made for", async () => {
     const { scene, draws } = world(true, [{ name: "ghost", alpha: 0.5 }, { name: "cover", order: 1 }]);
     expect(seen(await draws())).toEqual(["ghost", "cover"]);
-    const other = new UniversalCamera("other", Vector3.Zero(), scene);
-    scene.onBeforeRenderObservable.add(() => { (sceneCoverPlan(scene) as { camera: Camera }).camera = other; });
+    const planner = sceneCoverPlanner(scene)!, other = new UniversalCamera("other", Vector3.Zero(), scene);
+    setSceneCoverPlanner(scene, () => planner(other));
     expect(seen(await draws())).toEqual(["cover", "ghost"]);
   });
 
@@ -417,8 +482,9 @@ describe("what the plan costs", () => {
       return root;
     };
     const roots = [...Array.from({ length: opaque }, (_, index) => add(index, opaque, 1, 1)), ...Array.from({ length: glass }, (_, index) => add(index * Math.floor(100 / Math.max(1, glass / 1)) || index, glass, 0.5, 0))];
-    batcher.flush();
-    return { ...game, batcher, roots, plan: sceneCoverPlan(game.scene) as unknown as { compared: number; drawCount: number } };
+    /** A frame's part of it: what the frame prepares, and the plan its pass asks for. */
+    const frame = () => { batcher.flush(); return sceneCoverPlanner(game.scene)!(game.camera) as unknown as { compared: number; drawCount: number }; };
+    return { ...game, batcher, roots, frame, plan: frame() };
   }
 
   it("is nothing with nothing see-through in view, and grows with both counts, not with one times the other", () => {
@@ -436,13 +502,13 @@ describe("what the plan costs", () => {
 
   it("allocates nothing in a frame, covered or not, still or moving", () => {
     const still = field(500, 0);
-    expect(allocatedBytesPerCall(() => still.batcher.flush())).toBeLessThan(8);
+    expect(allocatedBytesPerCall(still.frame)).toBeLessThan(8);
     dispose!();
     const game = field(500, 20);
     expect(game.plan.drawCount).toBeGreaterThan(1);
-    expect(allocatedBytesPerCall(() => game.batcher.flush())).toBeLessThan(8);
+    expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
     let step = 0;
     const moving = game.roots.at(-1)!;
-    expect(allocatedBytesPerCall(() => { step += 1; moving.position.x = (step % 40) * 10 - 200; game.batcher.flush(); })).toBeLessThan(64);
+    expect(allocatedBytesPerCall(() => { step += 1; moving.position.x = (step % 40) * 10 - 200; game.frame(); })).toBeLessThan(64);
   }, 60_000);
 });

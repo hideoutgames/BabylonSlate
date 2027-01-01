@@ -12,7 +12,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { drawAreaOf, intersectArea, setDrawArea, type TargetArea } from "./draw-area";
 import { endSortedPass, forgetWholePass, isPresortedPass, isRetiredQueueEntry, noteWholePass, renderOpaque, sceneDrawBatcher, type PassEnding } from "./draw-batching";
 import { FrameMap } from "@haptic/core";
-import { isSorted2DVisual, planeDepth, sceneCoverPlan, SpriteCoverPlan, type DrawnCoverPlan } from "./sprite-cover-order";
+import { isSorted2DVisual, planeDepth, sceneCoverPlanner, SpriteCoverPlan, type DrawnCoverPlan } from "./sprite-cover-order";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
 /**
@@ -187,15 +187,15 @@ class CoveredDraws {
     }
     if (!renderer.renderAlphaTestMeshes || !renderer.renderTransparentMeshes || customRenderFunction || manager.maintainStateBetweenFrames ||
       scene._activeMeshesFrozen || scene.useOrderIndependentTransparency) return;
-    const plan = sceneCoverPlan(scene) ?? this.plan(groups, scene.activeCamera);
-    if (!plan || plan.drawCount === 0 || plan.camera !== scene.activeCamera) return;
+    const camera = scene.activeCamera, planner = sceneCoverPlanner(scene), plan = camera && planner ? planner(camera) : this.plan(groups, camera);
+    if (!plan || plan.drawCount === 0) return;
     for (let index = 0; index < groups.length; index += 1) {
       const group = groups[index];
       if (group && !(group as unknown as GroupQueues)._empty) this.arrangeGroup(group, plan);
     }
   };
 
-  /** The plan of a Scene that makes none before its cull (an editor viewport, a Scene Layer): of what the pass draws. */
+  /** The plan of a Scene without a planner (an editor viewport, a Scene Layer): of what the pass draws. */
   private plan(groups: readonly (RenderingGroup | undefined)[], camera: Camera | null): SpriteCoverPlan | null {
     let sorted = false;
     for (let index = 0; !sorted && index < groups.length; index += 1) {

@@ -1,3 +1,4 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
@@ -48,7 +49,7 @@ import {
 } from "./sprite-batch-handle";
 import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
-import { isSorted2DVisual, setSceneCoverPlan, SpriteCoverPlan, type CoverVisual } from "./sprite-cover-order";
+import { isSorted2DVisual, setSceneCoverPlanner, SpriteCoverPlan, type CoverVisual, type DrawnCoverPlan } from "./sprite-cover-order";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
@@ -363,6 +364,9 @@ export class WorldSpriteBatcher {
   private readonly others: AbstractMesh[] = [];
   private readonly cover = new SpriteCoverPlan<Layer>(describeLayer);
   private coverPass = 0;
+  /** The camera of the frame last prepared, and whether a pass of it asked for the plan. */
+  private coverCamera: Camera | null = null;
+  private coverAsked = false;
   /** The batches that draw covering sprites once more, in the order they draw. */
   private readonly copies: SpriteBatch[] = [];
   /** Every batch made, drawing or pooled. */
@@ -396,7 +400,7 @@ export class WorldSpriteBatcher {
   constructor(scene: Scene) {
     ensureBatchedSpriteTextureHooks();
     this.scene = scene;
-    setSceneCoverPlan(scene, this.cover);
+    setSceneCoverPlanner(scene, this.coverPlan);
     this.last2DLighting = scene2DLighting(scene);
     // Registered normally (after `insertFirst` observers like `LayerImageAtlas.flush()`, and after `animVisibility.flush()`).
     this.beforeRenderObserver = scene.onBeforeRenderObservable.add(() => this.flush());
@@ -802,12 +806,35 @@ export class WorldSpriteBatcher {
     }
     queued.length = 0;
 
-    // Every row and box is this frame's now, and every bucket in order.
-    this.dropCopies(this.planCover() ? this.drawCovers() : 0);
+    this.uploadQueued();
+    // Every row and box is this frame's now, and every bucket in order, for the pass that plans by them.
+    this.coverCamera = scene.activeCamera;
+    if (!this.coverAsked) this.forgetCovers();
+    this.coverAsked = false;
+  }
 
+  private uploadQueued(): void {
     const batches = this.queuedBatches;
     for (let index = 0; index < batches.length; index += 1) this.upload(batches[index]!);
     batches.length = 0;
+  }
+
+  /**
+   * The plan of the Scene's own view, made as its pass draws, when nothing moves the camera any more; its copies hold for
+   * that view alone, so any other (a capture, a mirror) has none.
+   */
+  private readonly coverPlan = (camera: Camera): DrawnCoverPlan | null => {
+    if (this.disposed || camera !== this.coverCamera) return null;
+    this.coverAsked = true;
+    this.dropCopies(this.planCover(camera) ? this.drawCovers() : 0);
+    this.uploadQueued();
+    return this.cover;
+  };
+
+  /** No pass asked for a plan: none of its copies draws, and it names no mesh. */
+  private forgetCovers(): void {
+    this.cover.clear();
+    this.dropCopies(0);
   }
 
   dispose(): void {
@@ -831,7 +858,7 @@ export class WorldSpriteBatcher {
     this.copies.length = 0;
     this.others.length = 0;
     this.cover.clear();
-    setSceneCoverPlan(this.scene, null);
+    setSceneCoverPlanner(this.scene, null);
     this.freeNormal.length = 0;
     this.freeMirrored.length = 0;
     this.atlas?.dispose();
@@ -1022,9 +1049,9 @@ export class WorldSpriteBatcher {
   }
 
   /** Plans the draws of the see-through visuals in view that an opaque one covers; false when none is. */
-  private planCover(): boolean {
+  private planCover(camera: Camera): boolean {
     const { alone, cover, others } = this;
-    if (!this.hasSeeThrough() || !cover.begin(this.scene.activeCamera)) {
+    if (!this.hasSeeThrough() || !cover.begin(camera)) {
       cover.clear();
       return false;
     }
