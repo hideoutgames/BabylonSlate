@@ -466,12 +466,16 @@ export type StatsGraphSample = { scriptMs: number; physicsMs: number };
 /** The budget graph's size in its own units: a bar per sample, its budget line below the top so an overrun shows. */
 export const STATS_GRAPH = { samples: 52, step: 4, bar: 3, height: 24, budgetY: 6 } as const;
 export const STATS_GRAPH_WIDTH = STATS_GRAPH.samples * STATS_GRAPH.step - (STATS_GRAPH.step - STATS_GRAPH.bar);
-/** How often a visible Stats adds a sample to its graph. */
-export const STATS_GRAPH_INTERVAL_MS = STATS_COMMAND_INTERVAL_MS;
+/** The graph's samples and the tick of the last one. */
+export type StatsGraphHistory = { samples: readonly StatsGraphSample[]; ticks?: number };
 
-/** What the graph draws of `stats`: its slowest tick, since a single slow one is lost in the mean. */
-export function statsGraphSample({ worstTick, scriptMs, physicsMs }: Pick<GameStats, "worstTick" | "scriptMs" | "physicsMs">): StatsGraphSample {
-  return worstTick ?? { scriptMs, physicsMs };
+/**
+ * The history once `stats` arrived: with its slowest tick, since a single slow one is lost in the mean, and as it was
+ * when no tick ran since, as in a pause or for a frame rate sample.
+ */
+export function nextGraphHistory(history: StatsGraphHistory, { worstTick, scriptMs, physicsMs, ticks }: Pick<GameStats, "worstTick" | "scriptMs" | "physicsMs"> & { ticks?: number }): StatsGraphHistory {
+  if (ticks !== undefined && ticks === history.ticks) return history;
+  return { samples: withGraphSample(history.samples, worstTick ?? { scriptMs, physicsMs }), ticks };
 }
 
 /** The graph's samples with `next` added, the oldest dropped once it is full. */

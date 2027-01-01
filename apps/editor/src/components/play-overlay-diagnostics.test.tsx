@@ -216,6 +216,18 @@ it("keeps the FeatureTest probe current while Stats is hidden, without drawing i
   expect(playProbes.get(PLAY_PROBE_KEY)?.runtimeFps()).toBe(61);
 });
 
+it("draws every slow tick of the game in the Stats graph, also of two messages that arrive at once", async () => {
+  const { callbacks } = await openPlay();
+  const stats = (ticks: number, worst: number) => ({ fps: 60, scriptMs: 3, physicsMs: 1, publishMs: 0, frameId: ticks, ticks, frameIntervalMs: 1000 / 60, worstTick: { scriptMs: worst, physicsMs: 1 } });
+  act(() => callbacks.onStatHighlight?.("draws", true));
+  act(() => {
+    callbacks.onStats?.(stats(12, 30));
+    callbacks.onStats?.(stats(24, 4));
+  });
+  const graph = screen.getByTestId("stats-hud-graph");
+  expect([graph.dataset.samples, graph.querySelector("[data-over]") !== null]).toEqual(["2", true]);
+});
+
 it("does not re-render the overlay when a poll finds nothing new", async () => {
   const onRender = vi.fn();
   await openPlay(onRender);
