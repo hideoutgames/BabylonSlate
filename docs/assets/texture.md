@@ -41,7 +41,7 @@ Compression makes the smaller versions of an image that Materials draw at a dist
 
 A Texture that is not compressed, such as a Pixel Art one, and a Texture whose compression has not finished yet, average the numbers themselves too. Fine detail in them looks darker at a distance than in a compressed color Texture.
 
-Set **Mask** on an image that a [Texture Sample](../scripting/material/texture-sample.md) reads as **Data**. An image file imports as Albedo unless its name says otherwise, and a roughness map left on Albedo becomes rougher with distance than it should. A model's metallic-roughness, occlusion and specular strength images import as Mask and its normal maps as Normal. An image that the model also shows as a color stays Albedo.
+Set **Mask** on an image that a [Texture Sample](../scripting/material/texture-sample.md) reads as **Data**. An image file whose name ends in a word such as `rough`, `metal` or `ao` [imports as Mask](../editor/importing.md#textures); one named another way imports as Albedo, and a roughness map left on Albedo becomes rougher with distance than it should. A model's metallic-roughness, occlusion and specular strength images import as Mask and its normal maps as Normal. An image that the model also shows as a color stays Albedo.
 
 A Texture that was compressed by an earlier version of Haptic keeps its smaller versions until it is compressed again. To do that, change its **Compression Quality** and change it back.
 

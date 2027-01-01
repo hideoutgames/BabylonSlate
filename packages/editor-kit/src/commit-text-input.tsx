@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { FieldError } from "@haptic/ui/components/field";
 import { Input } from "@haptic/ui/components/input";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
 import { useDraftFlush } from "./text-draft";
 
@@ -23,7 +24,9 @@ export interface CommitTextInputProps {
  * A single-line text edited in place that applies once, on Enter, leaving the field or Save All; Escape restores.
  * After the edit the field shows `value` again, so text the caller refuses shows the stored text.
  */
-export function CommitTextInput({ value, onCommit, validate, id, className, placeholder, disabled, "aria-label": ariaLabel, "data-testid": testId }: CommitTextInputProps) {
+export function CommitTextInput({ value, onCommit, validate, id, className, placeholder, disabled: disabledByHost, "aria-label": ariaLabel, "data-testid": testId }: CommitTextInputProps) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();

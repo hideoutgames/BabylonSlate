@@ -484,7 +484,7 @@ label = "Door";
 spawnPoint = { x: 0, y: 1, z: 0 };
 ```
 
-- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**), with the type a graph Class's variable of the same type has (see [Types of variables and pins](#types-of-variables-and-pins)).
+- Graphs, the **Inspector** and save games see it under its name in Title Case (`health` is **Health**, `spawnPoint` is **Spawn Point**), where capitals you typed stay (`maxHP` is **Max HP**), with the type a graph Class's variable of the same type has (see [Types of variables and pins](#types-of-variables-and-pins)).
 - The starting value in the code is the default for every object of the class. A placed actor's or a [Code Component](../components/code-component.md)'s own value in the scene's **Inspector** replaces it for that one (**Reset** returns to the code's value), and a graph's **Set** changes it for one object.
 - Only field declarations are variables. Values you assign to `this.something` in the constructor or a method are the object's own state, not variables graphs or the **Inspector** see.
 - Fields whose name starts with `_` or `#`, and fields without a starting value, are private to the code.
@@ -819,7 +819,7 @@ export default class Scoreboard extends Actor {
 }
 ```
 
-- **The dispatcher** is the field's name in Title Case, as graphs show it (`died` is **Died**), and its inputs are the tuple's labels in Title Case (`killer` is **Killer**), typed as [Types of variables and pins](#types-of-variables-and-pins) says. A value without a label is named as a new input in the **Inspector** is: **NewInput**, **NewInput_1**… `new EventDispatcher()` with no type passes no values.
+- **The dispatcher** is the field's name in Title Case, as graphs show it (`died` is **Died**), and its inputs are the tuple's labels in Title Case (`killer` is **Killer**, `newHP` is **New HP**), typed as [Types of variables and pins](#types-of-variables-and-pins) says. An input with a label keeps its wires in graphs when you put the values in another order, and loses them when you rename its label. A value without a label is named as a new input in the **Inspector** is: **NewInput**, **NewInput_1**… `new EventDispatcher()` with no type passes no values.
 - **It is no variable**: graphs, the **Inspector** and save games do not list it, and it cannot be assigned. Graphs **Call**, **Bind**, **Unbind** and **Assign** it on the class's objects and add an event for it, as for a graph Class's dispatcher, and a graph Class or Code class extending the class inherits it.
 - **Only a public field of each object** declares one. A static or private field, a field typed `EventDispatcher` with another starting value, a type that is not a tuple written in the field, an optional or rest value, and `new EventDispatcher` anywhere else are errors. A class whose objects no other code holds (a Function Library, a Debug Command, an Editor Utility Object, a Behaviour Tree node) cannot have one.
 - **Names**: a child class cannot declare a field named like a dispatcher its Code parent has, `override` on a dispatcher is an error, and a dispatcher named like a member of the Parent is an error, as for any [field](#override).

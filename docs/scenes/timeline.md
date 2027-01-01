@@ -57,7 +57,7 @@ A track follows a Class variable through a rename, so renaming the variable keep
 The ruler above the tracks shows seconds, and frames when you zoom in. The playhead marks the current time, and each track shows its value there.
 
 - Drag along the ruler to move the playhead. With the ruler focused, the arrow keys step one frame and <kbd>Home</kbd> and <kbd>End</kbd> go to the start and end.
-- Tap the diamond at the end of a track's row to set a key at the playhead with the value shown; tap it again to remove that key. **Set Key** (<kbd>K</kbd>) keys the selected track, or every track of the selected actor.
+- Tap the diamond at the end of a track's row to set a key at the playhead with the value shown; tap it again to remove that key. **Set Key** (<kbd>K</kbd>) keys the selected track, every track of the selected actor, or the tracks of the selected keys: whichever you chose last.
 - **Previous Key** (<kbd>[</kbd>) and **Next Key** (<kbd>]</kbd>), and the buttons beside **Play**, move the playhead to the nearest key.
 - Tap a key to select it; <kbd>Shift</kbd> adds to the selection and <kbd>Ctrl</kbd> or <kbd>Command</kbd> toggles a key. Drag across empty space to select the keys inside, or on a touch screen hold, then drag. The empty space below the last track counts, so you can start a selection there. A key on an actor's row stands for all of that actor's keys at that time.
 - Drag selected keys to move them. With **Snap to Frames** on, they land on whole frames; hold <kbd>Alt</kbd> to place them between frames. A key moved onto another key replaces it, and keys stay within the clip.
@@ -66,7 +66,7 @@ The ruler above the tracks shows seconds, and frames when you zoom in. The playh
 - Right-click empty space, or hold a finger on it and lift it without dragging, for **Paste**, which pastes the copied keys at the playhead.
 - <kbd>Ctrl</kbd>+scroll or <kbd>Command</kbd>+scroll, or a pinch, zooms the time scale; <kbd>Shift</kbd>+scroll pans it, and **Zoom to Fit** shows the whole clip again. On a touch screen, drag empty space to scroll the tracks.
 - The row at the bottom of the **Timeline** pans and zooms the time scale too. **Zoom Out** and **Zoom In** zoom around the playhead, beside the zoom as a percentage of the whole clip. Under the tracks, drag the scroll bar's handle to move along the clip, drag either end of the handle to zoom, or tap beside the handle to move it there.
-- Drag the clip's end on the ruler, where the hatching starts, to change its **Length**.
+- Drag the clip's end on the ruler, where the hatching starts, to change its **Length**. Keys past the new end stay with the clip: they come back when you make it longer, and the value still moves towards the next of them until the clip ends.
 
 Keys are drawn by how the value moves to the next key: a circle eases smoothly (**Auto**), a diamond moves in a straight line (**Linear**), a square holds until the next key (**Constant**), and an hourglass follows an easing curve. True or false values, whole numbers, text, enums and assets always hold. Color tracks show their colors across the clip.
 
@@ -127,7 +127,7 @@ In Play and in a build, each clip plays on the actors of its Scene or Scene Laye
 - With **Auto Play** on, the clip starts on the first step after its Scene or layer begins play, so its script's **Begin Play** runs first. Otherwise a script starts it.
 - **Play Rate** sets the speed: 2 plays twice as fast.
 - **Loop Mode**: **Once** stops at the end, **Loop** starts over and **Ping Pong** turns around at each end.
-- **When Finished** applies when a **Once** clip reaches its end: **Keep State** leaves the last values, and **Restore State** puts every animated property back as it was when the clip started playing.
+- **When Finished** applies when a **Once** clip reaches its end: **Keep State** leaves the last values, and **Restore State** puts every animated property back as it was when the clip started playing. A clip that **Stop Timeline Clip** or **Set Timeline Clip Position** moved before that puts back what was there before it first touched the property, unless the game changed it since. A pause does not count as a new start.
 - Clips follow the game's time, so they pause with the game. Muted tracks do not play, and **Location**, **Rotation** and **Scale** are relative to the actor's parent.
 
 A clip moves before actors tick, so an actor's **Tick** sees the clip's values for that step and can override them.

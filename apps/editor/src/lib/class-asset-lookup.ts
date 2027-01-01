@@ -105,8 +105,8 @@ export function knownClassLookup(assets: Iterable<AssetClassCatalogEntry>): (cla
 }
 
 /**
- * The name other Code writes a Code asset's class by: the one its source declares (its saved `codeClassName`), else, as
- * in one never edited since New Asset made it, the one New Asset declared.
+ * The name other Code writes a Code asset's class by: the one its source declares (its header's `codeClassName`), else,
+ * in one whose source declares none, the one New Asset would write.
  */
 export function codeClassNameFromAsset(asset: ClassAssetRef): string {
   const saved = asset.header.payload?.codeClassName;

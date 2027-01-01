@@ -821,6 +821,55 @@ describe("runtime navmesh import and crowd", () => {
       ]);
     });
 
+    it("warns once per actor beyond the 128 Nav Agents that can walk at once", async () => {
+      const walkers = Array.from({ length: 129 }, (_, i) => hero(`Walker ${i}`, true));
+      const { commands } = await play(walkers, bytes, undefined, 2);
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.too_many_agents [nav-scene] Move to: "Walker 128" does not move because the scene already has 128 Nav Agents, the most that can walk at once.',
+      ]);
+    });
+
+    it.each(["graph", "Behaviour Tree"] as const)("fails a %s's Move to of a 129th agent with a Dynamic Rigid Body, which walks by its body", async (who) => {
+      const commands: CommandMessage[] = [];
+      const fell = { results: [] as unknown[] };
+      (globalThis as { __fell?: unknown }).__fell = fell;
+      const last = createActor("last", "Last", { classId: "Last", components: [
+        { id: "nav", classId: "NavAgentComponent", properties: {} },
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0 } }, { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 20 } } },
+        ...(who === "graph" ? [] : [{ id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } }]),
+      ] });
+      const task = (id: string, classId: string, properties: Record<string, unknown> = {}) => ({ id, kind: "task" as const, classId, children: [], decorators: [], services: [], properties });
+      const runtime = createInProcessRuntime({
+        seed: 1, physicsWorld: "3d", onCommand: (command) => commands.push(command), playSceneGuid: "nav-scene",
+        // The task that a failed Move to leads to.
+        behaviourTrees: { "tree-1": { name: "Patrol", rootId: "root", blackboardGuid: null, nodes: [
+          { ...task("root", "bt.composite.selector"), kind: "selector" as const, children: ["move", "told"] }, task("move", "BTTask_MoveTo", { destination: { x: 4 * M, y: 0, z: 0 } }), task("told", "Told"),
+        ] } },
+        playScene: { name: "Nav", viewportMode: "3d", settings: { ...createDefaultSceneSettings(), physicsWorld: "3d" }, folders: [], actors: [...Array.from({ length: 128 }, (_, i) => hero(`Walker ${i}`, true)), last] },
+      });
+      await runtime.loadScripts([
+        { assetGuid: "last-script", classId: "Last", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "go", event: "go", isAsync: true }],
+          source: `export async function go(ctx) { globalThis.__fell.results.push(await ctx.waitMoveTo(ctx.moveTo(ctx.self, { x: ${4 * M}, y: 0, z: 0 }, true))); }` },
+        { assetGuid: "told-script", classId: "Told", parentClassId: "BTTask", anchors: [], entryPoints: [{ name: "act", event: "onActivate", isAsync: false }],
+          source: `export function act() { globalThis.__fell.results.push("Failed"); }` },
+      ]);
+      await runtime.loadNavMesh(bytes);
+      await runtime.loadPhysics();
+      await runtime.realizePlayWorld();
+      runtime.start();
+      try {
+        // Every other agent has its place by the first tick.
+        runtime.tick();
+        if (who === "graph") runtime.invokeScriptEvent("Last", "go", runtime.getWorld().findActor("last")!, {});
+        for (let i = 0; i < 4; i += 1) { runtime.tick(); await Promise.resolve(); }
+        expect(fell.results[0]).toBe("Failed");
+        expect(navigationReport(commands)).toEqual([
+          'warning nav.too_many_agents [nav-scene] Move to: "Last" does not move because the scene already has 128 Nav Agents, the most that can walk at once.',
+        ]);
+      } finally { runtime.stop(); }
+    });
+
     it("warns once when no route connects the actor's part of the NavMesh to the destination", async () => {
       const { commands } = await play([hero("Walker", true, -6 * M)], islands, { x: 6 * M, z: 0 });
 

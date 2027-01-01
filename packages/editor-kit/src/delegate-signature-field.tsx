@@ -1,6 +1,7 @@
 import type { DelegateSignatureType } from "@haptic/core";
 import { Button } from "@haptic/ui/components/button";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
+import { useEditorReadOnly } from "./editor-read-only";
 import { SearchDropdown } from "./search-dropdown";
 import { TypeColorMark } from "./type-color-mark";
 import { pinPickerColorVar } from "./pin-types";
@@ -58,7 +59,7 @@ export function DelegateSignatureField({
   entries,
   value,
   onChange,
-  disabled = false,
+  disabled: disabledByHost = false,
   id,
   "data-testid": testId = "delegate-signature",
 }: {
@@ -69,6 +70,8 @@ export function DelegateSignatureField({
   id?: string;
   "data-testid"?: string;
 }) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   return (
     <Field className="min-w-32 flex-1">
       <FieldLabel htmlFor={id}>Signature</FieldLabel>

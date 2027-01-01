@@ -104,7 +104,7 @@ New assets are named after their source. If an asset of the same type in the fol
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
-A `-`, `.` or space works in place of `_`, and case does not matter, so `Rock_albedo`, `Rock_Normal` and `rock-rough` make one Material named `Rock`. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used.
+A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`. [Import](importing.md#textures) picks each Texture's **Usage** by the same rule. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
 
 ## New folders
 
