@@ -435,6 +435,22 @@ describe("Scene Layer draw batching", () => {
     scissor.mockRestore();
   });
 
+  /** A prepared layer of `count` quads at rest. */
+  async function resting(count: number) {
+    const context = host();
+    for (let index = 0; index < count; index += 1) quad(context.scene, `quad${index}`, index % 30 - 15, Math.floor(index / 30) * 2 - 8);
+    await context.compositor.prepare("hud", () => {});
+    layerDraws(context.engine, context.compositor, 40);
+    return context;
+  }
+
+  it("gives its Scene no camera list in a frame, every method of which Babylon would wrap and unwrap", async () => {
+    const { engine, compositor, scene } = await resting(4);
+    const lists = vi.spyOn(scene, "activeCameras", "set");
+    layerDraws(engine, compositor, 3);
+    expect(lists.mock.calls.filter(([list]) => list)).toEqual([]);
+  });
+
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
     // A list's rows scrolled out of its box, and one off the target.
     const context = host();
