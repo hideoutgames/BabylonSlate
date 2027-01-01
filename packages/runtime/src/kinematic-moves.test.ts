@@ -277,6 +277,24 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     } finally { game.runtime.stop(); }
   });
 
+  // A Movement event runs inside the physics step: the body it moves goes there in that step and stays.
+  it.each([[0.37, 0], [1, 0], [0.37, 1.13], [-0.83, 0.71], [1.5, -0.25]])("goes where a Movement event moves it, by %f and %f m, and no further", async (x, y) => {
+    const hero = createActor("hero", "hero", { classId: "Hero", transform: { position: [0, 1.2 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "walk", classId: "MovementComponent", properties: {} }] as SerializedComponent[] });
+    const landed: CompiledScript = { assetGuid: "Hero", classId: "Hero", parentClassId: "Actor", anchors: [],
+      entryPoints: [{ name: "landed", event: "onMovementLanded", isAsync: false, componentId: "walk" }],
+      source: `export function landed(ctx) { const lift = ctx.getAllActorsOfClass("Mover")[0], p = lift.transform.position; ctx.setActorLocation(lift, { x: p.x + ${x * M}, y: p.y + ${y * M}, z: p.z }); }` };
+    const game = await play(kind, [block("floor", kind, [0, -0.5], "static", [5, 0.5]), hero, block("lift", kind, [20, 0], "kinematic", [1, 0.1], { classId: "Mover" })], [landed, moving("")], 60);
+    try {
+      const places = new Set<string>();
+      const inMetres = ({ x: atX, y: atY }: { x: number; y: number }) => `${(atX / M).toFixed(4)}, ${(atY / M).toFixed(4)}`;
+      game.run(2, () => places.add(inMetres(game.place("lift"))));
+      expect([...places]).toEqual(["20.0000, 0.0000", inMetres({ x: (20 + x) * M, y: y * M })]);
+      expect(inMetres(game.runtime.getWorld().findActor("lift")!.transform.position)).toBe(inMetres({ x: (20 + x) * M, y: y * M }));
+      const { linear } = game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!;
+      expect(Math.hypot(linear.x, linear.y, linear.z)).toBeCloseTo(0, 3);
+    } finally { game.runtime.stop(); }
+  });
+
   // At 20 frames a second the lift passes 10 cm a frame: a range that ran ahead of it and back would find the crate twice.
   // A trace or a character makes physics look at it where it goes before the step takes it there.
   it.each([[20, ""], [30, ""], [60, ""], [20, "trace"], [60, "trace"], [20, "character"], [60, "character"]])("begins and ends each overlap of a trigger attached to it once at %i frames a second %s", async (fps, seen) => {

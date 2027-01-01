@@ -996,6 +996,9 @@ export class PhysicsWorldSync {
         if (!this.backend.readBodyTransform(bodyId, to.transform) || this.outrunsStep(origin.transform, to.transform)) continue;
         back.push(origin);
         on.push(to);
+        // The flush that put it there left the next pass nothing to do, but now it arrives with a speed to be stopped.
+        const target = this.kinematicTargets.get(actor.guid);
+        if (target) target.settleTicks = 1;
       }
       this.kinematicOrigins.clear();
       this.placeAll(back);
