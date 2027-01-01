@@ -70,6 +70,36 @@ One detail: a sound that the new Scene plays as it begins is held until the next
 
 # 3. Components begin before their actor
 
-Not begun.
+**State: done and can be reviewed.** Branch `agent/begin-play-order-s15y`, head `ee68c376af`, two commits.
+
+**What happens now:** an actor's components begin play in their order, then the actor, then the next actor. This holds at the start, after Change Scene, for a level that streams in, in a Scene Layer, and for a spawned actor, also one whose deferred spawn is finished.
+
+**What Unreal does** (from what I know of its source, which I could not open here):
+
+| Moment | Unreal | Here |
+| --- | --- | --- |
+| Begin Play | An actor begins its components first, then runs its own event | The same now |
+| An attached actor | An actor of its own, which begins in its place in the level | The same. There is no Child Actor Component here, which Unreal begins with the components |
+| End Play | The mirror: the actor's event first, then its components | Actors have no End Play event here |
+| Destroyed | The actor's Event Destroyed comes after its components' End Play | **Unchanged:** the components' Event Destroyed, then the actor's |
+
+So there was nothing to turn around at the end. A test holds that order now.
+
+**Left as it was:** Event Tick and Event Physics Tick run the actor before its components, as their pages say. Global Events still reach an actor before its components, and each of them before the first Begin Play of its load.
+
+**Shipped graphs that changed: none.** I read every starter and the Feature Test. Three component Classes there begin play: `FT_ScriptPulseComponent`, `FT_CodeSpin` and `FT_CodeInput`. None uses what its actor sets up. The Feature Test's own test and its browser smoke test pass.
+
+**Tests:** seven in `packages/runtime/src/begin-play-order.test.ts`. Six failed first, and the seventh holds the order at the end. Of all tests of the runtime and the object model, three held the old order and hold the new one: a Scene's order, an interface called on a component, and the World's hooks. The browser test `e2e/hosts-begin-play-order.spec.ts` covers the five cases in all four hosts. It failed first, and passed 5 of 5 runs in a row after.
+
+**Pages:** Event Begin Play, Event On Scene Actor Spawned, and the object model reference.
+
+| Check at `ee68c376af` | Result |
+| --- | --- |
+| All tests of the runtime | 284 files, 4,209 passed, 31 skipped |
+| Eleven more packages, or the parts of them that concern games | 380 files, 6,087 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 160 files, 2,537 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: this one, the Feature Test, Simulation, streaming, saves, Scene Layers, Mouse look | 21 passed, none failed, 1 did not run: the 20 Simulations in a row |
+| Types of both packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 Skills used: writing-tests, wait-efficiently.
