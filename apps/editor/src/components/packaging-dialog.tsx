@@ -23,6 +23,7 @@ import { useAppSettings } from "../context/app-settings-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useProjectState, useRegistryState, useSaveState } from "../context/document-context";
 import { useAndroidPackaging } from "../lib/android-packaging";
+import { startupSceneAdvice } from "../lib/startup-scene-advice";
 import { groupsFollowingDevice, loweredResolutionScale, qualityGroupList, qualityLevelName } from "../lib/device-render-settings";
 import { unsavedWorkLabels } from "../lib/dirty-document-prompts";
 import { packagingTargets, type PackagingTarget } from "../lib/packaging-targets";
@@ -423,8 +424,8 @@ export function PackagingDialog({
                 ) : null}
                 {!startupScene ? (
                   <Alert data-testid="packaging-startup-scene">
-                    <AlertTitle>Set a Startup Scene</AlertTitle>
-                    <AlertDescription>Packaged games start there.</AlertDescription>
+                    <AlertTitle>{startupGuid ? "Startup Scene Missing" : "Set a Startup Scene"}</AlertTitle>
+                    <AlertDescription>{startupGuid ? startupSceneAdvice(startupGuid) : "Packaged games start there."}</AlertDescription>
                     <AlertAction>
                       <Button variant="outline" size="sm" onClick={() => onOpenProjectSettings("game")}>
                         Game Settings

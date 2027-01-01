@@ -314,8 +314,11 @@ export function findAssetReference(payload: Json, guid: string, className = fals
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined)) as PlayAssetReferenceLocation;
 }
 
-/** The Project Settings row that names a root of Play or an export, when one does. */
-export function projectSettingNaming(project: ProjectDocument, guid: string): { label: string; what: string } | null {
+/**
+ * The Project Settings row that names a root of Play or an export, when one does. `lutShown`: the project or a Scene of
+ * the game has Color Grading on with the project's LUT, without which that row means nothing.
+ */
+export function projectSettingNaming(project: ProjectDocument, guid: string, lutShown = true): { label: string; what: string } | null {
   const { settings } = project;
   if (settings.startupSceneGuid === guid) return { label: "Startup Scene", what: "an asset" };
   if (settings.gameInstanceClass === guid) return { label: "Game Instance", what: "a Class" };
@@ -323,7 +326,7 @@ export function projectSettingNaming(project: ProjectDocument, guid: string): { 
   if (settings.fonts.defaultFontGuid === guid) return { label: "Default Font", what: "an asset" };
   if (settings.saveGame.definitionGuid === guid) return { label: "Default Definition", what: "an asset" };
   // Also with the project's Color Grading off: a Scene that turns it on takes the project's LUT.
-  if (settings.render.effects?.colorGrading.lutTextureGuid === guid) return { label: "LUT Texture", what: "an asset" };
+  if (lutShown && settings.render.effects?.colorGrading.lutTextureGuid === guid) return { label: "LUT Texture", what: "an asset" };
   if (sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack).includes(guid))
     return { label: "Scene Layer Post-Processing", what: "an asset" };
   return null;
