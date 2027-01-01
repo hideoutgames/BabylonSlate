@@ -52,7 +52,7 @@ The defaults below are the Medium level, which every device starts with.
 | **Directional Map Size** | 2048 | Resolution per cascade, 256 to 8192. 8192 needs a 1 GiB shadow map; see [8192 directional maps](#8192-directional-maps). |
 | **First Cascade Detail** | Map Size | **Map Size** or **Twice Map Size**: the resolution of the cascade nearest the camera. See [First cascade detail](#first-cascade-detail). |
 | **Shadow Cascades** | 4 | Splits directional coverage, 1 to 4, to keep detail near the camera. |
-| **Shadow Filter Quality** | Medium | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost, most of it only where a shadow has an edge. Edges keep the same softness in the world near and far, except where far shadows have too little detail for it. Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
+| **Shadow Filter Quality** | Medium | Low, Medium or High. **Low** blends edges over about 3 shadow-map texels, the narrowest smooth edge. **Medium** blends them over about 5 and **High** over about 7, for softer, wider edges at a higher GPU cost, most of it only where a shadow has an edge. Edges keep the same softness in the world near the camera and grow softer with distance, as far shadows have less detail ([how cascades split the distance](#how-cascades-split-the-distance)). Water always takes Low's edge, without Contact Hardening: on its moving surface a wider edge barely shows, and it would cost up to four times the shadow reads over the whole surface. |
 | **Screen-Space Shadows** | Off | **Off**, **Low**, **Medium** or **High**. Adds the sun's small contact shadows the shadow map misses, near the camera. See [Screen-Space Shadows](#screen-space-shadows). |
 | **Reflection Shadows** | Off | Mirrors and planar water reflections show the directional light's shadow, at the cost of a directional shadow render for each reflection that draws. See [Shadows in reflections](#shadows-in-reflections). |
 | **Local Shadow Budget Mode** | Auto | **Auto** follows the quality level. **Manual** sets an upper limit. |
@@ -106,9 +106,22 @@ At a larger map size the first cascade keeps the map size: twice would leave no 
 
 ### How cascades split the distance
 
-Cascades get longer with distance: the first ends 6 to 8 metres from the camera, and each next one is a few times longer, up to **Shadow Distance**. Shadows close to the camera are sharp enough to look at from arm's length, and the far end keeps its detail. Shadows at some middle distances can be slightly softer than an even split would draw them.
+Cascades get longer with distance: the first ends 8 to 11 metres from the camera, the second 17 to 28 metres, and each next one is a few times longer, up to **Shadow Distance**. Shadows close to the camera are sharp enough to look at from arm's length, and the far end keeps its detail.
 
-When the camera's far clip is short, and for orthographic cameras, cascades split the distance more evenly.
+| Level | First cascade ends (m) | Second | Third | Fourth |
+| --- | --- | --- | --- | --- |
+| Low | 8.7 | 22 | 80 | |
+| Medium | 8.5 | 17.3 | 51 | 150 |
+| High | 9.7 | 22.4 | 74.8 | 250 |
+| Ultra | 10.9 | 28.3 | 106 | 400 |
+
+Each next cascade has less detail, so shadows change where one hands over to the next. To make that hard to see as the camera moves, edges soften gradually as a cascade nears its end (from 7.2 metres on for Medium's first) toward the softness of the next one, and over the last tenth of a cascade's length the two are mixed along those edges. That keeps shadows even across the first border, with no jump in sharpness. In exchange, edges are softer within about 5 metres of the camera, as the first cascade reaches farther, and over the last metre or two before the second border. The extra shadow reads cost some GPU time, most where a border fills the picture, as when the camera looks straight down from about that far up. Where the next cascade has far less detail, the change is softened but can still be seen: past Medium's second cascade, 17 metres away, a shadow's edge is up to three times as wide as just before it. High's third changes about as much, and Ultra's second, 28 metres away, more. Over the stretch where two such cascades are mixed, the wider edge fades in. With **Low** shadow filter quality or **Contact Hardening (PCSS)**, and on water, the two are mixed without the softening. In CEL the shadow's hard edge passes from one to the next the same way.
+
+Cascades split the distance more evenly in three cases:
+
+- The **Shadow Distance**, or the distance the camera sees to, is short for the number of cascades. Low's 80 metres is.
+- The camera's field of view is narrow.
+- The camera is orthographic.
 
 With **Contact Hardening (PCSS)**, the sun's penumbrae near the camera are narrower than with an even split, because each texel covers less ground.
 
