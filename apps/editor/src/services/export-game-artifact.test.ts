@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, resolveRenderSettings, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
@@ -87,7 +87,7 @@ describe("exportProjectGameArtifact Scalability", () => {
 });
 
 describe("a project's settings in a package and a Preview Build", () => {
-  /** What Play takes straight from the settings (`PlayOverlay`), by its name in the package's manifest. */
+  /** The 20 game settings compared here, which `PlayOverlay` takes as they are, by their names in the package's manifest. */
   const gameSettings = (settings: ProjectSettings) => ({
     playFrameCap: settings.playFrameCap, garbageCollectionIntervalSeconds: settings.garbageCollectionIntervalSeconds,
     physicsRate: settings.physics.physicsRate, maxPhysicsStepsPerFrame: settings.physics.maxPhysicsStepsPerFrame, collisionPresets: settings.physics.collisionPresets,
@@ -99,8 +99,8 @@ describe("a project's settings in a package and a Preview Build", () => {
     ...(settings.infiniteLoopDetection === undefined ? {} : { infiniteLoopDetection: settings.infiniteLoopDetection, loopCount: settings.loopCount }),
   });
 
-  it.each([["a package", false], ["a Preview Build", true]])("reach %s as Play has them, each at another value than its default", async (_name, previewBuild) => {
-    const project = createEmptyProject("Settings"), { settings } = project, before = structuredClone(gameSettings(settings));
+  it.each([["a package", false], ["a Preview Build", true]])("for the frame cap, physics, 2D, audio, touch, palettes, fonts, focus, loop detection and rendering reach %s with the values Play takes, each but the Scene Layers' Post Process stack other than its default", async (_name, previewBuild) => {
+    const project = createEmptyProject("Settings"), { settings } = project, before = structuredClone(gameSettings(settings)), plain = structuredClone(settings.render);
     settings.startupSceneGuid = "scene";
     settings.exportPresets = [{ ...defaultExportPreset(), bundleDebugger: true }];
     settings.playFrameCap = 30;
@@ -112,8 +112,13 @@ describe("a project's settings in a package and a Preview Build", () => {
     settings.colorPalettes = [{ id: "ui", name: "UI", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }];
     settings.focusNavigation = { ...settings.focusNavigation, enabled: !settings.focusNavigation.enabled, repeatDelay: 0.9, wrap: !settings.focusNavigation.wrap };
     settings.fonts.globalFallback = "serif";
-    settings.infiniteLoopDetection = true;
+    settings.infiniteLoopDetection = false;
     settings.loopCount = 1234;
+    settings.render = {
+      ...plain, mode: "cel", customResolution: !plain.customResolution, width: 800, height: 450, blackBars: !plain.blackBars, upscaling: "pixelated",
+      nativeResolutionSceneLayers: !plain.nativeResolutionSceneLayers, largeWorldRendering: !plain.largeWorldRendering, occlusionCulling: !plain.occlusionCulling,
+      environmentLighting: { ...plain.environmentLighting!, intensity: 0.3 }, effects: { ...plain.effects!, contrast: 1.7 }, antiAliasing: { method: "fxaa" },
+    };
     const scene = createDefaultScene("3d"), assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
     const result = await exportProjectGameArtifact({
       guid: "project-guid", plugins: [], registry: registryOf(assets), extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
@@ -125,7 +130,10 @@ describe("a project's settings in a package and a Preview Build", () => {
     if (!result.ok) throw new Error(result.error);
     const manifest = parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!));
     expect(manifest).toMatchObject(gameSettings(settings));
-    for (const [name, value] of Object.entries(gameSettings(settings))) if (!["sceneLayerPostProcessStack", "infiniteLoopDetection"].includes(name)) expect([name, value]).not.toEqual([name, before[name as keyof typeof before]]);
+    // `useRenderSettings` gives Play the same.
+    expect(manifest.render).toEqual(resolveRenderSettings(settings.render, defaultScalabilitySettings()));
+    for (const name of ["mode", "customResolution", "width", "height", "blackBars", "upscaling", "nativeResolutionSceneLayers", "largeWorldRendering", "occlusionCulling", "environmentLighting", "effects", "antiAliasing"] as const) expect([name, manifest.render[name]]).not.toEqual([name, plain[name]]);
+    for (const [name, value] of Object.entries(gameSettings(settings))) if (name !== "sceneLayerPostProcessStack") expect([name, value]).not.toEqual([name, before[name as keyof typeof before]]);
   });
 });
 
