@@ -401,7 +401,13 @@ To keep taps and keys away from the game while a menu is open, or away from the 
 
 **Project Settings > Focus Navigation** turns the system on or off and sets **Navigation Input** (an Input Axis), **Activate Input** (an Input Action), **Repeat Delay** (0.4 s), **Repeat Interval** (0.1 s) and **Wrap Navigation**. The two repeat times are real seconds, whatever the game's Time Dilation. Without inputs, the arrow keys, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, the D-pad and the left stick move focus, and <kbd>Enter</kbd>, <kbd>Space</kbd> or the bottom face button activates.
 
-While nothing has the focus, <kbd>Enter</kbd>, <kbd>Space</kbd> and the bottom face button do nothing on a layer, so a jump with <kbd>Space</kbd> never clicks a button of the HUD. The first arrow key, D-pad press or stick movement gives the focus: to the element with **Initial Focus**, else to the topmost one. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> only move a focus that is there. To open a menu ready for the keyboard and gamepad, turn **Initial Focus** on for its first element, or call **Set Focus** as you open it. With a **Navigation Input** of your own, its first movement gives the focus.
+While nothing has the focus, none of these keys and buttons does anything on a layer: a direction only moves a focus that is there, also with a **Navigation Input** of your own. So a player who walks and jumps under a HUD never clicks a button of it. An element gets the focus in one of these ways:
+
+- **Initial Focus**, as its layer becomes active, or the **Set Focus** function. Use one of the two for every menu: without it, a gamepad cannot reach the menu.
+- A click or tap on the element. It keeps the focus afterwards, so the next <kbd>Space</kbd> or <kbd>Enter</kbd> clicks a HUD button again. To prevent that, turn off **Focus Enabled** on the button, or call **Clear Focus** in its [Event On Click](../scripting/class/event-on-click.md).
+- <kbd>Tab</kbd>.
+
+When the element with the focus is turned off, hidden or destroyed, nothing has the focus. Call **Set Focus** on another element if the menu stays open.
 
 <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through the elements in order, so the game does not receive <kbd>Tab</kbd> while a layer shows an element that can take focus. At any other time you can bind it like any other key.
 

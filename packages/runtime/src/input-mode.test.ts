@@ -255,8 +255,8 @@ describe("Set Input Mode", () => {
     const run = await play();
     try {
       run.step();
-      // Focus navigation's first direction gives the button focus; a pointer press and hover hold it down.
-      run.step({ kind: "key", code: "ArrowDown", phase: "down" }, { kind: "key", code: "ArrowDown", phase: "up" });
+      // Tab gives the button focus; a pointer press and hover hold it down.
+      run.runtime.applySceneLayerFocusNavigate(false);
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onMouseEnter" });
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onPressStart" });
       run.step();
@@ -269,7 +269,7 @@ describe("Set Input Mode", () => {
       expect(run.lines()).toEqual([]);
       expect([run.button.getVariable("focused"), run.button.getVariable("hovered"), run.button.getVariable("pressed")]).toEqual([false, false, false]);
       // Nothing gives the controls input back while Scene Only lasts: navigation or pointer events.
-      run.step({ kind: "key", code: "ArrowDown", phase: "down" }, { kind: "key", code: "ArrowDown", phase: "up" });
+      run.runtime.applySceneLayerFocusNavigate(false);
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onPressStart" });
       run.step(space("up"));
       run.step(space("down"));
@@ -277,19 +277,16 @@ describe("Set Input Mode", () => {
       expect(run.lines()).toEqual(["scene:released", "layer:released", "scene:started", "layer:started"]);
       run.poll();
       expect(run.lines()).toEqual(["scene-poll:true", "layer-poll:true"]);
-      // A direction held when Scene Only ends does not navigate until it is pressed again.
-      const arrow = (phase: "down" | "up") => ({ kind: "key", code: "ArrowDown", phase });
-      run.step(arrow("down"));
+      // Space, Activate's default, is held as Scene Only ends: it presses nothing until it is pressed again.
       run.call("Both");
       run.step();
+      expect(run.button.getVariable("focused")).toBe(false);
+      run.runtime.applySceneLayerFocusNavigate(false);
       run.step();
-      expect(run.button.getVariable("focused")).toBe(false);
-      // Space, Activate's default, is still held too: both must be released.
-      run.step(arrow("up"));
-      expect(run.button.getVariable("focused")).toBe(false);
+      expect([run.button.getVariable("focused"), run.button.getVariable("pressed")]).toEqual([true, false]);
       run.step(space("up"));
-      run.step(arrow("down"), arrow("up"));
-      expect(run.button.getVariable("focused")).toBe(true);
+      run.step(space("down"));
+      expect(run.button.getVariable("pressed")).toBe(true);
     } finally {
       run.runtime.stop();
     }

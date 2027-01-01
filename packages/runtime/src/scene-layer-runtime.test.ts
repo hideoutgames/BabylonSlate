@@ -1576,10 +1576,10 @@ describe("SceneLayer runtime compositor", () => {
     it("shows Pressed while the focus Activate key is held, from down to up, then clicks", async () => {
       const { runtime, button, heard, material, keys } = await buttonSession(STATE_MATERIALS);
       try {
-        // Nothing has the focus yet: the key does nothing until an arrow key gives it.
+        // Nothing has the focus yet: the key does nothing until something gives it.
         keys(["Enter", "down"], ["Enter", "up"]);
         expect([button.getVariable("focused") ?? false, heard()]).toEqual([false, []]);
-        keys(["ArrowDown", "down"], ["ArrowDown", "up"]);
+        runtime.applySceneLayerFocusNavigate(false);
         keys(["Enter", "down"]);
         // Pressed wins over Focused.
         expect(button.getVariable("focused")).toBe(true);
@@ -1603,7 +1603,7 @@ describe("SceneLayer runtime compositor", () => {
     it("ends a held activation without a Click when the button is disabled or the focus moves away", async () => {
       const disabled = await buttonSession(STATE_MATERIALS);
       try {
-        disabled.keys(["ArrowDown", "down"], ["ArrowDown", "up"]);
+        disabled.runtime.applySceneLayerFocusNavigate(false);
         disabled.keys(["Enter", "down"]);
         disabled.button.setVariable("enabled", false);
         disabled.runtime.tick();
@@ -1618,7 +1618,7 @@ describe("SceneLayer runtime compositor", () => {
       } finally { disabled.runtime.stop(); }
       const moved = await buttonSession(STATE_MATERIALS, true);
       try {
-        moved.keys(["ArrowDown", "down"], ["ArrowDown", "up"]);
+        moved.runtime.applySceneLayerFocusNavigate(false);
         moved.keys(["Enter", "down"]);
         expect(moved.button.getVariable("pressed")).toBe(true);
         moved.keys(["ArrowRight", "down"], ["ArrowRight", "up"]);

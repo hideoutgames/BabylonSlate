@@ -207,7 +207,7 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
 
   // Keyboard focus.
   await canvas.focus();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
   await expectState("focused", "p3-button-2-focused");
   // Hovered wins over Focused; Pressed over both.
   const at = css(-600, 90);

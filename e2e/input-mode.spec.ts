@@ -318,7 +318,7 @@ test("a finger put down while the Scene has no input and held as it gets input b
   await session.detach();
 });
 
-test("a direction held as Scene Layer controls get input back moves focus only when pressed again, and Enter activates nothing until then", async ({ page }) => {
+test("a direction held as Scene Layer controls get input back moves focus only when pressed again, and nothing gives the focus by a direction or Enter", async ({ page }) => {
   test.setTimeout(180_000);
   await play(page);
   const lines = (since: number) => linesSince(page, since, LAYER_LINES);
@@ -331,11 +331,13 @@ test("a direction held as Scene Layer controls get input back moves focus only w
   await page.keyboard.press("Enter");
   await page.keyboard.up("ArrowUp");
   await page.keyboard.press("Enter");
-  // Pressed again, Up gives it, to the Initial Focus: only this Enter clicks A.
+  // Nor does a fresh Up give it: Tab does, to the first button, and only this Enter clicks A.
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
   await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
-  // Once more, it moves the focus to B above.
+  // Now Up moves the focus to B above.
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect.poll(() => lines(back)).toEqual(["LAYER click A", "LAYER click B"]);

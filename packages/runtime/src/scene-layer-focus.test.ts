@@ -254,24 +254,20 @@ describe("SceneLayer focus navigation", () => {
     expect(f.navigation.getFocused()).toBeNull();
   });
 
-  it("leaves Space, Enter and a gamepad's A to the game while nothing has the focus, and gives it at the first arrow key or stick movement, not at W, A, S or D", () => {
-    const pad = (x: number, button: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: [button] });
-    const reached = (first: RawInputEvent[], rest: RawInputEvent[] = []) => {
-      const f = fixture();
-      const pause = f.add("pause", 0, 0);
-      f.add("map", 3, 0);
-      f.tick();
-      f.tick(first); f.tick(rest);
-      const focused = f.navigation.getFocused();
-      expect(focused === null || focused === pause.component).toBe(true);
-      return [focused !== null, f.events.filter((event) => !event.endsWith("onFocusEnter"))];
-    };
-    for (const press of [tap("Space"), tap("Enter")]) expect(reached(press)).toEqual([false, []]);
-    expect(reached([pad(0, 1)], [pad(0, 0)])).toEqual([false, []]);
-    // The player walks under a HUD, and jumps.
-    expect(reached([key("KeyD", "down")], tap("Space"))).toEqual([false, []]);
-    expect(reached(tap("ArrowRight"))).toEqual([true, []]);
-    expect(reached([pad(1, 0)], [pad(0, 0)])).toEqual([true, []]);
+  it("gives no focus by a direction or Activate while nothing has it: arrow keys, W, A, S, D, D-pad, stick, Space, Enter and A", () => {
+    const pad = (x: number, ...buttons: number[]): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: Array.from({ length: 16 }, (_, index) => buttons.includes(index) ? 1 : 0) });
+    const f = fixture();
+    const pause = f.add("pause", 0, 0);
+    f.add("map", 3, 0);
+    f.tick();
+    for (const code of ["ArrowRight", "ArrowDown", "KeyD", "KeyS", "Space", "Enter"]) { f.tick(tap(code)); f.tick(tap(code)); }
+    // The player walks with the stick under a HUD, and jumps with A.
+    for (const held of [pad(1), pad(1, 0), pad(0, 15), pad(0, 0)]) { f.tick([held]); f.tick([], 5); f.tick([pad(0)]); }
+    expect([f.navigation.getFocused(), f.events]).toEqual([null, []]);
+    // A script gives it: a direction moves it from there.
+    f.navigation.setFocus(pause.actor);
+    f.tick([pad(1)]);
+    expect(f.events).toEqual(["pause-focus:onFocusEnter", "pause-focus:onFocusLeave", "map-focus:onFocusEnter"]);
   });
 
   it("moves a focus that something has with W, A, S and D as with the arrow keys, and activates it", () => {
@@ -285,12 +281,15 @@ describe("SceneLayer focus navigation", () => {
     expect(f.events.at(-1)).toBe("quit-focus:onClick");
   });
 
-  it("gives the first focus at the project's own Navigation Input, whatever moves it", () => {
+  it("gives no focus by the project's own Navigation Input either, which moves one that is there", () => {
     const f = fixture({ navigationInputGuid: "nav" }, { actions: [], axes: [{ name: "nav", kind: "2d", bindings: [{ device: "key", code: "KeyD", component: "x", digitalValue: 1 }] }] });
-    const pause = f.add("pause", 0, 0);
+    const pause = f.add("pause", 0, 0), map = f.add("map", 3, 0);
     f.tick();
     f.tick(tap("KeyD"));
-    expect(f.navigation.getFocused()).toBe(pause.component);
+    expect(f.navigation.getFocused()).toBeNull();
+    f.navigation.setFocus(pause.actor);
+    f.tick(tap("KeyD"));
+    expect(f.navigation.getFocused()).toBe(map.component);
   });
 
   it("keeps the focus where an On Press End handler asks for it, over the move that ended the press", () => {

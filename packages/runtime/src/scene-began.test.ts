@@ -145,8 +145,8 @@ describe("focus navigation before a Scene's game has begun", () => {
       expect(began()).toBe(false);
       run([...activate]);
       expect({ clicks: [...clicks], focused: focused(), began: began() }).toEqual({ clicks: [], focused: undefined, began: true });
-      // From here a direction gives the first button the focus, and Activate clicks the one that has it.
-      run([...right]);
+      // From here Tab gives the first button the focus, Activate clicks the one that has it, and a direction moves it.
+      runtime.applySceneLayerFocusNavigate(false);
       run([...activate]);
       expect({ clicks: [...clicks], focused: focused() }).toEqual({ clicks: ["left"], focused: "left" });
       run([...right]);
@@ -157,7 +157,7 @@ describe("focus navigation before a Scene's game has begun", () => {
   it("goes to a loading screen's button meanwhile", async () => {
     const { runtime, run, focused, clicks } = await hud({ loadingScreen: true });
     try {
-      run(key("ArrowRight"));
+      runtime.applySceneLayerFocusNavigate(false);
       run(key("Enter"));
       expect({ clicks, focused: focused() }).toEqual({ clicks: ["skip"], focused: "skip" });
     } finally { runtime.stop(); }
