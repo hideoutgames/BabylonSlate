@@ -4,6 +4,7 @@ import {
   ANIM_FRAME_SPRITE_BLEND_SPACE_PLAYER_TYPE,
   ANIM_POSE_BLEND_SPACE_PLAYER_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
+  ANIM_POSE_SLOT_TYPE,
   animExitTimeReached,
   animRootMotionDelta,
   createDefaultAnimGraph,
@@ -14,9 +15,10 @@ import {
   type AnimGraphDimension,
   type AnimGraphDocument,
   type AnimGraphInputs,
+  type AnimSlotRequest,
 } from "./index";
 
-/** A Play Rate below 0 plays a clip from its end to its start, as Unreal's players do. */
+/** A Play Rate below 0 plays a clip from its end to its start, as Unreal's players and montages do. */
 
 type Node = SerializedGraph["nodes"][number];
 const event = (name: string, timeMs: number, durationMs = 0): AnimClipEvent => ({ name, timeMs, durationMs, triggerWeight: 0, action: null });
@@ -113,5 +115,32 @@ describe("a Play Rate below 0", () => {
     doc.stateMachine.transitions.push({ id: "t", fromStateId: "main", toStateId: "idle", blendSeconds: 0, priority: 0, ruleGraph: createDefaultTransitionRuleGraph() });
     const states = run(doc, 7, 0.2, () => ({ decideTransition: (_row, facts) => ({ enter: true, exit: animExitTimeReached(facts, 1) }) }));
     expect(states.map((state) => state.stateId)).toEqual(["main", "main", "main", "main", "idle", "idle", "idle"]);
+  });
+});
+
+describe("a slot animation at a Play Rate below 0", () => {
+  const slots = graph({}, ANIM_POSE_SLOT_TYPE);
+  const play = (extra: Partial<Extract<AnimSlotRequest, { kind: "play" }>> = {}): AnimSlotRequest => ({
+    kind: "play", id: 1, slot: "DefaultSlot", clip: { assetGuid: "walk", clipName: "walk", clipKind: "animation", durationMs: 1000, events: clip.events, rootMotion: WALK },
+    blendInSeconds: 0, blendOutSeconds: 0, playRate: -1, loopCount: 1, startSeconds: 0, ...extra,
+  });
+  const played = (request: AnimSlotRequest, ticks: number) => run(slots, ticks, 0.2, (tick) => (tick === 0 ? { slotRequests: [request] } : {}));
+  const phases = (states: AnimEvalState[]) => states.flatMap((state, tick) => (state.slotEvents ?? []).map((entry) => `${tick} ${entry.phase}`));
+
+  it("plays from the clip's end and ends at its start, with its events in reverse order and its root motion back", () => {
+    const states = played(play(), 6);
+    expect(at(states).slice(0, 4)).toEqual([0.8, 0.6, 0.4, 0.2]);
+    expect(phases(states)).toEqual(["4 blendOut", "4 completed"]);
+    expect(fired(states)).toEqual(["Late", "Swish begin", "Swish end", "Early"]);
+    expect(states.reduce((sum, state) => sum + (state.rootMotion?.z ?? 0), 0)).toBeCloseTo(-2, 6);
+  });
+
+  it("blends out before its start, plays its Loop Count, and from a Start Time back to the start", () => {
+    expect(phases(played(play({ blendOutSeconds: 0.4 }), 6))).toEqual(["2 blendOut", "4 completed"]);
+    const twice = played(play({ loopCount: 2 }), 11);
+    expect(phases(twice)).toEqual(["9 blendOut", "9 completed"]);
+    expect(fired(twice).filter((name) => name === "Early")).toHaveLength(2);
+    const partly = played(play({ startSeconds: 0.6 }), 4);
+    expect([at(partly).slice(0, 2), phases(partly)]).toEqual([[0.4, 0.2], ["2 blendOut", "2 completed"]]);
   });
 });

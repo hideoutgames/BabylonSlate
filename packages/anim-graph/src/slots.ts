@@ -36,7 +36,7 @@ export interface AnimSlotPlayback {
   blendOutMs: number;
   /** Time since the play began, for the blend in. */
   elapsedMs: number;
-  /** Clip time played across its passes. */
+  /** Clip time played across its passes, from the end when its Play Rate is below 0. */
   playedMs: number;
   /** Set while blending out: how far into it, how long it takes, and whether a stop or a newer play started it. */
   blendOut?: { elapsedMs: number; durationMs: number; stopped: boolean };
@@ -90,14 +90,16 @@ function seconds(value: number, fallback: number): number {
   return Number.isFinite(value) && value >= 0 ? value * 1000 : fallback;
 }
 
-/** Where a play is in its clip: the pass it is on and how far through it, holding the last frame once played through. */
+/**
+ * Where a play is in its clip: the pass it is on and its position in it, holding the last frame (the first one, played
+ * backwards) once played through.
+ */
 export function slotClock(playback: AnimSlotPlayback): { normalised: number; loopCount: number } {
   const duration = Math.max(1, playback.clip.durationMs);
-  if (playback.loopCount > 0 && playback.playedMs >= playback.loopCount * duration) {
-    return { normalised: 1, loopCount: playback.loopCount - 1 };
-  }
-  const loopCount = Math.floor(playback.playedMs / duration);
-  return { normalised: (playback.playedMs - loopCount * duration) / duration, loopCount };
+  const through = playback.loopCount > 0 && playback.playedMs >= playback.loopCount * duration;
+  const loopCount = through ? playback.loopCount - 1 : Math.floor(playback.playedMs / duration);
+  const progress = through ? 1 : (playback.playedMs - loopCount * duration) / duration;
+  return { normalised: playback.playRate < 0 ? 1 - progress : progress, loopCount };
 }
 
 function blendInOf(playback: AnimSlotPlayback): number {
@@ -144,12 +146,12 @@ function advance(playback: AnimSlotPlayback, dtMs: number, events: AnimSlotEvent
   let next: AnimSlotPlayback = {
     ...playback,
     elapsedMs: playback.elapsedMs + dtMs,
-    playedMs: playback.playedMs + dtMs * Math.max(0, playback.playRate),
+    playedMs: playback.playedMs + dtMs * Math.abs(playback.playRate),
     ...(playback.blendOut ? { blendOut: { ...playback.blendOut, elapsedMs: playback.blendOut.elapsedMs + dtMs } } : {}),
   };
   const total = next.loopCount > 0 ? next.loopCount * Math.max(1, next.clip.durationMs) : Infinity;
   // Play Rate shortens the clip's time left; the blend out takes real time.
-  const rate = Math.max(1e-6, next.playRate);
+  const rate = Math.max(1e-6, Math.abs(next.playRate));
   if (!next.blendOut && (total - next.playedMs) / rate <= next.blendOutMs) next = beginBlendOut(next, next.blendOutMs, false, events);
   const out = next.blendOut;
   const ended = !!out && out.elapsedMs >= out.durationMs && (out.stopped || next.playedMs >= total);
@@ -204,15 +206,17 @@ export function advanceAnimSlots(
     const durationMs = Math.max(1, request.clip.durationMs);
     const loopCount = Math.max(0, Math.round(Number.isFinite(request.loopCount) ? request.loopCount : 1));
     const total = loopCount > 0 ? loopCount * durationMs : Infinity;
+    const playRate = Number.isFinite(request.playRate) ? request.playRate : 1, startMs = seconds(request.startSeconds, 0);
     const active: AnimSlotPlayback = {
       id: request.id,
       clip: request.clip,
-      playRate: Number.isFinite(request.playRate) ? request.playRate : 1,
+      playRate,
       loopCount,
       blendInMs,
       blendOutMs: seconds(request.blendOutSeconds, 0),
       elapsedMs: 0,
-      playedMs: Math.min(total, seconds(request.startSeconds, 0)),
+      // Backwards it starts at the end, or plays from a Start Time back to the clip's start, as an Unreal montage does.
+      playedMs: playRate < 0 ? (startMs > 0 ? Math.max(0, durationMs - startMs) : 0) : Math.min(total, startMs),
       weight: 0,
     };
     fresh.add(active.id);
