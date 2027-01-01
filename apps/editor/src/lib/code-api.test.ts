@@ -218,12 +218,16 @@ async function tweenOutcome(scripts: ScriptBundleEntry[], classId: string) {
 
 describe("tween functions and Tween nodes", () => {
   it.each([
-    ["an empty Target: the null access report, and the tween never completes",
+    ["an empty Target: the null access report, and it goes on",
       "tween.textFontSize", "Engine.Tween.tweenTextFontSize(null, 10, 20, 0.05)", { a: 10, b: 20, duration: 0.05 },
-      { done: false, reports: ["error: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.", "runtime.nullAccess: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."] }],
-    ["a Target it cannot tween (Self, a world Actor, for a Render Transform): reported once, and cancelled",
+      { done: true, reports: ["error: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.", "runtime.nullAccess: \"Target\" on Tween Text Font Size is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."] }],
+    // In the graph a value typed on the pin, which a file can hold as anything.
+    ["a Duration that is no number: reported, and it goes on",
+      "tween.actorPosition", 'Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, "soon" as unknown as number)',
+      { a: { x: 0, y: 0, z: 0 }, b: { x: 1, y: 0, z: 0 }, duration: "soon" }, { done: true, reports: ["tween.invalid_value: Tween not started: its Duration is soon, not a number of seconds."] }],
+    ["a Target it cannot tween (Self, a world Actor, for a Render Transform): reported once, and it goes on",
       "tween.renderTransformRotation", "Engine.Tween.tweenRenderTransformRotation(undefined, 0, 90, 0.05)", { a: 0, b: 90, duration: 0.05 },
-      { done: false, reports: ["tween.unsupported_target: Tween cancelled: \"Mover\" is not a Scene Layer actor or one of its components."] }],
+      { done: true, reports: ["tween.unsupported_target: Tween not started: \"Mover\" is not a Scene Layer actor or one of its components."] }],
     ["a Target it tweens (Self, for Actor Location): it completes",
       "tween.actorPosition", "Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0.05)",
       { a: { x: 0, y: 0, z: 0 }, b: { x: 1, y: 0, z: 0 }, duration: 0.05 }, { done: true, reports: [] }],
@@ -239,13 +243,13 @@ describe("tween functions and Tween nodes", () => {
     expect(await tweenOutcome([tweenGraph(typeId, args)], "TweenGraph")).toEqual(expected);
   });
 
-  it("stop the code awaiting a tween that a newer tween of the same value cancels, as its node never runs Completed", async () => {
+  it("let the code awaiting a tween go on in the tick after a newer tween of the same value ended it, as its node runs Completed", async () => {
     const { bundles, diagnostics } = await compile("Retween", `export default class Retween extends Actor {
   _started = false;
   override async beginPlay() {
-    // Left to run, and cancelled by the next one at once: nothing is reported.
+    // Left to run, and ended by the next one at once: nothing is reported.
     void Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0.05);
-    // Awaited, and cancelled by the one tick starts.
+    // Awaited, and ended by the one tick starts.
     await Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, 0.05);
     this.log("begin play went on");
   }
@@ -261,7 +265,7 @@ describe("tween functions and Tween nodes", () => {
     try {
       runtime.spawnScriptedActor({ classId: "Retween" });
       await ticks(runtime, 12);
-      expect(logs()).toEqual(["tick's tween done 3"]);
+      expect(logs()).toEqual(["begin play went on", "tick's tween done 3"]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();

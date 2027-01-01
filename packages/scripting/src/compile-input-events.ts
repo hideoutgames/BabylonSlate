@@ -27,7 +27,7 @@ function emitInputRun(s: CodegenState, visited: ExecPath, along: EmitAlong, emit
   const start = emitBody(s, "");
   const around = s.chains;
   s.chains = undefined;
-  ownRegion(s, () => withChains(s, visited, along, emit));
+  ownRegion(s, () => withChains(s, visited, along, true, emit));
   s.chains = around;
   s.inputRuns.push({ start, end: emitBody(s, "") });
 }

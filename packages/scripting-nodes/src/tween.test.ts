@@ -29,6 +29,23 @@ function floatGraph(registry: NodeRegistry, properties: Record<string, unknown> 
 }
 
 describe("Tween compilation", () => {
+  it.each([["tween.actorPosition", "started", "execOut"], ["navigation.moveTo", "execOut", "onFinished"]])("warns of %s led back to itself through the output that runs at once, and not through the one that waits", (typeId, atOnce, waits) => {
+    const registry = createDefaultNodeRegistry();
+    const cycles = (output: string) => validateGraphs([{ id: "g", kind: "event", nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "move", typeId), node(registry, "log", "debug.log")],
+      edges: [edge("begin", "execOut", "move", "execIn"), edge("move", output, "log", "execIn"), edge("log", "execOut", "move", "execIn")] }], { assetGuid: "a" }, { registry }).filter((row) => row.code === "exec.cycle").length;
+    expect([cycles(atOnce), cycles(waits)]).toEqual([1, 0]);
+  });
+
+  it("gives every Tween an Out that runs at once and then Completed", () => {
+    const registry = createDefaultNodeRegistry();
+    expect(tweenNodes).toHaveLength(33);
+    for (const def of tweenNodes) {
+      const outs = def.pins({}).filter((entry) => entry.kind === "exec" && entry.direction === "out");
+      expect([def.id, outs.map((entry) => entry.name)]).toEqual([def.id, ["then", "Completed"]]);
+      expect(registry.get(def.id)?.latentOutput).toBe(outs[1]!.id);
+    }
+  });
+
   it("captures the referenced object once, passes defaults and waits before Completed", async () => {
     const registry = createDefaultNodeRegistry();
     registry.register({ id: "test.target", title: "Target", category: "test", pure: true,

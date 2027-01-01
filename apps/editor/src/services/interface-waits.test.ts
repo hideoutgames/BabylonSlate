@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, type GraphClassMember, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { initNavigation } from "@haptic/navigation";
+import { tellsRejection } from "@haptic/runtime";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { loadCodeTools } from "../lib/code-tools";
 import { codeInterfaceCatalog } from "../lib/code-interfaces";
@@ -176,6 +177,18 @@ describe("Call Interface", () => {
       return result.bundles;
     };
 
+    /** What `start` gives, and the rejections nobody handled that a host tells of. */
+    const untold = async <T>(start: () => Promise<T>): Promise<{ run: T; told: string[] }> => {
+      const told: string[] = [], record = (reason: unknown) => { if (tellsRejection({ reason, preventDefault: () => undefined })) told.push(String(reason)); };
+      process.on("unhandledRejection", record);
+      try {
+        const run = await start();
+        // Node tells of a rejection that nobody handles once the microtasks are done.
+        await new Promise((resolve) => setImmediate(resolve));
+        return { run, told };
+      } finally { process.off("unhandledRejection", record); }
+    };
+
     it("waits for an async method and for one that overrides it, and not for a plain one", async () => {
       const scripts = await compileCode({
         Slow: ["Actor", '  async ask(far: boolean): Promise<number> { await Engine.Timers.delay(0.15); this.ctx.log("log", "Kit", "SLOW"); return 5; }'],
@@ -216,10 +229,8 @@ describe("Call Interface", () => {
       expect(await outcome(false)).toEqual([["1 NOW 0 DONE"], ["broken code"]]);
     });
 
-    it("ends a Code loop that awaits a graph function when another loop's call replaces the function's tween", async () => {
-      const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
-      const fade = node("fade", "tween.float", { "default:duration": 0.25 }), level = getVar("fade-level", LEVEL, "Talker");
-      const docs = [talker("Talker", ["in fade out"], { nodes: [fade, level], edges: [link(level, "Level", fade, "Target")], members: [LEVEL] })];
+    it("ends a Code loop that awaits a graph function when another loop's call replaces the function's Retriggerable Delay", async () => {
+      const docs = [talker("Talker", ["in wait out"], { nodes: [node("wait", "timers.retriggerableDelay", { "default:duration": 0.25 })] })];
       const loop = (name: string, start: number): [string, string] => ["Actor", `  ask(far: boolean): number { return 0; }
   override async beginPlay() {
     await Engine.Timers.delay(${start});
@@ -231,25 +242,29 @@ describe("Call Interface", () => {
     });
 
     it.each([
-      ["a tween", node("wait", "tween.float", { "default:duration": 0.05 })], ["a Retriggerable Delay", node("wait", "timers.retriggerableDelay", { "default:duration": 0.05 })],
-    ] as const)("ends a graph function that Code called without await quietly when a later call replaces %s in it", async (_wait, waits) => {
+      // A tween that is replaced runs Completed: the method goes on, in the next tick.
+      ["lets a graph function that Code called without await go on when a later call replaces its tween", node("wait", "tween.float", { "default:duration": 0.05 }), ["1 A A goes on", "2 B B"]],
+      ["ends a graph function that Code called without await quietly when a later call replaces its Retriggerable Delay", node("wait", "timers.retriggerableDelay", { "default:duration": 0.05 }), ["1 A A goes on", "2 B"]],
+    ] as const)("%s", async (_title, waits, expected) => {
       const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
       const tween = waits.type === "tween.float", level = getVar("wait-level", LEVEL, "Talker");
-      const docs = [talker("Talker", ["in A wait B out"], { nodes: [waits, ...(tween ? [level] : [])], edges: tween ? [link(level, "Level", waits, "Target")] : [], members: [LEVEL] })];
+      const docs = [talker("Talker", [tween ? "in A wait:Completed B out" : "in A wait B out"], { nodes: [waits, ...(tween ? [level] : [])], edges: tween ? [link(level, "Level", waits, "Target")] : [], members: [LEVEL] })];
       const scripts = await compileCode({ Main: ["Actor", `  ask(far: boolean): number { return 0; }
   override async beginPlay() {
     await Engine.Timers.delay(0.01);
     const other = Engine.Actor.getActorOfClass(Talker) as any;
     other.ask(false); other.ask(false); this.ctx.log("log", "Kit", "goes on");
   }`] });
-      const lost: unknown[] = [], record = (reason: unknown) => { lost.push(reason); };
-      process.on("unhandledRejection", record);
-      try {
-        const run = await ticks(docs, 8, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts });
-        // Node tells of a rejection that nobody handles once the microtasks are done.
-        await new Promise((resolve) => setImmediate(resolve));
-        expect([run.lines, run.problems, lost]).toEqual([["1 A A goes on", "2 B"], [], []]);
-      } finally { process.off("unhandledRejection", record); }
+      const { run, told } = await untold(() => ticks(docs, 8, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts }));
+      expect([run.lines, run.problems, told]).toEqual([expected, [], []]);
+    });
+
+    it("tells of an endless loop after the wait of a graph function that Code called without await", async () => {
+      const docs = [talker("Talker", ["in A d1 while", "while:loopBody once"], { nodes: [node("while", "flow.whileLoop", { "default:condition": true }), node("once", "flow.doOnce")] })];
+      const scripts = await compileCode({ Main: ["Actor", `  ask(far: boolean): number { return 0; }
+  override async beginPlay() { await Engine.Timers.delay(0.01); (Engine.Actor.getActorOfClass(Talker) as any).ask(false); this.ctx.log("log", "Kit", "goes on"); }`] });
+      const { run, told } = await untold(() => ticks(docs, 4, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts }));
+      expect([run.lines, [...run.problems, ...told].map((entry) => entry.replace(/^Error: /, ""))]).toEqual([["1 A goes on"], [expect.stringContaining("nfinite loop")]]);
     });
 
     it("gives Code a Promise of the outputs of a method that waits, and the outputs of one that does not", async () => {
