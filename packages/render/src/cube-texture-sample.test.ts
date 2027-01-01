@@ -20,7 +20,8 @@ function host() {
     texture.width = texture.height = 2;
     return texture;
   });
-  const bytes = new Map([["sky", buildFloatDdsCubeFixture()]]);
+  const picture = (name: string) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new TextEncoder().encode(name)]);
+  const bytes = new Map([["sky", buildFloatDdsCubeFixture()], ["first", picture("first")], ["second", picture("second")]]);
   const library = new MaterialLibrary({ acquireTexture: (guid, _scene, filter) => {
     const source = bytes.get(guid);
     return source ? acquireMaterialTexture(cache, guid, engine, source, materialTextureSampling(filter)) : null;
@@ -76,6 +77,39 @@ describe("Cube Texture Sample", () => {
     environment.release();
     mesh.dispose();
     library.release(scene, "a");
+    library.dispose();
+    cache.flushUnreferenced();
+    expect(cache.accountedBytes()).toBe(0);
+  });
+
+  it.each([
+    ["a Material", [undefined]], ["the private Materials of two actors, which draw one graph", ["left", "right"]],
+  ] as const)("is held by %s for as long as it is drawn, also once a texture parameter changed, so no other view's end takes it", async (_, keys) => {
+    const { scene, cache, library } = host();
+    const doc = document(), position = { x: 0, y: 0 };
+    doc.nodes.push({ id: "picture", type: "param.texture", position, properties: { name: "Picture", textureGuid: "first" } });
+    doc.nodes.push({ id: "read", type: "texture.sample", position, properties: {} });
+    doc.edges = doc.edges.filter(({ targetPinId }) => targetPinId !== "baseColor");
+    doc.edges.push({ id: "picture", sourceNodeId: "picture", sourcePinId: "out", targetNodeId: "read", targetPinId: "texture" });
+    doc.edges.push({ id: "read", sourceNodeId: "read", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
+    scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+    const drawn = await Promise.all(keys.map(async (instanceKey) => {
+      const acquired = library.acquire(scene, "a", doc, { instanceKey });
+      if (!acquired.ok) throw new Error(JSON.stringify(acquired.diagnostics));
+      expect(await acquired.ready).toEqual([]);
+      const mesh = MeshBuilder.CreateBox("ball", {}, scene);
+      mesh.material = acquired.material;
+      await acquired.material.forceCompilationAsync(mesh);
+      return { mesh, instanceKey, draws: () => acquired.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!) };
+    }));
+    // What the end of another view on the Engine does (`ResourceCacheOwner.dispose`).
+    cache.flushUnreferenced();
+    expect(drawn.map(({ draws }) => draws())).toEqual(keys.map(() => true));
+    for (const { instanceKey } of drawn) library.setParameter(scene, "a", "Picture", { kind: "texture", textureAssetGuid: "second" }, { instanceKey });
+    cache.flushUnreferenced();
+    expect(drawn.map(({ draws }) => draws())).toEqual(keys.map(() => true));
+    for (const { mesh } of drawn) mesh.dispose();
+    for (const { instanceKey } of drawn) library.release(scene, "a", { instanceKey });
     library.dispose();
     cache.flushUnreferenced();
     expect(cache.accountedBytes()).toBe(0);

@@ -335,6 +335,11 @@ function isEngineErrorSampler(texture: Texture): boolean {
   return internal === engine.emptyTexture;
 }
 
+/** Every texture a block of `material` draws, the cubes too, which Babylon's `getAllTextureBlocks` leaves out: it goes by class name. */
+export function nodeMaterialTextures(material: NodeMaterial): Texture[] {
+  return material.attachedBlocks.flatMap((block) => (block as { texture?: Texture | null }).texture ?? []);
+}
+
 /** True when a TextureBlock can sample authored texels, not Babylon's error sampler. */
 export function isGpuTextureSampleReady(texture: Texture): boolean {
   if (texture.loadingError) return false;

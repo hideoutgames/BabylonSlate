@@ -38,6 +38,7 @@ import {
   compileMaterialPlan,
   MaterialCompileStalled,
   materialCompileFailed,
+  nodeMaterialTextures,
   prewarmDrawnMaterial,
   acquireWaterVariant,
   copyCompiledMaterial,
@@ -730,7 +731,7 @@ export class MaterialLibrary {
       // texture preparations settle. Those preparations still own their input.
       if (preparingTextures) return;
       textures.prune([
-        ...compiled.material.getAllTextureBlocks().flatMap((block) => block.texture ? [block.texture] : []),
+        ...nodeMaterialTextures(compiled.material),
         ...[...pendingParameters.values()].map((entry) => entry.texture),
       ]);
     };
