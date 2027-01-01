@@ -982,6 +982,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         );
       }
       if (topologyChanged || changedContactPolicy) this.contacts.retireTriggerPairs(record);
+      else if (reenters) this.contacts.refreshTriggerPairs([record]);
       if (container) releaseHavokShape(this.havok, container);
       for (const shape of provisional) if (shape !== container) releaseHavokShape(this.havok, shape);
       throw error;

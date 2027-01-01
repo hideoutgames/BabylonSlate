@@ -382,6 +382,28 @@ describe("Havok explicit native motion", () => {
     }
   });
 
+  it("keeps a static body's overlaps when a new friction cannot be applied, and ends each once as it is left", async () => {
+    const backend = await create();
+    try {
+      body(backend);
+      backend.createCollider({ ...box("zone"), bodyId: "body", isTrigger: true });
+      body(backend, "visitor", "dynamic");
+      backend.createCollider({ ...box("visitor-shape"), bodyId: "visitor" });
+      const overlaps = (steps: number) => {
+        for (let step = 0; step < steps; step++) backend.step(1 / 60);
+        return backend.pollContacts().flatMap((event) => event.kind === "hit" ? [] : [event.kind]);
+      };
+      expect(overlaps(1)).toEqual(["overlapBegin"]);
+      const failed = vi.spyOn(backend.havok, "HP_Shape_SetMaterial").mockImplementationOnce(() => { throw new Error("no material"); });
+      expect(() => backend.createCollider({ ...box("zone"), bodyId: "body", isTrigger: true, friction: 1 })).toThrow("no material");
+      failed.mockRestore();
+      expect(overlaps(3)).toEqual([]);
+      backend.updateBody("visitor", { gravityScale: 0 });
+      backend.setBodyLinearVelocity("visitor", { x: 600, y: 0, z: 0 });
+      expect(overlaps(10)).toEqual(["overlapEnd"]);
+    } finally { backend.dispose(); }
+  });
+
   it("ends retired trigger-pair generations without permanent or duplicate stale overlaps", async () => {
     const backend = await create();
     try {
