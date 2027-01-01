@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
@@ -198,7 +198,7 @@ export class PhysicsWorldSync {
   private readonly walkedTransformRoots = new FrameSet<Actor>();
   /** Reused by every descendant walk; no walk runs inside another. */
   private readonly walkStack: Actor[] = [];
-  private readonly dirtyAffected = new Set<Actor>();
+  private readonly dirtyAffected = new FrameSet<Actor>();
   private readonly orderedAffected: Actor[] = [];
   /** Affected actors that take part in physics, validated and composed before any native change (`syncDirty`). */
   private readonly validationTargets: Actor[] = [];
@@ -220,8 +220,8 @@ export class PhysicsWorldSync {
   private readonly lastEligibility = new Map<Actor, boolean>();
   // Per-tick scratch. Descriptors are compared in place and copied only when
   // they change, so a stored descriptor is never a scratch array.
-  private readonly passSources = new Map<Actor, ActorComponent | null>();
-  private readonly liveActors = new Set<string>();
+  private readonly passSources = new FrameMap<Actor, ActorComponent | null>();
+  private readonly liveActors = new FrameSet<string>(namePlaces());
   private readonly poseScratch: unknown[] = [];
   /** The kinematic target each sync writes; backends copy a target, never keep it. */
   private readonly targetScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
@@ -254,7 +254,7 @@ export class PhysicsWorldSync {
    * first moved: a body several nodes move in one tick, or one nothing looks at before the step, is placed natively
    * once (`flushPlacements`). Everything that reads or writes the backend flushes them first.
    */
-  private readonly placements = new Map<Actor, PendingPlacement>();
+  private readonly placements = new FrameMap<Actor, PendingPlacement>();
   private readonly placementPool: PendingPlacement[] = [];
   /**
    * Where the last step left each kinematic body that a query, or a write that cannot wait, has since put where a script
@@ -838,7 +838,8 @@ export class PhysicsWorldSync {
     // A frame that was cut short leaves goals behind, and those hold on to theirs.
     if (this.kinematicGoals.size === 0) this.keptMoves.release();
     const starts = this.startPoses;
-    for (const [actor, { actorId, bodyId, jump }] of this.placements) {
+    for (const actor of this.placements) {
+      const { actorId, bodyId, jump } = this.placements.get(actor)!;
       if (jump || this.isStaticBody(actorId) || this.kinematicOrigins.has(actor)) continue;
       const pose = this.keptStarts.take();
       if (this.backend.readBodyTransform(bodyId, pose)) starts.set(actor, pose);
@@ -905,7 +906,8 @@ export class PhysicsWorldSync {
    * target, as it does for the child of a moved parent. A body already put there goes back to where the last step left it.
    */
   private moveKinematics(): void {
-    for (const [actor, placement] of this.placements) {
+    for (const actor of this.placements) {
+      const placement = this.placements.get(actor)!;
       // One about to be let go (its Rigid Body turned Dynamic in the same event) is put there, and falls from there.
       if (placement.jump || this.isStaticBody(placement.actorId) || !this.staysKinematic(actor)) continue;
       this.placements.delete(actor);
@@ -1079,8 +1081,8 @@ export class PhysicsWorldSync {
     if (this.placements.size === 0) return;
     const { backend, placementBatch: batch, aheadBatch: ahead } = this;
     batch.length = ahead.length = 0;
-    for (const [actor, placement] of this.placements) {
-      const { actorId } = placement;
+    for (const actor of this.placements) {
+      const placement = this.placements.get(actor)!, { actorId } = placement;
       if (placement.moved && this.bodyByActor.get(actorId) === placement.bodyId) this.noteKinematicOrigin(actor, placement.bodyId, placement.jump);
       // A static body written where it stood would only refresh native membership and trigger pairs.
       if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { this.placementPool.push(placement); continue; }
@@ -1104,7 +1106,8 @@ export class PhysicsWorldSync {
       }
     } catch (error) {
       // Whichever were not placed, the next pass writes them again.
-      for (const [actor, { actorId }] of this.placements) {
+      for (const actor of this.placements) {
+        const { actorId } = this.placements.get(actor)!;
         this.placed.delete(actor);
         this.staticPoses.delete(actorId);
         this.kinematicTargets.delete(actorId);
@@ -1228,13 +1231,7 @@ export class PhysicsWorldSync {
       this.dirtyProperties.size === 0 &&
       this.destroyedActors.size === 0
     ) {
-      if (this.kinematicBodyActors.size > 0) {
-        for (const [actorId, actor] of this.kinematicBodyActors) {
-          if (actor.destroyed) continue;
-          const bodyId = this.bodyByActor.get(actorId);
-          if (bodyId) this.syncKinematicTarget(actorId, bodyId, this.passWorldTransform(actor));
-        }
-      }
+      this.kinematicBodyActors.forEach(this.keepOnTarget);
       if (refreshAllReporting) {
         for (const actor of this.bodyOwnerByActor.values()) this.refreshContactReporting(actor);
         if (this.contactReportingRevision) this.lastContactReportingRevision = this.contactReportingRevision();
@@ -1377,13 +1374,7 @@ export class PhysicsWorldSync {
         if (this.hasCustomFilter) this.lastEligibility.delete(destroyed);
       }
 
-      if (this.kinematicBodyActors.size > 0) {
-        for (const [actorId, actor] of this.kinematicBodyActors) {
-          if (reconciledGuids.has(actorId) || actor.destroyed) continue;
-          const bodyId = this.bodyByActor.get(actorId);
-          if (bodyId) this.syncKinematicTarget(actorId, bodyId, this.passWorldTransform(actor));
-        }
-      }
+      this.kinematicBodyActors.forEach(this.keepOnTarget);
 
       if (refreshAllReporting) {
         for (const actor of this.bodyOwnerByActor.values()) this.refreshContactReporting(actor);
@@ -1411,6 +1402,13 @@ export class PhysicsWorldSync {
   private readonly considerDirty = (actor: Actor): void => {
     if (actor.destroyed || this.world?.findActor(actor.guid) !== actor || !this.participates(actor)) return;
     this.dirtyAffected.add(actor);
+  };
+
+  /** A kinematic body the running pass has not reconciled (`liveActors`) goes where its actor is. Made once, as those are. */
+  private readonly keepOnTarget = (actor: Actor, actorId: string): void => {
+    if (actor.destroyed || this.liveActors.has(actorId)) return;
+    const bodyId = this.bodyByActor.get(actorId);
+    if (bodyId) this.syncKinematicTarget(actorId, bodyId, this.passWorldTransform(actor));
   };
 
   private readonly considerMoved = (actor: Actor): void => {

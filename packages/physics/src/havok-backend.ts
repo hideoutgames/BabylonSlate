@@ -1209,7 +1209,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   private markBodyAwake(record: BodyRecord): void {
-    record.lastBufferMatrix = null;
+    // Equal to nothing, so the next step reads the pose again into the same array.
+    if (record.lastBufferMatrix) record.lastBufferMatrix[0] = NaN;
     record.movedLastStep = record.desc.motionType !== "static";
   }
 
