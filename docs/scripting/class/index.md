@@ -843,8 +843,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Play Sound](play-sound.md) | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
 | [Play Sound at Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
 | [Resume Sound](resume-sound.md) | Plays on a sound that Pause Sound holds, from where it stopped. |
-| [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel until another Scene loads. |
-| [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer until another Scene loads. |
+| [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel until the game ends. |
+| [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer until the game ends. |
 | [Set Sound Pitch](set-sound-pitch.md) | Changes the pitch of a playing sound. |
 | [Set Sound Volume](set-sound-volume.md) | Changes the volume of a playing sound. |
 | [Stop Sound](stop-sound.md) | Stops a playing sound at once. |

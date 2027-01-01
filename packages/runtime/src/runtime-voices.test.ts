@@ -32,6 +32,16 @@ describe("RuntimeVoices live voices", () => {
     expect(liveIds(voices)).toEqual(["a"]);
   });
 
+  it("keeps the volumes scripts set when another Scene loads", () => {
+    const voices = new RuntimeVoices(() => 1);
+    voices.setMixer({ globalVolume: 0.8, channels: [{ channelGuid: "music", volume: 0.5 }] });
+    voices.observe({ type: "activeScene", sceneAssetGuid: "first", sceneLoadId: 1 });
+    voices.observe({ type: "setGlobalVolume", volume: 0.3 });
+    voices.observe({ type: "setChannelVolume", channelGuid: "music", volume: 0.2 });
+    voices.observe({ type: "activeScene", sceneAssetGuid: "second", sceneLoadId: 2 });
+    expect([voices.globalVolume(), voices.masterVolume(), voices.channelVolume("music")]).toEqual([0.3, 0.3, 0.2]);
+  });
+
   it("ramps a fading voice each tick, stops it after a fade out and drops the fade with the voice", () => {
     const voices = new RuntimeVoices(() => 1);
     const send = (commands: CommandMessage[]) => {
