@@ -785,11 +785,11 @@ describe("compileEditorUtilityScripts", () => {
   ];
   const collect = (editorUtilityObjects: string[]) =>
     createPlayContent(ASSETS, undefined, { settings: { editorUtilityObjects } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
-  const fileNames = (paths: readonly string[]) => paths.map((path) => path.replace(/^assets\/|\.\w+\.hasset$|\.hasset$/g, "")).sort();
+  const named = (guids: readonly string[]) => guids.map((guid) => guid.replace(/^guid-/, "")).sort();
 
   it("loads a listed utility's graph parents and the Editor Function Libraries, and starts only the listed one", async () => {
     const { scripts, sources } = await collect(["Tools"]);
-    expect(fileNames(sources)).toEqual(["EdLib", "Tools", "ToolsBase"]);
+    expect(named(sources)).toEqual(["EdLib", "Tools", "ToolsBase"]);
     expect(scripts.map((script) => script.classId).sort()).toEqual(["EdLib", "Tools", "ToolsBase"]);
     const classes = new ClassRegistry();
     const logs: string[] = [];
@@ -833,7 +833,7 @@ describe("compileEditorUtilityScripts", () => {
     ];
     const listed = ["Caller", "CodeCaller"];
     const { scripts, sources } = await createPlayContent(assets, undefined, { settings: { editorUtilityObjects: listed } } as unknown as ProjectDocument).playContent.compileEditorUtilityScripts();
-    expect(fileNames(sources)).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
+    expect(named(sources)).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     expect(scripts.map((script) => script.classId).sort()).toEqual(["Caller", "CodeCaller", "ForCode", "Inner", "Outer"]);
     const classes = new ClassRegistry();
     const printed: string[] = [];
@@ -886,7 +886,7 @@ describe("compileEditorUtilityScripts", () => {
     const { bundles } = await playContent.compileGameScripts(new Set(["guid-Shared"]));
     const { scripts: utilityScripts, sources } = await createPlayContent(assets, undefined, settings).playContent.compileEditorUtilityScripts();
     // What a library's nodes compile from counts too: the Global Event it calls and the Save Game it reads.
-    expect(fileNames(sources)).toEqual(expect.arrayContaining(["Caller", "Shared", "Ping"]));
+    expect(named(sources)).toEqual(expect.arrayContaining(["Caller", "Shared", "ping", "save"]));
     const compiled = utilityScripts.find((script) => script.classId === "Shared")!;
     expect(compiled.source).toContain("points: 0, bonus: 0");
     expect(compiled.source).toContain('getSaveField("coins", "float"');

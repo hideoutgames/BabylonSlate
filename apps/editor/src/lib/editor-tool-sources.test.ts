@@ -1,7 +1,7 @@
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ProjectService } from "../services/project-service";
-import { editorToolSourcePaths, toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "./editor-tool-sources";
+import { editorToolSources, toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "./editor-tool-sources";
 
 const asset = (name: string, type: string, dependencies: string[] = [], parentClass = "Actor"): ToolSourceAsset =>
   ({ path: `assets/${name}.${type.toLowerCase()}.hasset`, header: { guid: name, type, name, dependencies, ...(type === "Class" || type === "Code" ? { parentClass } : {}), payload: {} } }) as unknown as ToolSourceAsset;
@@ -12,14 +12,14 @@ const ASSETS = [
 ];
 const at = (open: Record<string, unknown> = {}, assets: readonly ToolSourceAsset[] = ASSETS): ToolSourceSnapshot => ({ open: new Map(Object.entries(open)), assets });
 const path = (name: string) => ASSETS.find((entry) => entry.header.guid === name)!.path;
-const names = (paths: readonly string[]) => paths.map((entry) => ASSETS.find((candidate) => candidate.path === entry)!.header.guid).sort();
+const names = (guids: readonly string[]) => [...guids].sort();
 
 it("lists the tools' files, the types they use, and a Class they name with its Animation Graph, but nothing else of the game", () => {
-  expect(names(editorToolSourcePaths([{ path: path("Tools"), content: null }], at()))).toEqual(["Colors", "Loco", "Rank", "Stance", "Stats", "Tools", "Walker"]);
+  expect(names(editorToolSources([{ path: path("Tools"), content: null }], at()))).toEqual(["Colors", "Loco", "Rank", "Stance", "Stats", "Tools", "Walker"]);
 });
 
 it("tells an edit of one of them from every other edit", () => {
-  const sources = editorToolSourcePaths([{ path: path("Tools"), content: null }], at());
+  const sources = editorToolSources([{ path: path("Tools"), content: null }], at());
   const [tools, hero, mood] = [{ nodes: [] }, { nodes: [] }, { members: [] }];
   const before = at({ [path("Tools")]: tools, [path("Hero")]: hero });
   const changed = (now: ToolSourceSnapshot) => toolSourcesChanged(before, now, sources);
@@ -36,7 +36,9 @@ it("tells an edit of one of them from every other edit", () => {
   // A Class that comes may be one a tool was waiting for.
   expect(changed(at(open, [...ASSETS, asset("New", "Code")]))).toBe(true);
   expect(changed(at(open, [...ASSETS, asset("New", "Texture")]))).toBe(false);
-  expect(toolSourcesChanged(before, before, null)).toBe(true);
+  // Not known sources: whatever changed counts, and nothing when nothing did.
+  expect(toolSourcesChanged(before, before, null)).toBe(false);
+  expect(toolSourcesChanged(before, at(open, resaved("Mood")), null)).toBe(true);
 });
 
 describe("what the editor does to the files", () => {
@@ -57,7 +59,7 @@ describe("what the editor does to the files", () => {
   };
   const snapshot = (open: Record<string, unknown> = {}) => at(open, service.registry!.list());
   const guidOf = (name: string) => service.registry!.list().find((entry) => entry.header.name === name)!.header.guid;
-  const sourcesOf = (before: ToolSourceSnapshot, ...tools: string[]) => editorToolSourcePaths(tools.map((name) => ({ path: file(name), content: before.open.get(file(name)) ?? null })), before);
+  const sourcesOf = (before: ToolSourceSnapshot, ...tools: string[]) => editorToolSources(tools.map((name) => ({ path: file(name), content: before.open.get(file(name)) ?? null })), before);
 
   it("counts no save of a file the tools do not come from, though the registry lists it last from then on", async () => {
     const before = snapshot();
@@ -79,5 +81,31 @@ describe("what the editor does to the files", () => {
       await saveClass(name!, parent!);
       expect(toolSourcesChanged(before, snapshot(open), sourcesOf(before, "Tool", "Base")), name).toBe(true);
     }
+  });
+
+  it("follows a type a tool uses by its id when it moves, is renamed, edited there and deleted", async () => {
+    let members = 0;
+    const saveEnum = (path: string) => service.saveDocument("enum", path, { kind: "enum", members: [{ id: "m", name: "Red", value: members++ }] });
+    await saveEnum("assets/Colors.enum.hasset");
+    const colors = service.registry!.getByPath("assets/Colors.enum.hasset")!.header.guid;
+    const open = { [file("Tool")]: { nodes: [], edges: [], members: [{ id: "c", kind: "variable", name: "C", typeId: "enum", typeClassId: colors }] } };
+    const sources = sourcesOf(snapshot(open), "Tool", "Base");
+    const counts = async (change: () => Promise<unknown>) => {
+      const before = snapshot(open);
+      await change();
+      return toolSourcesChanged(before, snapshot(open), sources);
+    };
+    const registry = service.registry!;
+    const path = () => registry.getByGuid(colors)!.path;
+    expect(await counts(() => registry.renameAsset(colors, "Tints"))).toBe(true);
+    expect(await counts(() => saveEnum(path()))).toBe(true);
+    expect(await counts(() => registry.moveAsset(colors, "project", "Types/Tints.enum.hasset"))).toBe(true);
+    expect(path()).toBe("assets/Types/Tints.enum.hasset");
+    expect(await counts(() => saveEnum(path()))).toBe(true);
+    // Open at its new place, its tab is what counts.
+    const before = snapshot({ ...open, [path()]: { kind: "enum" } });
+    expect(toolSourcesChanged(before, snapshot({ ...open, [path()]: { kind: "enum" } }), sources)).toBe(true);
+    expect(await counts(() => saveClass("Hero", "Actor"))).toBe(false);
+    expect(await counts(() => registry.deleteAsset(colors))).toBe(true);
   });
 });

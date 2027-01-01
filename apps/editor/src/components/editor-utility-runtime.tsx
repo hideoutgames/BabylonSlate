@@ -36,7 +36,7 @@ import { useRegisteredEditorUtilities } from "./use-registered-editor-utilities"
 export const UNTRUSTED_EDITOR_UTILITIES_MESSAGE =
   "Editor Utilities did not start: this project is not trusted on this computer. Turn on Trust This Project in Project Settings to run them.";
 
-/** The kinds of document a tool's code can come from (`editorToolSourcePaths`): its Class or Code, and what they compile with. */
+/** The kinds of document a tool's code can come from (`editorToolSources`): its Class or Code, and what they compile with. */
 const TOOL_SOURCE_KINDS: readonly DocumentKind[] = [
   "graph", "code", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "anim-graph-2d", "anim-graph-3d",
 ];
@@ -110,7 +110,7 @@ export function EditorUtilityRuntime() {
   const [restarts, setRestarts] = useState(0);
   /** What the running tools run (`editorUtilityScriptsKey`); null while none run. */
   const [running, setRunning] = useState<{ scripts: string } | null>(null);
-  /** The tools' files at the compile looked at last, and which they were; null when that compile failed. */
+  /** The tools' files at the compile looked at last, and which they were: null when it did not come to say. */
   const lookedAtRef = useRef<{ snapshot: ToolSourceSnapshot; sources: readonly string[] | null } | null>(null);
   /** A look compiles one at a time; `looks` counts those done, so an edit made meanwhile is looked at after it. */
   const lookingRef = useRef(false);
@@ -156,7 +156,10 @@ export function EditorUtilityRuntime() {
     hostRef.current = host;
     // An edit made while these compile is a change to what then runs.
     const snapshot = latestRef.current.snapshot();
-    void latestRef.current.compileScripts().then(async ({ scripts, sources }) => {
+    let sources: readonly string[] | null = null;
+    void latestRef.current.compileScripts().then(async (compiled) => {
+      sources = compiled.sources;
+      const { scripts } = compiled;
       for (const script of scripts) {
         // A replaced or unmounted host loads nothing further.
         if (cancelled) return;
@@ -183,7 +186,7 @@ export function EditorUtilityRuntime() {
       latestRef.current.appendLog(`Editor utility scripts could not start: ${error instanceof Error ? error.message : String(error)}`);
       // Whatever compiles after the next edit differs from nothing.
       if (!registeredKey) return;
-      lookedAtRef.current = { snapshot, sources: null };
+      lookedAtRef.current = { snapshot, sources };
       setRunning({ scripts: "" });
     });
     return () => {
@@ -221,11 +224,14 @@ export function EditorUtilityRuntime() {
         lookingRef.current = false;
         if (runningRef.current !== running) return;
         lookedAtRef.current = { snapshot, sources };
-        // A source that cannot be read now is looked at again after the next change.
+        // What cannot compile now is looked at again after the next change of its files.
         if (scripts !== undefined) setChanged(scripts !== running.scripts);
         setLooks((count) => count + 1);
       };
-      void latestRef.current.compileScripts().then(({ scripts, sources }) => look(sources, editorUtilityScriptsKey(scripts)), () => look(lookedAt.sources));
+      void latestRef.current.compileScripts().then(
+        ({ scripts, sources }) => look(sources, editorUtilityScriptsKey(scripts)),
+        () => look(lookedAt.sources),
+      );
     }, CHANGE_CHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [running, editRevision, looks, held]);
