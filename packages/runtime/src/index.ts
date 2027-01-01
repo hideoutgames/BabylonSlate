@@ -39,7 +39,7 @@ export type {
 } from "./stack-map";
 export { loadCompiledModule, type CompiledModuleExports } from "./module-loader";
 export { CODE_API_OUTSIDE_CALL, type CodeApiScope } from "./code-api";
-export { tellsRejection } from "./unhandled-rejection";
+export { keepEndedWaitsQuiet, tellsRejection } from "./unhandled-rejection";
 export {
   ScriptHost,
   compiledScriptKey,

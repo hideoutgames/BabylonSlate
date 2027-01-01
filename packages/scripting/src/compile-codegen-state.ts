@@ -3,6 +3,7 @@ import type { GraphEdge, GraphNode, LogicGraph } from "./ir";
 import { findPin } from "./ir";
 import { isPureNode, type HoistBodyAnchor, type UnboxedVector } from "./node-registry";
 import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
+import { waitsWhenRun } from "./latent-functions";
 import { createPureExpressions } from "./pure-expressions";
 import { pooledDefaultValueLiteral, subjectAccessOf } from "./compile-pin-values";
 import type { CompileAnchor, CompileOptions } from "./compile-types";
@@ -162,6 +163,8 @@ export type CodegenState = {
    */
   readonly shouldStrip: (node: GraphNode) => boolean;
   readonly instrumentLoops: boolean;
+  /** The nodes this compile skips that wait where they run: a loop that waited at one has the loop guard in every build (`mayLoseItsWait`). */
+  readonly skippedWaits: ReadonlySet<string>;
   /** True when the current entry emitted at least one inline loop-guard check referencing `__lg`. */
   usesLoopGuard: boolean;
   readonly traceExecution: boolean;
@@ -282,6 +285,8 @@ export function createCodegenState(
     nextLabel: 0,
     shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
+    skippedWaits: new Set(graph.nodes.filter((node) => shouldStrip(node) &&
+      waitsWhenRun(node, options.registry, options.isLatentFunction ?? (() => false), options.isLatentInterfaceCall ?? (() => false))).map((node) => node.id)),
     usesLoopGuard: false,
     traceExecution:
       options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true,

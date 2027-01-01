@@ -73,6 +73,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
     Object.assign(window, { __lightLoopProof: runLightLoopProof, __lightCullingParity: runLightCullingParity }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("hapticContactShadowProof")) {
   void import("./testing/haptic-contact-shadow-proof").then(({ runHapticContactShadowProof }) => Object.assign(window, { __hapticContactShadowProof: runHapticContactShadowProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("cascadeBorderProof")) {
+  void import("./testing/shadow-cascade-border-proof").then(({ runCascadeBorderProof, runCascadeReadsProof }) => Object.assign(window, { __cascadeBorderProof: runCascadeBorderProof, __cascadeReadsProof: runCascadeReadsProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("cascadeShimmerProof")) {
   void import("./testing/cascade-shimmer-proof").then(({ runCascadeShimmerProof }) => Object.assign(window, { __cascadeShimmerProof: runCascadeShimmerProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("occlusionCullingProof")) {
@@ -95,6 +97,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
   void import("./testing/text-renderer-parity-proof").then(({ runTextParityProof }) => Object.assign(window, { __textParityProof: runTextParityProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldSpriteBatchingProof")) {
   void import("./testing/world-sprite-batching-proof").then(({ runWorldSpriteBatchingProof }) => Object.assign(window, { __worldSpriteBatchingProof: runWorldSpriteBatchingProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("spriteOrderProof")) {
+  void import("./testing/sprite-order-proof").then(({ runSpriteOrderProof }) => Object.assign(window, { __spriteOrderProof: runSpriteOrderProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("triplanarProof")) {
   void import("./testing/triplanar-proof").then(({ runTriplanarProof }) => Object.assign(window, { __triplanarProof: runTriplanarProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("contextRestoreProof")) {
@@ -128,6 +132,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("postProcessBuffersProof")) {
   void import("./testing/post-process-buffers-proof").then(({ runPostProcessBuffersProof, runPostProcessPictureProof }) =>
     Object.assign(window, { __postProcessBuffersProof: runPostProcessBuffersProof, __postProcessPictureProof: runPostProcessPictureProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOcclusionProof")) {
+  void import("./testing/material-occlusion-proof").then(({ runMaterialOcclusionProof }) => Object.assign(window, { __materialOcclusionProof: runMaterialOcclusionProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialValuesProof")) {
   void import("./testing/material-values-proof").then(({ runMaterialValuesProof }) => Object.assign(window, { __materialValuesProof: runMaterialValuesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOverflowProof")) {

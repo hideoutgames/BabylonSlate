@@ -368,8 +368,15 @@ const PORTAL_EVENTS: readonly EngineScriptEvent[] = [
     params: [{ name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }, ...PORTAL_EXIT_ARGS],
   },
 ];
-/** What the actor that went through a portal hears, whatever moves it. */
+/** A Dynamic NavMesh came to rest: everyone that lives in a running Scene, and the Game Instance, hears it. */
+const NAVIGATION_FINISHED_EVENT: EngineScriptEvent = {
+  name: "On Navigation Generation Finished",
+  eventType: "flow.event.navigationGenerationFinished",
+  exportName: "onNavigationGenerationFinished",
+};
 const ACTOR_EVENTS: readonly EngineScriptEvent[] = [
+  NAVIGATION_FINISHED_EVENT,
+  // What the actor that went through a portal hears, whatever moves it.
   {
     name: "On Portal Traveled",
     eventType: "flow.event.portalTraveled",
@@ -438,6 +445,7 @@ const GAME_INSTANCE_EVENTS: readonly EngineScriptEvent[] = [
     exportName: "onSceneExit",
     params: [SCENE_NAME_ARG],
   },
+  NAVIGATION_FINISHED_EVENT,
 ];
 
 const SCENE_SUBSYSTEM_EVENTS: readonly EngineScriptEvent[] = [
@@ -486,6 +494,7 @@ const SCENE_SUBSYSTEM_EVENTS: readonly EngineScriptEvent[] = [
     exportName: "onSceneActorDestroyed",
     params: SCENE_ACTOR_ARGS,
   },
+  NAVIGATION_FINISHED_EVENT,
 ];
 
 const GET_SCENE_LOADING_PROGRESS: EngineScriptFunction = {
@@ -673,10 +682,10 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   ] },
   // Baked in the editor: readable in Play, never re-baked from a graph.
   { classId: "NavMeshComponent", variables: [
+    { name: "Type", typeId: "string", propertyKey: "type", getOnly: true },
     ...[["Cell Size", "cellSize"], ["Cell Height", "cellHeight"], ["Walkable Slope Angle", "walkableSlopeAngle"],
       ["Walkable Height", "walkableHeight"], ["Walkable Climb", "walkableClimb"], ["Walkable Radius", "walkableRadius"]]
       .map(([name, propertyKey]) => ({ name: name!, propertyKey: propertyKey!, typeId: "float", getOnly: true })),
-    { name: "Support Dynamic Obstacles", typeId: "bool", propertyKey: "supportDynamicObstacles", getOnly: true },
   ] },
   // Kind, Area and Cost apply in Play to Dynamic blockers, which the runtime re-reads every tick.
   { classId: "NavMeshBlockerComponent", variables: [
@@ -688,6 +697,12 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   // The Scene a Load Scene node streams next; a load already running keeps its Scene.
   { classId: "SceneStreamingComponent", variables: [
     { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
+    { name: "Auto Load", typeId: "bool", propertyKey: "autoLoad" },
+    { name: "Bounds Center", typeId: "vec3", propertyKey: "boundsCenter" },
+    { name: "Bounds Size", typeId: "vec3", propertyKey: "boundsSize" },
+    { name: "Load Distance", typeId: "float", propertyKey: "loadDistance" },
+    { name: "Unload Distance", typeId: "float", propertyKey: "unloadDistance" },
+    { name: "Unload Delay", typeId: "float", propertyKey: "unloadDelay" },
   ] },
   { classId: "WaterBuoyancyComponent", variables: [
     { name: "Enabled", typeId: "bool", propertyKey: "enabled" },
@@ -944,6 +959,12 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
         pins: [EXEC_IN, EXEC_OUT, { name: "index", typeId: "int", direction: "in" },
           { name: "offset", typeId: "vec3", direction: "in" }, { name: "success", typeId: "bool", direction: "out" }] },
       { name: "Reset Control Points", runtime: "resetDeformerControlPoints", pins: [EXEC_IN, EXEC_OUT] },
+      { name: "Set Target Mesh", runtime: "setDeformerTargetMesh", searchAliases: ["deform", "lattice", "mesh"],
+        description: "Set the Mesh component of the Deformer's own actor that it deforms. Nothing connected deforms none.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "mesh", typeId: "object", typeClassId: "MeshComponent", direction: "in", emptyIsValue: true }] },
+      { name: "Get Target Mesh", runtime: "getDeformerTargetMesh", searchAliases: ["deform", "lattice", "mesh"],
+        description: "The Mesh component that the Deformer deforms while it is enabled, or none.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "mesh", typeId: "object", typeClassId: "MeshComponent", direction: "out" }] },
     ],
   },
   {
@@ -990,6 +1011,19 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Collision Friction", typeId: "float", propertyKey: "collisionFriction" },
       { name: "Sleep Threshold", typeId: "float", propertyKey: "sleepThreshold" },
       { name: "Sleep Delay", typeId: "float", propertyKey: "sleepDelay" },
+    ],
+    functions: [
+      { name: "Set Attach End to", runtime: "setCableAttachEndTo", searchAliases: ["rope", "attach", "detach", "target", "grapple", "hook"],
+        description: "Attach the cable's end to an actor, or to a component of one, with End Position as the offset from it. With neither, the end lets go and hangs.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "actor", typeId: "object", typeClassId: "Actor", direction: "in", emptyIsValue: true },
+          { name: "component", typeId: "object", typeClassId: "ActorComponent", direction: "in", emptyIsValue: true },
+          { name: "endPosition", typeId: "vec3", direction: "in" }] },
+      { name: "Get Attached Actor", runtime: "getCableAttachedActor", searchAliases: ["rope", "attach", "target"],
+        description: "The actor that the cable's end is attached to. None while the end hangs, or is pinned to a place of the cable's own.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }] },
+      { name: "Get Attached Component", runtime: "getCableAttachedComponent", searchAliases: ["rope", "attach", "target"],
+        description: "The component that the cable's end is attached to. None when it is attached to an actor as a whole, or to nothing.",
+        pins: [EXEC_IN, EXEC_OUT, { name: "component", typeId: "object", typeClassId: "ActorComponent", direction: "out" }] },
     ],
   },
   {

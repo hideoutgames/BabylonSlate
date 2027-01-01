@@ -1,6 +1,6 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneUsesProjectLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
-import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, normalizeLoopCount, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
+import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, dynamicNavMeshModelGuids, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
   DEFAULT_FILE_COUNT_FAIL,
@@ -58,20 +58,23 @@ function documentParser(): ParseDocument {
 /**
  * Complex Collision sidecars (`HPCC`) for the Models this export's Scenes, Scene Layers and Classes simulate with Use
  * Complex Collision, cooked here exactly as the player cooked them at runtime, so a game never parses a GLB for its
- * collision. Each is a soft dependency of its Model: the player loads it only for a closure that needs it. A Model
+ * collision. Each is a soft dependency of its Model: the player loads it only for a closure that needs it, or
+ * when a Dynamic NavMesh asks for the Model as ground. A Model
  * whose geometry cannot be cooked (Draco compression, malformed data) ships none and gets a warning: it has no collision.
  */
 function complexCollisionSidecars(assets: readonly ExportAssetBytes[], parse: ParseDocument): { sidecars: ExportAssetBytes[]; warnings: string[] } {
   const documents = assets.flatMap((asset) => asset.type === "Scene" || asset.type === "SceneLayer" || asset.type === "Class" || asset.type === "CompiledScript"
     ? [parse(asset)] : []);
-  const needed = complexCollisionModelGuids(documents);
+  const collides = complexCollisionModelGuids(documents), ground = dynamicNavMeshModelGuids(documents);
   const sidecars: ExportAssetBytes[] = [];
   const warnings: string[] = [];
   for (const model of assets) {
-    if (model.type !== "Model" || !needed.has(model.guid)) continue;
+    if (model.type !== "Model" || !(collides.has(model.guid) || ground.has(model.guid))) continue;
     const packed = decodePackedModelAsset(model.bytes);
     const { mesh, problem } = packed ? cookComplexCollision(packed.source, packed.payload) : { mesh: null, problem: null };
-    if (problem) warnings.push(`Model ${model.name ?? model.guid} uses Use Complex Collision, but ${problem}. It has no collision in the game.`);
+    if (problem) warnings.push(collides.has(model.guid)
+      ? `Model ${model.name ?? model.guid} uses Use Complex Collision, but ${problem}. It has no collision in the game.`
+      : `Model ${model.name ?? model.guid} can be ground for a Dynamic NavMesh, but ${problem}. Agents do not walk on or around it in the game.`);
     if (!mesh) continue;
     sidecars.push({ guid: complexCollisionExportGuid(model.guid), ownerGuid: model.guid, type: COMPLEX_COLLISION_EXPORT_TYPE,
       sceneGuid: model.sceneGuid, encoding: "bytes", bytes: encodeComplexCollisionMesh(mesh), requiredDependencies: [] });
@@ -449,18 +452,18 @@ export async function exportGame(
   const complexCollision = complexCollisionSidecars(sourceAssets, parse);
   sourceAssets.push(...complexCollision.sidecars);
 
-  // Project-level assets Play reads from its first frame: the LUT and the Scene Layer post-processing passes.
-  const projectAssetGuids = new Set([...renderEffectsAssetGuids(options.renderSettings?.effects),
-    ...sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack)]);
-  const projectLut = options.renderSettings?.effects?.colorGrading.lutTextureGuid;
-  const prepared = dependencyCatalog(sourceAssets, parse).map(asset => ({ ...asset,
-    ...(projectLut && asset.type === "Scene" && sceneUsesProjectLut(parse(asset)) ? {
-      dependencies: [...new Set([...(asset.dependencies ?? []), projectLut])],
-      requiredDependencies: [...new Set([...(asset.requiredDependencies ?? []), projectLut])],
-    } : {}),
-    startupRequired: asset.startupRequired || projectAssetGuids.has(asset.guid) || asset.guid === options.audioMixerGuid ||
-      (!!gameInstanceClass && classIdOf(asset) === gameInstanceClass) || asset.type === "InputAction" || asset.type === "InputAxis",
-  }));
+  // Project-level assets Play reads from its first frame: the Scene Layer post-processing passes.
+  const projectAssetGuids = new Set(sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack));
+  const prepared = dependencyCatalog(sourceAssets, parse).map(asset => {
+    const lut = asset.type === "Scene" ? sceneLut(parse(asset), options.renderSettings?.effects?.colorGrading) : null;
+    return { ...asset,
+      ...(lut?.shown ? {
+        dependencies: [...new Set([...(asset.dependencies ?? []), lut.guid])],
+        requiredDependencies: [...new Set([...(asset.requiredDependencies ?? []), lut.guid])],
+      } : {}),
+      startupRequired: asset.startupRequired || projectAssetGuids.has(asset.guid) || asset.guid === options.audioMixerGuid ||
+        (!!gameInstanceClass && classIdOf(asset) === gameInstanceClass) || asset.type === "InputAction" || asset.type === "InputAxis" };
+  });
   // Every asset is its own immutable file. A ZIP is only the delivery
   // container; static hosts serve the files independently.
   const index = await writeAssetFiles(files, shipAssets(prepared, parse));
@@ -510,17 +513,8 @@ export async function exportGame(
     colorPalettes: normalizeColorPalettes(options.colorPalettes),
     ...(options.extensionLibraries?.length ? { extensionLibraries: structuredClone([...options.extensionLibraries]) } : {}),
     assets: index,
-    ...(options.bundleDebugger
-      ? {
-          infiniteLoopDetection: options.infiniteLoopDetection !== false,
-          loopCount:
-            typeof options.loopCount === "number" &&
-            Number.isFinite(options.loopCount) &&
-            options.loopCount >= 1
-              ? Math.round(options.loopCount)
-              : DEFAULT_LOOP_COUNT,
-        }
-      : {}),
+    infiniteLoopDetection: options.infiniteLoopDetection !== false,
+    loopCount: normalizeLoopCount(options.loopCount),
   };
   // Only a web host's files are kept by browsers: the shells serve theirs by path, and a Preview Build runs in the editor's page.
   if (options.platform === "web" && options.includePreviewDiagnostics !== true) {
@@ -590,15 +584,13 @@ function textureSamplerField(samplers: unknown, packed?: ReadonlySet<string>): P
 const REQUIRED_MANIFEST_FIELDS = [
   "project", "focusNavigation", "sceneLayerPostProcessStack", "startupSceneGuid", "globalFallback", "occlusionEnabled", "reverbWetScale", "reverbDecayScale",
   "reverbDampingScale", "bundleDebugger", "render", "playFrameCap", "garbageCollectionIntervalSeconds", "physicsRate", "maxPhysicsStepsPerFrame", "touchMinTargetPx", "pixelsPerUnit",
-  "pixelPerfect", "nearestTextures", "sortingLayers", "physicsWorld", "platform", "collisionPresets", "colorPalettes", "assets",
+  "pixelPerfect", "nearestTextures", "sortingLayers", "physicsWorld", "platform", "collisionPresets", "colorPalettes", "assets", "infiniteLoopDetection", "loopCount",
 ] as const satisfies readonly (keyof GameManifest)[];
-const DEBUGGER_MANIFEST_FIELDS = ["infiniteLoopDetection", "loopCount"] as const satisfies readonly (keyof GameManifest)[];
 
 export function parseGameManifest(source: string): GameManifest {
   const parsed = JSON.parse(source) as GameManifest;
   if (parsed.assetCatalogVersion !== 1) throw new Error(`Unsupported asset catalog version; ${OUTDATED_MANIFEST}`);
-  const missing = [...REQUIRED_MANIFEST_FIELDS, ...(parsed.bundleDebugger === true ? DEBUGGER_MANIFEST_FIELDS : [])]
-    .filter(field => parsed[field] === undefined || parsed[field] === null);
+  const missing = REQUIRED_MANIFEST_FIELDS.filter(field => parsed[field] === undefined || parsed[field] === null);
   if (missing.length > 0) throw new Error(`game.json has no ${missing.join(", ")}; ${OUTDATED_MANIFEST}`);
   const project: unknown = parsed.project;
   const buildNumber = (project as { buildNumber?: unknown } | null)?.buildNumber;
@@ -621,7 +613,6 @@ export function parseGameManifest(source: string): GameManifest {
     typeof parsed.audioMixerGuid === "string" && parsed.audioMixerGuid.trim()
       ? parsed.audioMixerGuid.trim()
       : undefined;
-  const bundleDebugger = parsed.bundleDebugger === true;
   const collisionPresets = normalizeCollisionPresets(parsed.collisionPresets);
   return {
     ...parsed,
@@ -640,7 +631,7 @@ export function parseGameManifest(source: string): GameManifest {
     reverbWetScale: clampAudioScale(parsed.reverbWetScale, 1),
     reverbDecayScale: clampAudioScale(parsed.reverbDecayScale, 1),
     reverbDampingScale: clampAudioScale(parsed.reverbDampingScale, 1),
-    bundleDebugger,
+    bundleDebugger: parsed.bundleDebugger === true,
     pixelsPerUnit:
       typeof parsed.pixelsPerUnit === "number" && parsed.pixelsPerUnit > 0
         ? parsed.pixelsPerUnit
@@ -655,19 +646,7 @@ export function parseGameManifest(source: string): GameManifest {
     sortingLayers: [...sortingLayers],
     collisionPresets,
     colorPalettes: normalizeColorPalettes(parsed.colorPalettes),
-    ...(bundleDebugger
-      ? {
-          infiniteLoopDetection: parsed.infiniteLoopDetection !== false,
-          loopCount:
-            typeof parsed.loopCount === "number" &&
-            Number.isFinite(parsed.loopCount) &&
-            parsed.loopCount >= 1
-              ? Math.round(parsed.loopCount)
-              : DEFAULT_LOOP_COUNT,
-        }
-      : {
-          infiniteLoopDetection: undefined,
-          loopCount: undefined,
-        }),
+    infiniteLoopDetection: parsed.infiniteLoopDetection !== false,
+    loopCount: normalizeLoopCount(parsed.loopCount),
   };
 }

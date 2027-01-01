@@ -40,7 +40,7 @@ describe("tile-cache obstacles and static carve", () => {
   it("carves a dynamic box when the bake requested tile-cache obstacles", async () => {
     const bytes = await generateNavMesh({
       ...groundPrism(),
-      settings: { supportDynamicObstacles: true },
+      settings: { type: "dynamicObstacles" },
     });
     const nav = createNavigationBackend();
     nav.importNavMesh(bytes);
@@ -58,7 +58,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("keeps a resting physical agent's projection until its body, its crowd pose or the navmesh moves", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     const queries = vi.spyOn(NavMeshQuery.prototype, "findClosestPoint");
     try {
       const id = nav.addAgent({ x: -4 * M, y: 0, z: 0 });
@@ -110,7 +110,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("carves a cylinder from its center and diameter", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     try {
       // Diameter 2, height 2, centered 1 above the floor: it spans the floor out to radius 1.
       expect(nav.addObstacle("cylinder", { x: 0, y: M, z: 0 }, { x: 2 * M, y: 2 * M, z: 2 * M })).not.toBe("");
@@ -121,7 +121,7 @@ describe("tile-cache obstacles and static carve", () => {
   });
 
   it("leaves no Recast object on the heap across navmesh imports, agents and obstacles", async () => {
-    const bytes = await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } });
+    const bytes = await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } });
     const keeper = createNavigationBackend();
     // A second navmesh keeps the module loaded, so the handles stay readable after the first backend lets go.
     keeper.importNavMesh(bytes);
@@ -151,7 +151,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("updates an agent's parameters in place", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     try {
       const agent = nav.addAgent({ x: -4 * M, y: 0, z: -4 * M }, { radius: 0.4 * M, height: 1.5 * M, maxSpeed: 3 * M, maxAcceleration: 6 * M });
       nav.updateAgent(agent, { maxSpeed: 2 * M, height: Number.NaN });
@@ -163,7 +163,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("turns a box obstacle by its yaw", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     try {
       // 8 long on X, turned a quarter about +Y: a wall along Z across the straight route.
       nav.addObstacle("box", { x: 0, y: M, z: 0 }, { x: 8 * M, y: 2 * M, z: M }, Math.PI / 2);
@@ -173,7 +173,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("carves a batch of obstacle changes on the next query, including ones added and removed in between", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     const update = vi.spyOn(TileCache.prototype, "update");
     try {
       const wall = nav.addObstacle("box", { x: 0, y: M, z: 0 }, { x: 2 * M, y: 2 * M, z: 8 * M });
@@ -195,7 +195,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("keeps carving once more obstacle changes queue than the tile cache holds requests", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     try {
       // 100 adds and 100 removes before any query, well past Detour's 64 queued requests.
       const ids: string[] = [];
@@ -216,7 +216,7 @@ describe("tile-cache obstacles and static carve", () => {
 
   it("hands the tile cache nothing behind a failed update, and carves what was asked meanwhile once a retry finishes it", async () => {
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } }));
     const update = vi.spyOn(TileCache.prototype, "update").mockReturnValue({ success: false, status: 0, upToDate: false });
     const add = vi.spyOn(TileCache.prototype, "addBoxObstacle");
     const remove = vi.spyOn(TileCache.prototype, "removeObstacle");
@@ -244,7 +244,7 @@ describe("tile-cache obstacles and static carve", () => {
   });
 
   it("reuses queries and skips tile work while the crowd and obstacles are unchanged", async () => {
-    const bytes = await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } });
+    const bytes = await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } });
     const nav = createNavigationBackend();
     nav.importNavMesh(bytes);
     const update = vi.spyOn(TileCache.prototype, "update");

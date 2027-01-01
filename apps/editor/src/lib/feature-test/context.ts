@@ -124,6 +124,8 @@ export interface FeatureTestAssets {
     colormap: string;
     /** Same pixels with `pixelArt` usage for Sprites, Tilesets and Sprite Animations. */
     colormapPixelArt: string;
+    /** Same pixels as a `normal` usage Texture whose green points down, by the `dx` in its file's name (Flip Green Channel). */
+    colormapNormal: string;
     /** Kenney platformer tilesheet (`pixelArt`, 13 × 12 tiles of 128 px) for Tilesets. */
     platformerTiles: string;
     /** Kenney toon robot frames (`pixelArt`, 96 × 128 px) keyed by frame name (`idle`, `walk0`…). */
@@ -380,6 +382,7 @@ function emptyAssets(): FeatureTestAssets {
     textures: {
       colormap: "",
       colormapPixelArt: "",
+      colormapNormal: "",
       platformerTiles: "",
       robotFrames: {} as Record<RobotFrame, string>,
       ui: {},

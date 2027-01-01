@@ -962,15 +962,21 @@ describe("Play source ownership", () => {
     const storage = new MemoryStorageAdapter();
     await storage.pickProjectFolder();
     await storage.mkdir("assets");
-    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) =>
-      storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
+    const write = async (guid: string, type: string, payload: Record<string, unknown>, chunks: ChunkInput[] = []) => {
+      const { dependencies, requiredDependencies } = collectAssetDependencyMetadata(type, payload);
+      return storage.writeBinary(`assets/${guid}.hasset`, await encodeHasset({
         header: { guid, name: guid, type, version: currentFormat(type), engineVersion: "0.0.0", mode: "thin", payload,
-          dependencies: [], requiredDependencies: [], dependencyMetadataVersion: 1, requiredVariableNames: [] },
+          dependencies, requiredDependencies, dependencyMetadataVersion: 1, requiredVariableNames: [] },
         chunks,
       }));
+    };
     await write("lut", "Texture", { width: 4, height: 4, usage: "colorGrading" }, [{ id: "pixels", kind: "pixels", mime: "image/png", data: new Uint8Array([1]) }]);
     await write("graded", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: true } } } });
     await write("plain", "Scene", { actors: [] });
+    for (const [name, grading] of [["gone-off", { enabled: false, lutTextureGuid: "gone" }], ["gone-unset", { lutTextureGuid: "gone" }]] as const) await write(name, "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: grading } } });
+    // Each names the project's LUT and shows none.
+    await write("off", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { enabled: false, lutTextureGuid: "lut" } } } });
+    await write("unset", "Scene", { actors: [], settings: { effectsOverrides: { colorGrading: { lutTextureGuid: "lut" } } } });
     const registry = new AssetRegistry(storage);
     await registry.mountRoot(projectContentRoot());
     const loading = createRegistryAssetLoadingService(registry, { projectId: "lut" });
@@ -986,6 +992,16 @@ describe("Play source ownership", () => {
     };
     expect(await textures("graded")).toEqual(["lut"]);
     expect(await textures("plain")).toEqual([]);
+    expect([await textures("off"), await textures("unset")]).toEqual([[], []]);
+    // With the project's switch on, the Scene without one of its own shows it.
+    project.settings.render.effects!.colorGrading.enabled = true;
+    expect(await textures("unset")).toEqual(["lut"]);
+    // So does every Scene that leaves it to the project, and none that has it off: it is no root of every session.
+    expect([await textures("plain"), await textures("off"), requiredProjectAssets(registry, project)]).toEqual([["lut"], [], []]);
+    // A project LUT that is gone stops only what shows it.
+    project.settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "gone" };
+    expect([await textures("plain"), await textures("gone-off"), await textures("gone-unset")]).toEqual([[], [], []]);
+    await expect(textures("graded")).rejects.toThrow("Project Settings > LUT Texture names an asset that does not exist: gone.");
     loading.dispose();
   });
 
@@ -1257,7 +1273,7 @@ describe("Play source ownership", () => {
         payload: { ...normalizeAnimationPayload({ clipName: guid, modelGuid: "model", durationMs: 100, ...(rootMotion ? { rootMotion } : {}) }) },
       });
     }
-    // `fall` retargeted onto a Model of another Import Scale, which its travel follows.
+    // `fall` retargeted onto a Model of another Import Scale.
     await registry.createAsset("project", "big.hasset", {
       type: "Model", name: "big", guid: "big", version: currentFormat("Model"), dependencies: [], payload: { importScale: 5 },
       chunks: [{ id: "source", kind: "model", mime: "model/gltf-binary", data: buildBoxGlbFixture() }],
@@ -1286,27 +1302,24 @@ describe("Play source ownership", () => {
     };
     const signal = new AbortController().signal;
     const prepared = await acquirePlayAssetSources(host, ["model", "fall", "dodge", "turn", "bigFall"], { consumer: "Play", signal });
-    const catalog = new Map(playAnimClipCatalog(registry.list(), prepared.content.animClipCatalog)
-      .map((entry) => [entry.guid, entry.rootMotion]));
+    const entries = playAnimClipCatalog(registry.list(), prepared.content.animClipCatalog);
+    const catalog = new Map(entries.map((entry) => [entry.guid, entry.rootMotion]));
 
     // Play start reads the closure's documents once each, and none outside it.
     expect(Object.fromEntries(documentReads)).toEqual({ fall: 1, dodge: 1, turn: 1 });
-    const doubled = ({ bone, track }: AnimationRootMotion) => ({
-      bone, track: { ...track, x: track.x.map((value) => value * 2), z: track.z.map((value) => value * 2) },
-    });
-    expect(catalog.get("dodge")).toEqual({ bone: "pelvis", track: { durationMs: 100, stepMs: 50, x: [0, 1, 2], z: [0, 0.5, 1], yaw: [0, 10, 20] } });
-    expect(catalog.get("turn")).toEqual({ bone: "root", track: { durationMs: 50, stepMs: 50, x: [0, -2], z: [0, 6], yaw: [0, 90] } });
-    expect(catalog.get("fall")).toEqual(doubled(fall));
-    expect(catalog.get("bigFall")!.track!.z.at(-1)).toBeCloseTo(fall.track.z.at(-1)! * 5, 5);
+    // In their file's units, as the poses are, whatever Model they name: the one that plays them scales both.
+    for (const guid of ["fall", "dodge", "turn"]) expect(catalog.get(guid)).toEqual(motions.get(guid));
+    expect(catalog.get("bigFall")).toEqual(fall);
+    expect(entries.filter((entry) => entry.type === "Model").map((entry) => [entry.guid, entry.importScale])).toEqual([["model", 2], ["big", 5]]);
     // Outside the closure: listed, with no track until a slot loads it on demand.
     expect(catalog.has("slide")).toBe(true);
     expect(catalog.get("slide")).toBeUndefined();
     expect(catalog.has("wave")).toBe(true);
     expect(catalog.get("wave")).toBeUndefined();
-    // The on-demand load reads its document once and brings its scaled track.
+    // The on-demand load reads its document once and brings its track.
     const loaded = await acquirePlayAssetSources(host, ["slide"], { consumer: "Play Slot Animation", signal });
     expect(loaded.content.animClipCatalog.find((entry) => entry.guid === "slide")?.rootMotion)
-      .toEqual({ bone: "hips", track: { durationMs: 50, stepMs: 50, x: [0, 1], z: [0, -2], yaw: [0, 0] } });
+      .toEqual(motions.get("slide"));
     // A clip never played (`wave`) is never read.
     expect(Object.fromEntries(documentReads)).toEqual({ fall: 1, dodge: 1, turn: 1, slide: 1 });
     loaded.release();
@@ -1369,9 +1382,10 @@ describe("Play source ownership", () => {
     const clip = await acquirePlayAssetSources(host, ["throw"], { consumer: "Play Slot Animation", signal });
     const content = mergePreparedPlaySources([startup, room, clip])!.controls.find((control) => control.type === "loadSceneContent");
 
-    // The source union the runtime then takes holds the clip with its track, in the Model's units (import scale 2).
-    expect(content?.type === "loadSceneContent" ? (content.animClipCatalog as readonly AnimClipCatalogEntry[] | undefined)?.find((entry) => entry.guid === "throw")?.rootMotion : null).toEqual(
-      { bone: "hips", track: { durationMs: 50, stepMs: 50, x: [0, 1], z: [0, -2], yaw: [0, 0] } });
+    // The source union the runtime then takes holds the clip with its track, and its Model with the scale that it travels by.
+    const union = content?.type === "loadSceneContent" ? content.animClipCatalog as readonly AnimClipCatalogEntry[] : [];
+    expect(union.find((entry) => entry.guid === "throw")?.rootMotion).toEqual(rootMotion);
+    expect(union.find((entry) => entry.guid === "model")?.importScale).toBe(2);
     // The renderer binds the Model's Throw group to the Animation a slot names.
     expect(clip.sources.assets?.modelClipAnimationGuids?.get("model")?.get("Throw")).toBe("throw");
     expect(clip.game.modelBytes.has("model")).toBe(true);

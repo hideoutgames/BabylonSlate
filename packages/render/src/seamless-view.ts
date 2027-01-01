@@ -4,8 +4,8 @@ import { backbufferColorTextureHandle, type FrameGraphTextureHandle } from "@bab
 import type { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
+import { setDrawArea, type TargetArea } from "./draw-area";
 import type { SceneEffectsPlan } from "./scene-effects";
-import type { TargetArea } from "./planar-mirror";
 
 /**
  * A view whose picture stands in for part of the view that shows it, pixel for pixel (what a Portal shows). It draws at
@@ -47,10 +47,10 @@ export function drawOnlySeamlessArea(task: FrameGraphObjectRendererTask, view: S
     const area = view.area();
     if (!area) return;
     cut = true;
-    engine.enableScissor(area.x, area.y, area.width, area.height);
+    setDrawArea(engine, area);
   });
   task.onAfterTaskExecute.add(() => {
-    if (cut) engine.disableScissor();
+    if (cut) setDrawArea(engine, null);
     cut = false;
   });
 }

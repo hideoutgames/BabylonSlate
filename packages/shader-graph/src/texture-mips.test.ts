@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { materialNodeDefinition, materialNodeSamplesTexture, MATERIAL_CATALOG } from "./catalog";
+import { materialNodeDefinition, materialNodeHandsTextureOn, MATERIAL_CATALOG } from "./catalog";
 import { createDefaultMaterialDocument, materialDependencies, type MaterialDocument } from "./document";
 import { lowerMaterialDocument } from "./lower";
 import { validateMaterialDocument } from "./validate";
@@ -23,7 +23,7 @@ describe("Texture Sample Bias and Texture Sample Derivatives", () => {
       expect(materialDependencies(doc).textures, type).toEqual(["bricks"]);
     }
     // Every node that hands on the texture it samples is one of them.
-    expect(MATERIAL_CATALOG.filter(({ type }) => materialNodeSamplesTexture(type)).map(({ type }) => type))
+    expect(MATERIAL_CATALOG.filter(({ type }) => materialNodeHandsTextureOn(type)).map(({ type }) => type))
       .toEqual(MATERIAL_CATALOG.filter(({ outputs }) => outputs.some(({ id }) => id === "textureOut")).map(({ type }) => type));
   });
 

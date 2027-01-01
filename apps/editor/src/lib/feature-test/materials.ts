@@ -32,6 +32,8 @@ const FEATURE_TEST_MATERIALS_FOLDER = "Materials";
 export const FEATURE_TEST_MATERIAL_NAMES = {
   tintFunction: "FT_MatTintFn",
   pulseFunction: "FT_MatPulseFn",
+  /** Takes a whole surface and returns it with moss on what faces up. */
+  mossFunction: "FT_MatMossFn",
   surface: "FT_MatSurface",
   surfaceInstance: "FT_MatSurfaceInstance",
   surfaceInstanceMetal: "FT_MatSurfaceInstanceMetal",
@@ -44,6 +46,8 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   perInstanceTint: "FT_MatPerInstanceTint",
   translucent: "FT_MatGlass",
   masked: "FT_MatNoiseMasked",
+  /** Metal and moss, each a surface on one wire (Material Attributes). */
+  layered: "FT_MatLayered",
   /** Custom water outside the Water system: a Depth Fade foam line, Translucent and Opaque. */
   foamPool: "FT_MatFoamPool",
   foamPoolOpaque: "FT_MatFoamPoolOpaque",
@@ -114,6 +118,7 @@ export function featureTestMaterialAssetGuid(
  * scene-owned overrides and `material.set*Parameter` script nodes):
  * - surface: `Albedo` (texture), `Tint` (color), `Brightness`, `Roughness`, `Metallic`, `Emissive Color` (color)
  * - emissive: `Base Color` (color), `Roughness`, `Scroll Speed`, `Emissive Strength`
+ * - layered: `Shade` (0..1, how bright its colors stay)
  * - lamp: `Glow` (color), `Strength`
  * - translucent: `Base Color` (color), `Opacity`, `Roughness`, `Rim Color` (color)
  * - foamPool / foamPoolOpaque: `Water Color` (color), `Foam Width` (centimetres)
@@ -139,6 +144,8 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   const tintGuid = await saveFunction(ctx, NAMES.tintFunction, tintFunction(NAMES.tintFunction));
   const pulseGuid = await saveFunction(ctx, NAMES.pulseFunction, pulseFunction(NAMES.pulseFunction));
 
+  const mossGuid = await saveFunction(ctx, NAMES.mossFunction, mossFunction(NAMES.mossFunction));
+
   const surface = await saveMaterial(ctx, NAMES.surface, surfaceMaterial(NAMES.surface, colormap, tintGuid, pulseGuid));
   const surfaceInstance = await saveInstance(ctx, NAMES.surfaceInstance, surface, "surface", {
     Tint: color(1, 0.4, 0.32),
@@ -159,6 +166,7 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   await saveMaterial(ctx, NAMES.perInstanceTint, perInstanceTintMaterial(NAMES.perInstanceTint));
   const translucent = await saveMaterial(ctx, NAMES.translucent, glassMaterial(NAMES.translucent));
   await saveMaterial(ctx, NAMES.masked, noiseMaskedMaterial(NAMES.masked));
+  await saveMaterial(ctx, NAMES.layered, layeredMaterial(NAMES.layered, mossGuid, requireRef(ctx.assets.textures.colormapNormal, "the colormap as a normal map")));
   await saveMaterial(ctx, NAMES.foamPool, foamPoolMaterial(NAMES.foamPool, "translucent"));
   await saveMaterial(ctx, NAMES.foamPoolOpaque, foamPoolMaterial(NAMES.foamPoolOpaque, "opaque"));
 
@@ -351,6 +359,9 @@ export async function placeFeatureTestMaterials(ctx: FeatureTestContext): Promis
   place("translucent-box", "Translucent Material Box", "box", zone.at(4.8, 0.75, -4), translucent);
   place("translucent-plane", "Translucent Material Plane", "plane", zone.at(8, 1, -4), translucent);
 
+  // Two surfaces on one Material, blended as wholes: brass, with moss where the ball faces up.
+  place("layered", "Layered Material", "sphere", zone.at(-4.8, 0.75, -4), featureTestMaterialAssetGuid(ctx, "Material", NAMES.layered));
+
   // Per-instance row: crates of one Material, each overriding only its Per Instance Tint, so they keep sharing it and
   // draw in one batch.
   const perInstanceTint = featureTestMaterialAssetGuid(ctx, "Material", NAMES.perInstanceTint);
@@ -534,6 +545,29 @@ function tintFunction(name: string): MaterialFunctionDocument {
   return fn;
 }
 
+/** A surface with moss where it faces up: the whole surface goes in and comes out on one wire. */
+function mossFunction(name: string): MaterialFunctionDocument {
+  const fn = blankFunction(
+    name,
+    "Grows moss on the parts of a surface that face up.",
+    [{ id: "in_surface", name: "Surface", type: "attributes" }],
+    [{ id: "out_surface", name: "Result", type: "attributes" }],
+    5,
+  );
+  node(fn, "moss", "attributes.make", 2, 2, { "default:baseColor": [0.3, 0.45, 0.16], "default:roughness": [0.95], "default:ambientOcclusion": [0.6] });
+  node(fn, "facing", "input.worldNormal", 0, 1);
+  node(fn, "axes", "vector.split", 1, 1);
+  node(fn, "amount", "math.smoothstep", 2, 1, { "default:edgeA": [0.25], "default:edgeB": [0.7] });
+  node(fn, "grown", "attributes.blend", 4, 0);
+  wire(fn, "facing", "normal", "axes", "value");
+  wire(fn, "axes", "y", "amount", "value");
+  wire(fn, "inputs", "in_surface", "grown", "a");
+  wire(fn, "moss", "out", "grown", "b");
+  wire(fn, "amount", "out", "grown", "alpha");
+  wire(fn, "grown", "out", "outputs", "out_surface");
+  return fn;
+}
+
 /** Color × a 0.1..1 sine pulse over time at Speed (rad/s). */
 function pulseFunction(name: string): MaterialFunctionDocument {
   const fn = blankFunction(
@@ -658,6 +692,31 @@ function emissiveMaterial(name: string): MaterialDocument {
   wire(doc, "tinted", "out", "gained", "a");
   wire(doc, "glowGain", "out", "gained", "b");
   wire(doc, "gained", "out", "output", "emissive");
+  return doc;
+}
+
+/** Brass under moss: the moss function takes the metal and gives both back, and Shade darkens what comes out. */
+function layeredMaterial(name: string, mossGuid: string, bumpsGuid: string): MaterialDocument {
+  const doc = blankMaterial(name, "surface");
+  // The colormap's numbers as a normal map whose green its Texture turns round.
+  node(doc, "bumps", "texture.sample", 0, 2, { textureGuid: bumpsGuid, colorSpace: "data" });
+  node(doc, "hammered", "shading.normalMap", 1, 2, { "default:strength": [0.25] });
+  wire(doc, "bumps", "rgb", "hammered", "packed");
+  wire(doc, "hammered", "normal", "metal", "normal");
+  node(doc, "metal", "attributes.make", 0, 0, { "default:baseColor": [0.95, 0.75, 0.35], "default:metallic": [1], "default:roughness": [0.3] });
+  node(doc, "mossy", "function.call", 1, 0, { functionGuid: mossGuid });
+  node(doc, "parts", "attributes.break", 2, 1);
+  node(doc, "shade", "param.float", 2, 3, { name: "Shade", value: [0.85] });
+  node(doc, "shaded", "math.multiply", 3, 1);
+  node(doc, "darker", "attributes.set", 4, 0);
+  node(doc, "output", "output.surface", 5, 0, { useMaterialAttributes: true });
+  wire(doc, "metal", "out", "mossy", "in_surface");
+  wire(doc, "mossy", "out_surface", "parts", "in");
+  wire(doc, "parts", "baseColor", "shaded", "a");
+  wire(doc, "shade", "out", "shaded", "b");
+  wire(doc, "mossy", "out_surface", "darker", "in");
+  wire(doc, "shaded", "out", "darker", "baseColor");
+  wire(doc, "darker", "out", "output", "attributes");
   return doc;
 }
 

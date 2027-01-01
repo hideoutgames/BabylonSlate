@@ -105,10 +105,11 @@ describe("engine script API catalog", () => {
     for (const classId of ["2DSpacerComponent", "2DMaskComponent", "2DFocusTargetComponent"]) expect(variables(classId), classId).not.toContain("opacity");
   });
 
-  it("exposes NavMesh bake settings, the Mesh Component's Inside Frustum and the 2D Joystick's vector read-only, and Scene Streaming's Target Scene", () => {
+  it("exposes NavMesh bake settings, the Mesh Component's Inside Frustum and the 2D Joystick's vector read-only, and Scene Streaming's settings", () => {
     const names = (classId: string) =>
       engineScriptApiFor(classId)?.variables?.map((variable) => `${variable.name}${variable.getOnly ? " (get)" : ""}`);
-    expect(names("NavMeshComponent")).toContain("Walkable Radius (get)");
+    expect(names("NavMeshComponent")).toEqual(["Type (get)", "Cell Size (get)", "Cell Height (get)", "Walkable Slope Angle (get)",
+      "Walkable Height (get)", "Walkable Climb (get)", "Walkable Radius (get)"]);
     expect(names("NavMeshBlockerComponent")).toEqual(["Dynamic (get)", "Kind", "Area", "Cost"]);
     // Measured by the renderer, so scripts read it and never write it.
     expect(names("MeshComponent")).toContain("Inside Frustum (get)");
@@ -117,6 +118,8 @@ describe("engine script API catalog", () => {
       { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true });
     expect(engineScriptApiFor("SceneStreamingComponent")?.variables).toEqual([
       { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
+      ...[["Auto Load", "bool", "autoLoad"], ["Bounds Center", "vec3", "boundsCenter"], ["Bounds Size", "vec3", "boundsSize"], ["Load Distance", "float", "loadDistance"],
+        ["Unload Distance", "float", "unloadDistance"], ["Unload Delay", "float", "unloadDelay"]].map(([name, typeId, propertyKey]) => ({ name, typeId, propertyKey })),
     ]);
   });
 
@@ -161,7 +164,7 @@ describe("engine script API catalog", () => {
     ]));
     // Scene-scoped subsystems do not receive the session-level scene hooks.
     expect(sceneSubsystem).not.toContain("flow.event.sceneExit");
-    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.portalTraveled"]);
+    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.navigationGenerationFinished", "flow.event.portalTraveled"]);
     expect(typesFor(["Subsystem", "Object"])).toEqual([]);
     // Host-only functions stay off subsystem catalog entries (no stray Call rows).
     expect(engineScriptApiFor("GameSubsystem")?.functions).toBeUndefined();

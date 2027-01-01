@@ -72,6 +72,13 @@ test("every birth on the GPU draws new numbers for every Random Range, also afte
   // By value, the places in the buffer where it came back. Two of four may be equal by chance: they are picked from a table.
   const repeated = names.map((name, value) => [name, first![0]!.flatMap((_, place) => new Set(first!.map((births) => births[place]![value])).size < 3 ? [place] : [])]);
   expect(repeated).toEqual(names.map((name) => [name, []]));
+  // Each has a number of its own, as on the CPU: over the 64 births, two that share one would go up and down together (1).
+  const births = first!.flat(), values = names.map((_, value) => births.map((birth) => birth[value]!));
+  const deviations = values.map((of) => { const mean = of.reduce((sum, value) => sum + value, 0) / of.length; return of.map((value) => value - mean); });
+  const product = (one: number[], other: number[]) => one.reduce((sum, value, index) => sum + value * other[index]!, 0);
+  const together = deviations.flatMap((one, a) => deviations.slice(a + 1).flatMap((other, b) =>
+    Math.abs(product(one, other)) / Math.sqrt(product(one, one) * product(other, other)) > 0.65 ? [`${names[a]} and ${names[a + 1 + b]}`] : []));
+  expect(together).toEqual([]);
   expect(second).toEqual(first);
 });
 

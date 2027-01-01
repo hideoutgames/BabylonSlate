@@ -1,3 +1,4 @@
+import { addPoint, asRotation, MIN_BLOCKER_EXTENT, NAV_2D_WALL_HEIGHT, NAV_BLOCKER_UNIT_SIZE, rotatePoint } from "./blocker-box";
 import type { NavBakeMeshPart } from "./geometry";
 import { recastToWorld, worldToRecast } from "./remap";
 import { navBlockerCost } from "./settings";
@@ -51,111 +52,10 @@ function pushQuad(
   );
 }
 
-const IDENTITY_ROTATION = { x: 0, y: 0, z: 0, w: 1 };
-
 /** Width of the wall a zero-thickness 2D chain edge bakes to. */
 const WALL_THICKNESS = 0.8 * NAV_UNITS_PER_METRE;
-/** How tall walls and solids stand over the walk plane (Recast Y) when an X/Y NavMesh bakes (2 m). */
-export const NAV_2D_WALL_HEIGHT = 2 * NAV_UNITS_PER_METRE;
 /** How far over the walk plane they start: two of an X/Y bake's cells, so no wall shares a cell with the floor. */
 const NAV_2D_WALL_BASE = 2 * DEFAULT_NAV_MESH_SETTINGS.cellHeight;
-/** A Nav Mesh Blocker's volume at scale 1: a 1 m box, or a 1 m cylinder 1 m tall, as the editor draws it. */
-export const NAV_BLOCKER_UNIT_SIZE = NAV_UNITS_PER_METRE;
-/** The thinnest a blocker bakes on any axis (5 cm). */
-const MIN_BLOCKER_EXTENT = 0.05 * NAV_UNITS_PER_METRE;
-
-function rotatePoint(
-  rotation: { x: number; y: number; z: number; w: number },
-  point: NavPoint,
-): NavPoint {
-  const { x: qx, y: qy, z: qz, w: qw } = rotation;
-  const tx = 2 * (qy * point.z - qz * point.y);
-  const ty = 2 * (qz * point.x - qx * point.z);
-  const tz = 2 * (qx * point.y - qy * point.x);
-  return {
-    x: point.x + qw * tx + (qy * tz - qz * ty),
-    y: point.y + qw * ty + (qz * tx - qx * tz),
-    z: point.z + qw * tz + (qx * ty - qy * tx),
-  };
-}
-
-function addPoint(a: NavPoint, b: NavPoint): NavPoint {
-  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
-}
-
-function asRotation(
-  value: { x: number; y: number; z: number; w: number } | undefined,
-): { x: number; y: number; z: number; w: number } {
-  if (!value) return IDENTITY_ROTATION;
-  const { x, y, z, w } = value;
-  if (![x, y, z, w].every((entry) => typeof entry === "number" && Number.isFinite(entry))) {
-    return IDENTITY_ROTATION;
-  }
-  const length = Math.hypot(x, y, z, w);
-  if (length < 1e-8) return IDENTITY_ROTATION;
-  return { x: x / length, y: y / length, z: z / length, w: w / length };
-}
-
-/** World AABB of a box whose local size is `scale` and whose center is `position`. */
-export function rotatedBoxWorldAabb(
-  position: [number, number, number],
-  rotation: [number, number, number, number],
-  scale: [number, number, number],
-): { center: NavPoint; size: NavPoint; min: NavPoint; max: NavPoint } {
-  const hx = Math.abs(scale[0] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
-  const hy = Math.abs(scale[1] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
-  const hz = Math.abs(scale[2] ?? 1) * NAV_BLOCKER_UNIT_SIZE / 2;
-  const quat = asRotation({
-    x: rotation[0] ?? 0,
-    y: rotation[1] ?? 0,
-    z: rotation[2] ?? 0,
-    w: rotation[3] ?? 1,
-  });
-  const origin = { x: position[0], y: position[1], z: position[2] };
-  const signs: Array<[number, number, number]> = [
-    [-1, -1, -1],
-    [1, -1, -1],
-    [1, 1, -1],
-    [-1, 1, -1],
-    [-1, -1, 1],
-    [1, -1, 1],
-    [1, 1, 1],
-    [-1, 1, 1],
-  ];
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (const [sx, sy, sz] of signs) {
-    const world = addPoint(
-      origin,
-      rotatePoint(quat, { x: sx * hx, y: sy * hy, z: sz * hz }),
-    );
-    minX = Math.min(minX, world.x);
-    minY = Math.min(minY, world.y);
-    minZ = Math.min(minZ, world.z);
-    maxX = Math.max(maxX, world.x);
-    maxY = Math.max(maxY, world.y);
-    maxZ = Math.max(maxZ, world.z);
-  }
-  return {
-    min: { x: minX, y: minY, z: minZ },
-    max: { x: maxX, y: maxY, z: maxZ },
-    center: {
-      x: (minX + maxX) / 2,
-      y: (minY + maxY) / 2,
-      z: (minZ + maxZ) / 2,
-    },
-    size: {
-      x: Math.max(MIN_BLOCKER_EXTENT, maxX - minX),
-      y: Math.max(MIN_BLOCKER_EXTENT, maxY - minY),
-      z: Math.max(MIN_BLOCKER_EXTENT, maxZ - minZ),
-    },
-  };
-}
-
 function transformLocalPoint(
   pose: NavPoint,
   rotation: { x: number; y: number; z: number; w: number } | undefined,
@@ -492,7 +392,7 @@ export function blockerWorldMatrix(
  * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`). On X/Z it adds no
  * surface: the bake closes the ground inside it, as a dynamic one does in Play.
  */
-function blockerSolid(
+export function blockerSolid(
   kind: NavObstacleKind,
   world: Affine,
   plane: NavMeshPlane,
@@ -557,7 +457,7 @@ const ZERO_POINT: NavPoint = { x: 0, y: 0, z: 0 };
  * local Y), a sphere or capsule is its upright bounding cylinder, a convex hull its bounding box, and a triangle mesh
  * its own triangles (wound for Recast as Mesh geometry is). Null for a shape with nothing to bake.
  */
-function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; indices: number[] } | null {
+export function colliderLocalSolid(shape: NavColliderShape): { positions: number[]; indices: number[] } | null {
   switch (shape.kind) {
     case "box":
       return solidBlockerMesh({ kind: "box", pose: ZERO_POINT, size: { x: shape.halfExtents.x * 2, y: shape.halfExtents.y * 2, z: shape.halfExtents.z * 2 } });

@@ -41,7 +41,7 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 ## Pin types
 
-Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4**, **Texture**, **Cube Texture** or **Material Attributes** (a whole surface on one wire). Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
 - Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees to Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
 - Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
@@ -80,6 +80,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
 | Two Sided | Draws back faces too. Surface and Landscape. |
 | Default Normals | **Model Normals** or **Flat Normals**, used when the Normal input is unconnected. Surface and Landscape. |
+| Use Material Attributes | The output node takes one wire with the whole surface in place of an input for each value. See [**Make Material Attributes**](../scripting/material/make-material-attributes.md). What was connected moves to one, and comes back when you turn it off: behind any other node, such as a blend, through a [**Break Material Attributes**](../scripting/material/break-material-attributes.md). Surface, Landscape and Decal. |
 | Bounds Padding (Local) | Enlarges culling bounds for Materials that move vertices, so displaced meshes do not vanish at screen edges. Surface and Landscape. |
 | Emit Light | Objects with this Material light what is near them. Off by default. Surface only. See [Light from glowing Materials](../graphics/lighting.md#light-from-glowing-materials). |
 | Light Color | With Emit Light on. **From Emissive** takes the color the Material shows, as long as colors and parameters alone decide it. **Custom** takes the one you pick. |
@@ -123,7 +124,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 
 ## Notes
 
-- Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md) or [Texture Parameter](../scripting/material/texture-parameter.md) to expose a value to Material Instances and scripts.
+- Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md), [Texture Parameter](../scripting/material/texture-parameter.md) or [Cube Texture Parameter](../scripting/material/cube-texture-parameter.md) to expose a value to Material Instances and scripts.
 - Assign a Material to a [Mesh component's](../components/mesh.md) **Material** field. 2D components in Scene Layers take a User Interface Material instead ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
 - In CEL projects, lit Surface Materials switch to CEL lighting automatically.
 

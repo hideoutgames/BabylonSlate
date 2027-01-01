@@ -742,6 +742,18 @@ describe("BehaviourTreeEditor", () => {
     });
   });
 
+  it("names a custom task in its errors as the canvas does, not by its ID", async () => {
+    moreClasses.list = [{ path: "assets/Gate_c477a4.class.hasset", header: { guid: "gate", name: "日本 Gate", type: "Class", parentClass: "BTTask", payload: {} } }];
+    const doc = createDefaultBehaviourTree();
+    Object.assign(doc.nodes.find((node) => node.id === "task")!, { classId: "Gate_c477a4", children: ["gone"] });
+    renderTree(doc);
+    expect(screen.getByTestId("bt-node-task").textContent).toContain("日本 Gate");
+    await compileTree();
+    const row = screen.getByTestId("behaviour-tree-diagnostic-bt.task_has_children").textContent;
+    expect(row).toContain("日本 Gate is a task");
+    expect(row).toMatch(/› 日本 Gate$/);
+  });
+
   it("adds a decorator from the attachment catalog", () => {
     renderTree();
     fireEvent.click(screen.getByTestId("bt-add-decorator"));

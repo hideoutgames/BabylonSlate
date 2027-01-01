@@ -67,11 +67,12 @@ export type AnimSlotRequest =
 
 /**
  * What happened to a play this tick: it began blending out (by itself near its end, or stopped or replaced), ended
- * after playing through (`completed`), or ended early (`interrupted`).
+ * after playing through (`completed`), or ended early (`interrupted`). `stopped` is the moment something stops or
+ * replaces it, from which only `interrupted` follows, once its blend out has run.
  */
 export interface AnimSlotEvent {
   id: number;
-  phase: "blendOut" | "completed" | "interrupted";
+  phase: "blendOut" | "stopped" | "completed" | "interrupted";
 }
 
 /** A play's clock this tick, before and after its advance, for its clip events. */
@@ -117,6 +118,7 @@ function weightOf(playback: AnimSlotPlayback): number {
 function beginBlendOut(playback: AnimSlotPlayback, durationMs: number, stopped: boolean, events: AnimSlotEvent[]): AnimSlotPlayback {
   if (playback.blendOut) return playback;
   events.push({ id: playback.id, phase: "blendOut" });
+  if (stopped) events.push({ id: playback.id, phase: "stopped" });
   return { ...playback, blendOut: { elapsedMs: 0, durationMs: Math.max(0, durationMs), stopped } };
 }
 
@@ -128,6 +130,7 @@ function stopPlayback(playback: AnimSlotPlayback, durationMs: number, events: An
   const out = playback.blendOut;
   if (!out) return beginBlendOut(playback, durationMs, true, events);
   if (out.stopped) return playback;
+  events.push({ id: playback.id, phase: "stopped" });
   const faded = out.durationMs > 0 ? Math.min(1, out.elapsedMs / out.durationMs) : 1;
   return { ...playback, blendOut: { elapsedMs: durationMs * faded, durationMs, stopped: true } };
 }
@@ -199,6 +202,7 @@ export function advanceAnimSlots(
     if (state.outgoing) interrupt(state.outgoing, events);
     const outgoing = state.active
       ? (() => {
+          if (state.active.blendOut?.stopped === false) events.push({ id: state.active.id, phase: "stopped" });
           const replaced = beginBlendOut(state.active, blendInMs, true, events);
           return { ...replaced, blendOut: { ...replaced.blendOut!, stopped: true, durationMs: Math.min(replaced.blendOut!.durationMs, blendInMs) } };
         })()

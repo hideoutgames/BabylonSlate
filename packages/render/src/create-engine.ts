@@ -125,7 +125,7 @@ import { spatialEffectsUnsupported } from "./spatial-effects";
 import { allowEmissiveLight, emissiveLightPrepared, followEmissiveLightQuality, prepareEmissiveLight, settleEmissiveLight } from "./emissive-light";
 import { texturesPastEmissiveLight } from "./haptic-lighting-block";
 import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneMaterialQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
-import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
+import { cookComplexCollisionMesh, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
   readSnapshotHeader,
@@ -180,7 +180,7 @@ import {
   ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
-  assetTextureSampling, materialTextureSampling,
+  assetTextureSampling, environmentContainer, materialTextureSampling,
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
@@ -637,11 +637,12 @@ function initializeEngine(
    * Play: the loaded world draws but does not show until its game has begun, so nobody sees it as the load left it (rest
    * poses, the default camera). `begun` once `sceneBegan` came for this load: the frame that applies the pose sent before
    * it shows. A newer load covers its own world, a failed one shows none, and closing the view ends it. The view draws
-   * no frame that could not lift the cover, unless a blocking load holds the game, one of the `layers` the load began with
+   * no frame that could not lift the cover, unless a blocking load holds the game, the game waits for Scenes that stream in
+   * before it begins (`held`, `sceneBeginHeld`), one of the `layers` the load began with
    * (the Scene's own, which the game waits for before it begins) still loads, or it is past `holdUntil`
    * (`performance.now()`, see `holdPictureForWorld`).
    */
-  let worldCover: { sceneLoadId: number; begun: boolean; holdUntil: number; layers: Set<string> } | null = null;
+  let worldCover: { sceneLoadId: number; begun: boolean; holdUntil: number; layers: Set<string>; held: boolean } | null = null;
   /**
    * The Scene's own layers (its HUD, its Layer Components' layers), which show when its world does: while the world loads or
    * waits under its cover they draw before the frame is cleared, so their programs are ready, and take no input until a
@@ -1098,7 +1099,7 @@ function initializeEngine(
    * Begin Play keeps the game from beginning, and has a loading screen of its own to draw, so the picture waits only
    * before and after it.
    */
-  const holdsPictureForWorld = () => worldCover !== null && !worldLoading && !sceneStreamingPaused &&
+  const holdsPictureForWorld = () => worldCover !== null && !worldLoading && !sceneStreamingPaused && !worldCover.held &&
     !(worldCover.begun && appliedSnapshotIdentity) && performance.now() < worldCover.holdUntil && !worldLayersLoading();
   const worldLayersLoading = () => {
     for (const layerId of worldCover?.layers ?? []) if (layerLoads.get(layerId)?.ready === false) return true;
@@ -1503,6 +1504,7 @@ function initializeEngine(
   onRollback(releaseGlobalParameters);
   const materialLibrary = new MaterialLibrary({
     globalParameters,
+    isCubeTexture: (guid) => { const source = binding.textureBytes?.get(guid); return source !== undefined && environmentContainer(source) !== null; },
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
     textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
@@ -4439,7 +4441,7 @@ function initializeEngine(
         worldSceneAssetGuid = command.sceneAssetGuid;
         postProcessParameters.clear();
         worldLoading = true;
-        worldCover = options.playMode ? { sceneLoadId: command.sceneLoadId, begun: false, holdUntil: 0, layers: new Set() } : null;
+        worldCover = options.playMode ? { sceneLoadId: command.sceneLoadId, begun: false, holdUntil: 0, layers: new Set(), held: false } : null;
         // Whoever waited for the load this one replaces waits no longer.
         settleWorldShown();
         worldShownSettled = false;
@@ -4462,6 +4464,10 @@ function initializeEngine(
         appliedSnapshotIdentity = null;
         scheduler.requestPausedFrame();
         scheduler.invalidate("snapshot");
+      }
+      if (command.type === "sceneBeginHeld" && worldCover?.sceneLoadId === command.sceneLoadId) {
+        worldCover.held = command.held;
+        if (!command.held) holdPictureForWorld();
       }
       if (command.type === "sceneStreamBegan") {
         scheduler.requestPausedFrame();
@@ -5140,9 +5146,7 @@ function initializeEngine(
           const albedo2D = albedo2DTextureGuids(prepared.assets);
           type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
           const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
-            const isCube = bytes instanceof Blob
-              ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
-              : environmentTextureContainer(bytes) !== null;
+            const isCube = environmentContainer(bytes) !== null;
             if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
             const samplings = [...materialSamplings.get(guid)?.values() ?? []];
             if (albedo2D.has(guid)) samplings.push(ALBEDO_2D_TEXTURE_SAMPLING);

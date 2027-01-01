@@ -275,6 +275,7 @@ export interface RuntimeSceneContent {
   /** Every Global Parameter Collection's parameters by collection guid; values set earlier in the session are kept. */
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   materialTextureAssetGuids?: string[];
+  materialCubeTextureAssetGuids?: string[];
   renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
   animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string }>;
@@ -410,8 +411,9 @@ export type ControlMessage =
       particleParameterCatalog?: import("@haptic/core").ParticleParameterCatalog;
       /** Every Global Parameter Collection's parameters by collection guid; values start at their defaults. */
       globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
-      /** Loaded 2D Texture assets; environment containers are excluded. */
+      /** Loaded 2D Texture assets, and the loaded cubes: what a Material's texture parameters can be set to (`materialParameterTextures`). */
       materialTextureAssetGuids?: string[];
+      materialCubeTextureAssetGuids?: string[];
       renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
       renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
       /** Animation / Sprite Animation clip metadata for BT Play Animation. */
@@ -490,6 +492,15 @@ export type ControlMessage =
       meshes: CookedCollisionMeshEntry[];
       /** Requested Models the host could not cook (source not loaded, no triangles, or Draco or meshopt geometry). */
       unavailable?: string[];
+    }
+  | {
+      /**
+       * Host answer to `requestModelTriangles`: the Model's rest-pose triangles, which the host transfers, so they must be a
+       * private copy. Null when it has none it can read.
+       */
+      type: "loadModelTriangles";
+      assetGuid: string;
+      mesh: CollisionTriangleMesh | null;
     }
   | {
       type: "loadNavMesh";
@@ -1165,6 +1176,8 @@ export type CommandMessage =
   | { type: "requestText2DGlyphs"; requests: import("@haptic/core").Text2DGlyphRequest[] }
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
+  /** A Dynamic NavMesh counts the Model as ground; the host answers with `loadModelTriangles`. Asked once while it is in use. */
+  | { type: "requestModelTriangles"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
   | {
       /** The streamed Scene's first tick after its Begin Play ended, behind that tick's pose and commands: its actors may show. */
@@ -1192,6 +1205,8 @@ export type CommandMessage =
       sceneAssetGuid: string;
       sceneLoadId: number;
     }
+  /** The presented Scene begins only once the Scenes its Auto Load wants from the start have streamed in (`held`), or may now. */
+  | { type: "sceneBeginHeld"; sceneLoadId: number; held: boolean }
   | {
       /**
        * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game

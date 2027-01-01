@@ -108,6 +108,8 @@ test("batched random layers of lists, grids, clips and blurs draw the same image
   // Three cameras each, with one texture a draw and with several.
   expect(cases).toHaveLength(seeds.length * 6);
   expect(cases.filter((entry) => entry.differing > 0)).toEqual([]);
+  // Lists that stand turned are among them, some turned as the turned camera is, which then cuts along their boxes.
+  expect(cases.some((entry) => entry.cutTurned > 0)).toBe(true);
   const [single, several] = [false, true].map((mixing) => cases.filter((entry) => entry.mixing === mixing)
     .reduce((sum, entry) => ({ batched: sum.batched + entry.batched, unbatched: sum.unbatched + entry.unbatched }), { batched: 0, unbatched: 0 }));
   test.info().annotations.push({ type: "draws", description: `${single!.batched} batched, ${several!.batched} with several textures a draw, ${single!.unbatched} one by one` });

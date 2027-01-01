@@ -65,7 +65,7 @@ it("leaves Scene assets to the Scene Streaming actor instead of listing them", (
 it("places an unassigned streaming actor with an explicit empty-scene marker", () => {
   const entry = ENGINE_PLACE_ACTORS.find((item) => item.kind.type === "scene-streaming")!;
   const actor = spawnPlacedActor(createDefaultScene(), entry, "stream", ORIGIN);
-  expect(actor.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
+  expect(actor.components[0]?.properties).toMatchObject({ sceneGuid: "", sceneName: "", autoLoad: false });
   expect(actor.components[1]?.properties.text).toBe("Unassigned Scene");
 });
 
@@ -528,7 +528,7 @@ describe("spawnPlacedActor", () => {
     expect(actor.components[0]?.classId).toBe("NavMeshComponent");
     expect(actor.components[0]?.properties.cellSize).toBe(20);
     expect(actor.components[0]?.properties.tiled).toBe(false);
-    expect(actor.components[0]?.properties.supportDynamicObstacles).toBe(false);
+    expect(actor.components[0]?.properties.type).toBe("static");
     expect(actor.components[0]?.properties.autoBakeOnSave).toBe(false);
   });
 

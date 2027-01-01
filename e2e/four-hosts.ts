@@ -57,7 +57,8 @@ ${body}` } },
   };
 }
 
-async function projectFiles(game: TestGame, bundleDebugger: boolean): Promise<Map<string, Uint8Array>> {
+/** The project of `game`, as the editor stores it. */
+export async function projectFiles(game: TestGame, bundleDebugger: boolean): Promise<Map<string, Uint8Array>> {
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
   game.settings?.(project.settings);

@@ -12,6 +12,7 @@ import {
   createGameSnapshots,
   runtimePort,
   SessionDiagnosticAggregator,
+  keepEndedWaitsQuiet,
   tellsRejection,
   viewToRuntimeCallbacks,
   type RuntimeDriver,
@@ -395,6 +396,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       "error",
     );
   };
+  // Stop ends every wait, after the two below are gone.
+  keepEndedWaitsQuiet(window);
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   liveBefore.meshes = handle.liveObjectCounts().meshes;

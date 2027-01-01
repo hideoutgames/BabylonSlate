@@ -8,6 +8,7 @@ import {
   createDefaultTransitionRuleGraph,
   evaluateAnimGraph,
   resolveAnimGraphClips,
+  type AnimClipCatalogEntry,
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type CommandMessage } from "@haptic/bridge";
@@ -19,6 +20,8 @@ import type { SlotClipLoad, SlotClipLoader } from "./script-host";
 import { tableDrops } from "@haptic/test-kit";
 
 const ENUM_MEMBERS: Record<string, string[]> = { stance: ["Standing", "Crouched"], "engine:EasingCurve": ["Linear"] };
+
+type Control = NonNullable<ReturnType<AnimGraphRuntime["control"]>>;
 
 function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptBreakpoints(() => {})) {
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
@@ -55,7 +58,9 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
     warnActor,
   });
   runtime.register("graph", document);
-  return { actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles, warnActor };
+  /** One tick of the world, with its animation tick. */
+  const tick = (dtSeconds = 0.1) => { world.tick(); runtime.tick(dtSeconds); };
+  return { tick, world, actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles, warnActor };
 }
 
 describe("AnimGraphRuntime", () => {
@@ -82,6 +87,28 @@ describe("AnimGraphRuntime", () => {
     // Render holds the bone in place.
     const state = [...emitted].reverse().find((command: CommandMessage) => command.type === "animState");
     expect(state?.type === "animState" ? state.layers?.[0]?.rootMotionBone : undefined).toBe("hips");
+  });
+
+  it("moves an actor as far as the Model it shows is large, whichever Model's file the clip is from", () => {
+    const document: AnimGraphDocument = { ...createDefaultAnimGraph(), skeletonGuid: "rig" };
+    const player = document.stateMachine.states[0]!.stateGraph.nodes.find((node) => node.id === "player")!;
+    player.data = { ...player.data, assetGuid: "walk" };
+    const model = (guid: string, importScale: number, skeletonGuid = "rig") => ({ guid, type: "Model", name: guid, skeletonGuid, importScale });
+    // The clip is of a file that holds animations alone, and nobody set the scale of its Model.
+    const catalog: AnimClipCatalogEntry[] = [
+      { guid: "walk", type: "Animation", name: "Walk", clipName: "walk", durationMs: 1000, skeletonGuid: "rig", modelGuid: "clips", rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 1000, x: [0, 0.5], z: [0, 1], yaw: [0, 90] } } },
+      model("clips", 100), model("hero", 100), model("child", 50), model("hat", 7, "hatRig"),
+    ];
+    const { actors, applyRootMotion, runtime } = setup(resolveAnimGraphClips(document, catalog), 3);
+    runtime.replaceAnimClipCatalog(catalog);
+    const show = (actor: number, ...guids: string[]) => { for (const assetGuid of guids) actors[actor]!.attachComponent(new ActorComponent({ classId: "MeshComponent", variables: { assetGuid } })); };
+    show(0, "hero");
+    show(1, "child");
+    // What it wears is on a Skeleton of its own.
+    show(2, "hat", "child");
+    runtime.tick(0.5);
+    expect(applyRootMotion.mock.calls.map(([actor, motion]) => [actors.indexOf(actor as Actor), ...[motion.x, motion.z, motion.yaw].map((value: number) => Math.round(value * 100) / 100)]))
+      .toEqual([[0, 25, 50, 45], [1, 12.5, 25, 45], [2, 12.5, 25, 45]]);
   });
 
   it("gives the Spring Bones of every actor the game's time, by which their wind gusts, whenever the graph began", () => {
@@ -518,29 +545,74 @@ describe("AnimGraphRuntime slots", () => {
     expect(slot).toEqual(node);
   });
 
-  it("answers false for a stopped play's completion, and for an Animation it cannot play", () => {
-    const { actors, runtime } = setup(slottedGraph());
+  it("answers false for an Animation it cannot play, in a later tick than it was asked, also when that asks again at once", () => {
+    const { actors, runtime, tick } = setup(slottedGraph());
     runtime.replaceAnimClipCatalog(catalog);
-    const control = runtime.control(actors[0]!.components[0]!)!;
-    expect(control.playSlotAnimation({ ...request, animation: "missing" })).toBe(0);
-    expect(runtime.waitSlot(0, "completed")).toBe(false);
-    const handle = control.playSlotAnimation({ ...request, loopCount: 0 });
+    const control = runtime.control(actors[0]!.components[0]!)!, results: boolean[] = [];
+    const again = (): void => {
+      const handle = control.playSlotAnimation({ ...request, animation: "missing" });
+      expect([handle, runtime.waitSlot(handle, "blendOut")]).toEqual([0, false]);
+      settle(runtime.waitSlot(handle, "completed"), (value) => { results.push(value); if (results.length < 50) again(); });
+    };
+    again();
+    // The animation tick of the same world tick.
     runtime.tick(0.1);
-    const results: boolean[] = [];
-    settle(runtime.waitSlot(handle, "completed"), (value) => results.push(value));
-    control.stopSlotAnimation("DefaultSlot", 0);
-    runtime.tick(0.1);
-    expect(results).toEqual([false]);
+    expect(results).toEqual([]);
+    for (let count = 1; count <= 3; count++) {
+      tick();
+      expect(results).toEqual(Array(count).fill(false));
+    }
   });
 
-  it("ends a destroyed actor's plays, so their waits answer false", () => {
-    const { actors, runtime } = setup(slottedGraph());
+  it.each([
+    ["a stop", 0, (control: Control): void => control.stopSlotAnimation("DefaultSlot", 0.3)],
+    ["another play on its slot", 0, (control: Control): void => void control.playSlotAnimation({ ...request, blendInSeconds: 0.3, loopCount: 0 })],
+    ["a stop once it blends out by itself", 0.5, (control: Control): void => control.stopSlotAnimation("DefaultSlot", 0.3)],
+    ["another play once it blends out by itself", 0.5, (control: Control): void => void control.playSlotAnimation({ ...request, blendInSeconds: 0.3, loopCount: 0 })],
+  ] as const)("answers a play's completion as soon as %s ends it, before its blend out has run", (_what, blendOutSeconds, end) => {
+    const { actors, runtime, tick } = setup(slottedGraph());
+    runtime.replaceAnimClipCatalog([{ ...catalog[0]!, durationMs: 1000 }]);
+    const control = runtime.control(actors[0]!.components[0]!)!, order: string[] = [];
+    const handle = control.playSlotAnimation({ ...request, blendOutSeconds });
+    settle(runtime.waitSlot(handle, "blendOut"), (value) => order.push(`blendOut:${value}`));
+    settle(runtime.waitSlot(handle, "completed"), (value) => order.push(`completed:${value}`));
+    for (let count = 0; count < 7; count++) tick();
+    expect(order).toEqual(blendOutSeconds ? ["blendOut:true"] : []);
+    end(control);
+    tick();
+    expect(order).toEqual(["blendOut:true", "completed:false"]);
+    for (let count = 0; count < 9; count++) tick();
+    expect(order).toHaveLength(2);
+  });
+
+  it("holds the end of a play that runs on pause for an object that does not, until the game goes on", () => {
+    const { actors, runtime, tick, world } = setup(slottedGraph(), 2);
+    runtime.replaceAnimClipCatalog(catalog);
+    const [dancer, waiter] = actors as [Actor, Actor], control = runtime.control(dancer.components[0]!)!, order: string[] = [];
+    dancer.tickOnPause = true;
+    const handle = control.playSlotAnimation({ ...request, loopCount: 0 });
+    tick();
+    for (const actor of [dancer, waiter]) settle(runtime.waitSlot(handle, "completed", actor), (value) => order.push(`${actor === dancer ? "dancer" : "waiter"}:${value}`));
+    world.gamePaused = true;
+    control.stopSlotAnimation("DefaultSlot", 0.1);
+    const onPause = (actor: Actor) => world.ticksWhilePaused(actor);
+    for (let count = 0; count < 4; count++) { world.tick(); runtime.tick(0.1, onPause); }
+    expect(order).toEqual(["dancer:false"]);
+    world.gamePaused = false;
+    tick();
+    expect(order).toEqual(["dancer:false", "waiter:false"]);
+  });
+
+  it("ends a destroyed actor's plays, so their waits answer false in the next tick", () => {
+    const { actors, runtime, tick } = setup(slottedGraph());
     runtime.replaceAnimClipCatalog(catalog);
     const handle = runtime.control(actors[0]!.components[0]!)!.playSlotAnimation({ ...request, loopCount: 0 });
     runtime.tick(0.1);
     const results: boolean[] = [];
     settle(runtime.waitSlot(handle, "completed"), (value) => results.push(value));
     runtime.retireActor(actors[0]!);
+    expect(results).toEqual([]);
+    tick();
     expect(results).toEqual([false]);
   });
 
@@ -614,42 +686,46 @@ describe("AnimGraphRuntime slots", () => {
     });
 
     it("lets a later Play Slot Animation on the slot win: the earlier play ends unstarted and its late load plays nothing", () => {
-      const { emitted, runtime, control } = slotted();
+      const { emitted, runtime, control, tick } = slotted();
       const { loader, loads } = clipLoader();
       const first = control.playSlotAnimation(request, loader);
       const firstAnswers = outcome(runtime, first);
       // A loaded clip supersedes the waiting one at once.
       control.playSlotAnimation({ ...request, animation: "kick", loopCount: 0 }, clipLoader(["kick"]).loader);
-      expect(firstAnswers).toEqual(["blendOut:false", "completed:false"]);
+      expect(firstAnswers).toEqual(["blendOut:false"]);
       expect(loads[0]!.play.current()).toBe(false);
       loads[0]!.play.ready();
-      runtime.tick(0.1);
-      runtime.tick(0.1);
+      tick();
+      tick();
+      expect(firstAnswers).toEqual(["blendOut:false", "completed:false"]);
       expect(shown(emitted)).toEqual(["kick"]);
 
       // Two loading plays: the later one plays, whichever load arrives first.
       const second = control.playSlotAnimation(request, loader);
       const third = control.playSlotAnimation({ ...request, animation: "kick" }, clipLoader().loader);
-      expect(outcome(runtime, second)).toEqual(["blendOut:false", "completed:false"]);
+      const secondAnswers = outcome(runtime, second);
+      expect(secondAnswers).toEqual(["blendOut:false"]);
       expect(third).toBeGreaterThan(second);
       loads[1]!.play.ready();
-      runtime.tick(0.1);
+      tick();
+      expect(secondAnswers).toEqual(["blendOut:false", "completed:false"]);
       // The slot keeps what it played until its latest request starts.
       expect(shown(emitted)).toEqual(["kick"]);
     });
 
-    it("ends a waiting play on Stop Slot Animation, so its outputs do not run and its late load plays nothing", () => {
-      const { emitted, runtime, control } = slotted();
+    it("ends a waiting play on Stop Slot Animation: it is interrupted in the next tick, and its late load plays nothing", () => {
+      const { emitted, runtime, control, tick } = slotted();
       const { loader, loads } = clipLoader();
       const handle = control.playSlotAnimation(request, loader);
       const answers = outcome(runtime, handle);
       control.stopSlotAnimation("", 0.2);
-      expect(answers).toEqual(["blendOut:false", "completed:false"]);
+      expect(answers).toEqual(["blendOut:false"]);
       expect(control.isSlotActive("DefaultSlot")).toBe(false);
       expect(loads[0]!.play.current()).toBe(false);
       loads[0]!.play.ready();
-      runtime.tick(0.1);
-      runtime.tick(0.1);
+      tick();
+      tick();
+      expect(answers).toEqual(["blendOut:false", "completed:false"]);
       expect(shown(emitted)).toEqual([]);
       // Another slot's waiting play is not stopped.
       const other = control.playSlotAnimation({ ...request, slot: "UpperBody" }, loader);
@@ -658,27 +734,29 @@ describe("AnimGraphRuntime slots", () => {
       expect(outcome(runtime, other)).toEqual([]);
     });
 
-    it("ends a waiting play when its load fails", () => {
-      const { emitted, runtime, control } = slotted();
+    it.each([["later", false], ["at once, in the step that plays it", true]])("ends a waiting play when its load fails %s", (_when, atOnce) => {
+      const { emitted, runtime, control, tick } = slotted();
       const { loader, loads } = clipLoader();
-      const handle = control.playSlotAnimation(request, loader);
+      const handle = control.playSlotAnimation(request, atOnce ? { ...loader, loadSlotClip: (_component, _guid, play) => play.failed() } : loader);
       const answers = outcome(runtime, handle);
-      loads[0]!.play.failed();
-      expect(answers).toEqual(["blendOut:false", "completed:false"]);
+      if (!atOnce) loads[0]!.play.failed();
+      expect(answers).toEqual(["blendOut:false"]);
       expect(control.isSlotActive("DefaultSlot")).toBe(false);
-      runtime.tick(0.1);
+      tick();
+      expect(answers).toEqual(["blendOut:false", "completed:false"]);
       expect(shown(emitted)).toEqual([]);
     });
 
     it("ends a waiting play when its actor is destroyed or the session stops, and never starts it later", () => {
-      const { emitted, runtime, control, actors } = slotted();
+      const { emitted, runtime, control, actors, tick } = slotted();
       const { loader, loads } = clipLoader();
       const destroyed = outcome(runtime, control.playSlotAnimation(request, loader));
       runtime.retireActor(actors[0]!);
-      expect(destroyed).toEqual(["blendOut:false", "completed:false"]);
+      expect(destroyed).toEqual(["blendOut:false"]);
       expect(loads[0]!.play.current()).toBe(false);
       loads[0]!.play.ready();
-      runtime.tick(0.1);
+      tick();
+      expect(destroyed).toEqual(["blendOut:false", "completed:false"]);
       expect(shown(emitted)).toEqual([]);
 
       const { runtime: session, control: live, emitted: sessionEmitted } = slotted();

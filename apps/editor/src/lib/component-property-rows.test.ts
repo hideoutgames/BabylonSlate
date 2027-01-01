@@ -93,14 +93,37 @@ it("stores no Bone Radius a Ragdoll cannot be read with again", () => {
   expect(radius.min).toBe(0.1);
 });
 
+describe("NavMesh Type", () => {
+  const navMesh = (properties: Record<string, unknown>) => rowsFor({ id: "nav", classId: "NavMeshComponent", properties });
+
+  it("comes first, offers Static and Dynamic Obstacles, and stores the pick", () => {
+    const nav = navMesh({});
+    const type = nav.rows[0]!;
+    expect(type).toMatchObject({
+      kind: "enum", label: "Type", value: "static",
+      options: [{ value: "static", label: "Static" }, { value: "dynamicObstacles", label: "Dynamic Obstacles" }],
+    });
+    if (type.kind !== "enum") throw new Error("Type is not an enum row");
+    type.onChange("dynamicObstacles");
+    expect(nav.update).toHaveBeenCalledWith("type", "dynamicObstacles");
+    expect(navMesh({ type: "dynamicObstacles" }).rows[0]).toMatchObject({ label: "Type", value: "dynamicObstacles" });
+  });
+
+  it("shows Generate for Static only, since Dynamic Obstacles always bakes in tiles", () => {
+    const labels = (type: string) => navMesh({ type, tiled: true }).rows.map((row) => row.label);
+    expect(labels("static")).toContain("Generate");
+    expect(labels("dynamicObstacles")).toEqual(labels("static").filter((label) => label !== "Generate"));
+  });
+});
+
 describe("NavMesh Plane", () => {
   const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
     rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
   const rowOf = ({ rows }: ReturnType<typeof navMesh>, label: string) => rows.find((row) => row.label === label);
 
-  it("comes first, offers Ground and 2D, and stores the pick", () => {
+  it("offers Ground and 2D, and stores the pick", () => {
     const nav = navMesh({ plane: "xz" });
-    const plane = nav.rows[0]!;
+    const plane = rowOf(nav, "Plane")!;
     expect(plane).toMatchObject({
       kind: "enum", label: "Plane", value: "xz",
       options: [{ value: "xz", label: "Ground (X/Z)" }, { value: "xy", label: "2D (X/Y)" }],
@@ -454,7 +477,7 @@ describe("componentPropertyRows", () => {
 
   it("selects only Scene assets for streaming targets and keeps the cached name out of editable properties", () => {
     const { rows, onPickAsset, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", sceneName: "Cave" } }, { assetLabel: () => "Cave", assetType: () => "Scene" });
-    expect(rows).toHaveLength(1);
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load"]);
     const target = rows[0];
     if (target?.kind !== "asset") throw new Error("Missing Target Scene picker");
     expect(target.displayLabel).toBe("Cave");
@@ -462,6 +485,30 @@ describe("componentPropertyRows", () => {
     expect(onPickAsset).toHaveBeenCalledWith({ componentId: "stream", property: "sceneGuid", allowedTypes: ["Scene"], title: "Pick Target Scene" });
     target.onChange?.(null);
     expect(update).toHaveBeenCalledWith("sceneGuid", null);
+  });
+
+  it("shows a streaming actor's bounds and distances with Auto Load on, and holds them to valid numbers", () => {
+    const { rows, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", autoLoad: true, loadDistance: 500, unloadDistance: 100 } }, {});
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load", "Bounds Center", "Bounds Size", "Load Distance", "Unload Distance", "Unload Delay"]);
+    const numberRow = (label: string) => { const row = rows.find((entry) => entry.label === label); if (row?.kind !== "number") throw new Error(`Missing ${label}`); return row; };
+    numberRow("Unload Distance").onChange(300);
+    expect(update).toHaveBeenLastCalledWith("unloadDistance", 300);
+    numberRow("Load Distance").onChange(-5);
+    expect(update).toHaveBeenLastCalledWith("loadDistance", 0);
+    const size = rows.find((row) => row.label === "Bounds Size");
+    if (size?.kind !== "vector3") throw new Error("Missing Bounds Size");
+    size.onChange([10, -20, 30]);
+    expect(update).toHaveBeenLastCalledWith("boundsSize", [10, 0, 30], { boundsEdited: true });
+  });
+
+  it("says what Auto Load still waits for: a Target Scene, and a camera actor in a 3D Scene without one", () => {
+    const status = (properties: Record<string, unknown>, sceneHasCamera?: boolean) => {
+      const row = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties }, { sceneHasCamera }).rows.find((entry) => entry.label === "Auto Load");
+      return row?.kind === "boolean" ? row.status : null;
+    };
+    expect(status({ autoLoad: true })).toBe("Needs a Target Scene.");
+    expect(status({ autoLoad: true, sceneGuid: "cave" }, false)).toBe("Waits for a camera actor to look through. This scene has none.");
+    for (const quiet of [status({ autoLoad: false }, false), status({ autoLoad: true, sceneGuid: "cave" }, true), status({ autoLoad: true, sceneGuid: "cave" })]) expect(quiet).toBeUndefined();
   });
 
   it("authors fog shape independently and keeps size, density and edge falloff in valid ranges", () => {
@@ -972,7 +1019,6 @@ describe("componentPropertyRows", () => {
       properties: {
         cellSize: 25,
         tiled: false,
-        supportDynamicObstacles: false,
         autoBakeOnSave: false,
       },
     });
@@ -984,9 +1030,6 @@ describe("componentPropertyRows", () => {
       kind: "enum",
       value: "solo",
     });
-    expect(
-      navMesh.rows.find((row) => row.id.endsWith("-supportDynamicObstacles")),
-    ).toMatchObject({ kind: "boolean", value: false });
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-autoBakeOnSave")),
     ).toMatchObject({ kind: "boolean", label: "Auto Bake on Save", value: false });

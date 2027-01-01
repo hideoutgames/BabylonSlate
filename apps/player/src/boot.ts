@@ -2,7 +2,7 @@ import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveSt
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetSchedulerPriority } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
-import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextures } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
@@ -23,6 +23,7 @@ import {
   diagnosticSourceKey,
   readinessToRuntime,
   runtimePort,
+  keepEndedWaitsQuiet,
   tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
@@ -70,7 +71,6 @@ import {
   type PlayerHudStats,
 } from "./hud";
 import {
-  loopGuardLoadFields,
   shouldHaltPlayerOnDiagnostic,
 } from "./debug-load";
 import { packedFontCssStacks } from "./fonts";
@@ -498,6 +498,8 @@ function initializePlayer(
       native: true,
     });
   };
+  // Stop ends every wait, after the two below are gone.
+  keepEndedWaitsQuiet(window);
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   const releaseConsole = () => {
@@ -546,7 +548,6 @@ function initializePlayer(
   }));
   // The game's Global Parameter defaults, which its Materials and Particle Graphs draw until set.
   setGlobalParameterCatalog(content.globalParameterCatalog);
-  const loopGuard = loopGuardLoadFields(manifest);
   const loadControl = gameLoadControl({
     sessionMode: options.previewDiagnostics ? "preview" : "play",
     sessionGeneration: 0,
@@ -602,15 +603,15 @@ function initializePlayer(
     sceneLayers,
     sceneNavmeshBytes: Object.fromEntries(content.navmeshByScene),
     sceneComponentChunks: content.componentChunks.size > 0 ? Object.fromEntries(content.componentChunks) : undefined,
-    includeDebugCommands: loopGuard.includeDebugCommands,
-    infiniteLoopDetection: loopGuard.infiniteLoopDetection,
-    loopCount: loopGuard.loopCount,
+    includeDebugCommands: manifest.bundleDebugger,
+    infiniteLoopDetection: manifest.infiniteLoopDetection,
+    loopCount: manifest.loopCount,
     // Export compiles with stripDevelopmentOnly exactly when bundleDebugger is false: trace and cursor debug lines go with it.
     traceDebugDraw: manifest.bundleDebugger,
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
     materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
     particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+    ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
     renderTargets: Object.fromEntries(content.renderTargets),
     renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
@@ -1108,9 +1109,9 @@ function initializePlayer(
     waitersFirst: false,
   });
   own(() => preloads.dispose());
-  // Runtime fallback for a Complex Collision Model the content scan missed. The
-  // answer is asynchronous, so it never re-enters the requesting physics tick.
-  const answerComplexCollision = (guid: string) => queueMicrotask(() => void (async () => {
+  // The triangles of a Model that a Dynamic NavMesh counts as ground, or of a Complex Collision Model the content scan
+  // missed. The answer is asynchronous, so it never re-enters the requesting tick.
+  const answerModelTriangles = (guid: string, type: "loadComplexCollision" | "loadModelTriangles") => queueMicrotask(() => void (async () => {
     if (halted) return;
     let mesh: import("@haptic/core").CollisionTriangleMesh | null = null;
     try {
@@ -1118,11 +1119,13 @@ function initializePlayer(
       mesh = game.cookComplexCollision ? await game.cookComplexCollision(guid)
         : source ? cookComplexCollisionMesh(source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source, game.modelPayloads.get(guid)) : null;
     } catch (error) {
-      options.onConsoleEvent?.({ type: "log", severity: "warning", message: `Complex Collision for ${guid}: ${error instanceof Error ? error.message : String(error)}` });
+      options.onConsoleEvent?.({ type: "log", severity: "warning", message: `${type === "loadComplexCollision" ? "Complex Collision" : "Dynamic NavMesh ground"} for ${guid}: ${error instanceof Error ? error.message : String(error)}` });
     }
     if (halted) return;
-    const control: import("@haptic/bridge").ControlMessage = mesh
-      ? { type: "loadComplexCollision", meshes: [{ guid, positions: mesh.positions, indices: mesh.indices }] }
+    const control: import("@haptic/bridge").ControlMessage = type === "loadModelTriangles"
+      // Copies: these are handed over, and the game may keep its own.
+      ? { type, assetGuid: guid, mesh: mesh && { positions: mesh.positions.slice(), indices: mesh.indices.slice() } }
+      : mesh ? { type: "loadComplexCollision", meshes: [{ guid, positions: mesh.positions, indices: mesh.indices }] }
       : { type: "loadComplexCollision", meshes: [], unavailable: [guid] };
     if (worker) worker.postControl(control);
     else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
@@ -1179,7 +1182,8 @@ function initializePlayer(
     if (sceneSources?.receive(command as never)) return;
     if (command.type === "saveStorageRequest") { saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest); return; }
     bridgeRate.note();
-    if (command.type === "requestComplexCollision") { answerComplexCollision(String(command.assetGuid)); return; }
+    if (command.type === "requestComplexCollision") { answerModelTriangles(String(command.assetGuid), "loadComplexCollision"); return; }
+    if (command.type === "requestModelTriangles") { answerModelTriangles(String(command.assetGuid), "loadModelTriangles"); return; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests as import("@haptic/core").Text2DGlyphRequest[]); return; }
     if (command.type === "simulationBlocking") handle.setSceneStreamingPaused(command.blocking === true);
     if (command.type === "sessionPaused") {

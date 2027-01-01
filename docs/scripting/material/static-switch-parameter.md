@@ -37,4 +37,4 @@ Make one material for a whole set of props, with a switch named Moss that leads 
 - **Keep the number of switches low.** Each one doubles the shaders a material can need: 3 switches make up to 8, 10 make up to 1,024. Only the combinations your instances use are compiled, but each of those adds to the loading time of a scene that shows it.
 - Only a Material Instance sets it. A Node Graph cannot change it while the game runs. To switch then, give the mesh another instance with [Set Material Instance](../class/set-material-instance.md), or use a [**Float Parameter**](float-parameter.md) and [**Select**](select.md).
 - Inside a Material Function the instances do not list it: give the function an input that leads into a [**Static Switch**](static-switch.md) instead.
-- It switches numbers, vectors and colors, not textures: put the [**Texture Sample**](texture-sample.md) nodes before it.
+- It switches numbers, vectors and colors, or whole surfaces on [**Material Attributes**](make-material-attributes.md) wires. It does not switch textures: put the [**Texture Sample**](texture-sample.md) nodes before it.

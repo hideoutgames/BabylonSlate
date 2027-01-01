@@ -45,6 +45,7 @@ import {
   SHADOW_PLAIN_READ,
 } from "./haptic-lighting-shader";
 import { sceneReadsScreenShadows, sceneRenderingSettings } from "./render-settings";
+import { sceneShadowsNarrow } from "./shadow-filter";
 import { screenShadowsForPass, screenShadowsPlaceholder } from "./screen-shadows";
 import { spatialEffectsUnsupported } from "./spatial-effects";
 import { isWaterSurfaceMesh } from "./water-surface-block";
@@ -422,6 +423,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     this.registerInput("specular", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
     // The unit view vector toward the viewer (`ViewVectorBlock`, or the decal projection's): the one the graph reads.
     this.registerInput("viewDirection", NodeMaterialBlockConnectionPointTypes.Vector3, false, NodeMaterialBlockTargets.Fragment);
+    // How much of the light from all around reaches the surface (`HAPTIC_MATERIAL_OCCLUSION`); all of it unconnected.
+    this.registerInput("ambientOcclusion", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
     for (const name of ["diffuseDirect", "specularDirect", "diffuseIndirect", "specularIndirect"])
       this.registerOutput(name, NodeMaterialBlockConnectionPointTypes.Color3, NodeMaterialBlockTargets.Fragment);
   }
@@ -440,6 +443,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
   get environmentInfluence() { return this._inputs[7]!; }
   get specular() { return this._inputs[8]!; }
   get viewDirection() { return this._inputs[9]!; }
+  get ambientOcclusion() { return this._inputs[10]!; }
   get diffuseDirect() { return this._outputs[0]!; }
   get specularDirect() { return this._outputs[1]!; }
   get diffuseIndirect() { return this._outputs[2]!; }
@@ -462,7 +466,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // Water and CEL draw shadows through low quality's four taps, without Contact Hardening: on moving water or CEL's
     // sharpened edge a wider penumbra buys nothing. Contact Hardening (PCSS) is gated on `HAPTIC_SHADOW_CONTACT_HARDENING`
     // so default PCF programs omit PCSS and its Poisson tables without recompiling across quality tiers.
-    const narrow = cel || isWaterSurfaceMesh(mesh);
+    const narrow = sceneShadowsNarrow(scene) || isWaterSurfaceMesh(mesh);
     const contactHardening = !narrow && sceneUsesContactHardeningShadows(scene);
     defines.setValue("HAPTIC_SHADOW_NARROW", narrow, true);
     // Not on water: its waves turn no low-poly face from the light, and it covers the whole view.
@@ -476,6 +480,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // CEL reads no split-sum table.
     defines.setValue("HAPTIC_BRDF_RGBD", !cel && !!GetEnvironmentBRDFTexture(scene)?.isRGBD, true);
     defines.setValue("HAPTIC_EXACT_SRGB", scene.getEngine().useExactSrgbConversions, true);
+    defines.setValue("HAPTIC_MATERIAL_OCCLUSION", this.ambientOcclusion.isConnected, true);
     defines.setValue("HAPTIC_TWO_SIDED", !nodeMaterial.backFaceCulling, true);
     const settings = sceneRenderingSettings(scene);
     defines.setValue(EMISSIVE_LIGHT_DEFINE, settings.emissiveLight && settings.emissiveLightLoaded && !this.unlit && texturesPastEmissiveLight(nodeMaterial) === 0, true);
@@ -617,6 +622,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
       specular: this.specular.isConnected ? this.specular.associatedVariableName : "0.5",
       roughness: this.roughness.associatedVariableName,
       environmentInfluence: this.environmentInfluence.isConnected ? this.environmentInfluence.associatedVariableName : "1.0",
+      ambientOcclusion: this.ambientOcclusion.isConnected ? this.ambientOcclusion.associatedVariableName : "1.0",
       frontFacing: surfaceFrontFacing(state),
     }, {
       diffuseDirect: this.diffuseDirect.associatedVariableName,

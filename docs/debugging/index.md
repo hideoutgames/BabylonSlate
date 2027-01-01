@@ -115,7 +115,7 @@ A breakpoint stops a Simulation or Play when a node runs. You can set one on any
 - Select the node and press <kbd>F9</kbd>.
 - Select several nodes and use either of the above: it adds a breakpoint to each selected node that has none. When they all have one, **Remove Breakpoint** (or <kbd>F9</kbd>) removes them all.
 - With a mouse, click the faint tab that appears when you point at the node: beside the left end of its title bar, above the top-left corner of a Behaviour Tree node, or in the top-left corner of a state.
-- For a transition, select it or its state and choose **Add Breakpoint** in **Details**. A Both Ways transition has **Add Reverse Breakpoint** for its other direction.
+- For a transition, select it or its state and choose **Add Breakpoint** in the **Inspector**. A Both Ways transition has **Add Reverse Breakpoint** for its other direction.
 
 A red tab with a stop sign then marks the node, and a red ring marks a transition (either direction of a Both Ways pair). A striped tab or a faint ring means the breakpoint is disabled: it is kept but does not stop. Click a node's tab to remove its breakpoint. The node's menu has **Remove Breakpoint**, **Disable Breakpoint** / **Enable Breakpoint** and **Edit Breakpoint…**, and shows each one's [shortcut](../start/shortcuts.md#play). With several nodes selected, **Disable Breakpoint** turns off all their breakpoints if any is on, and **Enable Breakpoint** turns them all on; **Edit Breakpoint…** edits the node you opened the menu on.
 
@@ -131,7 +131,7 @@ Breakpoints are kept with the project on this device, not in its assets. Setting
 
 #### Conditions and hit counts
 
-**Edit Breakpoint…** (in **Details** for a transition) sets when a breakpoint stops:
+**Edit Breakpoint…** (in the **Inspector** for a transition) sets when a breakpoint stops:
 
 - **Condition** (Class graph nodes only): one comparison on one of the node's pins, such as **Health** **≤** `0`. Pick an output, or an input that has a wire; an input without one always holds the same value. Numbers compare with `=`, `≠`, `<`, `≤`, `>` and `≥`, true/false and text values with `=` and `≠`, and object pins with **Is Valid** and **Is Not Valid**, which treat a destroyed object as not valid. A run of the node counts once, the first time the node reads (or produces) a value that meets the condition, whichever object runs it. Vectors, structures, arrays and wildcard pins can't have a condition.
 - **Stop Only on Hit**: the breakpoint stops only on that run, counting the runs that meet its condition (or every run without one), for every object. With **Stop Only on Hit** at `3`, it stops on the third run and not again.
@@ -318,7 +318,7 @@ The report closes only when you close it: choose **Close** or the close button i
 
 ## Runaway loops
 
-**Project Settings > General > Infinite Loop Detection** (on by default) ends the game when the loops of graphs and [Code](../scripting/code.md) assets run more than **Loop Count** times (default 1,000,000) in one tick, all loops of the tick counted together, and reports the node, or the Code asset's line. A loop that waits (a **Delay**, an `await`) counts toward each tick it runs in. Play closes and opens the report at once. A Preview Build shows the game's error screen, as an export with **Bundle Debugger** on does, and opens the report when you press **Stop**. Release exports do not check.
+**Project Settings > General > Infinite Loop Detection** (on by default) ends the game when the loops of graphs and [Code](../scripting/code.md) assets run more than **Loop Count** times (default 1,000,000) in one tick, all loops of the tick counted together, and reports the node, or the Code asset's line. Beside each pass of a loop, each node that runs in a graph counts too, so a loop with three nodes in it comes to the count after a quarter as many passes. A loop that waits (a **Delay**, an `await`) counts toward each tick it runs in. Play closes and opens the report at once. A Preview Build shows the game's error screen, as an export with **Bundle Debugger** on does, and opens the report when you press **Stop**. An export without Bundle Debugger follows the same two settings and counts passes alone, so with the same count it stops no loop earlier than Play does. Only a loop that waits at nothing but Development Only nodes runs in Play and ends that game, which leaves those nodes out. It checks only loops that may have lost their wait: a wire back or a [While Loop](../scripting/class/while-loop.md) that passes a [skipped node](../scripting/index.md) that would have waited, or a call of a function that can wait. Any other loop without an end makes that game stand still.
 
 ## In this section
 

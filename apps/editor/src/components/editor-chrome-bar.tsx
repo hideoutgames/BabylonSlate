@@ -376,7 +376,6 @@ export function EditorChromeBar({
   // each content edit.
   const openDocuments = useOpenDocumentTabs();
   const openDocumentationPage = useOpenDocumentationPage();
-  const openDocumentationHome = useCallback(() => openDocumentationPage(DOCUMENTATION_HOME.path), [openDocumentationPage]);
   const { projectName } = useProjectState();
   const {
     activeDocumentId,
@@ -397,6 +396,7 @@ export function EditorChromeBar({
     playing,
     preparing,
     canPlay,
+    startupSceneAdvice,
     sceneViewportLoading,
     previewBuild,
     setPreviewBuild,
@@ -609,6 +609,10 @@ export function EditorChromeBar({
   const openProjectBrowser = () => {
     setToolsOpen(false);
     onCloseProject?.();
+  };
+  const openDocumentationHome = () => {
+    setToolsOpen(false);
+    openDocumentationPage(DOCUMENTATION_HOME.path);
   };
   const settingsExtensionItems = useExtensionMenuItems("settings", noMenuContext);
   const debugExtensionItems = useExtensionMenuItems("debug", noMenuContext);
@@ -1181,7 +1185,7 @@ export function EditorChromeBar({
                         : !canPlay
                         ? playFromScene && !previewBuild
                           ? "Open a scene to play"
-                          : "Set Startup Scene in Project Settings."
+                          : startupSceneAdvice
                         : sceneViewportLoading
                           ? "Wait for the scene to finish loading"
                           : undefined

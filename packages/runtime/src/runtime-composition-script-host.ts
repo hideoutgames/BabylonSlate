@@ -129,6 +129,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         if (first && !rt.ticks.processing) queueMicrotask(() => { if (!rt.stopped) rt.renderEmitter.flushTilemapCells(); });
         // The next physics step rebuilds its collision once, however many cells were written.
         rt.physics.forActor(owner)?.markActorsDirty([owner]);
+        rt.navigation.groundChanged(owner);
       },
     },
     physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),
@@ -258,12 +259,12 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         return pending ? pending.then(() => result) : result;
       });
     },
-    ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
+    ...createSceneStreamHostBindings({ streams: rt.streams, autoStreams: rt.autoStreams, world: () => rt.world }),
     animGraphs: rt.animGraphs,
     behaviourTrees: rt.behaviourTrees,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.
     waitSlotAnimation: (handle, phase, owner) => {
-      const reached = rt.animGraphs.waitSlot(handle, phase);
+      const reached = rt.animGraphs.waitSlot(handle, phase, owner ?? null);
       const resume = (value: boolean): boolean | PromiseLike<boolean> => {
         const pending = continueSimulation(owner ?? null);
         return pending ? pending.then(() => value) : value;

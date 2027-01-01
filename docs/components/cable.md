@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Physics > Cable**. You can also p
 | Attach Start | Pins the start to this component. Default on. |
 | Attach End | Pins the end to End Position. Default on. |
 | Target Actor | The actor the end attaches to. **Self** uses the cable's own frame. |
-| Target Component | A component on the target actor to attach to. |
+| Target Component | A component on the target actor to attach to. When the actor has no such component, for example after a script removed it, the end is measured from the actor itself, also with **Self**. |
 | End Position | Offset of the end in the target's space. Default 300, 0, 0. |
 | Gravity Scale, Cable Force | Gravity multiplier, -100 to 100, and an extra world-space push, in units per second squared. Defaults 1 and 0, 0, 0. |
 | Damping | Velocity lost over time, 0 to 1. Default 0.03. |
@@ -39,8 +39,19 @@ These trade accuracy against cost: **Solver Iterations** (1 to 16, default 6), *
 - World scenes only.
 - The editor shows a gentle simulation without collision. Collision applies only in Play.
 - Collision is one-way. The cable stops on scene colliders, but it does not push them or pull the actors it is attached to.
-- When its Target Actor is destroyed, the end stays attached: it jumps to End Position measured from the cable itself. Turn **Attach End** off from a graph to let it drop instead.
+- When its Target Actor is destroyed, the end stays attached: it jumps to End Position measured from the cable itself. To let it drop instead, call **Set Attach End to** with nothing connected.
 - A cable at rest sleeps and costs almost nothing. Moving an end wakes it.
+
+## Use it in scripts
+
+Get the Cable component in a graph, then call:
+
+- **Set Attach End to**: attaches the end to an **Actor**, or to a **Component** of it, and turns **Attach End** on. **End Position** is the offset from there, 0 by default. A Component alone is enough, its actor follows from it. With neither connected, the end lets go and hangs: **Attach End** turns off. To pin it to a place of the cable's own, connect the Cable itself as Component.
+- **Get Attached Actor** and **Get Attached Component**: what the end is attached to. Both give None while the end hangs, and when it has no target.
+
+Set Attach End to keeps the end where it is, with a warning, when the actor or component is destroyed, when the component belongs to another actor than **Actor**, or when the actor is on a Scene Layer. A save does not hold what the end is attached to: attach it again after a load, from [Event On Game Loaded](../scripting/class/event-on-game-loaded.md) ([what a save leaves out](../scripting/save-games.md#save-actors)).
+
+The other settings are variables of the component. **Target Actor ID** and **Target Component ID** hold the same target as text.
 
 ## Related
 
