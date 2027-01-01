@@ -577,7 +577,6 @@ function NodeErrorButton({ nodeId, errors, leading }: { nodeId: string; errors: 
   return (
     <Tooltip
       open={open}
-      // It never takes a press: a node or pin it covers still does.
       onOpenChange={(next, details) => {
         // The mouse events a browser makes of a tap are no hover: their leave would close it at once.
         if (touch.current && details.reason === "trigger-hover") return;
