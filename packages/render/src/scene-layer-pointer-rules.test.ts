@@ -192,6 +192,12 @@ describe("what a tap on something disabled on a child actor in a button reaches"
     const { tap } = await held(actor("card", "form", [layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false, ...sized(60) }), { ...check, parentId: "second" }]));
     expect(tap()).toEqual([1, false]);
   });
+
+  it("leaves a control that is on, beside a panel that the child actor's disabled button makes clickable, its own taps", async () => {
+    const volume = layerPart("volume", "2DSliderComponent", { width: 80, height: 20, min: 0, max: 10, step: 1, value: 0 }, { y: 60 });
+    const { tap, part } = await held(actor("card", "form", [layerPart("back", "2DPanelComponent", {}, { y: -60, scale: [0.2, 0.2] }), layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false }), volume, check]));
+    expect([tap(60)[0], part("card", "volume").getVariable("value")]).toEqual([0, 5]);
+  });
 });
 
 describe("what the wheel scrolls on a Scene Layer", () => {

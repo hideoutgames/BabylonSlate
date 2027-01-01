@@ -752,9 +752,12 @@ export function overlayButtonHelpers(world: World, actor: Actor): ActorComponent
 
 const isTurnedOff = (component: ActorComponent | undefined): boolean => component?.getVariable("enabled") === false;
 
+/** A form control or joystick, which takes its own taps while it is on, whatever holds it. */
+const takesOwnTaps = (component: ActorComponent): boolean => component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId);
+
 /** A form control, joystick or 2D Button, which Enabled turns off: inside a button it then leaves the tap to that one. */
 export const isOverlayControlOff = (component: ActorComponent): boolean => !component.destroyed && isTurnedOff(component) &&
-  (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId));
+  (component.classId === "2DButtonComponent" || takesOwnTaps(component));
 
 /**
  * The 2D Buttons that are on and a click on what holds child actor `actor` goes to, and the actor that draws it: those of
@@ -795,7 +798,8 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // What is off and has no button of its own actor that is on goes to the button that holds its actor.
-    const holder = component && (ownList.length ? ownList.every(isTurnedOff) : isOverlayControlOff(component)) ? overlayButtonsHolding(actor, world) : undefined;
+    const leaves = !!component && (isOverlayControlOff(component) || !takesOwnTaps(component)) && (ownList.length ? ownList.every(isTurnedOff) : isOverlayControlOff(component));
+    const holder = leaves ? overlayButtonsHolding(actor, world) : undefined;
     // Own buttons take precedence over child actors'.
     const list = holder?.buttons ?? (ownList.length ? ownList : overlayButtonHelpers(world, actor));
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
