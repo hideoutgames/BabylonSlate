@@ -1106,23 +1106,27 @@ it("keeps the picture while the batch that reflects a new Reflection Probe compi
   setSceneBindsPreviousEffects(scene);
   expect(renderer.render(false).rendered).toBe(true);
   // From here on the driver is still at every new program.
-  let linked = false;
+  let linked = false, asked = 0;
+  const shared = shape.sourceMesh, old = shared.subMeshes[0]!._drawWrappers.find((wrapper) => wrapper?.effect)!.effect!, held = old._refCount;
   const known = new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects)), create = engine.createEffect.bind(engine);
   vi.spyOn(engine, "createEffect").mockImplementation((...args: Parameters<typeof create>) => {
     const effect = create(...args);
+    if (effect === old) asked++;
     if (known.has(effect)) return effect;
     known.add(effect);
     const ready = effect.isReady.bind(effect);
     effect.isReady = () => linked && ready();
     return effect;
   });
-  const shared = shape.sourceMesh;
   publish();
   const shown = Array.from({ length: 5 }, () => renderer.render(false).rendered);
   expect(shown).toEqual([true, true, true, true, true]);
   linked = true;
   for (let frame = 0; frame < 4; frame++) expect(renderer.render(false).rendered).toBe(true);
   expect(shape.sourceMesh).not.toBe(shared);
+  // The new batch let go of the old shader: none of its passes draws with it, and what Babylon counts for each request is left.
+  expect(shape.sourceMesh.subMeshes[0]!._drawWrappers.some((wrapper) => wrapper?.effect === old)).toBe(false);
+  expect(old._refCount).toBe(held + asked);
   renderer.dispose();
 });
 

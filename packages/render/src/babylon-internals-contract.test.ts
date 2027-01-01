@@ -403,7 +403,8 @@ const INVENTORY: Record<string, Row[]> = {
     method("ThinDepthPeelingRenderer", "_disposeTextures"),
   ],
   "instance-pool.ts": [
-    field("SubMesh", "_drawWrappers", "array"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
+    field("SubMesh", "_drawWrappers", "array"), method("SubMesh", "_getDrawWrapper"), method("DrawWrapper", "setEffect"), field("DrawWrapper", "defines", "null"),
+    referenced("Effect", "_refCount"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
   ],
   "instance-uploads.ts": [

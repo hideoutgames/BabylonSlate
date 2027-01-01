@@ -6,6 +6,10 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Node } from "@babylonjs/core/node";
+import type { Observer } from "@babylonjs/core/Misc/observable";
+import type { DrawWrapper } from "@babylonjs/core/Materials/drawWrapper";
+import type { MaterialDefines } from "@babylonjs/core/Materials/materialDefines";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Scene } from "@babylonjs/core/scene";
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { hasPerMeshBindings } from "./unlit-material-blocks";
@@ -176,25 +180,6 @@ function adoptInstancedBuffers(member: InstancedMesh, source: Mesh): void {
 }
 
 /**
- * Has `source` draw with the Effects `from` draws the same Material with until its own are linked, as Babylon keeps a
- * changed Material's (`allowShaderHotSwapping`): members that drew go on drawing where the other group's variant, such
- * as one with another Reflection Probe, has still to compile. Each pass keeps an Effect `source` has already.
- */
-function drawWithVariantsOf(source: Mesh, from: Mesh): void {
-  source.subMeshes?.forEach((part, index) => {
-    from.subMeshes?.[index]?._drawWrappers.forEach((drawn, pass) => {
-      // A shadow pass's defines are text: its Effect does not differ between the groups.
-      if (!drawn?.effect?.isReady() || typeof drawn.defines === "string") return;
-      const own = part._getDrawWrapper(pass, true)!;
-      if (own.effect?.isReady()) return;
-      // Held by both: the group it came from can go meanwhile. Without defines the next probe asks for the new variant.
-      drawn.effect._refCount += 1;
-      own.setEffect(drawn.effect, null);
-    });
-  });
-}
-
-/**
  * The Reflection Probe a group's members reflect, for the mesh that draws them: the group's source or a level of detail
  * drawn for it. Null: none; undefined: `mesh` draws no group.
  */
@@ -230,6 +215,9 @@ export class SceneInstancePool {
   private readonly memberGroups = new WeakMap<InstancedMesh, InstanceGroup>();
   private rekeys = 0;
   private sourceCount = 0;
+  /** What passes draw with of another group's until their own Effect is linked (`drawWithVariantsOf`). */
+  private lent: Array<{ wrapper: DrawWrapper; effect: Effect }> = [];
+  private returning: Observer<Scene> | null = null;
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -261,7 +249,7 @@ export class SceneInstancePool {
     if (next === previous) return;
     if (hasDrawn(member)) {
       previous.drawn = true;
-      if (previous.key.material === key.material) drawWithVariantsOf(next.source, previous.source);
+      if (previous.key.material === key.material) this.drawWithVariantsOf(next.source, previous.source);
     }
     previous.source.removeInstance(member);
     previous.members.delete(member);
@@ -280,6 +268,43 @@ export class SceneInstancePool {
     this.emptied(previous);
     // Both groups' batches draw through their sources, whose variants the member's arrival and departure can change.
     markSceneReadinessDirty(this.scene, "instanceRekey", [member, next.source, ...(previous.source.isDisposed() ? [] : [previous.source])]);
+  }
+
+  /**
+   * Has `source` draw with the Effects `from` draws the same Material with until its own are linked, as Babylon keeps a
+   * changed Material's (`allowShaderHotSwapping`): members that drew go on drawing where the other group's variant, such
+   * as one with another Reflection Probe, has still to compile. Each pass keeps an Effect `source` has already.
+   */
+  private drawWithVariantsOf(source: Mesh, from: Mesh): void {
+    source.subMeshes?.forEach((part, index) => {
+      from.subMeshes?.[index]?._drawWrappers.forEach((drawn, pass) => {
+        // A shadow pass's defines are text: its Effect does not differ between the groups.
+        if (!drawn?.effect?.isReady() || typeof drawn.defines === "string") return;
+        const own = part._getDrawWrapper(pass, true)!;
+        if (own.effect?.isReady()) return;
+        // Held by both, as the group it came from can go meanwhile, until the new one replaces it (`returnLent`). Without
+        // defines the next probe asks for the new variant.
+        drawn.effect._refCount += 1;
+        own.setEffect(drawn.effect, null);
+        this.lent.push({ wrapper: own, effect: drawn.effect });
+      });
+    });
+    if (this.lent.length) this.returning ??= this.scene.onAfterRenderObservable.add(() => this.returnLent());
+  }
+
+  /**
+   * Lets go of each lent Effect once its pass has its own: another one, or the same program asked for again, whose
+   * defines are settled then. A wrapper disposed meanwhile has let go of it itself.
+   */
+  private returnLent(): void {
+    this.lent = this.lent.filter(({ wrapper, effect }) => {
+      if (wrapper.effect === effect && (wrapper.defines as MaterialDefines | null)?.isDirty !== false) return true;
+      if (wrapper.effect) effect.dispose();
+      return false;
+    });
+    if (this.lent.length) return;
+    this.scene.onAfterRenderObservable.remove(this.returning);
+    this.returning = null;
   }
 
   /** Told of each new member, before its caller places it (`ReflectionProbes`). */
