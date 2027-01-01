@@ -5,11 +5,12 @@ import {
   type NavMeshGenerateSettings,
   type NavMeshPlane,
   type NavMeshSettings,
+  type NavMeshType,
 } from "./types";
 
 export type NavMeshActorSettings = NavMeshSettings & {
+  type: NavMeshType;
   tiled: boolean;
-  supportDynamicObstacles: boolean;
   autoBakeOnSave: boolean;
   bakeBoundsEnabled: boolean;
   bakeBoundsMin: { x: number; y: number; z: number };
@@ -35,6 +36,10 @@ function asPlane(value: unknown, fallback: NavMeshPlane): NavMeshPlane {
   return value === "xz" || value === "xy" ? value : fallback;
 }
 
+function asType(value: unknown, fallback: NavMeshType): NavMeshType {
+  return value === "static" || value === "dynamicObstacles" ? value : fallback;
+}
+
 function asVector3(
   value: unknown,
   fallback: { x: number; y: number; z: number },
@@ -58,8 +63,8 @@ function asVector3(
 export function defaultNavMeshComponentProperties(): NavMeshActorSettings {
   return {
     ...DEFAULT_NAV_MESH_SETTINGS,
+    type: "static",
     tiled: false,
-    supportDynamicObstacles: false,
     autoBakeOnSave: false,
     bakeBoundsEnabled: false,
     bakeBoundsMin: { x: -50 * NAV_UNITS_PER_METRE, y: -10 * NAV_UNITS_PER_METRE, z: -50 * NAV_UNITS_PER_METRE },
@@ -104,11 +109,8 @@ export function parseNavMeshActorSettings(
       properties.detailSampleMaxError,
       defaults.detailSampleMaxError,
     ),
+    type: asType(properties.type, defaults.type),
     tiled: asBoolean(properties.tiled, defaults.tiled),
-    supportDynamicObstacles: asBoolean(
-      properties.supportDynamicObstacles,
-      defaults.supportDynamicObstacles,
-    ),
     autoBakeOnSave: asBoolean(properties.autoBakeOnSave, defaults.autoBakeOnSave),
     bakeBoundsEnabled: asBoolean(
       properties.bakeBoundsEnabled,
@@ -141,13 +143,13 @@ export function parseNavMeshSettings(
   };
 }
 
-/** What a NavMesh component bakes with: its settings plus the Generate and Support Dynamic Obstacles choices. */
+/** What a NavMesh component bakes with: its settings plus its Type and Generate choices. */
 export function navMeshGenerateSettings(properties: Record<string, unknown>): NavMeshGenerateSettings {
   const parsed = parseNavMeshActorSettings(properties);
   return {
     ...parseNavMeshSettings(properties),
+    type: parsed.type,
     tiled: parsed.tiled,
-    supportDynamicObstacles: parsed.supportDynamicObstacles,
   };
 }
 

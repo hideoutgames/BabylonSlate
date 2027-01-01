@@ -32,7 +32,7 @@ describe("runNavBake", () => {
       collect,
       generate,
       write,
-      settings: { cellSize: 0.3, supportDynamicObstacles: true },
+      settings: { cellSize: 0.3, type: "dynamicObstacles" },
       onPhase: (phase) => phases.push(phase),
     });
     expect(phases).toEqual([
@@ -47,7 +47,7 @@ describe("runNavBake", () => {
       positions: expect.any(Array),
       indices: expect.any(Array),
       blockers: [[0, 0, 0, 1, 1, 1]],
-      settings: { cellSize: 0.3, supportDynamicObstacles: true },
+      settings: { cellSize: 0.3, type: "dynamicObstacles" },
     });
     expect(write).toHaveBeenCalledWith(new Uint8Array([7, 8, 9]));
   });

@@ -985,7 +985,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private warnNoObstacles(): void {
     if (!this.warnsFirst(`${this.navSceneGuid}:nav.no_dynamic_obstacles`)) return;
     this.host.warnScene("nav.no_dynamic_obstacles", "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked " +
-      "without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.");
+      "as Static. Set its Type to Dynamic Obstacles and bake the NavMesh again.");
   }
 
   /** A blocker that cannot be carved warns once per actor and reason per session. */

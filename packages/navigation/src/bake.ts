@@ -76,7 +76,7 @@ export async function generateNavMesh(
   const settings = { ...DEFAULT_NAV_MESH_SETTINGS, ...input.settings };
   const { plane } = settings;
   const config = navMeshRecastConfig(settings);
-  if (input.settings?.supportDynamicObstacles) {
+  if (input.settings?.type === "dynamicObstacles") {
     return packBakedNavMesh({ plane, tileCache: true, data: withBlockers(input, config, () => generateTileCacheData(input, config)) });
   }
   return packBakedNavMesh({ plane, tileCache: false, data: withBlockers(input, config, () => generateNavMeshData(input, config)) });
