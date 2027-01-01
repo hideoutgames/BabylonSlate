@@ -70,7 +70,7 @@ const measure = (kind: string): Plugin => ({
       const modules = [];
       for (const [id, module] of Object.entries(chunk.modules)) {
         if (!module.code) continue;
-        const small = (await minify(clean(id) + ".js", module.code, { module: true })).code || module.code;
+        const small = (await minify(clean(id) + ".js", module.code, { module: true, compress: false })).code || module.code;
         modules.push({ id: clean(id), minified: Buffer.byteLength(small), gzip: gzipSync(small).length, importers: this.getModuleInfo(id)?.importers.map(clean).slice(0, 12) ?? [] });
       }
       files.push({ kind, file: chunk.fileName, bytes: Buffer.byteLength(chunk.code), gzip: gzipSync(chunk.code).length, modules });

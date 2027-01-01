@@ -1,6 +1,73 @@
-# What the player's JavaScript holds
+# The five small removals
 
-Measured on `main` at `0434b61e37`; nothing is built. All sizes are gzip bytes of the test build, as the budget counts them. My total is the budget's: **3,121,815 of 3,169,000, so 47,185 are left.**
+Branch `agent/export-size-small-s15s`, cut from `main` (`6f16bc89bb`). Head: `2bab19457e`. **The player's JavaScript is 109,114 bytes smaller: 3,133,472 before, 3,024,358 now**, counted as Verify counts it.
+
+| Commit | Point | Saves about | What changes |
+| --- | --- | --- | --- |
+| `3caf5f3088` | 1 | 14 KB | The orbit camera is out. A Scene starts with a plain camera that looks the same; Water knows the editor's camera by name |
+| `c6238adea4` | 2 | 14 KB | The capture of a Simulation is out. The editor's page and its own game worker provide it |
+| `c01404ced5` | 3 | 4 KB | The free camera's inputs do nothing in a game |
+| `1e0008d41d` | 4 | 18 KB | The camera model is out, and with it the editor's icons, volumes and guides |
+| `87de5ea077`, `1de1ced51e` | 5 | 59 KB | The table of rectangular lights is a file |
+| `c00adf9a71` | Budgets | | Both files |
+| `a4ef601734` | Plan | | Sizes, Portals, order, the fallback |
+| `61afe65dad`, `2bab19457e` | Tests | | Keep Simulation Changes, and the free camera in an exported game |
+
+**The test you asked for is in the build itself:** the player's build fails when its own module list holds one of the removed modules, for the page and for the workers. I saw it fail for points 1 to 4 before each removal. For point 5 the file is gone from the source.
+
+## Each point
+
+- **1. Orbit camera.** A test compares the view of the new camera with the old one's. An exported game's picture is also the same, pixel for pixel, as on `main`.
+- **2. Simulation capture.** No browser test covered Keep Simulation Changes, so I added one. It fails when the editor starts a game's worker.
+- **3. Free camera.** I checked every use. No code attaches a control to a camera. The console's `freecam` clears its inputs and flies by Haptic's own code, and the Feature Test has no other use. Babylon's glTF loader makes such a camera for a file's own, so the class stays and only its four inputs are replaced.
+- **4. Camera model.** It came in through the code that builds meshes from a Scene document. A game never runs that, so all of it went to the editor: 18 KB instead of 2.
+- **5. Rectangular lights.** My first report said only such a light reads the table. In fact every lit Scene had it in place, so that such a light compiles nothing when it arrives. That holds still: the textures are there from the start and the file fills them.
+  - **Readiness:** a Scene that holds such a light is not ready until the table is there, by the same check that waits for Babylon's other table. A browser test holds the file back: the exported game shows nothing of the Scene meanwhile, and then exactly the picture it shows without the delay.
+  - **A Scene without one never asks.** One exception, please look at it: a load whose Classes carry such a light, or add one by name, asks ahead. Otherwise the first spawn would hold the picture while the file loads.
+  - **If the file does not come,** the Scene waits 8 seconds and draws without those lights, with an error in the log. They join when it comes; it is asked for three times.
+  - The editor, Play, a Preview Build and an export each load it, and the export ships it with its licence.
+
+## Budgets
+
+Player: 3,169,000 to **3,095,000** in both files. The largest editor chunk follows the rule too: 604,000 to 585,000, and 1,455,000 to 669,000 for the Pages build, where that limit was long out of date. The editor's total would have gone **up** by the rule, so I left it.
+
+**The room was smaller than we both said.** Verify counts with Node 22.23.4, which gives about 10 KB more for the same files than Python's zlib, and it seems than the Node on your machine. `main` was at 3,133,472, so 35 KB were left and not 47. Count with Node 22 before you compare with a limit.
+
+## The fallback, without a device
+
+| Where | `new Worker` | What happens today |
+| --- | --- | --- |
+| A web page on a server | Works | The game runs in its worker |
+| A page opened from a file | Throws | No game starts: the browser refuses `player.js` itself |
+| A frame sandboxed without `allow-same-origin` | Throws | The browser refuses `player.js`, unless the server allows every origin. Then **the game does run, by the fallback** |
+| A page whose policy forbids workers | No throw, an error event | The error screen, already today |
+| Desktop game (`app://game`) | Should work | Page and worker have one origin, and the policy allows its own workers |
+| Android game (`https://appassets.androidplatform.net`) | Should work | The same |
+| iOS game (`app://game`, its own scheme handler) | Should work | The same |
+
+The first four I tried in Chromium, the sandboxed frame with a whole exported game. The last three I read in the shells' settings and ran nowhere.
+
+**The unit tests:** my first report was wrong here. Most of the player's tests use a stand-in worker already. Four in `boot.test.ts` make it fail to reach the fallback, and the shared frame tests run once in each place. Those test the fallback itself and go with it, or turn into tests of the error screen.
+
+The fallback is **514 KB** in the player as it is now, 469 KB of it at start.
+
+## Checks at `2bab19457e`
+
+- Unit tests: 74 files of the changed code, 2,206 passed and 12 skipped, with one failure that `1de1ced51e` fixes; then 52 files of the player, exporter and build, 644 passed, 1 skipped.
+- Tooling 316 passed. Types of the editor and its tests, render, runtime and player clean at their last change; ESLint and hygiene clean.
+- Browser specs: 60 passed, 1 skipped, in 19 files: light proofs, export, Preview Build, Play, Simulation, console, water, mirrors, ragdoll, Scene changes. Both new ones pass.
+- Both builds are within both budget files, and their chunks have no import cycles.
+- Not run: WebKit, an iPad, a packaged native game.
+
+**Seen on the way, not changed:** in an exported game at mixed quality levels, `freecam on` keeps the view but lays a bluish veil over the objects. `main` shows exactly the same.
+
+---
+
+# The first report
+
+Corrected on two points since. **The table of the ten largest modules was wrong**: my tool also dropped code that a module does not export when it sized it. The right one is below. **The room** was 35 KB, not 47 KB. The savings came from real builds and stand.
+
+Measured on `main` at `0434b61e37`; nothing is built. All sizes are gzip bytes of the test build, as the budget counts them. My total is the budget's: **3,121,815 of 3,169,000** by Python's zlib; see the correction above.
 
 ## In short
 
@@ -18,24 +85,22 @@ Measured on `main` at `0434b61e37`; nothing is built. All sizes are gzip bytes o
 
 ## The ten largest modules
 
-They are 12% of the total; the rest is spread over 2,156 modules. 503 modules are in more than one file.
+On `main` at `6f16bc89bb`. They are 12% of the total. A module's size is its part of its file's gzip size, so it is an estimate.
 
 | Module | Size | Share | In |
 | --- | --- | --- | --- |
-| Recast's loader code | 82,382 | 2.64% | Page and worker, a file each |
-| Rapier's loader code | 71,119 | 2.28% | Page and worker, a file each |
-| `area-lights-ltc.ts`, the table of rectangular lights | 57,542 | 1.84% | Page |
-| meshoptimizer's simplifier (automatic LOD) | 36,940 | 1.18% | Page and its own worker |
-| `physics-sync.ts` | 33,178 | 1.06% | Page and worker |
-| Babylon's `brdfTextureTools.js`, a picture as text | 24,314 | 0.78% | Page |
-| `script-host-members.ts` | 22,524 | 0.72% | Page and worker |
-| Babylon's `mesh.pure.js` | 21,237 | 0.68% | Page |
-| `runtime-navigation.ts` | 20,457 | 0.66% | Page and worker |
-| `havok-backend.ts` | 19,802 | 0.63% | Page and worker |
+| Recast's loader code | 82,382 | 2.67% | Page and worker, a file each |
+| Rapier's loader code | 71,119 | 2.30% | Page and worker, a file each |
+| `area-lights-ltc.ts` (now a file) | 46,452 | 1.50% | Page |
+| meshoptimizer's simplifier (automatic LOD) | 34,646 | 1.12% | Page and its own worker |
+| `create-engine.ts` | 26,773 | 0.87% | Page |
+| `physics-sync.ts` | 21,159 | 0.69% | Page and worker |
+| `overlay-layout.ts` | 20,789 | 0.67% | Page and worker |
+| Babylon's `brdfTextureTools.js`, a picture as text | 19,409 | 0.63% | Page |
+| Havok's loader code | 19,371 | 0.63% | Page and worker, a file each |
+| Babylon's `mesh.pure.js` | 17,509 | 0.57% | Page |
 
-A module's size is its part of its file's gzip size, so it is an estimate. Every saving below is from a real build.
-
-By package: Babylon 867 KB, `runtime` 667, `render` 634, `core` 225, `physics` 137.
+By package: `render` 817 KB, Babylon 768, `runtime` 553, `core` 248, `physics` 102.
 
 The budget counts every file. A web game leaves some out: a 3D game ships 3,026,757 bytes of JavaScript, a 2D game 3,066,148. The start (`player.js` and the game worker) is 2,830,140.
 
