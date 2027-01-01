@@ -73,8 +73,17 @@ it("reads what a batch's source and a level of detail draw by the mesh they stan
   expect(meshFileAxes(far)).toBe(meshFileAxes(leaf));
 });
 
-it("reads a model that was first drawn at scale 0 once it has a size, and a batch by a member that has one", () => {
-  const { scene, component, root, leaf } = placed();
+it.each([["X", [0, 3, 1]], ["Y", [2, 0, 1]], ["Z", [2, 3, 0]], ["every axis", [0, 0, 0]]])("reads a model that was first drawn at scale 0 along %s, on a turned actor, and once it has a size", (_axis, flat) => {
+  const { component, leaf } = placed();
+  component.rotation.set(0, 0.7, 0);
+  component.scaling.fromArray(flat);
+  axes(leaf, leaf.computeWorldMatrix(true)).scale.forEach((value, index) => expect(value).toBeCloseTo(flat[index]!, 4));
+  component.scaling.set(2, 3, 1);
+  expectComponent(axes(leaf, leaf.computeWorldMatrix(true)), [2, 3, 1], [0, 1, 0]);
+});
+
+it("asks a node that its file's clip starts at scale 0 again once it has a size, and a batch a member that has one", () => {
+  const { root, leaf } = placed();
   const source = leaf.clone("source", null, true), members = [0, 1].map((index) => {
     const member = source.createInstance(`member${index}`);
     member.parent = root;
@@ -83,12 +92,9 @@ it("reads a model that was first drawn at scale 0 once it has a size, and a batc
     return member;
   });
   expectComponent(axes(source, members[1]!.computeWorldMatrix(true)), [2, 3, 1], UP);
-  // Each in a frame of its own.
-  component.scaling.y = 0;
-  scene.incrementRenderId();
+  leaf.scaling.y = 0;
   expect(meshFileAxes(leaf).isIdentity()).toBe(true);
-  component.scaling.y = 3;
-  scene.incrementRenderId();
+  leaf.scaling.y = 0.5;
   expectComponent(axes(leaf, leaf.computeWorldMatrix(true)), [2, 3, 1], UP);
 });
 
