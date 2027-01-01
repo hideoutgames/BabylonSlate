@@ -1,6 +1,6 @@
 # Audit: debugging
 
-**State: part 1, the console commands, is done and can be reviewed. The debugger, the Output Log and the console window, Stats and the Profiler, and Checks are still to come.**
+**State: all parts are done and can be reviewed. Part 1 is the console commands, part 2 everything else. Code head: `6ab70fc435`.**
 
 Branch: `agent/feature-audit-debugging-s15j`, cut from `main` at `5ab9b56261`. It changes nothing that the clean physics and Scenes branches fix.
 
@@ -41,9 +41,7 @@ Three things exist only in the editor, and the page says so now: the fly stick o
 
 Not measured again, since tests hold them: the console window (suggestions, history, the error and warning filters, copying, clearing), your own commands, the warnings in the editor for a debug command or a reserved name, and the Profiler's three commands.
 
-## Questions for the owner
-
-None from this part.
+The questions are at the end of part 2.
 
 ## Checks of part 1 at `432c721e2e`
 
@@ -55,5 +53,69 @@ None from this part.
 | Tooling | 315 of 315 |
 | Browser: the commands in four builds, the console, breakpoints, the Profiler, Preview Build | 11 of 11 |
 | Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+# Part 2: The debugger, Stats, the Profiler and the logs
+
+## Fixed
+
+| Commit | What was wrong | What happens now | Its test before |
+| --- | --- | --- | --- |
+| `a2997fb919` | A run keeps the breakpoints it finds as it starts. One that waits in a **Delay**, such as a loop from Begin Play, never stopped at a breakpoint set meanwhile, and still stopped at one that was removed. **Debug Instance** had the same fault: the rest of such a run never lit up | It looks again at each node it reaches after a wait. Runs that never wait are as before | 4 of 5 fail |
+| `a6e411dee6` | The graph of Stats drew an average of a fifth of a second as if it were a tick. A single slow tick in it was lost, though the page says that a tick over the budget is red. While the game was paused it repeated the last bar | A bar is the slowest tick of its fifth of a second, in Play and in the player alike, and a pause adds none | 2 tests |
+
+`6ab70fc435` corrects a test that lists the fields each script call writes. It is one fewer now, since the debug trace is read only when asked for.
+
+Pages: `f39f44eba6` (what **Meshes** and **Textures** count), and within `a6e411dee6` the graph and **JS Heap**, which was missing.
+
+For the reviewer: the first one changes what the compiler writes into graphs that wait, in the editor's Play and Simulate only. A Preview Build and an export have no such code. The cost is one look-up per node of a graph that waits, and it ends at a null check when nothing is watched and no breakpoint is set.
+
+## Ledger
+
+| Claim | Measured or held by |
+| --- | --- |
+| Breakpoints set, added, removed and moved | Measured across two Delays (the fault above). Tests hold conditions, hit counts, trees and State Machines |
+| A breakpoint while another is open | Tests: the game stops once for the breakpoints of a tick, and after Resume at the next one |
+| What stops a game | Measured: a breakpoint, a **Log** with Error, a failed **Assert**. A Log or a Warning does not. The tick runs to its end first |
+| The game's state while stopped | Measured over 20 frames: no tick runs, game time and a Delay stand still, and the Delay ends after Resume as it should |
+| Into a function, across graphs, step back and forward | Tests: every node in run order, with its values, over the last 8 ticks |
+| Watches and pin values | Tests, in the browser too |
+| **Stats: Script** | Measured: objects that take 4, 1 and 1 ms a tick read 6.01 ms, 6.00 of them under **Actors** |
+| **Stats: Frames, Steps, budget** | Measured: 60 and 60 a second, 15.67 ms |
+| **Stats: Draws and Passes** | Measured: the passes add up to the draw calls, with 1 and with 11 objects |
+| **Stats: Memory** | Measured: no texture is 0 B, one box is 912 B of geometry |
+| **Stats: Meshes, Textures** | They count all that exists, also levels of detail and the engine's own: 9 and 21 for one box. The page says so now |
+| Play and the player | A test holds that both show the same lines for the same numbers |
+| **Profiler: Scripts** | Measured over 95 ticks: 4.02 ms a tick for the Class that takes 4, and 2.01 for the one with two actors of 1 ms each. Calls 95 and 190, shares 66.7% and 33.3% |
+| Recording costs nothing while off | By reading: scripts are timed only while a recording runs, and no graph has code for it |
+| Output Log | Tests: 500 lines, severity, following the newest line, Clear. It lists a repeated line each time. The links to a node are in the **Preview Session Report**, which counts repeats on one entry |
+| Runaway loops, traces | Tests hold them |
+
+While a recording runs, the game draws every frame, also those that would repeat the last picture. So a game at rest can show a lower frame rate in a recording than in Stats. On the software GPU here it was 17 against 60.
+
+**Not measured again:** the Feature Test Check and its reports. It is a tool for contributors, no page of ours describes it, and its own tests are large. Say so if you want it audited against `.agents/reference/feature-test.md`.
+
+There is no triangle count in Stats, and no page promises one.
+
+## Questions for the owner
+
+1. **Should breakpoints work in Code assets too?** They exist for graph nodes, Behaviour Trees and State Machines. In a Code asset only an error stops the game, at its line.
+   - *Recommended:* yes, as its own task: a click beside the line number. Code is where a stop helps most, since it has no lit path to look at.
+   - Leave it: the browser's own developer tools can stop there.
+2. **Should Haptic step over, into and out of a function?** A stop comes at the end of the tick, and **Step Forward** and **Step Back** then walk through what ran, functions included. Nothing skips a function or leaves one.
+   - *Recommended:* **Step Over** and **Step Out** in that walk, which is a small change, since everything is recorded already.
+   - Leave it.
+
+## Checks of part 2 at `6ab70fc435`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 276 files, 4,084 passed, 31 skipped |
+| Debugger, exporter, the renderer's view, audio and animation, and seven more packages | 390 files, 6,222 passed, 8 skipped |
+| Editor (Play, diagnostics, console, Stats and more), Feature Test, docs, player | 227 files, 3,085 passed, 13 skipped |
+| Tooling | 315 of 315 |
+| Browser: the commands in four builds, the console, breakpoints, graphs and trees in a Simulation, the Profiler | 14 of 14 |
+| Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+They ran at `f39f44eba6`, where the one test failed that `6ab70fc435` corrects. That file ran again after it.
 
 Skills used: writing-tests, babylonjs, wait-efficiently.
