@@ -1,13 +1,30 @@
 # Publishing decisions
 
-Branch `agent/publishing-decisions-s14b`, cut from `6ea34c0b7e`, with `main` (`f78f036949`) merged in at its end. The merge brought only two size budgets.
+Branch `agent/publishing-decisions-s14b`, cut from `6ea34c0b7e`, with `main` (`f78f036949`) merged in at `162fcea59f`. Head: `78b6dc657c`.
 
-**Both answers of the owner are in, each in one commit with tests that failed first.** Nothing is open.
+**Both answers of the owner and the five follow-ups are in, with tests that failed first.** Nothing is open.
 
 | Commit | What it does |
 | --- | --- |
 | `9167788e7b` | Packaging asks about unsaved changes: **Save & Package** or **Cancel** |
 | `674f9dfc2b` | A Preview Build that loses its graphics while the Startup Scene loads starts again once |
+
+## Follow-ups
+
+| Commit | Point | What it does |
+| --- | --- | --- |
+| `df9e7d3818`, `572a391eb9` | S4, S5 | The window says why nothing can be saved, and so nothing packaged |
+| `1357d35139` | S2 | Stop ends the preview at once while the game restarts |
+| `caba20786b` | S1 | The console and the Profiler follow the restarted page |
+| `78b6dc657c` | S3 | Stats shows off after the restart |
+
+**S4.** The reason is the Preview Build's own sentence, from the same function: "Read-only during Simulation Play. Press it again once the documents can be edited." It comes before the question, as there. It is shown in the window's **Packaging Failed** note, not in the Preview Build's dialog: that dialog is titled "Preview Build Failed", and the window already has a place for its failures, right where **Package** was pressed. A project without unsaved changes can still be packaged during a Simulation. I also closed a silent case: another operation that holds the files, such as removing unused files.
+
+**S5.** "The project's folder cannot be found, so your changes were not saved and nothing was packaged."
+
+**S1 to S3 share one message.** The page that goes says that it restarts. The editor then ends its tools' session with that page, answers open console lines ("The game started again before it answered."), and turns Stats off. It opens the next session once the new page runs; an open console takes that page's input. Recording in between is refused with "The game is starting again. Record once it runs." A Stop in between waits for no answer.
+
+The browser spec now uses the console after a restart. It also stops a preview whose new page never listens, which fails without the editor's part. The Profiler and the input are covered by component tests with a stand-in page.
 
 ## Packaging asks first
 
@@ -34,14 +51,14 @@ The player's page now makes the same restart object for a Preview Build as for a
 
 ## Checks
 
-The unit, type and docs checks ran at `674f9dfc2b`, before the merge; the browser specs ran after it.
+All at `78b6dc657c`.
 
 | Check | Result |
 | --- | --- |
-| Unit tests of the changed files and every test that imports one, with the three that always run | 66 files, 1,404 passed, 1 skipped |
+| Unit tests of the changed files and every test that imports one, with the three that always run | 73 files, 1,451 passed, 1 skipped |
 | Docs page tests, with the documentation index and its examples | 13 files, 130 passed |
 | Tooling | 315 passed |
-| Browser specs: the new question, lost graphics (exported game and Preview Build), Build Number, packaged Scalability, Preview Build, export, Save Game | 8 files, 22 passed |
+| Browser specs: the new question, lost graphics (exported game and Preview Build), Build Number, packaged Scalability, Preview Build, export, Save Game, Play's console, Profiler | 10 files, 25 passed |
 | Types: exporter, player, desktop, and the editor's programs | Clean |
 | ESLint on the changed files, public hygiene (tree, range and messages), docs build | Clean |
 
