@@ -7,6 +7,7 @@ import { isIdentityQuat, rotateQuatVec } from "./collider-bake";
 import { inverseTransformPoint } from "./contact-shape";
 import type {
   CharacterControllerDesc,
+  CharacterRide,
   CharacterMovementResult,
   BodyVelocity,
   ConstraintDesc,
@@ -45,6 +46,7 @@ type ColliderState = {
 type CharacterState = {
   desc: CharacterControllerDesc;
   grounded: boolean;
+  support: { bodyId: string; colliderId: string } | null;
 };
 
 function vec(x = 0, y = 0, z = 0): Vec3 {
@@ -1056,7 +1058,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
   }
 
   createCharacterController(desc: CharacterControllerDesc): void {
-    this.characters.set(desc.id, { desc: { ...desc }, grounded: false });
+    this.characters.set(desc.id, { desc: { ...desc }, grounded: false, support: null });
   }
 
   destroyCharacterController(id: string): void {
@@ -1068,6 +1070,7 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     translation: Vec3,
     dt: number,
     startPose?: PhysicsTransform,
+    ride?: CharacterRide | null,
   ): CharacterMovementResult | null {
     const character = this.characters.get(id);
     if (!character) return null;
@@ -1083,10 +1086,31 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       const other = this.bodies.get(c.desc.bodyId);
       if (!self || !other || c.desc.bodyId === body.desc.id || c.desc.isTrigger ||
         !(self.desc.layer & c.desc.mask) || !(c.desc.layer & self.desc.mask)) return [];
-      return [aabbForCollider(c.desc, other.transform)];
+      return [{ ...aabbForCollider(c.desc, other.transform), bodyId: c.desc.bodyId, colliderId: c.desc.id }];
     });
     const axes = this.kind === "3d" ? ["x", "z", "y"] as const : ["x", "y"] as const;
-    const startY = body.transform.position.y;
+    const { x: startX, y: startY, z: startZ } = body.transform.position;
+    // Swept AABB fallback: resolve each axis without tunnelling through thin walls.
+    // Native backends retain capsule, slope and corner accuracy.
+    const slide = (way: Vec3, past?: string): void => {
+      for (const axis of axes) {
+        let delta = way[axis];
+        const a = self && aabbForCollider(self.desc, body.transform);
+        if (a) for (const b of obstacles) {
+          if (b.bodyId === past) continue;
+          const crossAxes = axes.filter((candidate) => candidate !== axis);
+          if (!crossAxes.every((cross) => a.min[cross] < b.max[cross] - 1e-7 && a.max[cross] > b.min[cross] + 1e-7)) continue;
+          if (delta > 0 && a.max[axis] <= b.min[axis] + 1e-7)
+            delta = Math.min(delta, Math.max(0, b.min[axis] - a.max[axis] - character.desc.offset));
+          else if (delta < 0 && a.min[axis] >= b.max[axis] - 1e-7)
+            delta = Math.max(delta, Math.min(0, b.max[axis] - a.min[axis] + character.desc.offset));
+        }
+        body.transform.position[axis] += delta;
+      }
+    };
+    // What it rides on brings it to where its own move starts.
+    if (ride) slide(ride, ride.bodyId);
+    const { x, y, z } = body.transform.position, rideHeld = !!ride && Math.hypot(x - startX - ride.x, y - startY - ride.y, z - startZ - (this.kind === "2d" ? 0 : ride.z)) > 1e-4;
     if (self) for (const b of obstacles) {
       const a = aabbForCollider(self.desc, body.transform);
       if (!axes.every((axis) => a.min[axis] < b.max[axis] && a.max[axis] > b.min[axis])) continue;
@@ -1101,30 +1125,20 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     }
     // The push out of an overlap moves the character without being speed.
     const before = { ...body.transform.position };
-    // Swept AABB fallback: resolve each axis without tunnelling through thin walls.
-    // Native backends retain capsule, slope and corner accuracy.
-    for (const axis of axes) {
-      let delta = translation[axis];
-      const a = self && aabbForCollider(self.desc, body.transform);
-      if (a) for (const b of obstacles) {
-        const crossAxes = axes.filter((candidate) => candidate !== axis);
-        if (!crossAxes.every((cross) => a.min[cross] < b.max[cross] - 1e-7 && a.max[cross] > b.min[cross] + 1e-7)) continue;
-        if (delta > 0 && a.max[axis] <= b.min[axis] + 1e-7)
-          delta = Math.min(delta, Math.max(0, b.min[axis] - a.max[axis] - character.desc.offset));
-        else if (delta < 0 && a.min[axis] >= b.max[axis] - 1e-7)
-          delta = Math.max(delta, Math.min(0, b.max[axis] - a.min[axis] + character.desc.offset));
-      }
-      body.transform.position[axis] += delta;
-    }
+    slide(translation);
     const a = self && aabbForCollider(self.desc, body.transform);
     const snap = character.desc.groundSnapDistance ?? DEFAULT_CHARACTER_GROUND_SNAP;
     let grounded = false;
+    let support: CharacterState["support"] = null;
     if (translation.y <= 0 && a && !character.desc.free) {
       let closest = Infinity;
       for (const b of obstacles) {
         const gap = a.min.y - b.max.y;
         if (gap >= -1e-6 && a.min.x < b.max.x && a.max.x > b.min.x &&
-          (this.kind === "2d" || (a.min.z < b.max.z && a.max.z > b.min.z))) closest = Math.min(closest, gap);
+          (this.kind === "2d" || (a.min.z < b.max.z && a.max.z > b.min.z)) && gap < closest) {
+          closest = gap;
+          support = { bodyId: b.bodyId, colliderId: b.colliderId };
+        }
       }
       grounded = closest <= character.desc.offset + 1e-6;
       if (!grounded && character.grounded && closest <= snap + character.desc.offset) {
@@ -1133,16 +1147,25 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       }
     }
     character.grounded = grounded;
+    character.support = grounded ? support : null;
+    const own = { x: body.transform.position.x - before.x, y: body.transform.position.y - before.y, z: body.transform.position.z - before.z };
+    if (ride?.ahead && grounded) slide(ride.ahead, ride.bodyId);
     return {
       ...cloneTransform(body.transform), grounded,
       climb: 0,
-      lift: grounded ? Math.max(0, before.y - startY) * inverseDt : 0,
+      supportBody: character.support?.bodyId ?? null,
+      rideHeld,
+      lift: grounded ? Math.max(0, before.y - startY + (ride?.ahead?.y ?? 0)) * inverseDt : 0,
       velocity: {
-        x: (body.transform.position.x - before.x) * inverseDt,
-        y: (body.transform.position.y - before.y) * inverseDt,
-        z: (body.transform.position.z - before.z) * inverseDt,
+        x: own.x * inverseDt,
+        y: own.y * inverseDt,
+        z: own.z * inverseDt,
       },
     };
+  }
+
+  characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
+    return this.characters.get(id)?.support ?? null;
   }
 
   private assertLive(): void {

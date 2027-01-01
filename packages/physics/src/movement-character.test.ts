@@ -818,3 +818,86 @@ it.each(landscapes)("Havok character runs, stands, falls and jumps on a landscap
   const apart = tracks[0]!.map((at, i) => Math.hypot(at.x - tracks[1]![i]!.x, at.y - tracks[1]![i]!.y, at.z - tracks[1]![i]!.z));
   expect(Math.max(...apart)).toBeLessThan(1);
 });
+
+const NATIVE_AND_SOFTWARE = ["havok", "rapier", "software3d", "software2d"] as const;
+
+/** A character on a kinematic raft 2 m wide at the origin, with a wall 2 m to its right and a ceiling 2.5 m above its feet. */
+async function rafting(kind: (typeof NATIVE_AND_SOFTWARE)[number]) {
+  const backend = await characterBackend(kind);
+  body(backend, "raft", { x: 0, y: -0.5, z: 0 }, true);
+  box(backend, "raft", { x: 1, y: 0.5, z: 1 });
+  body(backend, "wall", { x: 2.5, y: 5, z: 0 });
+  box(backend, "wall", { x: 0.5, y: 10, z: 4 });
+  body(backend, "ceiling", { x: 0, y: 3, z: 0 });
+  box(backend, "ceiling", { x: 2, y: 0.5, z: 4 });
+  body(backend, "player", { x: 0, y: 0.91, z: 0 }, true);
+  backend.createCollider({ id: "player:shape", bodyId: "player", friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff,
+    shape: { kind: backend.kind === "3d" ? "capsule" : "capsule2d", radius: 0.4 * M, halfHeight: 0.5 * M } });
+  backend.createCharacterController({ id: "motor", bodyId: "player", offset: 0.01 * M, radius: 0.4 * M, height: 1.8 * M });
+  const at = { x: 0, y: -0.5 };
+  /** One step in which the raft goes by (x, y) metres and takes the character along, as Movement asks for it. */
+  const sail = (x: number, y = 0, own: Vec3 = { x: 0, y: -0.01, z: 0 }) => {
+    at.x += x;
+    at.y += y;
+    backend.teleportBody("raft", { position: cm({ ...at, z: 0 }), rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    const moved = backend.moveCharacter("motor", cm(own), 1 / 60, undefined, { ...cm({ x, y, z: 0 }), bodyId: "raft" })!;
+    backend.step(1 / 60);
+    return moved;
+  };
+  backend.moveCharacter("motor", cm({ x: 0, y: -0.01, z: 0 }), 1 / 60, undefined, null);
+  backend.step(1 / 60);
+  return { backend, sail };
+}
+
+it.each(NATIVE_AND_SOFTWARE)("%s takes a character along with the raft it stands on, which is no speed of its own, and names the raft", async (kind) => {
+  const { backend, sail } = await rafting(kind);
+  try {
+    expect(backend.characterSupport("motor")).toEqual({ bodyId: "raft", colliderId: "raft:shape" });
+    let moved = sail(0.1);
+    for (let i = 0; i < 5; i++) moved = sail(0.1);
+    expect(moved.position.x / M).toBeCloseTo(0.6, 3);
+    expect(moved.velocity.x / M).toBeCloseTo(0, 2);
+    expect([moved.grounded, moved.supportBody]).toEqual([true, "raft"]);
+    // Its own way comes on top, and is its speed.
+    moved = sail(-0.1, 0, { x: -0.05, y: -0.01, z: 0 });
+    expect(moved.position.x / M).toBeCloseTo(0.45, 3);
+    expect(moved.velocity.x / M).toBeCloseTo(-3, 2);
+    expect(backend.moveCharacter("motor", cm({ x: 0, y: 0.2, z: 0 }), 1 / 60)!.supportBody).toBeNull();
+    expect(backend.characterSupport("motor")).toBeNull();
+  } finally {
+    backend.dispose();
+  }
+});
+
+it.each(NATIVE_AND_SOFTWARE)("%s lifts a character by the whole way of a raft that shoots up, down and under a ceiling", async (kind) => {
+  const { backend, sail } = await rafting(kind);
+  try {
+    // 30 cm in a step, up and back down: more than its skin, its Ground Snap Distance, and what gravity takes it.
+    const up = sail(0, 0.3);
+    expect(up.position.y / M).toBeCloseTo(1.21, 2);
+    expect(up.lift / M).toBeCloseTo(18, 0);
+    expect(up.grounded).toBe(true);
+    const down = sail(0, -0.3);
+    expect(down.position.y / M).toBeCloseTo(0.91, 2);
+    expect([down.grounded, down.lift]).toEqual([true, 0]);
+    // 70 cm of room are left above its head. The raft does not push it into the ceiling in the steps that take it there.
+    for (let i = 0; i < 2; i++) sail(0, 0.34);
+    expect(sail(0, 0).position.y / M).toBeCloseTo(1.59, 1);
+  } finally {
+    backend.dispose();
+  }
+});
+
+it.each(NATIVE_AND_SOFTWARE)("%s holds a character that its raft takes to a wall there, and lets the raft go on under it", async (kind) => {
+  const { backend, sail } = await rafting(kind);
+  try {
+    let moved = sail(0.2);
+    for (let i = 0; i < 9; i++) moved = sail(0.2);
+    // The wall begins at 2 m.
+    expect(moved.position.x / M).toBeCloseTo(1.59, 2);
+    expect(moved.grounded).toBe(true);
+    expect(moved.velocity.x / M).toBeCloseTo(0, 2);
+  } finally {
+    backend.dispose();
+  }
+});

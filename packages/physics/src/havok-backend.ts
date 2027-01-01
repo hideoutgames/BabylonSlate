@@ -14,6 +14,7 @@ import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
   CharacterControllerDesc,
+  CharacterRide,
   CharacterOpening,
   CharacterMovementResult,
   ColliderChanges,
@@ -1161,8 +1162,13 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     translation: Vec3,
     dt: number,
     startPose?: PhysicsTransform,
+    ride?: CharacterRide | null,
   ): CharacterMovementResult | null {
-    return this.characterControllers.moveCharacter(id, translation, dt, startPose);
+    return this.characterControllers.moveCharacter(id, translation, dt, startPose, ride);
+  }
+
+  characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
+    return this.characterControllers.characterSupport(id);
   }
 
   /** The kinematic body `kinematicTouches` is reporting for, and its callback (one per backend, no allocation). */
