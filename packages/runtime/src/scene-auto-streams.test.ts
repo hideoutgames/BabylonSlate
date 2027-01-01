@@ -87,6 +87,15 @@ describe("Auto Load", () => {
     });
   });
 
+  it("keeps a Scene at least as far as it loads, however small Unload Distance is", async () => {
+    await play([player(-200), stream("a", 0, { unloadDistance: 0, unloadDelay: 0 })], async ({ run, move, state, loads }) => {
+      await run(10);
+      expect([state("a"), loads().length]).toEqual(["Loaded", 1]);
+      move(-251); await run(1);
+      expect(state("a")).toBe("Unloaded");
+    });
+  });
+
   it("leaves every Scene without Auto Load to scripts", async () => {
     await play([player(0), stream("a", 0, { autoLoad: false })], async ({ run, loads, runtime, actor, state, move }) => {
       await run(20);

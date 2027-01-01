@@ -1,4 +1,4 @@
-import { normalizeSceneStreamingProperties, sceneStreamingDistance, type SceneStreamingProperties, type Vec3 } from "@haptic/core";
+import { normalizeSceneStreamingProperties, sceneStreamingDistance, sceneStreamingKeepDistance, type SceneStreamingProperties, type Vec3 } from "@haptic/core";
 import { Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { ParsedComponentProperties } from "./parsed-component-properties";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -164,7 +164,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     for (const actor of this.host.playerActors()) keepAround(actor);
     for (const { actor, settings, distance, loaded } of candidates) {
       const entry = this.entries.get(actor);
-      const wanted = loaded ? distance <= settings.unloadDistance || (entry?.heldLoad ?? null) === streams.loadIdOf(actor)
+      const wanted = loaded ? distance <= sceneStreamingKeepDistance(settings) || (entry?.heldLoad ?? null) === streams.loadIdOf(actor)
         : distance <= settings.loadDistance && !entry?.waits;
       if (!wanted) continue;
       if (loaded) kept.add(actor);

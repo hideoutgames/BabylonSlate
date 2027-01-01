@@ -2,7 +2,7 @@ import { inverseQuat, quatRotateVector } from "./euler";
 import type { Transform, Vec3 } from "./math-rng";
 import type { SerializedActor } from "./scene";
 import { remapScenePropertyReferences } from "./scene-property-references";
-import { holdToRange, numberInRange, type ValueRange } from "./value-range";
+import { numberInRange, type ValueRange } from "./value-range";
 import { UNITS_PER_METRE } from "./world-units";
 
 export const SceneStreamingState = {
@@ -35,7 +35,7 @@ export type SceneStreamingProperties = {
   boundsSize: [number, number, number];
   /** How near the box the player is when the Scene loads, in the world. */
   loadDistance: number;
-  /** How far from it a loaded Scene is kept; never below Load Distance. */
+  /** How far from it a loaded Scene is kept; one below Load Distance counts as that (`sceneStreamingKeepDistance`). */
   unloadDistance: number;
   /** Seconds of game time a loaded Scene stays once nothing wants it. */
   unloadDelay: number;
@@ -50,17 +50,21 @@ export function normalizeSceneStreamingProperties(value: unknown): SceneStreamin
   const source = value && typeof value === "object"
     ? value as Record<string, unknown>
     : {};
-  const loadDistance = numberInRange(source.loadDistance, 20 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.loadDistance);
   return {
     sceneGuid: typeof source.sceneGuid === "string" ? source.sceneGuid.trim() : "",
     sceneName: typeof source.sceneName === "string" ? source.sceneName.trim() : "",
     autoLoad: source.autoLoad === true,
     boundsCenter: tripleOr(source.boundsCenter, [0, 0, 0]),
     boundsSize: tripleOr(source.boundsSize, [10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE], SCENE_STREAMING_RANGES.boundsSize),
-    loadDistance,
-    unloadDistance: holdToRange(numberInRange(source.unloadDistance, 30 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.unloadDistance), { min: loadDistance }),
+    loadDistance: numberInRange(source.loadDistance, 20 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.loadDistance),
+    unloadDistance: numberInRange(source.unloadDistance, 30 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.unloadDistance),
     unloadDelay: numberInRange(source.unloadDelay, 10, SCENE_STREAMING_RANGES.unloadDelay),
   };
+}
+
+/** How far from its bounds a loaded Scene is kept: never less than where it loads, or it would come and go at once. */
+export function sceneStreamingKeepDistance({ loadDistance, unloadDistance }: Pick<SceneStreamingProperties, "loadDistance" | "unloadDistance">): number {
+  return Math.max(loadDistance, unloadDistance);
 }
 
 /**

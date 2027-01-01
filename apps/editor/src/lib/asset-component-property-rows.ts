@@ -351,9 +351,9 @@ export function sceneStreamingPropertyRows(
 ): PropertyRow[] {
   const properties = normalizeSceneStreamingProperties(component.properties), defaults = normalizeSceneStreamingProperties({});
   const row = (key: keyof typeof properties) => ({ id: rowId(actorId, component.id, key) });
-  const distance = (key: "loadDistance" | "unloadDistance", label: string, min: number, description?: string): PropertyRow => ({
-    kind: "number", ...row(key), label, value: properties[key], defaultValue: defaults[key], min, sensitivity: 5, ...(description ? { description } : {}),
-    onChange: (next) => update(key, holdToRange(next, { min })) });
+  const distance = (key: "loadDistance" | "unloadDistance", label: string, description: string): PropertyRow => ({
+    kind: "number", ...row(key), label, value: properties[key], defaultValue: defaults[key], min: SCENE_STREAMING_RANGES[key].min, sensitivity: 5, description,
+    onChange: (next) => update(key, holdToRange(next, SCENE_STREAMING_RANGES[key])) });
   return [
     assetRow(actorId, component, "sceneGuid", "Target Scene", ["Scene"], update, context, "Pick Target Scene"),
     { kind: "boolean", ...row("autoLoad"), label: "Auto Load", value: properties.autoLoad, defaultValue: defaults.autoLoad,
@@ -365,8 +365,8 @@ export function sceneStreamingPropertyRows(
       { kind: "vector3", ...row("boundsSize"), label: "Bounds Size", value: properties.boundsSize, defaultValue: defaults.boundsSize, sensitivity: 5,
         description: "The space the streamed Scene takes up.",
         onChange: (next) => update("boundsSize", next.slice(0, 3).map((value) => holdToRange(value, SCENE_STREAMING_RANGES.boundsSize))) },
-      distance("loadDistance", "Load Distance", SCENE_STREAMING_RANGES.loadDistance.min, "How near the bounds the player is when the Scene loads."),
-      distance("unloadDistance", "Unload Distance", properties.loadDistance),
+      distance("loadDistance", "Load Distance", "How near the bounds the player is when the Scene loads."),
+      distance("unloadDistance", "Unload Distance", "How far from the bounds a loaded Scene is kept. Less than Load Distance counts as that."),
       { kind: "number", ...row("unloadDelay"), label: "Unload Delay", value: properties.unloadDelay, defaultValue: defaults.unloadDelay, min: SCENE_STREAMING_RANGES.unloadDelay.min, sensitivity: 0.1,
         description: "Seconds the Scene stays once the player is farther than Unload Distance.",
         onChange: (next) => update("unloadDelay", holdToRange(next, SCENE_STREAMING_RANGES.unloadDelay)) },

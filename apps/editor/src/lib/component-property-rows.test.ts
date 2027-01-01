@@ -464,13 +464,12 @@ describe("componentPropertyRows", () => {
     expect(update).toHaveBeenCalledWith("sceneGuid", null);
   });
 
-  it("shows a streaming actor's bounds and distances with Auto Load on, and keeps Unload Distance from falling below Load Distance", () => {
+  it("shows a streaming actor's bounds and distances with Auto Load on, and holds them to valid numbers", () => {
     const { rows, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", autoLoad: true, loadDistance: 500, unloadDistance: 100 } }, {});
     expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load", "Bounds Center", "Bounds Size", "Load Distance", "Unload Distance", "Unload Delay"]);
     const numberRow = (label: string) => { const row = rows.find((entry) => entry.label === label); if (row?.kind !== "number") throw new Error(`Missing ${label}`); return row; };
-    expect(numberRow("Unload Distance").value).toBe(500);
     numberRow("Unload Distance").onChange(300);
-    expect(update).toHaveBeenLastCalledWith("unloadDistance", 500);
+    expect(update).toHaveBeenLastCalledWith("unloadDistance", 300);
     numberRow("Load Distance").onChange(-5);
     expect(update).toHaveBeenLastCalledWith("loadDistance", 0);
     const size = rows.find((row) => row.label === "Bounds Size");
