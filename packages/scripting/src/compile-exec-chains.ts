@@ -1,4 +1,4 @@
-import { emitBody, emitLeaving, ownRegion, type ChainGroup, type CodegenState, type EmitAlong, type ExecPath, type ForkFrame } from "./compile-codegen-state";
+import { emitBody, emitLeaving, jumpBlock, ownRegion, type ChainGroup, type CodegenState, type EmitAlong, type ExecPath, type ForkFrame } from "./compile-codegen-state";
 
 /** The outermost group's variable: what ends a waiting entry hands it the entry's held locals (`assembleModule`). */
 export const ENTRY_CHAINS = "__chains";
@@ -9,9 +9,9 @@ export const ENTRY_WAIT = "__entry";
  * The chains one place in a waiting entry has started, which run at once (`ChainGroup`). `start` runs a chain up to its
  * first wait; one that ends or leaves before it returns how, and one that fails throws, as plain statements would. After
  * a wait the group itself does what a chain leaves for: it runs on from a node the chain leads back to (`again`), or
- * hands a Break or a function's outputs to the code that waits for the group. What is reached while that code still
- * starts other chains waits for it in `left`. Outputs reached then, or once that code has gone on, end the function all
- * the same (`answer`); a Break then has no loop left to leave. A chain that fails is reported, the others go on, and the
+ * hands a Break or a function's outputs to the code that waits for the group. A Break, or a wire back out of the loop,
+ * waits in `left` until every chain is over, the first one reached; a function's outputs go at once, and end the function
+ * all the same (`answer`) once that code has gone on or while it still starts other chains. A chain that fails is reported, the others go on, and the
  * code that waits for it ends with them, also around a loop it is left in, unless the chain's wait was only replaced from
  * inside the group: by what runs between its start and the wait for it, or in a chain of it, calls included (`run`, which
  * is the current run until then). Replaced by anything else, such as a second call of the event, it ends the code around
@@ -22,21 +22,21 @@ export const ENTRY_WAIT = "__entry";
 export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => { let open = 0, left, failed, waiter, release; " +
   "const runs = ctx.$runs ?? {}, starter = runs.current ?? null, run = around ? runs.current = { parent: __startedBy(starter), open: 1, starting: true } : starter; " +
   "const settled = () => { if (open > 0) return; const w = waiter; waiter = undefined; " +
-  "if (w) failed ? w[1]?.(failed.error) : w[0]?.(); const r = release; release = undefined; r?.(); }; " +
+  "if (w) failed ? w[1]?.(failed.error) : w[0]?.(left); const r = release; release = undefined; r?.(); }; " +
   "const fail = (error) => group.fail(ctx.$chainFailed ? ctx.$chainFailed(error) : error); " +
   "const over = (finish) => { try { try { finish(); } catch (error) { fail(error); } } finally { group.exit(); } }; " +
   "const group = { " +
   "enter() { open++; if (run) run.open++; around?.enter(); }, " +
   "exit() { open--; if (run) run.open--; try { settled(); } finally { around?.exit(); } }, " +
   "fail(error) { if (ctx.$chainEndsAlone?.(error, run)) return; failed ??= { error }; around?.fail(error); }, " +
-  "leave(how) { const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } if (typeof how === \"object\") { if (around) around.leave(how); else answer?.(how.value); } left ??= how; }, " +
+  "leave(how) { if (typeof how !== \"object\") { left ??= how; return; } const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } if (around) around.leave(how); else answer?.(how.value); left = how; }, " +
   "start(it) { group.enter(); let now = true, ended; " +
   "__latent(ctx, it, undefined, run).then((how) => { if (now) ended = { how }; else over(() => end(how)); }, " +
   "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
   "now = false; if (!ended) return; group.exit(); if (\"error\" in ended) throw ended.error; return ended.how; }, " +
   "hold(free) { if (open > 0) release = free; else free?.(); }, " +
-  "then(onDone, onFail) { __startedAll(runs.current, starter); runs.current = starter; if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +
-  "else if (open > 0) waiter = [onDone, onFail]; else failed ? onFail?.(failed.error) : onDone?.(); } }; " +
+  "then(onDone, onFail) { __startedAll(runs.current, starter); runs.current = starter; if (typeof left === \"object\") onDone?.(left); " +
+  "else if (open > 0) waiter = [onDone, onFail]; else failed ? onFail?.(failed.error) : onDone?.(left); } }; " +
   "const end = (how) => { while (how !== undefined) { const next = typeof how === \"string\" ? again?.[how] : undefined; " +
   "if (!next) { group.leave(how); return; } try { how = group.start(next()); } catch (error) { fail(error); return; } } }; " +
   "return group; };";
@@ -47,9 +47,10 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
  */
 export function withChains(s: CodegenState, visited: ExecPath, along: EmitAlong, emit: () => void): void {
   const around = s.chains;
-  const group: ChainGroup = { opening: emitBody(s, ""), around, visited: new Map(visited), left: { jumps: new Map(), returns: false }, restarts: new Map() };
+  const group: ChainGroup = { opening: emitBody(s, ""), around, fork: s.forks.length, pass: jumpBlock(s, "pass"), visited: new Map(visited), left: { jumps: new Map(), returns: false }, restarts: new Map() };
   s.chains = group;
   emit();
+  if (group.pass.used) emitBody(s, "  }");
   if (group.name) closeChains(s, group, along);
   s.chains = around;
 }
@@ -116,6 +117,7 @@ function closeChains(s: CodegenState, group: ChainGroup, along: EmitAlong): void
     emitBody(s, `  yield ${group.name};`);
     return;
   }
+  s.chains = group.around;
   const left = `__left_${s.nextLabel++}`;
   emitBody(s, `  const ${left} = yield ${group.name};`);
   emitLeaving(s, left, group.left, undefined);

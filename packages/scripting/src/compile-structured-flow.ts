@@ -17,6 +17,7 @@ import {
   emitBody,
   emitJump,
   epochFragment,
+  inChain,
   isLoopBodyReadOnlyFor,
   loopCheck,
   ownRegion,
@@ -46,7 +47,7 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  * Break compiles to an unlabelled native loop.
  */
 function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], visited: ExecPath, along: EmitAlong): void {
-  s.loopStack.push({ opening, fork: s.forks.length });
+  s.loopStack.push({ opening, fork: s.forks.length, chains: s.chains! });
   ownRegion(s, () => withChains(s, visited, along, () => along(s, targets, visited)));
   s.loopStack.pop();
 }
@@ -57,7 +58,7 @@ function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], vis
  */
 function holdSnapshot(s: CodegenState, line: BodyLine, name: string): void {
   if (!s.isAsync) return;
-  if (s.forks.length > 0) {
+  if (inChain(s)) {
     // Chains that run at once can each be in this loop, with a copy of their own.
     line.text += ` const ${name}_hold = ctx.holdFrame?.(() => [${name}]); try {`;
     emitBody(s, `    } finally { ${name}_hold?.(); }`);
@@ -166,7 +167,7 @@ export function emitStructuredFlow(
   };
 
   if (meta.kind === "break") {
-    // Leaves the nearest enclosing loop of any kind; its Completed runs next.
+    // Leaves the nearest enclosing loop of any kind once its pass is over; its Completed runs next.
     // Outside one the validator reports flow.break_outside_loop; a bare
     // `break;` would stop the module from parsing.
     const loop = s.loopStack.at(-1);
@@ -178,7 +179,7 @@ export function emitStructuredFlow(
       loop.label = `__loop_${s.nextLabel++}`;
       loop.opening.text = `  ${loop.label}: ${loop.opening.text.trimStart()}`;
     }
-    emitJump(s, { keyword: "break", label: loop.label, fork: loop.fork }, anchor);
+    emitJump(s, { keyword: "break", label: loop.label, fork: loop.fork, chains: loop.chains }, anchor);
     return true;
   }
 

@@ -12,6 +12,7 @@ import { COMPILE_MODES, flowGraph, ticks } from "../testing/flow-graph-kit";
 const main = (made: { nodes: KitNode[]; edges: KitEdge[] }, members: GraphClassMember[] = [], functionGraphs?: ClassDoc["graph"]["functionGraphs"]): ClassDoc =>
   ({ name: "Main", parent: "Actor", graph: { ...made, members, ...(functionGraphs ? { functionGraphs } : {}) } });
 
+const LIST = { id: "list", kind: "variable", name: "List", typeId: "int", container: "array", defaultValue: [1, 2, 3] } as GraphClassMember, LIST_GET = getVar("list-get", LIST, "Main"), EACH = node("each", "flow.forEach");
 const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], expected: readonly string[]]> = [
   ["runs outputs without a wait one after another", ["begin seq", "seq:0 A B", "seq:1 C", "seq:2 D"], ["0 A B C D"]],
   ["starts the next output while the one before it waits", ["begin seq", "seq:0 A d2 B", "seq:1 C"], ["0 A C", "2 B"]],
@@ -21,9 +22,22 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
   ["ends with an output that waits as before", ["begin seq", "seq:0 A", "seq:1 B d1 C"], ["0 A B", "1 C"]],
   ["runs a loop's next pass once every output of this one is over", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A d2 B", "seq:1 C d1 D"],
     ["0 A C", "1 D", "2 B A C", "3 D", "4 B DONE"]],
-  ["leaves a loop when an output reaches Break after its wait, and the others go on", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A d1 break", "seq:1 C d3 D"], ["0 A C", "1 DONE", "3 D"]],
-  ["leaves a loop at once for a Break before any wait, so the outputs after it do not start",
-    ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A d2 B", "seq:1 C break", "seq:2 D"], ["0 A C DONE", "2 B"]],
+  // As in Unreal: a Break ends its loop after the pass, whose other outputs still run to their end.
+  ["starts the outputs after a Break, and leaves the loop after the pass", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A break", "seq:1 B", "seq:2 C"], ["0 A B C DONE"]],
+  ["leaves a loop after the pass for a Break on the last output", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A", "seq:1 B break"], ["0 A B DONE"]],
+  ["leaves a loop once an output after the Break is over that waits", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A break", "seq:1 B d2 C"], ["0 A B", "2 C DONE"]],
+  ["leaves a loop once an output before the Break is over that waits", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A d2 B", "seq:1 C break", "seq:2 D"], ["0 A C D", "2 B DONE"]],
+  ["leaves a loop once the others are over when an output reaches Break after its wait", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 A d1 break", "seq:1 C d3 D"], ["0 A C", "3 D DONE"]],
+  ["leaves a While Loop after the pass", ["begin while", "while:loopBody seq", "while:completed DONE", "seq:0 A break", "seq:1 B"], ["0 A B DONE"]],
+  ["leaves a For Each after the pass", ["begin each", "each:loopBody seq", "each:completed DONE", "seq:0 A break", "seq:1 B d1 C"], ["0 A B", "1 C DONE"]],
+  ["ends only the loop a Break is in", ["begin loop2", "loop2:loopBody loop3", "loop2:completed DONE", "loop3:loopBody seq", "loop3:completed IN", "seq:0 A break", "seq:1 B"], ["0 A B IN A B IN DONE"]],
+  ["ends only the loop a Break is in, also after a wait", ["begin loop2", "loop2:loopBody loop3", "loop2:completed DONE", "loop3:loopBody seq", "loop3:completed IN", "seq:0 A d1 break", "seq:1 B d2 C"], ["0 A B", "2 C IN A B", "4 C IN DONE"]],
+  ["runs the outputs of a loop in an output that is left, and the outputs after that loop", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 loop3", "loop3:loopBody A break", "loop3:completed X", "seq:1 B"], ["0 A X B A X B DONE"]],
+  ["runs what is left of every Sequence around a Break", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 seqi", "seqi:0 A break", "seqi:1 B d1 C", "seq:1 D"], ["0 A B D", "1 C DONE"]],
+  ["runs the outputs after a wire back to the loop, and starts the loop again after the pass", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A once loop2", "seq:1 B"], ["0 A B A B A B DONE"]],
+  ["starts a loop again once the others are over when an output leads back to it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A once loop2", "seq:1 B d1 C"], ["0 A B", "1 C A B", "2 C A B", "3 C DONE"]],
+  ["leaves a loop by the first output that leaves it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A break", "seq:1 B once loop2"], ["0 A B DONE"]],
+  ["runs the outputs after a wire back to a node before the Sequence first", ["begin N seq", "seq:0 A once N", "seq:1 B"], ["0 N A B N A B"]],
   ["starts over from a node before it, each output that leads there on its own", ["begin A seq", "seq:0 d2 B", "seq:1 d5 C A"], ["0 A", "2 B", "5 C A", "7 B"]],
   ["runs a wire back inside one output there alone", ["begin seq", "seq:0 X d2 X", "seq:1 C d3 D"], ["0 X C", "2 X", "3 D", "4 X", "6 X"]],
   ["keeps both chains that lead back to the same node", ["begin N seq", "seq:0 d2 A N", "seq:1 d3 B N"], ["0 N", "2 A N", "3 B N", "4 A N", "5 B A N N", "6 B A N N", "7 B A A N N N"]],
@@ -33,7 +47,9 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
 describe("Sequence", () => {
   describe.each(COMPILE_MODES)("in %s", (_mode, compile) => {
     it.each(CASES)("%s", async (_title, lines, expected) => {
-      const result = await ticks([main(flowGraph(lines, [beginPlay()]))], 7, compile);
+      const each = lines.some((line) => line.includes("each")) ? [EACH, LIST_GET] : [];
+      const made = flowGraph(lines, [beginPlay(), node("once", "flow.doOnce"), node("while", "flow.whileLoop", { "default:condition": true }), ...each], each.length ? [link(LIST_GET, "List", EACH, "array")] : []);
+      const result = await ticks([main(made, [LIST])], 7, compile);
       expect(result.problems).toEqual([]);
       if (_title.startsWith("keeps both")) {
         // Chains that end in one tick run in the order they began; what matters is how many there are.
@@ -91,9 +107,21 @@ describe("Sequence", () => {
       expect(run.held).toBe(0);
     });
 
+    it("ends a function at once at an Output node, though later outputs have not started, and the loop that calls it goes on", async () => {
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), call = callFn("call", WORK, "Main");
+      const run = async (lines: readonly string[]) => ticks([main(flowGraph(["begin loop2", "loop2:loopBody call X", "loop2:completed DONE"], [beginPlay(), call]), [WORK], { [WORK.id]: flowGraph(lines, [fn.input, fn.output]) })], 5, compile);
+      const shown = ({ lines, problems }: Awaited<ReturnType<typeof run>>) => [lines, problems];
+      expect(shown(await run(["fn-in seq", "seq:0 A fn-out", "seq:1 B"]))).toEqual([["0 A X A X DONE"], []]);
+      // A Break in the function's own loop: the outputs after it run, and one that reaches the Output node ends the function there.
+      expect(shown(await run(["fn-in loop3", "loop3:loopBody seq", "loop3:completed C fn-out", "seq:0 A break", "seq:1 B"]))).toEqual([["0 A B C X A B C X DONE"], []]);
+      expect(shown(await run(["fn-in loop3", "loop3:loopBody seq", "loop3:completed C", "seq:0 A break", "seq:1 B fn-out"]))).toEqual([["0 A B X A B X DONE"], []]);
+      expect(shown(await run(["fn-in loop3", "loop3:loopBody seq", "loop3:completed C fn-out", "seq:0 A break", "seq:1 B d1 D"]))).toEqual([["0 A B", "1 D C X A B", "2 D C X DONE"], []]);
+      expect(shown(await run(["fn-in loop3", "loop3:loopBody seq", "loop3:completed C", "seq:0 A break", "seq:1 d1 B fn-out", "seq:2 d2 D"]))).toEqual([["0 A", "1 B X A", "2 D B X DONE", "3 D"], []]);
+    });
+
     it("reports an error that comes after a function has answered its caller, which goes on all the same", async () => {
       const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), fail = node("fail", "debug.executeScript", { inputs: [], outputs: [], body: 'throw new Error("broken late");' });
-      const body = flowGraph(["fn-in loop3", "loop3:loopBody seq", "loop3:completed d3 A fail", "seq:0 d1 break", "seq:1 d2 fn-out"], [fn.input, fn.output, fail]);
+      const body = flowGraph(["fn-in seq", "seq:0 d2 fn-out", "seq:1 loop1", "loop1:loopBody d1", "loop1:completed d3 A fail"], [fn.input, fn.output, fail]);
       const run = await ticks([main(flowGraph(["begin call AFTER d3b LAST"], [beginPlay(), callFn("call", WORK, "Main")]), [WORK], { [WORK.id]: body })], 7, compile);
       expect([run.lines, run.problems, run.held]).toEqual([["2 AFTER", "4 A", "5 LAST"], ["broken late"], 0]);
     });
@@ -158,14 +186,14 @@ describe("Sequence", () => {
         }
       });
 
-      it("the same run replaces, through a function or after it left the loop: only the output that waited ends", async () => {
+      it("the same run replaces through a function: only the output that waited ends; and a loop that is left waits for it first", async () => {
         const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), work = (id: string) => callFn(id, WORK, "Main");
         const twice = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A work1 X", "seq:1 B d1 work2 Y"], [beginPlay(), work("work1"), work("work2")]);
         const run = await ticks([main(twice, [WORK], { [WORK.id]: flowGraph(["fn-in again"], [fn.input, again()]) }), other], 9, compile, undefined, both);
         expect([run.lines, run.problems]).toEqual([["0 A B", "4 Y A B", "5 OTHER", "8 Y DONE"], []]);
         const left = flowGraph(["begin seqo", "seqo:0 loop2", "seqo:1 d6 E", "loop2:loopBody seq", "loop2:completed d1 again", "seq:0 A again X", "seq:1 B break"], [beginPlay(), again()]);
         const after = await ticks([main(left), other], 7, compile, undefined, both);
-        expect([after.lines, after.problems]).toEqual([["0 A B", "4 X", "5 OTHER", "6 E"], []]);
+        expect([after.lines, after.problems]).toEqual([["0 A B", "3 X", "5 OTHER", "6 E", "7 X"], []]);
       });
     });
 
@@ -200,7 +228,7 @@ describe("Sequence", () => {
       ["a Delay", ["poll held d1 callPoll"]],
       ["an output of a Sequence, while another one waits longer", ["poll seq", "seq:0 held d1 callPoll", "seq:1 d4 X"]],
       ["a function that waits", ["poll held work callPoll"]],
-      ["a loop that is left while an output waits", ["poll loop2", "loop2:loopBody seq", "loop2:completed held d1 callPoll", "seq:0 d3 X", "seq:1 break"]],
+      ["a loop that is left while an output waits", ["poll loop2", "loop2:loopBody seq", "loop2:completed held d1 callPoll", "seq:0 d1b X", "seq:1 break"]],
       ["an output of a Sequence in a loop that is left", ["poll loop2", "loop2:loopBody seq", "seq:0 d3 X", "seq:1 held d1 callPoll break"]],
       ["an output of a Sequence in a loop that is left, with nothing after the loop", ["poll held loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
       ["the same inside another loop", ["poll held loop1o", "loop1o:loopBody loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
@@ -210,7 +238,7 @@ describe("Sequence", () => {
       const held = node("held", "debug.executeScript", { inputs: [], outputs: [], body: 'let known = 0; for (let run = ctx.$runs.current; run; run = run.parent) known++; ctx.log("log", "Kit", String(known));' });
       const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
       const made = flowGraph(["begin callFirst", ...lines], [beginPlay(), held, customEvent("poll", "Poll"), customEvent("other", "Other"), callEvent("callFirst", "poll", "Poll", "Main"), callEvent("callPoll", "poll", "Poll", "Main"), callEvent("callOther", "other", "Other", "Main"), callFn("work", WORK, "Main")]);
-      const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in d1 fn-out"], [fn.input, fn.output]) })], 40, compile);
+      const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in d1 fn-out"], [fn.input, fn.output]) })], 70, compile);
       const known = run.lines.flatMap((line) => line.split(" ").slice(1)).map(Number).filter((count) => !Number.isNaN(count));
       expect(run.problems).toEqual([]);
       expect(known.length).toBeGreaterThan(30);
