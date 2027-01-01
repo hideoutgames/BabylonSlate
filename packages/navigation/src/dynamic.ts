@@ -14,5 +14,6 @@ export {
   type NavColliderShape,
 } from "./blockers";
 export { NavHeightSource, NavTriangleSource, NavVolumeSource, type NavHeightGrid } from "./tile-sources";
-export { mirrors, NavMeshSource, NavTriangleIndex } from "./tile-model";
+export { coarseTriangles, type NavTriangles } from "./coarse-triangles";
+export { largestScale, mirrors, NavMeshSource, NavTriangleIndex } from "./tile-model";
 export type { NavTileSource } from "./tile-input";

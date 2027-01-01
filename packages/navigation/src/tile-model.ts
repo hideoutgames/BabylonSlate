@@ -1,3 +1,4 @@
+import { MODEL_CHUNK, type NavTriangles } from "./coarse-triangles";
 import type { NavTileInput, NavTileSource } from "./tile-input";
 
 /** Triangles a cell of the index holds on average. */
@@ -25,11 +26,24 @@ export class NavTriangleIndex {
   readonly starts: Uint32Array;
   readonly bounds: Float32Array;
 
-  /** `positions` and `indices` are in Recast's winding. Takes over `positions`. */
-  constructor(positions: Float32Array, indices: Uint16Array | Uint32Array) {
-    this.positions = positions;
+  /** See `NavTriangles`; in the order of `indices`. */
+  readonly normals: Float32Array | null;
+
+  private constructor(parts: Pick<NavTriangleIndex, "minX" | "minY" | "minZ" | "maxX" | "maxY" | "maxZ" | "positions" | "indices" | "starts" | "bounds" | "normals">) {
+    this.minX = parts.minX; this.minY = parts.minY; this.minZ = parts.minZ;
+    this.maxX = parts.maxX; this.maxY = parts.maxY; this.maxZ = parts.maxZ;
+    this.positions = parts.positions;
+    this.indices = parts.indices;
+    this.starts = parts.starts;
+    this.bounds = parts.bounds;
+    this.normals = parts.normals;
+  }
+
+  /** Takes over `positions`. Works in steps of `MODEL_CHUNK`. */
+  static *make({ positions, indices, normals }: NavTriangles): Generator<void, NavTriangleIndex, unknown> {
     let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (let i = 0; i + 2 < positions.length; i += 3) {
+      if (i % (MODEL_CHUNK * 12) === MODEL_CHUNK * 12 - 3) yield;
       const x = positions[i]!, y = positions[i + 1]!, z = positions[i + 2]!;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -38,8 +52,6 @@ export class NavTriangleIndex {
       if (z < minZ) minZ = z;
       if (z > maxZ) maxZ = z;
     }
-    this.minX = minX; this.minY = minY; this.minZ = minZ;
-    this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
     const triangles = Math.floor(indices.length / 3);
     const sizeX = maxX - minX, sizeY = maxY - minY, sizeZ = maxZ - minZ;
     // Cubes, as many as give a cell its share if the triangles lay evenly on the box's faces.
@@ -49,6 +61,7 @@ export class NavTriangleIndex {
     const cells = columns * layers * rows;
     const cellOf = new Uint32Array(triangles), counts = new Uint32Array(cells + 1);
     for (let triangle = 0; triangle < triangles; triangle++) {
+      if (triangle % MODEL_CHUNK === MODEL_CHUNK - 1) yield;
       const a = indices[triangle * 3]! * 3, b = indices[triangle * 3 + 1]! * 3, c = indices[triangle * 3 + 2]! * 3;
       const at = (axis: number) => (positions[a + axis]! + positions[b + axis]! + positions[c + axis]!) / 3;
       const cell = cellAt(at(0) - minX, edge, columns) + columns * (cellAt(at(1) - minY, edge, layers) + layers * cellAt(at(2) - minZ, edge, rows));
@@ -61,22 +74,24 @@ export class NavTriangleIndex {
       counts[cell + 1]! += counts[cell]!;
     }
     const sorted = indices instanceof Uint16Array ? new Uint16Array(triangles * 3) : new Uint32Array(triangles * 3);
-    const next = counts.slice(0, cells);
+    const next = counts.slice(0, cells), turned = normals && new Float32Array(triangles * 3);
     for (let triangle = 0; triangle < triangles; triangle++) {
+      if (triangle % (MODEL_CHUNK * 4) === MODEL_CHUNK * 4 - 1) yield;
       const to = next[cellOf[triangle]!]!++ * 3;
+      if (turned) for (let axis = 0; axis < 3; axis++) turned[to + axis] = normals[triangle * 3 + axis]!;
       sorted[to] = indices[triangle * 3]!;
       sorted[to + 1] = indices[triangle * 3 + 1]!;
       sorted[to + 2] = indices[triangle * 3 + 2]!;
     }
-    this.indices = sorted;
-    this.starts = new Uint32Array(used + 1);
-    this.bounds = new Float32Array(used * BOUNDS);
+    const starts = new Uint32Array(used + 1), bounds = new Float32Array(used * BOUNDS);
     let entry = 0;
     for (let cell = 0; cell < cells; cell++) {
       const from = counts[cell]!, to = counts[cell + 1]!;
       if (from === to) continue;
-      this.starts[entry] = from;
-      const box = this.bounds.subarray(entry * BOUNDS, (entry + 1) * BOUNDS);
+      // A cell has about `TRIANGLES_PER_CELL`.
+      if (entry % (MODEL_CHUNK / 16) === MODEL_CHUNK / 16 - 1) yield;
+      starts[entry] = from;
+      const box = bounds.subarray(entry * BOUNDS, (entry + 1) * BOUNDS);
       box.fill(Infinity, 0, 3);
       box.fill(-Infinity, 3);
       for (let corner = from * 3; corner < to * 3; corner++) for (let axis = 0; axis < 3; axis++) {
@@ -86,12 +101,13 @@ export class NavTriangleIndex {
       }
       entry++;
     }
-    this.starts[used] = triangles;
+    starts[used] = triangles;
+    return new NavTriangleIndex({ minX, minY, minZ, maxX, maxY, maxZ, positions, indices: sorted, starts, bounds, normals: turned });
   }
 
   /** Bytes it keeps. */
   get bytes(): number {
-    return this.positions.byteLength + this.indices.byteLength + this.starts.byteLength + this.bounds.byteLength;
+    return this.positions.byteLength + this.indices.byteLength + this.starts.byteLength + this.bounds.byteLength + (this.normals?.byteLength ?? 0);
   }
 }
 
@@ -99,6 +115,9 @@ export class NavTriangleIndex {
 const MAX_CELLS_ALONG = 64;
 const cellsAlong = (size: number, edge: number): number => Math.min(MAX_CELLS_ALONG, Math.max(1, Math.ceil(size / edge)));
 const cellAt = (offset: number, edge: number, cells: number): number => Math.min(cells - 1, Math.max(0, Math.floor(offset / edge)));
+
+/** World units (a tenth of a millimetre) by which a tile asks for more than it reads. */
+const HAIR = 0.01;
 
 /** One actor's copy of a mesh: where the shared triangles of an index lie. */
 export class NavMeshSource implements NavTileSource {
@@ -129,11 +148,11 @@ export class NavMeshSource implements NavTileSource {
   }
 
   write(input: NavTileInput, minX: number, minZ: number, maxX: number, maxZ: number): void {
-    const { index, world: m, local: l, mirrored } = this, { positions: from, indices, starts, bounds } = index;
-    // The rectangle as tall as this copy, in the mesh's own space.
+    const { index, world: m, local: l, mirrored } = this, { positions: from, indices, starts, bounds, normals } = index;
+    // The rectangle as tall as this copy, in the mesh's own space; a hair more, or rounding leaves out a flat floor.
     let lowX = Infinity, lowY = Infinity, lowZ = Infinity, highX = -Infinity, highY = -Infinity, highZ = -Infinity;
     for (let corner = 0; corner < 8; corner++) {
-      const x = corner & 1 ? maxX : minX, y = corner & 2 ? this.maxY : this.minY, z = corner & 4 ? maxZ : minZ;
+      const x = corner & 1 ? maxX + HAIR : minX - HAIR, y = corner & 2 ? this.maxY + HAIR : this.minY - HAIR, z = corner & 4 ? maxZ + HAIR : minZ - HAIR;
       const lx = x * l[0]! + y * l[3]! + z * l[6]! + l[9]!, ly = x * l[1]! + y * l[4]! + z * l[7]! + l[10]!, lz = x * l[2]! + y * l[5]! + z * l[8]! + l[11]!;
       if (lx < lowX) lowX = lx;
       if (lx > highX) highX = lx;
@@ -165,11 +184,27 @@ export class NavMeshSource implements NavTileSource {
         out[to] = vertex;
         out[to + 1] = mirrored ? vertex + 2 : vertex + 1;
         out[to + 2] = mirrored ? vertex + 1 : vertex + 2;
+        if (normals) {
+          // A surface's normal turns with the inverse, whatever scales and mirrors it.
+          const nx = normals[triangle * 3]!, ny = normals[triangle * 3 + 1]!, nz = normals[triangle * 3 + 2]!;
+          input.flag(nx * l[0]! + ny * l[1]! + nz * l[2]!, nx * l[3]! + ny * l[4]! + nz * l[5]!, nx * l[6]! + ny * l[7]! + nz * l[8]!);
+        }
         input.vertexCount += 3;
         input.triangleCount += 1;
       }
     }
   }
+}
+
+/** The most a placement makes any length grow: exact without skew, and never too little. */
+export function largestScale(m: ArrayLike<number>): number {
+  let most = 0;
+  for (let a = 0; a < 9; a += 3) {
+    let sum = 0;
+    for (let b = 0; b < 9; b += 3) sum += Math.abs(m[a]! * m[b]! + m[a + 1]! * m[b + 1]! + m[a + 2]! * m[b + 2]!);
+    most = Math.max(most, sum);
+  }
+  return Math.sqrt(most);
 }
 
 /** Whether a placement turns triangles over: an odd number of its axes is mirrored. */

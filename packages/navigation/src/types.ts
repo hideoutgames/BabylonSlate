@@ -1,4 +1,4 @@
-import type { UnsignedCharArray } from "@recast-navigation/core";
+import type { Crowd, NavMesh, NavMeshQuery, UnsignedCharArray } from "@recast-navigation/core";
 
 export type NavPoint = { x: number; y: number; z: number };
 
@@ -27,8 +27,11 @@ export type NavMeshPlane = "xz" | "xy";
  */
 export type NavMeshType = "static" | "dynamicObstacles" | "dynamic";
 
-/** One built tile in Recast's memory, which `NavigationBackend.putTile` takes over. */
+/** One built tile in Recast's memory, which `DynamicNavMesh` puts into the mesh. */
 export type NavTileData = UnsignedCharArray["raw"];
+
+/** Detour's own objects behind a backend. */
+export interface NavDetour { navMesh: NavMesh; query: NavMeshQuery; crowd: Crowd }
 
 /** An empty mesh whose square tiles come one by one, in Recast's space. */
 export type NavTileLayout = {
@@ -83,15 +86,12 @@ export type NavigationBackend = {
   /** Release native query, crowd, tile cache and imported allocation resources. Idempotent. */
   dispose(): void;
   importNavMesh(bytes: Uint8Array): void;
-  /** Replaces the navmesh with an empty one for the tiles of a Dynamic NavMesh (`putTile`). */
+  /** Replaces the navmesh with an empty one for the tiles of a Dynamic NavMesh. */
   openTiles(layout: NavTileLayout): void;
-  /** Puts a built tile in the place of the one at `x`, `z`, or takes that away; agents on it walk on. Takes over `data`. */
-  putTile(x: number, z: number, data: NavTileData | null): void;
-  /**
-   * The area whose ground costs `cost` to cross, for the tiles of a Dynamic NavMesh. Detour has 62 of them: further
-   * prices take the nearest one there is.
-   */
-  tileCostArea(cost: number): number;
+  /** What a Dynamic NavMesh puts its tiles into and searches, until the next `openTiles` or import. */
+  readonly detour: NavDetour;
+  /** Its tiles are others now: what was read from them is to be read again. */
+  tilesChanged(): void;
   /** Straight path from start to goal; empty when the goal cannot be reached. */
   findPath(from: NavPoint, to: NavPoint): NavPoint[];
   closestPoint(point: NavPoint): NavPoint | null;

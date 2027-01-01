@@ -22,6 +22,11 @@ const box = (x: number, z: number, sx: number, sz: number, height = 200) => {
 const at = (x: number, z: number, y = 0): NavPoint => ({ x, y, z });
 
 const open: Array<{ nav: NavigationBackend; mesh: DynamicNavMesh }> = [];
+/** An index made in one go. */
+function indexOf(positions: Float32Array, indices: Uint16Array | Uint32Array): NavTriangleIndex {
+  const making = NavTriangleIndex.make({ positions, indices, normals: null });
+  for (;;) { const step = making.next(); if (step.done) return step.value; }
+}
 function dynamic(properties: Record<string, unknown> = {}) {
   const faults: string[] = [];
   const nav = createNavigationBackend(), mesh = new DynamicNavMesh(nav, properties, (fault, place) => { faults.push(place ? `${fault} ${place.x}, ${place.z}` : fault); });
@@ -216,7 +221,7 @@ describe("DynamicNavMesh", () => {
     const { nav, mesh, faults } = dynamic(), crate = box(300, 300, 100, 100);
     mesh.add(floor(130, 130, 500, 500));
     mesh.build(Infinity);
-    const put = vi.spyOn(nav, "putTile").mockImplementationOnce(() => { throw new Error("full"); });
+    const put = vi.spyOn(mesh as unknown as { putTile(): void }, "putTile").mockImplementationOnce(() => { throw new Error("full"); });
     mesh.add(crate);
     expect(() => mesh.build(Infinity)).not.toThrow();
     put.mockRestore();
@@ -317,7 +322,7 @@ describe("NavMeshSource", () => {
   })();
 
   it("keeps every triangle once, in cells whose boxes hold them", () => {
-    const { positions, indices } = plate(), index = new NavTriangleIndex(positions, indices);
+    const { positions, indices } = plate(), index = indexOf(positions, indices);
     const triples = (list: ArrayLike<number>) => Array.from({ length: list.length / 3 }, (_, n) => `${list[n * 3]},${list[n * 3 + 1]},${list[n * 3 + 2]}`).sort();
     expect(triples(index.indices)).toEqual(triples(indices));
     expect(index.starts.length).toBeGreaterThan(50);
@@ -329,8 +334,21 @@ describe("NavMeshSource", () => {
     }
   });
 
+  it("gives a flat mesh to its tiles at every height, scale and turn", () => {
+    const index = indexOf(new Float32Array([-500, 0, -500, 500, 0, -500, 500, 0, 500, -500, 0, 500]), new Uint16Array([0, 3, 2, 0, 2, 1])), input = new NavTileInput(), missing: string[] = [];
+    for (let n = 0; n < 400; n++) {
+      const c = Math.cos(n), s = Math.sin(n), scale = 0.3 + n * 0.013, y = n * 1.7 - 300;
+      const inverse = [c / scale, 0, s / scale, 0, 1 / scale, 0, -s / scale, 0, c / scale];
+      input.clear();
+      new NavMeshSource(index, [c * scale, 0, -s * scale, 0, scale, 0, s * scale, 0, c * scale, 7, y, -11],
+        [...inverse, ...[0, 1, 2].map((axis) => -(7 * inverse[axis]! - 11 * inverse[6 + axis]!) - (axis === 1 ? y / scale : 0))]).write(input, -50, -50, 50, 50);
+      if (input.triangleCount === 0) missing.push(`${scale} at ${y}`);
+    }
+    expect(missing).toEqual([]);
+  });
+
   it("gives a tile its own triangles, whatever the mesh's size, and the ground all of them would give", () => {
-    const { positions, indices } = plate(), index = new NavTriangleIndex(positions, indices), source = new NavMeshSource(index, world, local);
+    const { positions, indices } = plate(), index = indexOf(positions, indices), source = new NavMeshSource(index, world, local);
     const input = new NavTileInput();
     source.write(input, 580, -760, 1460, 120);
     // 8.8 m squared of 50 cm cells is 620 triangles, and some over the edge.
@@ -369,7 +387,7 @@ describe("NavVolumeSource", () => {
   it("has agents go round dear ground, and through it where a wall leaves no other way", () => {
     const { nav, mesh } = dynamic();
     mesh.add(floor(0, 0, 2000, 1000));
-    mesh.add(wall(nav.tileCostArea(20), 20, 400, 700));
+    mesh.add(wall(mesh.costArea(20), 20, 400, 700));
     mesh.build(Infinity);
     const aside = () => Math.max(...nav.findPath(at(200, 400), at(1800, 400)).map((point) => point.z));
     expect(aside()).toBeGreaterThan(740);
@@ -380,9 +398,84 @@ describe("NavVolumeSource", () => {
   });
 
   it("gives a price the same area each time, and the nearest one once Detour has no more", () => {
-    const { nav } = dynamic();
-    const areas = Array.from({ length: 62 }, (_, n) => nav.tileCostArea(n + 2));
+    const { mesh } = dynamic();
+    const areas = Array.from({ length: 62 }, (_, n) => mesh.costArea(n + 2));
     expect(new Set(areas).size).toBe(62);
-    expect([nav.tileCostArea(5), nav.tileCostArea(5.2), nav.tileCostArea(900)]).toEqual([areas[3], areas[3], areas[61]]);
+    expect([mesh.costArea(5), mesh.costArea(5.2), mesh.costArea(900)]).toEqual([areas[3], areas[3], areas[61]]);
+  });
+});
+
+describe("GroundWays", () => {
+  /** Builds and searches as a tick does, until the answer is no, a route is there or `most` ticks went by. */
+  const ask = ({ nav, mesh }: ReturnType<typeof dynamic>, from: NavPoint, to: NavPoint, most = 3000) => {
+    for (let ticks = 1; ticks <= most; ticks++) {
+      const end = nav.findPath(from, to).at(-1);
+      if (end && Math.hypot(end.x - to.x, end.z - to.z) < 50) return { way: true, ticks };
+      if (mesh.polygonAt(from) && mesh.polygonAt(to) && !mesh.ways.mayJoin(from, to)) return { way: false, ticks };
+      mesh.demand.clear();
+      mesh.demand.near.push(from.x, from.z, to.x, to.z);
+      mesh.demand.ways.push(from.x, from.z, to.x, to.z);
+      mesh.ways.work();
+      mesh.build();
+    }
+    return { way: null, ticks: most };
+  };
+
+  it("finds the bridge far to the side of a canyon before it looks at the rest of the level", () => {
+    const level = dynamic();
+    level.mesh.add(floor(-12_000, -1500, 12_000, 0));
+    level.mesh.add(floor(-12_000, 1500, 12_000, 3000));
+    // 100 m beside the straight way.
+    level.mesh.add(floor(10_000, -200, 10_400, 1700));
+    level.mesh.add(floor(-60_000, 30_000, 60_000, 90_000));
+    const { way, ticks } = ask(level, at(0, -800), at(0, 2200));
+    expect(way).toBe(true);
+    expect(ticks).toBeLessThan(250);
+  });
+
+  it("knows soon that no way leads off an island or to one, however much of the level is still to come", () => {
+    const level = dynamic();
+    level.mesh.add(floor(0, 0, 1500, 1500));
+    level.mesh.add(floor(3000, -40_000, 60_000, 40_000));
+    for (const [from, to] of [[at(700, 700), at(5000, 700)], [at(5000, 700), at(700, 700)]] as const) {
+      const { way, ticks } = ask(level, from, to);
+      expect(way).toBe(false);
+      expect(ticks).toBeLessThan(400);
+    }
+    expect(level.mesh.building).toBe(true);
+  });
+
+  it("shares one search between all who are on the same ground, and looks at few polygons a tick", () => {
+    const level = dynamic(), { mesh } = level;
+    mesh.add(floor(0, 0, 6000, 6000));
+    mesh.add(floor(9000, 0, 12_000, 6000));
+    mesh.add(floor(-60_000, 30_000, 60_000, 90_000));
+    mesh.demand.near.push(3000, 3000, 10_000, 3000);
+    while (mesh.unknownNear(3000, 3000, 3000) || mesh.unknownNear(10_500, 3000, 1500)) mesh.build();
+    const visits = vi.spyOn(mesh.detour.navMesh, "getTileAndPolyByRefUnsafe");
+    let most = 0, asked = 0;
+    for (let tick = 0; tick < 200; tick++) {
+      visits.mockClear();
+      asked = 0;
+      for (let n = 0; n < 100; n++) if (mesh.ways.mayJoin(at(300 + n * 50, 300), at(10_000, 3000))) asked++;
+      mesh.ways.work();
+      most = Math.max(most, visits.mock.calls.length);
+    }
+    expect([asked, most <= DYNAMIC_NAVMESH.searchPerTick]).toEqual([0, true]);
+  });
+
+  it("searches anew when a tile it came over is built again", () => {
+    const level = dynamic(), { mesh } = level, bridge = floor(1400, 500, 3100, 900);
+    mesh.add(floor(0, 0, 1500, 1500));
+    mesh.add(floor(3000, 0, 4500, 1500));
+    mesh.add(floor(-60_000, 30_000, 60_000, 90_000));
+    expect(ask(level, at(700, 700), at(3700, 700)).way).toBe(false);
+    mesh.add(bridge);
+    mesh.demand.clear();
+    mesh.demand.near.push(1000, 700);
+    for (let n = 0; n < 4; n++) mesh.build();
+    // The island has an open end now, which the search from before knew nothing of.
+    expect(mesh.ways.mayJoin(at(700, 700), at(3700, 700))).toBe(true);
+    expect(ask(level, at(700, 700), at(3700, 700)).way).toBe(true);
   });
 });

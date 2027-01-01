@@ -11,7 +11,6 @@ import {
   crowdAgentParamsDefaults,
   init,
   statusDetail,
-  statusSucceed,
   type CrowdAgentParams,
   type CylinderObstacle,
   type Obstacle,
@@ -25,11 +24,11 @@ import {
   type NavAgentParams,
   type NavAgentDebugState,
   type NavCostVolume,
+  type NavDetour,
   type NavMeshPlane,
   type NavObstacleKind,
   type NavObstacleRefused,
   type NavPoint,
-  type NavTileData,
   type NavTileLayout,
   type NavigationBackend,
 } from "./types";
@@ -361,39 +360,12 @@ class RecastNavigationBackend implements NavigationBackend {
     this.headroom = plane === "xz" ? walkableHeight : 0;
   }
 
-  putTile(x: number, z: number, data: NavTileData | null): void {
-    const navMesh = this.navMesh;
-    if (!navMesh) return;
-    const { raw } = navMesh;
-    const present = raw.getTileRefAt(x, z, 0);
-    if (!present && !data) return;
-    if (present) raw.removeTile(present);
-    if (data) {
-      const ref = new Raw.UnsignedIntRef();
-      const status = raw.addTile(data, Detour.DT_TILE_FREE_DATA, 0, ref);
-      Raw.destroy(ref);
-      const added = statusSucceed(status);
-      // The mesh owns the bytes of a tile it took; the object that held them is ours to free.
-      data.isView = added;
-      Raw.destroy(data);
-      if (!added) throw new Error("Recast could not add a tile to the navmesh.");
-    }
-    this.meshRevision += 1;
+  get detour(): NavDetour {
+    return { navMesh: this.navMesh!, query: this.query!, crowd: this.crowd! };
   }
 
-  tileCostArea(cost: number): number {
-    const known = this.costAreas.get(cost);
-    if (known) return known;
-    if (this.costAreas.size >= MAX_COST_AREAS) {
-      let nearest = 1, distance = Infinity;
-      for (const [price, area] of this.costAreas) if (Math.abs(price - cost) < distance) [nearest, distance] = [area, Math.abs(price - cost)];
-      return nearest;
-    }
-    const area = this.costAreas.size + 1;
-    this.costAreas.set(cost, area);
-    this.query?.defaultFilter.setAreaCost(area, cost);
-    this.crowd?.getFilter(0)?.setAreaCost(area, cost);
-    return area;
+  tilesChanged(): void {
+    this.meshRevision += 1;
   }
 
   /** Makes `loaded` the live navmesh, with a query and an empty crowd of its own. */

@@ -67,6 +67,10 @@ export class NavTileBuilder {
       const triangles = input.triangleCount;
       if (!recast.createHeightfield(raw, solid, width, width, min, max, cs, ch)) throw stepFailed("heightfield");
       recast.markWalkableTriangles(raw, config.walkableSlopeAngle, positions.raw, input.vertexCount, indices.raw, triangles, areas.raw);
+      if (input.flagged) {
+        const at = areas.raw.getDataPointer(), heap = Raw.Module.HEAPU8;
+        for (let triangle = 0; triangle < triangles; triangle++) if (input.flags[triangle]) heap[at + triangle] = input.flags[triangle] === 1 ? Recast.RC_WALKABLE_AREA : 0;
+      }
       if (!recast.rasterizeTriangles(raw, positions.raw, input.vertexCount, indices.raw, areas.raw, triangles, solid, config.walkableClimb)) throw stepFailed("triangles");
       recast.filterLowHangingWalkableObstacles(raw, config.walkableClimb, solid);
       recast.filterLedgeSpans(raw, config.walkableHeight, config.walkableClimb, solid);

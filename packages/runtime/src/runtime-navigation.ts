@@ -32,7 +32,8 @@ import {
   WorldTransformComposer,
   type ActorTransformMap,
 } from "./actor-world-transform";
-import type { GroundModels, NavigationGround } from "./navigation-ground";
+import type { GroundWalks } from "./ground-walks";
+import type { GroundFailure, GroundModels, NavigationGround } from "./navigation-ground";
 import { ParsedComponentProperties } from "./parsed-component-properties";
 import { actorLocalPhysicsTransform, type PhysicsWorldSync } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
@@ -96,8 +97,10 @@ interface AgentWalk extends NavPoint {
   reachable: boolean | null;
   /** It waits for the ground at its destination or under its agent to be built; `x`, `y`, `z` are then as they were asked. */
   waits: boolean;
-  /** The tick it was sent in. */
+  /** The tick it began to wait in, or was sent in. */
   since: number;
+  /** Ticks it had stood waiting for ground or for a way before (`GroundWalks.waited`). */
+  waited: number;
   /** The agent stopped short without a route. */
   stranded: boolean;
   /** The navmesh revision its route was last checked at. */
@@ -140,27 +143,6 @@ export type ObstacleFailure =
   | "nav.obstacle_overlap"
   | "nav.obstacle_size"
   | "nav.blocker_on_agent";
-
-/** Why a part of a Dynamic NavMesh has no ground; each is a Session Report warning code. */
-export type GroundFailure = "nav.too_many_tiles" | "nav.tile_too_detailed" | "nav.tile_failed" | "nav.model_unavailable";
-
-const GROUND_FAILURES: Record<"tiles" | "polygons" | "failed", { code: GroundFailure; message: (near: string, reason: string) => string }> = {
-  tiles: {
-    code: "nav.too_many_tiles",
-    message: () => "The Dynamic NavMesh is larger than it can be, so only the ground around the agents and nearest to the player is there. Turn on its Bounds, or use a larger Cell Size.",
-  },
-  polygons: {
-    code: "nav.tile_too_detailed",
-    message: (near) => `The Dynamic NavMesh has too much detail near ${near}, so agents have no ground there. Use a larger Cell Size or Min Region Area.`,
-  },
-  failed: {
-    code: "nav.tile_failed",
-    message: (near, reason) => `The Dynamic NavMesh could not be built near ${near}, so agents have no ground there. ${reason}`,
-  },
-};
-
-/** How far from the ground a destination may be and still find it, in every direction (the backend's query reach). */
-const GROUND_REACH = 4 * UNITS_PER_METRE;
 
 const BLOCKER_ON_AGENT = "it is on a Nav Agent, or attached below one, and would drive it away. Nav Agents already avoid each other.";
 
@@ -217,8 +199,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private groundCode: typeof import("./navigation-ground") | null = null;
   /** The Models whose triangles are ground, which the page hands over. */
   private groundModels: GroundModels | null = null;
-  /** Actors whose walk waits for ground (`AgentWalk.waits`), or did. */
-  private readonly groundWaits = new Set<string>();
+  /** Walks over ground that is still being built; null for a baked navmesh. */
+  private groundWalks: GroundWalks | null = null;
   private readonly navAgentByActor = new Map<string, string>();
   /** A Rotate to Face heading the next crowd tick applies to an idle agent. */
   private readonly navFacingRequests = new Map<string, number>();
@@ -447,138 +429,64 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         if (carried) this.warnBlocker(actor, "nav.blocker_on_agent", BLOCKER_ON_AGENT);
         return carried;
       },
-      fault: (fault, place, reason) => {
-        const { code, message } = GROUND_FAILURES[fault];
-        // On either plane the second number is the one that is not up.
-        const near = place ? `${this.plane === "xy" ? "X, Y" : "X, Z"} ${Math.round(place.x)}, ${Math.round(place.z)}` : "";
-        if (this.warnsFirst(`${sceneGuid}:${code}`)) this.host.warnScene(code, message(near, reason ?? ""));
+      warn: (code, message) => { if (this.warnsFirst(`${sceneGuid}:${code}`)) this.host.warnScene(code, message); },
+    });
+    this.groundWalks = new this.groundCode.GroundWalks({
+      nav: this.nav, ground: this.ground, walks: this.navTargetByActor, agents: this.navAgentByActor,
+      placeOf: (actorGuid) => {
+        const actor = this.host.world().findActor(actorGuid);
+        return actor && !actor.destroyed ? this.toNav(this.navActorWorldPosition(actor)) : null;
       },
+      player: () => this.placeOfView(this.host.viewActor()),
+      tickIndex: () => this.host.tickIndex(),
+      resume: (actorGuid, patient) => { this.resumeWalk(actorGuid, patient); },
     });
   }
 
   private closeGround(): void {
     this.ground?.dispose();
-    this.ground = null;
-    this.groundWaits.clear();
+    this.ground = this.groundWalks = null;
   }
 
   /**
    * Finds the ground of a Dynamic NavMesh's Scene and builds the tiles under and around its agents and the player, one
-   * a step, before the Scene is shown. The rest follows while the game runs (`tickGround`).
+   * a step, before the Scene is shown. The rest follows while the game runs (`GroundWalks.tick`).
    */
   *startGround(): Generator<void, void, unknown> {
     const { ground } = this;
     if (!ground) return;
-    const { demand } = ground.mesh;
-    demand.clear();
-    for (const actor of componentOwners(this.host.world(), "NavAgentComponent")) {
-      if (!hasLiveNavAgent(actor)) continue;
-      const at = this.toNav(this.navActorWorldPosition(actor));
-      demand.near.push(at.x, at.z);
-    }
-    if (this.placePlayer(ground, this.host.startViewActor())) demand.near.push(demand.playerX, demand.playerZ);
-    for (const actors = ground.collect(); !actors.next().done;) yield;
-    while (this.ground === ground && ground.mesh.buildNear()) yield;
+    const agents = componentOwners(this.host.world(), "NavAgentComponent").filter(hasLiveNavAgent).map((actor) => this.toNav(this.navActorWorldPosition(actor)));
+    yield* this.groundWalks!.start(agents, this.placeOfView(this.host.startViewActor()));
   }
 
-  /** Tells the tile order where the player is; without one it stays where it was. */
-  private placePlayer(ground: NavigationGround, actor: Actor | null): boolean {
-    if (!actor) return false;
-    const at = this.toNav(this.navActorWorldPosition(actor));
-    ground.mesh.demand.playerX = at.x;
-    ground.mesh.demand.playerZ = at.z;
-    return true;
+  private placeOfView(actor: Actor | null): NavPoint | null {
+    return actor && this.toNav(this.navActorWorldPosition(actor));
   }
 
-  /**
-   * A tick of a Dynamic NavMesh. When nothing of the level changed it does nothing at all. Else it follows the change, and
-   * while tiles wait builds the tick's share of them. It names the places that want ground first: where walks wait for it,
-   * under the agents, on the way of agents nobody knows a route for. A walk that waited goes on or ends with the last tile
-   * it needs, whether that could be built or not.
-   */
-  private tickGround(nav: NavigationBackend, ground: NavigationGround): void {
-    if (ground.idle && this.groundWaits.size === 0) return;
-    ground.update();
-    const { mesh } = ground, { lookEveryTicks } = this.groundCode!.DYNAMIC_NAVMESH;
-    // A level larger than the mesh has always more to build; who needs which part of it is asked now and then.
-    const turn = this.host.tickIndex() % lookEveryTicks === 0;
-    const built = mesh.building || (turn && !mesh.settled) ? this.buildGround(nav, ground) : 0;
-    // In its turn too: a walk may have lost its patience with nothing built.
-    if (this.groundWaits.size > 0 && (turn || built > 0 || !ground.gathering)) this.resumeWaits();
-  }
-
-  private buildGround(nav: NavigationBackend, { mesh }: NavigationGround): number {
-    const { demand } = mesh, point = this.navAgentPoint;
-    demand.clear();
-    for (const actorGuid of this.groundWaits) {
-      const walk = this.navTargetByActor.get(actorGuid), actor = this.navFrameLookup(actorGuid);
-      if (!walk?.waits || !actor) {
-        this.groundWaits.delete(actorGuid);
-        continue;
-      }
-      const at = this.toNav(this.navActorWorldPosition(actor));
-      demand.near.push(at.x, at.z, walk.x, walk.z);
-    }
-    for (const [actorGuid, agentId] of this.navAgentByActor) {
-      if (!nav.agentPositionInto(agentId, point)) continue;
-      demand.near.push(point.x, point.z);
-      const walk = this.navTargetByActor.get(actorGuid);
-      if (walk && !walk.ended && walk.reachable !== true) demand.ways.push(point.x, point.z, walk.x, walk.z);
-    }
-    this.placePlayer(this.ground!, this.host.viewActor());
-    return mesh.build();
-  }
-
-  /**
-   * Whether ground may still appear within reach of `at` (Recast's space): a tile there was never built, or there is none
-   * and some of the level is not counted in yet.
-   */
-  private groundUnknown(at: NavPoint, reach: number): boolean {
-    const { ground } = this;
-    return ground !== null && (ground.mesh.unknownNear(at.x, at.z, reach) || (ground.gathering && !this.nav?.closestPoint(at)));
-  }
-
-  /** Whether a walk from the actor to `at` can start: the ground there is known, and under the actor unless it stands on some. */
-  private walkMustWait(nav: NavigationBackend, actor: Actor, at: NavPoint): boolean {
-    if (!this.ground || (this.ground.mesh.settled && !this.ground.gathering)) return false;
-    if (this.groundUnknown(at, GROUND_REACH)) return true;
-    const agentId = this.navAgentByActor.get(actor.guid);
-    if (agentId && nav.agentOnNavMesh(agentId)) return false;
-    return this.groundUnknown(this.toNav(this.navActorWorldPosition(actor)), GROUND_REACH);
-  }
-
-  /** The actor stands where it is until the ground its walk needs is built, and then sets out (`resumeWaits`). */
-  private waitForGround(nav: NavigationBackend, actor: Actor, at: NavPoint): void {
+  /** The actor stands where it is until the ground its walk needs is built, and then sets out (`resumeWalk`). */
+  private waitForGround(nav: NavigationBackend, actor: Actor, at: NavPoint, waited: number): void {
     const agentId = this.navAgentByActor.get(actor.guid);
     if (agentId) nav.stopAgent(agentId);
-    this.navTargetByActor.set(actor.guid, {
-      x: at.x, y: at.y, z: at.z, waits: true, since: this.host.tickIndex(),
-      reachable: null, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
+    this.setWalk(actor.guid, at, null, waited, true);
+    this.groundWalks!.wait(actor.guid);
+  }
+
+  private setWalk(actorGuid: string, { x, y, z }: NavPoint, reachable: boolean | null, waited: number, waits: boolean): void {
+    this.navTargetByActor.set(actorGuid, {
+      x, y, z, waits, since: this.host.tickIndex(), waited,
+      reachable, stranded: false, revision: this.nav!.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
     });
-    this.groundWaits.add(actor.guid);
   }
 
-  /** Walks whose ground is built now set out, or fail as they would have at once. */
-  private resumeWaits(): void {
-    // A copy, since one that still has to wait is added again.
-    for (const actorGuid of [...this.groundWaits]) {
-      const walk = this.navTargetByActor.get(actorGuid), actor = this.navFrameLookup(actorGuid), { nav } = this;
-      if (!nav || !walk?.waits || !actor || actor.destroyed) continue;
-      const patient = !this.outOfPatience(walk);
-      if (patient && this.walkMustWait(nav, actor, walk)) continue;
-      this.groundWaits.delete(actorGuid);
-      if (this.sendAgent(actor, walk, patient)) {
-        this.navTargetByActor.get(actorGuid)!.task = walk.task;
-        continue;
-      }
-      this.endMove(actorGuid, "Failed");
-      this.haltAgent(actorGuid);
+  private resumeWalk(actorGuid: string, patient: boolean): void {
+    const walk = this.navTargetByActor.get(actorGuid), actor = this.host.world().findActor(actorGuid);
+    if (!walk || !actor || actor.destroyed) return;
+    if (this.sendAgent(actor, walk, patient, this.groundWalks!.waited(walk))) {
+      this.navTargetByActor.get(actorGuid)!.task = walk.task;
+      return;
     }
-  }
-
-  /** A walk has waited so long that what is still to come of the level no longer counts for it. */
-  private outOfPatience(walk: AgentWalk): boolean {
-    return this.host.tickIndex() - walk.since > this.groundCode!.DYNAMIC_NAVMESH.patienceTicks;
+    this.endMove(actorGuid, "Failed");
+    this.haltAgent(actorGuid);
   }
 
   /** Departing Scene actors left: their crowd agents go with them. */
@@ -616,16 +524,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return started;
   }
 
-  /** Sends the actor's agent to `target` (Recast's space), or warns why it cannot go and answers false. `patient`, it may wait for ground. */
-  private sendAgent(actor: Actor, target: NavPoint, patient = true): boolean {
+  /** Sends the actor's agent to `target` (Recast's space), or warns why it cannot go and answers false. `patient`, it may wait for ground, as it has for `waited` ticks. */
+  private sendAgent(actor: Actor, target: NavPoint, patient = true, waited = 0): boolean {
     const actorGuid = actor.guid;
     const nav = this.nav;
     if (!nav || !this.hasNavAgent(actor)) {
       this.warnMoveBlocked(actor);
       return false;
     }
-    if (patient && this.walkMustWait(nav, actor, target)) {
-      this.waitForGround(nav, actor, target);
+    if (patient && this.groundWalks?.mustWait(actorGuid, target)) {
+      this.waitForGround(nav, actor, target, waited);
       return true;
     }
     const destination = nav.closestPoint(target);
@@ -654,10 +562,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const reachable = !agentId || this.followedRoute(nav, actor, agentId, destination);
     // A falling actor may not be close enough to a polygon yet. Keep its
     // request until physics brings it within reach of the mesh.
-    this.navTargetByActor.set(actorGuid, {
-      x: destination.x, y: destination.y, z: destination.z, waits: false, since: this.host.tickIndex(),
-      reachable, stranded: false, revision: nav.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
-    });
+    this.setWalk(actorGuid, destination, reachable, waited, false);
     this.emitDebug(true);
     return true;
   }
@@ -712,19 +617,20 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * island of the NavMesh, or a blocker closed the way or the destination itself), and the crowd still walks it as
    * close as it can get. Asked once per
    * destination, backend and navmesh revision, so a Move to repeated every tick pays for one path query.
-   * Null while none does but tiles of a Dynamic NavMesh near the straight way were never built: it may lead over one.
+   * Null while none does but one may still appear on a Dynamic NavMesh that is being built (`GroundWalks.mayJoin`).
    */
   private checkRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean | null {
     const revision = nav.navMeshRevision();
     const last = this.routeChecks.get(actor.guid);
     if (last && last.nav === nav && last.revision === revision &&
-      last.x === destination.x && last.y === destination.y && last.z === destination.z) return last.reachable;
+      last.x === destination.x && last.y === destination.y && last.z === destination.z && last.reachable !== null) return last.reachable;
     const start = nav.agentPosition(agentId);
     if (!start) return true;
     // A route ends at the ground nearest to the destination, which may be too far from it to arrive.
-    const end = nav.findPath(start, destination).at(-1);
+    const route = nav.findPath(start, destination), end = route.at(-1);
     const arrives = !!end && Math.hypot(end.x - destination.x, end.z - destination.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS;
-    const reachable = !arrives && this.ground && (this.ground.gathering || this.ground.mesh.routeUnknown(start, destination)) ? null : arrives;
+    const reachable = !arrives && this.groundWalks?.mayJoin(start, destination) ? null : arrives;
+    if (reachable) this.groundWalks?.walked(actor.guid, route);
     this.routeChecks.set(actor.guid, {
       nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable,
       tick: this.host.tickIndex(), turn: last?.turn ?? this.nextRouteTurn++ % ROUTE_CHECK_TICKS,
@@ -839,6 +745,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const velocity = this.navAgentVelocity;
     if (nav.agentVelocityInto(agentId, velocity) && Math.hypot(velocity.x, velocity.z) > MOVE_STOPPED_SPEED) {
       walk.moved = true;
+      if (walk.reachable === null) walk.waited += walk.still;
       walk.still = 0;
       return null;
     }
@@ -849,11 +756,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (walk.reachable || walk.stranded ? walk.still % MOVE_STILL_TICKS !== 0 || walk.revision === revision
       : !walk.moved && walk.still <= MOVE_STILL_TICKS) return null;
     // Each tile built is a new navmesh to ask about, so a walk that may yet get a route asks now and then, not every tick.
-    if (walk.reachable === null && this.ground && this.ground.mesh.building && walk.still % MOVE_STILL_TICKS !== 0) return null;
+    if (walk.reachable === null && this.groundWalks && walk.still % MOVE_STILL_TICKS !== 0) return null;
     const kept = walk.reachable === null && walk.revision === revision;
     walk.revision = revision;
     walk.reachable = this.checkRoute(nav, actor, agentId, walk);
-    if (walk.reachable === null && this.ground && this.outOfPatience(walk)) {
+    if (walk.reachable === null && this.groundWalks?.outOfPatience(walk)) {
       walk.reachable = false;
       this.warnMove(actor, "nav.unreachable");
     }
@@ -889,15 +796,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
     if (!this.nav) return "";
     const at = this.toNavObstaclePose(pose), extent = this.toNavObstacleSize(size);
-    if (this.ground) {
-      const has = (value: number) => Number.isFinite(value) && value !== 0;
-      if ([at.x, at.y, at.z].every(Number.isFinite) && has(extent.x) && has(extent.y) && has(extent.z)) {
-        return this.ground.addObstacle(kind, at, { x: Math.abs(extent.x), y: Math.abs(extent.y), z: Math.abs(extent.z) });
-      }
-      const { code, reason } = OBSTACLE_FAILURES.size;
-      if (this.warnsFirst(`:${code}`)) this.host.warnScene(code, `Add Obstacle blocks nothing: ${reason}`);
-      return "";
-    }
+    if (this.ground) return this.ground.addObstacle(kind, at, extent);
     return this.nav.addObstacle(kind, at, extent, 0, (refusal) => {
       if (refusal === "no-tile-cache") return this.warnNoObstacles();
       const { code, reason } = OBSTACLE_FAILURES[refusal];
@@ -1469,7 +1368,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private stepCrowd(nav: NavigationBackend, actors: ReadonlyMap<string, Actor>, dtSeconds: number): void {
-    if (this.ground) this.tickGround(nav, this.ground);
+    if (this.groundWalks) this.groundWalks.tick();
     else this.syncNavBlockers(nav);
     this.returnAgentsToGround(nav);
     const worldTransforms = this.navAgentWorldTransforms();
@@ -1625,7 +1524,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       return "failure";
     }
     // Ground that is not built yet may be the destination's, so the task waits for it instead of failing.
-    const unknown = this.ground !== null && this.hasNavAgent(actor) && this.groundUnknown(this.toNav(dest), GROUND_REACH);
+    const unknown = this.groundWalks !== null && this.hasNavAgent(actor) && this.groundWalks.unknown(this.toNav(dest));
     const target = unknown ? this.toNav(dest) : this.moveDestinationOnNavMesh(memory, dest);
     if (!target) {
       if (this.nav && this.hasNavAgent(actor)) this.warnMove(actor, "nav.destination_off_navmesh");

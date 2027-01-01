@@ -1,10 +1,17 @@
+import { Detour, Raw, statusSucceed } from "@recast-navigation/core";
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
+import { GroundWays } from "./ground-ways";
 import { navMeshRecastConfig, type NavMeshRecastConfig } from "./recast-config";
 import { parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings";
 import { NavTileBuilder, tileBorderCells, type BuiltTile } from "./tile-builder";
-import { NavTileDemand, NavTileGrid, type NavTile, type NavTileLimits } from "./tile-grid";
+import { NavTileDemand, NavTileGrid, tileKey, tileX, tileZ, type NavTile, type NavTileLimits } from "./tile-grid";
 import { NavTileInput, type NavTileSource } from "./tile-input";
-import type { NavigationBackend } from "./types";
+import { NAV_UNITS_PER_METRE, type NavDetour, type NavigationBackend, type NavPoint, type NavTileData } from "./types";
+
+/** How far from the ground a walk may start or end, as the backend looks for both (`QUERY_EXTENTS`). */
+const QUERY_REACH = 4 * NAV_UNITS_PER_METRE;
+/** Detour counts areas to 63, which Recast has for ground without a price, and 0 is none. */
+const MAX_COST_AREAS = 62;
 
 /**
  * Why a part of a Dynamic NavMesh has no ground, told once each: the level has more tiles than the mesh has places for,
@@ -30,6 +37,9 @@ export class DynamicNavMesh {
   private readonly builder: NavTileBuilder;
   private readonly input = new NavTileInput();
   private readonly tops: number[] = [];
+  private readonly costAreas = new Map<number, number>();
+  /** Searches for ways that the tiles to come may open. */
+  readonly ways = new GroundWays(this);
   /** World units a tile reads beyond its edge. */
   private readonly border: number;
   private readonly backend: NavigationBackend;
@@ -43,11 +53,12 @@ export class DynamicNavMesh {
     this.fault = fault;
     this.settings = parseNavMeshActorSettings(properties);
     const config = this.config = navMeshRecastConfig(this.settings);
+    this.input.walkable = Math.cos(config.walkableSlopeAngle * Math.PI / 180);
     const side = tileCells * config.cs, start = firstCell * config.cs;
     backend.openTiles({ plane: this.settings.plane, start, side, maxTiles, maxPolys: maxPolysPerTile, walkableHeight: config.walkableHeight * config.ch });
     this.builder = new NavTileBuilder(config, start, tileCells, maxPolysPerTile);
     this.border = tileBorderCells(config) * config.cs;
-    this.grid = new NavTileGrid(start, side, this.border, maxTiles, tileLimits(this.settings), (tile) => backend.putTile(tile.x, tile.z, null));
+    this.grid = new NavTileGrid(start, side, this.border, maxTiles, tileLimits(this.settings), (tile) => { this.putTile(tile.x, tile.z, null); });
   }
 
   /** Tiles that wait to be built. */
@@ -62,9 +73,64 @@ export class DynamicNavMesh {
     return this.grid.unknownNear(x, z, reach);
   }
 
-  /** Whether a route between two places may still appear, because a tile near the straight way was never built. */
-  routeUnknown(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
-    return this.grid.unknownAlong(from.x, from.z, to.x, to.z, DYNAMIC_NAVMESH.routeRings);
+  /** Whether nobody knows yet what ground a tile (`tileKey`) has. */
+  unknownTile(key: number): boolean {
+    return this.grid.unknown(tileX(key), tileZ(key));
+  }
+
+  /** How far the middle of a tile (`tileKey`) is from a place, squared. */
+  tileDistance(key: number, { x, z }: NavPoint): number {
+    const { start, side } = this.grid;
+    return (start + (tileX(key) + 0.5) * side - x) ** 2 + (start + (tileZ(key) + 0.5) * side - z) ** 2;
+  }
+
+  /** The level has more ground than the mesh has tiles for. */
+  get full(): boolean { return this.grid.full; }
+
+  get detour(): NavDetour { return this.backend.detour; }
+
+  /** The polygon a walk from or to a place starts or ends on (Detour's reference); 0 without ground there. */
+  polygonAt(place: NavPoint): number {
+    return this.detour.query.findNearestPoly(place, { halfExtents: { x: QUERY_REACH, y: QUERY_REACH, z: QUERY_REACH } }).nearestRef;
+  }
+
+  /**
+   * The area whose ground costs `cost` to cross. Detour has 62 of them: further prices take the nearest one there is.
+   */
+  costArea(cost: number): number {
+    const known = this.costAreas.get(cost);
+    if (known) return known;
+    if (this.costAreas.size >= MAX_COST_AREAS) {
+      let nearest = 1, distance = Infinity;
+      for (const [price, area] of this.costAreas) if (Math.abs(price - cost) < distance) [nearest, distance] = [area, Math.abs(price - cost)];
+      return nearest;
+    }
+    const area = this.costAreas.size + 1, { query, crowd } = this.detour;
+    this.costAreas.set(cost, area);
+    query.defaultFilter.setAreaCost(area, cost);
+    crowd.getFilter(0)?.setAreaCost(area, cost);
+    return area;
+  }
+
+  /** Puts a built tile in the place of the one at `x`, `z`, or takes that away; agents on it walk on. Takes over `data`. */
+  private putTile(x: number, z: number, data: NavTileData | null): void {
+    const { raw } = this.detour.navMesh, present = raw.getTileRefAt(x, z, 0);
+    if (!present && !data) return;
+    if (present) {
+      raw.removeTile(present);
+      this.ways.changed(tileKey(x, z));
+    }
+    if (data) {
+      const ref = new Raw.UnsignedIntRef();
+      const status = raw.addTile(data, Detour.DT_TILE_FREE_DATA, 0, ref);
+      Raw.destroy(ref);
+      const added = statusSucceed(status);
+      // The mesh owns the bytes of a tile it took; the object that held them is ours to free.
+      data.isView = added;
+      Raw.destroy(data);
+      if (!added) throw new Error("Recast could not add a tile to the navmesh.");
+    }
+    this.backend.tilesChanged();
   }
 
   add(source: NavTileSource): void {
@@ -107,10 +173,10 @@ export class DynamicNavMesh {
     try {
       const data = this.dataOf(tile);
       if (data === "polygons") this.report("polygons", tile);
-      this.backend.putTile(tile.x, tile.z, data === "polygons" ? null : data);
+      this.putTile(tile.x, tile.z, data === "polygons" ? null : data);
     } catch (error) {
       // The ground it had is no longer the level's.
-      this.backend.putTile(tile.x, tile.z, null);
+      this.putTile(tile.x, tile.z, null);
       this.report("failed", tile, error instanceof Error ? error.message : String(error));
     }
   }

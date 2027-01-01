@@ -22,9 +22,11 @@ import {
 import { NAV_2D_WALL_HEIGHT, parseNavMeshBlockerProperties, type NavigationBackend, type NavObstacleKind, type NavPoint } from "@haptic/navigation";
 import {
   blockerSolid,
+  coarseTriangles,
   colliderLocalSolid,
   DYNAMIC_NAVMESH,
   DynamicNavMesh,
+  largestScale,
   mirrors,
   NavHeightSource,
   NavMeshSource,
@@ -36,9 +38,9 @@ import {
   recastWallsFromXyChains,
   solidBlockerMesh,
   xyBoundsFromActors,
-  type DynamicNavMeshFaultListener,
   type NavColliderShape,
   type NavTileSource,
+  type NavTriangles,
 } from "@haptic/navigation/dynamic";
 import { actorChainWorldTransform, actorParentGuid } from "./actor-world-transform";
 import { meshKindOf } from "./component-assets";
@@ -46,7 +48,7 @@ import { componentActorTransform } from "./component-actor-transform";
 import { meshAssetGuid } from "./physics-mesh-colliders";
 import { componentOwners } from "./world-component-index";
 
-export { DYNAMIC_NAVMESH };
+export { GroundWalks } from "./ground-walks";
 
 export interface NavigationGroundHost {
   world(): World;
@@ -55,12 +57,31 @@ export interface NavigationGroundHost {
   /** The streamed Scene instance an actor belongs to; null for the main Scene. */
   streamOf(actor: Actor): object | null;
   tickIndex(): number;
-  fault: DynamicNavMeshFaultListener;
+  /** A Session Report warning for the Scene, said once. */
+  warn(code: GroundFailure, message: string): void;
   /** Whether `actor`'s blocker sits on a Nav Agent, which it would drive away; says so once. */
   carriedByAgent(actor: Actor): boolean;
   /** What a Tilemap or Sprite Collision Collider blocks, in the component's own frame. */
   solidShapes2D(actor: Actor, component: ActorComponent): Collision2DGeometry[];
 }
+
+/** Why a part of a Dynamic NavMesh has no ground; each is a Session Report warning code. */
+export type GroundFailure = "nav.too_many_tiles" | "nav.tile_too_detailed" | "nav.tile_failed" | "nav.model_unavailable" | "nav.obstacle_size";
+
+const GROUND_FAILURES: Record<"tiles" | "polygons" | "failed", { code: GroundFailure; message: (near: string, reason: string) => string }> = {
+  tiles: {
+    code: "nav.too_many_tiles",
+    message: () => "The Dynamic NavMesh is larger than it can be, so only the ground around the agents and nearest to the player is there. Turn on its Bounds, or use a larger Cell Size.",
+  },
+  polygons: {
+    code: "nav.tile_too_detailed",
+    message: (near) => `The Dynamic NavMesh has too much detail near ${near}, so agents have no ground there. Use a larger Cell Size or Min Region Area.`,
+  },
+  failed: {
+    code: "nav.tile_failed",
+    message: (near, reason) => `The Dynamic NavMesh could not be built near ${near}, so agents have no ground there. ${reason}`,
+  },
+};
 
 /** What an actor can have that agents walk on or around. */
 const GROUND_CLASSES = ["ColliderComponent", "MeshComponent", "LandscapeComponent", "TilemapComponent", "NavMeshBlockerComponent"] as const;
@@ -71,24 +92,45 @@ const isMotionClass = (classId: string): boolean => classId === "RigidBodyCompon
 /** An actor as the rules about Affects Navigation read one (`navigation-colliders.ts` in `@haptic/physics`). */
 type NavActorView = Parameters<typeof navActorStaysPut>[0] & { id: string };
 
-/** A Model's triangles: asked for, here, or known not to come. */
-interface GroundModel {
+/** A Model as the actors of one scale use it. */
+interface GroundCopy {
+  /** Null while it is made, or when the Model has no triangles. */
   index: NavTriangleIndex | null;
-  asked: boolean;
   readonly users: Set<Actor>;
 }
 
+/** A Model whose triangles are, or will be, ground. */
+interface GroundModel {
+  /** The page has not answered yet. */
+  asked: boolean;
+  /** The page has none it can read. */
+  none: boolean;
+  /** What the page sent, until every copy is made of it. */
+  mesh: NavTriangles | null;
+  /** All its triangles, where a copy saves too few. */
+  full: NavTriangleIndex | null;
+  /** By the reach of a copy in the Model's own space. */
+  readonly copies: Map<number, GroundCopy>;
+}
+
+/** Which copy of which Model an actor uses. */
+interface ModelUse { readonly assetGuid: string; readonly reach: number }
+
 /**
- * The triangles of the Models that are ground. The page has them: it is asked once for each, gives its copy away, and
- * with the last actor that shows a Model its triangles go.
+ * The triangles of the Models that are ground. The page has them: it is asked once for each and gives its copy away. Of a
+ * dense Model the worker keeps only a coarser copy that lies within one cell of it (`coarseTriangles`), made once for all
+ * actors of a scale, a few steps a tick; with the last actor that shows a Model everything of it goes.
  */
 export class GroundModels {
   private readonly models = new Map<string, GroundModel>();
+  private readonly making: Array<{ assetGuid: string; model: GroundModel; copy: GroundCopy; reach: number; steps: Generator<void, NavTriangleIndex, unknown> | null }> = [];
   private asked = 0;
+  /** A Scene loads: what comes is kept although no actor uses it yet. */
+  private loading = false;
   private settled: (() => void)[] = [];
   private readonly request: (assetGuid: string) => void;
   private readonly unavailable: (assetGuid: string) => void;
-  /** Hears that a Model's triangles came. */
+  /** Hears whose ground is known now. */
   arrived: (users: ReadonlySet<Actor>) => void = () => {};
 
   constructor(request: (assetGuid: string) => void, unavailable: (assetGuid: string) => void) {
@@ -97,49 +139,81 @@ export class GroundModels {
   }
 
   /** Models still on their way: nobody knows yet where they lie. */
-  get waiting(): boolean { return this.asked > 0; }
+  get waiting(): boolean { return this.asked > 0 || this.working; }
+  /** `step` has something to do. */
+  get working(): boolean { return this.making.length > 0; }
   /** Bytes of triangles kept. */
   get bytes(): number {
     let bytes = 0;
-    for (const { index } of this.models.values()) bytes += index?.bytes ?? 0;
+    for (const { mesh, full, copies } of this.models.values()) {
+      if (mesh) bytes += mesh.positions.byteLength + mesh.indices.byteLength;
+      if (full) bytes += full.bytes;
+      for (const { index } of copies.values()) if (index && index !== full) bytes += index.bytes;
+    }
     return bytes;
   }
 
   /** Asks for the Models a Scene's ground needs before any of its actors exist, and resolves once all have come. */
   async load(scene: SerializedScene): Promise<void> {
+    this.loading = true;
     for (const actor of scene.actors) for (const { classId, properties } of actor.components) {
       const guid = typeof properties.assetGuid === "string" ? properties.assetGuid.trim() : "";
-      if (classId === "MeshComponent" && guid && properties.affectsNavigation !== "never") this.ask(guid);
+      if (classId !== "MeshComponent" || !guid || properties.affectsNavigation === "never") continue;
+      const model = this.modelOf(guid);
+      if (!model.asked && !model.none && !model.mesh && !model.full) this.ask(guid, model);
     }
     if (this.asked > 0) await new Promise<void>((resolve) => { this.settled.push(resolve); });
   }
 
-  private ask(assetGuid: string): GroundModel {
+  private modelOf(assetGuid: string): GroundModel {
     let model = this.models.get(assetGuid);
-    if (!model) {
-      this.models.set(assetGuid, model = { index: null, asked: true, users: new Set() });
-      this.asked++;
-      this.request(assetGuid);
-    }
+    if (!model) this.models.set(assetGuid, model = { asked: false, none: false, mesh: null, full: null, copies: new Map() });
     return model;
   }
 
+  private ask(assetGuid: string, model: GroundModel): void {
+    model.asked = true;
+    this.asked++;
+    this.request(assetGuid);
+  }
+
   /** The Model's triangles for `user`, null while they are on their way or when it has none. */
-  use(assetGuid: string, user: Actor): NavTriangleIndex | null {
-    const model = this.ask(assetGuid);
-    model.users.add(user);
-    return model.index;
+  use({ assetGuid, reach }: ModelUse, user: Actor): NavTriangleIndex | null {
+    const model = this.modelOf(assetGuid);
+    let copy = model.copies.get(reach);
+    if (!copy) {
+      model.copies.set(reach, copy = { index: null, users: new Set() });
+      if (model.mesh || model.full) this.make(assetGuid, model, copy, reach);
+      // Only copies were kept, and this actor needs a finer one.
+      else if (!model.asked && !model.none) this.ask(assetGuid, model);
+    }
+    copy.users.add(user);
+    return copy.index;
   }
 
-  release(assetGuid: string, user: Actor): void {
-    const model = this.models.get(assetGuid);
-    if (!model?.users.delete(user) || model.users.size > 0 || model.asked) return;
-    this.models.delete(assetGuid);
+  release({ assetGuid, reach }: ModelUse, user: Actor): void {
+    const model = this.models.get(assetGuid), copy = model?.copies.get(reach);
+    if (!model || !copy?.users.delete(user) || copy.users.size > 0) return;
+    model.copies.delete(reach);
+    this.tidy(assetGuid, model);
   }
 
-  /** Lets go of Models that were loaded for a Scene and that no actor of it counts. */
+  /** Lets go of what no actor uses; an answer on its way is waited for, and then let go of. */
+  private tidy(assetGuid: string, model: GroundModel): void {
+    if (this.loading || model.asked) return;
+    if (model.copies.size === 0) {
+      this.models.delete(assetGuid);
+      return;
+    }
+    if (this.making.some((job) => job.model === model)) return;
+    model.mesh = null;
+    if (![...model.copies.values()].some(({ index }) => index === model.full)) model.full = null;
+  }
+
+  /** The Scene's actors are counted: lets go of Models that were loaded for it and that none of them uses. */
   releaseUnused(): void {
-    for (const [assetGuid, { users, asked }] of this.models) if (users.size === 0 && !asked) this.models.delete(assetGuid);
+    this.loading = false;
+    for (const [assetGuid, model] of [...this.models]) this.tidy(assetGuid, model);
   }
 
   /** The page's answer; null when the Model has no triangles it can read. */
@@ -148,18 +222,53 @@ export class GroundModels {
     if (!model?.asked) return;
     model.asked = false;
     this.asked--;
-    if (mesh) model.index = new NavTriangleIndex(mesh.positions, mesh.indices);
-    else this.unavailable(assetGuid);
-    this.arrived(model.users);
+    if (mesh) {
+      model.mesh = { positions: mesh.positions, indices: mesh.indices, normals: null };
+      for (const [reach, copy] of model.copies) this.make(assetGuid, model, copy, reach);
+    } else {
+      model.none = true;
+      this.unavailable(assetGuid);
+      for (const { users } of model.copies.values()) this.arrived(users);
+    }
+    this.tidy(assetGuid, model);
     if (this.asked === 0) for (const resolve of this.settled.splice(0)) resolve();
   }
+
+  private make(assetGuid: string, model: GroundModel, copy: GroundCopy, reach: number): void {
+    this.making.push({ assetGuid, model, copy, reach, steps: null });
+  }
+
+  /** Does up to `count` steps of the copies that are to be made. */
+  step(count: number): void {
+    for (let done = 0; done < count && this.making.length > 0; done++) {
+      const job = this.making[0]!, { assetGuid, model, copy, reach } = job;
+      if (model.copies.get(reach) === copy) {
+        const step = (job.steps ??= groundIndex(model, reach)).next();
+        if (!step.done) continue;
+        copy.index = step.value;
+      }
+      this.making.shift();
+      this.tidy(assetGuid, model);
+      if (copy.index) this.arrived(copy.users);
+    }
+  }
+}
+
+/** The index actors of one scale use: of a coarser copy where that saves enough, else of all triangles. */
+function* groundIndex(model: GroundModel, reach: number): Generator<void, NavTriangleIndex, unknown> {
+  const from = (model.mesh ?? model.full)!;
+  if (from.indices.length > DYNAMIC_NAVMESH.coarseTriangles * 3) {
+    const coarse = yield* coarseTriangles(from, reach);
+    if (coarse) return yield* NavTriangleIndex.make(coarse);
+  }
+  return model.full ??= yield* NavTriangleIndex.make(from);
 }
 
 /** An actor whose changes matter to the ground: it is some, or carries actors that are. */
 interface WatchedActor {
   readonly actor: Actor;
   sources: readonly NavTileSource[];
-  models: readonly string[];
+  models: readonly ModelUse[];
   /** The actors above it, which carry it along. */
   ancestors: readonly Actor[];
   /** Watched actors below it. */
@@ -168,22 +277,33 @@ interface WatchedActor {
   changed: number;
   /** It changed and has not rested since. */
   restless: boolean;
+  /** When that began, or when it was last looked at since. */
+  since: number;
+  /** It was spawned and has not moved since, nor been counted. */
+  fresh: boolean;
+  /** Where it was when it was counted (Recast's space). */
+  at: readonly [number, number, number];
+  /** It moves, or what carries it does, so it is to be taken out of the ground (`arrivals`), or was. */
+  leaving: boolean;
+  out: boolean;
 }
 
 /** The floor of a 2D Scene, and how many of the streamed actors it was made around are left. */
 interface StreamFloor { source: NavTileSource; left: number }
 
 const NO_SOURCES: readonly NavTileSource[] = [];
-const NO_MODELS: readonly string[] = [];
+const NO_MODELS: readonly ModelUse[] = [];
+const NOWHERE = [0, 0, 0] as const;
 const NO_ANCESTORS: readonly Actor[] = [];
 
 /**
  * The ground of a Scene whose NavMesh is Dynamic: which actors count, by the rules the editor's bake has, and the
  * triangles they give the tiles. Only a Scene with such a NavMesh loads this file, with the code that builds tiles.
  *
- * It follows the World as it changes. An actor that comes or goes changes the ground at once; one that moves, or whose
- * settings a script writes, does once it has rested (`restTicks`), since each step would build its tiles again. A change
- * costs by what changed: what did not touch any triangle builds nothing.
+ * It follows the World as it changes. An actor that goes changes the ground at once, one that comes once it has stood
+ * still for a moment (`arriveTicks`). One that moves, or whose settings a script writes, counts anew once it has rested
+ * (`restTicks`), since each step would build its tiles again; one that goes on moving is taken out once and is no ground
+ * until it rests. A change costs by what changed, and however much comes at once, `actorsPerTick` are looked at in a tick.
  */
 export class NavigationGround {
   readonly mesh: DynamicNavMesh;
@@ -191,9 +311,10 @@ export class NavigationGround {
   private readonly host: NavigationGroundHost;
   private readonly models: GroundModels;
   private readonly watched = new Map<Actor, WatchedActor>();
-  /** Actors that came and are not counted in yet, from `arrivalsFrom` on. */
-  private readonly arrivals: Actor[] = [];
-  private arrivalsFrom = 0;
+  /** Actors to look at, whatever the reason: they came or rested, their Model came, or they are to be taken out. */
+  private readonly arrivals = new Set<Actor>();
+  /** Spawned actors that have not stood still long enough yet. */
+  private settling = 0;
   private readonly restless: WatchedActor[] = [];
   /** The first tick in which something restless may have rested. */
   private nextRest = Infinity;
@@ -206,11 +327,21 @@ export class NavigationGround {
     this.backend = backend;
     this.host = host;
     this.models = models;
-    this.mesh = new DynamicNavMesh(backend, properties, host.fault);
-    models.arrived = (users) => { for (const actor of [...users]) this.refresh(actor); };
+    this.mesh = new DynamicNavMesh(backend, properties, (fault, place, reason) => {
+      const { code, message } = GROUND_FAILURES[fault];
+      // On either plane the second number is the one that is not up.
+      host.warn(code, message(place ? `${this.flat ? "X, Y" : "X, Z"} ${Math.round(place.x)}, ${Math.round(place.z)}` : "", reason ?? ""));
+    });
+    models.arrived = (users) => { for (const actor of users) this.arrivals.add(actor); };
     // Each of these runs while a change is being made, for every actor of the World: one look, and nothing made.
     const observer: WorldChangeObserver = {
-      onActorSpawned: (actor) => { if (this.mayCount(actor) && this.host.ready(actor)) this.arrivals.push(actor); },
+      onActorSpawned: (actor) => {
+        if (!this.mayCount(actor) || !this.host.ready(actor)) return;
+        const watch = this.watch(actor);
+        if (!watch.fresh) this.settling++;
+        watch.fresh = true;
+        this.note(watch);
+      },
       onActorDestroyed: (actor) => { this.forget(actor); },
       onActorParentChanged: (actor) => { this.touch(actor); },
       onActorTransformChanged: (actor) => {
@@ -229,19 +360,26 @@ export class NavigationGround {
   private get flat(): boolean { return this.mesh.settings.plane === "xy"; }
 
   /** Some of the level is not counted in yet, so that ground may still appear anywhere. */
-  get gathering(): boolean { return this.arrivalsFrom < this.arrivals.length || this.models.waiting; }
+  get gathering(): boolean { return this.arrivals.size > 0 || this.settling > 0 || this.models.waiting; }
 
   /** Nothing waits, and a tick has nothing to look at. */
-  get idle(): boolean { return this.restless.length === 0 && this.arrivalsFrom >= this.arrivals.length && this.mesh.settled; }
+  get idle(): boolean { return this.restless.length === 0 && this.arrivals.size === 0 && !this.models.working && this.mesh.settled; }
 
   /** Counts in every actor of the Scene that is ground, before its first tick. */
   *collect(): Generator<void, void, unknown> {
     const world = this.host.world();
-    this.arrivals.length = this.arrivalsFrom = 0;
+    this.forgetArrivals();
     for (const actor of this.owners()) {
       this.refresh(actor);
       yield;
     }
+    // What came from the page is made ready, and the actors that waited for it are counted.
+    for (; this.models.working; this.models.step(1)) yield;
+    for (const actor of this.arrivals) {
+      this.refresh(actor);
+      yield;
+    }
+    this.arrivals.clear();
     this.models.releaseUnused();
     if (this.flat) this.addFloor(world.getActors().filter((actor) => !actor.sceneLayerId && !this.host.streamOf(actor)), null);
   }
@@ -259,49 +397,69 @@ export class NavigationGround {
     for (const actor of this.owners()) {
       const instance = this.host.streamOf(actor);
       if (!instance || this.watched.has(actor) || !this.host.ready(actor) || !this.mayCount(actor)) continue;
-      this.arrivals.push(actor);
+      this.arrivals.add(actor);
       if (!this.floors.has(actor)) instances.add(instance);
     }
     if (this.flat) for (const instance of instances) this.addFloor(this.host.world().getActors().filter((actor) => this.host.streamOf(actor) === instance), instance);
   }
 
+  /** The actors there are at the start are all counted, whatever brought them. */
+  private forgetArrivals(): void {
+    this.arrivals.clear();
+    for (const watch of this.restless) watch.restless = watch.fresh = false;
+    this.restless.length = this.settling = 0;
+    this.nextRest = Infinity;
+  }
+
   /** Follows what changed since the last tick. */
   update(): void {
-    if (this.arrivalsFrom < this.arrivals.length) {
-      const last = Math.min(this.arrivals.length, this.arrivalsFrom + DYNAMIC_NAVMESH.actorsPerTick);
-      while (this.arrivalsFrom < last) this.refresh(this.arrivals[this.arrivalsFrom++]!);
-      if (this.arrivalsFrom === this.arrivals.length) this.arrivals.length = this.arrivalsFrom = 0;
+    if (this.models.working) this.models.step(DYNAMIC_NAVMESH.modelStepsPerTick);
+    let looked = 0;
+    for (const actor of this.arrivals) {
+      if (looked++ === DYNAMIC_NAVMESH.actorsPerTick) break;
+      this.arrivals.delete(actor);
+      this.refresh(actor);
     }
     const tick = this.host.tickIndex();
     if (tick < this.nextRest) return;
-    const rested: WatchedActor[] = [];
     let kept = 0;
     this.nextRest = Infinity;
     for (const watch of this.restless) {
-      const rests = watch.changed + DYNAMIC_NAVMESH.restTicks;
+      const { actor } = watch, rests = watch.changed + (watch.fresh ? DYNAMIC_NAVMESH.arriveTicks : DYNAMIC_NAVMESH.restTicks);
       if (rests > tick) {
         this.restless[kept++] = watch;
         this.nextRest = Math.min(this.nextRest, rests);
+        if (watch.out || watch.fresh || tick - watch.since < DYNAMIC_NAVMESH.restTicks) continue;
+        // It has been on the move for as long as it would have had to rest.
+        watch.since = tick;
+        this.queue(actor, true);
         continue;
       }
       watch.restless = false;
-      rested.push(watch);
+      this.arrived(watch);
+      if (!actor.destroyed) this.queue(actor, false);
     }
     this.restless.length = kept;
-    for (const { actor, carries } of rested) {
-      if (actor.destroyed) continue;
-      this.refresh(actor);
-      if (carries > 0) this.refreshBelow(actor, new Set([actor]));
-    }
   }
 
-  private refreshBelow(actor: Actor, seen: Set<Actor>): void {
-    for (const child of [...this.host.world().getChildren(actor.guid) ?? []]) {
-      if (seen.has(child)) continue;
-      seen.add(child);
-      if (this.watched.has(child) || this.mayCount(child)) this.refresh(child);
-      this.refreshBelow(child, seen);
+  /** A spawned actor has moved on, stood still or is gone. */
+  private arrived(watch: WatchedActor): void {
+    if (watch.fresh) this.settling--;
+    watch.fresh = false;
+  }
+
+  /** Has `actor` and what it carries looked at: counted where they are now, or taken out of the ground. */
+  private queue(actor: Actor, leaving: boolean, seen = new Set<Actor>()): void {
+    if (seen.has(actor)) return;
+    seen.add(actor);
+    const watch = this.watched.get(actor);
+    if (watch) {
+      watch.leaving = leaving;
+      if (!leaving) watch.out = false;
     }
+    if (watch || (!leaving && this.mayCount(actor))) this.arrivals.add(actor);
+    if (!watch || watch.carries === 0) return;
+    for (const child of this.host.world().getChildren(actor.guid) ?? []) this.queue(child, leaving, seen);
   }
 
   /** The actor changed in a way that may matter: it is looked at once it rests. */
@@ -316,16 +474,21 @@ export class NavigationGround {
 
   private watch(actor: Actor): WatchedActor {
     let watch = this.watched.get(actor);
-    if (!watch) this.watched.set(actor, watch = { actor, sources: NO_SOURCES, models: NO_MODELS, ancestors: NO_ANCESTORS, carries: 0, changed: 0, restless: false });
+    if (!watch) this.watched.set(actor, watch = { actor, sources: NO_SOURCES, models: NO_MODELS, ancestors: NO_ANCESTORS, carries: 0, changed: 0, restless: false, since: 0, fresh: false, at: NOWHERE, leaving: false, out: false });
     return watch;
   }
 
   private note(watch: WatchedActor): void {
-    watch.changed = this.host.tickIndex();
-    if (watch.restless) return;
-    watch.restless = true;
-    this.restless.push(watch);
-    const rests = watch.changed + DYNAMIC_NAVMESH.restTicks;
+    const tick = this.host.tickIndex();
+    // What moves on after it was spawned has to rest like all others.
+    if (watch.fresh && watch.restless && watch.changed !== tick) this.arrived(watch);
+    watch.changed = tick;
+    if (!watch.restless) {
+      watch.restless = true;
+      watch.since = tick;
+      this.restless.push(watch);
+    }
+    const rests = tick + (watch.fresh ? DYNAMIC_NAVMESH.arriveTicks : DYNAMIC_NAVMESH.restTicks);
     if (rests < this.nextRest) this.nextRest = rests;
   }
 
@@ -352,8 +515,10 @@ export class NavigationGround {
     const watch = this.watched.get(actor);
     if (watch) {
       this.watched.delete(actor);
+      this.arrivals.delete(actor);
+      this.arrived(watch);
       for (const source of watch.sources) this.mesh.remove(source);
-      for (const guid of watch.models) this.models.release(guid, actor);
+      for (const use of watch.models) this.models.release(use, actor);
       for (const ancestor of watch.ancestors) this.uncarry(ancestor);
     }
     const floor = this.floors.get(actor);
@@ -375,18 +540,37 @@ export class NavigationGround {
    */
   refresh(actor: Actor): void {
     if (actor.destroyed || !this.host.ready(actor)) return;
-    const models: string[] = [], after = this.sourcesOf(actor, models);
     const before = this.watched.get(actor);
+    if (before?.leaving) this.takeOut(before);
+    // Where it is now is no place to count it at: it rests first.
+    if (before?.out) return;
+    const models: ModelUse[] = [], after = this.sourcesOf(actor, models);
     if (!before && after.length === 0 && models.length === 0) return;
     const watch = before ?? this.watch(actor);
     watch.sources = this.replace(watch.sources, after);
-    for (const guid of watch.models) if (!models.includes(guid)) this.models.release(guid, actor);
+    for (const use of watch.models) if (!models.some(({ assetGuid, reach }) => assetGuid === use.assetGuid && reach === use.reach)) this.models.release(use, actor);
     watch.models = models.length > 0 ? models : NO_MODELS;
+    watch.at = this.placeOf(actor);
     const ancestors = after.length > 0 || models.length > 0 ? this.ancestorsOf(actor) : NO_ANCESTORS;
     for (const ancestor of ancestors) this.watch(ancestor).carries++;
     for (const ancestor of watch.ancestors) this.uncarry(ancestor);
     watch.ancestors = ancestors;
     if (after.length === 0 && models.length === 0 && watch.carries === 0 && !watch.restless) this.watched.delete(actor);
+  }
+
+  /** Something that keeps moving is no ground, once it has left its place by more than a cell; what turns or sways stays. */
+  private takeOut(watch: WatchedActor): void {
+    watch.leaving = false;
+    const [x, y, z] = this.placeOf(watch.actor), [fromX, fromY, fromZ] = watch.at;
+    if (watch.sources.length === 0 || Math.hypot(x - fromX, y - fromY, z - fromZ) <= this.mesh.config.cs) return;
+    for (const source of watch.sources) this.mesh.remove(source);
+    watch.sources = NO_SOURCES;
+    watch.out = true;
+  }
+
+  private placeOf(actor: Actor): readonly [number, number, number] {
+    const m = this.placement(actor, null);
+    return [m[9]!, m[10]!, m[11]!];
   }
 
   /** Takes `after` for `before`: a source that gives the same as one before is that one still. */
@@ -423,7 +607,7 @@ export class NavigationGround {
     return ancestors;
   }
 
-  private sourcesOf(actor: Actor, models: string[]): NavTileSource[] {
+  private sourcesOf(actor: Actor, models: ModelUse[]): NavTileSource[] {
     if (actor.destroyed || actor.sceneLayerId) return [];
     const { flat } = this, sources: NavTileSource[] = [];
     let view: NavActorView | undefined, above: Map<string, NavActorView> | undefined;
@@ -453,8 +637,9 @@ export class NavigationGround {
         const model = meshAssetGuid(component);
         if (!model) this.addSolid(sources, actor, component, shapeSolid(meshKindOf(component)));
         else {
-          models.push(model);
-          const index = this.models.use(model, actor), source = index && this.placedMesh(index, this.placement(actor, component));
+          const world = this.placement(actor, component), use = { assetGuid: model, reach: this.reachOf(world) };
+          models.push(use);
+          const index = this.models.use(use, actor), source = index && this.placedMesh(index, world);
           if (source) sources.push(source);
         }
       } else if (navActorStaysPut(view, above)) {
@@ -471,6 +656,15 @@ export class NavigationGround {
     if (component) multiplyAffineTransforms(matrix, composeAffineTransform(actor.transform), matrix);
     for (const ancestor of this.ancestorsOf(actor)) multiplyAffineTransforms(matrix, composeAffineTransform(ancestor.transform), matrix);
     return matrix;
+  }
+
+  /**
+   * How far a copy of a Model may lie from it, in its own space, to be within one cell where it is placed. Scales share
+   * one in steps of two from a scale of 1 on, so that few copies serve all.
+   */
+  private reachOf(world: AffineTransform): number {
+    const { cs, ch } = this.mesh.config;
+    return Math.min(cs, ch) / 2 ** Math.ceil(Math.log2(Math.max(largestScale(world), 1e-6)) - 1e-6);
   }
 
   private placedMesh(index: NavTriangleIndex, world: AffineTransform): NavMeshSource | null {
@@ -511,12 +705,17 @@ export class NavigationGround {
   }
 
   private volume(points: ArrayLike<number>, cost: number | null): NavVolumeSource {
-    return new NavVolumeSource(points, this.mesh.config, cost === null ? 0 : this.backend.tileCostArea(cost), cost ?? 0);
+    return new NavVolumeSource(points, this.mesh.config, cost === null ? 0 : this.mesh.costArea(cost), cost ?? 0);
   }
 
   /** Add Obstacle: a volume (Recast's space) that closes the ground in it until it is removed. Empty when it has none. */
   addObstacle(kind: NavObstacleKind, pose: NavPoint, size: NavPoint): string {
-    const source = this.volume(solidBlockerMesh({ kind, pose, size }).positions, null), id = `obstacle-${this.nextObstacle++}`;
+    const extent = { x: Math.abs(size.x), y: Math.abs(size.y), z: Math.abs(size.z) };
+    if (![pose.x, pose.y, pose.z, extent.x, extent.y, extent.z].every(Number.isFinite) || !(extent.x > 0 && extent.y > 0 && extent.z > 0)) {
+      this.host.warn("nav.obstacle_size", "Add Obstacle blocks nothing: its position and size must be finite numbers, and its size more than 0.");
+      return "";
+    }
+    const source = this.volume(solidBlockerMesh({ kind, pose, size: extent }).positions, null), id = `obstacle-${this.nextObstacle++}`;
     this.obstacles.set(id, source);
     this.mesh.add(source);
     return id;
@@ -594,7 +793,7 @@ export class NavigationGround {
   dispose(): void {
     this.stopObserving();
     this.models.arrived = () => {};
-    for (const [actor, { models }] of this.watched) for (const guid of models) this.models.release(guid, actor);
+    for (const [actor, { models }] of this.watched) for (const use of models) this.models.release(use, actor);
     this.watched.clear();
     this.floors.clear();
     this.obstacles.clear();

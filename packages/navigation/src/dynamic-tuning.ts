@@ -19,12 +19,21 @@ export const DYNAMIC_NAVMESH = {
   actorsPerTick: 16,
   /** An actor or NavMesh Blocker that moves counts where it last rested until it has stood still this many ticks. */
   restTicks: 30,
+  /** An actor that is spawned counts once it has stood still this many ticks: what flies by is never ground. */
+  arriveTicks: 2,
+  /** Models of more triangles than this get a copy as coarse as the cells (`coarseTriangles`). */
+  coarseTriangles: 256,
+  /** Steps of 4,096 vertices or triangles that the copies and indices of Models take in a tick. */
+  modelStepsPerTick: 2,
   /**
-   * No way leads to a destination once every tile this near the straight way there is built: a longer way round, over
-   * ground that is not built yet, does not keep a Move to waiting. 8 tiles are 51 m.
+   * Tiles beside the straight way of an agent without a route, in every direction, that are built before those a search
+   * for a way needs: an order, never an answer. 8 tiles are 51 m.
    */
   routeRings: 8,
-  /** A walk that waits for ground or for a route longer than this (30 seconds at 60 ticks) ends whatever is still to come. */
+  /** Polygons such a search looks at in a tick, and searches kept at once: one for each ground that someone is on. */
+  searchPerTick: 64,
+  searches: 8,
+  /** An agent stands waiting this long in all (30 seconds at 60 ticks), for ground or for a way, before its walk ends. */
   patienceTicks: 1800,
   /** While a level has more ground than the mesh has tiles for, how many ticks pass between two looks at who needs which. */
   lookEveryTicks: 10,

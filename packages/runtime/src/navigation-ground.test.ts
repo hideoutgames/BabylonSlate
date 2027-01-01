@@ -250,14 +250,40 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     runtime.stop();
   });
 
-  it("says that no way leads there once the tiles near the straight way are built, however large the level is", async () => {
+  it("says soon that no way leads off an island, however large the level is", async () => {
     const game = await play([navMesh(), floor("here", 0, 0, 1000, 1000), floor("there", 2000, 0, 1000, 1000), floor("far", 0, 30_000, 40_000, 40_000), agent("walker", [0, 0, 0])]);
     game.navigation.setAgentTarget("walker", { x: 2000, y: 0, z: 0 });
-    game.tick(200);
+    game.tick(300);
     expect(game.warnings()).toEqual(["nav.unreachable"]);
-    expect([game.ground().mesh.settled, game.ground().mesh.built < 400]).toEqual([false, true]);
+    expect(game.ground().mesh.settled).toBe(false);
     game.runtime.stop();
   });
+
+  it("walks over a bridge 80 m beside the straight way in a level that is still being built, and never says there is none", async () => {
+    const game = await play([navMesh(), floor("near", 0, -500, 20_000, 1000), floor("over", 0, 1500, 20_000, 1000), floor("bridge", 8000, 500, 300, 1200),
+      floor("far", 0, 50_000, 80_000, 80_000), agent("walker", [0, 0, -500])]);
+    const ends: string[] = [];
+    void Promise.resolve(game.navigation.waitMove(game.navigation.beginMove("walker", { x: 0, y: 0, z: 1500 }, true))).then((result) => { ends.push(result); });
+    for (let tick = 0; tick < 4200 && ends.length === 0; tick += 100) { game.tick(100); await settled(); }
+    expect([ends, game.warnings()]).toEqual([["Success"], []]);
+    game.runtime.stop();
+  }, 30_000);
+
+  it("keeps the way of an agent far from the player in a level larger than the mesh, and comes to rest", async () => {
+    const game = await play([navMesh({ cellSize: 40 }), floor("plain", 0, 0, 200_000, 200_000), agent("walker", [90_000, 0, 0]),
+      createActor("hero", "hero", { transform: place([0, 100, 0]), components: [{ id: "eyes", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] })]);
+    const { mesh } = game.ground();
+    while (mesh.building) mesh.build(200);
+    expect(mesh.full).toBe(true);
+    game.navigation.setAgentTarget("walker", { x: 92_500, y: 0, z: 0 });
+    game.tick(1100);
+    expect(game.at("walker").x).toBeGreaterThan(92_400);
+    const before = mesh.built;
+    game.tick(200);
+    expect(mesh.built - before).toBeLessThan(5);
+    expect(game.warnings()).toEqual(["nav.too_many_tiles"]);
+    game.runtime.stop();
+  }, 60_000);
 
   it("ends a walk whose ground never comes after its patience, with the message", async () => {
     // Nobody ever answers for this Model, so the level is never known in full.
@@ -387,7 +413,7 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.settle();
     expect([game.open(1000, 1000), game.open(-1000, -1000)]).toEqual([false, true]);
     spawn(game, "late", [-1000, 75, -1000]);
-    const came = game.built(1);
+    const came = game.built(DYNAMIC_NAVMESH.arriveTicks + 2);
     expect(game.open(-1000, -1000)).toBe(false);
     game.runtime.getWorld().destroyActor("crate");
     const went = game.built(1);
@@ -396,7 +422,7 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.runtime.stop();
   });
 
-  it("follows an actor once it has rested, and builds nothing while it moves", async () => {
+  it("takes an actor out of the ground once when it keeps moving, and counts it where it rests", async () => {
     const game = await play([...level(), box("door", [0, 75, 0])]);
     game.settle();
     const { mesh } = game.ground(), before = mesh.built;
@@ -404,15 +430,54 @@ describe("a Dynamic NavMesh as the level changes", () => {
       game.actor("door").transform.position = { x: step * 10, y: 75, z: 0 };
       game.tick(1);
     }
+    // Where it was is open again, which took its tiles one build, and nothing since.
+    expect([mesh.built - before <= 4, game.open(0, 0), game.open(2000, 0)]).toEqual([true, true, true]);
+    const gone = mesh.built;
     game.tick(REST - 2);
-    expect([mesh.built, game.open(0, 0), game.open(2000, 0)]).toEqual([before, false, true]);
-    expect(game.built(4)).toBeLessThanOrEqual(8);
+    expect(mesh.built).toBe(gone);
+    expect(game.built(6)).toBeLessThanOrEqual(8);
     expect([game.open(0, 0), game.open(2000, 0)]).toEqual([true, false]);
     // It comes to rest where it was: the same triangles, so nothing to build.
     game.actor("door").transform.position = { x: 1000, y: 75, z: 0 };
     game.tick(1);
     game.actor("door").transform.position = { x: 2000, y: 75, z: 0 };
     expect(game.built(REST + 5)).toBe(0);
+    game.runtime.stop();
+  });
+
+  it("has no ground in the air for a platform that moves from the start, nor for what flies by", async () => {
+    const game = await play([...level(), shape("lift", "box", place([0, 1000, 0], [4, 1, 4]))]);
+    game.settle();
+    for (let tick = 0; tick < 80; tick++) { game.actor("lift").transform.position = { x: tick * 10, y: 1000, z: 0 }; game.tick(1); }
+    expect([game.open(0, 0, 1075), game.open(790, 0, 1075)]).toEqual([false, false]);
+    game.built(REST + 5);
+    expect(game.open(790, 0, 1075)).toBe(true);
+    const { mesh } = game.ground(), before = mesh.built;
+    for (let shot = 0; shot < 5; shot++) {
+      const bullet = spawn(game, `bullet${shot}`, [1000, 75, 1000]);
+      for (let tick = 0; tick < 20; tick++) { bullet.transform.position = { x: 1000 + (tick + 1) * 50, y: 75, z: 1000 }; game.tick(1); }
+      game.runtime.getWorld().destroyActor(`bullet${shot}`);
+    }
+    expect(mesh.built).toBe(before);
+    game.runtime.stop();
+  });
+
+  it("looks at 16 actors a tick when a group rests, a Model of many comes late or a group is moved", async () => {
+    const children = Array.from({ length: 100 }, (_, n) => ({ ...shape(`c${n}`, "box", place([(n % 10) * 200, 75, Math.floor(n / 10) * 200])), parentId: "group" }));
+    const game = await play([...level(), createActor("group", "group", { transform: place([-2500, 0, -2500]) }), ...children], "3d");
+    game.settle();
+    const ground = game.ground(), looked = vi.spyOn(ground, "refresh");
+    const most = (ticks: number) => { let count = 0, all = 0; for (let n = 0; n < ticks; n++) { looked.mockClear(); game.tick(1); count = Math.max(count, looked.mock.calls.length); all += looked.mock.calls.length; } return { most: count, all }; };
+    game.actor("group").transform.position = { x: 0, y: 0, z: 0 };
+    expect(most(REST + 12)).toEqual({ most: 16, all: 101 });
+    for (let n = 0; n < 100; n++) spawn(game, `tree${n}`, [-2800 + (n % 10) * 100, 0, 2000 + Math.floor(n / 10) * 60], "MeshComponent", { assetGuid: "tree" });
+    expect(most(20)).toEqual({ most: 16, all: 100 });
+    expect(ground.gathering).toBe(true);
+    game.runtime.receiveModelTriangles("tree", { positions: new Float32Array([-20, 0, -20, 20, 0, -20, 0, 90, 20]), indices: new Uint32Array([0, 1, 2]) });
+    expect(looked.mock.calls.length).toBeLessThanOrEqual(16);
+    expect(most(12)).toEqual({ most: 16, all: 100 });
+    game.settle();
+    expect(ground.gathering).toBe(false);
     game.runtime.stop();
   });
 
@@ -470,8 +535,8 @@ describe("a Dynamic NavMesh as the level changes", () => {
       game.actor("wall").transform.position = { x: 1000 + tick, y: 0, z: -1000 };
       game.tick(1);
     }
-    // A Blocker that moves in every tick keeps its last place.
-    expect([mesh.built, game.open(0, 0)]).toEqual([before, false]);
+    // A Blocker that moves in every tick closes nothing, and leaves no hole behind.
+    expect([mesh.built - before <= 6, game.open(0, 0)]).toEqual([true, true]);
     game.built(REST + 5);
     expect([game.open(0, 0), game.open(1119, -1000)]).toEqual([true, false]);
     game.runtime.stop();
@@ -527,6 +592,51 @@ describe("the Models of a Dynamic NavMesh", () => {
     game.runtime.stop();
   });
 
+  it("lets go of a Model that comes when its last actor has gone", async () => {
+    const game = await play([navMesh(), floor("floor", 0, 0, 1000, 1000)]), world = game.runtime.getWorld();
+    const late = world.createActor({ classId: "Actor", guid: "late" });
+    late.attachComponent(world.createComponent({ classId: "MeshComponent", guid: "late-mesh", variables: { assetGuid: "table" } }));
+    world.spawnActorNow(late);
+    game.tick(5);
+    world.destroyActor("late");
+    game.tick(1);
+    game.runtime.receiveModelTriangles("table", table());
+    const { groundModels } = game.navigation as unknown as { groundModels: { bytes: number; waiting: boolean } };
+    expect([game.asked, groundModels.bytes, groundModels.waiting]).toEqual([["table"], 0, false]);
+    game.runtime.stop();
+  });
+
+  it("keeps a copy as coarse as the cells of a dense Model, one for all actors of a scale, made a few steps a tick", async () => {
+    // 80,000 triangles, 4 m wide, top at 1 m.
+    const n = 200, positions = new Float32Array((n + 1) ** 2 * 3), indices: number[] = [];
+    for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) positions.set([x * 2 - 200, 100, z * 2 - 200], (z * (n + 1) + x) * 3);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const a = z * (n + 1) + x; indices.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); }
+    const sheet = { positions, indices: new Uint32Array(indices) };
+    const game = await play([navMesh(), floor("floor", 0, 0, 40 * M, 40 * M), model("a", [0, 0, 0], "sheet"), model("b", [1000, 0, 0], "sheet")], "3d", { models: { sheet } });
+    const { groundModels } = game.navigation as unknown as { groundModels: { bytes: number; step(count: number): void; working: boolean } };
+    expect(groundModels.bytes).toBeLessThan((positions.byteLength + sheet.indices.byteLength) / 15);
+    const kept = groundModels.bytes;
+    game.settle();
+    expect([game.open(0, 0, 100), game.open(1000, 0, 100)]).toEqual([true, true]);
+    // A much larger one needs a finer copy, for which the page is asked again.
+    const world = game.runtime.getWorld(), large = world.createActor({ classId: "Actor", guid: "large", transform: { position: { x: -1000, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 3, y: 1, z: 3 } } });
+    large.attachComponent(world.createComponent({ classId: "MeshComponent", guid: "large-mesh", variables: { assetGuid: "sheet" } }));
+    world.spawnActorNow(large);
+    game.tick(5);
+    await settled();
+    const steps = vi.spyOn(groundModels, "step");
+    let working = 0;
+    while (groundModels.working) { game.tick(1); working++; }
+    expect(working).toBeGreaterThan(10);
+    expect(steps.mock.calls.every(([count]) => count === DYNAMIC_NAVMESH.modelStepsPerTick)).toBe(true);
+    game.built(3);
+    expect([game.asked, game.open(-1500, 0, 100)]).toEqual([["sheet", "sheet"], true]);
+    world.destroyActor("large");
+    game.tick(1);
+    expect(groundModels.bytes).toBe(kept);
+    game.runtime.stop();
+  });
+
   it("says once that a Model has no triangles, and starts all the same", async () => {
     const game = await play([navMesh(), floor("floor", 0, 0, 1000, 1000), model("a", [0, 0, 0]), model("b", [100, 0, 0])], "3d", { models: { table: null } });
     game.settle();
@@ -549,9 +659,9 @@ describe("the Models of a Dynamic NavMesh", () => {
     const late = world.createActor({ classId: "Actor", guid: "late" });
     late.attachComponent(world.createComponent({ classId: "MeshComponent", guid: "late-mesh", variables: { assetGuid: "table" } }));
     world.spawnActorNow(late);
-    game.tick(1);
+    game.tick(DYNAMIC_NAVMESH.arriveTicks + 2);
     await settled();
-    game.built(1);
+    game.built(4);
     expect([game.asked, game.open(0, 0, 100)]).toEqual([["table", "table"], true]);
     game.runtime.stop();
   });

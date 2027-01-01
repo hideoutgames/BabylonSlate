@@ -10,13 +10,31 @@ export class NavTileInput {
   indices = new Int32Array(3 * 256);
   vertexCount = 0;
   triangleCount = 0;
+  /** What a triangle is whatever its own slope: 1 walkable, 2 not, 0 as steep as it is. Read only when `flagged`. */
+  flags = new Uint8Array(256);
+  flagged = false;
+  /** The cosine of the steepest slope agents walk. */
+  walkable = 0;
   /** Volumes in the tile, in no order: the one with the highest `rank` keeps ground that two share. */
   readonly marks: NavTileMark[] = [];
 
   clear(): void {
     this.marks.length = 0;
+    if (this.flagged) this.flags.fill(0, 0, this.triangleCount);
+    this.flagged = false;
     this.vertexCount = 0;
     this.triangleCount = 0;
+  }
+
+  /** The triangle that is written next belongs to a surface with this normal (of any length). */
+  flag(x: number, y: number, z: number): void {
+    if (this.triangleCount >= this.flags.length) {
+      const grown = new Uint8Array(this.indices.length / 3);
+      grown.set(this.flags);
+      this.flags = grown;
+    }
+    this.flags[this.triangleCount] = y > 0 && y * y > this.walkable * this.walkable * (x * x + y * y + z * z) ? 1 : 2;
+    this.flagged = true;
   }
 
   /** Makes room for this many more vertices and triangles; the caller writes them and then moves the counts on. */

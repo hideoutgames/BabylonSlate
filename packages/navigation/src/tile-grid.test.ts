@@ -9,9 +9,9 @@ const area = (minX: number, minZ: number, maxX: number, maxZ: number): NavTileSo
   ({ minX, minY: 0, minZ, maxX, maxY: 0, maxZ, write: () => {}, same: () => false });
 
 /** Builds everything that waits, and lists the tiles in the order they came. */
-function order(tiles: NavTileGrid, demand: NavTileDemand, most = Infinity): string[] {
+function order(tiles: NavTileGrid, demand: NavTileDemand, most = Infinity, wayRings = 0): string[] {
   const out: string[] = [];
-  for (let tile = tiles.next(demand, 1, 0); tile && out.length < most; tile = tiles.next(demand, 1, 0)) {
+  for (let tile = tiles.next(demand, 1, wayRings); tile && out.length < most; tile = tiles.next(demand, 1, wayRings)) {
     out.push(`${tile.x},${tile.z}`);
     tiles.done(tile);
   }
@@ -123,13 +123,62 @@ describe("NavTileGrid", () => {
     expect([tiles.at(0, 0), tiles.settled]).toEqual([undefined, true]);
   });
 
-  it("knows all there is to know of a route once the tiles near its straight way are built", () => {
-    const tiles = grid(), demand = new NavTileDemand();
-    tiles.add(area(20, 20, 2980, 80));
-    tiles.add(area(20, 820, 2980, 880));
-    demand.ways.push(50, 50, 950, 50);
-    for (let built = 0; built < 12; built++) tiles.done(tiles.next(demand, 1, 2)!);
-    // Tiles 0 to 9 on the way and two beyond its end; the other row lies farther than two tiles beside it.
-    expect([tiles.at(11, 0)?.built, tiles.unknownAlong(50, 50, 950, 50, 2), tiles.unknownAlong(50, 50, 950, 50, 8)]).toEqual([true, false, true]);
+  it("keeps the way of an agent far from the player in a full mesh, and then rests", () => {
+    const gone: string[] = [], tiles = grid(1200, null, (tile) => { gone.push(`${tile.x},${tile.z}`); }), demand = new NavTileDemand();
+    tiles.add(area(-1e5, -1e5, 1e5, 1e5));
+    order(tiles, demand);
+    // 90 m from the player, who has 17 tiles to each side: a way of 40 tiles with five beside it in each place.
+    demand.near.push(9050, 50);
+    demand.ways.push(9050, 50, 13_050, 50);
+    const built = order(tiles, demand, 5000, 8).length;
+    expect(built).toBeLessThan(600);
+    // The ends have the corners of each ring.
+    for (let x = 90; x <= 130; x++) for (let z = -2; z <= 2; z++) expect(tiles.at(x, z)?.built, `${x}, ${z}`).toBe(true);
+    expect([tiles.building, tiles.next(demand, 1, 8)]).toEqual([false, null]);
+    // A route that is being walked stays as well, when another agent asks for room.
+    demand.clear();
+    demand.routes.push(9050, 50, 13_050, 50);
+    demand.near.push(-20_050, 50);
+    order(tiles, demand, 5000, 8);
+    for (let x = 90; x <= 130; x++) expect(tiles.at(x, 0)?.built, `${x}`).toBe(true);
+    expect(gone.length).toBeGreaterThan(0);
+  });
+
+  it("looks along a built way once, and along few of many, until a tile of the level changes", () => {
+    const tiles = grid(10_000), demand = new NavTileDemand(), crate = area(20, 20, 80, 80), plain = Array.from({ length: 30 }, (_, n) => area(-1500, n * 100 + 20, 1480, n * 100 + 80));
+    for (const row of plain) tiles.add(row);
+    order(tiles, demand);
+    // Something far away waits for as long as this looks.
+    tiles.add(area(90_020, 90_020, 90_080, 90_080));
+    for (let n = 0; n < 100; n++) demand.ways.push(n * 10, 50, n * 10, 2500);
+    const visits = vi.spyOn(tiles, "at");
+    const look = () => { visits.mockClear(); tiles.next(demand, 1, 8); return visits.mock.calls.length; };
+    const first = look();
+    for (let n = 0; n < 40; n++) look();
+    expect(look()).toBe(0);
+    // Four strips of 17 by 41, each square a few times; all hundred would be 750,000.
+    expect(first).toBeLessThan(32_000);
+    tiles.add(crate);
+    expect(tiles.next(demand, 1, 8)).toMatchObject({ x: 0, z: 0 });
+  });
+
+  it("is full no longer when what was too much has gone", () => {
+    const tiles = grid(100), demand = new NavTileDemand(), plain = area(-1e5, -1e5, 1e5, 1e5);
+    tiles.add(area(20, 20, 480, 480));
+    tiles.add(plain);
+    order(tiles, demand);
+    expect([tiles.full, tiles.settled]).toEqual([true, false]);
+    tiles.remove(plain);
+    order(tiles, demand);
+    expect([tiles.full, tiles.settled, tiles.at(4, 4)?.built]).toEqual([false, true, true]);
+  });
+
+  it("finds the first tiles of a level far from the player without walking the rings between", () => {
+    const tiles = grid(5000), demand = new NavTileDemand();
+    tiles.add(area(600_020, 20, 604_980, 4980));
+    demand.playerX = demand.playerZ = 50;
+    const visits = vi.spyOn(tiles, "at");
+    expect(tiles.next(demand, 1, 8)).not.toBeNull();
+    expect(visits.mock.calls.length).toBeLessThan(200);
   });
 });
