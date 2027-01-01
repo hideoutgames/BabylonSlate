@@ -39,7 +39,6 @@ export interface HavokContactHost {
   readonly worldId: HP_WorldId;
   readonly bodies: ReadonlyMap<string, BodyRecord>;
   readonly bodyIdByHpId: ReadonlyMap<number, string>;
-  readonly collidersByOwner: ReadonlyMap<string, ReadonlySet<ColliderRecord>>;
 }
 
 /**
@@ -227,10 +226,19 @@ export class HavokContacts {
       reporting ||= record.reporting;
       if (record.desc.motionType !== "dynamic") continue;
       dynamic = true;
-      const state = checkedValue(this.host.havok, this.host.havok.HP_Body_GetActivationState(record.hpBodyId), "body activation");
-      if (state !== this.host.havok.ActivationState.INACTIVE) return false;
+      if (!this.sleeps(record)) return false;
     }
     return dynamic && reporting;
+  }
+
+  /** Whether the body sleeps, asked once a step however many of its colliders rest on something. */
+  private sleeps(record: BodyRecord): boolean {
+    if (record.sleepStep !== this.step) {
+      const { havok } = this.host;
+      record.sleepStep = this.step;
+      record.sleeping = checkedValue(havok, havok.HP_Body_GetActivationState(record.hpBodyId), "body activation") === havok.ActivationState.INACTIVE;
+    }
+    return record.sleeping;
   }
 
   private noteTouch(hit: HitEvent, colliderAId: string, colliderBId: string, bodies: readonly [number, number]): void {
@@ -250,6 +258,12 @@ export class HavokContacts {
   /** Whether the two colliders overlap, confirmed since a teleport or a new shape of either body. */
   overlapOpen(a: ColliderRecord, b: ColliderRecord): boolean {
     return this.activeTriggerPairs.get(overlapKey(a.desc.id, b.desc.id))?.refreshing === false;
+  }
+
+  /** Whether every collider of the one body is known to overlap every one of the other: no query could find more. */
+  allOverlapsOpen(a: BodyRecord, b: BodyRecord): boolean {
+    for (const own of a.colliders.values()) for (const met of b.colliders.values()) if (!this.overlapOpen(own, met)) return false;
+    return true;
   }
 
   /** Opens, or confirms, an overlap that Havok raises no entry event for; `releaseHeldOverlaps` gives it up. */
@@ -500,13 +514,26 @@ export class HavokContacts {
     }
   }
 
-  retireTriggerPairs(record: BodyRecord): void {
-    this.retainPendingContacts((event) => event.kind === "overlapEnd" || !this.pendingInvolves(event, record));
+  /**
+   * Ends the overlaps of `colliders`, or of every collider of the body, and drops what is pending of them. Its other
+   * overlaps stay open until the next native step, as after a teleport: the body enters the world anew.
+   */
+  retireTriggerPairs(record: BodyRecord, colliders?: ReadonlySet<string>): void {
+    const retired = (side: OverlapSide) => side.body === record && (!colliders || colliders.has(side.colliderId));
+    this.retainPendingContacts((event) => {
+      if (event.kind === "overlapEnd" || !this.pendingInvolves(event, record)) return true;
+      return event.kind === "overlapBegin" && colliders !== undefined && !colliders.has(event.colliderAId!) && !colliders.has(event.colliderBId!);
+    });
     for (const [key, pair] of this.activeTriggerPairs) {
       if (pair.a.body !== record && pair.b.body !== record) continue;
-      this.activeTriggerPairs.delete(key);
       this.heldOverlaps.delete(key);
-      this.pushOverlapEnd(pair);
+      if (retired(pair.a) || retired(pair.b)) {
+        this.activeTriggerPairs.delete(key);
+        this.pushOverlapEnd(pair);
+      } else {
+        pair.contacts = 0;
+        pair.refreshing = true;
+      }
     }
     this.resetTriggerBodies.add(record);
   }

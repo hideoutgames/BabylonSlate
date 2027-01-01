@@ -41,6 +41,9 @@ export type BodyRecord = {
   reporting: boolean;
   colliders: Map<string, ColliderRecord>;
   container: HP_ShapeId | null;
+  /** The step that last asked whether the body sleeps, and the answer (`HavokContacts.sleeps`). */
+  sleepStep: number;
+  sleeping: boolean;
   /** The colliders that native contacts named by a path into the compound (`HavokContacts.hitCollider`), by path. */
   hitPaths: Map<number, ColliderRecord>;
   /** Last stepped 12 matrix floats (cols 0..3 xyz) read from the Havok body buffer, or null before first step/after mutation. */

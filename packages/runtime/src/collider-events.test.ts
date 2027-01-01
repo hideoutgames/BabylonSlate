@@ -79,6 +79,43 @@ describe.each(WORLDS)("overlap events of an actor with several Colliders (%s)", 
     } finally { lab.stop(); }
   });
 
+  it("end and begin again for both sides once a Collider answers others differently, and only for that Collider", async () => {
+    const lab = await physicsLab(kind, [
+      body("zone", [0, 0], box(kind, 100), { motionType: "static" }, { isTrigger: true }),
+      body("pair", [0, 0], [box(kind, 20), ball(kind, 30)], still),
+    ]);
+    const collider = (id: string, index: number) => lab.actor(id).components.find((component) => component.guid.endsWith(`collider${index}`) || component.guid === `collider${index}`)!;
+    const answers = (id: string, index: number) => {
+      lab.script((ctx) => ctx.$setVariableOn(collider(id, index), "mask", 1));
+      lab.run(0.1);
+      return lab.events();
+    };
+    try {
+      lab.run(0.1);
+      lab.events();
+      expect(answers("zone", 0)).toEqual({
+        "End zone.collider0 pair": 1, "End pair.collider0 zone": 1, "End pair.collider1 zone": 1,
+        "Begin zone.collider0 pair": 1, "Begin pair.collider0 zone": 1, "Begin pair.collider1 zone": 1,
+      });
+      // The trigger still holds the other one.
+      expect(answers("pair", 1)).toEqual({ "End pair.collider1 zone": 1, "Begin pair.collider1 zone": 1 });
+    } finally { lab.stop(); }
+  });
+
+  it("end once for the trigger when an actor passes to its next Collider and destroys itself as the first one leaves", async () => {
+    const shot = () => apart(body("shot", [-60, 0], [ball(kind, 5), ball(kind, 5)], { motionType: "kinematic" }), 55, -55);
+    const lab = await physicsLab(kind, [body("zone", [0, 0], box(kind, 20), { motionType: "static" }, { isTrigger: true }), shot()]);
+    try {
+      lab.run(0.1);
+      expect(lab.events()).toEqual({ "Begin zone.collider0 shot": 1, "Begin shot.collider0 zone": 1 });
+      // The first Collider leaves and the second enters in one step, after which the actor goes.
+      lab.onEvent((event) => { if (event === "End shot.collider0 zone") lab.runtime.getWorld().destroyActorInstance(lab.actor("shot")); });
+      lab.script((ctx) => ctx.setActorLocation(lab.actor("shot"), { x: 55, y: 0, z: 0 }));
+      lab.run(0.1);
+      expect(lab.events()).toEqual({ "End shot.collider0 zone": 1, "Begin shot.collider1 zone": 1, "End zone.collider0 shot": 1 });
+    } finally { lab.stop(); }
+  });
+
   it("go on as a body passes from one shape of an actor to the next in a step, and end with the last", async () => {
     const beside = (x: number) => ({ id: x < 0 ? "left" : "right", classId: "ActorComponent", properties: {}, transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
     const zone = body("zone", [0, 0], [box(kind, 100), box(kind, 100)], { motionType: "static" }, { isTrigger: true });

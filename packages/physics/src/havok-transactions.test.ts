@@ -400,15 +400,11 @@ describe("Havok explicit native motion", () => {
       expect(
         backend.pollContacts().filter((event) => event.kind === "overlapBegin"),
       ).toHaveLength(2);
-      // A collider fewer ends the body's overlaps and begins those that remain again.
+      // A collider taken off ends its own overlap; the other's goes on.
       backend.destroyCollider("left");
-      expect(
-        backend.pollContacts().filter((event) => event.kind === "overlapEnd"),
-      ).toHaveLength(2);
+      expect(backend.pollContacts().map((event) => [event.kind, event.colliderAId, event.colliderBId])).toEqual([["overlapEnd", "left", "visitor-shape"]]);
       backend.step(1 / 60);
-      expect(
-        backend.pollContacts().filter((event) => event.kind === "overlapBegin"),
-      ).toHaveLength(1);
+      expect(backend.pollContacts()).toEqual([]);
       backend.destroyCollider("right");
       expect(
         backend.pollContacts().filter((event) => event.kind === "overlapEnd"),
