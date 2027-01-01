@@ -10,9 +10,36 @@ export function latentFunctionKey(
   return `${classId}:${jsIdent(functionName)}`;
 }
 
+/** A Script Interface's method, by its id where it is known, else by its name. */
+export type InterfaceMethodRef = { interfaceGuid: string; methodId?: string; method?: string };
+
+/** The keys a method that waits has in a set of latent functions: no Class has such an id, so a Call never finds one. */
+function interfaceMethodKeys({ interfaceGuid, methodId, method }: InterfaceMethodRef): string[] {
+  return [methodId && `interface ${interfaceGuid} id:${methodId}`, method && `interface ${interfaceGuid} name:${jsIdent(method)}`].filter((key) => key !== undefined && key !== "") as string[];
+}
+
+/**
+ * Whether Call Interface of `ref` can have to wait: an implementation of it does, in any Class, since a call's Target can
+ * be any object. Calling one that does not wait then still goes on at once.
+ */
+export function isLatentInterfaceMethod(ref: InterfaceMethodRef, latent: ReadonlySet<string>): boolean {
+  return interfaceMethodKeys(ref).some((key) => latent.has(key));
+}
+
+/** The method a Call Interface node calls. */
+export function calledInterfaceMethod(properties: Record<string, unknown>): InterfaceMethodRef {
+  const text = (key: string) => typeof properties[key] === "string" ? properties[key] as string : "";
+  return { interfaceGuid: text("interfaceGuid"), methodId: text("methodId"), method: text("method") };
+}
+
 export type LatentFunctionSource = {
   classId: string;
   functionName: string;
+  /** The function's member id, by which an override names it (`overrides`). */
+  memberId?: string;
+  overrides?: { classId: string; memberId: string };
+  /** The interface method it implements. */
+  implements?: InterfaceMethodRef;
   /** Latent whatever its nodes: a Code class's `async` method, which has no graph. */
   latent?: boolean;
   nodes: ReadonlyArray<{
@@ -23,11 +50,14 @@ export type LatentFunctionSource = {
 
 const EXECUTE_SCRIPT = "debug.executeScript";
 const CALL_FUNCTION = "functions.call";
+/** Catalog id of Call Interface. */
+export const CALL_INTERFACE = "interface.call";
 
 function nodeIsLatentSource(
   node: { typeId: string; properties: Record<string, unknown> },
   registry: NodeRegistry,
   isLatentCall: (classId: string, functionName: string) => boolean,
+  latent: ReadonlySet<string>,
   /** The parent of the Class whose function holds the node: Call <Function> Parent's, before the compile stamps it. */
   ownerParentClassId?: string | null,
 ): boolean {
@@ -37,6 +67,7 @@ function nodeIsLatentSource(
   if (isUserDisabledNode(node)) return false;
   if (registry.get(node.typeId)?.latent) return true;
   if (node.typeId === EXECUTE_SCRIPT && node.properties.async === true) return true;
+  if (node.typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(node.properties), latent);
   // Call <Function> Parent waits on the parent's implementation, named by the parent Class it stamps.
   const classKey = node.typeId === CALL_FUNCTION ? "classId" : node.typeId === "functions.callParent" ? "parentClassId" : null;
   if (!classKey) return false;
@@ -108,7 +139,38 @@ function addLatentOwner(owners: LatentOwners, key: string): void {
   else owners.set(ident, [key.slice(0, split)]);
 }
 
-/** Fixpoint: Delay / async JS / `async` Code methods, then Calls to Functions already in the set. */
+/**
+ * The interface method a function runs for: its own, or that of the implementation it overrides, found by the override's
+ * member id, or by name in the Class's parents (a Code method that overrides one names no interface).
+ */
+function implementedMethods(
+  sources: readonly LatentFunctionSource[],
+  parentOf?: (classId: string) => string | null | undefined,
+): (source: LatentFunctionSource) => InterfaceMethodRef | undefined {
+  const byMember = new Map<string, InterfaceMethodRef>(), byName = new Map<string, InterfaceMethodRef>();
+  for (const { classId, memberId, functionName, implements: method } of sources) {
+    if (!method) continue;
+    if (memberId) byMember.set(`${classId}:${memberId}`, method);
+    byName.set(latentFunctionKey(classId, functionName), method);
+  }
+  return (source) => {
+    if (source.implements || byName.size === 0) return source.implements;
+    const named = source.overrides && byMember.get(`${source.overrides.classId}:${source.overrides.memberId}`);
+    if (named) return named;
+    const seen = new Set<string>([source.classId]);
+    for (let parent = parentOf?.(source.classId); parent && !seen.has(parent); parent = parentOf?.(parent)) {
+      const method = byName.get(latentFunctionKey(parent, source.functionName));
+      if (method) return method;
+      seen.add(parent);
+    }
+    return undefined;
+  };
+}
+
+/**
+ * Fixpoint: Delay / async JS / `async` Code methods, then Calls to Functions already in the set. It holds the interface
+ * methods an implementation of which waits too (`isLatentInterfaceMethod`), an override of one in a child Class included.
+ */
 export function collectLatentFunctions(
   sources: readonly LatentFunctionSource[],
   registry: NodeRegistry,
@@ -117,6 +179,7 @@ export function collectLatentFunctions(
   const latent = new Set<string>();
   // Kept in step with `latent` so a Call only walks lineages of its own ident.
   const owners: LatentOwners = new Map();
+  const methodOf = implementedMethods(sources, parentOf);
   let changed = true;
   while (changed) {
     changed = false;
@@ -130,11 +193,13 @@ export function collectLatentFunctions(
       if (
         source.latent === true ||
         source.nodes.some((node) =>
-          nodeIsLatentSource(node, registry, isLatentCall, parentOf?.(source.classId)),
+          nodeIsLatentSource(node, registry, isLatentCall, latent, parentOf?.(source.classId)),
         )
       ) {
         latent.add(key);
         addLatentOwner(owners, key);
+        const method = methodOf(source);
+        if (method) for (const methodKey of interfaceMethodKeys(method)) latent.add(methodKey);
         changed = true;
       }
     }
@@ -162,6 +227,9 @@ export function latentSourcesFromSerializedGraph(
     sources.push({
       classId,
       functionName: member.name,
+      memberId: member.id,
+      ...(member.overrides ? { overrides: member.overrides } : {}),
+      ...(member.implementsInterface ? { implements: { interfaceGuid: member.implementsInterface.assetGuid, methodId: member.implementsInterface.methodId, method: member.name } } : {}),
       // A Code header's `async` method (`classGraphFromHeaderPayload`) waits without a graph.
       ...(member.async === true ? { latent: true } : {}),
       nodes: (slice?.nodes ?? []).map((node) => ({

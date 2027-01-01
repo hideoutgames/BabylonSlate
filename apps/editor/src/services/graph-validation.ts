@@ -44,6 +44,9 @@ import {
   diagnostic,
   typedValueSlotOfPinType,
   isLatentFunctionKey,
+  isLatentInterfaceMethod,
+  CALL_INTERFACE,
+  calledInterfaceMethod,
   graphNodeTitle,
   missingDataEntryIn,
   missingEnumMemberIn,
@@ -883,7 +886,7 @@ export function validateSerializedGraph(
   ];
 }
 
-/** The nodes of function `fnId` that wait: latent nodes, an `async` Execute Script, and Calls of functions that wait. */
+/** The nodes of function `fnId` that wait: latent nodes, an `async` Execute Script, and Calls of functions and interface methods that wait. */
 function waitingNodesOf(
   content: SerializedGraph,
   fnId: string,
@@ -896,6 +899,7 @@ function waitingNodesOf(
     const typeId = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
     if (registry.get(typeId)?.latent === true) return true;
     if (typeId === "debug.executeScript" && node.data.async === true) return true;
+    if (typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(node.data), latentCalls().latent);
     if (typeId !== "functions.call" || node.data.pure === true) return false;
     const callClass = typeof node.data.classId === "string" && node.data.classId.trim() ? node.data.classId.trim() : classId;
     const { latent, parentOf } = latentCalls();

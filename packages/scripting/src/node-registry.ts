@@ -142,6 +142,8 @@ export type CodegenContext = {
    * work inside that Function).
    */
   isLatentFunction?(classId: string, functionName: string): boolean;
+  /** Whether the method this Call Interface node calls can have to be waited for. */
+  isLatentInterfaceCall?(properties: Record<string, unknown>): boolean;
   /**
    * Pure codegen: an expression reading `expression` evaluated at most once
    * per executing statement, so several outputs can share one evaluation.

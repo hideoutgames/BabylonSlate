@@ -12,6 +12,7 @@ import {
   engineScriptApiFor,
   type LifecycleHooks,
   type TickContext,
+  type InterfaceHandler,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { camelCaseName, GLOBAL_EVENT_ENTRY_PREFIX, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
@@ -51,11 +52,15 @@ import { ScriptAssetLoads } from "./script-asset-loads";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
-import { isThenable } from "./tick-wait";
+import { isThenable, TickWait } from "./tick-wait";
 
 export type {
   AnimGraphControl, ScriptAssetLoadResult, ScriptColor, ScriptHostServices, SlotClipLoad, SlotClipLoader, SpawnActorOptions,
 } from "./script-host-services";
+
+/** What a graph function or a Code method returned, as its outputs by name. */
+const outputRecord = (value: unknown): Record<string, unknown> =>
+  (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 
 const DECISION_TT: AnimTransitionDecision = Object.freeze({ enter: true, exit: true });
 const DECISION_TF: AnimTransitionDecision = Object.freeze({ enter: true, exit: false });
@@ -1812,7 +1817,7 @@ export class ScriptHost {
     }
   }
 
-  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): (args: Record<string, unknown>) => Record<string, unknown> {
+  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): InterfaceHandler {
     // Keep only identities in the live object's callback; a revised module
     // must not stay rooted through an older interface binding.
     const cacheKey = `${assetGuid}\0${classId}\0${exportName}`;
@@ -1878,14 +1883,16 @@ export class ScriptHost {
   }
 
   /**
-   * Run an interface implementation on `object`.
+   * Run an interface implementation on `object`. To a caller that waits (`CallerFrame.waits`), one that waits gives its
+   * wait, as a Call of the function does: a failure is reported and the call then reads the defaults, while a wait that
+   * was replaced, or that Stop ended, ends the caller. Any other caller reads the defaults while it runs on.
    */
   private invokeInterfaceHandler(
     object: EngineObject,
     entry: LoadedScript,
     exportName: string,
     args: Record<string, unknown>,
-  ): Record<string, unknown> {
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>> {
     if (!this.canInvokeOwner(object)) return {};
     const fn = entry.exports[exportName];
     if (typeof fn !== "function") return {};
@@ -1899,15 +1906,17 @@ export class ScriptHost {
       const result = this.invokeEntry(object, entry.script, exportName, fn as (ctx: ScriptContext) => unknown, ctx);
       if (isThenable(result)) {
         keepContext = true;
-        // Call Interface is not latent: a latent implementation's outputs are the pin defaults.
+        if (frame?.waits) {
+          return TickWait.from(result).then(outputRecord, (error: unknown) => {
+            if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
+            this.reportLatentError(error, object);
+            return {};
+          });
+        }
         result.then(undefined, (error) => this.reportLatentError(error, object));
         return {};
       }
-      return (
-        result && typeof result === "object" && !Array.isArray(result)
-          ? result
-          : {}
-      ) as Record<string, unknown>;
+      return outputRecord(result);
     } catch (error) {
       // The calling script's dispatcher reports the loop abort once.
       if (isInfiniteLoopError(error)) throw error;

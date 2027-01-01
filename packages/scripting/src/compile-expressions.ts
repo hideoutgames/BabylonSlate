@@ -491,6 +491,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       s.waits.add(node.id);
     },
     isLatentFunction: s.options.isLatentFunction,
+    isLatentInterfaceCall: s.options.isLatentInterfaceCall,
     transformScriptBody: s.options.transformScriptBody,
   };
 }

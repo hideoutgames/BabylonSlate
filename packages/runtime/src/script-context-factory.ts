@@ -1119,8 +1119,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           Id: delegate instanceof EventDelegate ? services.timers?.set(this.#owner, delegate, time, looping, firstDelay) ?? 0 : 0,
         });
         },
-        callInterface(target, interfaceGuid, method, args) {
+        callInterface(target, interfaceGuid, method, args, waits = false) {
           const { deltaSeconds, tickIndex } = this;
+          const contextOwner = this.#owner;
           const registry = services.interfaceRegistry;
           if (!registry) return NO_ARGS;
           const callArgs = args ?? NO_ARGS;
@@ -1141,8 +1142,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               host.withInterfaceCaller({ deltaSeconds, tickIndex }, () => dispatchInterface(registry, receiver, String(interfaceGuid), String(method), given));
             });
           }
-          return host.withInterfaceCaller({ deltaSeconds, tickIndex }, () =>
+          const outputs = host.withInterfaceCaller({ deltaSeconds, tickIndex, waits }, () =>
             dispatchInterface(registry, dispatchTarget, String(interfaceGuid), String(method), callArgs));
+          if (!waits || !isThenable(outputs)) return outputs;
+          return outputs.then((late) => {
+            if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
+            return late;
+          });
         },
         getComponent(actor, classId) {
           const target = String(classId ?? "");

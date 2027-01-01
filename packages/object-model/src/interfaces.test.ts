@@ -32,7 +32,7 @@ describe("ScriptInterface dispatch", () => {
       "iface-damageable",
       "ApplyDamage",
       { amount: 10 },
-    );
+    ) as Record<string, unknown>;
     const result = dispatch();
     expect(result).toEqual({ applied: false, remaining: 0, hitAt: { x: 0, y: 0, z: 0 } });
     // Each dispatch owns its defaults: editing one result never leaks into the next.
@@ -78,5 +78,14 @@ describe("ScriptInterface dispatch", () => {
     );
     expect(result).toEqual({ applied: true, remaining: 35 });
     expect(target.getVariable("health")).toBe(35);
+  });
+
+  it("gives the wait of an implementation that waits, with the defaults of what it leaves out", async () => {
+    const interfaces = new InterfaceRegistry();
+    interfaces.register({ guid: "i", name: "Talks", methods: [{ name: "Ask", outputs: { Value: 0, Text: "none" } }] });
+    const target = { guid: "g", classId: "Hero", implementedInterfaces: ["i"], interfaceHandlers: new Map([["i:Ask", () => Promise.resolve({ Value: 7 })]]) };
+    const outputs = dispatchInterface(interfaces, target, "i", "Ask");
+    expect(typeof outputs.then).toBe("function");
+    expect(await outputs).toEqual({ Value: 7, Text: "none" });
   });
 });

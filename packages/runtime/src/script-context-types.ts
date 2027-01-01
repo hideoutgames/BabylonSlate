@@ -572,11 +572,13 @@ export interface ScriptContext {
   /** Alias of `commandArgs` so function Input nodes can read `ctx.args`. */
   args: Record<string, unknown>;
   reportCommand(success: boolean, output: string): void;
+  /** The outputs of the method on `target`. With `waits`, an implementation that waits gives a wait of them, else their defaults. */
   callInterface(
     target: EngineObject | null | undefined,
     interfaceGuid: string,
     method: string,
     args?: Record<string, unknown>,
+    waits?: boolean,
   ): unknown;
   getComponent(actor: EngineObject | null | undefined, classId: string): unknown;
   getComponentById(
@@ -1110,7 +1112,7 @@ export type ScriptExtras = Partial<BtScriptExtras> & {
 };
 
 /** The calling frame a nested dispatch inherits: delta and tick index. */
-export type CallerFrame = { deltaSeconds: number; tickIndex: number };
+export type CallerFrame = { deltaSeconds: number; tickIndex: number; /** The caller waits for an implementation that does. */ waits?: boolean };
 
 export type CompiledScript = ScriptBundleEntry;
 

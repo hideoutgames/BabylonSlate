@@ -169,13 +169,13 @@ function graphCaller(): SerializedGraph {
 /** The Code twin of the graph caller, through `Engine.Interfaces.call`, then whether the target implements it. */
 const CODE_CALLER: CodeDoc = { name: "CodeCaller", parent: "Actor", source: `export default class CodeCaller extends Actor {
   target: any = null;
-  override beginPlay() {
+  override async beginPlay() {
     Engine.Interfaces.call(this.target, Interactable, "interact", "hello");
     this.log(Engine.Interfaces.call(this.target, Interactable, "getWeight"));
     const described = Engine.Interfaces.call(this.target, Interactable, "describe", "p");
     this.log(described.text);
     this.log(described.count);
-    this.log(Engine.Interfaces.call(this.target, Interactable, "slowWeight"));
+    this.log(await Engine.Interfaces.call(this.target, Interactable, "slowWeight"));
     this.log("implements", Engine.Interfaces.implements(this.target, Interactable));
   }
 }
@@ -210,7 +210,10 @@ const graphCrate = () => compileGraphDocument(GRAPH_CRATE, { path: "assets/Graph
 const emptyGraph = (): SerializedGraph => ({ nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [] });
 /** A graph Class that implements nothing. */
 const plain = () => compileGraphDocument(emptyGraph(), { path: "assets/Plain.class.hasset", parentClassId: "Actor" })!;
-const graphCallerScript = () => compileGraphDocument(graphCaller(), { path: "assets/GraphCaller.class.hasset", parentClassId: "Actor" })!;
+/** The graph caller compiled with the Classes it can meet, as a project's is: which methods wait depends on them. */
+const graphCallerScript = (code: readonly ScriptBundleEntry[]) => compileGraphDocuments([
+  { path: "assets/GraphCrate.class.hasset", content: GRAPH_CRATE, parentClassId: "Actor" }, { path: "assets/GraphCaller.class.hasset", content: graphCaller(), parentClassId: "Actor" },
+], { codeClasses: codeGraphCompileClasses(code) }).find((script) => script.classId === "GraphCaller")!;
 
 /** Spawns `target` (a class id, or none) and `caller` with it as Target; the logs of the frames that follow. */
 async function observe(sessionOf: Session, caller: string, target: string | null): Promise<string[]> {
@@ -225,10 +228,10 @@ describe("a Code class implementing a Script Interface", () => {
   it("answers a graph's Call Interface exactly as a graph Class implementing the same interface does", async () => {
     const { bundles, diagnostics } = await compileCode([CODE_CRATE]);
     expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
-    const s = await session([graphCrate(), graphCallerScript(), plain(), ...bundles]);
+    const s = await session([graphCrate(), graphCallerScript(bundles), plain(), ...bundles]);
     try {
-      // The latent implementation's output is its default for the caller, as Call Interface does not wait.
-      const expected = ["hello", "7", "p", "2", "0"];
+      // The caller waits for the implementation that waits.
+      const expected = ["hello", "7", "p", "2", "5"];
       expect(await observe(s, "GraphCaller", "GraphCrate")).toEqual(expected);
       expect(await observe(s, "GraphCaller", "CodeCrate")).toEqual(expected);
       // A target that does not implement it runs nothing and reads the outputs' defaults.
@@ -259,10 +262,10 @@ describe("a Code class implementing a Script Interface", () => {
 ` }]);
     expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
     const graphChild = compileGraphDocument(emptyGraph(), { path: "assets/GraphChildCrate.class.hasset", parentClassId: "CodeCrate" })!;
-    const s = await session([graphChild, graphCallerScript(), ...bundles]);
+    const s = await session([graphChild, graphCallerScript(bundles), ...bundles]);
     try {
-      expect(await observe(s, "GraphCaller", "GraphChildCrate")).toEqual(["hello", "7", "p", "2", "0"]);
-      expect(await observe(s, "GraphCaller", "HeavyCrate")).toEqual(["hello", "9", "p", "2", "0"]);
+      expect(await observe(s, "GraphCaller", "GraphChildCrate")).toEqual(["hello", "7", "p", "2", "5"]);
+      expect(await observe(s, "GraphCaller", "HeavyCrate")).toEqual(["hello", "9", "p", "2", "5"]);
       expect(s.errors()).toEqual([]);
     } finally {
       s.runtime.stop();
@@ -427,8 +430,8 @@ describe("Code calling an interface on another object", () => {
     expect(diagnostics.filter((d) => d.severity === "error").map((d) => d.message)).toEqual([]);
     const s = await session([graphCrate(), plain(), ...bundles]);
     try {
-      expect(await observe(s, "CodeCaller", "GraphCrate")).toEqual(["hello", "7", "p", "2", "0", "implements true"]);
-      expect(await observe(s, "CodeCaller", "CodeCrate")).toEqual(["hello", "7", "p", "2", "0", "implements true"]);
+      expect(await observe(s, "CodeCaller", "GraphCrate")).toEqual(["hello", "7", "p", "2", "5", "implements true"]);
+      expect(await observe(s, "CodeCaller", "CodeCrate")).toEqual(["hello", "7", "p", "2", "5", "implements true"]);
       expect(await observe(s, "CodeCaller", "Plain")).toEqual(["0", "", "0", "0", "implements false"]);
       expect(s.errors()).toEqual([]);
     } finally {
@@ -467,10 +470,12 @@ describe("Code calling an interface on another object", () => {
 });
 
 /** Type-checks Code sources against the `haptic.d.ts` of a project with Interactable and the sources' Code assets. */
-function typeCheck(sources: Record<string, string>): string[] {
+function typeCheck(sources: Record<string, string>, waiting: Record<string, readonly string[]> = {}): string[] {
   const dir = mkdtempSync(path.join(tmpdir(), "haptic-interfaces-"));
   mkdirSync(path.join(dir, "assets"));
-  const code = Object.keys(sources).map((name) => ({ path: `assets/${name}.code.hasset`, header: { type: "Code", name, parentClass: "Actor" } }));
+  const code = Object.keys(sources).map((name) => ({ path: `assets/${name}.code.hasset`, header: { type: "Code", name, parentClass: "Actor", payload: {
+    functions: (waiting[name] ?? []).map((method) => ({ id: method, name: method, async: true, implementsInterface: { assetGuid: GUID, methodId: method } })),
+  } } }));
   writeFileSync(path.join(dir, "haptic.d.ts"), hapticDts(codeIdeTypesInput([...code, INTERFACE_ASSET], scriptContextMemberNames(), undefined, codeIdeEngineApiNow())));
   for (const [name, text] of Object.entries(sources)) writeFileSync(path.join(dir, "assets", `${name}.ts`), text);
   const { options } = ts.convertCompilerOptionsFromJson((JSON.parse(ideTsconfig()) as { compilerOptions: unknown }).compilerOptions, dir);
@@ -480,10 +485,14 @@ function typeCheck(sources: Record<string, string>): string[] {
 
 describe("Script Interfaces in Code's IDE types", () => {
   it("declares each interface with its functions in camelCase, and Engine.Interfaces typed by it", () => {
-    // Call Interface does not wait, so an interface function returns its value, not a Promise of it.
+    // While no saved implementation of a function waits, it returns its value, not a Promise of it.
     const crate = CODE_CRATE.source.replace("async slowWeight(): Promise<number> {\n    await Engine.Timers.delay(0.01);", "slowWeight(): number {");
     expect(typeCheck({ CodeCrate: crate, CodeCaller: CODE_CALLER.source.replace("target: any", "target: Actor") })).toEqual([]);
     expect(typeCheck({ CodeCrate: CODE_CRATE.source }).join("\n")).toContain("Property 'slowWeight' in type 'CodeCrate' is not assignable to the same property in base type 'Interactable'.");
+    // Once one does, an `async` method may implement it, and a call gives its value or a Promise of it.
+    expect(typeCheck({ CodeCrate: CODE_CRATE.source, CodeCaller: CODE_CALLER.source.replace("target: any", "target: Actor") }, { CodeCrate: ["Slow Weight"] })).toEqual([]);
+    expect(typeCheck({ CodeCrate: CODE_CRATE.source, CodeCaller: CODE_CALLER.source.replace("this.log(await ", "const late: number = (") }, { CodeCrate: ["Slow Weight"] }).join("\n"))
+      .toContain("Type 'number | Promise<number>' is not assignable to type 'number'.");
     // A wrong signature is the editor's error; so is a function the interface does not have.
     const wrong = crate.replace("getWeight(): number {\n    return 7;", "getWeight(): string {\n    return \"7\";");
     expect(typeCheck({ CodeCrate: wrong }).join("\n")).toContain("Property 'getWeight' in type 'CodeCrate' is not assignable to the same property in base type 'Interactable'.");

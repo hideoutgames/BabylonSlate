@@ -8,11 +8,12 @@
 import { classGraphComponentFromHeaderRow, classHeaderComponentRow, codeSourcePathFor, ENGINE_VERSION, type SerializedComponent } from "@haptic/core";
 import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
 import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, codeBaseTicksOnPause, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
-import { camelCaseName, pinFieldName } from "@haptic/scripting";
+import { camelCaseName, collectLatentFunctions, isLatentInterfaceMethod, latentSourcesFromSerializedGraph, NodeRegistry, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
 import { codeComponentMembers } from "./component-graph-members";
 import { mergedPrefabComponentsForClass } from "./prefab-instance-sync";
+import { classGraphFromHeaderPayload } from "./logic-graph-document";
 import { codeInterfaceCatalog, codeInterfaceFunctions, codeInterfaceIdentifier } from "./code-interfaces";
 
 export const HAPTIC_DTS_FILE = "haptic.d.ts";
@@ -95,7 +96,8 @@ export interface CodeIdeGraphClass {
 export interface CodeIdeInterface {
   /** Its name as Code writes it (`codeInterfaceIdentifier`). */
   name: string;
-  functions: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[] }>;
+  /** `mayWait`: an implementation in the project waits, so a call can give a Promise. */
+  functions: ReadonlyArray<{ name: string; inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; mayWait?: boolean }>;
 }
 
 /** Every engine base's members (inherited ones included, as `codeBaseMembersFor` gives them), by base id. */
@@ -452,12 +454,12 @@ function enumStructureDeclarations(input: CodeIdeTypesInput): string[] {
   ];
 }
 
-/** A graph function's or interface function's parameters and result, as Code calls it. */
-function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean }): string {
+/** A graph function's or interface function's parameters and result, as Code calls it. `mayWait`: whether it waits depends on the object. */
+function functionSignature(fn: { inputs: readonly CodeIdeGraphValue[]; outputs: readonly CodeIdeGraphValue[]; async?: boolean; mayWait?: boolean }): string {
   const params = fn.inputs.map((pin) => `${pinFieldName(pin.name)}: ${graphValueType(pin)}`).join(", ");
   const result = fn.outputs.length === 0 ? "void" : fn.outputs.length === 1 ? graphValueType(fn.outputs[0]!)
     : `{ ${fn.outputs.map((pin) => `${camelCaseName(pin.name)}: ${graphValueType(pin)}`).join("; ")} }`;
-  return `(${params}): ${fn.async ? `Promise<${result}>` : result}`;
+  return `(${params}): ${fn.async ? `Promise<${result}>` : fn.mayWait ? `${result} | Promise<${result}>` : result}`;
 }
 
 /**
@@ -708,8 +710,16 @@ export function codeIdeLibraries(assets: ReadonlyArray<ClassAssetRef>): string[]
 
 /** The Script Interfaces of `assets`, from their saved headers (`codeInterfaceCatalog`). */
 export function codeIdeInterfaces(assets: ReadonlyArray<ClassAssetRef>): CodeIdeInterface[] {
+  const classes = assets.filter((asset) => asset.header.type === "Class" || asset.header.type === "Code");
+  const parents = new Map(classes.map((asset) => [classIdFromClassAsset(asset), asset.header.parentClass ?? null] as const));
+  // A header says which functions wait and holds no nodes, so the analysis needs no catalog.
+  const waiting = collectLatentFunctions(classes.flatMap((asset) => latentSourcesFromSerializedGraph(classIdFromClassAsset(asset), classGraphFromHeaderPayload(asset.header.payload))),
+    new NodeRegistry(), (id) => parents.get(id) ?? null);
   return codeInterfaceCatalog(assets).map((iface) => ({
     name: codeInterfaceIdentifier(iface.name),
-    functions: [...codeInterfaceFunctions([iface]).values()].map((fn) => ({ name: fn.method.name, inputs: fn.inputs, outputs: fn.outputs })),
+    functions: [...codeInterfaceFunctions([iface]).values()].map((fn) => ({
+      name: fn.method.name, inputs: fn.inputs, outputs: fn.outputs,
+      ...(isLatentInterfaceMethod({ interfaceGuid: iface.guid, methodId: fn.method.id, method: fn.method.name }, waiting) ? { mayWait: true } : {}),
+    })),
   }));
 }

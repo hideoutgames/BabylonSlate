@@ -19,6 +19,9 @@ import {
   normalizeIntSwitchCases,
   normalizeStringSwitchCases,
   isLatentFunctionKey,
+  isLatentInterfaceMethod,
+  CALL_INTERFACE,
+  calledInterfaceMethod,
   drawsAsLatent,
   firstEnumMember,
   typedValueSlotOfPinType,
@@ -261,6 +264,7 @@ export function hydrateSerializedGraphForEditor(
     parentOf,
   });
   const callIsLatent = (data: Record<string, unknown>, typeId: string) => {
+    if (typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(data), latentFunctions);
     if (typeId !== "functions.call") return false;
     const classId =
       typeof data.classId === "string" && data.classId.trim()
@@ -492,7 +496,9 @@ function withVisualMeta(
   // A Call of a Pure function is pure and never waits.
   const pureCall = call && data.pure === true;
   const latent =
-    def?.latent === true || (call && callLatent && !pureCall);
+    def?.latent === true || (callLatent && !pureCall);
+  // Whether either kind of call waits depends on what it calls, so a saved answer is never kept.
+  const waitsAsCalled = call || typeId === CALL_INTERFACE;
   const next: Record<string, unknown> = {
     ...data,
     __nodeType:
@@ -500,7 +506,7 @@ function withVisualMeta(
     __category:
       typeof data.__category === "string" ? data.__category : def?.category,
     __pure: call ? pureCall : (data.__pure ?? def?.pure ?? false),
-    __latent: call ? latent : (data.__latent ?? drawsAsLatent(def)),
+    __latent: waitsAsCalled ? latent : (data.__latent ?? drawsAsLatent(def)),
   };
   if (def?.editorOnly === true) {
     next.__editorOnly = true;
