@@ -976,6 +976,7 @@ export function TreeView({
                 aria-selected={selected}
                 aria-expanded={node.hasChildren ? node.expanded : undefined}
                 data-testid={`tree-row-${node.id}`}
+                data-row-id={node.id}
                 data-depth={node.depth}
                 data-drop-target={dropInto ? "true" : undefined}
                 data-drop-before={dropBefore ? "true" : undefined}

@@ -940,7 +940,8 @@ function ContentBrowserWorkspaceBody({
   const searchRef = useRef<HTMLInputElement>(null);
   // The Open Documentation click on an asset opens its asset type's page.
   useDocumentationGesture(workspaceRef, (element) => {
-    const guid = element.closest("[data-asset-guid]")?.getAttribute("data-asset-guid");
+    const rowId = element.closest("[data-row-id]")?.getAttribute("data-row-id");
+    const guid = rowId ? browserRows.find((row) => row.id === rowId)?.guid : element.closest("[data-asset-guid]")?.getAttribute("data-asset-guid");
     const type = guid ? assetRegistry?.getByGuid(guid)?.header.type : undefined;
     return type ? { kind: "assetType", type } : null;
   });

@@ -14,7 +14,7 @@ import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultPluginSettings, createExtensionSettings, encodeAssetDocument, normalizeExtensionContributions, projectContentRoot } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
-import { createThumbnailVersionStore, TREE_ROW_HEIGHT, type ThumbnailVersionStore } from "@haptic/editor-kit";
+import { createThumbnailVersionStore, DocumentationContext, TREE_ROW_HEIGHT, type DocumentationHost, type ThumbnailVersionStore } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { KeybindProvider } from "../context/keybind-context";
@@ -1302,6 +1302,25 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(field, { key: "Escape" });
     expect(screen.queryByTestId(`content-item-rename-${asset.path}`)).toBeNull();
     expect(renameAsset).not.toHaveBeenCalled();
+  });
+
+  it("opens the page of an asset's type from a documentation click on its tile or its row in the folder tree, and none from a folder's", () => {
+    installRegistry([texture(0)]);
+    const open = vi.fn();
+    const host: DocumentationHost = {
+      canOpen: () => true, open, gesture: (event) => event.altKey ? {} : null, selectionKey: () => null, nodeSummary: () => undefined, pinDescription: () => undefined,
+    };
+    render(<DocumentationContext.Provider value={host}><ContentBrowserWorkspace /></DocumentationContext.Provider>);
+    const altClick = (element: Element) => {
+      fireEvent.pointerDown(element, { button: 0, altKey: true });
+      fireEvent.click(element, { button: 0, altKey: true });
+    };
+    altClick(screen.getByTestId(`content-item-${texture(0).path}`));
+    const tree = within(screen.getByTestId("content-browser-folder-tree"));
+    altClick(tree.getByText("tex-0"));
+    expect(open.mock.calls.map(([target]) => target)).toEqual([{ kind: "assetType", type: "Texture" }, { kind: "assetType", type: "Texture" }]);
+    altClick(tree.getAllByRole("treeitem")[0]!);
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("opens New Asset from its key with the focus outside, only while the Content Browser shows", async () => {
