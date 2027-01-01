@@ -1040,18 +1040,26 @@ describe("createPlayMesh", () => {
     // Possessing the slot looks through the actor's first Camera component.
     applyPossessCamera(scene, binding, 0);
     expect(scene.activeCamera).toBe(wide);
+    // A Camera component's own Possess looks through that component.
+    applyPossessCamera(scene, binding, 0, "detail");
+    expect(scene.activeCamera).toBe(detail);
     const visual = binding.meshes.get(0);
     const updated = { ...command, parts: command.parts!.map(p => p.componentId === "lamp" ? { ...p, light: { ...p.light!, intensity: 4 } } : p) };
     applyAssignMesh(scene, binding, updated);
     expect(binding.meshes.get(0)).toBe(visual);
     expect(lamp.intensity).toBe(4);
-    expect(scene.activeCamera).toBe(wide);
+    expect(scene.activeCamera).toBe(detail);
 
     applyAssignMesh(scene, binding, { ...updated, parts: updated.parts.filter(p => p.componentId !== "fill") });
     await binding.slotAnimLoads?.get(0);
     expect(fill.isDisposed()).toBe(true);
     expect(scene.lights.filter(light => light.name.startsWith("authoredLight:"))).toHaveLength(1);
     expect(scene.cameras.filter(camera => camera.name.startsWith("authoredCamera:"))).toHaveLength(2);
+    // The rebuilt visual brought its own cameras: still the chosen component's, until the actor loses it.
+    expect(scene.activeCamera?.name).toBe("authoredCamera:0|detail");
+    applyAssignMesh(scene, binding, { ...updated, parts: updated.parts.filter(p => p.componentId !== "fill" && p.componentId !== "detail") });
+    await binding.slotAnimLoads?.get(0);
+    expect(scene.activeCamera?.name).toBe("authoredCamera:0");
     retirePlaySlot(binding, 0);
     expect(scene.lights.filter(light => light.name.startsWith("authoredLight:"))).toEqual([]);
     expect(scene.cameras.filter(camera => camera.name.startsWith("authoredCamera:"))).toEqual([]);

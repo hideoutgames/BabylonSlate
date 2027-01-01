@@ -1,4 +1,4 @@
-import { assetTypeLabel, formatMemberName, type ProjectStorage, holdsSearchWords, searchWords } from "@haptic/core";
+import { assetTypeLabel, classIdForAssetPath, formatMemberName, isClassAssetType, type ProjectStorage, holdsSearchWords, searchWords } from "@haptic/core";
 import { readStoredAssetDocument, type AssetDocument } from "./asset-document";
 import type { BlobStore } from "./blob-store";
 import { isExtensionGeneratedRootId } from "./content-root";
@@ -54,6 +54,10 @@ export interface SearchEntry {
   kind: SearchEntryKind;
   label: string;
   description?: string;
+  /** The Class the row names, with its id, where that is another text than its name. */
+  tooltip?: string;
+  /** The Class of an actor's row, or the parent of a Class's. */
+  ofClass?: string;
   keywords: string[];
   target: SearchOpenTarget;
   sourceGuid?: string;
@@ -105,6 +109,8 @@ export class ProjectSearchIndex {
   private readonly extensionAssetTypeTitle: ((type: string) => string | undefined) | undefined;
   private readonly limit: number;
   private records: SearchRecord[] = [];
+  /** The project's Classes by their ids, each under its asset's name; the first file of a shared id wins. */
+  private classNames: ReadonlyMap<string, string> = new Map();
   private rebuildRevision = 0;
   private currentScript: ProjectSearchRebuildOptions["currentScript"];
 
@@ -162,6 +168,12 @@ export class ProjectSearchIndex {
     checkCurrent();
     let sliceStarted = performance.now();
     const assets = registry.list();
+    const classNames = new Map<string, string>();
+    for (const asset of assets) {
+      const classId = isClassAssetType(asset.header.type) ? classIdForAssetPath(asset.path) : "";
+      if (classId && !classNames.has(classId)) classNames.set(classId, asset.header.name);
+    }
+    snapshot.classNames = classNames;
     // Reads run ahead of the asset being indexed, but entries are still added
     // one asset at a time in registry order.
     const reads = new Map<IndexedAsset, Promise<AssetDocument>>();
@@ -227,6 +239,10 @@ export class ProjectSearchIndex {
     return hits;
   }
 
+  private className(classId: string): string {
+    return this.classNames.get(classId) ?? this.classLabel(classId);
+  }
+
   /** `matched`: the part of the description a query finds, where some of it only says where the row is. */
   private add(entry: SearchEntry, matched = entry.description): void {
     this.records.push(searchRecord(entry, matched));
@@ -282,17 +298,21 @@ export class ProjectSearchIndex {
     });
 
     if (header.type !== "Class") return;
+    const classId = classIdForAssetPath(path);
     this.add({
-      id: `class:${header.name}`,
+      // By guid: two folders may hold Classes of one name.
+      id: `class:${header.guid}`,
       kind: "class",
       label: header.name,
       description: header.parentClass
-        ? `extends ${this.classLabel(header.parentClass)}`
+        ? `extends ${this.className(header.parentClass)}`
         : "Class",
+      ...(header.name === classId ? {} : { tooltip: `${header.name} (${classId})` }),
+      ...(header.parentClass ? { ofClass: header.parentClass } : {}),
       keywords: [header.parentClass ?? "", path, header.guid],
       target: {
         kind: "class",
-        classId: header.name,
+        classId,
         path,
         guid: header.guid,
       },
@@ -402,12 +422,15 @@ export class ProjectSearchIndex {
       const actorId = stringField(actor.id);
       if (!actorId) continue;
       const name = stringField(actor.name) || actorId;
-      const classId = stringField(actor.classId);
+      const classId = stringField(actor.classId) || "Actor";
+      const className = this.className(classId);
       this.add({
         id: `actor:${asset.header.guid}:${actorId}`,
         kind: "actor",
         label: name,
-        description: `${this.classLabel(classId || "Actor")}, ${asset.path}`,
+        description: `${className}, ${asset.path}`,
+        ...(className === classId ? {} : { tooltip: `${className} (${classId})` }),
+        ofClass: classId,
         keywords: [actorId, classId, asset.path, asset.header.name],
         target: {
           kind: "scene-actor",

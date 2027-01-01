@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Default on. The bar takes no input, so off it looks the same, and **Set Value** and its events still work. |
+| Enabled | Default on. The bar takes no input, so off only its **Disabled Material** shows, where it has one, and **Set Value** and its events still work. |
 | Width, Height | Size of the bar in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 1. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. Their variables are **Minimum** and **Maximum**. |
 | Step | Snaps the value to multiples of this amount from Min. 0, the default, is continuous. |
@@ -24,6 +24,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background, Track and Fill Material | Replace the default look of the body, the rail and the filled part. A [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Background, Track and Fill Texture | The same, using a Texture. A Material wins when both are set. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off, or **Is Enabled** of a [2D Button](2d-button.md) that holds it: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. The rail and the filled part keep their looks. |
 
 ## Notes
 

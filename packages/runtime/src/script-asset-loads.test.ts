@@ -44,8 +44,8 @@ async function hudRuntime(ready: readonly string[] = []) {
     assetGuid: "panel-owner", classId: "PanelOwner", parentClassId: "SceneLayerActor", anchors: [],
     source: [
       'const pp = (ctx) => ctx.getComponentById(ctx.self, "pp");',
-      'export function set(ctx) { ctx.setVariableOn(pp(ctx), "materialGuid", ctx.args.material); }',
-      'export function read(ctx) { ctx.setVariable("readBack", ctx.getVariableFrom(pp(ctx), "materialGuid")); }',
+      'export function set(ctx) { ctx.$setVariableOn(pp(ctx), "materialGuid", ctx.args.material); }',
+      'export function read(ctx) { ctx.$setVariable("readBack", ctx.$getVariableFrom(pp(ctx), "materialGuid")); }',
     ].join("\n"),
     entryPoints: ["set", "read"].map((name) => ({ name, event: name, isAsync: false })),
   }]);
@@ -205,7 +205,7 @@ describe("Set Sprite with a Texture converted by Convert to Sprite", () => {
     });
     await runtime.loadScripts([{
       assetGuid: "hero-class", classId: "Hero", parentClassId: "Actor", anchors: [],
-      source: 'export function show(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "sprite"), "assetGuid", ctx.convertTextureToSprite(ctx.args.texture)); }',
+      source: 'export function show(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "sprite"), "assetGuid", ctx.convertTextureToSprite(ctx.args.texture)); }',
       entryPoints: [{ name: "show", event: "show", isAsync: false }],
     }]);
     runtime.setAssetLoadStates(["idle", ...ready].map((guid) => ({ guid, state: "ready" as const })));
@@ -319,7 +319,7 @@ async function slotRuntime() {
     assetGuid: "hero-class", classId: "Hero", parentClassId: "Actor", anchors: [],
     source: [
       'const graph = (ctx) => ctx.getComponentById(ctx.self, "anim");',
-      'export function play(ctx) { ctx.setVariable("handle", ctx.playSlotAnimation(graph(ctx), ctx.args.clip, "", 0, 0.1, 1, 1, 0)); }',
+      'export function play(ctx) { ctx.$setVariable("handle", ctx.playSlotAnimation(graph(ctx), ctx.args.clip, "", 0, 0.1, 1, 1, 0)); }',
       'export function stop(ctx) { ctx.stopSlotAnimation(graph(ctx), "", 0); }',
     ].join("\n"),
     entryPoints: ["play", "stop"].map((name) => ({ name, event: name, isAsync: false })),
@@ -443,11 +443,11 @@ describe("on-demand loads outside Set Variable", () => {
     const decal = new ActorComponent({ classId: "DecalComponent", guid: "decal" });
     actor.attachComponent(decal);
     const ctx = scripts.createContext(actor, 0, 0);
-    ctx.setVariableOn(decal, "materialGuid", "decal-mat");
-    ctx.setVariableOn(decal, "materialGuid", "mat-b");
-    ctx.setVariableOn(decal, "materialGuid", "decal-mat");
+    ctx.$setVariableOn(decal, "materialGuid", "decal-mat");
+    ctx.$setVariableOn(decal, "materialGuid", "mat-b");
+    ctx.$setVariableOn(decal, "materialGuid", "decal-mat");
     node = "other-node";
-    ctx.setVariableOn(decal, "materialGuid", "mat-b");
+    ctx.$setVariableOn(decal, "materialGuid", "mat-b");
     expect(reports.map((report) => [report.severity, report.code, report.location?.nodeId, report.message.split(";")[0]])).toEqual([
       ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Splat" is Soft (Load on Demand) and was not loaded with this Class'],
       ["warning", "runtime.assetLoadOnDemand", "set-node", 'Material "Other" is Soft (Load on Demand) and was not loaded with this Class'],

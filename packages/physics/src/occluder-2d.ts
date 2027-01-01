@@ -1,6 +1,6 @@
 import { rotateQuatVec } from "./collider-bake";
 import type { ColliderLocalTransform } from "./collider-bake";
-import type { ColliderShape, ColliderShape2D } from "./types";
+import type { BodyColliderShape, ColliderShape2D } from "./types";
 
 /**
  * A 2D light's shadow caster outline: flat XY pairs, `closed` for a solid shape (box, circle, capsule, polygon,
@@ -17,7 +17,7 @@ export type Occluder2DShape = {
 const ROUND_SEGMENTS = 16;
 
 /** A 2D collider shape's outline in its own frame; null for a 3D or degenerate shape. */
-export function colliderShapeOutline2D(shape: ColliderShape): Occluder2DShape | null {
+export function colliderShapeOutline2D(shape: BodyColliderShape): Occluder2DShape | null {
   switch (shape.kind) {
     case "box2d": {
       const { x, y } = shape.halfExtents;

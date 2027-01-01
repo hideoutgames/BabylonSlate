@@ -27,6 +27,7 @@ import { componentValueOptions, isComponentValueOption,
   formatValue,
   normalizeQuat,
   type TweenValueType,
+  classVariableNameOf,
 } from "@haptic/core";
 import {
   Actor,
@@ -45,13 +46,14 @@ import {
   writeObservedRotation,
   writeObservedScale,
   writeObservedTransform,
+  TimelineObject,
   type InterfaceDispatchTarget,
 } from "@haptic/object-model";
 import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
-import { createUnavailableEditorDataApi } from "@haptic/scripting";
+import { createUnavailableEditorDataApi, TICK_EVENTS } from "@haptic/scripting";
 import { actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid } from "./actor-world-transform";
-import { shareValue } from "./code-values";
+import { scriptValue, shareValue } from "./code-values";
 import { RuntimeDataCatalog } from "./data-catalog";
 import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { copyPlainData } from "./plain-data";
@@ -66,6 +68,7 @@ import type {
   ScreenProjection,
   ScriptContext,
   ScriptExtras,
+  VariableStore,
 } from "./script-context-types";
 import type { ScriptDebugTrace } from "./script-debug";
 import { EventDelegate, DISPATCHER_MAX_DEPTH, type DispatcherBindings } from "./script-dispatchers";
@@ -94,7 +97,7 @@ import type { ScriptMaterialOwnership } from "./script-material-ownership";
 import type { ScriptAssetLoads } from "./script-asset-loads";
 import { callOnceSpawned } from "./spawn-calls";
 import type { ParticleEffectRequest } from "./runtime-particle-effects";
-import { LatentCallAborted, RuntimeContinuationCancelled } from "./simulation-waits";
+import { endsCaller, LatentCallAborted, RuntimeContinuationCancelled, scriptRuns, startedWithin } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { tweenOwnerAlive } from "./tween-runtime";
 import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue, unsupportedTweenTargetMessage } from "./tween-targets";
@@ -104,7 +107,7 @@ const UNAVAILABLE_EDITOR_DATA = createUnavailableEditorDataApi();
 /** Behaviour Tree hooks of a context without a Behaviour Tree run: they do nothing and read nothing. */
 const NO_BT_HOOK = (): undefined => undefined;
 /** The arguments of a call that passes none: shared, so nothing may write to it. */
-const NO_ARGS: Record<string, unknown> = Object.freeze({});
+const NO_ARGS: Record<string, unknown> = Object.freeze(Object.create(null) as Record<string, unknown>);
 const NO_GAMEPAD_CONNECTIONS: NonNullable<ScriptContext["gamepadConnections"]> = Object.freeze([]);
 /** Device reads with nothing to report. */
 const NO_PRESSED_KEYS: readonly InputKey[] = Object.freeze([]);
@@ -159,6 +162,13 @@ export interface ScriptContextHost extends ComponentFunctionHost {
     callerOwner?: EngineObject | null,
   ): PooledScriptContext;
   releaseContext(ctx: PooledScriptContext): void;
+  /**
+   * The key of the variable called `name` that `object`'s Class, or a parent, declares, or the Animation Graph of an
+   * Animation Graph component; null, reported once where the script runs, for a name that is none.
+   */
+  variableKeyNamed(object: VariableStore, name: string): string | null;
+  /** `values`, by the names of Class `classId`'s variables, by their keys; a name that is none is left out, and reported once when the Class is loaded. */
+  variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): { values: Record<string, unknown>; checkLater?: () => void };
   /** Call Global <Name> (`ScriptHost.dispatchGlobalEvent`): every receiver of Global Event `guid`, in the caller's frame. */
   dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void;
   /** A function Code passed for an Event (`ScriptHost.invokeCodeDelegate`): runs with `values` as a call on its object. */
@@ -218,7 +228,7 @@ const NUMERIC_VARIABLE_TYPES: ReadonlySet<string> = new Set(["int", "float", "ve
  * prototype, shared by every context of the host, and the prototype inherits the host-lifetime members
  * (`host.hostMembers`). Building a context therefore allocates no function, however many members a context has.
  *
- * A method reads the call from `this`, so it must be called on its context (`ctx.getVariable(name)`), as compiled
+ * A method reads the call from `this`, so it must be called on its context (`ctx.$getVariable(key)`), as compiled
  * graphs do; taken off the context and called bare, it throws. `CallMethods` and `CallValueKey` together must cover
  * every `ScriptContext` member that is not a `HostContextKey`: a member missing from both fails to compile here.
  */
@@ -270,12 +280,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
   /** Reports the value that keeps a tween from starting: a Duration that is no number, else an A or B it cannot tween. */
   const reportTweenValues = (type: TweenValueType, a: unknown, b: unknown, duration: unknown): void => {
     if (!Number.isFinite(duration)) {
-      reportBadValue("tween.invalid_value", `Tween cancelled: its Duration is ${String(duration)}, not a number of seconds.`);
+      reportBadValue("tween.invalid_value", `Tween not started: its Duration is ${String(duration)}, not a number of seconds.`);
       return;
     }
     for (const [name, value] of [["A", a], ["B", b]] as const) {
       if (cloneTweenValue(type, value) !== null) continue;
-      reportBadValue("tween.invalid_value", `Tween cancelled: its ${name} is ${formatValue(value)}, which it cannot tween.`);
+      reportBadValue("tween.invalid_value", `Tween not started: its ${name} is ${formatValue(value)}, which it cannot tween.`);
       return;
     }
   };
@@ -329,6 +339,17 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       if (owner?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
       return result;
     });
+  };
+  /** Whether a script's copy of a shared default goes into what is kept under `key`: a Class variable, no property of the engine. */
+  const storedCopies = (key: string): boolean => classVariableNameOf(key) !== null;
+  /** Spawns with `values` by variable names; names a Class only has to prove once it is loaded are checked after the spawn. */
+  const spawnedByName = <T>(classId: string, values: Readonly<Record<string, unknown>> | undefined, spawn: (byKey?: Record<string, unknown>) => T | Promise<T>): T | Promise<T> => {
+    if (!values) return spawn();
+    const named = host.variablesByKey(String(classId), values), actor = spawn(named.values);
+    if (!named.checkLater) return actor;
+    if (actor instanceof Promise) return actor.then((result) => { named.checkLater!(); return result; });
+    named.checkLater();
+    return actor;
   };
   const screenProjection = (hit: ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>> | undefined): ScreenProjection => ({
     hit: hit?.hit === true,
@@ -449,9 +470,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               );
             },
             (error) => {
-              // A wait that was replaced, or that Stop ended, ends the caller's graph too:
-              // continuing would run the nodes after the Call at once, with default outputs.
-              if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed") throw error;
+              if (endsCaller(error)) throw error;
               if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
               handleFunctionError(error, receiver, callerExtras);
               return runFunctionChain(
@@ -579,7 +598,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     self: ScriptContext["self"] = null;
     deltaSeconds = 0;
     tickIndex = 0;
-    debugTrace: ScriptContext["debugTrace"] = null;
     commandArgs: ScriptContext["commandArgs"] = NO_ARGS;
     /** The instance whose variables the call reads: `self`, or an Animation Graph's component. */
     #store: NonNullable<ScriptExtras["variableStore"]> | EngineObject | null = null;
@@ -616,9 +634,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.self = self;
       this.deltaSeconds = deltaSeconds;
       this.tickIndex = tickIndex;
-      // The instance is `self`, except for an Animation Graph's scripts, which run on the actor
-      // while the graph's instance is its component (the variable store).
-      this.debugTrace = host.debugTraceFor(store);
       this.commandArgs = commandArgs;
       this.#store = store;
       if (store instanceof EngineObject) {
@@ -633,11 +648,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.#flowNamespace = flowNamespace;
     }
 
+    /**
+     * Read anew by a run that waited. The instance is `self`, except for an Animation Graph's scripts, which run on the
+     * actor while the graph's instance is its component (the variable store).
+     */
+    get debugTrace(): ScriptContext["debugTrace"] {
+      return this.#store === null ? null : host.debugTraceFor(this.#store);
+    }
+
     release(): void {
       this.self = null;
       this.deltaSeconds = 0;
       this.tickIndex = 0;
-      this.debugTrace = null;
       this.commandArgs = NO_ARGS;
       this.#store = null;
       this.#directGetVars = null;
@@ -666,7 +688,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       /** The value a variable holds, as Get reads it, still owned by the variable alone (see `readVariableFrom`). */
       const readStoredVariable = (object: EngineObject | null | undefined, name: string): unknown => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "access", classVariableNameOf(name) ?? name, object);
           return null;
         }
         // A size Scene Layer layout gave the component (a Fill slot, the cell clamp, a stretch anchor) reads authored.
@@ -707,9 +729,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (object instanceof ActorComponent) {
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
-          const value = object.getVariable(name);
+          // A collider on a preset keeps what the preset had when it was set to it; physics takes what it has now.
+          const layers = name === "layer" || name === "mask" || name === "overlapMask";
+          const value = (layers ? services.collisionPresetOf?.(object)?.[name] : undefined) ?? object.getVariable(name);
           // Never set, it reads its class default; what a script wrote reads back as written.
-          return value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          const held = value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          // Layer bits read as the bitwise nodes give them: every layer is -1, not the unsigned number that is stored.
+          return layers && typeof held === "number" ? held | 0 : held;
         }
         return object?.getVariable(name);
       };
@@ -717,7 +743,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => shareValue(readStoredVariable(object, name));
       const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, written: unknown): void => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "set", classVariableNameOf(name) ?? name, object);
           return;
         }
         if (refusesNumber(object, name, written) || refusesOption(object, name, written)) return;
@@ -803,8 +829,37 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const extras = this.#extras;
           if (extras?.commandResult) Object.assign(extras.commandResult, { success: Boolean(success), output: String(output) });
         },
-        // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
         getVariable(name) {
+          const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
+          if (key === null) return undefined;
+          return scriptValue(this.$getVariable(key), () => storedCopies(key) ? { set: (own) => { this.$setVariable(key, own); } } : null);
+        },
+        setVariable(name, value) {
+          const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
+          if (key !== null) this.$setVariable(key, value);
+        },
+        getVariableFrom(object, name) {
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          if (!object || key === null) return undefined;
+          return scriptValue(this.$getVariableFrom(object, key), () => storedCopies(key) ? { set: (own) => { object.setVariable(key, own); } } : null);
+        },
+        setVariableOn(object, name, value) {
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          if (key !== null) this.$setVariableOn(object, key, value);
+        },
+        variableReference(target, name, implicitSelf = false) {
+          const object = implicitSelf ? this.#store : target;
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          return key === null ? null : this.$variableReference(target, key, implicitSelf);
+        },
+        spawnActorAsync(classId, transform, values) {
+          return spawnedByName(classId, values, (byKey) => this.$spawnActorAsync(classId, transform, byKey));
+        },
+        beginDeferredSpawnActorAsync(classId, transform, values) {
+          return spawnedByName(classId, values, (byKey) => this.$beginDeferredSpawnActorAsync(classId, transform, byKey));
+        },
+        // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
+        $getVariable(name) {
           if (name !== "layerCamera") {
             const direct = this.#directGetVars;
             if (direct !== null) return direct.get(name);
@@ -815,11 +870,20 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return store instanceof EngineObject && !store.variables.has(name)
             ? readVariableFrom(store, name) : store?.getVariable(name);
         },
-        keepVariable(name) {
-          const value = this.getVariable(name);
+        $runs: scriptRuns,
+        $chainEndsAlone(error, run) {
+          if (!(error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered"))) return false;
+          return (error.replacedBy === undefined || startedWithin(error.replacedBy, run)) && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false;
+        },
+        $chainFailed(error) {
+          host.reportLatentError(error, this.self);
+          return error instanceof Error && error.name === "AbortError" ? error : new RuntimeContinuationCancelled("chainFailed");
+        },
+        $keepVariable(name) {
+          const value = this.$getVariable(name);
           return (this.#store as { heldByCode?: boolean } | null)?.heldByCode ? shareValue(value) : value;
         },
-        variableReference(target, name, implicitSelf = false) {
+        $variableReference(target, name, implicitSelf = false) {
           const store = this.#store, contextOwner = this.#owner, callerSelf = this.self;
           const object = implicitSelf ? store : target;
           if (!object || typeof name !== "string" || !name ||
@@ -839,18 +903,17 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         tweenValue(reference, type, a, b, duration, curve) {
           const contextOwner = this.#owner;
-          if (!reference) return Promise.resolve(false);
-          reportTweenValues(type, a, b, duration);
+          if (reference) reportTweenValues(type, a, b, duration);
           if (!services.tween) return Promise.reject(new Error("Tween actions are unavailable in this script host."));
           return services.tween({ reference, type, a, b, duration, curve, owner: contextOwner }).then(completed =>
-            completed && tweenOwnerAlive(contextOwner) && tweenOwnerAlive(reference.owner) && services.isTweenSessionActive?.() !== false);
+            completed && tweenOwnerAlive(contextOwner) && services.isTweenSessionActive?.() !== false);
         },
         tweenProperty(target, property, type, a, b, duration, curve, space) {
           const reference = propertyTweenReference(target, property, type, space, services);
           if (!reference) reportUnsupportedTweenTarget(target, property);
           return this.tweenValue(reference, type, a, b, duration, curve);
         },
-        setVariable(name, value) {
+        $setVariable(name, value) {
           if (name !== "parentId") {
             const direct = this.#directSetVars;
             if (direct !== null) {
@@ -867,10 +930,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           }
           store?.setVariable(name, value);
         },
-        getVariableFrom(object, name, keeps = true) {
+        $getVariableFrom(object, name, keeps = true) {
           return keeps ? readVariableFrom(object, name) : readStoredVariable(object, name);
         },
-        setVariableOn(object, name, value) {
+        $setVariableOn(object, name, value) {
           writeVariableOnFor(this.self, object, name, value);
         },
         async setMeshMaterialAsync(component, materialGuid) {
@@ -878,13 +941,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const target = asActorComponent(component);
           if (!target || (target.classId !== "MeshComponent" && target.classId !== "DynamicRuntimeMeshComponent") ||
             (!host.canInvokeOwner(target) && !(await begunPlay(target)))) return null;
-          const version = host.materials.beginMaterialReplacement(target, "material");
+          const replacement = host.materials.beginMaterialReplacement(target, "material");
           const guid = typeof materialGuid === "string" ? materialGuid.trim() : "";
           let preload = "";
           try {
             if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, target);
-            if (self?.destroyed || !host.canInvokeOwner(target) || !host.materials.isMaterialReplacementCurrent(target, "material", version)) {
-              throw new LatentCallAborted("The material replacement was cancelled or superseded");
+            if (self?.destroyed || !host.canInvokeOwner(target) || replacement.by !== undefined) {
+              throw new LatentCallAborted("The material replacement was cancelled or superseded", replacement.by);
             }
             const material = this.setMeshMaterial(target, guid);
             host.materials.retainMaterialPreload(target, "material", { id: preload, guid });
@@ -899,13 +962,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (material instanceof MaterialObject && !host.canInvokeOwner(material)) await begunPlay(material);
           if (!host.materials.materialAvailable(material) || typeof name !== "string" || !name.trim()) return;
           const key = `texture:${name.trim()}`;
-          const version = host.materials.beginMaterialReplacement(material, key);
+          const replacement = host.materials.beginMaterialReplacement(material, key);
           const guid = typeof value === "string" ? value.trim() : "";
           let preload = "";
           try {
             if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, material instanceof MaterialObject ? material.component : self);
-            if (self?.destroyed || !host.materials.materialAvailable(material) || !host.materials.isMaterialReplacementCurrent(material, key, version)) {
-              throw new LatentCallAborted("The texture replacement was cancelled or superseded");
+            if (self?.destroyed || !host.materials.materialAvailable(material) || replacement.by !== undefined) {
+              throw new LatentCallAborted("The texture replacement was cancelled or superseded", replacement.by);
             }
             this.setMaterialTextureParameter(material, name, guid || null);
             host.materials.retainMaterialPreload(material, key, { id: preload, guid });
@@ -1065,8 +1128,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           Id: delegate instanceof EventDelegate ? services.timers?.set(this.#owner, delegate, time, looping, firstDelay) ?? 0 : 0,
         });
         },
-        callInterface(target, interfaceGuid, method, args) {
+        callInterface(target, interfaceGuid, method, args, waits = false) {
           const { deltaSeconds, tickIndex } = this;
+          const contextOwner = this.#owner;
           const registry = services.interfaceRegistry;
           if (!registry) return NO_ARGS;
           const callArgs = args ?? NO_ARGS;
@@ -1087,8 +1151,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               host.withInterfaceCaller({ deltaSeconds, tickIndex }, () => dispatchInterface(registry, receiver, String(interfaceGuid), String(method), given));
             });
           }
-          return host.withInterfaceCaller({ deltaSeconds, tickIndex }, () =>
+          const outputs = host.withInterfaceCaller({ deltaSeconds, tickIndex, waits }, () =>
             dispatchInterface(registry, dispatchTarget, String(interfaceGuid), String(method), callArgs));
+          if (!waits || !isThenable(outputs)) return outputs;
+          return outputs.then((late) => {
+            if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
+            return late;
+          });
         },
         getComponent(actor, classId) {
           const target = String(classId ?? "");
@@ -1166,12 +1235,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const { self } = this;
           return services.spawnActor?.(String(classId), transform, self) ?? null;
         },
-        spawnActorAsync(classId, transform, values) {
+        $spawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.spawnActorAsync) throw new Error("This host cannot prepare a cold actor; use a runtime with asset loading");
           return spawned(self, services.spawnActorAsync(String(classId), transform, self, values ? { values } : undefined));
         },
-        beginDeferredSpawnActorAsync(classId, transform, values) {
+        $beginDeferredSpawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.beginDeferredSpawnAsync) throw new Error("This host cannot defer an actor spawn");
           return spawned(self, services.beginDeferredSpawnAsync(String(classId), transform, self, values ? { values } : undefined));
@@ -1271,8 +1340,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           // Call Parent passes the parent class; resolve from there, never from self.
           const loaded = host.eventScriptsFor(classId.trim(), eventName, self);
           if (!loaded) return;
+          // A tick's Delta Seconds is the run's own, not one of the event's arguments: one connected to Call Parent goes with it.
+          const replaced = TICK_EVENTS.has(eventName) ? eventArgs?.deltaSeconds : undefined;
           host.dispatchEvent(
-            loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
+            loaded, eventName, self, typeof replaced === "number" ? replaced : deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
         },
         invokeParentFunction(parentClassId, functionName, fnArgs) {
@@ -1537,6 +1608,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             ...(position ? { location: position } : {}),
             pitch: Number.isFinite(multiplier) ? multiplier : 1,
           });
+        },
+        createTimelineClip(target, assetGuid, inputs) {
+          return target instanceof TimelineObject && !target.destroyed
+            ? services.createTimelineClip?.(target, String(assetGuid), inputs ?? {}, this.#owner) ?? null : null;
         },
         spawnParticlesAtLocation(system, location, rotation, scale, autoDestroy = true) {
           const { self } = this;

@@ -39,8 +39,8 @@ describe("a component a script adds", () => {
       classId: "Adder", parentClassId: overlay ? "SceneLayerActor" : "Actor", assetGuid: "adder-script", anchors: [],
       source: `export function begin(ctx) {
         const added = ctx.addComponent(ctx.self, ${JSON.stringify(classId)});
-        ctx.setVariable("read", ${JSON.stringify(names)}.map((name) => [name, ctx.getVariableFrom(added, name)]));
-        ctx.setVariable("stored", [...added.variables.keys()].length);
+        ctx.$setVariable("read", ${JSON.stringify(names)}.map((name) => [name, ctx.$getVariableFrom(added, name)]));
+        ctx.$setVariable("stored", [...added.variables.keys()].length);
       }`,
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
     }], "Adder");
@@ -50,7 +50,8 @@ describe("a component a script adds", () => {
       const read = new Map(adder.getVariable("read") as Array<[string, unknown]>);
       expect([...read].filter(([, value]) => value === undefined).map(([name]) => name)).toEqual([]);
       const editor = defaultComponentAuthoringProperties(classId, overlay ? "2d" : "3d", overlay ? "2d" : "3d");
-      for (const name of names) if (editor[name] !== undefined) expect([name, read.get(name)]).toEqual([name, editor[name]]);
+      // Every layer: stored as an unsigned number, and read as the bitwise nodes give it.
+      for (const name of names) if (editor[name] !== undefined) expect([name, read.get(name)]).toEqual([name, name === "mask" ? -1 : editor[name]]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();
@@ -78,14 +79,14 @@ describe("a component a script adds", () => {
       classId: "Adder", parentClassId: "Actor", assetGuid: "adder-script", anchors: [],
       source: `export function begin(ctx) {
         const [one, two] = ["DeformerComponent", "DeformerComponent"].map((name) => ctx.addComponent(ctx.self, name));
-        const read = (part, name) => ctx.getVariableFrom(part, name), offsets = read(one, "offsets");
+        const read = (part, name) => ctx.$getVariableFrom(part, name), offsets = read(one, "offsets");
         offsets[0] = 7;
         const untouched = [read(one, "offsets")[0], read(two, "offsets")[0]];
         const [body, other] = ["RigidBodyComponent", "RigidBodyComponent"].map((name) => ctx.addComponent(ctx.self, name));
-        ctx.setVariableOn(body, "mass", 4);
-        ctx.setVariableOn(body, "motionType", null);
-        ctx.setVariableOn(body, "gravityScale", undefined);
-        ctx.setVariable("read", [untouched, ["mass", "motionType", "gravityScale"].map((name) => [read(body, name), read(other, name)])]);
+        ctx.$setVariableOn(body, "mass", 4);
+        ctx.$setVariableOn(body, "motionType", null);
+        ctx.$setVariableOn(body, "gravityScale", undefined);
+        ctx.$setVariable("read", [untouched, ["mass", "motionType", "gravityScale"].map((name) => [read(body, name), read(other, name)])]);
       }`,
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
     }], "Adder");
@@ -131,7 +132,7 @@ describe("a component without its settings", () => {
       classId: "Tracer", parentClassId: "Actor", assetGuid: "tracer-script", anchors: [],
       source: `export function tick(ctx) {
         const hit = ctx.lineTrace({ x: -500, y: 0, z: 0 }, { x: 500, y: 0, z: 0 }, undefined, { drawDebug: false, ignoreSelf: false });
-        ctx.setVariable("hit", [hit.actor?.guid ?? null, Math.round(hit.location?.x ?? 0)]);
+        ctx.$setVariable("hit", [hit.actor?.guid ?? null, Math.round(hit.location?.x ?? 0)]);
       }`,
       entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
     }], "Tracer");

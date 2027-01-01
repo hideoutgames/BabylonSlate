@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { IDockviewPanelProps } from "dockview-react";
 import type { ReactNode } from "react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
-import { materialDocumentDiagnostics } from "../lib/material-diagnostics";
+import { materialDocumentDiagnostics, registryTextureExists } from "../lib/material-diagnostics";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { AssetRegistry, projectContentRoot } from "@haptic/assets";
@@ -23,7 +23,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
+import { ReadOnlyEditor, tryEveryCommand, whatEdits } from "../testing/try-every-command";
 
 const harness: {
   content: Record<string, unknown>;
@@ -385,6 +385,27 @@ describe("Material details panel", () => {
     fireEvent.blur(alpha!);
     expect(lastCommit().nodes.find((node) => node.id === "tint")?.properties.value).toEqual([0.1, 0.2, 0.3, 0.75]);
   });
+  it("gives a Static Switch Parameter a name and a Default Value to check, and no Type to change", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "wet", type: "param.staticSwitch", position: { x: 0, y: 0 }, properties: { name: "Wet" } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "wet";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    expect(screen.queryByTestId("property-parameterType")).toBeNull();
+    expect(screen.getByTestId("property-name")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("property-value"));
+    expect(lastCommit().nodes.find((node) => node.id === "wet")?.properties).toMatchObject({ name: "Wet", value: true });
+  });
+  it("lists a Static Switch that is given a value only the shader knows, before the Material is built", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "switch", type: "logic.staticSwitch", position: { x: 0, y: 0 }, properties: {} },
+      { id: "amount", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Amount", value: [1] } });
+    doc.edges.push({ id: "value", sourceNodeId: "amount", sourcePinId: "out", targetNodeId: "switch", targetPinId: "value" },
+      { id: "out", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" });
+    harness.content = doc as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.staticSwitch.value").getAttribute("data-severity")).toBe("error");
+  });
   it("marks a Float or Color parameter Per Instance, and offers it on no other node", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 1, 1, 1] } });
@@ -626,6 +647,54 @@ describe("Material details panel", () => {
     expect(lastCommit()).toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ id: "sample", properties: expect.objectContaining({ textureGuid: "rtt-1" }) })]) });
   });
 
+  it.each([["surface", true], ["landscape", true], ["decal", true], ["ui", false], ["postProcess", false]] as const)("offers Use Material Attributes on a %s Material: %s", (domain, offered) => {
+    harness.content = createDefaultMaterialDocument("Rock", domain) as unknown as Record<string, unknown>;
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const row = screen.queryByTestId("property-useMaterialAttributes");
+    expect(row !== null).toBe(offered);
+    if (!row) return;
+    fireEvent.click(row);
+    const { nodes, edges } = lastCommit(), made = nodes.find(({ type }) => type === "attributes.make")!;
+    expect(edges.filter(({ targetNodeId }) => targetNodeId === "output")).toMatchObject([{ sourceNodeId: made.id, targetPinId: "attributes" }]);
+    expect(edges.some(({ targetNodeId, targetPinId }) => targetNodeId === made.id && targetPinId === "baseColor")).toBe(true);
+  });
+
+  it("sets how a Blend Material Attributes blends the pixels' channels and the vertices'", async () => {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push({ id: "blend", type: "attributes.blend", position: { x: 0, y: 0 }, properties: {} });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "blend";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    for (const property of ["pixelBlend", "vertexBlend"]) {
+      const field = screen.getByTestId(`property-${property}`);
+      expect(field.textContent).toContain("Blend");
+      fireEvent.click(field);
+      const option = await screen.findByRole("option", { name: "Use B" });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+      expect(lastCommit().nodes.find((node) => node.id === "blend")!.properties[property]).toBe("useB");
+    }
+  });
+
+  it.each(["texture.sampleCube", "param.textureCube"])("offers cubes alone on a %s, and says what is wrong with a picture on one", async (type) => {
+    const doc = createDefaultMaterialDocument("Rock"), position = { x: 0, y: 0 };
+    doc.nodes.push({ id: "cube", type, position, properties: { name: "Sky", textureGuid: "tex-1", "default:direction": [0, 1, 0] } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "cube";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    fireEvent.click(screen.getByTestId("material-node-texture"));
+    expect(await screen.findByRole("heading", { name: "Pick Cube Texture" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Bark/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Capture Output/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("option", { name: /Studio Cube/ }));
+    expect(lastCommit().nodes.find((node) => node.id === "cube")?.properties.textureGuid).toBe("env-1");
+    const problems = (document: MaterialDocument) =>
+      materialDocumentDiagnostics({ material: document, materialFunction: null, instance: null }, { textureExists: registryTextureExists(assetRegistry) })
+        .filter(({ nodeId }) => nodeId === "cube").map(({ code }) => code);
+    expect(problems(doc)).toEqual(["material.missingTexture"]);
+    expect(problems(lastCommit())).toEqual([]);
+  });
+
   it.each([
     { nodeType: "texture.sample", picker: "texture", type: "Texture", guid: "tex-1", name: "Bark", property: "textureGuid" },
     { nodeType: "function.call", picker: "function", type: "MaterialFunction", guid: "function-1", name: "Blend", property: "functionGuid" },
@@ -708,6 +777,62 @@ describe("Material details panel", () => {
     view.unmount();
     render(<MaterialDetailsPanel {...panelProps} />);
     expect(await choose(1, "None")).toEqual({ components: "x" });
+  });
+
+  it("offers a transform the spaces its Material has, and keeps one it has not for its error to name", async () => {
+    const show = (domain: "surface" | "postProcess", properties: Record<string, unknown>) => {
+      const doc = createDefaultMaterialDocument("Rock", domain);
+      doc.nodes.push({ id: "turn", type: "space.transformVector", position: { x: 0, y: 0 }, properties });
+      harness.content = doc as unknown as Record<string, unknown>;
+      harness.selectedNodeId = "turn";
+      return render(<MaterialDetailsPanel {...panelProps} />);
+    };
+    const options = async (row: string) => {
+      fireEvent.click(screen.getByTestId(`property-${row}`));
+      return (await screen.findAllByRole("option")).map((option) => option.textContent);
+    };
+    let view = show("surface", {});
+    expect(await options("destination")).toEqual(["Tangent", "Local", "World", "View"]);
+    const local = screen.getByRole("option", { name: "Local" });
+    fireEvent.pointerDown(local, { pointerType: "mouse" });
+    fireEvent.click(local);
+    expect(lastCommit().nodes.find((node) => node.id === "turn")?.properties).toEqual({ destination: "local" });
+    view.unmount();
+    view = show("postProcess", {});
+    expect(await options("source")).toEqual(["Tangent", "World", "View"]);
+    view.unmount();
+    show("postProcess", {});
+    expect(await options("destination")).toEqual(["World", "View"]);
+  });
+
+  it("sets a noise's function, levels and tile, and a tile size only where it tiles", async () => {
+    const show = (type: string, properties: Record<string, unknown> = {}) => {
+      const doc = createDefaultMaterialDocument("Rock");
+      doc.nodes.push({ id: "noise", type, position: { x: 0, y: 0 }, properties });
+      harness.content = doc as unknown as Record<string, unknown>;
+      harness.selectedNodeId = "noise";
+      return render(<MaterialDetailsPanel {...panelProps} />);
+    };
+    const properties = () => lastCommit().nodes.find((node) => node.id === "noise")?.properties;
+    const type = (row: string, value: string) => { const field = screen.getByTestId(`property-${row}`); fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+    let view = show("noise.levels");
+    expect((screen.getByTestId("property-repeatSize") as HTMLInputElement).disabled).toBe(true);
+    // A typed number compiles once, where the edit ends.
+    type("levels", "3");
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(properties()).toEqual({ levels: 3 });
+    fireEvent.click(screen.getByTestId("property-turbulence"));
+    expect(properties()).toMatchObject({ turbulence: false });
+    view.unmount();
+    view = show("noise.vector", { tiling: true });
+    type("tileSize", "48");
+    expect(properties()).toEqual({ tiling: true, tileSize: 48 });
+    fireEvent.click(screen.getByTestId("property-function"));
+    const curl = await screen.findByRole("option", { name: "Perlin Curl" });
+    fireEvent.pointerDown(curl, { pointerType: "mouse" });
+    fireEvent.click(curl);
+    expect(properties()).toMatchObject({ function: "curl" });
+    view.unmount();
   });
 
   it("names Component Mask toggles X, Y, Z and W, as the other Vector nodes name components", () => {
@@ -911,7 +1036,7 @@ describe("Material Instance compiler results", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
     harness.kind = "material-instance";
     harness.content = document as unknown as Record<string, unknown>;
-    harness.instance = { document, status: "ready", parameters: [{ name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } }] };
+    harness.instance = { document, status: "ready", parameters: [{ name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } }], hidden: [] };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     const row = screen.getByTestId("material-diagnostic-materialInstance.unusedOverride");
     expect(row.getAttribute("data-severity")).toBe("warning");
@@ -922,7 +1047,7 @@ describe("Material Instance compiler results", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
     harness.kind = "material-instance";
     harness.content = document as unknown as Record<string, unknown>;
-    harness.instance = { document, status: "loading", parameters: [] };
+    harness.instance = { document, status: "loading", parameters: [], hidden: [] };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     expect(screen.getByText("No Issues")).toBeTruthy();
   });
@@ -939,13 +1064,18 @@ describe("Material function interface", () => {
     expect(screen.getByTestId("material-function-outputs")).toBeTruthy();
   });
 
-  it.each([["input", true], ["output", false]] as const)("lists Texture among the types of a new %s: %s", (list, offered) => {
+  it.each([["input", true], ["output", false]] as const)("lists Texture and Cube Texture among the types of a new %s: %s", (list, offered) => {
     harness.kind = "material-function";
     harness.content = createDefaultMaterialFunctionDocument("Tint") as unknown as Record<string, unknown>;
     render(<MaterialFunctionInterfacePanel {...panelProps} />);
     fireEvent.click(screen.getByTestId(`material-function-${list}-add`));
     expect(screen.getByRole("menuitem", { name: "Vector3" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Texture" }) !== null).toBe(offered);
+    for (const name of ["Texture", "Cube Texture"]) expect(screen.queryByRole("menuitem", { name }) !== null).toBe(offered);
+    // A function takes a surface and returns one.
+    expect(screen.getByRole("menuitem", { name: "Material Attributes" })).toBeTruthy();
+    if (!offered) return;
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cube Texture" }));
+    expect((harness.applyAssetDocumentChange.mock.lastCall![1] as { inputs: unknown[] }).inputs.at(-1)).toMatchObject({ type: "textureCube" });
   });
 
   it("refuses an input or output name another one in its list has", () => {
@@ -1459,4 +1589,18 @@ it("takes no edit of a read-only Material Function's pins, nor of a Material's p
   render(<ReadOnlyEditor><MaterialPreviewPanel {...panelProps} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);
+
+it("takes no edit of a read-only Material Instance's parent, overrides and preview", async () => {
+  const { MaterialInstanceDetailsPanel, MaterialInstancePreviewPanel } = await import("./material-instance-editor");
+  harness.kind = "material-instance";
+  harness.content = { parentGuid: "surface-1", overrides: { Roughness: { kind: "float", value: 0.25 }, Gone: { kind: "float", value: 1 } } };
+  harness.instance = { status: "ready", error: null, rootGuid: "surface-1", domain: "surface", document: harness.content, parameters: [
+    { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
+    { name: "Albedo", inherited: { kind: "texture", textureAssetGuid: null } },
+  ], hidden: [] };
+  const { readOnly, unreached } = await whatEdits(
+    () => <><MaterialInstanceDetailsPanel {...panelProps} /><MaterialInstancePreviewPanel {...panelProps} /></>,
+    () => harness.applyAssetDocumentChange.mock.calls.length, ["field: Roughness", "Reset Roughness", "Remove Unused", "choice: NoneClear reference", "Sphere"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

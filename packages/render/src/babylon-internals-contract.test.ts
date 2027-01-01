@@ -304,6 +304,13 @@ const INVENTORY: Record<string, Row[]> = {
   // Mirrors the cascade split and its view-space ends.
   "cascade-split.ts": [method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_viewSpaceFrustumsZ")],
   "context-lost-error.ts": [field("Engine", "_contextWasLost", "boolean"), referenced("Engine", "_gl")],
+  // Takes draws out of a rendering group's queues, and repeats `_renderParticles` for the systems it takes.
+  "covered-draws.ts": [
+    field("ObjectRenderer", "_renderingManager", "object"), field("RenderingManager", "_renderingGroups", "array"),
+    field("RenderingGroup", "_alphaTestSubMeshes", "object"), field("RenderingGroup", "_transparentSubMeshes", "object"),
+    field("RenderingGroup", "_particleSystems", "object"), field("RenderingGroup", "_empty", "boolean"),
+    method("RenderingGroup", "_renderParticles", 1), method("RenderingGroup", "_notifySceneObservers", 1), field("Engine", "_recordedDrawReferencesEpoch", "number"), field("Scene", "_activeParticles", "object"), field("Scene", "_activeMeshesFrozen", "boolean"),
+  ],
   "create-engine.ts": [
     field("Engine", "_contextWasLost", "boolean"), field("Engine", "_frameHandler", "number"), field("Engine", "_virtualScenes", "array"),
     field("Engine", "_windowIsBackground", "boolean"), method("Engine", "_renderViews"),
@@ -406,6 +413,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_drawWrappers", "array"), method("SubMesh", "_getDrawWrapper"), method("DrawWrapper", "setEffect"), field("DrawWrapper", "defines", "null"),
     referenced("Effect", "_refCount"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
+    field("AbstractMesh", "_masterMesh", "null"),
   ],
   "instance-uploads.ts": [
     field("AbstractMesh", "_masterMesh", "null"),
@@ -510,6 +518,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
     field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
+  "mesh-file-axes.ts": [field("AbstractMesh", "_masterMesh", "null")],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [
@@ -536,6 +545,10 @@ const INVENTORY: Record<string, Row[]> = {
     patched("NodeMaterial", "_createEffectForParticles", "the particle Effect is created in the material's shader language",
       ["particleSystem, this.shaderLanguage"]),
   ],
+  "draw-batch-world-block.ts": [
+    referenced("NodeMaterial", "_buildId"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("SubMesh", "_drawWrappers", "array"),
+  ],
   "overlay-draw-batcher.ts": [
     field("Scene", "_blockEntityCollection", "boolean"), method("Mesh", "_getInstancesRenderList"), field("SubMesh", "_id", "number"),
     field("Mesh", "_instanceDataStorage", "object"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
@@ -561,6 +574,16 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("NodeParticleBlock", "_buildId"), method("ThinParticleSystem", "_fetchR", 5), referenced("Particle", "_properties"),
     field("NodeParticleConnectionPoint", "_storedFunction"), referenced("ThinParticleSystem", "_tempScaledUpdateSpeed"),
     referenced("ThinParticleSystem", "_updateQueueStart"),
+  ],
+  "particle-material-values.ts": [
+    // A second vertex buffer beside a CPU system's own, and the names of what its vertex program reads.
+    field("ThinParticleSystem", "_vertexBuffers", "object"), field("ThinParticleSystem", "_particles", "array"), field("ThinParticleSystem", "_capacity", "number"),
+    field("ThinParticleSystem", "_useInstancing", "boolean"), referenced("ThinParticleSystem", "_emitterWorldMatrix"), referenced("ThinParticleSystem", "_vertexArrayObject"),
+    method("ThinParticleSystem", "_createVertexBuffers", 0), method("ThinParticleSystem", "_appendParticleVertex", 4),
+    accessor("ThinParticleSystem", "vertexShaderName"), accessor("GPUParticleSystem", "vertexShaderName"),
+    method("ThinParticleSystem", "fillUniformsAttributesAndSamplerNames", 3), method("GPUParticleSystem", "fillUniformsAttributesAndSamplerNames", 3),
+    referenced("GPUParticleSystem", "_platform"), method("WebGL2ParticleSystem", "createVertexBuffers", 2), referenced("GPUParticleSystem", "_attributesStrideSize"),
+    field("GPUParticleSystem", "_renderVertexBuffers", "array"), ...referencedAll("GPUParticleSystem", "_velocityGradientsTexture", "_dragGradientsTexture"),
   ],
   "particle-mesh-shape.ts": [
     ...referencedAll("ThinParticleSystem", "_positionCreation", "_directionCreation", "_colorCreation"), referenced("Particle", "_properties"),

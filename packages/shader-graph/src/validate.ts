@@ -1,6 +1,8 @@
 import { findGraphCycle, findPin, humanizePropertyLabel, materialDomainLabel, type GlobalParameterCatalog } from "@haptic/core";
 import {
   materialNodeDefinition,
+  materialNodeNeedsSeeThrough,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   nodeIsLegalInDomain,
   nodeIsLegalInStage,
@@ -45,15 +47,21 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { callDefinition, createTypeResolver, type TypeResolver } from "./resolve";
+import { APPEND_VECTOR_TYPE, appendedChannels } from "./append-vector";
 import { customGlslDefinition, customGlslFunctionBodyError, customGlslInterfaceError } from "./custom-glsl";
 import { swizzleDefinition, swizzleError, vectorMaskDefinition, vectorMaskError } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition, spaceTransformError } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
-import { readMaterialPinDefault } from "./pin-defaults";
+import { attributeBlend, BLEND_ATTRIBUTES_TYPE, BREAK_ATTRIBUTES_TYPE, MAKE_ATTRIBUTES_TYPE, OUTPUT_ATTRIBUTES_PIN, outputDefinition, outputUsesAttributes, SET_ATTRIBUTES_TYPE, VERTEX_ATTRIBUTE } from "./material-attributes";
+import { calledFrame, frameIndex, setsAttribute, setsItself, type GraphFrame } from "./graph-frame";
+import { isCompileTimeSwitch } from "./static-switch";
+import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
 import {
+  isMaterialTextureType,
   materialTypeLabel,
   typesAreAssignable,
   type MaterialValueType,
@@ -79,7 +87,7 @@ export interface MaterialValidationContext {
   /** Material Function documents by asset guid. */
   functions?: Record<string, MaterialFunctionDocument>;
   /** Registry lookup so a deleted texture is reported at the node. */
-  textureExists?: (guid: string) => boolean;
+  textureExists?: (guid: string, cube: boolean) => boolean;
   capabilities?: MaterialCapabilities;
   /** Surface the iPad fill-rate warning (project baseline setting). */
   warnPostProcessCost?: boolean;
@@ -168,8 +176,10 @@ function definitionForNode(
     return functionPlumbingDefinition(node.type, options.functionInterface);
   }
   const definition = materialNodeDefinition(node.type);
+  if (definition && outputUsesAttributes(node)) return outputDefinition(node, definition);
   if (definition && node.type === "vector.mask") return vectorMaskDefinition(node, definition);
   if (definition && node.type === "vector.swizzle") return swizzleDefinition(node, definition);
+  if (definition && isSpaceTransformType(node.type)) return spaceTransformDefinition(node, definition);
   if (definition && node.type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) return materialGlobalParameterDefinition(node, definition);
   return definition && node.type === "custom.glsl" ? customGlslDefinition(node, definition) : definition;
 }
@@ -300,6 +310,10 @@ function validateGraph(
       const message = swizzleError(node.properties);
       if (message) diagnostics.push({ code: "material.swizzle", message, severity: "error", nodeId: node.id, pinId: "value" });
     }
+    if (isSpaceTransformType(node.type)) {
+      const message = spaceTransformError(node, definition.title, options.domain);
+      if (message) diagnostics.push({ code: "material.space", message, severity: "error", nodeId: node.id });
+    }
     if (node.type === "custom.glsl") {
       const message = customGlslInterfaceError(node.properties) ?? customGlslFunctionBodyError(customGlslBody(node));
       if (message) diagnostics.push({ code: "material.customGlsl", message, severity: "error", nodeId: node.id });
@@ -329,7 +343,7 @@ function validateGraph(
       typeof textureGuid === "string" &&
       textureGuid !== "" &&
       options.textureExists &&
-      !options.textureExists(textureGuid)
+      !options.textureExists(textureGuid, materialNodeTakesCubeTexture(node.type))
     ) {
       diagnostics.push({
         code: "material.missingTexture",
@@ -419,13 +433,26 @@ function validateGraph(
     });
 
     for (const nodeId of resolver.conflicts()) {
+      const definition = definitions.get(nodeId), title = definition?.title ?? "A node";
       diagnostics.push({
         code: "material.genericConflict",
-        message: `"${
-          definitions.get(nodeId)?.title ?? "A node"
-        }" requires numeric inputs. Connect numbers or vectors to it.`,
+        message: definition && isCompileTimeSwitch(definition.type) ? `"${title}" takes Material Attributes on all of its inputs, or numbers and vectors on all of them. Connect one kind.`
+          : `"${title}" requires numeric inputs. Connect numbers or vectors to it.`,
         severity: "error",
         nodeId,
+      });
+    }
+
+    for (const node of graph.nodes) {
+      if (node.type !== APPEND_VECTOR_TYPE) continue;
+      const channels = appendedChannels(resolver.inputType(node.id, "a") ?? "float", resolver.inputType(node.id, "b") ?? "float");
+      if (channels <= 4) continue;
+      diagnostics.push({
+        code: "material.appendVector",
+        message: `Append Vector joins ${channels} channels, and a value has 4 at most. Take fewer with Component Mask or Swizzle first.`,
+        severity: "error",
+        nodeId: node.id,
+        pinId: "b",
       });
     }
 
@@ -473,20 +500,20 @@ function validateGraph(
     const definition = definitions.get(node.id);
     if (!definition) continue;
     for (const pin of definition.inputs) {
-      const required = pin.required ?? pin.type.kind === "texture";
+      const isTexture = isMaterialTextureType(pin.type.kind), required = pin.required ?? isTexture;
       if (!required) continue;
       const wired = wiredInputs.get(node.id)?.has(pin.id) ?? false;
       // Only a wire, or a texture picked on a node that takes one (`materialNodeTakesTextureAsset`), satisfies a
       // Texture pin; a numeric default cannot.
-      if (wired || (pin.defaultValue && pin.type.kind !== "texture")) continue;
-      if (pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type)) {
+      if (wired || (!isTexture && resolveMaterialPinDefault(node, pin) !== undefined)) continue;
+      if (isTexture && materialNodeTakesTextureAsset(node.type)) {
         const guid = node.properties.textureGuid;
         if (typeof guid === "string" && guid !== "") continue;
       }
       diagnostics.push({
         code: "material.missingInput",
         message: `"${definition.title}" needs a value on "${pin.name}", so the graph cannot compile. ${
-          pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type) ? "Pick a Texture on the node, or wire one into it." : "Wire a value into it."}`,
+          isTexture && materialNodeTakesTextureAsset(node.type) ? `Pick a ${materialNodeTakesCubeTexture(node.type) ? "cube " : ""}Texture on the node, or wire one into it.` : "Wire a value into it."}`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,
@@ -570,6 +597,15 @@ export function checkMaterialDocument(
     );
   }
 
+  if (doc.domain === "surface" && (doc.blendMode === "opaque" || doc.blendMode === "masked")) {
+    for (const nodeId of sceneColorReaders(doc, context.functions ?? {})) diagnostics.push({
+      code: "material.sceneColorBlend",
+      message: `"${materialNodeDefinition("input.sceneColor")!.title}" reads what lies behind the surface, so the Material must be see-through. Set its Blend Mode to Translucent, Additive or Multiply.`,
+      severity: "error",
+      nodeId,
+    });
+  }
+
   if (doc.domain === "postProcess" && context.warnPostProcessCost) {
     diagnostics.push({
       code: "material.postProcessCost",
@@ -582,6 +618,24 @@ export function checkMaterialDocument(
   return { diagnostics, resolver, functionResolvers };
 }
 
+/** The nodes of `doc` that read the scene's color: Scene Color, and calls of functions that hold one. Each function is read once. */
+function sceneColorReaders(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): string[] {
+  const known = new Map<string, boolean>();
+  const reads = (node: MaterialGraphNode): boolean => {
+    if (materialNodeNeedsSeeThrough(node.type)) return true;
+    const guid = node.type === "function.call" ? node.properties.functionGuid : undefined;
+    if (typeof guid !== "string") return false;
+    const seen = known.get(guid);
+    if (seen !== undefined) return seen;
+    // A function that calls itself is an error of its own.
+    known.set(guid, false);
+    const found = functions[guid]?.nodes.some(reads) === true;
+    known.set(guid, found);
+    return found;
+  };
+  return doc.nodes.filter(reads).map(({ id }) => id);
+}
+
 /**
  * A warning on each output-node input the Material's Blend Mode or Shading Model leaves unread
  * (`ignoredMaterialOutputPins`): one that is wired, or that holds a typed value other than the pin's default (an
@@ -589,7 +643,8 @@ export function checkMaterialDocument(
  */
 function validateIgnoredOutputPins(doc: MaterialDocument, terminal: MaterialGraphNode): MaterialDiagnostic[] {
   const definition = materialNodeDefinition(terminal.type);
-  if (!definition) return [];
+  // Material Attributes carry every channel, whichever the Material reads.
+  if (!definition || outputUsesAttributes(terminal)) return [];
   const wired = new Set(doc.edges.filter((edge) => edge.targetNodeId === terminal.id).map((edge) => edge.targetPinId));
   const typed = (pinId: string) => readMaterialPinDefault(terminal.properties, pinId);
   const ignored = ignoredMaterialOutputPins(doc, wired.has("alphaClip") || typed("alphaClip") !== undefined);
@@ -601,38 +656,6 @@ function validateIgnoredOutputPins(doc: MaterialDocument, terminal: MaterialGrap
     if (!wired.has(pin.id) && !differs) return [];
     return [{ code: "material.ignoredInput", message, severity: "warning", nodeId: terminal.id, pinId: pin.id }];
   });
-}
-
-interface WorldPositionOffsetWalkFrame {
-  graph: GraphLike;
-  functions: Record<string, MaterialFunctionDocument>;
-  /** Diagnostic node-id prefix so function bodies stay `call/inner`. */
-  prefix: string;
-  parent?: {
-    frame: WorldPositionOffsetWalkFrame;
-    callNodeId: string;
-  };
-  /** Built when the walk first reads this frame, once per validation. */
-  index?: {
-    nodes: Map<string, MaterialGraphNode>;
-    /** Edges by target node, in document order. */
-    incoming: Map<string, MaterialGraphEdge[]>;
-  };
-}
-
-function frameIndex(frame: WorldPositionOffsetWalkFrame) {
-  if (!frame.index) {
-    const nodes = new Map<string, MaterialGraphNode>();
-    for (const node of frame.graph.nodes) if (!nodes.has(node.id)) nodes.set(node.id, node);
-    const incoming = new Map<string, MaterialGraphEdge[]>();
-    for (const edge of frame.graph.edges) {
-      const edges = incoming.get(edge.targetNodeId);
-      if (edges) edges.push(edge);
-      else incoming.set(edge.targetNodeId, [edge]);
-    }
-    frame.index = { nodes, incoming };
-  }
-  return frame.index;
 }
 
 /**
@@ -648,98 +671,80 @@ function validateWorldPositionOffsetStage(
   if (!terminal) return [];
   const diagnostics: MaterialDiagnostic[] = [];
   const seen = new Set<string>();
-  const root: WorldPositionOffsetWalkFrame = {
+  const root: GraphFrame = {
     graph: doc,
     functions,
     prefix: "",
   };
-  walkWorldPositionOffsetPin(
-    root,
-    terminal.id,
-    "worldPositionOffset",
-    seen,
-    diagnostics,
-  );
+  if (outputUsesAttributes(terminal)) walkWorldPositionOffsetPin(root, terminal.id, OUTPUT_ATTRIBUTES_PIN, seen, diagnostics, VERTEX_ATTRIBUTE);
+  else walkWorldPositionOffsetPin(root, terminal.id, "worldPositionOffset", seen, diagnostics);
   return diagnostics;
 }
 
+/** `channel`: the pin takes Material Attributes, of which the offset reads that one. */
 function walkWorldPositionOffsetPin(
-  frame: WorldPositionOffsetWalkFrame,
+  frame: GraphFrame,
   targetNodeId: string,
   targetPinId: string,
   seen: Set<string>,
   diagnostics: MaterialDiagnostic[],
+  channel?: string,
 ): void {
-  const pinKey = `pin:${frame.prefix}${targetNodeId}:${targetPinId}`;
+  const pinKey = `pin:${frame.prefix}${targetNodeId}:${targetPinId}:${channel ?? ""}`;
   if (seen.has(pinKey)) return;
   seen.add(pinKey);
   for (const edge of frameIndex(frame).incoming.get(targetNodeId) ?? []) {
     if (edge.targetPinId !== targetPinId) continue;
-    walkWorldPositionOffsetNode(
-      frame,
-      edge.sourceNodeId,
-      edge.sourcePinId,
-      seen,
-      diagnostics,
-    );
+    walkWorldPositionOffsetNode(frame, edge.sourceNodeId, edge.sourcePinId, seen, diagnostics, channel);
   }
 }
 
 function walkWorldPositionOffsetNode(
-  frame: WorldPositionOffsetWalkFrame,
+  frame: GraphFrame,
   nodeId: string,
   sourcePinId: string,
   seen: Set<string>,
   diagnostics: MaterialDiagnostic[],
+  channel?: string,
 ): void {
-  const nodeKey = `node:${frame.prefix}${nodeId}:${sourcePinId}`;
+  const nodeKey = `node:${frame.prefix}${nodeId}:${sourcePinId}:${channel ?? ""}`;
   if (seen.has(nodeKey)) return;
   seen.add(nodeKey);
   const { nodes, incoming } = frameIndex(frame);
   const node = nodes.get(nodeId);
   if (!node) return;
+  const walk = (pinId: string, of?: string) => walkWorldPositionOffsetPin(frame, node.id, pinId, seen, diagnostics, of);
 
   if (node.type === "function.call") {
-    const guid = node.properties.functionGuid;
-    const fn = typeof guid === "string" ? frame.functions[guid] : undefined;
-    const outputNode = fn?.nodes.find(
-      (entry) => entry.type === "function.output",
-    );
-    if (fn && outputNode) {
-      walkWorldPositionOffsetPin(
-        {
-          graph: fn,
-          functions: frame.functions,
-          prefix: `${frame.prefix}${node.id}/`,
-          parent: { frame, callNodeId: node.id },
-        },
-        outputNode.id,
-        sourcePinId,
-        seen,
-        diagnostics,
-      );
-    }
+    const body = calledFrame(frame, node);
+    if (body) walkWorldPositionOffsetPin(body.frame, body.output.id, sourcePinId, seen, diagnostics, channel);
     return;
   }
 
   if (isNamedRerouteUsageType(node.type)) {
     // A usage carries its declaration's input; the declaration is in the same graph.
     const declarationId = namedRerouteDeclarationId(node);
-    if (nodes.get(declarationId)?.type === NAMED_REROUTE_DECLARATION_TYPE) walkWorldPositionOffsetPin(frame, declarationId, "in", seen, diagnostics);
+    if (nodes.get(declarationId)?.type === NAMED_REROUTE_DECLARATION_TYPE) walkWorldPositionOffsetPin(frame, declarationId, "in", seen, diagnostics, channel);
     return;
   }
 
   if (node.type === "function.input") {
-    if (frame.parent) {
-      walkWorldPositionOffsetPin(
-        frame.parent.frame,
-        frame.parent.callNodeId,
-        sourcePinId,
-        seen,
-        diagnostics,
-      );
-    }
+    if (frame.parent) walkWorldPositionOffsetPin(frame.parent.frame, frame.parent.callNodeId, sourcePinId, seen, diagnostics, channel);
     return;
+  }
+
+  // Of a surface on one wire only what sets the channel runs there, however far from here that is.
+  if (node.type === BREAK_ATTRIBUTES_TYPE) return walk("in", sourcePinId);
+  if (channel !== undefined) {
+    if (node.type === MAKE_ATTRIBUTES_TYPE || (node.type === SET_ATTRIBUTES_TYPE && setsItself(frame, node, channel))) return walk(channel);
+    if (node.type === SET_ATTRIBUTES_TYPE) return walk("in", channel);
+    if (node.type === BLEND_ATTRIBUTES_TYPE) {
+      const blend = attributeBlend(node.properties, channel);
+      if (blend !== "useB") walk("a", channel);
+      if (blend !== "useA") walk("b", channel);
+      if (blend === "blend" && (setsAttribute(frame, node.id, "a", channel) || setsAttribute(frame, node.id, "b", channel))) walk("alpha");
+      return;
+    }
   }
 
   const definition = definitionForNode(node, { functions: frame.functions });
@@ -758,15 +763,9 @@ function walkWorldPositionOffsetNode(
     });
   }
 
-  for (const edge of incoming.get(node.id) ?? []) {
-    walkWorldPositionOffsetPin(
-      frame,
-      node.id,
-      edge.targetPinId,
-      seen,
-      diagnostics,
-    );
-  }
+  // A switch hands the channel on from each of its inputs.
+  for (const edge of incoming.get(node.id) ?? [])
+    walk(edge.targetPinId, channel !== undefined && definition && findPin(definition.inputs, edge.targetPinId)?.type.kind === "generic" ? channel : undefined);
 }
 
 export function validateMaterialFunctionDocument(

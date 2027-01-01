@@ -281,6 +281,31 @@ describe("PinListEditor", () => {
     ]);
   });
 
+  it("shows the folder of a picked Class whose name another one has, and only the name of the others", () => {
+    const pin = (id: string) => ({ id, name: id, type: "object" as const, direction: "in" as const, typeClassId: id });
+    const shown = (id: string) => {
+      render(
+        <PinListEditor
+          rows={["Enemy_2", "Hero", "Gone"].map(pin)}
+          selectedId={id}
+          classEntries={[
+            { id: "Enemy", name: "Enemy", path: "Content/Enemy.class.hasset" },
+            { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", path: "Content/Forest/Enemy_2.class.hasset" },
+            { id: "Hero", name: "Hero", path: "Content/Hero.class.hasset" },
+          ]}
+          onChange={() => {}}
+        />,
+      );
+      const button = screen.getByTestId(`pin-${id}-class-type`);
+      const seen = [button.textContent, button.querySelector("[title]")?.getAttribute("title")];
+      cleanup();
+      return seen;
+    };
+    expect(["Enemy_2", "Hero", "Gone"].map(shown)).toEqual([
+      ["Enemy (Content/Forest)Class", "Enemy (Enemy_2)"], ["HeroClass", undefined], ["GoneClass", undefined],
+    ]);
+  });
+
   it("keeps a class constraint when switching an Object pin to Class", async () => {
     const onChange = vi.fn();
     render(

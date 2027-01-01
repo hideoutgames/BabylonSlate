@@ -1,4 +1,4 @@
-import { simulationCaptureChunks } from "./simulation-capture-transport";
+import { simulationCaptureSupport } from "./simulation-capture-support";
 import { createSaveStorageClient } from "@haptic/core";
 /**
  * Game worker entry. Hosts create a Worker from this module URL and post
@@ -19,6 +19,7 @@ import { createRuntimeFromLoad } from "./play-load";
 import { createPlayBootCoordinator } from "./play-boot";
 import { createPlayPauseGate } from "./play-pause-gate";
 import { applyInspectControl } from "./inspect-control";
+import { tellsRejection } from "./unhandled-rejection";
 import { createWorkerScheduler } from "./worker-scheduler";
 import { captureConsoleLogs } from "./console-capture";
 import { createSceneSnapshotDelivery } from "./scene-snapshot-delivery";
@@ -295,7 +296,7 @@ function handleControl(msg: ControlMessage): void {
         if (superseded()) { refuseSuperseded(); return; }
         if (!result.ok) { onCommand({ type: "simulationCaptureResult", sessionGeneration: msg.sessionGeneration, requestId: msg.requestId, result }); return; }
         let sequence = 0;
-        for (const bytes of simulationCaptureChunks(result.scene)) {
+        for (const bytes of simulationCaptureSupport()!.chunks(result.scene)) {
           if (superseded()) { refuseSuperseded(); return; }
           const chunk: CommandMessage = { type: "simulationCaptureChunk", sessionGeneration: msg.sessionGeneration, requestId: msg.requestId, sequence: sequence++, bytes };
           post({ channel: "command", payload: chunk }, [bytes.buffer as ArrayBuffer]);
@@ -489,7 +490,7 @@ function handleControl(msg: ControlMessage): void {
       } else pauseGate.setPaused(msg.paused);
       return;
     case "debugObserve":
-      runtime?.applyDebugObserve(msg.target, msg.instanceId);
+      runtime?.applyDebugObserve(msg.target, msg.instanceId, msg.tagPaths);
       return;
     case "setGlobalParameterCatalog":
       runtime?.applyGlobalParameterCatalog(msg.catalog);
@@ -687,6 +688,7 @@ self.addEventListener("error", (event) => {
 });
 
 self.addEventListener("unhandledrejection", (event) => {
+  if (!tellsRejection(event)) return;
   try {
     ensureRuntime().reportError(event.reason);
   } finally {

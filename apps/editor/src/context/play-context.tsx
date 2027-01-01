@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { setNearestTextures, setTextureSamplers } from "@haptic/render";
+import { setNearestTextures, setTextureSamplers, setTextureSizes } from "@haptic/render";
 import {
   DEFAULT_INFINITE_LOOP_DETECTION,
   DEFAULT_LOOP_COUNT,
@@ -56,7 +56,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { startupSceneAdvice } from "../lib/startup-scene-advice";
 import { simulationDefaultsFromSettings } from "../lib/play-debugger-defaults";
 import {
   useActiveDocumentId,
@@ -71,10 +71,12 @@ import { useRenderSettings } from "../lib/device-render-settings";
 import type { GraphCheck } from "../services/open-graph-checks";
 import { useValidation } from "./validation-context";
 import { PreviewSessionReport } from "../components/preview-session-report";
+import { behaviourTreeClassTitles } from "../lib/behaviour-tree-classes";
 import type { SessionReportLocationSources } from "../lib/session-report-locations";
 import type { PlaySessionResult } from "../services/play-session";
 import { SimulationSession } from "../services/simulation-session";
 import { simulationSceneDocument, type SimulationViewport } from "../services/simulation-viewport";
+import type { DocumentTransition } from "../services/document-transition-gate";
 import { GameSessionOwner, transitionClosesSessionSource, type GameSessionState, type GameSessionTicket } from "../services/game-session-owner";
 import { automatedSessionReportingHeld, publishPlaySessionClosed } from "../services/runtime-probes";
 import { disposePrewarmedGameWorker, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "../services/game-worker-host";
@@ -98,7 +100,7 @@ import {
   type SessionReportNavigationResult,
 } from "../services/diagnostic-navigation";
 import { requestDocumentFocus } from "../lib/document-focus-request";
-import { readStoredAssetDocument, textureSamplers } from "@haptic/assets";
+import { readStoredAssetDocument, shippedTextureSizes, textureSamplers } from "@haptic/assets";
 import { attachLifecyclePause } from "@haptic/render/lifecycle-pause";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import { setEditorQuiet } from "../lib/editor-quiet";
@@ -421,6 +423,13 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     return guids;
   }, [assetRegistry, registryEpoch]);
   const guidForPath = (path: string) => guidByPath.get(path) ?? null;
+  /** What a Behaviour Tree's editor shows a custom task, decorator or service by, for the debugger and report rows. */
+  const treeClassTitles = useMemo(() => {
+    void registryEpoch;
+    return behaviourTreeClassTitles(assetRegistry?.list() ?? []);
+  }, [assetRegistry, registryEpoch]);
+  const latestTreeClassTitles = useRef(treeClassTitles);
+  latestTreeClassTitles.current = treeClassTitles;
   // Session report names: open tabs supply working content, closed assets are read on demand.
   const reportLocationSources = useMemo<SessionReportLocationSources>(() => {
     const indexed = (ref: string) => {
@@ -445,6 +454,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         });
         return document.payload;
       },
+      // Read as a row is titled: new sources for each registry change would read every closed asset again.
+      classTitle: (classId) => latestTreeClassTitles.current(classId),
     };
   }, [assetRegistry, getOpenDocuments]);
   // This provider renders for every Scene edit, so it identifies the Scene
@@ -462,7 +473,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   const startupAsset = projectStartupGuid
     ? assetRegistry?.getByGuid(projectStartupGuid)
     : undefined;
-  const hasStartupScene = startupAsset?.header.type === "Scene";
+  const hasStartupScene = startupAsset?.header.type === "Scene", startupAdvice = startupSceneAdvice(projectStartupGuid);
   // A running session's own Scene, else the open one while Play from Scene is on.
   const playSceneRef = sessionPlayScene ?? (playFromScene ? openPlayScene : null);
   const playSceneGuid = playSceneRef
@@ -480,16 +491,18 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   const simulationDocumentId = simulationRef.current?.baseline.id ?? (sessionState.mode === "simulate" ? simulationDocument?.id ?? null : null);
   const canSimulate = simulationUnavailableReason === null && sessionOwner.canStart();
 
-  useEffect(() => registerBeforeTransition?.((transition) => {
-    if (sessionOwner.canStart()) return true;
+  useEffect(() => {
     // Keyed to the session's own source: the resolved Play scene follows the active tab once boot sources are released.
-    const sourceId = simulationRef.current?.baseline.id ?? sessionSourceDocumentRef.current;
-    if (!transitionClosesSessionSource(transition, sourceId)) return true;
-    return sessionOwner.stop().then(async result => {
-      if (result) await result.released;
-      return sessionOwner.canStart();
-    }).catch(error => { appendLog(`Could not release the game session before changing documents: ${String(error)}`); return false; });
-  }), [registerBeforeTransition, sessionOwner, appendLog]);
+    const endsSession = (transition: DocumentTransition) => !sessionOwner.canStart() &&
+      transitionClosesSessionSource(transition, simulationRef.current?.baseline.id ?? sessionSourceDocumentRef.current);
+    return registerBeforeTransition?.((transition) => {
+      if (!endsSession(transition)) return true;
+      return sessionOwner.stop().then(async result => {
+        if (result) await result.released;
+        return sessionOwner.canStart();
+      }).catch(error => { appendLog(`Could not release the game session before changing documents: ${String(error)}`); return false; });
+    }, endsSession);
+  }, [registerBeforeTransition, sessionOwner, appendLog]);
   void simulationViewportRevision;
   // The game's Scene and physics, normalized only while it is presented. A
   // session carries its own Scene, so its props depend on that alone and keep
@@ -671,6 +684,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const engine = engineRef.current;
     if (engine) setTextureSamplers(engine, textureSamplers(assetRegistry?.list() ?? []));
+  }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
+  // Texture Size gives a Texture's size in the game, also where the editor loads a smaller one (Editor Texture LOD, or a
+  // Downsample that no encode has applied yet).
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine) setTextureSizes(engine, shippedTextureSizes(assetRegistry?.list() ?? []));
   }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
   // A lost context means memory pressure: Play releases the editor's views on that Engine from then on.
   useEffect(() => {
@@ -1348,6 +1367,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       editorViewsPaused,
       requestPlay,
       canPlay,
+      startupSceneAdvice: startupAdvice,
       previewBuild,
       setPreviewBuild,
       playFromScene,
@@ -1380,6 +1400,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
       editorViewsPaused,
       requestPlay,
       canPlay,
+      startupAdvice,
       previewBuild,
       setPreviewBuild,
       playFromScene,
@@ -1427,6 +1448,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
   const gamePresentation = playOpen && !previewOpen && engineRef.current && sessionTicketRef.current && sessionTicketRef.current.mode !== "preview" ? (
           <PlayOverlay
+            treeClassTitle={reportLocationSources.classTitle}
             sessionOwner={sessionOwner}
             sessionTicket={sessionTicketRef.current}
             simulationSaveStorage={simulationRef.current?.storage}
@@ -1479,6 +1501,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
             colorPalettes={projectDocument?.settings.colorPalettes}
+            tags={projectDocument?.settings.tags}
             pixelPerfect={projectDocument?.settings.twoD.pixelPerfect === true}
             pixelMatchedCameras={projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false}
             touchMinTargetPx={
@@ -1540,7 +1563,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             <AlertDialogHeader>
               <AlertDialogTitle>Startup Scene Required</AlertDialogTitle>
               <AlertDialogDescription>
-                {MISSING_STARTUP_SCENE_MESSAGE}
+                {startupAdvice}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1556,7 +1579,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayUnsavedDialog
           open={unsavedPrompt !== null}
           dirtyNames={unsavedPrompt?.dirtyNames ?? []}
-          previewBuild={unsavedPrompt?.previewBuild ?? false}
+          purpose={unsavedPrompt?.previewBuild ? "preview" : "play"}
           onCancel={() => setUnsavedPrompt(null)}
           onChoose={(saveChoice) => {
             const prompt = unsavedPrompt;
@@ -1639,6 +1662,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         {previewOpen ? (
           <PreviewBuildOverlay
             src={previewSrc}
+            treeClassTitle={reportLocationSources.classTitle}
             iframeRef={previewIframeRef}
             onDetached={onPreviewDetached}
             error={previewError}

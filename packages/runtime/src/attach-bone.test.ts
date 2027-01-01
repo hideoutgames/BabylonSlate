@@ -21,8 +21,8 @@ const linkScript: CompiledScript = {
   ],
   source: `export function attach(ctx) { ctx.attachActor(ctx.args.child, ctx.args.parent); }
 export function attachToBone(ctx) { ctx.attachToBone(ctx.args.child, ctx.args.parent, "Hand"); }
-export function setParentOn(ctx) { ctx.setVariableOn(ctx.args.child, "parentId", ctx.args.parentId); }
-export function setOwnParent(ctx) { ctx.setVariable("parentId", ctx.args.parentId); }`,
+export function setParentOn(ctx) { ctx.$setVariableOn(ctx.args.child, "parentId", ctx.args.parentId); }
+export function setOwnParent(ctx) { ctx.$setVariable("parentId", ctx.args.parentId); }`,
 };
 
 function warnings(commands: readonly CommandMessage[]): string[] {

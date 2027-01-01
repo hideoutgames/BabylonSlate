@@ -1,4 +1,5 @@
-import { parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
+import { isLightOnlyCollider } from "@haptic/core";
+import { otherWorldShape, parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import type { MeshColliders } from "./physics-mesh-colliders";
@@ -115,8 +116,8 @@ export class PhysicsBodyClassifier {
       if (component.destroyed || component.owner !== actor) continue;
       switch (component.classId) {
         case "ColliderComponent":
-          // A Light Only Collider makes no physics collider.
-          if (component.getVariable("isTrigger") !== true && (is3d || component.getVariable("blocks") !== "light")) return true;
+          // A Light Only Collider makes no physics collider, nor does one whose shape only the other world has.
+          if (component.getVariable("isTrigger") !== true && !otherWorldShape(component.getVariable("shape"), this.kind) && (is3d || !isLightOnlyCollider(component.getVariable("blocks"), component.getVariable("shape")))) return true;
           break;
         case "TilemapComponent":
         case "BlockingVolumeComponent":

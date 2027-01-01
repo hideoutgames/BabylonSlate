@@ -4,14 +4,15 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, identitySerializedTransform, resolveOverlayLayout, type OverlayLayoutRect, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, createSeededRng, identitySerializedTransform, resolveOverlayLayout, type OverlayLayoutRect, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
-import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayClipOf, overlayDrawClip } from "./overlay-layout-render";
+import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayClipOf, overlayClipPixels, overlayDrawClip } from "./overlay-layout-render";
 import { canCacheShadowMaterial } from "./shadow-material-policy";
 import { openRenderChangeReader } from "./render-change-journal";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName, helperBillboardIconOf } from "./scene-loader";
@@ -26,6 +27,36 @@ const cleanup: Array<() => void> = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); vi.restoreAllMocks(); });
 
 describe("SceneLayer layout rendering", () => {
+  it("measures a clip's pixels where Babylon projects its corners, for any camera, viewport and turn", () => {
+    const { engine, scene } = createTestEngine(), rng = createSeededRng(7), between = (from: number, to: number) => from + rng.nextFloat() * (to - from);
+    cleanup.push(() => { scene.dispose(); engine.dispose(); });
+    const camera = new UniversalCamera("camera", new Vector3(0, 0, -10), scene), into = { x: 0, y: 0, width: 0, height: 0 }, seen = new Set<string>();
+    scene.activeCamera = camera;
+    const width = engine.getRenderWidth(), height = engine.getRenderHeight();
+    for (let round = 0; round < 400; round += 1) {
+      camera.mode = round % 2 ? Camera.ORTHOGRAPHIC_CAMERA : Camera.PERSPECTIVE_CAMERA;
+      camera.orthoRight = between(3, 9); camera.orthoLeft = -camera.orthoRight; camera.orthoTop = between(2, 6); camera.orthoBottom = -camera.orthoTop;
+      camera.position.set(between(-2, 2), between(-2, 2), between(-14, -6));
+      camera.rotation.set(0, round % 3 ? 0 : between(-0.3, 0.3), round % 4 < 2 ? 0 : between(-1, 1));
+      camera.viewport = round % 5 ? new Viewport(0, 0, 1, 1) : new Viewport(between(0, 0.3), between(0, 0.3), between(0.3, 0.7), between(0.3, 0.7));
+      scene.updateTransformMatrix(true);
+      const box = { x: between(-3, 3), y: between(-2, 2), width: between(0.2, 6), height: between(0.2, 4) }, angle = between(-1, 1);
+      const clip: OverlayLayoutRect = round % 7 < 3 ? { ...box, turned: { ...box, width: box.width * 0.7, height: box.height * 0.7, angle } } : box;
+      const view = scene.getTransformMatrix(), turned = Math.abs(view.m[1]!) > 1e-9 || Math.abs(view.m[4]!) > 1e-9 ? clip.turned : undefined, drawn = turned ?? clip, turn = turned?.angle ?? 0;
+      const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([right, up]) => {
+        const x = right! * drawn.width / 2, y = up! * drawn.height / 2;
+        return Vector3.Project(new Vector3(drawn.x + x * Math.cos(turn) - y * Math.sin(turn), drawn.y + x * Math.sin(turn) + y * Math.cos(turn), 0), Matrix.Identity(), view, camera.viewport.toGlobal(width, height));
+      });
+      const hair = turned ? 1e-3 : 0, held = (value: number, most: number) => Math.max(0, Math.min(most, value)), xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+      const left = held(Math.floor(Math.min(...xs) + hair), width), top = held(Math.floor(Math.min(...ys) + hair), height);
+      const right = Math.max(left, held(Math.ceil(Math.max(...xs) - hair), width)), bottom = Math.max(top, held(Math.ceil(Math.max(...ys) - hair), height));
+      expect(overlayClipPixels(scene, clip, into)).toBe(true);
+      expect(into, `round ${round}`).toEqual({ x: left, y: height - bottom, width: right - left, height: bottom - top });
+      seen.add(Object.values(into).join());
+    }
+    expect(seen.size).toBeGreaterThan(300);
+  });
+
   it("lays top-level elements out for a Preview Size's view by their Canvas slots, and back on the canvas", () => {
     const { engine, scene } = createTestEngine();
     const sync = new EditorSceneSync(scene);
@@ -625,7 +656,7 @@ describe("SceneLayer clip draw hooks", () => {
     glyph.parent = root;
     // A second clipped actor without children: it owns a clip but is no one's descendant.
     const leaf = new Mesh(mode === "editor" ? "editorActor:leaf" : "actor-2", scene);
-    const apply = (clip: typeof rect | null) => {
+    const apply = (clip: OverlayLayoutRect | null) => {
       const entries = [
         { actorId: "panel", slotId: 1, rect, clip, scrollAncestors: [] },
         { actorId: "leaf", slotId: 2, rect, clip, scrollAncestors: [] },
@@ -643,6 +674,36 @@ describe("SceneLayer clip draw hooks", () => {
     };
     return { scene, root, glyph, leaf, apply, frame, drawn };
   }
+
+  it.each(modes)("cuts along a turned container where the view turns with it, as a turned Post-Processing Panel's does, and to the upright box around it elsewhere (%s)", (mode) => {
+    const { scene, glyph, apply, frame, drawn } = clippedPanel(mode);
+    const angle = Math.PI / 6, across = 4 * (Math.cos(angle) + Math.sin(angle));
+    apply({ x: 0, y: 0, width: across, height: across, turned: { x: 0, y: 0, width: 4, height: 4, angle } });
+    frame();
+    const [x, y, width, height] = drawn(glyph)!;
+    // 5.46 units at 8 px each, out to whole pixels.
+    expect([x, y, width, height]).toEqual([42, 42, 44, 44]);
+    scene.activeCamera!.getViewMatrix(true);
+    (scene.activeCamera as UniversalCamera).rotation.z = angle;
+    scene.updateTransformMatrix(true);
+    expect(drawn(glyph)).toEqual(clipped);
+    // What the turned box cuts away takes no pick there: a corner of the upright one.
+    expect([overlayClipAllowsPoint(glyph, 2.5, 2.5), overlayClipAllowsPoint(glyph, 2.5, 2.5, true), overlayClipAllowsPoint(glyph, 1, 1, true)]).toEqual([true, false, true]);
+  });
+
+  it.each(modes)("notes a turned clip's change where the upright rectangle around it stays (%s)", (mode) => {
+    const { scene, glyph, apply, frame } = clippedPanel(mode);
+    const side = 6 * Math.SQRT1_2, turned = (width: number, height: number) => ({ x: 0, y: 0, width: side, height: side, turned: { x: 0, y: 0, width, height, angle: Math.PI / 4 } });
+    apply(turned(4, 2)); frame();
+    const reader = openRenderChangeReader(scene), noted = () => { const names: string[] = []; reader.drain((node) => { names.push(node.name); }); return names.includes(glyph.name); };
+    noted();
+    apply(turned(4, 2)); frame();
+    expect(noted()).toBe(false);
+    apply(turned(2, 4)); frame();
+    expect(noted()).toBe(true);
+    expect(overlayDrawClip(glyph)?.turned).toMatchObject({ width: 2, height: 4 });
+    reader.dispose();
+  });
 
   it.each(modes)("does not walk the scene's meshes on frames where nothing changed (%s)", async (mode) => {
     const { scene, apply, frame, drawn, glyph } = clippedPanel(mode);

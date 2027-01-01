@@ -325,11 +325,11 @@ describe("2D rich text appearance runtime", () => {
           export function Play(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "play", {}); }
           export function Reverse(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "playReverse", {}); }
           export function Restart(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "rich"), "playFromStart", {}); }
-          export function Edit(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "rich"), "color", [1, 0, 0]); }
+          export function Edit(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "rich"), "color", [1, 0, 0]); }
           export function onTick(ctx) {
             const c = ctx.getComponentById(ctx.self, "rich");
-            ctx.setVariable("progress", ctx.getVariableFrom(c, "appearProgress"));
-            ctx.setVariable("revealed", ctx.getVariableFrom(c, "isRevealed"));
+            ctx.$setVariable("progress", ctx.$getVariableFrom(c, "appearProgress"));
+            ctx.$setVariable("revealed", ctx.$getVariableFrom(c, "isRevealed"));
           }`,
       }]);
       runtime.realizePlayWorld(); const layer = runtime.createSceneLayer("labels")!; runtime.start();
@@ -390,16 +390,16 @@ describe("2D rich text appearance runtime", () => {
           // Offset Y rises 10 px as the letter appears; its Index and Character are readable.
           source: `export function onLetterAppear(ctx) {
             const { letter, alpha } = ctx.args;
-            ctx.setVariableOn(letter, "offset", { x: ctx.getVariableFrom(letter, "index"), y: 10 * alpha });
-            ctx.setVariableOn(letter, "opacity", ctx.getVariableFrom(letter, "character") === "A" ? 0.5 : 1);
+            ctx.$setVariableOn(letter, "offset", { x: ctx.$getVariableFrom(letter, "index"), y: 10 * alpha });
+            ctx.$setVariableOn(letter, "opacity", ctx.$getVariableFrom(letter, "character") === "A" ? 0.5 : 1);
           }` },
         { assetGuid: "tilt", classId: "Tilt", parentClassId: "RichText2DLetterEffect", anchors: [],
           entryPoints: [{ name: "onUpdateLetters", event: "onUpdateLetters", isAsync: false }],
           // Adds to what the Appear Mode left: Rotation is the tag Strength, Scale X grows with Delta Seconds.
           source: `export function onUpdateLetters(ctx) {
             for (const letter of ctx.args.letters) {
-              ctx.setVariableOn(letter, "rotation", ctx.args.strength);
-              ctx.setVariableOn(letter, "scale", { x: 1 + ctx.args.deltaSeconds, y: 1 });
+              ctx.$setVariableOn(letter, "rotation", ctx.args.strength);
+              ctx.$setVariableOn(letter, "scale", { x: 1 + ctx.args.deltaSeconds, y: 1 });
             }
           }` },
       ]);
@@ -451,7 +451,7 @@ describe("2D rich text appearance runtime", () => {
           { name: "Reverse", event: "Reverse", isAsync: false }],
         source: `
           const log = (ctx, entry) => ctx.self.setVariable("log", String(ctx.self.getVariable("log") ?? "") + entry);
-          const progress = (ctx) => ctx.getVariableFrom(ctx.getComponentById(ctx.self, "rich"), "appearProgress");
+          const progress = (ctx) => ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "rich"), "appearProgress");
           export function onLetterShown(ctx) { log(ctx, ctx.args.character + ctx.args.index + " "); }
           export function onAppearFinished(ctx) { log(ctx, "appeared@" + progress(ctx) + " "); }
           export function onDisappearFinished(ctx) { log(ctx, "hidden@" + progress(ctx)); }
@@ -496,11 +496,11 @@ describe("2D rich text appearance runtime", () => {
           }
           export function onUpdateLetters(ctx) {
             for (const letter of ctx.args.letters) {
-              ctx.setVariableOn(letter, "rotation", Number(ctx.getRichTextTagValue("SPEED")));
-              ctx.setVariableOn(letter, "offset", { x: Number(ctx.getRichTextTagValue("height")), y: ctx.args.letters.length });
-              ctx.setVariableOn(letter, "scale", { x: 1, y: ctx.self.getVariable("calls") });
-              ctx.setVariableOn(letter, "opacity", ctx.getRichTextTagValue("mood") === "" && ctx.self.getVariable("outside") === "" ? 1 : 0);
-              if (ctx.getVariableFrom(letter, "character") === "D") ctx.setVariableOn(letter, "tint", { x: 0.5, y: 2, z: -1, w: 0 });
+              ctx.$setVariableOn(letter, "rotation", Number(ctx.getRichTextTagValue("SPEED")));
+              ctx.$setVariableOn(letter, "offset", { x: Number(ctx.getRichTextTagValue("height")), y: ctx.args.letters.length });
+              ctx.$setVariableOn(letter, "scale", { x: 1, y: ctx.self.getVariable("calls") });
+              ctx.$setVariableOn(letter, "opacity", ctx.getRichTextTagValue("mood") === "" && ctx.self.getVariable("outside") === "" ? 1 : 0);
+              if (ctx.$getVariableFrom(letter, "character") === "D") ctx.$setVariableOn(letter, "tint", { x: 0.5, y: 2, z: -1, w: 0 });
             }
           }` },
       ]);

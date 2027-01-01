@@ -1,10 +1,11 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MAIN_CLASS_FILE, documentId, type SerializedGraph } from "@haptic/core";
+import { documentId, type SerializedGraph } from "@haptic/core";
 import type { GraphCheck } from "../services/open-graph-checks";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
 import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
 import { DocumentProvider, useDocumentActions, type DocumentActions } from "./document-context";
+import { BASIC_2D_CLASS_FILE } from "../services/project-scaffold";
 
 /* Compile on Save shows the open graphs' problems, on the real DocumentProvider; off, a save shows nothing. */
 
@@ -38,7 +39,7 @@ function Probe() {
   return null;
 }
 
-const CLASS_ID = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+const CLASS_ID = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
 
 beforeEach(installMemoryOpfs);
 afterEach(async () => {
@@ -51,7 +52,7 @@ it("hands over what a save finds on every open graph while Compile on Save is on
   await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
   const actions = seen.actions!;
   await act(() => actions.createEmptyProject("Compile on Save", { kind: "2d" }));
-  await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+  await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
   const shown: GraphCheck[][] = [];
   const stop = actions.subscribeGraphChecks((checks) => { shown.push([...checks]); });
   /** A Create Scene Layer without its Asset. */
@@ -76,7 +77,7 @@ it("hands over what a save finds on every open graph while Compile on Save is on
   expect(await act(() => actions.saveAll())).toBe("saved");
   expect(shown).toHaveLength(1);
   expect(shown[0]!.find((check) => check.documentId === CLASS_ID)!.rows).toEqual([
-    expect.objectContaining({ code: "pin.missing_input", nodeId: "create", assetGuid: MAIN_CLASS_FILE, graphId: CLASS_ID }),
+    expect.objectContaining({ code: "pin.missing_input", nodeId: "create", assetGuid: BASIC_2D_CLASS_FILE, graphId: CLASS_ID }),
   ]);
   stop();
 });

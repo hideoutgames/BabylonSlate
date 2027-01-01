@@ -10,14 +10,15 @@ import {
   type AnimStateFacts,
 } from "@haptic/anim-graph";
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { classVariableNameOf } from "@haptic/core";
 import type { GraphRunEvent, GraphRunTrace } from "@haptic/graph-ui";
 import { ClassRegistry } from "@haptic/object-model";
 import { enumMemberById, enumValueOrFirstMember, slotValueForRuntime, type TypeSchemas } from "@haptic/scripting";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { PreviewSession, type PreviewPlayback } from "./preview-session";
 
-/** What compiled Get Variable nodes read (the runtime's variable store): values by variable name. */
-type VariableStore = { getVariable(name: string): unknown; setVariable(name: string, value: unknown): void };
+/** What compiled Get Variable nodes read (the runtime's variable store): values by `classVariableKey`. */
+type VariableStore = { getVariable(key: string): unknown; setVariable(key: string, value: unknown): void };
 
 /** One Step: a 60 Hz tick, as the game's fixed step. */
 export const ANIM_PREVIEW_STEP_SECONDS = 1 / 60;
@@ -90,9 +91,9 @@ export class AnimGraphPreviewSession extends PreviewSession<AnimGraphPreviewSnap
     inputs: Pick<NonNullable<Parameters<typeof evaluateAnimGraph>[3]>, "decideTransition" | "poseData">;
   } | null = null;
   private readonly variableStore: VariableStore = {
-    getVariable: (name) => this.runtimeValues[name],
-    setVariable: (name, value) => {
-      this.values = { ...this.values, [name]: value };
+    getVariable: (key) => this.runtimeValues[classVariableNameOf(key) ?? key],
+    setVariable: (key, value) => {
+      this.values = { ...this.values, [classVariableNameOf(key) ?? key]: value };
       this.updateRuntimeValues();
     },
   };

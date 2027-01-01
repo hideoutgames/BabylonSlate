@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, resolveRenderSettings, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
-import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -83,6 +83,57 @@ describe("exportProjectGameArtifact Scalability", () => {
     expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
     expect(await startsWith({ quality: { water: own.quality.water } }, previewBuild)).toMatchObject({ ...deviceStart, quality: { ...device.quality, water: own.quality.water } });
     expect(await startsWith(own, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+  });
+});
+
+describe("a project's settings in a package and a Preview Build", () => {
+  /** The 20 game settings compared here, which `PlayOverlay` takes as they are, by their names in the package's manifest. */
+  const gameSettings = (settings: ProjectSettings) => ({
+    playFrameCap: settings.playFrameCap, garbageCollectionIntervalSeconds: settings.garbageCollectionIntervalSeconds,
+    physicsRate: settings.physics.physicsRate, maxPhysicsStepsPerFrame: settings.physics.maxPhysicsStepsPerFrame, collisionPresets: settings.physics.collisionPresets,
+    touchMinTargetPx: settings.touchMinTargetPx, pixelsPerUnit: settings.twoD.pixelsPerUnit, sortingLayers: settings.twoD.sortingLayers,
+    pixelPerfect: settings.twoD.pixelPerfect, nearestTextures: settings.twoD.nearestTextures,
+    occlusionEnabled: settings.audio.occlusionEnabled, reverbWetScale: settings.audio.reverbWetScale, reverbDecayScale: settings.audio.reverbDecayScale, reverbDampingScale: settings.audio.reverbDampingScale,
+    colorPalettes: settings.colorPalettes, focusNavigation: settings.focusNavigation, sceneLayerPostProcessStack: settings.sceneLayerPostProcessStack,
+    globalFallback: settings.fonts.globalFallback,
+    ...(settings.infiniteLoopDetection === undefined ? {} : { infiniteLoopDetection: settings.infiniteLoopDetection, loopCount: settings.loopCount }),
+  });
+
+  it.each([["a package", false], ["a Preview Build", true]])("for the frame cap, physics, 2D, audio, touch, palettes, fonts, focus, loop detection and rendering reach %s with the values Play takes, each but the Scene Layers' Post Process stack other than its default", async (_name, previewBuild) => {
+    const project = createEmptyProject("Settings"), { settings } = project, before = structuredClone(gameSettings(settings)), plain = structuredClone(settings.render);
+    settings.startupSceneGuid = "scene";
+    settings.exportPresets = [{ ...defaultExportPreset(), bundleDebugger: true }];
+    settings.playFrameCap = 30;
+    settings.garbageCollectionIntervalSeconds = 7;
+    Object.assign(settings.physics, { physicsRate: 120, maxPhysicsStepsPerFrame: 6, collisionPresets: [...settings.physics.collisionPresets, { id: "ghost", name: "Ghost", layer: 2, mask: 0, overlapMask: 1 }] });
+    settings.touchMinTargetPx = 60;
+    Object.assign(settings.twoD, { pixelsPerUnit: 16, sortingLayers: ["Background", "Default", "Front"], pixelPerfect: true, nearestTextures: true });
+    Object.assign(settings.audio, { occlusionEnabled: false, reverbWetScale: 0.5, reverbDecayScale: 0.25, reverbDampingScale: 0.75 });
+    settings.colorPalettes = [{ id: "ui", name: "UI", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }];
+    settings.focusNavigation = { ...settings.focusNavigation, enabled: !settings.focusNavigation.enabled, repeatDelay: 0.9, wrap: !settings.focusNavigation.wrap };
+    settings.fonts.globalFallback = "serif";
+    settings.infiniteLoopDetection = false;
+    settings.loopCount = 1234;
+    settings.render = {
+      ...plain, mode: "cel", customResolution: !plain.customResolution, width: 800, height: 450, blackBars: !plain.blackBars, upscaling: "pixelated",
+      nativeResolutionSceneLayers: !plain.nativeResolutionSceneLayers, largeWorldRendering: !plain.largeWorldRendering, occlusionCulling: !plain.occlusionCulling,
+      environmentLighting: { ...plain.environmentLighting!, intensity: 0.3 }, effects: { ...plain.effects!, contrast: 1.7 }, antiAliasing: { method: "fxaa" },
+    };
+    const scene = createDefaultScene("3d"), assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
+    const result = await exportProjectGameArtifact({
+      guid: "project-guid", plugins: [], registry: registryOf(assets), extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets, loadDocument: async () => scene, loadDocumentWithChunks: async () => ({ document: scene, header: assets[0]!.header, chunks: new Map() }), readAssetChunk: async () => null,
+    } as unknown as ProjectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(), previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const manifest = parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!));
+    expect(manifest).toMatchObject(gameSettings(settings));
+    // `useRenderSettings` gives Play the same.
+    expect(manifest.render).toEqual(resolveRenderSettings(settings.render, defaultScalabilitySettings()));
+    for (const name of ["mode", "customResolution", "width", "height", "blackBars", "upscaling", "nativeResolutionSceneLayers", "largeWorldRendering", "occlusionCulling", "environmentLighting", "effects", "antiAliasing"] as const) expect([name, manifest.render[name]]).not.toEqual([name, plain[name]]);
+    for (const [name, value] of Object.entries(gameSettings(settings))) if (name !== "sceneLayerPostProcessStack") expect([name, value]).not.toEqual([name, before[name as keyof typeof before]]);
   });
 });
 
@@ -519,9 +570,10 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("lever", "Class", "Lever", "Lever.class.hasset", "Actor"),
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
+    toolsAsset("workshop", "Scene", "Workshop", "Workshop.scene.hasset"),
   ];
   /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d"), options: Partial<Parameters<typeof exportProjectGameArtifact>[2]> = {}) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
@@ -541,6 +593,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     return exportProjectGameArtifact(projectService, project, {
       platform: "web", scalability: defaultScalabilitySettings(),
       playerFiles: new Map([["index.html", new TextEncoder().encode("<html><title>Game</title></html>")], ["player.js", new TextEncoder().encode("")]]),
+      ...options,
     });
   }
   async function exportArena(...args: Parameters<typeof arenaArtifact>) {
@@ -557,6 +610,9 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
   it.each<[string, Partial<IndexedAsset["header"]>, (settings: ProjectSettings) => void, string]>([
     ["the Game Instance", {}, (settings) => { settings.gameInstanceClass = "ToolsGame"; },
       'Project Settings > Game Instance names Class "Tools Game" (plugins/tools/assets/ToolsGame.class.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["the Startup Scene", {}, (settings) => { settings.startupSceneGuid = "workshop"; },
+      'Project Settings > Startup Scene names Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["a Startup Scene that is gone", {}, (settings) => { settings.startupSceneGuid = "deleted"; }, MISSING_STARTUP_SCENE_MESSAGE],
     ["the Audio Mixer", {}, (settings) => { settings.audio.audioMixerGuid = "mixer"; },
       'Project Settings > Audio Mixer names Audio Mixer "Main Mix" (plugins/tools/assets/Main_Mix.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
     ["an Audio Mixer that is gone", {}, (settings) => { settings.audio.audioMixerGuid = "deleted"; },
@@ -571,6 +627,35 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
   ])("fails, naming %s", async (_case, scene, edit, message) => {
     expect(await exportArena(scene, edit)).toBe(message);
+  });
+
+  it("names the open Scene, not the Startup Scene setting, when a Preview Build of it finds its plugin disabled or the Scene unsaved", async () => {
+    const message = 'The open Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset) is left out: its plugin "Tools" is disabled.';
+    expect(await exportArena({}, undefined, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    expect(await exportArena({}, (settings) => { settings.startupSceneGuid = null; }, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    const cave = indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset");
+    expect(await exportArena({}, undefined, [], [cave], undefined, { previewBuild: true, startupSceneGuid: "new" })).toBe(
+      'The open Scene "Cave" (assets/Cave.scene.hasset) is left out: it is not saved yet. Save All to include it.');
+  });
+
+  it.each([
+    ["nothing names it", undefined, []],
+    ["the Scene names it and keeps Color Grading off", { enabled: false, lutTextureGuid: "wood" }, []],
+    ["the Scene names it and leaves the switch to the project", { lutTextureGuid: "wood" }, []],
+    ["the Scene turns Color Grading on over it", { enabled: true },
+      'Project Settings > LUT Texture names Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+  ])("is not stopped by a project LUT it cannot pack unless a Scene shows it: %s", async (_what, colorGrading, expected) => {
+    const scene = createDefaultScene("3d");
+    if (colorGrading) scene.settings.effectsOverrides = { colorGrading };
+    const named = collectAssetDependencyMetadata("Scene", scene as never);
+    expect(await exportArena({ dependencies: named.dependencies, requiredDependencies: named.requiredDependencies },
+      (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual(expected);
+  });
+
+  it("warns of a project LUT nothing shows when something else uses its Texture and the game would miss it", async () => {
+    const scene = createDefaultScene("3d");
+    expect(await exportArena({ dependencies: ["wood"] }, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual([
+      'Scene "Arena" uses Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export left out: its plugin "Tools" is disabled.']);
   });
 
   it("warns about a Soft reference, and says nothing of an asset the game does not ship", async () => {

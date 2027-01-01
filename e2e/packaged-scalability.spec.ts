@@ -37,14 +37,14 @@ test("the groups a project sets in Packaged Scalability replace this device's in
   // One changed value makes its whole group the project's.
   await section.getByLabel("Resolution Scale", { exact: true }).fill("0.5");
   await section.getByLabel("Resolution Scale", { exact: true }).press("Enter");
-  await expect(status).toHaveText("Overall Quality Custom, Resolution Scale 50% (Medium Resolution Quality sets 85%). Follows this device: Shadows, Textures, Geometry, Water, Post-Processing, Lighting.");
+  await expect(status).toHaveText("Overall Quality Custom, Resolution Scale 50% (Medium Resolution Quality sets 85%). Follows this device: Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting.");
   await expect(row("Resolution Quality")).not.toHaveAttribute("data-inherited");
   await expect(row("Texture Anisotropy")).toHaveAttribute("data-inherited", "true");
   await page.screenshot({ path: testInfo.outputPath("resolution-own.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("settings-modal")).toHaveCount(0);
   shown = await openPackaging(page);
-  expect([await shown("Scalability From"), await shown("Follows This Device")]).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting"]);
+  expect([await shown("Scalability From"), await shown("Follows This Device")]).toEqual(["Project Override", "Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting"]);
   await expect(warning).toContainText("Project Settings > Export > Packaged Scalability");
   await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("resolution-own-packaging.png"), animations: "disabled" });
 
@@ -62,6 +62,8 @@ test("the groups a project sets in Packaged Scalability replace this device's in
   await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("project-override.png"), animations: "disabled" });
   const download = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByTestId("packaging-package").click();
+  // The changed setting is unsaved: the question is answered with Save & Package (unsaved-play.ts).
+  await expect(page.getByTestId("packaging-dialog").getByRole("status")).toHaveText("Game package downloaded. Check your downloads.", { timeout: 60_000 });
   const files = decodeProjectZip(new Uint8Array(await readFile((await (await download).path())!)));
   const game = JSON.parse(new TextDecoder().decode(files.find((file) => file.path === "game.json")!.data)) as { render: { quality: Record<string, { preset?: string; scale?: number }> } };
   expect(game.render.quality).toMatchObject({ resolution: { preset: "high", scale: 1 }, textures: { preset: "high" } });

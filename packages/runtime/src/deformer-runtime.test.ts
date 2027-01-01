@@ -21,11 +21,11 @@ describe("runtime deformers", () => {
             const cage = ctx.getComponentById(ctx.self, "cage");
             ctx.callComponentFunction(cage, "setDeformerControlPointOffset", { index: 0, offset: { x: 1, y: 2, z: 3 } });
             ctx.callComponentFunction(cage, "setDeformerControlPointOffset", { index: 7, offset: { x: 0, y: 1, z: 0 } });
-            ctx.setVariableOn(cage, "strength", 0.5);
+            ctx.$setVariableOn(cage, "strength", 0.5);
           }
-          export function Disable(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "cage"), "enabled", false); }
+          export function Disable(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "cage"), "enabled", false); }
           export function Invalid(ctx) {
-            ctx.setVariable("invalid", ctx.callComponentFunction(ctx.getComponentById(ctx.self, "cage"), "setDeformerControlPointOffset", { index: 64, offset: { x: 1, y: 0, z: 0 } }).success);
+            ctx.$setVariable("invalid", ctx.callComponentFunction(ctx.getComponentById(ctx.self, "cage"), "setDeformerControlPointOffset", { index: 64, offset: { x: 1, y: 0, z: 0 } }).success);
             ctx.callComponentFunction(ctx.self, "resetDeformerControlPoints", {});
           }
         ` }]);

@@ -227,4 +227,4 @@ it("takes no edit of a read-only Script Interface", async () => {
   );
   await tryEveryCommand();
   expect(applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);

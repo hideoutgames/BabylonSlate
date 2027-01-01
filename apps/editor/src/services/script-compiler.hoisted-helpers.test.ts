@@ -119,8 +119,8 @@ describe("helpers shared by the graphs of one Class", () => {
     const logs: string[] = [];
     const ctx = {
       self: {},
-      getVariable: () => 3,
-      getVariableFrom: () => 3,
+      $getVariable: () => 3,
+      $getVariableFrom: () => 3,
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logs.push(message),
       checkInfiniteLoop: () => {},

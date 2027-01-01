@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createDefaultCameraShakePayload, normalizeCameraShakePayload, type CameraShakePayload } from "@haptic/core";
+import { createActor, createDefaultCameraShakePayload, createDefaultScene, normalizeCameraShakePayload, type CameraShakePayload } from "@haptic/core";
 import { SceneLayer } from "@haptic/object-model";
 import { CameraShakes } from "./camera-shakes";
+import { createInProcessRuntime } from "./driver";
 import { createCameraShakeHostBindings } from "./runtime-camera-shakes";
 import { ScriptHost } from "./script-host";
 
@@ -174,4 +175,33 @@ describe("CameraShakes", () => {
     ctx.stopAllCameraShakes(true);
     expect([ctx.isCameraShakePlaying({ Id: 2 }), ctx.isCameraShakePlaying({ Id: 3 })]).toEqual([false, false]);
   });
+});
+
+it("measures a world shake from the Camera component in view, not from its actor or the actor's other camera", async () => {
+  const at = (x: number): { position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] } => ({ position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const commands: CommandMessage[] = [], scene = createDefaultScene();
+  scene.actors = [createActor("rig", "Rig", { classId: "Rig", transform: at(1000), components: [
+    { id: "near", classId: "CameraComponent", properties: {}, transform: at(-400) }, { id: "far", classId: "CameraComponent", properties: {}, transform: at(3000) },
+  ] })];
+  scene.settings.defaultCameraActorId = "rig";
+  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "main", onCommand: (command) => commands.push(command),
+    cameraShakeAssets: [{ guid: "hit", payload: sineRoll({ duration: 0 }) }] as never });
+  await runtime.loadScripts([{ assetGuid: "rig-asset", classId: "Rig", parentClassId: "Actor", anchors: [],
+    entryPoints: ["shake", "far"].map((name) => ({ name, event: name, isAsync: false })),
+    source: `export function shake(ctx) { ctx.playWorldCameraShake("hit", { x: ctx.args.x, y: 0, z: 0 }, 50, 100, 1); }
+export function far(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "far"), "possessCamera", {}); }` }]);
+  await runtime.realizePlayWorld();
+  runtime.start();
+  const shaken = (x: number) => {
+    commands.length = 0;
+    runtime.invokeScriptEvent("Rig", "shake", runtime.getWorld().findActor("rig")!, { x });
+    for (let tick = 0; tick < 5; tick++) runtime.tick();
+    return commands.some((command) => command.type === "setCameraShake" && command.offset !== null && command.offset.roll !== 0);
+  };
+  try {
+    runtime.tick();
+    expect([shaken(1000), shaken(4000), shaken(600)]).toEqual([false, false, true]);
+    runtime.invokeScriptEvent("Rig", "far", runtime.getWorld().findActor("rig")!, {});
+    expect(shaken(4000)).toBe(true);
+  } finally { runtime.stop(); }
 });

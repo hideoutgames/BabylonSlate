@@ -138,6 +138,19 @@ describe("PlaceActorsDialog in a Scene", () => {
     expect(screen.getAllByRole("option").map((row) => row.title)).toEqual(["Door"]);
   });
 
+  it("shows the folder of each Class whose name another one has, which the search leaves alone", () => {
+    const classAsset = (guid: string, name: string, path: string) => ({ path, header: { guid, name, type: "Class", parentClass: "Actor" } });
+    render(<Harness projectItems={placeActors.projectPlaceActors([
+      classAsset("a", "Enemy", "assets/Enemy.class.hasset"), classAsset("b", "Enemy", "assets/forest/Enemy_2.class.hasset"), classAsset("c", "Hero", "assets/forest/Hero.class.hasset"),
+    ])} />);
+    fireEvent.click(screen.getByTestId("place-actors-page-project"));
+    expect(screen.getAllByRole("option").map((row) => [row.textContent, row.title])).toEqual([
+      ["Enemy (Content)", "Enemy (Content)"], ["Enemy (Content/forest)", "Enemy (Content/forest)"], ["Hero", "Hero"],
+    ]);
+    type("enemy");
+    expect(results()).toEqual(["asset-a", "asset-b"]);
+  });
+
   it("reopens on the page and type it was left on, with an empty search, for the project session", () => {
     render(<EditorSessionStateProvider><Harness /></EditorSessionStateProvider>);
     fireEvent.click(screen.getByTestId("place-actors-page-project"));

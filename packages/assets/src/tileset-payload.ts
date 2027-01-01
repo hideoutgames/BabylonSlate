@@ -181,6 +181,19 @@ export function tilesetAtlasTileCount(tileset: TilesetPayload): number {
   return tilesetAtlasColumns(tileset) * tilesetAtlasRows(tileset);
 }
 
+/**
+ * A Tileset cut from its Texture as it is now; an unknown Texture size leaves it as it is. The stored size is the
+ * Texture's when the Tileset was last open, so loaders refresh it, as they size Sprites (`applyTexturePixelSizeToSprite`).
+ */
+export function applyTexturePixelSizeToTileset(
+  tileset: TilesetPayload,
+  sizeForGuid: (guid: string) => { width: number; height: number } | null | undefined,
+): TilesetPayload {
+  const size = tileset.textureGuid ? sizeForGuid(tileset.textureGuid) : null;
+  if (!size || (tileset.atlasWidth === size.width && tileset.atlasHeight === size.height)) return tileset;
+  return { ...tileset, atlasWidth: size.width, atlasHeight: size.height };
+}
+
 /** Ensure every atlas cell has a tile record so collision/flags/animation can be authored. */
 export function ensureTilesetTiles(tileset: TilesetPayload): TilesetPayload {
   const count = tilesetAtlasTileCount(tileset);

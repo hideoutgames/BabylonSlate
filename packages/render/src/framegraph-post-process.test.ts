@@ -16,9 +16,12 @@ import {
   createDefaultMaterialFunctionDocument,
   type MaterialDocument,
 } from "@haptic/shader-graph";
+import { RENDER_QUALITY_PROFILES } from "@haptic/core";
 import { MaterialLibrary } from "./material-library";
+import { updateSceneRenderingSettings } from "./render-settings";
 import { AuthoredPostProcessTask } from "./framegraph-post-process";
 import type { PostProcessStackDiagnostic } from "./post-process-material";
+import { completeRawUploads } from "./test-support/null-engine-uploads";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -128,6 +131,7 @@ function host(
   vi.spyOn(engine, "createMultipleRenderTarget").mockImplementation((size) =>
     engine._createHardwareRenderTargetWrapper(true, false, size),
   );
+  completeRawUploads(engine);
   const source = RawTexture.CreateRGBATexture(
     new Uint8Array(16 * 16 * 4).fill(128),
     16,
@@ -137,8 +141,6 @@ function host(
     false,
     Texture.NEAREST_SAMPLINGMODE,
   );
-  // NullEngine creates the raw storage but never completes a GPU upload.
-  source.getInternalTexture()!.isReady = true;
   const resolveTexture = vi.fn(() => source);
   const library = new MaterialLibrary({
     functions: () => functions,
@@ -384,6 +386,55 @@ it("hot rebuilds without retaining old apply callbacks and ignores queued update
   ).toHaveLength(0);
 });
 
+it("draws a pass's Material of the level before until the next level's is ready, and carries its values over", async () => {
+  const document = gainDocument();
+  // Low multiplies by Gain, held to 0 to 1, every other level by Bright: each compiles a program of its own.
+  document.nodes.push({ id: "switch", type: "logic.qualitySwitch", properties: {}, position: { x: 0, y: 0 } },
+    { id: "bright", type: "param.float", properties: { name: "Bright", value: [2] }, position: { x: 0, y: 0 } },
+    { id: "held", type: "math.saturate", properties: {}, position: { x: 0, y: 0 } });
+  document.edges = document.edges.filter((edge) => edge.id !== "gain-mul");
+  for (const [source, target, pin] of [["gain", "held", "value"], ["held", "switch", "low"], ["bright", "switch", "default"], ["switch", "multiply", "b"]] as const)
+    document.edges.push({ id: `${source}-${target}`, sourceNodeId: source, sourcePinId: "out", targetNodeId: target, targetPinId: pin });
+  const { graph, tasks: [task], engine, scene, diagnostics } = host([document], {}, [], [{ Gain: { kind: "float", value: 0.25 } }]);
+  await graph.buildAsync();
+  expect(diagnostics).toEqual([]);
+  expect(task!.setParameter("Bright", { kind: "float", value: 3 })).toBe(true);
+  // What only another level reads is kept for it.
+  expect(task!.setParameter("Gain", { kind: "float", value: 0.75 })).toBe(true);
+  expect(task!.getParameter("Gain")).toEqual({ kind: "float", value: 0.75 });
+  const [before] = engine.postProcesses, drawn = vi.fn();
+  before!.onApplyObservable.add(drawn);
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.low });
+  task!.refreshMaterial();
+  task!.refreshMaterial();
+  await vi.waitFor(() => expect(engine.postProcesses).toHaveLength(2));
+  const next = engine.postProcesses[1]!, ready = vi.spyOn(next.getEffect(), "isReady").mockReturnValue(false);
+  const frame = async () => { graph.execute(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+  await frame();
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(2);
+  expect(graph.isReady()).toBe(true);
+  ready.mockRestore();
+  // The frame that finds it ready still draws the one before, whole.
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(3);
+  const write = vi.spyOn(next.getEffect(), "setFloat");
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(3);
+  expect(write.mock.calls.some(([, value]) => value === 0.75)).toBe(true);
+  await vi.waitFor(() => expect(engine.postProcesses).toEqual([next]));
+  expect(task!.getParameter("Bright")).toEqual({ kind: "float", value: 3 });
+  // Back to the level drawn before the next one is ready: nothing changes.
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.high });
+  task!.refreshMaterial();
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.low });
+  task!.refreshMaterial();
+  await frame();
+  await frame();
+  expect(engine.postProcesses).toEqual([next]);
+  expect(diagnostics).toEqual([]);
+});
+
 it("keeps a Material build's shader source while a newer pass compiles from it, and removes it with the last pass", async () => {
   const { engine, graph } = host([gainDocument()]);
   await graph.buildAsync();
@@ -598,6 +649,52 @@ it("waits for an authored texture and copies through a terminal texture failure"
       message: expect.stringContaining("failed to load"),
     }),
   ]);
+});
+
+/** `textureDocument` whose sample reads the Texture Parameter "Picture", which starts empty. */
+function pictureDocument() {
+  const document = textureDocument();
+  document.nodes = document.nodes.map((node) => node.id === "gain" ? { ...node, properties: {} } : node);
+  document.nodes.push({ id: "picture", type: "param.texture", properties: { name: "Picture" }, position: { x: 0, y: 0 } });
+  document.edges.push({ id: "picture-gain", sourceNodeId: "picture", sourcePinId: "out", targetNodeId: "gain", targetPinId: "texture" });
+  return document;
+}
+
+it("decodes a Texture Parameter's picture once whichever kind it is given at run time, and compiles again only for another kind", async () => {
+  const { graph, tasks, engine, scene, resolveTexture, diagnostics } = host([pictureDocument()]);
+  const picture = (srgb: boolean) => {
+    const texture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
+    texture.getInternalTexture()!._useSRGBBuffer = srgb;
+    return texture;
+  };
+  // Images are in an sRGB format, which the GPU decodes; a Render Target Texture's colors are decoded by the shader.
+  const textures: Record<string, Texture> = { image: picture(true), another: picture(true), capture: picture(false), encoded: picture(true) };
+  (resolveTexture as ReturnType<typeof vi.fn>).mockImplementation((guid: string) => textures[guid]!);
+  await graph.buildAsync();
+  const created = vi.spyOn(NodeMaterial.prototype, "createEffectForPostProcess");
+  const applied: boolean[] = [];
+  const give = (textureAssetGuid: string | null) => expect(tasks[0]!.setParameter("Picture", { kind: "texture", textureAssetGuid })).toBe(true);
+  /** Whether the program that draws now decodes the picture. */
+  const decodes = async () => {
+    await vi.waitFor(() => expect(graph.isReady()).toBe(true));
+    graph.execute();
+    return /#define ISGAMMA/.test(engine.postProcesses[0]!.getEffect()!.defines);
+  };
+  for (const guid of ["image", "another", null, "capture", "image", "capture", null]) { give(guid); applied.push(await decodes()); }
+  expect(applied).toEqual([false, false, false, true, false, true, false]);
+  // Once for each change of kind.
+  expect(created).toHaveBeenCalledTimes(4);
+
+  // A device without the sRGB twin of an encoded Texture's format uploads the plain one, which shows as it loads.
+  const ready = vi.spyOn(textures.encoded!, "isReady").mockReturnValue(false);
+  give("encoded");
+  expect(graph.isReady()).toBe(false);
+  textures.encoded!.getInternalTexture()!._useSRGBBuffer = false;
+  ready.mockRestore();
+  textures.encoded!.onLoadObservable.notifyObservers(textures.encoded!);
+  expect(await decodes()).toBe(true);
+  expect(created).toHaveBeenCalledTimes(5);
+  expect(diagnostics).toEqual([]);
 });
 
 it("releases owned shader sources while a sibling graph remains usable", async () => {

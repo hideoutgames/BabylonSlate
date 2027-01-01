@@ -1,4 +1,4 @@
-import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType, OverlayLayoutRect } from "@haptic/core";
+import type { CollisionPreset, ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType, OverlayLayoutRect } from "@haptic/core";
 import type {
   AssetLoadHandleState,
   InputTypeValue,
@@ -491,7 +491,7 @@ export interface ScriptHostServices {
   /** The Timeline's loaded scene clips, main Scene first; `only` picks one document's clip. */
   timelineClips?(timeline: TimelineObject, only?: { documentGuid: string; clipId: string }): TimelineClipObject[];
   /** A new instance of a clip asset on its Timeline (`Create <Name> Timeline Clip`). */
-  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>): TimelineClipObject | null;
+  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>, creator: EngineObject | null): TimelineClipObject | null;
   /** A Timeline Proxy node on a clip asset instance (Bind Actor or Component to Timeline Proxy, Unbind, Unbind All). */
   timelineProxy?(instance: TimelineClipInstance, action: string, proxyId: string, args: Record<string, unknown>): void;
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
@@ -642,6 +642,8 @@ export interface ScriptHostServices {
     parameter: MaterialParameterValue,
   ): void;
   getPostProcessEntry?(owner: PostProcessOwner, entryId: string): PostProcessMaterialObject | null;
+  /** Why the Texture `guid` cannot be set on the parameter, when it is of the wrong kind (`RuntimeMaterialParameters.refusedTextureKind`). */
+  refusedMaterialTexture?(material: MaterialInstanceObject, name: string, guid: string): string | null;
   getMaterialParameter?(material: MaterialInstanceObject, name: string, kind: MaterialParameterValue["kind"]): MaterialParameterValue | null;
   resetMaterialParameter?(material: MaterialInstanceObject, name: string, kind: MaterialParameterValue["kind"]): boolean;
   possessCamera?(target: unknown, blend?: { seconds: number; curve: string }): void;
@@ -658,6 +660,8 @@ export interface ScriptHostServices {
   insideFrustum?(component: ActorComponent): boolean;
   /** What a component's variable reads while nothing has set it: its class default (`component-authoring.ts`). */
   componentVariableDefault?(component: ActorComponent, name: string): unknown;
+  /** The project Collision Preset that decides a component's Layer, Mask and Overlap Mask; none while it is Custom. */
+  collisionPresetOf?(component: ActorComponent): Pick<CollisionPreset, "layer" | "mask" | "overlapMask"> | undefined;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;

@@ -22,11 +22,12 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { EditorToolsProvider, useEditorTools } from "../context/editor-tools-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import type { OpenDocument } from "../services/document-service";
 import { getDocumentationSession, removeDocumentationSession } from "../services/documentation-sessions";
 import type { GraphDebugStore } from "../services/graph-debug-store";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
 import { SourceControlStateContext } from "../context/document-context-hooks";
@@ -40,6 +41,7 @@ const state = vi.hoisted(() => ({
   openErrors: [] as { diagnostic: Diagnostic; scopeKey: string }[],
   activeId: "first",
   canPlay: false,
+  playFromScene: true,
   sceneViewportLoading: false,
   compileDiagnostics: [] as Diagnostic[],
   /** The open scripts compile to something else than when they were last compiled. */
@@ -91,10 +93,10 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
-    playing: false, preparing: false, canPlay: state.canPlay, sceneViewportLoading: state.sceneViewportLoading,
+    playing: false, preparing: false, canPlay: state.canPlay, startupSceneAdvice: "Choose another Scene.", sceneViewportLoading: state.sceneViewportLoading,
     requestPlay: state.requestPlay, requestSimulate: state.requestSimulate,
     simulationUnavailableReason: state.simulationUnavailableReason,
-    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: true,
+    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: state.playFromScene,
     sessionState: state.sessionState, sessionOwner: { stop: state.stopSession }, simulationDocumentId: null,
     openSessionSource: vi.fn(),
     reportLocationSources: { findAsset: (ref: string) => ({ guid: ref, path: ref, name: `FT_${ref}`, type: "Class" }) },
@@ -173,6 +175,7 @@ afterEach(() => {
   state.openErrors = [];
   state.activeId = "first";
   state.canPlay = false;
+  state.playFromScene = true;
   state.sceneViewportLoading = false;
   state.compileDiagnostics = [];
   state.scriptsStale = true;
@@ -194,6 +197,20 @@ afterEach(() => {
   state.mobile = false;
   state.locks = null;
   receiveActiveAppSettingsUpdate({ debugMode: false });
+});
+
+it("offers Restart Tools in every tab while the running editor tools differ from the project's, and nowhere else", () => {
+  const restart = vi.fn();
+  function Tools({ changed }: { changed: boolean }) {
+    const { offerRestart } = useEditorTools();
+    useEffect(() => offerRestart(changed ? restart : null), [changed, offerRestart]);
+    return <Chrome />;
+  }
+  const view = render(<EditorToolsProvider><Tools changed={false} /></EditorToolsProvider>);
+  expect(screen.queryByRole("button", { name: /^Restart Tools/ })).toBeNull();
+  view.rerender(<EditorToolsProvider><Tools changed /></EditorToolsProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /^Restart Tools/ }));
+  expect(restart).toHaveBeenCalledTimes(1);
 });
 
 describe("chrome Source Control tab", () => {
@@ -223,6 +240,16 @@ describe("chrome Source Control tab", () => {
     expect(screen.getByRole("menuitemradio", { name: /Source Control/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: /Close Source Control/ })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Close All Tabs" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says what to do about the Startup Scene on a Play button that has none to play, and to open a Scene where Play starts there", () => {
+    state.playFromScene = false;
+    const { unmount } = render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Choose another Scene.");
+    unmount();
+    state.playFromScene = true;
+    render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Open a scene to play");
   });
 
   it("puts a Source Control button beside the Content Browser button in the phone layout", () => {

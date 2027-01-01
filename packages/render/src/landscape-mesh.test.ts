@@ -8,6 +8,7 @@ import { createActor, createDefaultScene, LandscapeSculptSession, parseLandscape
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { createLandscapeMesh, intersectLandscapeChunk, updateLandscapeMesh } from "./landscape-mesh";
+import { meshComponentBounds } from "./mesh-component-bounds";
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); });
 
@@ -349,4 +350,18 @@ it.each([
   }
   expect(probes).toBe(35);
   expect(holes).toEqual([]);
+});
+
+it("tells a Material how large a section's ground is, without the strips that hide gaps below its edges", () => {
+  const { engine, scene } = createTestEngine();
+  disposers.push(() => { scene.dispose(); engine.dispose(); });
+  const flat = parseLandscapeProperties({ width: 6400, depth: 6400, subdivisions: 64 });
+  const root = createLandscapeMesh(scene, "terrain", flat), sections = root.getChildMeshes() as Mesh[];
+  const told = () => sections.map((section) => { const { center, extent, radius } = meshComponentBounds(section); return [...center.asArray(), ...extent.asArray(), radius].map((value) => Math.round(value * 100) / 100 + 0); });
+  const across = Math.round(Math.hypot(1600, 1600) * 100) / 100;
+  expect(told()).toEqual([[-1600, 0, -1600], [1600, 0, -1600], [-1600, 0, 1600], [1600, 0, 1600]].map((center) => [...center, 1600, 0, 1600, across]));
+  // Ground raised in one section, by 3 m at its middle: that one reaches as high as it is, and no lower.
+  updateLandscapeMesh(root, sculpted(flat, 1600, 1600, raise));
+  expect(told()[3]).toEqual([1600, 150, 1600, 1600, 150, 1600, Math.round(Math.hypot(1600, 150, 1600) * 100) / 100]);
+  expect(told()[0]).toEqual([-1600, 0, -1600, 1600, 0, 1600, across]);
 });

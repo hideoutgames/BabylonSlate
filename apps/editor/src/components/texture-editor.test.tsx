@@ -171,6 +171,20 @@ describe("Texture editor", () => {
     expect(shown()).toEqual([null, null, null]);
   });
 
+  it("switches Flip Green Channel for a Normal alone, without compressing again", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "normal" }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("property-flipGreenChannel"));
+    expect(onChange).toHaveBeenLastCalledWith({ usage: "normal", flipGreenChannel: true });
+    rerender(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "normal", flipGreenChannel: true }} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("property-flipGreenChannel"));
+    expect(onChange).toHaveBeenLastCalledWith({ usage: "normal" });
+    for (const usage of ["albedo", "orm", "pixelArt", "ui"]) {
+      rerender(<TextureDetails guid="tex" dependencies={[]} payload={{ usage, flipGreenChannel: true }} onChange={onChange} />);
+      expect(screen.queryByTestId("property-flipGreenChannel"), usage).toBeNull();
+    }
+  });
+
   it("switches Smooth Filtering for a Usage a Material samples by its Filter, writing nothing while it is off", () => {
     const onChange = vi.fn();
     const { rerender } = render(<TextureDetails guid="tex" dependencies={[]} payload={{ usage: "pixelArt" }} onChange={onChange} />);

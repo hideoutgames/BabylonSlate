@@ -5,7 +5,7 @@ import {
   type Rng,
   type ScenePostProcessEntry,
 } from "@haptic/core";
-import { ClassRegistry, hydrateClassVariableValue } from "./class-registry";
+import { ClassRegistry, hydrateClassVariableValue, variableKey } from "./class-registry";
 import { InterfaceRegistry } from "./interfaces";
 import {
   Actor,
@@ -102,6 +102,11 @@ export interface WorldOptions {
   sceneSubsystemHooksFor?: (classId: string) => SceneSubsystemHooks | undefined;
   /** Owner gate for the `sceneSubsystems` tick phase, after `canTickScene`. */
   canTickSceneSubsystem?: (subsystem: SceneSubsystem) => boolean;
+  /**
+   * Called as an actor leaves the world, still in place among its children; what it returns runs once the actor is
+   * destroyed, and lets them go.
+   */
+  releaseChildren?: (parent: Actor) => (() => void) | undefined;
 }
 
 /** Spawning an actor whose guid a live (or queued) actor already holds. */
@@ -194,6 +199,7 @@ export class World {
   private readonly canTickActor: (actor: Actor) => boolean;
   private readonly componentHooksFor?: WorldOptions["componentHooksFor"];
   private readonly sceneSubsystemHooksFor?: WorldOptions["sceneSubsystemHooksFor"];
+  private readonly releaseChildren: WorldOptions["releaseChildren"];
   private readonly canTickSceneSubsystem: (subsystem: SceneSubsystem) => boolean;
 
   gameInstance: GameInstance | null = null;
@@ -297,6 +303,7 @@ export class World {
     this.componentHooksFor = options.componentHooksFor;
     this.sceneSubsystemHooksFor = options.sceneSubsystemHooksFor;
     this.canTickSceneSubsystem = options.canTickSceneSubsystem ?? (() => true);
+    this.releaseChildren = options.releaseChildren;
   }
 
   setInputProvider(provider: WorldInputProvider | null): void {
@@ -1039,6 +1046,7 @@ export class World {
     if (!actor) return;
     const index = this.actorIndex(actor);
     if (index < 0) return;
+    const letGo = this.releaseChildren?.(actor);
     this.removedActors.add(actor);
     if (index < this.firstRemovedIndex) this.firstRemovedIndex = index;
     if (actor.hasTickHook) this.tickHookActorsDirty = true;
@@ -1070,6 +1078,7 @@ export class World {
     for (let i = 0; i < this.changeObservers.length; i++) {
       this.changeObservers[i]!.onActorDestroyed?.(actor);
     }
+    letGo?.();
     // Every hook and observer has run: a stale reference now keeps none of their state alive.
     for (const component of components) component.releaseState();
     actor.releaseState();
@@ -1426,7 +1435,7 @@ export class World {
     for (const variable of this.classRegistry.inheritedVariables(classId)) {
       const value = hydrateClassVariableValue(variable);
       if (value !== undefined) {
-        variables[variable.name] = value;
+        variables[variableKey(variable)] = value;
       }
     }
     Object.assign(variables, options.variables ?? {});

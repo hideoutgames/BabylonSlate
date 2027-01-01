@@ -75,6 +75,7 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  classVariableKey,
 } from "@haptic/core";
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
@@ -188,6 +189,8 @@ export interface HostMembersHost extends ComponentFunctionHost {
   readonly assetLoads: ScriptAssetLoads;
   /** Read on each call because `setBreakpoints` replaces them after construction. */
   breakpoints(): ScriptBreakpoints | null;
+  /** `values`, by the names of Class `classId`'s variables, by their keys (`ScriptHost.variablesByKey`). */
+  variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): { values: Record<string, unknown> };
   /** The host's Code classes and their instances. */
   readonly code: Pick<CodeClassTable, "invoke" | "tick">;
   /**
@@ -203,6 +206,11 @@ export interface HostMembersHost extends ComponentFunctionHost {
  * `HostContextKey`). Built once per host. Their closures must not capture a per-call value, which
  * `createScriptContextClass` owns; they live in their own module so that a reference to one is a compile error.
  */
+/** What a script prints or logs, as text: Code can give any value, and a host draws it and a worker sends it only as text. */
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : formatValue(value);
+}
+
 /** A handle structure's Id when it names one (a whole number from 1), else 0. */
 function handleId(handle: unknown): number {
   const id = handle && typeof handle === "object" ? Number((handle as { Id?: unknown }).Id) : NaN;
@@ -440,7 +448,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     // Read on use: an editor host may rebuild its catalog after a registry change.
     get assetRegistry() { return services.getAssetCatalog?.() ?? EMPTY_ASSET_CATALOG; },
-    // Read once per run by instrumented scripts; breakpoints change between runs.
+    // Read by instrumented scripts as a run starts and, in one that can wait, at each node.
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
     codeInvoke: (ctx, method, args, call) => host.code.invoke(ctx, method, args, call),
@@ -455,7 +463,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     loopGuard: services.loopGuard,
     log: (severity, category, message) =>
-      services.log(severity, category, message),
+      services.log(severity, asText(category), asText(message)),
     nullAccess: (location, message) => reportNullAccess(services, location
       ? { message, location: { assetGuid: location.assetGuid, graphId: location.graphId, nodeId: location.nodeId } }
       : { message }),
@@ -470,17 +478,19 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     unbindDispatcher: (owner, name, delegate) => host.dispatchers.unbind(owner, name, delegate),
     unbindAllDispatcher: (owner, name) => host.dispatchers.unbindAll(owner, name),
     holdFrame: (values) => host.frames.hold(values),
-    createObject: (classId, values) => (typeof classId === "string" && classId
+    createObject: (classId, values) => members.$createObject(classId, typeof classId === "string" && values && typeof values === "object" ? host.variablesByKey(classId, values).values : undefined),
+    $createObject: (classId, values) => (typeof classId === "string" && classId
       ? services.createObject?.(classId, values && typeof values === "object" ? values : undefined) ?? null : null),
     collectGarbage: () => services.collectGarbage?.(),
     assertFailed: (message, detail) => reportAssertion(message, detail),
-    assertEqual: (actual, expected, message) => {
+    // `text` gives what the report writes for a value that holds tags: their paths for their numbers.
+    assertEqual: (actual, expected, message, text = (value) => value) => {
       if (scriptValuesEqual(actual, expected)) return;
       // Full digits: the values differ, so the text must show how (0.3 against 0.30000000000000004).
-      reportAssertion(message, `expected ${formatValue(expected, EXACT_NUMBERS)}, got ${formatValue(actual, EXACT_NUMBERS)}`);
+      reportAssertion(message, `expected ${formatValue(text(expected), EXACT_NUMBERS)}, got ${formatValue(text(actual), EXACT_NUMBERS)}`);
     },
     print: (message, key, duration, color) =>
-      services.print(message, key, duration, color),
+      services.print(asText(message), asText(key ?? ""), duration, color),
     drawDebug: (payload) => {
       services.drawDebug?.(payload);
     },
@@ -600,6 +610,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         throw new Error(`Texture ${value} is not prepared; use Set Material Texture Parameter (ctx.setMaterialTextureParameterAsync), or load the Texture first with Load Asset (Async)`);
       }
       const textureAssetGuid = value?.trim() || null;
+      if (textureAssetGuid) host.materials.refuseWrongTextureKind(material, name, textureAssetGuid);
       if (material instanceof MaterialObject || material instanceof PostProcessMaterialObject) {
         const key = `texture:${name.trim()}`;
         host.materials.beginMaterialReplacement(material, key);
@@ -674,9 +685,6 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       ? services.timelineClips?.(target, { documentGuid: String(documentGuid), clipId: String(clipId) })[0] ?? null
       : null,
     getLoadedTimelineClips: (target) => target instanceof TimelineObject && !target.destroyed ? services.timelineClips?.(target) ?? [] : [],
-    createTimelineClip: (target, assetGuid, inputs) => target instanceof TimelineObject && !target.destroyed
-      ? services.createTimelineClip?.(target, String(assetGuid), inputs ?? {}) ?? null
-      : null,
     timelineProxy: (target, action, proxyId, args) => {
       if (target instanceof TimelineClipInstance && !target.destroyed) services.timelineProxy?.(target, String(action), String(proxyId), args ?? {});
     },
@@ -830,7 +838,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       const key = String(name ?? "");
       undeclaredAnimVariable("Get Anim Graph Variable", component, key);
-      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(key);
+      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(classVariableKey(key));
     },
     setAnimGraphVariable: (target, name, value) => {
       const component = animationGraphComponentOf(target);
@@ -847,7 +855,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
           refused.members.length > 0 ? ` Use one of: ${refused.members.join(", ")}.` : " The Enum has no members."}`);
         return;
       }
-      component.setVariable(key, value);
+      component.setVariable(classVariableKey(key), value);
     },
     getAnimGraphCurrentState: (target) =>
       services.animGraphs?.getCurrentState(target) ?? null,

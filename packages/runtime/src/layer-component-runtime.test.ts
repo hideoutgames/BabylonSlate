@@ -34,7 +34,7 @@ function hud(): SerializedSceneLayer {
 
 type ScriptContextLike = {
   callComponentFunction(target: unknown, name: string, args: Record<string, unknown>): Record<string, unknown>;
-  setVariableOn(target: unknown, name: string, value: unknown): void;
+  $setVariableOn(target: unknown, key: string, value: unknown): void;
   destroyActor(actor: unknown): void;
   addComponent(actor: unknown, classId: string): unknown;
 };
@@ -54,7 +54,7 @@ async function play(scene: SerializedScene, layer = hud()) {
   const component = (id: string) => sign.components.find((entry) => entry.sourceId === id || entry.guid === id) as ActorComponent;
   const ctx = (runtime as unknown as { scriptHost: { createContext(self: null, dt: number, tick: number): ScriptContextLike } }).scriptHost.createContext(null, 0, 0);
   const call = (target: ActorComponent, name: string) => ctx.callComponentFunction(target, name, {});
-  const set = (target: ActorComponent, name: string, value: unknown) => ctx.setVariableOn(target, name, value);
+  const set = (target: ActorComponent, name: string, value: unknown) => ctx.$setVariableOn(target, name, value);
   return { runtime, world, sign, component, commands, call, set, ctx };
 }
 

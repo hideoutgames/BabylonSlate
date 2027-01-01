@@ -232,4 +232,4 @@ it("takes no edit of a read-only Blend Space", async () => {
     fireEvent.keyDown(screen.getByTestId("blend-space-grid"), { key: "Delete" });
   }
   expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);

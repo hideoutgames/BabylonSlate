@@ -86,7 +86,8 @@ interface RuntimeCameraHost {
   emit(command: CommandMessage): void;
 }
 
-function liveCameraComponent(actor: Actor): ActorComponent | null {
+function liveCameraComponent(actor: Actor, chosen?: ActorComponent | null): ActorComponent | null {
+  if (chosen && chosen.owner === actor && !chosen.destroyed) return chosen;
   return actor.components.find((component) => component.classId === "CameraComponent" && !component.destroyed) ?? null;
 }
 
@@ -106,6 +107,8 @@ export class RuntimeCamera implements RuntimeSubsystem {
   /** A script `Possess Camera` outranks the authored start camera. */
   private possessedByScript = false;
   private possessedSlotId: number | null = null;
+  /** The possessed actor's Camera component a script or Attempt Possess View Target chose; null looks through its first. */
+  private chosenCamera: ActorComponent | null = null;
   private readonly host: RuntimeCameraHost;
 
   constructor(host: RuntimeCameraHost) { this.host = host; }
@@ -118,12 +121,14 @@ export class RuntimeCamera implements RuntimeSubsystem {
     if (this.drawnView?.slotId === slotId) this.drawnView = null;
     if (this.possessedSlotId !== slotId) return;
     this.possessedSlotId = null;
+    this.chosenCamera = null;
   }
 
   /** A new main Scene owns its own camera choice. */
   resetPossession(): void {
     this.possessedByScript = false;
     this.possessedSlotId = null;
+    this.chosenCamera = null;
     this.drawnView = null;
   }
 
@@ -143,28 +148,39 @@ export class RuntimeCamera implements RuntimeSubsystem {
    */
   possessStartCamera(): void {
     if (this.possessedByScript) return;
+    const start = this.startCamera();
+    if (start) this.lookThrough(start.actor, start.slotId, start.component);
+  }
+
+  /** The actor the main Scene's view looks through now, or will once `possessStartCamera` runs; null for the Layer Camera. */
+  startViewActor(): Actor | null {
+    return this.possessedByScript ? this.cameraActor() : this.startCamera()?.actor ?? null;
+  }
+
+  private startCamera(): { actor: Actor; slotId: number; component: ActorComponent | null } | null {
     const scene = this.host.playScene();
-    if (!scene) return;
-    const candidates: string[] = [];
+    if (!scene) return null;
+    const candidates: { guid: string; componentId?: string }[] = [];
     const defaultActor = sceneDefaultCameraActor(scene);
-    if (defaultActor) candidates.push(defaultActor.id);
+    if (defaultActor) candidates.push({ guid: defaultActor.id });
     for (const actor of scene.actors) {
-      if (actor.components.some((component) =>
-        component.classId === "CameraComponent" && component.properties.attemptPossessViewTarget === true)) candidates.push(actor.id);
+      const opted = actor.components.find((component) =>
+        component.classId === "CameraComponent" && component.properties.attemptPossessViewTarget === true);
+      if (opted) candidates.push({ guid: actor.id, componentId: opted.id });
     }
-    for (const guid of candidates) {
+    for (const { guid, componentId } of candidates) {
       const slotId = this.host.guidSlot(guid);
       if (slotId === undefined) continue;
       const live = this.host.slotOwner(slotId);
       if (!live || !liveCameraComponent(live)) continue;
-      this.possessedSlotId = slotId;
-      this.host.emit({ type: "possessCamera", slotId });
-      return;
+      return { actor: live, slotId, component: componentId === undefined ? null : live.components.find((component) => component.guid === componentId) ?? null };
     }
+    return null;
   }
 
   /**
-   * Script and console `Possess Camera`. None returns the view to the Scene's
+   * Script and console `Possess Camera`, and a Camera component's own Possess,
+   * which looks through that component. None returns the view to the Scene's
    * Layer Camera; so does an actor without a Camera component (with a warning).
    */
   possess(target: unknown, blend?: { seconds: number; curve: string }): void {
@@ -175,14 +191,29 @@ export class RuntimeCamera implements RuntimeSubsystem {
     if (actor && !actor.destroyed && liveCameraComponent(actor)) {
       const slotId = this.host.slot(actor);
       if (slotId === undefined) return;
-      this.possessedSlotId = slotId;
-      this.host.emit({ type: "possessCamera", slotId, ...eased });
+      this.lookThrough(actor, slotId, target === actor ? null : target as ActorComponent, eased);
       return;
     }
     if (actor) this.host.warn(`Possess Camera: "${actor.getVariable("name") ?? actor.guid}" has no Camera component, so the view returns to the Layer Camera.`);
     if (this.possessedSlotId === null) return;
     this.possessedSlotId = null;
+    this.chosenCamera = null;
     this.host.emit({ type: "possessCamera", slotId: null, ...eased });
+  }
+
+  /** Looks through `chosen` when it is a Camera component, else through the actor's first. */
+  private lookThrough(actor: Actor, slotId: number, chosen: ActorComponent | null, eased: { blend?: { seconds: number; curve: string } } = {}): void {
+    const before = this.cameraComponent();
+    this.possessedSlotId = slotId;
+    this.chosenCamera = chosen?.classId === "CameraComponent" && !chosen.destroyed ? chosen : null;
+    const camera = liveCameraComponent(actor, this.chosenCamera);
+    // Another camera of the same actor: what its slot drew last is not this camera's view.
+    if (camera !== before) this.drawnView = null;
+    this.host.emit({
+      type: "possessCamera", slotId,
+      ...(camera && camera !== liveCameraComponent(actor) ? { componentId: camera.guid } : {}),
+      ...eased,
+    });
   }
 
   /** The possessed actor the main Scene's view looks through, or null while the Layer Camera is in view. */
@@ -195,10 +226,10 @@ export class RuntimeCamera implements RuntimeSubsystem {
     return liveCameraComponent(actor) ? actor : null;
   }
 
-  /** The Camera component the view looks through: the possessed actor's first; null while the Layer Camera is in view. */
+  /** The Camera component the view looks through: the chosen one, else the possessed actor's first; null while the Layer Camera is in view. */
   cameraComponent(): ActorComponent | null {
     const actor = this.cameraActor();
-    return actor ? liveCameraComponent(actor) : null;
+    return actor ? liveCameraComponent(actor, this.chosenCamera) : null;
   }
 
   /** The main Scene's Layer Camera pose, the default before a Scene exists. */
@@ -271,7 +302,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
     options?: { drawDebug?: boolean; duration?: number },
   ) {
     const camera = this.cameraActor();
-    const component = camera ? liveCameraComponent(camera) : null;
+    const component = this.cameraComponent();
     let ray: { origin: { x: number; y: number; z: number }; end: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } };
     const flat = this.host.physics().kind === "2d";
     if (!camera || !component) {
@@ -402,7 +433,7 @@ export class RuntimeCamera implements RuntimeSubsystem {
    */
   currentView(): CameraView {
     const camera = this.cameraActor();
-    const component = camera ? liveCameraComponent(camera) : null;
+    const component = this.cameraComponent();
     if (camera && component) return this.possessedCameraView(camera, component);
     // The Layer Camera: its view (Width × Height fitted to the canvas, over its zoom), rolled, at its location.
     const bounds = this.layerCameraViewBounds();

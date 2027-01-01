@@ -6,6 +6,7 @@ import type { PhysicsWorldKind } from "@haptic/physics";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import {
   btEdgeId,
+  blackboardValues,
   initialBehaviourTreeState,
   isBetweenLoopRuns,
   stepBehaviourTree,
@@ -393,10 +394,9 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   }
 
   private blackboardDefaults(guid: string | null): BlackboardValues {
-    if (!guid) return {};
-    const document = this.blackboards.get(guid);
-    if (!document) return {};
-    const values: BlackboardValues = {};
+    const values = blackboardValues();
+    const document = guid ? this.blackboards.get(guid) : undefined;
+    if (!document) return values;
     // Each evaluation owns its data: an object default is never shared with the document or another actor,
     // while a live actor or component default still refers to that object.
     for (const key of document.keys) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RandomStream } from "@haptic/core";
-import { Actor, type TickContext } from "@haptic/object-model";
+import { Actor, ActorComponent, ClassRegistry, type TickContext } from "@haptic/object-model";
 import {
   ScriptHost,
   type CompiledScript,
@@ -100,20 +100,43 @@ describe("ScriptContext members", () => {
     const fromA = host.createContext(a, 0.1, 1);
     const fromB = host.createContext(b, 0.2, 2);
 
-    fromA.setVariable("hp", 3);
-    fromB.setVariable("hp", 9);
+    fromA.$setVariable("hp", 3);
+    fromB.$setVariable("hp", 9);
 
-    expect(fromA.getVariable("hp")).toBe(3);
-    expect(fromB.getVariable("hp")).toBe(9);
+    expect(fromA.$getVariable("hp")).toBe(3);
+    expect(fromB.$getVariable("hp")).toBe(9);
     expect(a.getVariable("hp")).toBe(3);
     expect(b.getVariable("hp")).toBe(9);
+  });
+
+  it("reads an Animation Graph's variable before its component's property of the name", () => {
+    const host = new ScriptHost({ ...services(), classRegistry: new ClassRegistry(), animGraphs: { variableNames: () => ({ names: ["Density"] }) } as never });
+    const fog = new ActorComponent({ classId: "FogVolumeComponent", guid: "fog" });
+    fog.setVariable("density", 1);
+    fog.setVariable("$Density", 2);
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    expect([context.getVariableFrom(fog, "Density"), context.getVariableFrom(fog, "density")]).toEqual([2, 1]);
+  });
+
+  it("finds the script that asked for a missing variable once, however often it asks", () => {
+    let located = 0;
+    const messages: string[] = [];
+    const host = new ScriptHost({ ...services(), locateScriptNode: () => { located++; return null; }, log: (_severity: string, _category: string, message: string) => messages.push(message) });
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    for (let time = 0; time < 50; time++) context.getVariable("Helth");
+    context.setVariable("Helth", 1);
+
+    expect(messages).toEqual([expect.stringContaining('no variable called "Helth"')]);
+    expect(located).toBe(1);
   });
 
   it("gives each dispatch its own self, delta, tick index and arguments", async () => {
     const host = new ScriptHost(services());
     await host.load(script("Hero", [
       "export function onTick(ctx) {",
-      "  ctx.self.setVariable('seen', [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.getVariable('tag'), ctx.args]);",
+      "  ctx.self.setVariable('seen', [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.$getVariable('tag'), ctx.args]);",
       "}",
     ].join("\n"), { entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }));
     const a = new Actor({ classId: "Hero", guid: "a" });
@@ -180,11 +203,12 @@ describe("ScriptContext shape", () => {
     const second = host.createContext(null, 0, 0);
 
     // Every script call builds a context: anything stored per context is written per call.
-    expect(Object.keys(first)).toEqual(["self", "deltaSeconds", "tickIndex", "debugTrace", "commandArgs"]);
+    expect(Object.keys(first)).toEqual(["self", "deltaSeconds", "tickIndex", "commandArgs"]);
     expect(first.args).toBe(second.args);
     expect(Object.isFrozen(first.args)).toBe(true);
     // What moved to the prototype still reads through the context.
     expect(first.gamepadConnections).toEqual([]);
+    expect(first.debugTrace).toBeNull();
     expect(first.btFinish?.("success")).toBeUndefined();
   });
 
@@ -196,13 +220,13 @@ describe("ScriptContext shape", () => {
 
     const other = new ScriptHost(services()).createContext(null, 0, 0);
     expect(Object.getPrototypeOf(other)).not.toBe(Object.getPrototypeOf(first));
-    expect(other.getVariable).not.toBe(first.getVariable);
+    expect(other.$getVariable).not.toBe(first.$getVariable);
     expect(other.log).not.toBe(first.log);
   });
 
   it("keeps a variable reference writing through its context after the call that made it", () => {
     const hero = new Actor({ classId: "Hero", guid: "hero" });
-    const reference = new ScriptHost(services()).createContext(hero, 0, 0).variableReference(null, "hp", true);
+    const reference = new ScriptHost(services()).createContext(hero, 0, 0).$variableReference(null, "hp", true);
 
     reference?.set(7);
 
@@ -237,7 +261,7 @@ describe("ScriptContext captured by a pending latent run", () => {
       "export async function onTick(ctx) {",
       "  ctx.self.setVariable('runs', (ctx.self.getVariable('runs') ?? 0) + 1);",
       "  await ctx.delay(1);",
-      "  const resumed = [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.getVariable('tag')];",
+      "  const resumed = [ctx.self.guid, ctx.deltaSeconds, ctx.tickIndex, ctx.$getVariable('tag')];",
       "  ctx.self.setVariable('resumed', [...(ctx.self.getVariable('resumed') ?? []), resumed]);",
       "}",
     ].join("\n"), { entryPoints: [{ name: "onTick", event: "onTick", isAsync: true }] }));

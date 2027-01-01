@@ -20,9 +20,9 @@ describe("runtime splines", () => {
         source: `
           export function Sample(ctx) {
             const path = ctx.getComponentById(ctx.self, "path");
-            ctx.setVariable("length", ctx.callComponentFunction(path, "getSplineLength", {}).length);
-            ctx.setVariable("inside", ctx.callComponentFunction(path, "getSplineLocationAtDistance", { distance: 1 }));
-            ctx.setVariable("past", ctx.callComponentFunction(path, "getSplineLocationAtDistance", { distance: 9 }));
+            ctx.$setVariable("length", ctx.callComponentFunction(path, "getSplineLength", {}).length);
+            ctx.$setVariable("inside", ctx.callComponentFunction(path, "getSplineLocationAtDistance", { distance: 1 }));
+            ctx.$setVariable("past", ctx.callComponentFunction(path, "getSplineLocationAtDistance", { distance: 9 }));
           }
         ` }]);
       runtime.realizePlayWorld(); runtime.start();
@@ -60,7 +60,7 @@ describe("runtime splines", () => {
       await runtime.loadScripts([{ assetGuid: "rider", classId: "Rider", parentClassId: "Actor", anchors: [],
         entryPoints: [{ name: "Sample", event: "Sample", isAsync: false }],
         source: `export function Sample(ctx) {
-          ctx.setVariable("start", ctx.callComponentFunction(ctx.getComponentById(ctx.self, "path"), "getSplineLocationAtDistance", { distance: 0 }).location);
+          ctx.$setVariable("start", ctx.callComponentFunction(ctx.getComponentById(ctx.self, "path"), "getSplineLocationAtDistance", { distance: 0 }).location);
         }` }]);
       runtime.realizePlayWorld(); runtime.start();
       const rail = runtime.getWorld().findActor("rail")!;

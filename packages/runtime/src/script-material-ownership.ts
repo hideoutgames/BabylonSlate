@@ -2,6 +2,10 @@ import { MaterialObject, PostProcessMaterialObject, type EngineObject, type Mate
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { ScriptHostServices } from "./script-host-services";
 import { assetLoadError } from "./asset-preloads";
+import { scriptRuns, type ScriptRun } from "./simulation-waits";
+
+/** One set of a scope's material or texture; `by` is the run whose later set replaced it, undefined while none has. */
+export type MaterialReplacement = { by?: ScriptRun | null };
 
 /** What `ScriptMaterialOwnership` reads from its `ScriptHost`. */
 export interface MaterialOwnershipHost {
@@ -10,12 +14,12 @@ export interface MaterialOwnershipHost {
 }
 
 /**
- * Script material and texture replacements for one `ScriptHost`: the latest replacement version per owner
+ * Script material and texture replacements for one `ScriptHost`: the latest replacement per owner
  * and scope (`material`, `texture:<name>`), so a superseded asynchronous set cancels, and the preload
  * each scope holds for the asset it applied.
  */
 export class ScriptMaterialOwnership {
-  private readonly materialReplacements = new WeakMap<EngineObject, Map<string, number>>();
+  private readonly materialReplacements = new WeakMap<EngineObject, Map<string, MaterialReplacement>>();
   private readonly materialPreloads = new WeakMap<EngineObject, Map<string, { id: string; guid: string }>>();
   /** Post-process Material Objects holding a preload, released once their pass is gone (`releaseRetiredPostProcessPreloads`). */
   private readonly postProcessHolders = new Set<PostProcessMaterialObject>();
@@ -25,12 +29,13 @@ export class ScriptMaterialOwnership {
     this.host = host;
   }
 
-  beginMaterialReplacement(owner: EngineObject, key: string): number {
-    let versions = this.materialReplacements.get(owner);
-    if (!versions) { versions = new Map(); this.materialReplacements.set(owner, versions); }
-    const version = (versions.get(key) ?? 0) + 1;
-    versions.set(key, version);
-    return version;
+  beginMaterialReplacement(owner: EngineObject, key: string): MaterialReplacement {
+    let latest = this.materialReplacements.get(owner);
+    if (!latest) { latest = new Map(); this.materialReplacements.set(owner, latest); }
+    const previous = latest.get(key), replacement: MaterialReplacement = {};
+    if (previous) previous.by = scriptRuns.current;
+    latest.set(key, replacement);
+    return replacement;
   }
 
   async prepareMaterialAsset(guid: string, owner: EngineObject | null): Promise<string> {
@@ -81,10 +86,6 @@ export class ScriptMaterialOwnership {
     for (const { id } of scopes?.values() ?? []) this.host.services.releaseAcquiredAssets?.(id);
   }
 
-  isMaterialReplacementCurrent(owner: EngineObject, key: string, version: number): boolean {
-    return this.materialReplacements.get(owner)?.get(key) === version;
-  }
-
   setMaterialParameter(
     material: unknown,
     name: string,
@@ -98,6 +99,12 @@ export class ScriptMaterialOwnership {
   materialAvailable(material: unknown): material is MaterialInstanceObject {
     if (!(material instanceof MaterialObject || material instanceof PostProcessMaterialObject) || !this.host.canInvokeOwner(material)) return false;
     return material instanceof PostProcessMaterialObject ? material.isCurrent() : material.component.getVariable("materialObject") === material;
+  }
+
+  /** Ends the script's call where the parameter does not take a Texture of that kind, before anything of the one it has is given up. */
+  refuseWrongTextureKind(material: unknown, name: string, guid: string): void {
+    const refused = this.materialAvailable(material) && typeof name === "string" ? this.host.services.refusedMaterialTexture?.(material, name.trim(), guid) : null;
+    if (refused) throw new Error(refused);
   }
 
   getMaterialParameter(material: unknown, name: string, kind: MaterialParameterValue["kind"]): MaterialParameterValue | null {

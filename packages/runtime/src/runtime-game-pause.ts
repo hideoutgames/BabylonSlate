@@ -4,12 +4,12 @@ import { Actor, ActorComponent, GameInstance, SceneLayer, type EngineObject, typ
 /**
  * Game pause (Set Game Paused). Ticks keep running, but only what ticks on pause takes part: the
  * Game Instance with Tick on Pause, actors with Tick on Pause or in a Scene Layer with it, their
- * components, Delays and tweens, and those layers' SceneLayerScripts. Everything else holds:
- * physics, game time, timelines, animation graphs, behaviour trees, navigation and particles.
+ * components, Delays, tweens, Animation Graphs and Timeline Clips, and those layers' SceneLayerScripts.
+ * Everything else holds: physics, game time, behaviour trees, navigation and particles.
  * Sounds hold unless their owner ticks on pause.
  */
 
-/** Whether `owner`'s ticks, Delays and tweens run while the game is paused. */
+/** Whether `owner`'s ticks, Delays, tweens, animations and Timeline Clips run while the game is paused. */
 export function ticksWhilePaused(world: World, owner: EngineObject | null | undefined): boolean {
   if (!owner) return false;
   if (owner instanceof Actor) return world.ticksWhilePaused(owner);

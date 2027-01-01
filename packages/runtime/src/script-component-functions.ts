@@ -264,7 +264,7 @@ export function callNativeComponentFunction(
     return {};
   }
   if (name === "possessCamera" && component.owner) {
-    host.services.possessCamera?.(component.owner);
+    host.services.possessCamera?.(component);
     return {};
   }
   if (name === "addImpulse" && component.owner) {

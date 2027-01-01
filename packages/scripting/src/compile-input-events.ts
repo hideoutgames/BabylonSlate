@@ -10,6 +10,7 @@ import {
   type EmitAlong,
   type ExecPath,
 } from "./compile-codegen-state";
+import { withChains } from "./compile-exec-chains";
 import { makeCtx } from "./compile-expressions";
 import {
   declareDataOuts,
@@ -22,10 +23,23 @@ import {
  * waits, each run waits on its own and keeps its own values (`assembleModule`), so a Delay in one neither holds back
  * nor changes the next.
  */
-function emitInputRun(s: CodegenState, emit: () => void): void {
+function emitInputRun(s: CodegenState, visited: ExecPath, along: EmitAlong, emit: () => void): void {
   const start = emitBody(s, "");
-  ownRegion(s, emit);
+  const around = s.chains;
+  s.chains = undefined;
+  ownRegion(s, () => withChains(s, visited, along, true, emit));
+  s.chains = around;
   s.inputRuns.push({ start, end: emitBody(s, "") });
+}
+
+/**
+ * An input's Value in one phase. The tick's own value is the one it ends with: a tap between two ticks ends it at rest,
+ * and a press after a release ends it active, so Started takes the last value of the tick away from rest and Released the one at rest.
+ */
+function phaseValue(phase: string, snapshot: string, valueType: "button" | "1d" | "2d", rest: string): string {
+  if (phase === "released") return rest;
+  if (phase === "started") return valueType === "button" ? "true" : `${snapshot}.activeValue ?? ${snapshot}.value ?? ${rest}`;
+  return `${snapshot}.value ?? ${rest}`;
 }
 
 /**
@@ -91,9 +105,10 @@ export function emitInputEventEntry(
         `    if (__phase === "${phase}" && ${snapshot}?.${phase}) {`,
         anchor,
       );
-      emitInputRun(s, () => {
+      emitInputRun(s, visited, along, () => {
         for (const p of outputs) {
-          emitBody(s, `  ${ctx.output(p.id)} = ${snapshot}.${p.id} ?? ${defaultValueLiteral(p.type)};`, anchor);
+          const rest = defaultValueLiteral(p.type);
+          emitBody(s, `  ${ctx.output(p.id)} = ${p.id === "value" ? phaseValue(phase, snapshot, valueType, rest) : `${snapshot}.${p.id} ?? ${rest}`};`, anchor);
         }
         emitExecProbes(s, node.id);
         emitOutputProbe(s, node, ctx);
@@ -121,7 +136,7 @@ export function emitInputEventEntry(
       anchor,
     );
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       emitBody(s, `    ${ctx.output("key")} = ${pressedKey};`, anchor);
       emitExecProbes(s, node.id);
       emitOutputProbe(s, node, ctx);
@@ -157,7 +172,7 @@ export function emitInputEventEntry(
       delta: `${touch}.Delta`,
       cancelled: `${touch}.Phase === "Cancelled"`,
     };
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       for (const pin of node.pins) {
         const value = pin.kind === "data" && pin.direction === "out" ? outputs[pin.id] : undefined;
         if (value) emitBody(s, `    ${ctx.output(pin.id)} = ${value};`, anchor);
@@ -192,7 +207,7 @@ export function emitInputEventEntry(
     );
     emitBody(s, `    if (__pad.connected !== ${connected}) continue;`, anchor);
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       emitBody(s, `    ${padIndexSlot} = __pad.gamepadIndex;`, anchor);
       emitExecProbes(s, node.id);
       emitOutputProbe(s, node, ctx);

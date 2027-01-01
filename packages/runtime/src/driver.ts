@@ -37,7 +37,7 @@ import type {
   DebugObserveTarget,
   Breakpoint,
 } from "@haptic/bridge";
-import type { ScriptDebugObserver } from "./script-debug";
+import type { DebugTagPaths, ScriptDebugObserver } from "./script-debug";
 import { ScriptBreakpoints } from "./script-breakpoints";
 import {
   type World,
@@ -127,7 +127,7 @@ import { SpriteClipTrace, type SpriteClipState } from "./sprite-clip-trace";
 import { WaterClock } from "./water-world";
 import { componentOwners } from "./world-component-index";
 import { indexSceneLibrary, registerSceneAssetClasses } from "./scene-library";
-import type { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf, type RuntimeNavigation } from "./runtime-navigation";
 import type { SceneStreams } from "./scene-streams";
 import type { SceneLayers } from "./scene-layers";
 import { registerScenePostProcess, unregisterScenePostProcess, type RegisteredPostProcess, type ScenePostProcessHost } from "./scene-post-process";
@@ -509,7 +509,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.inspector = createInspector(this, options);
 
     // 3. Render and physics settings, physics worlds and the Scene library.
-    this.materialParameters = new RuntimeMaterialParameters(options.materialParameterCatalog, options.materialTextureAssetGuids);
+    this.materialParameters = new RuntimeMaterialParameters(options.materialParameterCatalog, options.materialTextureAssetGuids, options.materialCubeTextureAssetGuids);
     this.particles.replaceCatalog(options.particleParameterCatalog);
     this.globalParameters.replaceCatalog(options.globalParameterCatalog);
     this.propertyWrites = createPropertyWrites(this, options);
@@ -728,7 +728,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   applySceneLayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
     // Scene Only: Scene Layers take no input, even what the host sent before it heard of the mode.
     if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
+    this.overlay.applyPlayerScroll(layerId, actorId, componentId, deltaX, deltaY);
   }
 
   removeSceneLayer(layerGuid: string): void {
@@ -772,8 +772,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerFocusNavigate(reverse: boolean): void {
-    if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.focusNavigate(reverse);
+    if (this.inputMode.layersTakeInput()) this.overlay.focusNavigate(reverse);
+    else this.overlay.tellFocusHeld();
   }
 
   applyGameView(view: DrawnCameraView): void {
@@ -784,9 +784,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.overlay.setMeasuredView(layerId, view);
   }
 
-  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void {
+  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null, tagPaths?: DebugTagPaths): void {
     if (this.stopped) return;
-    this.scriptDebug.observe(target, instanceId);
+    this.scriptDebug.observe(target, instanceId, tagPaths);
   }
 
   applyGlobalParameterCatalog(catalog: unknown): void {
@@ -1109,7 +1109,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     for (const [guid, value] of Object.entries(content.renderTargets ?? {})) this.sourceRenderTargets.set(guid, value);
     this.sourceRenderTargetTextures.clear();
     for (const [guid, value] of Object.entries(content.renderTargetTextures ?? {})) this.sourceRenderTargetTextures.set(guid, value);
-    this.materialParameters.replaceCatalog(content.materialParameterCatalog, content.materialTextureAssetGuids);
+    this.materialParameters.replaceCatalog(content.materialParameterCatalog, content.materialTextureAssetGuids, content.materialCubeTextureAssetGuids);
     this.particles.replaceCatalog(content.particleParameterCatalog);
     // A Scene change keeps the session's global values; only a new catalog replaces them.
     if (content.globalParameterCatalog) this.globalParameters.mergeCatalog(content.globalParameterCatalog);
@@ -1181,6 +1181,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   async loadNavMesh(bytes?: Uint8Array): Promise<void> {
     const lifecycleId = this.lifecycleId;
     const sceneGuid = this.playSceneGuid;
+    // A Dynamic NavMesh is built with its Scene, whose realization loads what that needs.
+    if (dynamicNavMeshOf(this.playScene)) return;
     // A host that already sent `sceneNavmeshBytes` omits the startup mesh here instead of sending it twice.
     const navmesh = bytes ?? this.navigation.sceneNavMesh(sceneGuid);
     if (!navmesh) return;

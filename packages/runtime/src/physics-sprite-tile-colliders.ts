@@ -6,6 +6,7 @@ import {
   spriteAnimationFrameAt,
   spriteCollision2DFrame,
   tilemapLightOutlines,
+  tilemapPhysicsInsides,
   tilemapPhysicsShapes,
   tilemapTilesetGuids,
   TilemapOutlineCache,
@@ -14,6 +15,7 @@ import {
   type SpriteAnimationPayload,
   type SpritePayload,
   type SpritePayloadSources,
+  type TilemapInside,
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
@@ -57,7 +59,12 @@ interface PreparedTilemapLight extends PreparedTilemap<Occluder2DShape> {
 interface PreparedTilemapColliders extends PreparedTilemap<Collision2DGeometry> {
   /** Each shape's collider and the number in its id: a shape that outlives an edit keeps both, so its body does too. */
   byShape: Map<Collision2DGeometry, { number: number; collider: ColliderDesc }>;
+  /** The colliders of the insides that the outlines leave hollow, one per chunk, named after it. */
+  insides: Map<TilemapInside, ColliderDesc>;
 }
+
+/** Every collider of a Tilemap blocks every layer, on the first one. */
+const TILE_TUNING = { friction: 0.5, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff } as const;
 
 /** What `SpriteTileColliders` uses of the collider sets that own it. */
 export interface SpriteTileCollidersHost {
@@ -231,33 +238,28 @@ export class SpriteTileColliders {
     descriptor.push(shown?.flipY === true);
   }
 
-  /** A TilemapComponent's chains, built once per component, tilemap asset and tile installation. */
-  collectTilemap(
+  /** The chains of each of the actor's TilemapComponents, built once per component, tilemap asset and tile installation. */
+  collectTilemaps(
     actor: Actor,
     bodyId: string,
     scale: Vec3,
     colliders: Map<string, ColliderDesc>,
   ): void {
-    const tilemap = actor.components.find(
-      (component) =>
-        component.classId === "TilemapComponent" &&
-        !component.destroyed &&
-        component.owner === actor,
-    );
-    const placed = tilemap && componentActorTransform(tilemap);
-    if (tilemap && placed && colliderHasVolume("chain", placed.scale)) {
+    for (const tilemap of ownComponents(actor, "TilemapComponent")) {
+      const placed = componentActorTransform(tilemap);
+      if (!colliderHasVolume("chain", placed.scale)) continue;
       const assetGuid = componentAssetGuid(tilemap);
       const cells = tilemapCellsCopy(tilemap, assetGuid);
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
       if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
         const kept = prepared?.assetGuid === assetGuid ? prepared : undefined;
         const cache = kept?.cache ?? new TilemapOutlineCache();
-        prepared = { assetGuid, cells, cache, byShape: this.tilemapColliders(actor, bodyId, tilemap, cache, kept?.byShape) };
+        prepared = { assetGuid, cells, cache, ...this.tilemapColliders(actor, bodyId, tilemap, cache, kept) };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
       // Chains follow the component's place on the actor and the actor's scale,
       // as the tilemap's visual does.
-      for (const { collider } of prepared.byShape.values()) {
+      for (const collider of [...[...prepared.byShape.values()].map((entry) => entry.collider), ...prepared.insides.values()]) {
         // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
         const baked = this.host.bakePlaced(tilemap, placed, scale, (place, actorScale) => {
           const local = collider.shape.kind === "circle" && collider.translation
@@ -312,7 +314,7 @@ export class SpriteTileColliders {
   /**
    * The actor's 2D light shadow casters, in its own frame before its world scale (the renderer applies its world
    * pose): each solid Collider's outline that blocks light, the light shapes of its Sprite's current frame and of
-   * its Tilemap's Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics and Light shapes
+   * its Tilemaps' Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics and Light shapes
    * cast only while a non-trigger Sprite Collision Collider makes them collide. None of it needs a body. While
    * `collisionOn` is false (Set Actor Enable Collision) only Light Only shapes cast. `colliders2D` is false in a 3D
    * world, whose Collider shapes are 3D.
@@ -340,8 +342,7 @@ export class SpriteTileColliders {
       const shapes = shown.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && casts(shape.blocks)));
       outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, shown.frame), componentActorTransform(sprite)));
     }
-    const tilemap = ownComponent(actor, "TilemapComponent");
-    if (tilemap) outlines.push(...transformOutlines2D(this.tilemapLight(tilemap, collisionOn), componentActorTransform(tilemap)));
+    for (const tilemap of ownComponents(actor, "TilemapComponent")) outlines.push(...transformOutlines2D(this.tilemapLight(tilemap, collisionOn), componentActorTransform(tilemap)));
     return outlines;
   }
 
@@ -420,16 +421,17 @@ export class SpriteTileColliders {
     bodyId: string,
     component: ActorComponent,
     cache: TilemapOutlineCache<Collision2DGeometry>,
-    previous?: PreparedTilemapColliders["byShape"],
-  ): PreparedTilemapColliders["byShape"] {
-    const byShape: PreparedTilemapColliders["byShape"] = new Map();
+    kept?: PreparedTilemapColliders,
+  ): Pick<PreparedTilemapColliders, "byShape" | "insides"> {
+    const byShape: PreparedTilemapColliders["byShape"] = new Map(), insides: PreparedTilemapColliders["insides"] = new Map();
+    const previous = kept?.byShape;
     const tilemap = componentTilemap(component, componentAssetGuid(component), this.tilemaps);
-    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return byShape;
-    const ppu = this.unitPixels();
+    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return { byShape, insides };
+    const ppu = this.unitPixels(), width = tilemap.tileWidth / ppu, height = tilemap.tileHeight / ppu;
     // One outline per layer: solid tiles merge across chunk borders, so no
     // chain edge sits at a border for a body to catch on.
     // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.
-    const shapes = tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, cache);
+    const shapes = tilemapPhysicsShapes(tilemap, this.tilesets, width, height, cache);
     const taken = new Set<number>();
     for (const { geometry } of shapes) {
       const kept = previous?.get(geometry);
@@ -447,25 +449,31 @@ export class SpriteTileColliders {
       const number = free++;
       const { shape, local } = placedShape2DCollider(geometry, identity);
       byShape.set(geometry, { number, collider: {
-        id: `tilemap:${actor.guid}:${layerId}:${number}`,
+        id: componentColliderPhysicsId(actor.guid, component.guid, `tilemap:${layerId}:${number}`),
         bodyId,
         // Tilemap-local; the caller bakes the component transform and scale.
         shape,
-        friction: 0.5,
-        restitution: 0,
-        isTrigger: false,
-        layer: 1,
-        mask: 0xffffffff,
+        ...TILE_TUNING,
         ...(shape.kind === "circle" ? { translation: { ...local.position } } : {}),
       } });
     }
-    return byShape;
+    for (const { layerId, inside } of tilemapPhysicsInsides(tilemap, this.tilesets, width, height, cache)) {
+      insides.set(inside, kept?.insides.get(inside) ?? {
+        id: componentColliderPhysicsId(actor.guid, component.guid, `tilemap:${layerId}:inside:${inside.cx}:${inside.cy}`),
+        bodyId,
+        shape: { kind: "inside", rects: inside.rects },
+        ...TILE_TUNING,
+      });
+    }
+    return { byShape, insides };
   }
 }
 
-function ownComponent(actor: Actor, classId: string): ActorComponent | undefined {
-  return actor.components.find((component) => component.classId === classId && !component.destroyed && component.owner === actor);
+function ownComponents(actor: Actor, classId: string): ActorComponent[] {
+  return actor.components.filter((component) => component.classId === classId && !component.destroyed && component.owner === actor);
 }
+
+const ownComponent = (actor: Actor, classId: string): ActorComponent | undefined => ownComponents(actor, classId)[0];
 
 /** Installation owns immutable collision content; each call is a new source generation. */
 function ownedContentMap<T>(

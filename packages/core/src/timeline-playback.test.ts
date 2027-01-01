@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceTimelinePlayback, createTimelinePlayback, timelineEventKeysInSweeps } from "./timeline-playback";
+import { advanceTimelinePlayback, createTimelinePlayback, previewTimelineTime, timelineEventKeysInSweeps } from "./timeline-playback";
 import type { TimelineEventTrack, TimelineLoopMode } from "./timeline-clips";
 
 const playing = (loopMode: TimelineLoopMode, time = 0, direction: 1 | -1 = 1, playRate = 1) =>
@@ -11,9 +11,29 @@ const fired = (tracks: TimelineEventTrack[], result: ReturnType<typeof advanceTi
   timelineEventKeysInSweeps(tracks, result.sweeps).map(({ key }) => key.id);
 
 describe("advanceTimelinePlayback", () => {
-  it("starts at the clip's Play Rate and Loop Mode, never below 0", () => {
+  it("starts at the clip's Play Rate and Loop Mode", () => {
     expect(createTimelinePlayback({ playRate: 2, loopMode: "loop" })).toEqual({ time: 0, playing: false, direction: 1, rate: 2, loopMode: "loop" });
-    expect(createTimelinePlayback({ playRate: -1, loopMode: "once" }).rate).toBe(0);
+    expect(createTimelinePlayback({ playRate: -1, loopMode: "once" }).rate).toBe(-1);
+  });
+
+  it("moves the other way at a Play Rate below 0: backwards after Play, forwards after Reverse, in every Loop Mode", () => {
+    expect(advanceTimelinePlayback(playing("once", 1.5, 1, -2), 2, 0.5)).toMatchObject({ state: { time: 0.5, playing: true, direction: 1 }, finished: false });
+    expect(advanceTimelinePlayback(playing("once", 0.5, 1, -1), 2, 1)).toMatchObject({ state: { time: 0, playing: false }, finished: true });
+    expect(advanceTimelinePlayback(playing("once", 1.5, -1, -1), 2, 1)).toMatchObject({ state: { time: 2, playing: false }, finished: true });
+    expect(advanceTimelinePlayback(playing("loop", 0.25, 1, -1), 2, 0.5)).toMatchObject({ state: { time: 1.75 }, cycles: 1 });
+    expect(advanceTimelinePlayback(playing("pingPong", 0.5, 1, -1), 2, 1)).toMatchObject({ state: { time: 0.5, direction: -1 }, cycles: 1 });
+    expect(advanceTimelinePlayback(playing("pingPong", 0.5, -1, -1), 2, 2)).toMatchObject({ state: { time: 1.5, direction: 1 }, cycles: 1 });
+  });
+
+  it("moves the editor's playhead at the Play Rate, backwards below 0, to the end or around", () => {
+    const clip = (playRate: number) => ({ length: 2, playRate });
+    expect(previewTimelineTime(1, 0.25, clip(2), false)).toEqual({ time: 1.5, ended: false });
+    expect(previewTimelineTime(1, 1, clip(2), false)).toEqual({ time: 2, ended: true });
+    expect(previewTimelineTime(1, 1, clip(1.5), true)).toEqual({ time: 0.5, ended: false });
+    expect(previewTimelineTime(1, 0.25, clip(-2), false)).toEqual({ time: 0.5, ended: false });
+    expect(previewTimelineTime(1, 1, clip(-2), false)).toEqual({ time: 0, ended: true });
+    expect(previewTimelineTime(1, 1, clip(-1.5), true)).toEqual({ time: 1.5, ended: false });
+    expect(previewTimelineTime(1, 5, clip(0), false)).toEqual({ time: 1, ended: false });
   });
 
   it("plays Once to the end, or to the start in reverse, and stops", () => {
@@ -61,6 +81,11 @@ describe("timelineEventKeysInSweeps", () => {
     expect(fired(tracks, advanceTimelinePlayback(playing("once", 2, -1), 2, 1.5))).toEqual(["a@2", "a@1", "b@1"]);
     expect(fired(tracks, advanceTimelinePlayback(playing("pingPong", 1.5), 2, 1))).toEqual(["a@2"]);
     expect(fired(tracks, advanceTimelinePlayback(playing("pingPong", 0.5, -1), 2, 1.75))).toEqual(["a@0", "a@1", "b@1"]);
+  });
+
+  it("fires in reverse order at a Play Rate below 0", () => {
+    expect(fired(tracks, advanceTimelinePlayback(playing("once", 2, 1, -1), 2, 1.5))).toEqual(["a@2", "a@1", "b@1"]);
+    expect(fired(tracks, advanceTimelinePlayback(playing("loop", 0.5, 1, -1), 2, 1))).toEqual(["a@0", "a@2"]);
   });
 
   it("fires an end once when a step of a Ping Pong stops exactly on it", () => {

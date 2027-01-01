@@ -15,7 +15,7 @@ import { AssetPicker, type AssetPickerEntry } from "./asset-picker";
 import { AssetPickerControl } from "./asset-picker-control";
 import { Button } from "@haptic/ui/components/button";
 import {
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   typeAssetRowIdentity,
 } from "./picker-identity";
@@ -163,10 +163,7 @@ export function VariableTypeFields({
             onClick={() => setKeyClassOpen(true)}
           >
             {selectedPickerIdentity(
-              classRowIdentity(
-                classEntries.find((entry) => entry.id === keyClassId),
-                keyClassId,
-              ),
+              pickedClassIdentity(classEntries, keyClassId),
             )}
           </ValueButton>
         </Field>

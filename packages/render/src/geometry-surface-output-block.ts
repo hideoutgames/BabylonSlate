@@ -14,6 +14,8 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { FOLIAGE_FADE_DEFINE, foliageFadeForMesh, HAPTIC_BAYER_4X4_GLSL, meshCanFoliageFade } from "./foliage-fade";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
+import { encodeOutputFromZero } from "./color-encoding-block";
+import { emitSceneColorLimit } from "./scene-color-limit";
 import { meshCastsShadows } from "./instance-pool";
 import { WORLD_DEBUG_FLAT_DEFINE, worldDebugOff } from "./world-debug";
 import type { MaterialPlumbing } from "./material-block-registry";
@@ -75,6 +77,8 @@ export class GeometrySurfaceOutputBlock extends FragmentOutputBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     const inputsEnd = state.compilationString.length;
     super._buildBlock(state);
+    encodeOutputFromZero(state, inputsEnd);
+    emitSceneColorLimit(state);
     const vec4 = state._getShaderType(Types.Vector4);
     const normal = this.geometryNormal.associatedVariableName;
     const position = this.geometryPosition.associatedVariableName;

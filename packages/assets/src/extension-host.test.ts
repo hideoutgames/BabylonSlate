@@ -30,7 +30,7 @@ describe("Extension enablement", () => {
     expect(resolveExtensionGraph(extensions).order.map((extension) => extension.extensionGuid)).toEqual(["base", "independent", "tool"]);
     const disabled = resolveExtensionGraph(extensions, ENGINE_VERSION, { base: { enabled: false } });
     expect(disabled.order.map((extension) => extension.extensionGuid)).toEqual(["independent"]);
-    expect(disabled.diagnostics).toEqual([expect.objectContaining({ code: "extension.missing", extensionGuid: "tool", dependencyGuid: "base", severity: "error" })]);
+    expect(disabled.diagnostics).toEqual([expect.objectContaining({ code: "extension.dependency_blocked", extensionGuid: "tool", dependencyGuid: "base", severity: "error" })]);
   });
 
   it("allows explicit project enablement and reports version differences without preventing activation", () => {

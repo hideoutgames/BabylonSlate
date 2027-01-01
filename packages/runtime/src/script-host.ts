@@ -1,4 +1,4 @@
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, formatMemberName, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, formatMemberName, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService, classVariableKey } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -12,6 +12,7 @@ import {
   engineScriptApiFor,
   type LifecycleHooks,
   type TickContext,
+  type InterfaceHandler,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { camelCaseName, GLOBAL_EVENT_ENTRY_PREFIX, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
@@ -29,6 +30,7 @@ import type { ScriptBreakpoints } from "./script-breakpoints";
 import { createScriptContextClass, type PooledScriptContext, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
 import type {
   BtScriptExtras,
+  VariableStore,
   CallerFrame,
   CompiledScript,
   HostContextMembers,
@@ -43,18 +45,22 @@ import { createHostMembers } from "./script-host-members";
 import { DispatcherBindings, type EventDelegate } from "./script-dispatchers";
 import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
-import type { ScriptHostServices } from "./script-host-services";
+import type { ScriptNodeLocation, ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
-import { RuntimeContinuationCancelled } from "./simulation-waits";
+import { endsCaller, RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
-import { isThenable } from "./tick-wait";
+import { isThenable, TickWait } from "./tick-wait";
 
 export type {
   AnimGraphControl, ScriptAssetLoadResult, ScriptColor, ScriptHostServices, SlotClipLoad, SlotClipLoader, SpawnActorOptions,
 } from "./script-host-services";
+
+/** What a graph function or a Code method returned, as its outputs by name. */
+const outputRecord = (value: unknown): Record<string, unknown> =>
+  (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 
 const DECISION_TT: AnimTransitionDecision = Object.freeze({ enter: true, exit: true });
 const DECISION_TF: AnimTransitionDecision = Object.freeze({ enter: true, exit: false });
@@ -104,9 +110,9 @@ const NO_ENTRY_POINTS: readonly IndexedEntryPoint[] = [];
 
 /** A member other Code reaches on an object (`CodeMemberResolver`), found once per class and name. */
 type ObjectMember =
-  | { kind: "codeField"; variable: string }
+  | { kind: "codeField"; key: string }
   | { kind: "codeMethod"; codeClassId: string; method: string; exportName: string; title: string }
-  | { kind: "graphVariable"; variable: string }
+  | { kind: "graphVariable"; key: string }
   | { kind: "graphFunction"; exportName: string; title: string; inputs: readonly string[]; outputs: readonly string[] }
   | { kind: "graphEvent"; event: string; inputs: readonly string[] }
   /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
@@ -257,6 +263,11 @@ export class ScriptHost {
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
+  /** What scripts reach by name on each Class's objects (`variableKeyNamed`), kept as they ask; cleared with the lineage. */
+  private readonly keysByName = new Map<string, ReadonlyMap<string, string>>();
+  private readonly propertiesByName = new Map<string, ReadonlyMap<string, string>>();
+  /** Names scripts asked for that are no variable of the object's Class, each reported once for a Class. */
+  private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
   private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
   /** Each Function Library as a value in Code (`libraryValue`); cleared with the lineage. */
@@ -295,7 +306,7 @@ export class ScriptHost {
     });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
-      eventDeltaSeconds: () => this.eventDeltaSeconds,
+      eventDeltaSeconds: () => this.eventDeltaSeconds, variablesByKey: (classId, values) => this.variablesByKey(classId, values),
     });
     this.contextHost = {
       ...shared,
@@ -313,6 +324,8 @@ export class ScriptHost {
       acquireContext: (self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner) =>
         this.acquireContext(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner),
       releaseContext: (ctx) => this.releaseContext(ctx),
+      variableKeyNamed: (object, name) => this.variableKeyNamed(object, name),
+      variablesByKey: (classId, values) => this.variablesByKey(classId, values),
       dispatchGlobalEvent: (guid, args, deltaSeconds, tickIndex) => this.dispatchGlobalEvent(guid, args, deltaSeconds, tickIndex),
       invokeCodeDelegate: (delegate, values, deltaSeconds, tickIndex) => this.invokeCodeDelegate(delegate, values, deltaSeconds, tickIndex),
     };
@@ -423,9 +436,9 @@ export class ScriptHost {
     const runtime: ExtensionObjectRuntime = {
       isA: (object, classId) => object instanceof EngineObject &&
         (this.services.classRegistry?.isA(object.classId, classId) ?? object.classId === classId),
-      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.getVariableFrom(object, name)) : undefined),
+      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.$getVariableFrom(object, classVariableKey(name))) : undefined),
       setVariable: (object, name, value) => {
-        if (object instanceof EngineObject) withContext((ctx) => ctx.setVariableOn(object, name, value));
+        if (object instanceof EngineObject) withContext((ctx) => ctx.$setVariableOn(object, classVariableKey(name), value));
       },
       fireDispatcher: (object, dispatcher, values) => {
         if (live && object instanceof EngineObject) this.fireDispatcher(object, dispatcher, values);
@@ -506,6 +519,8 @@ export class ScriptHost {
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
+    this.keysByName.clear();
+    this.propertiesByName.clear();
     this.objectCallables = new WeakMap();
     this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
@@ -1085,8 +1100,8 @@ export class ScriptHost {
    */
   private reportLatentError(error: unknown, owner: EngineObject | null): void {
     if (error instanceof RuntimeContinuationCancelled) {
-      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`).
-      if (error.reason === "retriggered" || error.reason === "callFailed") return;
+      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`), a chain's too (`$chainFailed`).
+      if (error.reason === "retriggered" || error.reason === "callFailed" || error.reason === "chainFailed") return;
       if (owner?.destroyed && error.reason === "ownerDestroyed") return;
     } else if (error instanceof Error && error.name === "AbortError") {
       // A latent call that a later one replaced, that was cancelled (an unloaded Scene, a removed
@@ -1270,7 +1285,7 @@ export class ScriptHost {
     if (byName.has(name)) return byName.get(name)!;
     let member: ObjectMember | null = null;
     const code = codeClassId === null ? null : this.code.codeMember(codeClassId, name);
-    if (code?.kind === "field") member = { kind: "codeField", variable: code.variable };
+    if (code?.kind === "field") member = { kind: "codeField", key: classVariableKey(code.variable) };
     else if (code?.kind === "dispatcher") member = { kind: "dispatcher", spec: code.spec };
     else if (code?.kind === "method") {
       const title = formatMemberName(name);
@@ -1286,7 +1301,7 @@ export class ScriptHost {
         }
         const variable = script.variables?.find((entry) => camelCaseName(entry.name) === name);
         if (variable) {
-          member = { kind: "graphVariable", variable: variable.name };
+          member = { kind: "graphVariable", key: classVariableKey(variable.name) };
           break;
         }
         const dispatcher = script.dispatchers?.find((entry) => camelCaseName(entry.name) === name);
@@ -1333,9 +1348,9 @@ export class ScriptHost {
       case "codeField":
         // A Code object's first access makes its instance, so its computed initialisers have run, as a call would.
         if (!target.destroyed) this.code.ensureInstance(target);
-        return this.variableForCode(call.ctx, target, member.variable);
+        return this.variableForCode(call.ctx, target, member.key);
       case "graphVariable":
-        return this.variableForCode(call.ctx, target, member.variable);
+        return this.variableForCode(call.ctx, target, member.key);
       case "codeMethod":
       case "graphFunction":
       case "graphEvent":
@@ -1349,17 +1364,84 @@ export class ScriptHost {
     }
   }
 
+  /** The variables Class `classId` and its parents declare, by name, a Code class's public fields by the names graphs show them, and the key each is kept under. */
+  private variableKeys(classId: string): ReadonlyMap<string, string> {
+    let keys = this.keysByName.get(classId);
+    if (!keys) this.keysByName.set(classId, keys = new Map(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map(({ name }) => [name, classVariableKey(name)] as const))));
+    return keys;
+  }
+
+  /** A component's properties, by the names their Get nodes show and by their keys. Empty for an object that is no component. */
+  private componentPropertyKeys(classId: string): ReadonlyMap<string, string> {
+    let keys = this.propertiesByName.get(classId);
+    if (!keys) {
+      const ancestry = this.services.classRegistry?.ancestry(classId) ?? [classId], known = new Map<string, string>();
+      // Nearest Class last, so its own property of a name counts.
+      const properties = ancestry.flatMap((ancestor) => engineScriptApiFor(ancestor)?.variables ?? []).reverse();
+      for (const { propertyKey } of properties) known.set(propertyKey, propertyKey);
+      for (const { name, propertyKey } of properties) known.set(name, propertyKey);
+      this.propertiesByName.set(classId, keys = known);
+    }
+    return keys;
+  }
+
+  /**
+   * The key of what a script calls `name` on `object`: a variable of its Class, of the Code class a Code Component runs
+   * or of its Animation Graph, and only then a property of the component, so a variable always wins over one of its name.
+   */
+  private variableKeyNamed(object: VariableStore, name: string): string | null {
+    // The Animation Graph preview keeps its variables in a store of its own, by these keys.
+    if (!(object instanceof EngineObject)) return classVariableKey(String(name));
+    const codeClassId = this.code.codeClassIdOf(object), component = object instanceof ActorComponent ? object : null;
+    const key = this.variableKeys(object.classId).get(name) ?? (codeClassId === null ? undefined : this.variableKeys(codeClassId).get(name))
+      ?? (component && this.services.animGraphs?.variableNames?.(component)?.names.includes(name) ? classVariableKey(name) : undefined)
+      ?? (component ? this.componentPropertyKeys(object.classId).get(name) : undefined);
+    if (key !== undefined) return key;
+    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name, component !== null);
+    return null;
+  }
+
+  /**
+   * `values`, by variable names, by key. A Class that is not loaded yet keeps every name, since a stray value reaches
+   * nothing: `checkLater` then reports the wrong ones, at the script that gave them, once the spawn has loaded it.
+   */
+  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>, location?: ScriptNodeLocation | null): { values: Record<string, unknown>; checkLater?: () => void } {
+    const keys = this.byClassId.has(classId) ? this.variableKeys(classId) : null;
+    const byKey: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(values)) {
+      const key = keys === null ? classVariableKey(name) : keys.get(name);
+      if (key !== undefined) byKey[key] = value;
+      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name, false, location);
+    }
+    if (keys !== null || location !== undefined) return { values: byKey };
+    const caller = this.services.locateScriptNode?.() ?? null;
+    return { values: byKey, checkLater: () => { this.variablesByKey(classId, values, caller); } };
+  }
+
+  private reportUnknownVariable(className: string, classId: string, name: string, component = false, known?: ScriptNodeLocation | null): void {
+    // Once for each Class and name, asked first: finding the calling node takes a stack trace.
+    const key = `${classId}|${name}`;
+    if (this.unknownVariables.has(key)) return;
+    this.unknownVariables.add(key);
+    const location = known !== undefined ? known : this.services.locateScriptNode?.() ?? null;
+    const message = component
+      ? `${className} has no variable or property called "${name}", so the call read or set nothing. A script reaches a component's properties by the names their Get nodes show.`
+      : `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values of an object have functions of their own.`;
+    if (this.services.reportScriptDiagnostic) this.services.reportScriptDiagnostic({ severity: "warning", code: "script.unknown_variable", category: "Script", message, location });
+    else this.services.log("warning", "Script", message);
+  }
+
   /** `target`'s variable as another object's Code reads it: as its own class's Code does (`ownValue`), to change in place. */
-  private variableForCode(ctx: ScriptContext, target: EngineObject, name: string): unknown {
-    const held = target.getVariable(name);
-    const reference = held !== null && typeof held === "object" ? ctx.variableReference(target, name) : null;
-    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.getVariableFrom(target, name);
+  private variableForCode(ctx: ScriptContext, target: EngineObject, key: string): unknown {
+    const held = target.getVariable(key);
+    const reference = held !== null && typeof held === "object" ? ctx.$variableReference(target, key) : null;
+    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.$getVariableFrom(target, key);
   }
 
   /** Sets `target`'s variable from another object's Code, as its own class's Code does. */
-  private setVariableForCode(ctx: ScriptContext, target: EngineObject, name: string, value: unknown): void {
-    if (value !== target.getVariable(name)) noteStored(target, value);
-    ctx.setVariableOn(target, name, value);
+  private setVariableForCode(ctx: ScriptContext, target: EngineObject, key: string, value: unknown): void {
+    if (value !== target.getVariable(key)) noteStored(target, value);
+    ctx.$setVariableOn(target, key, value);
   }
 
   /** `CodeMemberResolver.set`: false when no Code runs here or `target` has no such member. */
@@ -1370,10 +1452,10 @@ export class ScriptHost {
     switch (member?.kind) {
       case "codeField":
         if (!target.destroyed) this.code.ensureInstance(target);
-        this.setVariableForCode(call.ctx, target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.key, value);
         return true;
       case "graphVariable":
-        this.setVariableForCode(call.ctx, target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.key, value);
         return true;
       case "codeMethod":
       case "graphFunction":
@@ -1505,6 +1587,9 @@ export class ScriptHost {
     try {
       const result = ctx.invokeFunction(target, member.exportName, fnArgs);
       if (!isThenable(result)) return graphFunctionResult(member.outputs, copyValue(result));
+      // It rejects as a wait in the function was replaced or cancelled, which ends Code that awaits it, and which hosts say
+      // nothing of when none does (`tellsRejection`); or with an endless loop, which nobody has reported yet. The
+      // function's other errors were reported where they happened.
       return new Promise((resolve, reject) => {
         result.then((settled) => resolve(graphFunctionResult(member.outputs, copyValue(settled))), reject);
       });
@@ -1744,7 +1829,7 @@ export class ScriptHost {
     }
   }
 
-  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): (args: Record<string, unknown>) => Record<string, unknown> {
+  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): InterfaceHandler {
     // Keep only identities in the live object's callback; a revised module
     // must not stay rooted through an older interface binding.
     const cacheKey = `${assetGuid}\0${classId}\0${exportName}`;
@@ -1810,14 +1895,16 @@ export class ScriptHost {
   }
 
   /**
-   * Run an interface implementation on `object`.
+   * Run an interface implementation on `object`. To a caller that waits (`CallerFrame.waits`), one that waits gives its
+   * wait, as a Call of the function does: a failure is reported and the call then reads the defaults, while a wait that
+   * was replaced, or that Stop ended, ends the caller. Any other caller reads the defaults while it runs on.
    */
   private invokeInterfaceHandler(
     object: EngineObject,
     entry: LoadedScript,
     exportName: string,
     args: Record<string, unknown>,
-  ): Record<string, unknown> {
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>> {
     if (!this.canInvokeOwner(object)) return {};
     const fn = entry.exports[exportName];
     if (typeof fn !== "function") return {};
@@ -1831,15 +1918,17 @@ export class ScriptHost {
       const result = this.invokeEntry(object, entry.script, exportName, fn as (ctx: ScriptContext) => unknown, ctx);
       if (isThenable(result)) {
         keepContext = true;
-        // Call Interface is not latent: a latent implementation's outputs are the pin defaults.
+        if (frame?.waits) {
+          return TickWait.from(result).then(outputRecord, (error: unknown) => {
+            if (endsCaller(error)) throw error;
+            this.reportLatentError(error, object);
+            return {};
+          });
+        }
         result.then(undefined, (error) => this.reportLatentError(error, object));
         return {};
       }
-      return (
-        result && typeof result === "object" && !Array.isArray(result)
-          ? result
-          : {}
-      ) as Record<string, unknown>;
+      return outputRecord(result);
     } catch (error) {
       // The calling script's dispatcher reports the loop abort once.
       if (isInfiniteLoopError(error)) throw error;
@@ -1975,7 +2064,7 @@ export class ScriptHost {
   /**
    * A context for one script call: one object holding what depends on the call (self, tick, arguments,
    * extras), whose members are methods every context of this host shares, so building it creates no
-   * function. A member that reads the call must be called on its context (`ctx.getVariable(name)`).
+   * function. A member that reads the call must be called on its context (`ctx.$getVariable(key)`).
    * Adding a `ScriptContext` member that is not a `HostContextKey` means adding it to
    * `createScriptContextClass`, which fails to compile until you do.
    */

@@ -48,6 +48,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("ResolutionQuality", [number("scale", medium.resolution.scale), number("pixelArtSamples", medium.resolution.pixelArtSamples)]),
   define("TextureQuality", [number("lodBias", medium.textures.lodBias), number("anisotropy", medium.textures.anisotropy),
     number("byteBudget", medium.textures.byteBudget)]),
+  define("MaterialQuality", [choice("qualitySwitch", "ScalabilityPreset", medium.materials.qualitySwitch)]),
   define("GeometryQuality", [bool("autoLod", medium.geometry.autoLod), number("lodDistanceScale", medium.geometry.lodDistanceScale),
     choice("mirrorReflections", "MirrorReflects", medium.geometry.mirrorReflections)]),
   // Defaults equal the Medium tier; normalization rounds integer fields and snaps FFT Size.
@@ -80,7 +81,7 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
   define("RenderEffects", [structure("colorPipeline", "ColorPipelineSettings"), choice("toneMapping", "ToneMapping", "none"), number("exposure", 1),
     number("contrast", 1), structure("vignette", "VignetteSettings"), structure("bloom", "BloomSettings")]),
   define("RenderingQuality", [structure("resolution", "ResolutionQuality"), structure("textures", "TextureQuality"),
-    structure("geometry", "GeometryQuality"), structure("water", "WaterQuality"), structure("lighting", "LightingQuality"),
+    structure("materials", "MaterialQuality"), structure("geometry", "GeometryQuality"), structure("water", "WaterQuality"), structure("lighting", "LightingQuality"),
     structure("postprocessing", "PostProcessingQuality")]),
   define("WaterSettings", [choice("style", "WaterStyle", DEFAULT_WATER_STYLE), bool("styleWaves", true), number("blendDistance", DEFAULT_WATER_BLEND_DISTANCE)]),
   define("RenderSettings", [choice("mode", "RenderMode", "pbr"),

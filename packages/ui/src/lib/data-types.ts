@@ -43,6 +43,8 @@ export const PIN_KIND_COLOR_VAR: Record<string, string> = {
   classRef: PIN_COLOR_VAR.class,
   assetRef: PIN_COLOR_VAR.object,
   texture: PIN_COLOR_VAR.object,
+  textureCube: PIN_COLOR_VAR.object,
+  attributes: PIN_COLOR_VAR.struct,
   structRef: PIN_COLOR_VAR.struct,
   enumRef: PIN_COLOR_VAR.enum,
   resolvingWildcard: PIN_COLOR_VAR.wildcard,

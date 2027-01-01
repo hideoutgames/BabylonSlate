@@ -206,8 +206,8 @@ describe("physics display interpolation", () => {
     const mover: CompiledScript = {
       assetGuid: "mover", classId: "Mover", parentClassId: "Actor", anchors: [],
       source: `export function onTick(ctx) {
-        const x = (ctx.getVariable("x") || 0) + ${SPEED} * ctx.getDeltaSeconds();
-        ctx.setVariable("x", x);
+        const x = (ctx.$getVariable("x") || 0) + ${SPEED} * ctx.getDeltaSeconds();
+        ctx.$setVariable("x", x);
         ctx.setActorLocation(ctx.self, { x, y: 0, z: 0 });
       }`,
       entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
@@ -257,8 +257,8 @@ describe("physics display interpolation", () => {
   const partWriter = (classId: string, write: string, walks = false): CompiledScript => ({
     assetGuid: classId, classId, parentClassId: "Actor", anchors: [],
     source: `export function onTick(ctx) {
-      const yaw = (ctx.getVariable("yaw") || 0) + 90 * ctx.getDeltaSeconds();
-      ctx.setVariable("yaw", yaw);
+      const yaw = (ctx.$getVariable("yaw") || 0) + 90 * ctx.getDeltaSeconds();
+      ctx.$setVariable("yaw", yaw);
       ${walks ? 'ctx.callComponentFunction(ctx.getComponentById(ctx.self, "motor"), "addMovementInput", { direction: { x: 1, y: 0, z: 0 } });' : ""}
       ${write}
     }`,
@@ -423,9 +423,9 @@ describe("physics display interpolation", () => {
       assetGuid: "observer", classId: "Observer", parentClassId: "Actor", anchors: [],
       source: `export function onTick(ctx) {
         const target = ctx.getActorOfClass("Observed");
-        ctx.setVariable("seenX", target.transform.position.x);
+        ctx.$setVariable("seenX", target.transform.position.x);
         const hit = ctx.lineTrace({ x: -100, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }, undefined, { drawDebug: false });
-        ctx.setVariable("hitX", hit.location ? hit.location.x : null);
+        ctx.$setVariable("hitX", hit.location ? hit.location.x : null);
       }`,
       entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
     };

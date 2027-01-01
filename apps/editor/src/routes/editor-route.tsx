@@ -40,6 +40,7 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { useLayoutWrites } from "../lib/use-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
@@ -48,6 +49,7 @@ import { ProjectSearchProvider, useProjectSearch } from "../context/project-sear
 import { useValidation, ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { EditorUtilityRuntime } from "../components/editor-utility-runtime";
+import { EditorToolsProvider } from "../context/editor-tools-context";
 import { EditorExtensionsRuntime } from "../components/editor-extensions-runtime";
 import { ExtensionCommandHost } from "../components/extension-commands";
 import { ModelThumbnailCaptureHost } from "../components/model-thumbnail-capture-host";
@@ -288,12 +290,15 @@ function EditorChromeAndPrompts() {
     cancelExclusiveSceneOpen,
     openDocument,
     closeDocument,
+    documentCloseRefusal,
     getOpenDocuments,
     confirmExternalChangeReloadProject,
     confirmExternalChangeReloadDocs,
     dismissExternalChange,
   } = useDocumentActions();
   const { dropSearchResult } = useProjectSearch();
+  // A lock that ends while the prompt is open (a Simulation stopping by itself) lets more tabs close: the prompt lists them before Discard takes them.
+  useAuthoringLock();
   /** Close Project found unsaved work; the prompt lists it live. */
   const [projectClosePrompt, setProjectClosePrompt] = useState(false);
   const closeRequest = useRef(0);
@@ -384,14 +389,14 @@ function EditorChromeAndPrompts() {
   // open (an auto-save already running) shortens the list instead of leaving
   // names that Discard no longer discards.
   const promptNames = pendingTabClose
-    ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id)).map((doc) => doc.ref.label)
+    ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id) && documentCloseRefusal(doc.id) === null).map((doc) => doc.ref.label)
     : projectClosePrompt
       ? unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty })
       : exclusiveDirtyNames;
 
   const requestCloseTabs = (ids: readonly string[]) => {
     closeRequest.current += 1;
-    const request = tabCloseRequest(ids, getOpenDocuments);
+    const request = tabCloseRequest(ids, getOpenDocuments, documentCloseRefusal);
     if (!request) return;
     if (request.decision === "prompt") setPendingTabClose(request.ids);
     else closeTabs(request.ids);
@@ -420,7 +425,7 @@ function EditorChromeAndPrompts() {
     if (!nothingListed || savingBeforeClose) return;
     if (pendingTabClose) {
       const tabs = getOpenDocuments().filter((doc) => pendingTabClose.includes(doc.id));
-      if (tabs.some((doc) => doc.dirty)) return;
+      if (tabs.some((doc) => doc.dirty && documentCloseRefusal(doc.id) === null)) return;
       setPendingTabClose(null);
       closeTabs(tabs.map((doc) => doc.id));
     } else if (projectClosePrompt) {
@@ -660,23 +665,25 @@ export default function EditorRoute({
                     <WatchesProvider>
                       <PlayProvider>
                         <MaterialRenderControlProvider>
-                          <EditorUtilityRuntime />
-                          <LayoutWriter />
-                          <EditorExtensionsRuntime />
-                          <TestAudioHostStats />
-                          <TestParticleHostStats />
-                          <ModelThumbnailCaptureHost />
-                          <ProjectSearchProvider>
-                            <ExtensionCommandHost>
-                              <PlayAwareKeybinds>
-                                <DocumentationProvider>
-                                  {gallery
-                                    ? <ComponentGallery />
-                                    : profileRegion("editor-layout", <EditorLayout />)}
-                                </DocumentationProvider>
-                              </PlayAwareKeybinds>
-                            </ExtensionCommandHost>
-                          </ProjectSearchProvider>
+                          <EditorToolsProvider>
+                            <EditorUtilityRuntime />
+                            <LayoutWriter />
+                            <EditorExtensionsRuntime />
+                            <TestAudioHostStats />
+                            <TestParticleHostStats />
+                            <ModelThumbnailCaptureHost />
+                            <ProjectSearchProvider>
+                              <ExtensionCommandHost>
+                                <PlayAwareKeybinds>
+                                  <DocumentationProvider>
+                                    {gallery
+                                      ? <ComponentGallery />
+                                      : profileRegion("editor-layout", <EditorLayout />)}
+                                  </DocumentationProvider>
+                                </PlayAwareKeybinds>
+                              </ExtensionCommandHost>
+                            </ProjectSearchProvider>
+                          </EditorToolsProvider>
                         </MaterialRenderControlProvider>
                       </PlayProvider>
                     </WatchesProvider>

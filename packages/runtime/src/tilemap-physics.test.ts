@@ -110,7 +110,7 @@ describe("tilemap chain colliders", () => {
     runtime.start();
     runtime.tick();
     const chains = runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:"));
+      .filter((collider) => collider.id.includes("tilemap:"));
     // A chain per chunk would leave an edge at the border for bodies to catch on.
     expect(chains).toHaveLength(1);
     runtime.stop();
@@ -139,7 +139,7 @@ describe("tilemap chain colliders", () => {
     runtime.start();
     runtime.tick();
     const backend = runtime.getPhysicsSync()!.getBackend();
-    expect(backend.listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:"))).toHaveLength(1);
+    expect(backend.listDebugColliders().filter((collider) => collider.id.includes("tilemap:"))).toHaveLength(1);
     expect(backend.sphereOverlap({ x: 0.5, y: 0.5, z: 0 }, 0.1).actorIds).toContain("ground");
     expect(backend.sphereOverlap({ x: 2.5, y: 0.5, z: 0 }, 0.1).actorIds).toEqual([]);
     // Only the Light Only cell (x 2..3, y 0..1) casts.
@@ -147,6 +147,23 @@ describe("tilemap chain colliders", () => {
     expect(outlines.map((outline) => [Math.min(...outline.points.filter((_, i) => i % 2 === 0)), Math.max(...outline.points.filter((_, i) => i % 2 === 0))]))
       .toEqual([[2, 3]]);
     expect(outlines.map((outline) => outline.tiles)).toEqual(["solid"]);
+    runtime.stop();
+  });
+
+  it("makes every Tilemap of an actor solid and a caster of 2D shadows, two of one asset too", () => {
+    const tileset = normalizeTilesetPayload({ tileWidth: 16, tileHeight: 16, tiles: [{ id: 1, collision: [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }] }] });
+    const tilemap = setTile({ ...createDefaultTilemapPayload(), tilesets: [{ guid: "tileset-1", firstGid: 1, tileCount: 1 }], tileWidth: 16, tileHeight: 16 }, "layer-1", 0, 0, 1);
+    const runtime = createInProcessRuntime({
+      seed: 4, maxActors: 8, preferSoftwarePhysics: true, physicsWorld: "2d", pixelsPerUnit: 16, tilemaps: { "map-1": tilemap }, tilesets: { "tileset-1": tileset },
+    });
+    const world = runtime.getWorld(), ground = world.createActor({ guid: "ground", classId: "Actor" });
+    for (const x of [0, 4]) ground.attachComponent(world.createComponent({ classId: "TilemapComponent", assetGuid: "map-1", variables: { assetGuid: "map-1" },
+      transform: { position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } }));
+    world.spawnActorNow(ground);
+    runtime.start(); runtime.tick();
+    const backend = runtime.getPhysicsSync()!.getBackend();
+    expect([0.5, 4.5, 2.5].map((x) => backend.sphereOverlap({ x, y: 0.5, z: 0 }, 0.1).actorIds)).toEqual([["ground"], ["ground"], []]);
+    expect(runtime.getPhysicsSync()!.lightOutlines(ground).map(({ points }) => Math.min(...points.filter((_, index) => index % 2 === 0)))).toEqual([0, 4]);
     runtime.stop();
   });
 
@@ -212,7 +229,7 @@ describe("tilemap chain colliders", () => {
     ground.attachComponent(world.createComponent({ classId: "TilemapComponent", assetGuid: "map-1", variables: { assetGuid: "map-1" } }));
     world.spawnActorNow(ground);
     const chains = () => runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:"));
+      .filter((collider) => collider.id.includes("tilemap:"));
     runtime.start();
     runtime.tick();
     // The row resolves to the solid joined piece, though the map stores the hollow single piece.

@@ -22,10 +22,10 @@ async function written(classId: string, writes: ReadonlyArray<readonly [string, 
       const part = ctx.addComponent(ctx.self, ${JSON.stringify(classId)});
       const read = [];
       for (const [name, value] of ${JSON.stringify(writes)}) {
-        ctx.setVariableOn(part, name, value);
-        read.push(ctx.getVariableFrom(part, name));
+        ctx.$setVariableOn(part, name, value);
+        read.push(ctx.$getVariableFrom(part, name));
       }
-      ctx.setVariable("read", read);
+      ctx.$setVariable("read", read);
     }`,
     entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
   }]);

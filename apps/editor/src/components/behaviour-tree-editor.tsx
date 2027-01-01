@@ -40,7 +40,6 @@ import {
   propertyFieldsForClassId,
   duplicateAttachment,
   removeAttachment,
-  titleForBtClassId,
   wrapInSequence,
   type BehaviourTreeDocument,
   type BtAbortMode,
@@ -147,12 +146,13 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     paletteNodes,
     diagnostics,
     openClass,
+    classTitle,
     documentId,
   } = useBehaviourTreeDocument();
   const play = usePlay();
   const initialGraph = useMemo(
-    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc)),
-    [doc],
+    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc, classTitle)),
+    [classTitle, doc],
   );
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
@@ -206,8 +206,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   const breakpointLabel = useCallback((nodeId: string) => ({
     className: treeName,
     graphName: "Behaviour Tree",
-    nodeTitle: sessionReportNodeTitle("BehaviourTree", latest.current.doc, nodeId) ?? nodeId,
-  }), [treeName]);
+    nodeTitle: sessionReportNodeTitle("BehaviourTree", latest.current.doc, nodeId, classTitle) ?? nodeId,
+  }), [classTitle, treeName]);
   const { edit: editBreakpoint, dialog: breakpointSettingsDialog } = useBreakpointSettingsEditor(breakpointStore);
   const breakpoints = useMemo(
     () => breakpointStore && treeGuid
@@ -604,7 +604,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
             {Object.entries(blackboardWatch).map(([key, value]) => (
               <div key={key}>
                 <SelectableText>
-                  {key}: {formatValue(value)}
+                  {key}: {formatValue(value, { plainReferences: true })}
                 </SelectableText>
               </div>
             ))}
@@ -631,11 +631,11 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const twoLineRowHeight = useTwoLineRowHeight();
-  const { diagnostics, doc, treeName, documentId } = useBehaviourTreeDocument();
+  const { diagnostics, doc, treeName, classTitle, documentId } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
   // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
   const locationOf = (row: (typeof diagnostics)[number]) =>
-    diagnosticLocation(treeName, row.nodeId ? sessionReportNodeTitle("BehaviourTree", doc, row.nodeId) : undefined);
+    diagnosticLocation(treeName, row.nodeId ? sessionReportNodeTitle("BehaviourTree", doc, row.nodeId, classTitle) : undefined);
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));
@@ -753,6 +753,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     commit,
     decoratorCatalog,
     serviceCatalog,
+    classTitle,
     blackboardKeys,
     blackboardKeyEntries,
     assets,
@@ -970,7 +971,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         value: node.classId,
         options: classOptions.some((row) => row.value === node.classId)
           ? classOptions
-          : [{ value: node.classId, label: titleForBtClassId(node.classId) }, ...classOptions],
+          : [{ value: node.classId, label: classTitle(node.classId) }, ...classOptions],
         onChange: (classId) =>
           edit.write(
             patchNode(edit.read(), node.id, {
@@ -1042,7 +1043,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         : [
             {
               value: attachment.classId,
-              label: titleForBtClassId(attachment.classId),
+              label: classTitle(attachment.classId),
             },
             ...classOptions,
           ],
@@ -1107,7 +1108,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         : [
             {
               value: attachment.classId,
-              label: titleForBtClassId(attachment.classId),
+              label: classTitle(attachment.classId),
             },
             ...classOptions,
           ],

@@ -14,6 +14,7 @@ export const FEATURE_TEST_SCENES = {
   stress: "assets/FeatureTest/Scenes/FT_Stress.scene.hasset",
   lights: "assets/FeatureTest/Scenes/FT_Lights.scene.hasset",
   "2d": "assets/FeatureTest/Scenes/FT_2D.scene.hasset",
+  sprites: "assets/FeatureTest/Scenes/FT_Sprites.scene.hasset",
   world: "assets/FeatureTest/Scenes/FT_World.scene.hasset",
   occlusion: "assets/FeatureTest/Scenes/FT_Occlusion.scene.hasset",
   portals: "assets/FeatureTest/Scenes/FT_Portals.scene.hasset",

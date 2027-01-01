@@ -862,7 +862,7 @@ export function AnimGraphGraphPanel(props: IDockviewPanelProps) {
     [dataAssets, typeCatalog.schemas],
   );
   const rulePinActions = useScriptGraphPinActions({
-    graph: ruleGraph, storedEdges: openTransition?.ruleGraph?.edges, commit: commitRuleGraph, hierarchy, refreshNodes: refreshRuleNodes,
+    graph: ruleGraph, storedEdges: openTransition?.ruleGraph?.edges, commit: commitRuleGraph, hierarchy, enums: typeCatalog.types.enums, refreshNodes: refreshRuleNodes,
   });
 
   if (openTransition && ruleGraph) {
@@ -1100,7 +1100,7 @@ export function AnimStateGraphPanel(props: IDockviewPanelProps<Partial<AnimState
     [dataAssets, typeCatalog.schemas],
   );
   const posePinActions = useScriptGraphPinActions({
-    graph: poseGraph, storedEdges: stateGraph?.edges, commit: commitPoseGraph, hierarchy, refreshNodes: refreshPoseNodes,
+    graph: poseGraph, storedEdges: stateGraph?.edges, commit: commitPoseGraph, hierarchy, enums: typeCatalog.types.enums, refreshNodes: refreshPoseNodes,
   });
   return (
     <PanelFrame className="flex-1">
@@ -1442,7 +1442,6 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
           kind: "number",
           label: "Speed",
           value: playRate,
-          min: 0,
           onChange: (speed) => patchPlayer(state.id, { playRate: speed }, `anim-graph:state:${state.id}:speed`),
         },
         {

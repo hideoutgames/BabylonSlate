@@ -1,6 +1,6 @@
-import { humanizePropertyLabel, normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
+import { classVariableNameOf, humanizePropertyLabel, normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
 import type { MaterialParameterValue, SceneSettings, SerializedActor, SerializedComponent, SerializedScene, SerializedTransform, Transform } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject, classVariableValuesByName, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World } from "@haptic/object-model";
+import { Actor, ActorComponent, EngineObject, classVariableValuesByKey, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World, variableKey } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "./component-authoring";
 import { isCustomEasingCurveEnumValue } from "@haptic/scripting";
 
@@ -65,7 +65,8 @@ function componentLabel(component: { name?: string; classId: string }): string {
 /** A property as the editor shows it: a Class variable as typed, an engine property by its script name, else its key in words. */
 function propertyLabel(world: World, classId: string, property: string): string {
   const { classRegistry } = world;
-  if (classRegistry.inheritedVariables(classId).some((variable) => variable.name === property)) return property;
+  const declared = classRegistry.inheritedVariables(classId).find((variable) => variableKey(variable) === property);
+  if (declared) return declared.name;
   for (const id of classRegistry.ancestry(classId)) {
     const variable = engineScriptApiFor(id)?.variables?.find((entry) => entry.propertyKey === property);
     if (variable) return variable.name;
@@ -308,7 +309,7 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
           if (!variable.getOnly) fields.set(variable.propertyKey, { ...fields.get(variable.propertyKey), type: variable.typeId, typeClassId: variable.typeClassId, container: variable.container });
         }
       }
-      for (const variable of input.world.classRegistry.inheritedVariables(object.classId)) fields.set(variable.name, variable as VariableDef);
+      for (const variable of input.world.classRegistry.inheritedVariables(object.classId)) fields.set(variableKey(variable), variable as VariableDef);
       return fields;
     };
     const actorIds = new Map([...byGuid].map(([guid, actor]) => [guid, references.get(actor)!.actorId]));
@@ -345,11 +346,11 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
     const properties = (object: EngineObject, base: Record<string, unknown>, defaults: Record<string, unknown>, path: string): Record<string, unknown> => {
       const result: Record<string, unknown> = {};
       const fields = fieldsFor(object, { ...defaults, ...base });
-      const inheritedDefaults = new Set(input.world.classRegistry.inheritedVariables(object.classId).map(variable => variable.name));
+      const inheritedDefaults = new Set(input.world.classRegistry.inheritedVariables(object.classId).map(variableKey));
       for (const [name, field] of fields) {
         if (!object.variables.has(name)) continue;
         if (subject) subject.property = name;
-        const value = typed(authoredForm(object.getVariable(name), field.defaultValue), field, `${path}.${name}`);
+        const value = typed(authoredForm(object.getVariable(name), field.defaultValue), field, `${path}.${classVariableNameOf(name) ?? name}`);
         if (!Object.hasOwn(base, name) && field.defaultValue !== undefined && same(value, field.defaultValue)
           && (object instanceof Actor || inheritedDefaults.has(name))) continue;
         Object.defineProperty(result, name, { value, enumerable: true, configurable: true, writable: true });
@@ -357,20 +358,21 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
       if (subject) subject.property = undefined;
       return remapProperties(result, object instanceof Actor ? object : (object as ActorComponent).owner!);
     };
-    // The document keys Class variables' values by member id: what the object holds by name moves to `variables`, and a
+    // The document keys Class variables' values by member id: what the object holds by its own key moves to `variables`, and a
     // stored value whose id names no variable any more stays as it was (the editor reports it).
     const classValues = (object: EngineObject, stored: { properties?: Record<string, unknown>; variables?: Record<string, unknown> } | undefined) => {
       const defs = input.world.classRegistry.inheritedVariables(object.classId);
-      return { defs, base: { ...(stored?.properties ?? {}), ...classVariableValuesByName(defs, stored?.variables) } };
+      return { defs, base: { ...(stored?.properties ?? {}), ...classVariableValuesByKey(defs, stored?.variables) } };
     };
     const splitValues = (record: Record<string, unknown>, defs: readonly VariableDef[], storedVariables: Record<string, unknown> | undefined) => {
       const known = new Set(defs.flatMap((def) => def.id ? [def.id] : []));
       const variables: Record<string, unknown> = Object.fromEntries(Object.entries(storedVariables ?? {}).filter(([key]) => !known.has(key)));
       const rest: Record<string, unknown> = { ...record };
       for (const def of defs) {
-        if (!def.id || !Object.hasOwn(rest, def.name)) continue;
-        variables[def.id] = rest[def.name];
-        delete rest[def.name];
+        const key = variableKey(def);
+        if (!def.id || !Object.hasOwn(rest, key)) continue;
+        variables[def.id] = rest[key];
+        delete rest[key];
       }
       return { properties: rest, variables };
     };

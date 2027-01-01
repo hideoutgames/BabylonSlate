@@ -23,7 +23,7 @@ function usePluginProject(
   confirmExecuteScript: (assets: ExecuteScriptAsset[]) => Promise<boolean>,
 ): EngineLibraryProject<EnginePluginEntry> | undefined {
   const { projectDocument, projectName } = useProjectState();
-  const { updateProjectSettings, applyPluginOverrides, importPlugin } = useDocumentActions();
+  const { getOpenDocuments, updateProjectSettings, applyPluginOverrides, importPlugin } = useDocumentActions();
   const { pluginDescriptors, assetRegistry } = useRegistryState();
   return useMemo(() => {
     if (!projectDocument) return undefined;
@@ -39,7 +39,7 @@ function usePluginProject(
       notes: (entry, enabled) => {
         if (enabled) return find(entry.pluginGuid) ? [] : [`It is not in ${name} yet, so a project choice copies it in.`];
         const inbound = assetRegistry
-          ? inboundRefsFromOtherRoots(assetRegistry.list(), (guid) => assetRegistry.showReferences(guid), pluginRootId(entry.pluginGuid))
+          ? inboundRefsFromOtherRoots(assetRegistry, getOpenDocuments(), pluginRootId(entry.pluginGuid))
           : [];
         return inbound.length > 0
           ? [`Other assets in ${name} still reference it: ${inbound.map((asset) => asset.name).join(", ")}.`]
@@ -70,7 +70,7 @@ function usePluginProject(
         updateProjectSettings({ pluginOverrides: next });
       },
     };
-  }, [applyPluginOverrides, assetRegistry, confirmExecuteScript, importPlugin, pluginDescriptors, projectDocument, projectName, updateProjectSettings]);
+  }, [applyPluginOverrides, assetRegistry, confirmExecuteScript, getOpenDocuments, importPlugin, pluginDescriptors, projectDocument, projectName, updateProjectSettings]);
 }
 
 export function EnginePluginsSettings() {

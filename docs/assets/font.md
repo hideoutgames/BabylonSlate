@@ -79,6 +79,7 @@ A character that a Font does not cover is drawn with its **Fallbacks**, then the
 ## Notes
 
 - 2D Text and 2D Rich Text draw with **Renderer** set to **Bitmap** or **MSDF**. **MSDF** is available only when the Font has both the MSDF JSON and the MSDF Atlas; a text with no Font uses the **Default Font**'s atlas. Characters the atlas lacks are drawn as Bitmap in the Font's own face. A pixel font always draws as Bitmap. What matches and what differs between the two: [2D Text renderer](../components/2d-text.md#renderer).
+- A Font that has the letters of a script is not enough for every script: see which ones [2D Text](../components/2d-text.md#notes) can draw.
 - An MSDF atlas's JSON should carry the face's line box (`common.lineHeight` and `common.base`) and its distance range (`distanceField.distanceRange`). Without a line box, line height is estimated; without a distance range, 4 is assumed. A larger distance range allows wider outlines.
 - Onest, a [built-in Font](#built-in-fonts), has an MSDF atlas made by Haptic, so MSDF text with no Font draws sharp in a new project from the start.
 - 3D Text uses the Font's typeface data. Without it, the text uses a built-in typeface with basic ASCII characters. To add the data, convert the font file with facetype.js and import the JSON into the Font's folder, named after the Font: `Display.facetype.json` for **Display**.

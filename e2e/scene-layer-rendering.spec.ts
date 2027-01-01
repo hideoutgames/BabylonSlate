@@ -28,11 +28,13 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
       transform: { position: [-800, -300, 0], rotation: [0, 0, 0, 1], scale: [4, 2, 1] } },
   ];
   const actions: Array<[string, string, string, Record<string, unknown>]> = [
+    // The fade after it takes its value over at once: it is over long before its Duration.
+    ["replaced", "tween.opacity", "2DTextureComponent", { "default:a": 0, "default:b": 1, "default:duration": 1000 }],
     ["fade", "tween.opacity", "2DTextureComponent", { "default:a": 1, "default:b": 0.25 }],
     ["tint", "tween.tint", "2DMaterialComponent", { "default:a": { x: 1, y: 1, z: 1, w: 1 }, "default:b": { x: 1, y: 0, z: 0, w: 1 } }],
     ["move", "tween.componentPosition", "2DMaterialComponent", { "default:a": { x: -800, y: -300, z: 0 }, "default:b": { x: 800, y: -300, z: 0 } }],
   ];
-  // One key edge runs every Tween through a Sequence; an event can be on a graph once.
+  // One key edge starts every Tween through a Sequence, all at once; an event can be on a graph once.
   // No Tick loop or renderer mutation performs any part of the interpolation.
   const graph: SerializedGraph = {
     members: [], components,
@@ -41,7 +43,8 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
       { id: "sequence", type: "flow.sequence", data: { count: actions.length }, position: { x: -200, y: 0 } },
       ...actions.flatMap(([id, type, componentClassId, data], row) => [
         { id: `${id}-target`, type: "component.getNamed", data: { componentClassId, implicitSelf: true }, position: { x: 200, y: row * 220 } },
-        { id, type, data: { ...data, "default:duration": 1 }, position: { x: 450, y: row * 220 } },
+        { id, type, data: { "default:duration": 1, ...data }, position: { x: 450, y: row * 220 } },
+        { id: `${id}-started`, type: "debug.print", data: { "default:value": `Tween ${id} started`, "default:key": `tween-${id}-started`, "default:duration": 30 }, position: { x: 750, y: row * 220 - 110 } },
         { id: `${id}-done`, type: "debug.print", data: { "default:value": `Tween ${id} completed`, "default:key": `tween-${id}`, "default:duration": 30 }, position: { x: 750, y: row * 220 } },
       ]),
     ],
@@ -50,6 +53,7 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
       ...actions.flatMap(([id], row) => [
         { id: `${id}-start`, source: "sequence", sourceHandle: `then${row}`, target: id, targetHandle: "execIn" },
         { id: `${id}-reference`, source: `${id}-target`, sourceHandle: "out", target: id, targetHandle: "target" },
+        { id: `${id}-out`, source: id, sourceHandle: "started", target: `${id}-started`, targetHandle: "execIn" },
         { id: `${id}-completed`, source: id, sourceHandle: "execOut", target: `${id}-done`, targetHandle: "execIn" },
       ]),
     ],
@@ -99,7 +103,7 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
   await canvas.focus();
   await expect(canvas).toBeFocused();
   await page.keyboard.press("KeyT");
-  for (const [id] of actions) await expect(page.getByTestId("print-overlay")).toContainText(`Tween ${id} completed`, { timeout: 30000 });
+  for (const [id] of actions) for (const what of ["started", "completed"]) await expect(page.getByTestId("print-overlay")).toContainText(`Tween ${id} ${what}`, { timeout: 30000 });
   await expect.poll(async () => (await readPixels()).finished, { timeout: 30000 }).toBe(true);
   const tick = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { tickIndex(): number } }).__hapticPlayTest.tickIndex());
   const completedAt = await tick();

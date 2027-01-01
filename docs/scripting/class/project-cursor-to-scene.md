@@ -32,9 +32,9 @@ Casts a ray from the active camera through the cursor and returns what it hits.
 ## Notes
 
 - Uses the camera the Scene is seen through: the possessed camera, which starts as the Scene's **Default Camera**, or the Scene's [Layer Camera](../../graphics/cameras.md#layer-camera) while no camera is possessed.
-- The ray goes through the cursor's point on the view exactly as the last frame showed it, so it lands on what is drawn under the cursor. For a possessed camera that is the view of its first Camera component, wherever that sits: at the end of a Spring Arm (with its lag and Camera Probe), on a bone, under a Camera Shake, or part way through a Possess Camera With Blend.
+- The ray goes through the cursor's point on the view exactly as the last frame showed it, so it lands on what is drawn under the cursor. For a possessed camera that is the view of the Camera component in view, wherever that sits: at the end of a Spring Arm (with its lag and Camera Probe), on a bone, under a Camera Shake, or part way through a Possess Camera With Blend.
 - The cursor position is read in the same pixels as [Get Cursor Position](get-cursor-position.md), so the game view's position on the page, the screen's pixel density and the render resolution do not change where the ray goes.
-- In a Scene with 2D physics, it hits the [collider](../../components/collider.md) under the cursor on the 2D plane (Z 0), whichever camera is in view.
+- In a Scene with 2D physics, it hits the [collider](../../components/collider.md) under the cursor on the 2D plane (Z 0), whichever camera is in view. The solid tiles of a [Tilemap](../../2d/tilemaps.md#collision) are hit anywhere in them, unless another collider is there too.
 - On a miss, **Hit** is false and **Location** and **Normal** are zero.
 - Called from a Scene Layer, it uses that layer's own view, including its camera's location, rotation and zoom, and finds objects only when the layer has physics enabled.
 - Called from the content of a [Layer Component](../../components/layer-component.md), it starts from the point of the canvas under the cursor, on the panel in the world or on screen. Where the cursor is not on the canvas, or something hides the panel there, it is a miss, and **World Origin** and **World Direction** are zero.

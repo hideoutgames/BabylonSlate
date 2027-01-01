@@ -39,7 +39,7 @@ export interface TimelinePropertyTrack {
   /**
    * What the track animates. `property` is a transform channel, `visible`, a component's engine property key, or for
    * `variable` the Class variable's member id (an engine variable without one: its name). Play and Export hand the game
-   * the variable's name.
+   * the key its objects keep the variable under (`classVariableKey`).
    */
   target: { kind: "transform" | "visible" | "variable" | "component"; componentId?: string; property: string };
   valueType: TimelineValueType;
@@ -220,7 +220,7 @@ export function normalizeTimelineClip(value: unknown): SerializedTimelineClip | 
     name: text(source.name) ?? "Timeline Clip",
     length: Math.max(MIN_TIMELINE_CLIP_LENGTH, finite(source.length, DEFAULT_TIMELINE_CLIP_LENGTH)),
     frameRate,
-    playRate: Math.max(0, finite(source.playRate, 1)),
+    playRate: finite(source.playRate, 1),
     loopMode: source.loopMode === "loop" || source.loopMode === "pingPong" ? source.loopMode : "once",
     autoPlay: source.autoPlay === true,
     whenFinished: source.whenFinished === "restore" ? "restore" : "keep",

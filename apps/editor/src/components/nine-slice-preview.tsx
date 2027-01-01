@@ -4,6 +4,7 @@ import {
   type OverlayNineSliceSourceFractions,
   type SceneLayerPanelSource,
 } from "@haptic/core";
+import { materialNodeSamplesTexture } from "@haptic/shader-graph";
 import {
   Empty,
   EmptyDescription,
@@ -20,7 +21,7 @@ export function firstSampledTextureGuid(content: unknown): string | null {
   for (const node of nodes) {
     if (!node || typeof node !== "object") continue;
     const type = (node as { type?: unknown }).type;
-    if (type !== "texture.sample" && type !== "texture.sampleLod") continue;
+    if (typeof type !== "string" || !materialNodeSamplesTexture(type)) continue;
     const guid = (node as { properties?: { textureGuid?: unknown } }).properties
       ?.textureGuid;
     if (typeof guid === "string" && guid.trim()) return guid;

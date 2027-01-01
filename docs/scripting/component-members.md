@@ -27,6 +27,7 @@ Class: `Button2DComponent`. See [2D Button](../components/2d-button.md).
 | In graphs | In code | Type |
 | --- | --- | --- |
 | Opacity | `opacity` | `Float` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -43,7 +44,6 @@ Class: `Button2DComponent`. See [2D Button](../components/2d-button.md).
 | Normal Material | `normalMaterial` | `Asset<Material>` |
 | Hovered Material | `hoveredMaterial` | `Asset<Material>` |
 | Pressed Material | `pressedMaterial` | `Asset<Material>` |
-| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focused Material | `focusedMaterial` | `Asset<Material>` |
 
 ## 2D Checkbox
@@ -59,6 +59,7 @@ Class: `Checkbox2DComponent`. See [2D Checkbox](../components/2d-checkbox.md).
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -86,6 +87,7 @@ Class: `Dropdown2DComponent`. See [2D Dropdown](../components/2d-dropdown.md).
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -254,6 +256,7 @@ Class: `NumericInput2DComponent`. See [2D Numeric Input](../components/2d-numeri
 | Value | `value` | `Float` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -363,6 +366,7 @@ Class: `ProgressBar2DComponent`. See [2D Progress Bar](../components/2d-progress
 | Orientation | `orientation` | `String` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Track Material | `trackMaterial` | `Asset<Material>` |
 | Track Texture | `trackTexture` | `Asset<Texture>` |
 | Fill Material | `fillMaterial` | `Asset<Material>` |
@@ -382,6 +386,7 @@ Class: `RadioButton2DComponent`. See [2D Radio Button](../components/2d-radio-bu
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -414,6 +419,7 @@ Class: `RangeSlider2DComponent`. See [2D Range Slider](../components/2d-range-sl
 | Orientation | `orientation` | `String` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Track Material | `trackMaterial` | `Asset<Material>` |
 | Track Texture | `trackTexture` | `Asset<Texture>` |
 | Fill Material | `fillMaterial` | `Asset<Material>` |
@@ -584,6 +590,7 @@ Class: `Slider2DComponent`. See [2D Slider](../components/2d-slider.md).
 | Orientation | `orientation` | `String` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Track Material | `trackMaterial` | `Asset<Material>` |
 | Track Texture | `trackTexture` | `Asset<Texture>` |
 | Fill Material | `fillMaterial` | `Asset<Material>` |
@@ -654,6 +661,7 @@ Class: `TextInput2DComponent`. See [2D Text Input](../components/2d-text-input.m
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Focus Enabled | `focusEnabled` | `Bool` |
 | Initial Focus | `initialFocus` | `Bool` |
 | Focused | `focused` | `Bool`, read-only |
@@ -700,6 +708,7 @@ Class: `Toggle2DComponent`. See [2D Toggle](../components/2d-toggle.md).
 | Tint | `tint` | `Color` |
 | Background Material | `backgroundMaterial` | `Asset<Material>` |
 | Background Texture | `backgroundTexture` | `Asset<Texture>` |
+| Disabled Material | `disabledMaterial` | `Asset<Material>` |
 | Track Material | `trackMaterial` | `Asset<Material>` |
 | Track Texture | `trackTexture` | `Asset<Texture>` |
 | Fill Material | `fillMaterial` | `Asset<Material>` |
@@ -773,8 +782,6 @@ Class: `VirtualizedGrid2DComponent`. See [2D Virtualized Grid](../components/2d-
 | Padding Bottom | `paddingBottom` | `Float` |
 | Scroll X | `scrollX` | `Float` |
 | Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
@@ -799,8 +806,6 @@ Class: `VirtualizedList2DComponent`. See [2D Virtualized List](../components/2d-
 | Padding Bottom | `paddingBottom` | `Float` |
 | Scroll X | `scrollX` | `Float` |
 | Scroll Y | `scrollY` | `Float` |
-| Width Mode | `widthMode` | `String` |
-| Height Mode | `heightMode` | `String` |
 | Scroll Axis | `scrollAxis` | `String` |
 | Item Class | `itemClass` | `Class<SceneLayerActor>` |
 | Item Count | `itemCount` | `Int` |
@@ -1187,13 +1192,13 @@ Class: `NavMeshComponent`. See [NavMesh](../components/nav-mesh.md).
 
 | In graphs | In code | Type |
 | --- | --- | --- |
+| Type | `type` | `String`, read-only |
 | Cell Size | `cellSize` | `Float`, read-only |
 | Cell Height | `cellHeight` | `Float`, read-only |
 | Walkable Slope Angle | `walkableSlopeAngle` | `Float`, read-only |
 | Walkable Height | `walkableHeight` | `Float`, read-only |
 | Walkable Climb | `walkableClimb` | `Float`, read-only |
 | Walkable Radius | `walkableRadius` | `Float`, read-only |
-| Support Dynamic Obstacles | `supportDynamicObstacles` | `Bool`, read-only |
 
 ## NavMesh Blocker
 

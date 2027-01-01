@@ -9,6 +9,7 @@ import {
   isCreatableObjectChain,
   isLockedEngineClassId,
   hydrateClassVariableValue,
+  variableKey,
   type Actor,
   type EngineObject,
   type ClassKind,
@@ -454,9 +455,10 @@ export class ScriptRuntime {
   private applyClassDefaults(owner: EngineObject): void {
     const classes = this.host.world().classRegistry;
     for (const variable of classes.inheritedVariables(owner.classId)) {
-      if (owner.variables.has(variable.name)) continue;
+      const key = variableKey(variable);
+      if (owner.variables.has(key)) continue;
       const value = hydrateClassVariableValue(variable);
-      if (value !== undefined) owner.setVariable(variable.name, value);
+      if (value !== undefined) owner.setVariable(key, value);
     }
     const interfaces = new Set(owner.implementedInterfaces);
     for (const iface of classes.inheritedInterfaces(owner.classId)) {
@@ -494,7 +496,7 @@ export class ScriptRuntime {
       parentClassId,
       kind,
       variables: [
-        ...Object.entries(script.actorDefaults?.properties ?? {}).map(([name, defaultValue]) => ({ name, type: "unknown", defaultValue })),
+        ...Object.entries(script.actorDefaults?.properties ?? {}).map(([name, defaultValue]) => ({ name, engineOwned: true as const, type: "unknown", defaultValue })),
         ...classDefaults,
         ...(script.variables ?? []).map((variable) => ({
         ...(variable.id ? { id: variable.id } : {}),

@@ -64,12 +64,16 @@ type PanelState = {
   /** What its view draws this frame. */
   objects: AbstractMesh[];
   /**
-   * This frame's world-space affine of the render transforms the panel actor draws with (its own actor transform,
-   * the boxes it follows and its ancestors'; drawn = laid-out · effect), or null when they change nothing. The view
-   * takes it out of its content and the result quad puts it back, so the processed picture is transformed once.
+   * This frame's world-space affine of the panel's turn (`postProcessPanelTurnToRef`) and the render transforms the
+   * panel actor draws with (its own actor transform, the boxes it follows and its ancestors'; drawn = upright laid-out ·
+   * effect), or null when they change nothing. The view takes it out of its content and the result quad puts it back, so
+   * the processed picture is transformed once.
    */
   effect: Matrix | null;
   effectStorage: Matrix;
+  /** Output pixels (bottom-up) back to where they lie on the upright panel, or null for a panel that is upright. */
+  unturn: Matrix | null;
+  unturnStorage: Matrix;
 };
 
 type PanelGpuView = {
@@ -108,6 +112,9 @@ const scratchPosition = new Vector3();
 /** Quads drawing panel results; a Desired layer's content bounds leave them out. */
 const resultQuads = new WeakSet<AbstractMesh>();
 const scratchPanelWorld = new Matrix();
+const scratchTurn = new Matrix();
+const scratchTurned = new Matrix();
+const scratchPick = new Vector3();
 const scratchToPixels = new Matrix();
 const scratchDrawnWorld = new Matrix();
 const scratchFromPixels = new Matrix();
@@ -141,6 +148,40 @@ function pixelBounds(world: DeepImmutable<Matrix>, toPixels: Matrix,points: read
   return bounds;
 }
 
+/** World to output pixels, bottom-up: the view-projection, then NDC to pixels. */
+function outputPixelsToRef(camera: Camera, width: number, height: number, out: Matrix): Matrix {
+  camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchViewProjection);
+  Matrix.FromValuesToRef(width / 2, 0, 0, 0, 0, height / 2, 0, 0, 0, 0, 1, 0, width / 2, height / 2, 0, 1, out);
+  return scratchViewProjection.multiplyToRef(out, out);
+}
+
+/** The angle of a frame's X axis (`a`, `b`) and Y axis (`c`, `d`); the smaller of the two readings of a mirrored one. */
+function turnAngle(a: number, b: number, c: number, d: number): number {
+  const byX = Math.atan2(b, a);
+  if (a * d - b * c >= 0) return byX;
+  const byY = Math.atan2(-c, d);
+  return Math.abs(byY) < Math.abs(byX) ? byY : byX;
+}
+
+/**
+ * How a panel stands turned in `camera`'s view (by its actor's rotation, one above it or the Layer Camera's), as the
+ * world-space turn about its centre: laid-out = upright · `out`. False, and identity, for an upright one.
+ */
+export function postProcessPanelTurnToRef(root: AbstractMesh, camera: Camera, out: Matrix): boolean {
+  root.computeWorldMatrix(true);
+  const view = camera.getViewMatrix();
+  renderLayoutWorldMatrix(root, scratchPanelWorld).multiplyToRef(view, scratchTurned);
+  const m = scratchTurned.m, angle = turnAngle(m[0]!, m[1]!, m[4]!, m[5]!);
+  if (!(Math.abs(angle) > 1e-5)) { out.copyFrom(Matrix.IdentityReadOnly); return false; }
+  const x = m[12]!, y = m[13]!, cos = Math.cos(angle), sin = Math.sin(angle);
+  Matrix.RotationZToRef(angle, scratchTurned);
+  scratchTurned.setTranslationFromFloats(x - x * cos + y * sin, y - x * sin - y * cos, 0);
+  view.invertToRef(scratchInverseView);
+  view.multiplyToRef(scratchTurned, out);
+  out.multiplyToRef(scratchInverseView, out);
+  return true;
+}
+
 /**
  * Where a panel (its actor's centred `OVERLAY_SURFACE_SIZE` square, sized by the actor's scale as a 2D Panel is) lands in the layer's
  * output, clamped to the output: per axis, its laid-out extent rounded up, from the first pixel whose centre it covers.
@@ -151,16 +192,16 @@ function pixelBounds(world: DeepImmutable<Matrix>, toPixels: Matrix,points: read
  * laid-out · `effect`), the rectangle is still the laid-out one (its result quad is drawn with `effect`), but what
  * is on screen is the transformed quad: null when that misses the output, and the rectangle is clamped to the part
  * whose transformed image can reach the output (the output's preimage under `effect`) rather than to the output.
+ *
+ * With `turn` (`postProcessPanelTurnToRef`), which `effect` then holds as well, it is the panel's upright rectangle.
  */
-export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: number, height: number, effect?: Matrix | null): PostProcessPanelRect | null {
+export function postProcessPanelRect(root: AbstractMesh, camera: Camera, width: number, height: number, effect?: Matrix | null, turn?: Matrix | null): PostProcessPanelRect | null {
   // Moved since the last frame drew it: a pose read before the frame recomputes it.
   root.computeWorldMatrix(true);
   // The laid-out square: a render transform moves what the panel draws as one picture, never the panel's rectangle.
   const world = renderLayoutWorldMatrix(root, scratchPanelWorld);
-  // World to output pixels, bottom-up: the view-projection, then NDC to pixels.
-  camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchViewProjection);
-  Matrix.FromValuesToRef(width / 2, 0, 0, 0, 0, height / 2, 0, 0, 0, 0, 1, 0, width / 2, height / 2, 0, 1, scratchToPixels);
-  scratchViewProjection.multiplyToRef(scratchToPixels, scratchToPixels);
+  if (turn) world.multiplyToRef(turn.invertToRef(scratchTurned), world);
+  outputPixelsToRef(camera, width, height, scratchToPixels);
   const laidOut = pixelBounds(world, scratchToPixels, corners);
   if (!Number.isFinite(laidOut.minX + laidOut.minY + laidOut.maxX + laidOut.maxY)) return null;
   let clamp: PixelBounds = { minX: 0, minY: 0, maxX: width, maxY: height };
@@ -265,7 +306,7 @@ export class ScenePostProcessPanels {
         continue;
       }
       if (previous) this.dropViews(previous);
-      next.set(spec.slotId, { spec, values, view: null, replacement: null, rect: null, objects: [], effect: null, effectStorage: new Matrix() });
+      next.set(spec.slotId, { spec, values, view: null, replacement: null, rect: null, objects: [], effect: null, effectStorage: new Matrix(), unturn: null, unturnStorage: new Matrix() });
     }
     for (const [slotId, panel] of this.panels) if (!next.has(slotId)) this.dropViews(panel);
     this.panels.clear();
@@ -303,7 +344,19 @@ export class ScenePostProcessPanels {
       const root = this.options.slotRoot(panel.spec.slotId);
       const live = !!root && !root.isDisposed();
       panel.effect = live && renderActorEffectToRef(root, panel.effectStorage) ? panel.effectStorage : null;
-      panel.rect = live ? postProcessPanelRect(root, layerCamera, outputWidth, outputHeight, panel.effect) : null;
+      const turn = live && postProcessPanelTurnToRef(root, layerCamera, scratchTurn) ? scratchTurn : null;
+      panel.unturn = null;
+      // Turned: the content draws upright, and the result turns with the panel before its render transforms move it.
+      if (turn) {
+        turn.multiplyToRef(panel.effect ?? Matrix.IdentityReadOnly, panel.effectStorage);
+        panel.effect = panel.effectStorage;
+        const toPixels = outputPixelsToRef(layerCamera, outputWidth, outputHeight, scratchToPixels);
+        panel.unturn = panel.unturnStorage;
+        toPixels.invertToRef(panel.unturn);
+        panel.unturn.multiplyToRef(turn.invertToRef(scratchTurned), panel.unturn);
+        panel.unturn.multiplyToRef(toPixels, panel.unturn);
+      }
+      panel.rect = live ? postProcessPanelRect(root, layerCamera, outputWidth, outputHeight, panel.effect, turn) : null;
       panel.objects = [];
       if (!panel.rect || !root) {
         // Off screen: its view keeps its target for when it returns.
@@ -580,6 +633,11 @@ export class ScenePostProcessPanels {
     this.releaseViews();
   }
 
+  /** Whether a turned panel draws `mesh`: upright, and then turned with it, so what cuts the mesh cuts along its own turn. */
+  drawsTurned(mesh: AbstractMesh): boolean {
+    return this.masked.has(mesh) && this.order.some((panel) => panel.unturn && panel.view?.presented && panel.objects.includes(mesh));
+  }
+
   /**
    * Whether a pick at output pixel (`x`, `y` from the top) may hit `mesh`: content a panel draws is hit only inside
    * that panel's rectangle and those of the panels holding it, as it shows; content clipped away whole is never hit.
@@ -589,14 +647,17 @@ export class ScenePostProcessPanels {
     if (mesh.layerMask === POST_PROCESS_PANEL_HIDDEN_MASK) return false;
     if (mesh.layerMask !== POST_PROCESS_PANEL_CONTENT_MASK) return true;
     const bottomUp = outputHeight - y;
-    const inside = (rect: PostProcessPanelRect) =>
-      x >= rect.x && x < rect.x + rect.width && bottomUp >= rect.y && bottomUp < rect.y + rect.height;
+    const inside = (rect: PostProcessPanelRect, unturn: Matrix | null) => {
+      const at = scratchPick.set(x, bottomUp, 0);
+      if (unturn) Vector3.TransformCoordinatesToRef(at, unturn, at);
+      return at.x >= rect.x && at.x < rect.x + rect.width && at.y >= rect.y && at.y < rect.y + rect.height;
+    };
     for (const panel of this.order) {
       if (!panel.rect || !panel.view?.presented || !panel.objects.includes(mesh)) continue;
       const seen = new Set<PanelState>();
       for (let current: PanelState | undefined = panel; current && !seen.has(current);) {
         seen.add(current);
-        if (current.rect && current.view?.presented && !inside(current.rect)) return false;
+        if (current.rect && current.view?.presented && !inside(current.rect, current.unturn)) return false;
         current = current.spec.parentSlotId === null ? undefined : this.panels.get(current.spec.parentSlotId);
       }
       return true;

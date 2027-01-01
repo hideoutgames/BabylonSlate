@@ -66,6 +66,56 @@ function copyOf(value: object, around: Copying | null): object {
   return copy;
 }
 
+/** What scripts have received, with no shared default in it (`scriptValue`). */
+const received = new WeakSet<object>();
+
+/**
+ * `value` for a body of Execute Script, which may change what it receives: each default that every use of an unconnected
+ * input shares (`poolFrozenConstant` in packages/scripting freezes those), the value itself or one in it, gives way to a
+ * copy of its own. Everything else is the value the graph holds. `stored`, asked only then, is the variable `value` comes
+ * from: it holds the copy from now on, so what the script changes in it is the variable's, as in any other value of it.
+ *
+ * A value is looked through once and known by identity from then on: the script holds it too now, so a graph's node that
+ * changes the variable puts a changed copy there. What Code holds has no such default in it, since nodes put copies there.
+ */
+export function scriptValue(value: unknown, stored?: () => { set(value: unknown): void } | null): unknown {
+  if (!isCopied(value)) return value;
+  unique.delete(value);
+  if (codeHolds && held.has(value)) return value;
+  const own = withoutDefaults(value);
+  if (own !== value) stored?.()?.set(own);
+  return own;
+}
+
+function withoutDefaults(value: unknown): unknown {
+  if (!isCopied(value) || received.has(value)) return value;
+  if (Object.isFrozen(value)) {
+    const own = copyOf(value, null);
+    received.add(own);
+    return own;
+  }
+  // Before its entries, so a value a script made contain itself ends here.
+  received.add(value);
+  if (value instanceof Map) {
+    for (const [key, entry] of value) {
+      const own = withoutDefaults(entry);
+      if (own !== entry) value.set(key, own);
+    }
+  } else if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      const entry: unknown = value[index], own = withoutDefaults(entry);
+      if (own !== entry) value[index] = own;
+    }
+  } else {
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      const entry = record[key], own = withoutDefaults(entry);
+      if (own !== entry) record[key] = own;
+    }
+  }
+  return value;
+}
+
 function hold(object: EngineObject, value: object): void {
   held.add(value);
   object.heldByCode = true;
@@ -121,4 +171,4 @@ export function noteStored(object: EngineObject, value: unknown): void {
 }
 
 /** What compiled modules reach through the symbol (`COW_HELPERS`), whichever loads first. */
-Object.assign((globals[Symbol.for("haptic.cow.code")] ??= {}) as object, { share: shareValue, holds: isHeld, copy: copyValue, copyFlat });
+Object.assign((globals[Symbol.for("haptic.cow.code")] ??= {}) as object, { share: shareValue, script: scriptValue, holds: isHeld, copy: copyValue, copyFlat });

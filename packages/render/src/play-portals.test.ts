@@ -9,8 +9,11 @@ import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
 import { parsePortalProperties, portalFrame, portalMap } from "@haptic/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { meshFileMatrix, noteModelFile } from "./mesh-file-axes";
+import { markPlayDebugOverlay } from "./play-debug-overlay";
 import { PlayPortals } from "./play-portals";
 import { createPortalSurfaceMesh } from "./portals";
+import { admitSceneMeshWith, admittedSceneMeshes, createSceneStreamAdmission } from "./scene-stream-admission";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import type { SnapshotCarry, SnapshotSampler } from "./snapshot-sync";
 
@@ -33,7 +36,7 @@ function play() {
   }
   const root = new TransformNode("actor", scene) as unknown as Mesh;
   const camera = new FreeCamera("game", Vector3.Zero(), scene);
-  const binding = { meshes: new Map([[1, root]]), cameras: new Map([[2, camera]]), possessedCameraSlotId: 2 } as unknown as SnapshotSceneBinding;
+  const binding = { meshes: new Map([[1, root]]), cameras: new Map([[2, camera]]), lights: new Map(), possessedCameraSlotId: 2 } as unknown as SnapshotSceneBinding;
   const carries: SnapshotCarry[] = [];
   let settled = 0;
   const portals = new PlayPortals(scene, binding, { carry: (carry: SnapshotCarry) => { carries.push(carry); } } as unknown as SnapshotSampler, () => { settled++; });
@@ -68,7 +71,7 @@ function play() {
     portals.apply({ type: "portalTravel", frameId: 9, slotId: 1, slots: [1, 2], into, out, rotation: [r.x, r.y, r.z, r.w], translation: [t.x, t.y, t.z], yaw: 180 } as unknown as CommandMessage);
     return carries.at(-1)!;
   };
-  return { scene, camera, root, portals, stand, drawn, travel, near, settled: () => settled };
+  return { scene, binding, camera, root, portals, stand, drawn, travel, near, settled: () => settled };
 }
 
 describe("the game's camera around portals", () => {
@@ -156,6 +159,47 @@ describe("an actor that stands in an opening", () => {
     stand([400, 0, -10], 0);
     drawn();
     expect(copy().isEnabled()).toBe(false);
+  });
+
+  it("is drawn on both sides while another Scene loads, and so is a debug line; what loads is not", () => {
+    const { scene, root, stand, drawn, binding } = play();
+    const admission = createSceneStreamAdmission(scene, binding), identity = { actorGuid: "stream", streamLoadId: 1 };
+    admission.receive({ type: "sceneStreamLoading", ...identity });
+    const before = admittedSceneMeshes(scene)!.length;
+    admission.receive({ type: "spawn", actorGuid: "child", classId: "Actor", slotId: 3, sceneStreamActorGuid: "stream", streamLoadId: 1 });
+    binding.meshes.set(3, MeshBuilder.CreateBox("loading", {}, scene));
+    expect(admittedSceneMeshes(scene)).toHaveLength(before);
+    const mesh = body(root, scene);
+    stand([30, 0, -10], 0);
+    drawn();
+    const copy = scene.getMeshByName("portalCopy:body")!;
+    expect(copy.isEnabled()).toBe(true);
+    // The body and its copy, once each.
+    expect(admittedSceneMeshes(scene)!.filter((entry) => entry === mesh || entry === copy)).toHaveLength(2);
+    const line = MeshBuilder.CreateLines("trace", { points: [Vector3.Zero(), Vector3.Up()] }, scene);
+    markPlayDebugOverlay(line);
+    expect(admittedSceneMeshes(scene)).toContain(line);
+    // One that stands for something still loading waits with it.
+    const early = MeshBuilder.CreateBox("early", {}, scene);
+    admitSceneMeshWith(early, binding.meshes.get(3)!);
+    expect(admittedSceneMeshes(scene)).not.toContain(early);
+    admission.publish([3], identity);
+    expect(admittedSceneMeshes(scene) ?? scene.meshes).toContain(early);
+    admission.clear();
+  });
+
+  it("is told its own space by its Material on both sides, as a model with a file's units is", () => {
+    const { scene, root, stand, drawn } = play(), mesh = body(root, scene), importScale = new TransformNode("__importScale", scene);
+    importScale.parent = root;
+    importScale.scaling.setAll(100);
+    mesh.parent = importScale;
+    mesh.scaling.setAll(0.01);
+    mesh.position.y = 0.2;
+    noteModelFile(importScale);
+    stand([30, 0, -10], 0);
+    drawn();
+    expect(meshFileMatrix(mesh).getTranslation().y).toBeCloseTo(20, 6);
+    expect(meshFileMatrix(scene.getMeshByName("portalCopy:body")!)).toBe(meshFileMatrix(mesh));
   });
 
   it("shows what is still behind it where it came from, not where the exit leads", () => {

@@ -4,6 +4,7 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -12,6 +13,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { drawsAlphaCoverage } from "./alpha-to-coverage";
+import { limitSceneColorGlsl } from "./scene-color-limit";
 import { isDrawBatchMesh, markDrawBatchMesh } from "./draw-batch-world-block";
 import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { materialIneligibility } from "./instance-pool";
@@ -64,6 +66,9 @@ function effectCount(engine: AbstractEngine): number {
   return Object.keys((engine as unknown as { _compiledEffects: Record<string, unknown> })._compiledEffects).length;
 }
 
+/** The end of a program that may draw a batch. */
+const BATCH_CLIP = "#ifdef HAPTIC_BATCH if (any(lessThan(gl_FragCoord.xy, v_batchClip.xy)) || any(greaterThanEqual(gl_FragCoord.xy, v_batchClip.zw))) { discard; } #endif }";
+
 describe("unlit Material", () => {
   it("shares one instance per key and one program per texturing across keys", async () => {
     const target = scene();
@@ -101,6 +106,16 @@ describe("unlit Material", () => {
     // No light block: no light defines, and the surface reads no normal.
     expect(plane.subMeshes[0]!.effect!.defines).not.toMatch(/#define LIGHT\d|#define NORMAL\b|#define UV2\b/);
     expect(plane.subMeshes[0]!.effect!.defines).toMatch(/#define UV1\b/);
+  });
+
+  it("keeps the color of a lit sprite within what the scene holds, whatever its lights", async () => {
+    const target = scene(), limit = `gl_FragColor.rgb = ${limitSceneColorGlsl("gl_FragColor.rgb")};`;
+    for (const lighting of [undefined, "2d", "3d"] as const) {
+      const plane = MeshBuilder.CreatePlane("plane", {}, target);
+      const material = setUnlitMaterial(plane, { ...solid, lighting }, binding());
+      await ready(material, plane);
+      expect(material.compiledShaders.includes(limit), String(lighting)).toBe(lighting !== undefined);
+    }
   });
 
   it("writes the geometry normal by the drawn position and the facing alone, whatever the binding and the view", async () => {
@@ -153,6 +168,11 @@ describe("unlit Material", () => {
       // Nothing else reads the uniform.
       expect(fragment.split(uniform).length - 1, kind).toBe(2);
     }
+    // What a member's clip leaves, from its first pixel up to the one past its last: the rest goes at the program's very
+    // end, after every lookup and derivative (the text is the contract: a scissor cuts the same pixels).
+    expect(vertex).toContain("#ifdef HAPTIC_BATCH attribute vec4 batchClip; #endif");
+    for (const stage of [vertex, fragment]) expect(stage).toContain("#ifdef HAPTIC_BATCH flat varying vec4 v_batchClip; #endif");
+    expect(fragment.trimEnd()).toSatisfy((code: string) => code.endsWith(BATCH_CLIP));
     const own = member.subMeshes[0]!.effect!.defines, batched = batch.subMeshes[0]!.effect!.defines;
     expect(own).not.toContain("#define HAPTIC_BATCH");
     expect(batched).toContain("#define HAPTIC_BATCH\n");
@@ -189,6 +209,38 @@ describe("unlit Material", () => {
     expect(batched).toContain("#define HAPTIC_SPRITE_BATCH\n");
     expect(batched.replace("#define HAPTIC_SPRITE_BATCH\n", "")).toBe(own);
     expect(batch.subMeshes[0]!.effect).not.toBe(member.subMeshes[0]!.effect);
+  });
+
+  it("binds a draw batch's textures by their numbers, and waits for each of them", async () => {
+    const target = scene();
+    const member = MeshBuilder.CreatePlane("member", {}, target), batch = MeshBuilder.CreatePlane("batch", {}, target);
+    const [own, second] = [texture(target), texture(target)];
+    const textures: Array<BaseTexture | null> = [];
+    markDrawBatchMesh(batch, textures);
+    const material = setUnlitMaterial(member, world, binding({ texture: own }));
+    setUnlitMaterial(batch, world, binding({ texture: own }));
+    await ready(material, member);
+    await ready(material, batch);
+    const surface = material.getBlockByPredicate((block) => block.getClassName() === "UnlitSurfaceBlock")!;
+    const boundFor = (mesh: Mesh) => {
+      const effect = mesh.subMeshes[0]!.effect!, bound: Record<string, BaseTexture | null> = {};
+      const spy = vi.spyOn(effect, "setTexture").mockImplementation((name, value) => { bound[name] = value as BaseTexture | null; });
+      surface.bind(effect, material, mesh);
+      spy.mockRestore();
+      return bound;
+    };
+    expect(boundFor(member)).toEqual({ unlitTextureSampler: own });
+    // Its members share one texture: the one the batch's mesh binds, and the only one its program reads.
+    expect(boundFor(batch)).toEqual({ unlitTextureSampler: own });
+    textures.push(second);
+    expect(boundFor(batch)).toEqual({ unlitTextureSampler: second });
+    // A place that no member samples holds the fallback; there is none past the last.
+    textures.splice(0, 1, null, second, own);
+    const mixed = boundFor(batch), white = mixed.unlitTextureSampler!;
+    expect(white.name).toBe("haptic:unlitFallback");
+    expect(mixed).toEqual({ unlitTextureSampler: white, unlitTextureSamplerBatch1: second, unlitTextureSamplerBatch2: own });
+    vi.spyOn(second, "isReady").mockReturnValue(false);
+    expect([member, batch].map((mesh) => surface.isReady(mesh, material, null as never))).toEqual([true, false]);
   });
 
   it("finds the texel a nearest texture's UV falls in and samples its centre, on the mesh's grid or a batch's per vertex", async () => {
@@ -235,8 +287,19 @@ describe("unlit Material", () => {
       `vec2 (\\w+) = ${grid}\\.x != 0\\.0 \\? \\(max\\(${grid}\\.zw, vec2\\(0\\.0\\)\\) \\+ ${texel} \\+ vec2\\(0\\.5\\)\\) / ${sampled} : ${uv};`))?.[1];
     expect(lookup).toBeDefined();
     expect(fragment).toContain(`texture2D(unlitTextureSampler, ${lookup})`);
+    // A batch reads each of its textures there too, and no more of them than it has, outside any branch as a lookup's derivatives need, and takes the one
+    // its member's number says; so it does with their sizes, before the texel is found. No other draw has any of it.
+    const others = [1, 2, 3].map((index) => `unlitTextureSamplerBatch${index}`);
+    const picked = (type: string, value: string, read: (sampler: string) => string) => others.map((other, index) => {
+      const name = fragment.match(new RegExp(`${type} (\\w+) = ${read(other).replace(/[()]/g, "\\$&")};`))?.[1];
+      return `#ifdef HAPTIC_BATCH_TEXTURES_${index + 2} ${type} ${name} = ${read(other)}; if (v_batchAlpha.w > ${index}.5) { ${value} = ${name}; } #endif`;
+    }).join(" ");
+    const sample = fragment.match(new RegExp(`vec4 (\\w+) = texture2D\\(unlitTextureSampler, ${lookup}\\);`))![1]!;
+    expect(fragment).toContain(`texture2D(unlitTextureSampler, ${lookup}); ${picked("vec4", sample, (sampler) => `texture2D(${sampler}, ${lookup})`)}`);
+    expect(fragment).toContain(`textureSize(unlitTextureSampler, 0)); ${picked("vec2", sampled!, (sampler) => `vec2(textureSize(${sampler}, 0))`)}`);
+    others.forEach((other, index) => expect(fragment).toContain(`#if defined(HAPTIC_BATCH_TEXTURES_${index + 2}) uniform sampler2D ${other}; #endif`));
     // Nothing else samples the texture.
-    expect(fragment.split("texture2D(unlitTextureSampler").length - 1).toBe(1);
+    expect(fragment.split("texture2D(unlitTextureSampler").length - 1).toBe(4);
     // A draw binds how its texture leaves its image along each axis (it repeats along U here and clamps along V), over
     // the whole of the texture.
     const effect = member.subMeshes[0]!.effect!;
@@ -297,6 +360,14 @@ describe("unlit Material", () => {
     expect(outlined.subMeshes[0]!.effect).toBe(glyph.subMeshes[0]!.effect);
     expect(material.needAlphaBlendingForMesh(glyph)).toBe(true);
     expect(material.fogEnabled).toBe(false);
+    // A draw batch carries the outline, range and weight with each vertex, and nothing else reads the bound ones.
+    const fragment = material.compiledShaders.split("// Fragment shader")[1]!.replace(/\s+/g, " ");
+    for (const [kind, uniform] of [["batchMsdf", "unlitMsdf"], ["batchMsdfField", "unlitMsdfField"]] as const) {
+      expect(fragment).toMatch(new RegExp(`#ifdef HAPTIC_BATCH vec4 (\\w+) = v_${kind}; #else vec4 \\1 = ${uniform}; #endif`));
+      expect(fragment.match(new RegExp(`\\b${uniform}\\b`, "g"))).toHaveLength(2);
+    }
+    // Its coverage reads the size of its atlas: a batch samples one.
+    expect(fragment).not.toContain("unlitTextureSamplerBatch");
   });
 
   it("binds each mesh's own colour on every draw of a frozen Material that Babylon skips rebinding", async () => {

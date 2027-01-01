@@ -106,6 +106,7 @@ export class Occluder2DGroup {
   private signature = "";
   private local: Occluder2DRecord["shapes"] = [];
   private body: Occluder2DRecord["shapes"] = [];
+  private hidden = false;
   /** The world's 2D linear part the record's outlines were baked with. */
   private readonly linear = [1, 0, 0, 1];
 
@@ -135,8 +136,16 @@ export class Occluder2DGroup {
     setOccluderPose(this.record, m[12]!, m[13]!, Math.atan2(m[1]!, m[0]!));
   }
 
-  /** The local outlines through the world's linear part, turned back by the pose angle the record applies. */
+  /** Casts nothing while the actor is hidden, as a hidden mesh casts no shadow in 3D. */
+  setHidden(hidden: boolean): void {
+    if (this.hidden === hidden) return;
+    this.hidden = hidden;
+    this.bake();
+  }
+
+  /** The local outlines through the world's linear part, turned back by the pose angle the record applies; none while hidden. */
   private bake(): void {
+    if (this.hidden) { setOccluderShapes(this.record, []); return; }
     const [a, b, c, d] = this.linear as [number, number, number, number];
     const angle = Math.atan2(b, a);
     const cos = Math.cos(-angle), sin = Math.sin(-angle);

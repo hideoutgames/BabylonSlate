@@ -272,13 +272,23 @@ describe("importers", () => {
     for (const result of imported) expect(ASSET_TYPES, result.type).toContain(result.type);
   });
 
+  it.each([
+    ["notes.txt", "Haptic can't import .txt files."],
+    ["README", "Haptic can't import a file without an extension."],
+    ["Spin.ts", "It is the source of a Code asset, and imports with its .code.hasset."],
+    ["crate.bin", "It belongs to a model, and imports with it."],
+    ["crate.mtl", "It belongs to a model, and imports with it."],
+  ])("says in a user's words why %s does not import on its own", async (fileName, reason) => {
+    await expect(importByExtension(fileName, new Uint8Array([1]), { fileName, existingGuids: new Set() })).rejects.toThrow(new Error(reason));
+  });
+
   it("rejects OBJ, STL, FBX, and invalid GLB bytes", async () => {
     await expect(
       importByExtension("mesh.obj", new Uint8Array([1]), {
         fileName: "mesh.obj",
         existingGuids: new Set(),
       }),
-    ).rejects.toThrow(/No importer registered/i);
+    ).rejects.toThrow(/^Haptic can't import \.(?:obj|stl|fbx) files\.$/);
     await expect(
       importModel(new Uint8Array([1]), { fileName: "mesh.obj", existingGuids: new Set() }),
     ).rejects.toThrow(/GLB or glTF/i);
@@ -287,13 +297,13 @@ describe("importers", () => {
         fileName: "mesh.stl",
         existingGuids: new Set(),
       }),
-    ).rejects.toThrow(/No importer registered/i);
+    ).rejects.toThrow(/^Haptic can't import \.(?:obj|stl|fbx) files\.$/);
     await expect(
       importByExtension("hero.fbx", new Uint8Array([1]), {
         fileName: "hero.fbx",
         existingGuids: new Set(),
       }),
-    ).rejects.toThrow(/No importer registered/i);
+    ).rejects.toThrow(/^Haptic can't import \.(?:obj|stl|fbx) files\.$/);
     await expect(
       importModel(new Uint8Array([9]), {
         fileName: "hero.glb",

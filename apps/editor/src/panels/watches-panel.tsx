@@ -13,6 +13,7 @@ import { IconActionButton } from "../components/icon-action-button";
 import { useGraphDebugStore } from "../context/graph-debug-context";
 import { useRegistryState } from "../context/document-context";
 import { useWatchStore } from "../context/watch-store-context";
+import { useDebugEntryAssetName } from "../lib/debug-entry-asset-name";
 import { scriptClassIdForPath } from "../lib/graph-debug-target";
 import { useWatchReadings, watchReadingText } from "../lib/watch-readings";
 import type { WatchEntry } from "../services/watch-store";
@@ -21,10 +22,10 @@ const NO_WATCHES: readonly WatchEntry[] = [];
 const unsubscribed = () => () => {};
 const noWatches = () => NO_WATCHES;
 
-function watchName(entry: WatchEntry): { name: string; context: string } {
+function watchName(entry: WatchEntry, assetName: string): { name: string; context: string } {
   return entry.kind === "pin"
-    ? { name: entry.label.pinName, context: `${entry.label.className} › ${entry.label.graphName} › ${entry.label.nodeTitle}` }
-    : { name: entry.name, context: `${entry.label.className} › Variable` };
+    ? { name: entry.label.pinName, context: `${assetName} › ${entry.label.graphName} › ${entry.label.nodeTitle}` }
+    : { name: entry.name, context: `${assetName} › Variable` };
 }
 
 /**
@@ -41,6 +42,7 @@ export function WatchesPanel() {
     return scriptClassIdForPath(path, assetRegistry);
   }, [assetRegistry, registryEpoch]);
   const readings = useWatchReadings(watches, debug, classIdOf);
+  const assetNameOf = useDebugEntryAssetName();
   const rowHeight = useListRowHeight();
 
   return (
@@ -66,7 +68,7 @@ export function WatchesPanel() {
             {(index) => {
               const entry = watches[index]!;
               const reading = readings[index] ?? { kind: "notDebugged" };
-              const { name, context } = watchName(entry);
+              const { name, context } = watchName(entry, assetNameOf(entry));
               const text = watchReadingText(reading);
               return (
                 <div className="flex h-full items-center gap-2 border-b border-border px-2" data-testid="watch-row">

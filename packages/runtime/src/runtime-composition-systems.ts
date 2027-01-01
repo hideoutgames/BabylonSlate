@@ -1,4 +1,5 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
+import { releaseChildren } from "./parent-release";
 import { defaultGravity, multiplyQuats, rotatorToQuat, resolveWaterStyling, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
 import { unreadableNavMeshMessage } from "@haptic/navigation";
@@ -25,7 +26,7 @@ import { RuntimeConsole } from "./runtime-console";
 import { recordDiagnostic } from "./runtime-error-reporting";
 import { createWorldInputProvider } from "./runtime-host-input";
 import { RuntimeInspectorService } from "./runtime-inspector-service";
-import { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf, RuntimeNavigation } from "./runtime-navigation";
 import { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { RuntimeParticleEffects } from "./runtime-particle-effects";
 import { RuntimePropertyWrites } from "./runtime-property-writes";
@@ -46,6 +47,7 @@ export function createRenderSlots(rt: RuntimeComposition): RenderSlots {
 export function createRenderEmitter(rt: RuntimeComposition): RenderCommandEmitter {
   return new RenderCommandEmitter({
     world: () => rt.world,
+    physicsKind: () => rt.physics.kind,
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     playScene: () => rt.playScene,
     slot: (actor) => rt.actorSlot(actor),
@@ -89,6 +91,9 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     },
     tickIndex: () => rt.world.clock.tickIndex,
     seed: () => rt.seed,
+    dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
+    viewActor: () => rt.camera.cameraActor(),
+    startViewActor: () => rt.camera.startViewActor(),
   }, nowMs);
 }
 
@@ -399,6 +404,7 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
     // Strict gate: Tick only after On Init, while the main Scene may run.
     canTickSceneSubsystem: (subsystem) =>
       rt.admission.isCreated(subsystem) && rt.admission.canRunSceneSubsystem(subsystem),
+    releaseChildren: (parent) => releaseChildren(rt.world, parent, rt.physicsInterpolation, (child) => rt.particleEffects.isEffect(child)),
     onPhysics: (ctx) => {
       rt.dynamicMeshes.flush();
       // This frame's Movement input steers every step it runs.
@@ -557,10 +563,11 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
-    carry: (actor, map, turnsVelocity) => {
+    streamedBy: (actor) => rt.streams.actorInstance(actor)?.actor,
+    carry: (actor, map, parent, turnsVelocity) => {
       const physics = rt.physics.forActor(actor);
       const velocity = turnsVelocity && physics?.bodyMotionType(actor.guid) === "dynamic" ? physics.actorBodyVelocity(actor.guid) : null;
-      rt.physicsInterpolation.carry(actor, map);
+      rt.physicsInterpolation.carry(actor, map, parent);
       // Its true pose, not the blend: what the next step starts from (`PhysicsWorldSync.liveTransforms`).
       physics?.teleportActor(actor, rt.world, { velocity: "preserve" });
       if (!velocity || !physics) return;
@@ -570,11 +577,11 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     },
     open: (openings) => rt.physics.main.getBackend().setCharacterOpenings?.(openings),
     heldElsewhere: (actor) => rt.ragdolls.isActive(actor),
-    middle: (actor) => rt.physics.forActor(actor)?.actorMiddle(actor) ?? { x: 0, y: 0, z: 0 },
-    steer: (actor, map, yaw) => {
+    middle: (actor, scale) => rt.physics.forActor(actor)?.actorMiddle(actor, scale) ?? { x: 0, y: 0, z: 0 },
+    steer: (actor, map, parent, yaw) => {
       rt.movement.carry(actor, map, yaw);
       rt.navigation.placeAgent(actor);
-      rt.tweens.carry(actor, map);
+      rt.tweens.carry(actor, map, parent);
     },
     viewActor: () => rt.camera.cameraActor(),
     traveled: (actor, into, out, yaw) => {
@@ -613,6 +620,7 @@ export function createUIControls(rt: RuntimeComposition): UIControls2DRuntime {
       if (slotId !== undefined) rt.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: controls.payload(component) }, expanded });
     },
+    edit: (component) => rt.overlay.toggleEditing(component),
     event: (component, event, args) => {
       const actor = component.owner;
       if (actor && !actor.destroyed && !component.destroyed && rt.admission.canTickActor(actor)) {
@@ -646,7 +654,7 @@ export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
       rt.behaviourTrees.setDebugTrace(object, sink);
       rt.animGraphs.setDebugTrace(object, sink);
     },
-    animGraphVariables: (component) => rt.animGraphs.variableNames(component)?.names ?? [],
+    animGraphVariables: (component) => rt.animGraphs.declaredVariables(component),
     breakpoints: () => rt.breakpoints,
   });
 }

@@ -25,7 +25,7 @@ function sceneOf(actors: SerializedActor[]): SerializedScene {
 function tickScript(classId: string, body: string[], extra?: Partial<CompiledScript>): CompiledScript {
   return {
     assetGuid: `${classId}-script`, classId, parentClassId: "Actor", anchors: [],
-    source: ["export function onTick(ctx) {", '  if (ctx.getVariable("writes") !== true) return;', ...body.map((line) => `  ${line}`), "}"].join("\n"),
+    source: ["export function onTick(ctx) {", '  if (ctx.$getVariable("writes") !== true) return;', ...body.map((line) => `  ${line}`), "}"].join("\n"),
     entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
     ...extra,
   };
@@ -34,7 +34,7 @@ function tickScript(classId: string, body: string[], extra?: Partial<CompiledScr
 /** Writes each named property's current value back, so every write is unchanged. */
 const rewrite = (componentId: string, names: readonly string[]) => [
   `{ const c = ctx.getComponentById(ctx.self, ${JSON.stringify(componentId)});`,
-  ...names.map((name) => `  ctx.setVariableOn(c, ${JSON.stringify(name)}, ctx.getVariableFrom(c, ${JSON.stringify(name)}));`),
+  ...names.map((name) => `  ctx.$setVariableOn(c, ${JSON.stringify(name)}, ctx.$getVariableFrom(c, ${JSON.stringify(name)}));`),
   "}",
 ];
 
@@ -88,7 +88,7 @@ describe("unchanged component property writes", () => {
       actors: [hero()], layer: hud(), physics: true,
       scripts: [
         tickScript("Hero", [...rewrite("rb", ["mass", "gravityScale"]), ...rewrite("col", ["isTrigger"]), ...rewrite("ink", ["width"]), ...rewrite("fog", ["density"]),
-          'ctx.setVariable("readBack", ctx.getVariableFrom(ctx.getComponentById(ctx.self, "fog"), "density"));']),
+          'ctx.$setVariable("readBack", ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "fog"), "density"));']),
         tickScript("Hud", [...rewrite("score", ["text", "size", "bold"]), ...rewrite("label", ["text"]),
           'ctx.callComponentFunction(ctx.getComponentById(ctx.self, "label"), "setText", { text: "Score" });']),
       ],
@@ -115,7 +115,7 @@ describe("unchanged component property writes", () => {
 
   it("applies a changed write exactly as before", async () => {
     const { runtime, commands } = await start({ actors: [hero()], physics: true,
-      scripts: [tickScript("Hero", ['ctx.setVariableOn(ctx.getComponentById(ctx.self, "fog"), "density", 0.5);', 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "rb"), "mass", 3);'])] });
+      scripts: [tickScript("Hero", ['ctx.$setVariableOn(ctx.getComponentById(ctx.self, "fog"), "density", 0.5);', 'ctx.$setVariableOn(ctx.getComponentById(ctx.self, "rb"), "mass", 3);'])] });
     const actor = runtime.getWorld().findActor("hero")!;
     actor.setVariable("writes", true);
     const applyComponent = vi.spyOn(runtime.getPhysicsSync()!, "applyComponent");
@@ -131,7 +131,7 @@ describe("unchanged component property writes", () => {
 
   it("applies an array mutated in place and written back", async () => {
     const { runtime, commands } = await start({ actors: [hero()],
-      scripts: [tickScript("Hero", ['const c = ctx.getComponentById(ctx.self, "ink"); const color = ctx.getVariableFrom(c, "color"); color[0] = 1; ctx.setVariableOn(c, "color", color);'])] });
+      scripts: [tickScript("Hero", ['const c = ctx.getComponentById(ctx.self, "ink"); const color = ctx.$getVariableFrom(c, "color"); color[0] = 1; ctx.$setVariableOn(c, "color", color);'])] });
     runtime.getWorld().findActor("hero")!.setVariable("writes", true);
     tickCommands(runtime, commands);
     expect(commands.filter((command) => command.type === "setActorOutlines").at(-1)).toMatchObject({ outlines: [{ id: "ink", color: [1, 0.2, 0.3] }] });
@@ -203,7 +203,7 @@ describe("unchanged component property writes", () => {
 
   it("applies the first changed write on a spawned actor and on its replacement", async () => {
     const { runtime, commands } = await start({ actors: [],
-      scripts: [tickScript("Hero", ['ctx.setVariableOn(ctx.getComponentById(ctx.self, "fog"), "density", 0.5);'], { components: hero().components })] });
+      scripts: [tickScript("Hero", ['ctx.$setVariableOn(ctx.getComponentById(ctx.self, "fog"), "density", 0.5);'], { components: hero().components })] });
     const densities = () => commands.filter((command) => command.type === "setFogVolumes").map((command) => command.volumes[0]?.properties.density);
     for (let round = 0; round < 2; round++) {
       const actor = runtime.spawnScriptedActor({ classId: "Hero" })!;

@@ -1,5 +1,5 @@
 import { portalLinkFromId, portalLinkId, portalLinkItems } from "./portal-links";
-import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties } from "@haptic/core";
+import { emptySkyboxFaces, ENGINE_COMPONENT_CLASS_IDS, isDefaultActorClassId, parseLandscapeProperties, serializeLandscapeProperties, UI_CONTROL_2D_CLASS_IDS } from "@haptic/core";
 import { describe, expect, it, vi } from "vitest";
 import type { SerializedComponent } from "@haptic/core";
 import { mergePropertyRows, type PropertyRow } from "@haptic/editor-kit";
@@ -93,14 +93,37 @@ it("stores no Bone Radius a Ragdoll cannot be read with again", () => {
   expect(radius.min).toBe(0.1);
 });
 
+describe("NavMesh Type", () => {
+  const navMesh = (properties: Record<string, unknown>) => rowsFor({ id: "nav", classId: "NavMeshComponent", properties });
+
+  it("comes first, offers Static and Dynamic Obstacles, and stores the pick", () => {
+    const nav = navMesh({});
+    const type = nav.rows[0]!;
+    expect(type).toMatchObject({
+      kind: "enum", label: "Type", value: "static",
+      options: [{ value: "static", label: "Static" }, { value: "dynamicObstacles", label: "Dynamic Obstacles" }],
+    });
+    if (type.kind !== "enum") throw new Error("Type is not an enum row");
+    type.onChange("dynamicObstacles");
+    expect(nav.update).toHaveBeenCalledWith("type", "dynamicObstacles");
+    expect(navMesh({ type: "dynamicObstacles" }).rows[0]).toMatchObject({ label: "Type", value: "dynamicObstacles" });
+  });
+
+  it("shows Generate for Static only, since Dynamic Obstacles always bakes in tiles", () => {
+    const labels = (type: string) => navMesh({ type, tiled: true }).rows.map((row) => row.label);
+    expect(labels("static")).toContain("Generate");
+    expect(labels("dynamicObstacles")).toEqual(labels("static").filter((label) => label !== "Generate"));
+  });
+});
+
 describe("NavMesh Plane", () => {
   const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
     rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
   const rowOf = ({ rows }: ReturnType<typeof navMesh>, label: string) => rows.find((row) => row.label === label);
 
-  it("comes first, offers Ground and 2D, and stores the pick", () => {
+  it("offers Ground and 2D, and stores the pick", () => {
     const nav = navMesh({ plane: "xz" });
-    const plane = nav.rows[0]!;
+    const plane = rowOf(nav, "Plane")!;
     expect(plane).toMatchObject({
       kind: "enum", label: "Plane", value: "xz",
       options: [{ value: "xz", label: "Ground (X/Z)" }, { value: "xy", label: "2D (X/Y)" }],
@@ -214,7 +237,7 @@ it("asks for User Interface Materials on 2D Material, Material Panel and control
   expect(picks("2DButtonComponent")).toEqual([["normalMaterialGuid", "ui"], ["hoveredMaterialGuid", "ui"], ["pressedMaterialGuid", "ui"],
     ["disabledMaterialGuid", "ui"], ["focusedMaterialGuid", "ui"]]);
   expect(picks("2DProgressBarComponent")).toEqual([
-    ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined],
+    ["backgroundMaterialGuid", "ui"], ["backgroundTextureGuid", undefined], ["disabledMaterialGuid", "ui"],
     ["trackMaterialGuid", "ui"], ["trackTextureGuid", undefined],
     ["fillMaterialGuid", "ui"], ["fillTextureGuid", undefined],
   ]);
@@ -972,7 +995,6 @@ describe("componentPropertyRows", () => {
       properties: {
         cellSize: 25,
         tiled: false,
-        supportDynamicObstacles: false,
         autoBakeOnSave: false,
       },
     });
@@ -984,9 +1006,6 @@ describe("componentPropertyRows", () => {
       kind: "enum",
       value: "solo",
     });
-    expect(
-      navMesh.rows.find((row) => row.id.endsWith("-supportDynamicObstacles")),
-    ).toMatchObject({ kind: "boolean", value: false });
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-autoBakeOnSave")),
     ).toMatchObject({ kind: "boolean", label: "Auto Bake on Save", value: false });
@@ -1593,15 +1612,28 @@ describe("subclassClassEntries", () => {
     expect(componentEntries.map((entry) => entry.id)).not.toContain("Actor");
   });
 
-  it("names components as Add Component does, with the class id beside it, and finds other engine classes by their words", () => {
+  it("names components as Add Component does and every other class as the editor does, each with its id where that is another text", () => {
     const entry = (base: string, id: string) => subclassClassEntries(base, [
       { header: { type: "Class", name: "2DTextFx", parentClass: "ActorComponent" } },
     ]).find((candidate) => candidate.id === id);
-    expect(entry("ActorComponent", "2DTextComponent")).toMatchObject({ name: "2D Text", classId: "2DTextComponent" });
-    expect(entry("Actor", "2DTextActor")).toMatchObject({ name: "2DTextActor", keywords: "2D Text Actor" });
-    expect(entry("Actor", "SceneLayerActor")).toMatchObject({ name: "SceneLayerActor", keywords: "Scene Layer Actor" });
+    expect(entry("ActorComponent", "2DTextComponent")).toMatchObject({ name: "2D Text", classId: "2DTextComponent", idLine: true });
+    expect(entry("Actor", "2DTextActor")).toMatchObject({ name: "2D Text Actor", classId: "2DTextActor" });
+    expect(entry("Actor", "SceneLayerActor")).toMatchObject({ name: "Scene Layer Actor", classId: "SceneLayerActor" });
+    expect(entry("Actor", "Actor")).toEqual({ id: "Actor", name: "Actor", group: "Engine", ancestry: ["Actor", "Object"] });
     // The project's own Classes keep the name they were given.
     expect(entry("ActorComponent", "2DTextFx")).toEqual({ id: "2DTextFx", name: "2DTextFx", group: "Project", ancestry: ["2DTextFx", "ActorComponent", "Object"] });
+  });
+
+  it("names a project Class as its tile does, also as the base of the list, with the file that tells Classes of one name apart", () => {
+    const file = (path: string, name: string, parentClass: string) => ({ path: `assets/${path}.class.hasset`, header: { type: "Class", name, parentClass } });
+    const assets = [file("Level_c477a4", "日本 Level", "Actor"), file("Enemy", "Enemy", "Level_c477a4"), file("Forest/Enemy_2", "Enemy", "Level_c477a4")];
+    expect(subclassClassEntries("Level_c477a4", assets).map(({ id, name, classId, path, group }) => [id, name, classId, path, group])).toEqual([
+      ["Level_c477a4", "日本 Level", "Level_c477a4", "Content/Level_c477a4.class.hasset", "Project"],
+      ["Enemy", "Enemy", undefined, "Content/Enemy.class.hasset", "Project"],
+      ["Enemy_2", "Enemy", "Enemy_2", "Content/Forest/Enemy_2.class.hasset", "Project"],
+    ]);
+    expect(gameInstanceClassEntries([file("My_Game", "My Game", "GameInstance")]).map(({ name, classId }) => [name, classId]))
+      .toEqual([["Game Instance", "GameInstance"], ["My Game", "My_Game"]]);
   });
 
   it("lists the project's Classes before the default actor classes, which stay pickable", () => {
@@ -1699,17 +1731,10 @@ describe("subclassClassEntries", () => {
     expect(gameInstanceClassEntries(assets).map((entry) => entry.id)).toEqual(["GameInstance"]);
   });
 
-  it("uses the compile class id for a Class asset named main.class", () => {
-    const assets = [
-      {
-        path: "assets/main.class.hasset",
-        header: { type: "Class", name: "main.class", parentClass: "Actor" },
-      },
-    ];
-    const entries = subclassClassEntries("Object", assets);
-    const main = entries.find((entry) => entry.id === "main");
-    expect(main).toMatchObject({ id: "main", name: "main", group: "Project" });
-    expect(entries.map((entry) => entry.id)).not.toContain("main.class");
+  it("uses the compile class id of a Class asset's file, under the asset's name", () => {
+    const entries = subclassClassEntries("Object", [{ path: "assets/main.class.hasset", header: { type: "Class", name: "Main", parentClass: "Actor" } }]);
+    expect(entries.find((entry) => entry.id === "main")).toMatchObject({ name: "Main", classId: "main", group: "Project" });
+    expect(entries.map((entry) => entry.id)).not.toContain("Main");
   });
 });
 
@@ -2277,6 +2302,12 @@ it("shows no raw Foliage instance data or group id", () => {
   expect(rows).toEqual([]);
 });
 
+it.each(UI_CONTROL_2D_CLASS_IDS)("offers %s a Disabled Material after its background's look, and says when it is drawn", (classId) => {
+  const { rows } = rowsFor({ id: "c", classId, properties: defaultPropertiesFor(classId) });
+  const at = rows.findIndex((row) => row.id === "actor-1-c-disabledMaterialGuid");
+  expect([rows[at - 1]?.label, rows[at]?.label, rows[at]?.description]).toEqual(["Background Texture", "Disabled Material", "Drawn in place of the background while Enabled is off."]);
+});
+
 describe("Material slots by domain", () => {
   // One Material of each domain; "inst" is a Material Instance whose root is a Decal Material.
   const domains: Record<string, string> = {
@@ -2294,6 +2325,7 @@ describe("Material slots by domain", () => {
     ["2DJoystickComponent", "backgroundMaterialGuid", "ui"],
     ["2DJoystickComponent", "joystickMaterialGuid", "ui"],
     ["2DCheckboxComponent", "backgroundMaterialGuid", "ui"],
+    ["2DCheckboxComponent", "disabledMaterialGuid", "ui"],
     ["2DSliderComponent", "thumbMaterialGuid", "ui"],
     ["LandscapeComponent", "materialGuid", "landscape"],
     ["DecalComponent", "materialGuid", "decal"],

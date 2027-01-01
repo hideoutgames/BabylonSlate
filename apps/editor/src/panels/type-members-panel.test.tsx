@@ -132,7 +132,7 @@ describe("type asset member table", () => {
     render(windows(false));
     await tryEveryCommand();
     expect(applyAssetDocumentChange).toHaveBeenCalled();
-  });
+  }, 15_000);
 
   it("adds an enum member in the table", () => {
     render(

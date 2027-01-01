@@ -34,6 +34,8 @@ When Play starts, Haptic picks the view in this order:
 3. The first camera with **Attempt Possess View Target** on.
 4. The scene's [Layer Camera](#layer-camera).
 
+An actor can carry several Camera components. Possess Camera looks through its first; the **Possess** function of a Camera component looks through that component.
+
 During Play the view returns to the Layer Camera when Possess Camera gets None or an actor without a Camera component, and when the possessed actor is destroyed.
 
 If the Default Camera's actor has no Camera component or has been deleted, the **Default Camera** row says so, and Play starts on the Layer Camera.

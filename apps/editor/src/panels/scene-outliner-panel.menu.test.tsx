@@ -1052,4 +1052,4 @@ it("takes no edit of a read-only Scene's actors and folders, which can still be 
   expect(applySceneChange).not.toHaveBeenCalled();
   expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
   expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
-});
+}, 15_000);

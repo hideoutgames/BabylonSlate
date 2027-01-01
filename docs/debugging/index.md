@@ -147,7 +147,7 @@ When Play reaches a breakpoint or an error, the game pauses (its time, physics a
 | **Resume** | Returns to the game and carries on. The game runs one tick before it shows again, so if that tick stops at another breakpoint or error, the editor simply moves to the new stop without the game appearing in between. |
 | **Stop** | Ends Play. |
 
-To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in or the text of the error, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). The frame Play stopped in lights up on the graph, even though nothing was watched while the game ran.
+To their left sits the same group of debugging controls as in a paused Simulation: the name of the asset a breakpoint stopped in or the text of the error, **Step Back**, **Step Forward** and **Next Frame** ([Simulate controls](#simulate-controls)). At a breakpoint, the frame Play stopped in lights up on the graph, even though nothing was watched while the game ran. At an error it does not: **Nothing Recorded Yet** shows beside **Step Back** until you choose **Next Frame**.
 
 The **Debug** menu stays available. Documents are read-only until you choose **Resume** or **Stop**, and the **Content Browser** renames, moves and deletes nothing until then. **Project Settings** can't be changed either. You can still import assets, and add, remove and disable breakpoints. The Scene view does not redraw until Play ends.
 
@@ -176,7 +176,7 @@ When a node runs for that object, its outline turns orange and fades over a quar
 
 The execution wire that was taken lights up, and so do the data wires the node read, including those that pass through [pure nodes](../scripting/index.md#nodes-and-pins). Nodes without execution pins never get an outline of their own.
 
-Hover a data pin on a computer (the tip opens at once), or tap its name on a touch screen (tap it again, or anywhere else, to close it), to see the last value it held: `3.5`, a piece of text, or the class and id of an object. Numbers show four decimals at most and long text is cut after about 100 characters. A pin that has not run yet shows **No value yet**. A pin that is not wired shows the value typed on the node itself, so it has no tip. Pins inside a chain of [pure nodes](../scripting/index.md#nodes-and-pins), such as a variable getter feeding a **Multiply** that feeds a **Clamp**, show the value of the chain's latest run, so you can follow a value from link to link. A pure node that nothing ran through has no value yet.
+Hover a data pin on a computer (the tip opens at once), or tap its name on a touch screen (tap it again, or anywhere else, to close it), to see the last value it held: `3.5`, a piece of text, the path of a Tag, or the class and id of an object. Numbers show four decimals at most and long text is cut after about 100 characters. A pin that has not run yet shows **No value yet**. A pin that is not wired shows the value typed on the node itself, so it has no tip. Pins inside a chain of [pure nodes](../scripting/index.md#nodes-and-pins), such as a variable getter feeding a **Multiply** that feeds a **Clamp**, show the value of the chain's latest run, so you can follow a value from link to link. A pure node that nothing ran through has no value yet.
 
 An Animation Graph's **Animation Object** window works the same way for the object you picked.
 
@@ -230,7 +230,7 @@ Stats is one line of plain text in the corner of the game: the frame rate, with 
 
 In Play and Simulate, the arrow on the line opens it into a panel with the timings, and closes it again. Stats opens the way you left it, also after you restart the editor. The panel has:
 
-- A graph of the last ticks, with **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
+- A graph of the last ten seconds of play, with a bar for the slowest tick of each fifth of a second: **Script** and **Physics** stacked, against a dashed line for the [frame budget](#frame-budget). A tick over the budget is red.
 - Six numbers that say where the time goes:
 
 | Number | Shows |
@@ -257,12 +257,13 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 **Memory** (`stat memory`) shows the game's **Textures** and **Geometry**, **Objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive), **GC** (how long the last collection took) and what the device reports:
 
+- In Chrome and other browsers built on it, **JS Heap** is the memory of the page's JavaScript, in Play that of the editor.
 - In the desktop app, **Renderer** is the window's process and **GPU Process** the one that holds the game's textures and buffers.
 - In the iOS and Android apps, **App** is the app's own process only: the system runs the web page in a separate process the app cannot measure. **Headroom** (iOS) is what the app may still allocate before iOS closes it, and **Free** is the device's available memory.
 
 ### Rendering
 
-**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
+**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Meshes** and **Textures** count all that exist, also what does not draw now: levels of detail, render targets and what the engine makes for itself. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
 
 **Passes** splits the last frame's draw calls by what drew them, listing only the parts that drew. **Objects** is the main scene pass, **Geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **Shadows** the shadow maps, **Captures** Render Target Captures, **Mirrors** Mirror surfaces, **Portals** what shows through [Portals](../components/portal.md), **Probes** Reflection Probes, **Water** the water's own passes (its scene copy, reflections and waves), **Outlines** the outline effect, **Post** post-processing, **Layers** Scene Layers and **Other** everything else. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to the draw calls.
 

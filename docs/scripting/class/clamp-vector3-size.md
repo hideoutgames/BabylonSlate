@@ -23,3 +23,4 @@ Keeps a vector's length between a minimum and a maximum.
 ## Notes
 
 - The direction does not change. A zero vector stays zero.
+- When **Min** is above **Max**, the length becomes **Min**.

@@ -266,6 +266,18 @@ describe("Havok contact reporting", () => {
       } finally { backend.dispose(); }
     });
 
+    it("reports every one of the 40 bodies that one rests on", async () => {
+      const backend = await createPhysicsBackend({ kind: "3d", gravity: { x: 0, y: 0, z: 0 } });
+      try {
+        for (let n = 0; n < 40; n++) spawn(backend, `post${n}`, "static", { x: (n % 8) * 0.5, y: -0.1, z: Math.floor(n / 8) * 0.5 }, { kind: "box", halfExtents: { x: 0.1, y: 0.1, z: 0.1 } });
+        spawn(backend, "plate", "kinematic", { x: 2, y: 0.09, z: 1 }, { kind: "box", halfExtents: { x: 3, y: 0.1, z: 3 } }, { reportContacts: true });
+        for (let step = 0; step < 2; step++) {
+          backend.step(1 / 60);
+          expect(new Set(backend.pollContacts().flatMap((event) => event.kind === "hit" ? [event.actorBId] : []))).toEqual(new Set(Array.from({ length: 40 }, (_, n) => `actor-post${n}`)));
+        }
+      } finally { backend.dispose(); }
+    });
+
     it("reports from the step after either side starts reporting until neither does", async () => {
       const { backend, step } = await liftsOnFloor(2);
       try {
@@ -369,6 +381,27 @@ describe("overlaps Havok does not report as a body enters the world", () => {
     } finally { backend.dispose(); }
   });
 
+  // The overlap's order follows the actors' ids. The query's collector has room for 16 shapes, and returns more.
+  it.each([["a-runner", false], ["z-runner", false], ["a-runner", true], ["z-runner", true]])("stays open for %s running out of a trigger that 20 other shapes stand in, until it is out (on one body: %s)", async (id, together) => {
+    const run = async (others: number) => {
+      const backend = await world();
+      try {
+        for (let n = 0; n < others; n++) {
+          const place = { x: -2.5 + (n % 5) * 0.4, y: 1.5 + Math.floor(n / 5) * 0.3, z: 0 };
+          if (!together || n === 0) spawn(backend, `post${n}`, "static", together ? { x: 0, y: 5, z: 0 } : place, cube(0.1));
+          if (together) backend.createCollider({ id: `part${n}`, bodyId: "post0", friction: 0, restitution: 0, shape: { kind: "box", halfExtents: metres({ x: 0.1, y: 0.1, z: 0.1 }) as never }, isTrigger: false, layer: 1, mask: 0xffffffff, translation: metres({ ...place, y: place.y - 5 }) as never, rotation: identity });
+        }
+        spawn(backend, id, "dynamic", { x: 1, y: 0, z: 0 }, cube(0.5));
+        backend.setBodyLinearVelocity(id, { x: 6 * M });
+        spawn(backend, "blast", "static", { x: 0, y: 0, z: 0 }, cube(3), { isTrigger: true });
+        return overlaps(backend, 40);
+      } finally { backend.dispose(); }
+    };
+    const alone = await run(0);
+    expect(alone.map((event) => event.split(" ")[1])).toEqual(["overlapBegin", "overlapEnd"]);
+    expect(await run(20)).toEqual(alone);
+  });
+
   it("begins when the range of a chaser, moved with it every step, reaches someone running away, and stays open", async () => {
     const backend = await world();
     try {
@@ -422,7 +455,7 @@ describe("overlaps Havok does not report as a body enters the world", () => {
     } finally { backend.dispose(); }
   });
 
-  it("ends with the last shape of a body that has several", async () => {
+  it("ends each shape of a body that has several as that shape gets out", async () => {
     const backend = await world();
     try {
       spawn(backend, "zone", "static", { x: -0.6, y: 0, z: 0 }, cube(1), { isTrigger: true });
@@ -433,9 +466,10 @@ describe("overlaps Havok does not report as a body enters the world", () => {
       });
       backend.setBodyLinearVelocity("probe", { x: 6 * M });
       // The feeler ahead is out after 3 steps, the body behind it after 5.
-      const [begin, end, ...more] = overlaps(backend, 20);
-      expect(begin).toBe("1 overlapBegin");
-      expect(["5 overlapEnd", "6 overlapEnd"]).toContain(end);
+      const [first, second, feelerEnd, probeEnd, ...more] = overlaps(backend, 20);
+      expect([first, second]).toEqual(["1 overlapBegin", "1 overlapBegin"]);
+      expect(["3 overlapEnd", "4 overlapEnd"]).toContain(feelerEnd);
+      expect(["5 overlapEnd", "6 overlapEnd"]).toContain(probeEnd);
       expect(more).toEqual([]);
     } finally { backend.dispose(); }
   });

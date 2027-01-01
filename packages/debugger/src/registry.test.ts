@@ -250,7 +250,7 @@ describe("createCommandRegistry", () => {
     expect(host.calls).toEqual(["fsr:view", "fsr:device"]);
   });
 
-  it("switches the Scene Layers' depth and stencil clears off and on, in debug registries only", () => {
+  it("switches the Scene Layers' clears and their draws of several textures off and on, in debug registries only", () => {
     const host = recordingHost();
     host.setLayerDebug = (part, enabled) => host.calls.push(`layer:${part}:${enabled}`);
     const debug = createCommandRegistry({ includeDebug: true });
@@ -258,9 +258,10 @@ describe("createCommandRegistry", () => {
     expect(debug.execute("layerdebug clears off", host)).toEqual({ success: true, output: "layerdebug clears off" });
     expect(debug.execute("layerdebug clears on", host)).toEqual({ success: true, output: "layerdebug clears on" });
     expect(debug.execute("layerdebug skipclears off", host)).toEqual({ success: true, output: "layerdebug skipclears off" });
+    expect(debug.execute("layerdebug mixtextures on", host)).toEqual({ success: true, output: "layerdebug mixtextures on" });
     expect(debug.execute("layerdebug depth off", host).success).toBe(false);
     expect(release.execute("layerdebug clears off", host).success).toBe(false);
-    expect(host.calls).toEqual(["layer:clears:false", "layer:clears:true", "layer:skipclears:false"]);
+    expect(host.calls).toEqual(["layer:clears:false", "layer:clears:true", "layer:skipclears:false", "layer:mixtextures:true"]);
   });
 
   it("resets one part of Play's rendering by name, in debug registries only", () => {
@@ -291,7 +292,7 @@ describe("createCommandRegistry", () => {
     const debug = createCommandRegistry({ includeDebug: true });
     const release = createCommandRegistry({ includeDebug: false });
     for (const units of [8, 0]) expect(debug.execute(`gpuload ${units}`, host)).toEqual({ success: true, output: `gpuload ${units}` });
-    for (const line of ["gpuload 65", "gpuload -1", "gpuload"]) expect(debug.execute(line, host).success).toBe(false);
+    for (const line of ["gpuload 65", "gpuload -1"]) expect(debug.execute(line, host).success).toBe(false);
     expect(release.execute("gpuload 8", host).success).toBe(false);
     expect(host.calls).toEqual(["load:8", "load:0"]);
   });

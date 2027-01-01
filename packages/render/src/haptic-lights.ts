@@ -14,6 +14,7 @@ import { Matrix, TmpVectors, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import { rectLightEmission, syncAreaEmissionLayers } from "./area-emission-array";
 import { retainAreaLightLookup } from "./area-light-resources";
+import { areaLightTable } from "./area-light-table";
 import { isIlluminatingLight, sortLightsByAdmission, type ForwardLightSelection } from "./light-policy";
 import { CLUSTER_BLOCK_WORDS, CLUSTER_COUNT, CLUSTER_HEADER_FLOATS, buildLightClusters, spotClusterSphere, type ClusterLight } from "./light-clusters";
 import { isReflectionCamera } from "./reflection-camera";
@@ -708,7 +709,8 @@ export function writeHapticLights(scene: Scene): void {
       if (clusterRecord(clusters, clustered++, "spot", spots, spotSphere.x, spotSphere.y, spotSphere.z, spotSphere.radius)) clustersChanged = true;
       spots++;
     } else if (light instanceof RectAreaLight) {
-      if (rects === HAPTIC_LIGHT_MAXIMUM.rect) continue;
+      // Without its tables it would light wrongly; a view waits for them before it draws (`awaitsAreaLightTable`).
+      if (rects === HAPTIC_LIGHT_MAXIMUM.rect || !areaLightTable()) continue;
       const world = light.parent?.getWorldMatrix() ?? Matrix.IdentityReadOnly;
       const position = Vector3.TransformCoordinatesToRef(light.position, world, TmpVectors.Vector3[0]);
       const width = Vector3.TransformNormalFromFloatsToRef(light.width / 2, 0, 0, world, TmpVectors.Vector3[1]);

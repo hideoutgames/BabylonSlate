@@ -1,4 +1,5 @@
 import { formatValue, serializeTransform } from "@haptic/core";
+import { variableKey } from "./class-registry";
 import { EngineObject } from "./objects";
 import type { Actor } from "./objects";
 import type { World } from "./world";
@@ -18,8 +19,9 @@ export type DebugInspectNode = {
   ancestry?: string[];
   parentId: string | null;
   transform?: ReturnType<typeof serializeTransform>;
+  /** By the key the object keeps each value under: the engine's own by name, a Class variable by `variableKey`. */
   variables: Record<string, unknown>;
-  /** Class-def types; collections use array:<type> or map:<keyType>=><type>. */
+  /** Class-def types by the same keys; collections use array:<type> or map:<keyType>=><type>. */
   variableTypes?: Record<string, string>;
 };
 
@@ -59,12 +61,13 @@ function classVariableTypes(
 ): Record<string, string> | undefined {
   const types: Record<string, string> = {};
   for (const def of world.classRegistry.inheritedVariables(classId)) {
-    if (Object.hasOwn(variables, def.name)) {
+    const key = variableKey(def);
+    if (Object.hasOwn(variables, key)) {
       const keyType = def.keyTypeId === "struct" && def.keyTypeClassId === "engine:TagContainer"
         ? "struct:engine:TagContainer" : def.keyTypeId ?? "string";
       // Built-in Structures carry their id (`struct:engine:FloatRange`) so the Play Inspector can pick an editor.
       const type = def.type === "struct" && def.typeClassId?.startsWith("engine:") ? `struct:${def.typeClassId}` : def.type;
-      types[def.name] = def.container === "array" ? `array:${type}`
+      types[key] = def.container === "array" ? `array:${type}`
         : def.container === "map" ? `map:${keyType}=>${type}` : type;
     }
   }

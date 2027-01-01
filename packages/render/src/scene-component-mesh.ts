@@ -17,7 +17,6 @@ import {
   OVERLAY_SURFACE_SIZE, parseCableProperties, parseMirrorProperties, parseOverlayLayoutProperties, parseOverlayPanelProperties,
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
-  overlayButtonCurrentMaterial,
   isDefaultSpriteLook,
   parseSpriteLook,
   parseSkyboxProperties,
@@ -58,7 +57,7 @@ import { markEmptySurface } from "./overlay-empty-surface";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { backgroundBlurSettingsOf, createBackgroundBlurMesh } from "./overlay-background-blur";
 import { createPainter2DMesh } from "./painter2d-mesh";
-import { parentStreamingComponentOf, stringProp, type EditorVisualClassId, type SceneActorSource } from "./scene-visual-classify";
+import { componentTurnedOff, editorButtonMaterial, parentStreamingComponentOf, stringProp, type EditorVisualClassId, type SceneActorSource } from "./scene-visual-classify";
 import { sceneShadowController } from "./shadow-controller";
 import { createSkyboxMeshFor } from "./skybox";
 import { applyComponentSorting } from "./sorting";
@@ -69,7 +68,7 @@ import { createText2DMesh } from "./text2d-mesh";
 import { createText3DMesh } from "./text3d-mesh";
 import { createEditorLayerComponentMesh } from "./layer-component-editor-mesh";
 import { createTilemapMeshes, patchTilemapMeshes, worldTileSize } from "./tilemap-mesh";
-import { createUIControl2DMesh } from "./ui-controls2d-mesh";
+import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { createWaterMesh } from "./water-mesh";
 import { builtInWaterMaterial } from "./water-template";
 import { createWaterRemovalMesh } from "./water-removal-mesh";
@@ -409,18 +408,22 @@ function createComponentMesh(
     return createBackgroundBlurMesh(scene, name, backgroundBlurSettingsOf(component.properties));
   }
   if (classId === "2DButtonComponent") {
-    // Its surface is its hit area, drawn with its Normal Material (Disabled while Is Enabled is off) when it names one.
+    // Its surface is its hit area, drawn with its Normal Material (Disabled while it is off) when it names one.
     const mesh = createEnginePlane(name, { size: OVERLAY_SURFACE_SIZE }, scene);
     applyUserInterfaceFallback(mesh);
     markEmptySurface(mesh);
-    const guid = overlayButtonCurrentMaterial(component.properties);
+    const guid = editorButtonMaterial(component, componentTurnedOff(actor, component, allActors));
     if (guid && assets?.resolveMaterial) {
       const compiled = assets.resolveMaterial(guid, { scene, unlit: true });
       if (acceptsUserInterfaceMaterial(compiled)) mesh.material = compiled;
     }
     return mesh;
   }
-  if (isUIControl2DClass(classId)) return createUIControl2DMesh(scene, name, component, assets, component.id);
+  if (isUIControl2DClass(classId)) {
+    const mesh = createUIControl2DMesh(scene, name, component, assets, component.id);
+    uiControl2DMesh(mesh)!.setTurnedOff(componentTurnedOff(actor, component, allActors));
+    return mesh;
+  }
   if (classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);
   if (classId === "2DPainterComponent") return createPainter2DMesh(scene, name, component.properties);
   if (classId === "ParticleComponent") {

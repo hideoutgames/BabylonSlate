@@ -36,8 +36,8 @@ async function prepare(runtime: ReturnType<typeof createInProcessRuntime>) {
     assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
     entryPoints: ["Enable", "Disable", "Impulse"].map((name) => ({ name, event: name, isAsync: false })),
     source: `
-      export function Enable(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", true); }
-      export function Disable(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", false); }
+      export function Enable(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", true); }
+      export function Disable(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", false); }
       export function Impulse(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "ragdoll"), "addImpulse", { impulse: { x: 60, y: 0, z: 0 }, strength: 1 }); }
     `,
   }]);

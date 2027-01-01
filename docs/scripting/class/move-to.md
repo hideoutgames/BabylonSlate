@@ -36,7 +36,8 @@ Sends an actor toward a destination along the navigation mesh.
 - **Out** runs first, at once, and anything after it goes on without waiting for the walk. **On Finished** waits on its own: whatever **Out** waits for, such as a [Delay](delay.md), does not hold it back.
 - A destination off the mesh snaps to the nearest point on it, when the mesh is within about 400 units (4 m) of it along each axis. The move goes to that point, and **Success** is measured from it.
 - The distance is measured along the ground only, whatever the height between the actor and the destination. An actor that falls over the destination succeeds in the air, and one right under or over a destination on another floor succeeds where it is, even without a route there. The Behaviour Tree's [Move to](../behaviour-tree/move-to.md) task counts the height too. On a NavMesh baked on the 2D plane there is no height, so this is the whole distance.
-- When the move cannot happen, the actor stays where it is, **On Finished** runs with **Failed** in the next frame, and Play warns once for each actor and reason. The warning names the actor and appears in the **Output Log** and the **Preview Session Report**, under the Scene, Scene Layer or Class that holds the actor. The reasons are:
+- A new Move to ends the one under way, even when it cannot happen itself. The **On Finished** of the earlier move runs with **Aborted**.
+- When the move cannot happen, the actor stays where it is, or stops when it was walking to an earlier destination, braking as after [Stop Movement](stop-movement.md). **On Finished** runs with **Failed** in the next frame, and Play warns once for each actor and reason. The warning names the actor and appears in the **Output Log** and the **Preview Session Report**, under the Scene, Scene Layer or Class that holds the actor. The reasons are:
   - The actor has no Nav Agent component.
   - The scene has no baked navigation mesh.
   - The destination is farther from the mesh than about 400 units (4 m).
@@ -45,9 +46,10 @@ Sends an actor toward a destination along the navigation mesh.
 - When no route on the mesh leads to the destination, for example because it is on a separate island, the actor walks as close as it can get, Play warns the same way, and **On Finished** runs with **Failed** once the actor stops. When you repeat **Move to** toward a moving target, the warning can come up to 30 ticks (half a second) after the target loses its route.
 - The same happens when a Dynamic [NavMesh Blocker](../../components/nav-mesh-blocker.md) or [Add Obstacle](add-obstacle.md) closes the way, or the destination itself, while the actor walks. If the way opens again within half a second after the actor stopped, it goes on instead. After **Failed**, it stays where it is until the next Move to, even when the way opens.
 - When a blocker covers the ground under the actor and there is no other ground near, the actor stands still and Play warns. The move goes on once the ground is free again.
-- Wire **On Finished** back to an earlier node to walk again, for example to patrol between two points. Such a wire is followed once whatever **Out** started has ended.
+- Wire **On Finished** back to an earlier node to walk again, for example to patrol between two points. Such a wire is followed once the nodes after **Out** have run, with what they wait for. Outputs of a [Sequence](sequence.md) there that wait beside each other do not hold it back.
 - In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.
 - If the actor is destroyed while it walks, **On Finished** does not run. A loop in another actor's graph goes on with its next pass.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
 - If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, but **On Finished** does not.
+- When the node is [disabled](../index.md), or Development Only and left out of an exported game, no actor moves: **Out** runs and then **On Finished**, both at once, with **None** as the **Result**.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.

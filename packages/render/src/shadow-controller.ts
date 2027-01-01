@@ -96,11 +96,14 @@ import { ShadowCasterVariants } from "./shadow-caster-variants";
 import { shadowMapChanges } from "./shadow-change-journal";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
 import { withSceneReadinessState } from "./scene-readiness-signal";
+import { ObjectTable } from "./object-table";
 
 export type { EffectiveShadowBias, ShadowLightStatus } from "./shadow-entry";
 export type { ViewShadows } from "./shadow-view-maps";
 
 const controllers = new WeakMap<Scene, SceneShadowController>();
+/** The controller that has queued each mesh once (`SceneShadowController.knows`): a mesh has one Scene, and that one controller. */
+const queuedBy = new ObjectTable<AbstractMesh, SceneShadowController>();
 
 /** A failed caster draw propagates as-is unless restoration also fails. */
 const VIEW_MAP_DRAW: BorrowedDrawPolicy = {
@@ -160,13 +163,12 @@ export class SceneShadowController {
   /**
    * The casters that may draw into a map: every caster but those that draw nothing now (`castsNoShadowDepth`: an
    * actor's root, or a caster whose every part blends), which count only in the cascades' caster bounds. The walk and
-   * every map layer's list read only these; `classifyCasters` brings it up to date before each walk.
+   * every map layer's list read only these; `classifyCasters` brings it up to date before each walk (without a light,
+   * which has none, it holds each caster's answer from when it joined).
    */
   private readonly drawing = new Set<AbstractMesh>();
   private readonly classes: ShadowCasterClasses;
   private readonly pending = new Set<AbstractMesh>();
-  /** Scene meshes already queued once; a removal forgets the mesh so a re-add is queued again. */
-  private readonly known = new WeakSet<AbstractMesh>();
   /**
    * Meshes the Scene has announced as removed since they were last seen listed.
    * Removal notifies synchronously, so any other mesh we have heard of since
@@ -276,20 +278,20 @@ export class SceneShadowController {
       // sync() may already have queued the mesh through the count check.
       if (
         !mesh.isDisposed() &&
-        !this.known.has(mesh) &&
+        !this.knows(mesh) &&
         // Until the notices queued before construction have run, only the list
         // can tell a mesh that left before this controller listened.
         (this.earlierAddsNotified ? this.listed(mesh) : scene.meshes.includes(mesh))
       ) {
         this.departed.delete(mesh);
-        this.known.add(mesh);
+        queuedBy.set(mesh, this);
         this.pending.add(mesh);
       }
     });
     scene.onMeshRemovedObservable.add((mesh) => {
       this.removedSinceScan++;
       this.departed.add(mesh);
-      this.known.delete(mesh);
+      if (this.knows(mesh)) queuedBy.delete(mesh);
       this.pending.delete(mesh);
       noteShadowReceiver(scene, mesh, false);
       // Only casters own a spatial leaf or generator render-list membership.
@@ -649,8 +651,8 @@ export class SceneShadowController {
    * Whether a `sync("admission")` would change nothing now (a Scene Layer's, whose visuals register no light): no light
    * registered or in the Scene, no mesh waiting to be classified or unseen, no map (a view's, the caster warm-up's or
    * the atlas), and the camera and settings the last sync planned with. Such a sync plans nothing, releases nothing and
-   * writes the same empty reservation again; without a map its caster walk (`classifyCasters`, dropping removed casters)
-   * feeds nothing, and the first sync with a light runs it before it plans.
+   * writes the same empty reservation again; without a light no sync classifies the casters (`classifyCasters`), and the
+   * first one with a light does before it plans.
    */
   admitsNothing(): boolean {
     const scene = this.scene;
@@ -668,11 +670,15 @@ export class SceneShadowController {
   private listed(mesh: AbstractMesh): boolean {
     return !this.departed.has(mesh) || this.scene.meshes.includes(mesh);
   }
+  /** Whether the Scene's mesh was already queued once; a removal forgets it, so one added again is queued again. */
+  private knows(mesh: AbstractMesh): boolean {
+    return queuedBy.get(mesh) === this;
+  }
   private queueUnknownMeshes(): void {
     for (const mesh of this.scene.meshes) {
-      if (this.known.has(mesh)) continue;
+      if (this.knows(mesh)) continue;
       this.departed.delete(mesh);
-      this.known.add(mesh);
+      queuedBy.set(mesh, this);
       this.pending.add(mesh);
     }
     this.knownMeshCount = this.scene.meshes.length;
@@ -762,7 +768,10 @@ export class SceneShadowController {
     // allocation; kept snapshots make the late walk report only real changes.
     const holding = this.holdsGenerator();
     let castersCurrent = holding && mode === "full";
-    if (castersCurrent || !holding) this.classifyCasters();
+    // Nor does anything read which casters draw while no light could ask for a map (a Scene Layer's, each time a visual
+    // joins): the first sync with a light asks them all.
+    if (!holding && this.entries.size === 0 && scene.lights.length === 0 && !this.casterVariants.isBuilt()) this.classes.pause();
+    else if (castersCurrent || !holding) this.classifyCasters();
     if (castersCurrent) this.refresh.syncCasters(scene, this.drawing);
     else if (!holding) this.refresh.dropRemovedCasters(this.drawing);
     let casterBounds = castersCurrent ? this.spatial.bounds() : undefined;

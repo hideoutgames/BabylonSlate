@@ -12,11 +12,15 @@ import type {
   MaterialGraphEdge,
   MaterialGraphNode,
 } from "./document";
-import { resolveGenericType, type MaterialValueType } from "./types";
+import { isNumericType, resolveGenericType, type MaterialValueType } from "./types";
+import { APPEND_VECTOR_TYPE, appendVectorDefinition } from "./append-vector";
 import { customGlslDefinition } from "./custom-glsl";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition } from "./global-parameter";
+import { outputDefinition } from "./material-attributes";
 import { readMaterialPinType } from "./pin-type";
+import { isCompileTimeSwitch } from "./static-switch";
 
 export interface ResolverGraph {
   nodes: MaterialGraphNode[];
@@ -52,8 +56,8 @@ export function callDefinition(
       id: pin.id,
       name: pin.name,
       type: { kind: pin.type },
-      // A Texture input has no value to fall back on: a default kept from an earlier numeric type is not one.
-      ...(pin.defaultValue && pin.type !== "texture" ? { defaultValue: pin.defaultValue } : {}),
+      // A Texture or Material Attributes input has no value to fall back on: a default kept from an earlier numeric type is not one.
+      ...(pin.defaultValue && isNumericType(pin.type) ? { defaultValue: pin.defaultValue } : {}),
     })),
     outputs: fn.outputs.map((pin) => ({
       id: pin.id,
@@ -110,6 +114,8 @@ export function createTypeResolver(
   // Declarations being resolved: a usage reached again inside its own chain is a loop that
   // validation reports, so it resolves as unknown instead of recursing.
   const reroutesInProgress = new Set<string>();
+  // Append Vectors being resolved, whose output follows their inputs: one reached again is in a loop too.
+  const appendsInProgress = new Set<string>();
 
   const definition = (node: MaterialGraphNode): MaterialNodeDefinition | undefined => {
     let definition = materialNodeDefinition(node.type);
@@ -117,6 +123,16 @@ export function createTypeResolver(
     if (node.type === "custom.glsl") definition = customGlslDefinition(node, definition);
     if (node.type === "vector.mask") definition = vectorMaskDefinition(node, definition);
     if (node.type === "vector.swizzle") definition = swizzleDefinition(node, definition);
+    if (isSpaceTransformType(node.type)) definition = spaceTransformDefinition(node, definition);
+    definition = outputDefinition(node, definition);
+    if (node.type === APPEND_VECTOR_TYPE && !appendsInProgress.has(node.id)) {
+      appendsInProgress.add(node.id);
+      definition = appendVectorDefinition(definition, (pinId) => {
+        const edge = core.incoming(node.id, pinId);
+        return (edge && core.outputType(edge.sourceNodeId, edge.sourcePinId)) || readMaterialPinType(node.properties, pinId);
+      });
+      appendsInProgress.delete(node.id);
+    }
     if (node.type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) definition = materialGlobalParameterDefinition(node, definition);
     // Unknown reroute types are Float, as the plan reads them.
     if (isNamedRerouteDeclarationType(node.type) || isNamedRerouteUsageType(node.type)) {
@@ -139,19 +155,27 @@ export function createTypeResolver(
     nodes: graph.nodes,
     edges: graph.edges,
     definition,
-    // A node resolves only through its generic inputs.
-    group: (entry: MaterialNodeDefinition) => (entry.inputs.some((pin) => pin.type.kind === "generic") ? true : null),
-    resolve: (connected: readonly MaterialValueType[]) => {
-      const resolution = resolveGenericType(connected);
+    // A node resolves only through its generic inputs; a switch's carry Material Attributes too.
+    group: (entry: MaterialNodeDefinition) => (entry.inputs.some((pin) => pin.type.kind === "generic") ? (isCompileTimeSwitch(entry.type) ? "switch" : "numbers") : null),
+    resolve: (connected: readonly MaterialValueType[], group) => {
+      const resolution = resolveGenericType(connected, group === "switch");
       return resolution.ok ? resolution.type : "conflict";
     },
-    // An unwired generic input widens its group to its own type; Float widens nothing.
+    // An unwired generic input widens its group to its own type; Float widens nothing, and there is nothing to widen on
+    // a switch of Material Attributes.
     unwired: (node: MaterialGraphNode, pin: MaterialPinDefinition) => {
       const own = readMaterialPinType(node.properties, pin.id);
-      return own === "float" ? null : own;
+      return own === "float" || (isCompileTimeSwitch(node.type) && switchesAttributes(node)) ? null : own;
     },
     wildcard: "float",
   });
+
+  function switchesAttributes(node: MaterialGraphNode): boolean {
+    return (core.definitionOf(node.id)?.inputs ?? []).some((pin) => {
+      const edge = pin.type.kind === "generic" ? core.incoming(node.id, pin.id) : undefined;
+      return edge !== undefined && core.outputType(edge.sourceNodeId, edge.sourcePinId) === "attributes";
+    });
+  }
 
   function declarationType(declarationId: string): MaterialValueType | null {
     const cached = rerouteTypes.get(declarationId);

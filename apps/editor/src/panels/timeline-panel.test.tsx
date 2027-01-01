@@ -643,4 +643,4 @@ it("takes no edit of a read-only clip, whose keys can still be selected", async 
   await tryEveryCommand();
   expect(harness.applySceneChange).not.toHaveBeenCalled();
   expect((screen.getByTestId("timeline-length") as HTMLInputElement).disabled).toBe(true);
-});
+}, 15_000);

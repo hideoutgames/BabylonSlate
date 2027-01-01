@@ -23,7 +23,7 @@ import {
   SearchDropdown,
   VariableTypeFields,
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   typeAssetRowIdentity,
   type ClassPickerEntry,
@@ -335,10 +335,7 @@ function ClassMemberRows({
               onClick={() => setClassPickerOpen(true)}
             >
               {selectedPickerIdentity(
-                classRowIdentity(
-                  classEntries.find((entry) => entry.id === typeClassId) ?? embeddedScriptEntry(typeClassId, pickerAssets),
-                  typeClassId,
-                ),
+                pickedClassIdentity(classEntries, typeClassId, embeddedScriptEntry(typeClassId, pickerAssets)),
               )}
             </ValueButton>
           </Field>

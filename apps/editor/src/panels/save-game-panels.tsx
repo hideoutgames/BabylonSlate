@@ -18,7 +18,7 @@ import { memberNameError, nextCopyName } from "@haptic/assets";
 import {
   AssetPicker, ClassPicker, DisclosureSection, EntryListEditor, InheritanceReset, LabelHint, PanelFrame,
   PinShapeGlyph, PinTypeMenu, PinTypePicker, PropertyGrid, SearchInput, TreeView, TypeColorMark,
-  classRowIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
+  pickedClassIdentity, pinPickerColorVar, pinPickerLabel, primeSoftKeyboard, useAssetOpen, type PropertyRow,
   useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
@@ -158,10 +158,9 @@ function useSaveGameDocument() {
   };
 }
 
-/** Saved values are keyed by field name (exactly), so a name is non-empty, unique and no reserved object key. */
+/** Saved values are keyed by field name (exactly), so a name is non-empty and unique. */
 function fieldNameError(definition: SaveGameDefinition, name: string, id?: string): string | null {
   if (name.length > 128) return "Use 128 characters or fewer.";
-  if (["__proto__", "constructor", "prototype"].includes(name.trim())) return "Choose a different field name; this name is reserved.";
   return memberNameError(name, definition.fields.filter((field) => field.id !== id).map((field) => field.name), { noun: "field" });
 }
 
@@ -213,7 +212,7 @@ function DefaultValueEditor({ field, value, followed, pinned, onChange, label = 
     }
     case "class": {
       const current = typeof value === "string" ? value : null;
-      const identity = classRowIdentity(current ? { id: current, name: catalog.classEntries.find((entry) => entry.id === current)?.name ?? current } : undefined);
+      const identity = pickedClassIdentity(catalog.classEntries, current);
       return <>
         <PropertyGrid rows={decorateRows([{ ...base, kind: "asset", value: current, defaultValue: inherits ? followed as string | null : undefined, ...identity, onChange: (next) => onChange(next || null), onPick: () => setPickerOpen(true) }])} />
         <ClassPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Pick Default Class" allowNone classes={catalog.classEntries} onPick={(classId) => { onChange(classId); setPickerOpen(false); }} />

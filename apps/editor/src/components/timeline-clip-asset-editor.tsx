@@ -30,6 +30,8 @@ import {
   ToolbarStrip,
   TreeView,
   TypeVisualIcon,
+  classListLabels,
+  classTooltip,
   resolveTypeVisual,
   type ChecklistDialogGroup,
   type ColorValue,
@@ -203,22 +205,27 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
   const [proxyName, setProxyName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const rangeAnchor = useRangeAnchor();
-  const groups = useMemo((): ChecklistDialogGroup[] => {
+  const classes = useMemo(() => {
     void registryEpoch;
-    if (!adding) return [];
-    const entries = timelineProxyClassEntries(adding, twoD, assetRegistry?.list() ?? []);
+    return adding ? timelineProxyClassEntries(adding, twoD, assetRegistry?.list() ?? []) : [];
+  }, [adding, assetRegistry, registryEpoch, twoD]);
+  const groups = useMemo((): ChecklistDialogGroup[] => {
+    if (classes.length === 0) return [];
+    const labels = classListLabels(classes);
+    const rows = classes.map((entry, index) => ({ entry, label: labels[index]! }));
     return ["Engine", "Project"].map((group) => ({
       id: group, label: group,
-      items: entries.filter((entry) => entry.group === group).map((entry) => ({
-        id: entry.id, label: entry.name, testId: `timeline-proxy-class-${entry.id}`,
+      items: rows.filter(({ entry }) => entry.group === group).map(({ entry, label }) => ({
+        id: entry.id, label, keywords: entry.id, tooltip: classTooltip(entry.name, entry.id, label), testId: `timeline-proxy-class-${entry.id}`,
         trailing: <TypeVisualIcon visual={resolveTypeVisual({ classId: entry.id, ancestry: entry.ancestry ? [...entry.ancestry] : undefined, family: "class" })} />,
       })),
     }));
-  }, [adding, assetRegistry, registryEpoch, twoD]);
+  }, [classes]);
 
   const add = (represents: TimelineProxyRepresents, classId: string) => {
     const proxyId = crypto.randomUUID();
-    commit(addTimelineProxy(payload, represents, classId, proxyId, proxyName), `timeline-clip-asset:add-proxy:${proxyId}`);
+    const className = classes.find((entry) => entry.id === classId)?.name;
+    commit(addTimelineProxy(payload, represents, classId, proxyId, proxyName.trim() || className), `timeline-clip-asset:add-proxy:${proxyId}`);
     selectProxy(id, proxyId);
   };
   const nodes: TreeViewNode[] = payload.proxies.map((proxy) => {
@@ -371,8 +378,8 @@ export function TimelineClipInspectorPanel(_props: IDockviewPanelProps) {
     { kind: "enum", id: "timeline-clip-asset-frame-rate", label: "Frame Rate", value: String(payload.frameRate),
       options: TIMELINE_FRAME_RATES.map((rate) => ({ value: String(rate), label: `${rate} fps` })),
       onChange: (rate) => commit({ ...payload, frameRate: Number(rate) as TimelineFrameRate }, "timeline-clip-asset:frame-rate") },
-    { kind: "number", id: "timeline-clip-asset-play-rate", label: "Play Rate", min: 0, precision: 2, value: payload.playRate,
-      onChange: (playRate) => commit({ ...payload, playRate: Math.max(0, playRate) }, "timeline-clip-asset:play-rate") },
+    { kind: "number", id: "timeline-clip-asset-play-rate", label: "Play Rate", precision: 2, value: payload.playRate,
+      onChange: (playRate) => commit({ ...payload, playRate }, "timeline-clip-asset:play-rate") },
     { kind: "enum", id: "timeline-clip-asset-loop-mode", label: "Loop Mode", value: payload.loopMode, options: [...LOOP_MODES],
       onChange: (loopMode) => commit({ ...payload, loopMode: loopMode as TimelineLoopMode }, "timeline-clip-asset:loop-mode") },
     { kind: "enum", id: "timeline-clip-asset-when-finished", label: "When Finished", value: payload.whenFinished, options: [...WHEN_FINISHED],

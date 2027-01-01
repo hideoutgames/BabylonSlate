@@ -100,15 +100,17 @@ describe("ClassPicker", () => {
 });
 
 describe("ClassPicker names", () => {
-  it("shows a component by its name over its class id, and finds it by either", () => {
+  it("shows a class by its name with its id in the tooltip, and finds it by either", () => {
     render(
       <ClassPicker
         open
         onOpenChange={() => {}}
         classes={[
-          { id: "2DTextComponent", name: "2D Text", classId: "2DTextComponent", group: "Engine" },
-          { id: "2DTextActor", name: "2DTextActor", keywords: "2D Text Actor", group: "Engine" },
-          { id: "MeshComponent", name: "Mesh", classId: "MeshComponent", group: "Engine" },
+          { id: "2DTextComponent", name: "2D Text", classId: "2DTextComponent", idLine: true, group: "Engine" },
+          { id: "2DTextActor", name: "2D Text Actor", classId: "2DTextActor", group: "Engine" },
+          { id: "MeshComponent", name: "Mesh", classId: "MeshComponent", idLine: true, group: "Engine" },
+          { id: "Level_c477a4", name: "日本 Level", classId: "Level_c477a4", group: "Project" },
+          { id: "Hero", name: "Hero", group: "Project" },
         ]}
         allowNone={false}
         onPick={() => {}}
@@ -117,12 +119,42 @@ describe("ClassPicker names", () => {
     const text = screen.getByTestId("search-item-2DTextComponent");
     expect(text.textContent).toContain("2D Text");
     expect(text.querySelector('[data-slot="picker-description"]')?.textContent).toBe("2DTextComponent");
+    const level = screen.getByTestId("search-item-Level_c477a4");
+    expect([level.textContent, level.title, screen.getByTestId("search-item-Hero").title]).toEqual(["日本 LevelClass", "日本 Level (Level_c477a4)", "Hero (Project)"]);
     const found = (typed: string) => {
       fireEvent.change(screen.getByTestId("class-picker-query"), { target: { value: typed } });
       return screen.queryAllByTestId(/^search-item-/).map((row) => row.getAttribute("data-testid"));
     };
     expect(found("2D Text")).toEqual(["search-item-2DTextComponent", "search-item-2DTextActor"]);
     expect(found("meshcomp")).toEqual(["search-item-MeshComponent"]);
+    expect(found("level_c4")).toEqual(["search-item-Level_c477a4"]);
+  });
+});
+
+describe("Classes of one name", () => {
+  const classes = [
+    { id: "EnemyBase", name: "EnemyBase", path: "Content/EnemyBase.hasset", group: "Project" },
+    { id: "Enemy", name: "Enemy", path: "Content/Enemy.hasset", group: "Project" },
+    { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", path: "Content/Boss/Enemy_2.hasset", group: "Project" },
+  ];
+  const query = (typed: string) => {
+    const field = screen.getByTestId("class-picker-query");
+    fireEvent.change(field, { target: { value: typed } });
+    return field;
+  };
+
+  it("are found and taken by their name: Enter takes the one typed, not one whose name only starts so", () => {
+    const onPick = vi.fn();
+    render(<ClassPicker open onOpenChange={() => {}} classes={classes} allowNone={false} onPick={onPick} />);
+    fireEvent.keyDown(query("Enemy"), { key: "Enter" });
+    expect(onPick).toHaveBeenLastCalledWith("Enemy");
+  });
+
+  it("show their folder, which the search leaves alone", () => {
+    render(<ClassPicker open onOpenChange={() => {}} classes={classes} allowNone={false} onPick={() => {}} />);
+    expect(screen.getByTestId("search-item-Enemy_2").textContent).toContain("Enemy (Content/Boss)");
+    query("boss");
+    expect(screen.queryAllByTestId(/^search-item-/)).toEqual([]);
   });
 });
 
@@ -224,4 +256,18 @@ describe("ClassPicker Create New Class", () => {
     view.rerender(picker("GameInstance"));
     expect(screen.getByTestId("search-item-__create__Class")).toBeTruthy();
   });
+});
+
+it("tells the Classes of a list that share a name apart by their folders, and leaves the others as they are", () => {
+  render(<ClassPicker open onOpenChange={() => {}} allowNone={false} onPick={() => {}} classes={[
+    { id: "Enemy", name: "Enemy", group: "Project", path: "Content/Enemy.class.hasset" },
+    { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", group: "Project", path: "Content/Forest/Enemy_2.class.hasset" },
+    { id: "Hero", name: "Hero", group: "Project", path: "Content/Hero.class.hasset" },
+  ]} />);
+  const rows = screen.getAllByTestId(/^search-item-/);
+  expect(rows.map((row) => [row.textContent, row.title])).toEqual([
+    ["Enemy (Content)Class", "Enemy (Enemy)"],
+    ["Enemy (Content/Forest)Class", "Enemy (Enemy_2)"],
+    ["HeroClass", "Hero (Project)"],
+  ]);
 });

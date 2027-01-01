@@ -32,7 +32,12 @@ export function createTimingHostBindings(deps: TimingHostDeps): Pick<ScriptHostS
     }).then(() => deps.continueSimulation(owner ?? null));
   return {
     tween: (request) => deps.tweens.start(request).then((completed): boolean | PromiseLike<boolean> => {
-      if (!completed) return false;
+      if (!completed) {
+        // As at a Delay: nothing after the tween may run, neither a loop's next pass nor a function's caller.
+        if (deps.stopped()) throw new RuntimeContinuationCancelled("sessionStopped");
+        if (request.owner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
+        return false;
+      }
       const pending = deps.continueSimulation(request.owner ?? null);
       return pending ? pending.then(() => true) : true;
     }),

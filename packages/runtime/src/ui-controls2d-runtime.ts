@@ -4,12 +4,14 @@ import {
   stepUIControl2DValue,
   isUIControl2DClass,
   normalizeUIControl2DText,
+  overlayComponentOff,
   parseUIControl2DProperties,
   type FocusDirection,
   type UIControl2DProperties,
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerActorTakesPointer, layerComponentTakesInput, layerVisibilityDrawn } from "./scene-layer-visibility";
 import { actorParentGuid } from "./actor-world-transform";
 
@@ -21,6 +23,8 @@ type ControlHost = {
   event(component: ActorComponent, name: string, args: Record<string, unknown>): void;
   /** Opens or closes a Dropdown's list in the view. */
   expand(component: ActorComponent, expanded: boolean): void;
+  /** Opens the native editor of a text or number in the view, or confirms the one that is open. */
+  edit(component: ActorComponent): void;
 };
 
 const numericClasses = new Set(["2DSliderComponent", "2DNumericInputComponent", "2DProgressBarComponent"]);
@@ -49,12 +53,12 @@ export class UIControls2DRuntime {
     if (!this.alive(component) || component.classId === "2DProgressBarComponent") return false;
     const owner = component.owner!;
     const properties = this.read(component);
-    if (!properties.enabled || properties.readOnly || component.getVariable("visible") === false || !layerVisibilityDrawn(component)) return false;
+    if (!properties.enabled || layerElementTurnedOff(component) || properties.readOnly || component.getVariable("visible") === false || !layerVisibilityDrawn(component)) return false;
     const seenComponents = new Set<ActorComponent>([component]);
     let parentId = component.parentId;
     while (parentId) {
       const parent = owner.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);
-      if (!parent || seenComponents.has(parent) || parent.destroyed || parent.getVariable("enabled") === false || parent.getVariable("visible") === false || !layerVisibilityDrawn(parent)) return false;
+      if (!parent || seenComponents.has(parent) || parent.destroyed || overlayComponentOff(parent.classId, parent.getVariable("enabled")) || parent.getVariable("visible") === false || !layerVisibilityDrawn(parent)) return false;
       seenComponents.add(parent);
       parentId = parent.parentId;
     }
@@ -121,6 +125,7 @@ export class UIControls2DRuntime {
   refresh(component: ActorComponent): void {
     if (!this.alive(component)) return;
     const before = this.previous.get(component) ?? this.read(component);
+    this.stopAtOtherHandle(component, before);
     const after = this.read(component);
     // Update every member before dispatch so graph handlers observe one selection.
     const changes = this.checkedPeers(component, after).map(({ peer, current }) => {
@@ -133,6 +138,15 @@ export class UIControls2DRuntime {
     for (const change of [...changes, { component, before, after }]) {
       if (this.previous.get(change.component) === change.after) this.notify(change.component, change.before, change.after);
     }
+  }
+
+  /** A script (or tween) set one value of a Range Slider past the other, where a drag stops: it stops there too. Both together are sorted. */
+  private stopAtOtherHandle(component: ActorComponent, before: UIControl2DProperties): void {
+    if (component.classId !== "2DRangeSliderComponent") return;
+    const lower = component.getVariable("lowerValue"), upper = component.getVariable("upperValue");
+    if (!finite(lower) || !finite(upper) || lower <= upper) return;
+    if (upper === before.upperValue) component.setVariable("lowerValue", upper);
+    else if (lower === before.lowerValue) component.setVariable("upperValue", lower);
   }
 
   /** The other selected Radio Buttons of a selected one's group. */
@@ -210,10 +224,7 @@ export class UIControls2DRuntime {
       this.host.expand(component, expanded);
       return true;
     }
-    if (component.classId === "2DTextInputComponent") {
-      this.host.event(component, "onUITextSubmitted", { text: properties.text });
-      return true;
-    }
+    if (component.classId === "2DTextInputComponent" || component.classId === "2DNumericInputComponent") { this.host.edit(component); return true; }
     return false;
   }
 
@@ -241,6 +252,14 @@ export class UIControls2DRuntime {
   noteList(component: ActorComponent, expanded: boolean): void {
     if (expanded) this.openList = component;
     else if (this.openList === component) this.openList = null;
+  }
+
+  /** Closes the open list of a control that `within` names, in the view too. */
+  closeList(within: (component: ActorComponent) => boolean): void {
+    const list = this.openList;
+    if (!list || !within(list)) return;
+    this.openList = null;
+    this.host.expand(list, false);
   }
 
   /** Whether the message ends an interaction with the value it proposed last. The view sends each value as it changes and again at the end. */

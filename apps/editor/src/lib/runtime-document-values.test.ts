@@ -15,9 +15,9 @@ describe("documentValuesForRuntime", () => {
   it("translates a Scene Layer's Actor Switcher entry values and a Scene's Timeline Enum keys and event values", () => {
     const layer = { actors: [{ id: "switch", classId: "SceneLayerActorSwitcher", components: [], properties: {
       sceneLayerActors: ["Hero", { classId: "Hero", defaults: { name: "Scout" }, variables: { side: "m-blue" } }] } }] };
-    // The game spawns an entry with its `defaults`: the engine's keys and the Class variables' values by name.
+    // The game spawns an entry with its `defaults`: the engine's keys and the Class variables' values by theirs.
     expect(documentValuesForRuntime("SceneLayer", layer, context)).toEqual({ actors: [{ id: "switch", classId: "SceneLayerActorSwitcher", components: [], properties: {
-      sceneLayerActors: ["Hero", { classId: "Hero", defaults: { name: "Scout", Side: "Navy" } }] } }] });
+      sceneLayerActors: ["Hero", { classId: "Hero", defaults: { name: "Scout", $Side: "Navy" } }] } }] });
     const scene = {
       actors: [{ id: "a", classId: "Hero", properties: {}, variables: { side: "m-red" }, components: [] }],
       timelineClips: [{ id: "clip", objects: [{ id: "o", actorId: "a", tracks: [{ id: "t", target: { kind: "variable", property: "side" }, valueType: "enum", keys: [{ id: "k", Time: 0, Value: "m-blue" }] }] }],
@@ -25,7 +25,7 @@ describe("documentValuesForRuntime", () => {
     };
     const translated = documentValuesForRuntime("Scene", scene, context) as typeof scene;
     expect(translated.actors[0]!.variables).toEqual({ side: "Red" });
-    expect(translated.timelineClips[0]!.objects[0]!.tracks[0]).toMatchObject({ target: { kind: "variable", property: "Side" }, keys: [{ Value: "Navy" }] });
+    expect(translated.timelineClips[0]!.objects[0]!.tracks[0]).toMatchObject({ target: { kind: "variable", property: "$Side" }, keys: [{ Value: "Navy" }] });
     expect(translated.timelineClips[0]!.eventTracks[0]!.keys[0]!.values).toEqual({ To: "Navy" });
     // The input is never changed.
     expect(scene.actors[0]!.variables).toEqual({ side: "m-red" });
@@ -64,7 +64,7 @@ describe("documentValuesForDocument", () => {
 
   it("stores an Actor Switcher entry the game holds (values by name in its defaults) with its Class variables' values by member id", () => {
     const captured = { actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
-      sceneLayerActors: [{ classId: "Hero", defaults: { name: "Scout", Side: "Navy" } }] } }] };
+      sceneLayerActors: [{ classId: "Hero", defaults: { name: "Scout", $Side: "Navy" } }] } }] };
     expect(documentValuesForDocument("Scene", captured, context)).toEqual({ actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
       sceneLayerActors: [{ classId: "Hero", defaults: { name: "Scout" }, variables: { side: "m-blue" } }] } }] });
   });
@@ -203,7 +203,7 @@ describe("Data Tree Entry values", () => {
     expect(read("Scene", scene(stored))).toEqual(scene(now));
     expect(read("SceneLayer", { actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
       sceneLayerActors: [{ classId: "Hero", variables: { weapon: stored } }] } }] })).toEqual({ actors: [{ id: "s", classId: "SceneLayerActorSwitcher", components: [], properties: {
-      sceneLayerActors: [{ classId: "Hero", defaults: { Weapon: now } }] } }] });
+      sceneLayerActors: [{ classId: "Hero", defaults: { $Weapon: now } }] } }] });
     for (const [type, kind] of [["Structure", "structure"], ["DataDefinition", "dataDefinition"]] as const) {
       const fields = (defaultValue: unknown) => ({ kind, fields: [{ id: "f", name: "F", ...REF, defaultValue }] });
       expect(read(type, fields(stored))).toEqual(fields(now));

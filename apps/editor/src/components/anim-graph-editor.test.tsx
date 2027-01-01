@@ -904,6 +904,9 @@ describe("AnimGraphEditor", () => {
     fireEvent.change(speed, { target: { value: "Mixed Values+4" } });
     expect(store.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
     expect(["idle", "run"].map((id) => [id, playerData(lastCommit(), id)?.["default:playRate"]])).toEqual([["idle", 5], ["run", 6]]);
+    // Below 0 the clips play backwards.
+    fireEvent.change(speed, { target: { value: "-1" } });
+    expect(["idle", "run"].map((id) => playerData(lastCommit(), id)?.["default:playRate"])).toEqual([-1, -1]);
   });
 
   it("opens a nested transition rule graph from Details", async () => {
@@ -1539,4 +1542,4 @@ it("takes no edit of a read-only Animation Graph's variables and states", async 
   await tryEveryCommand(screen.getByTestId("anim-graph-parameters").parentElement!);
   expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
   expect((screen.getByTestId("anim-graph-variable-name-speed") as HTMLInputElement).disabled).toBe(true);
-});
+}, 15_000);

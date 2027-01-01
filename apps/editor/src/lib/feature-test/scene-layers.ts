@@ -865,12 +865,13 @@ function addForms(refs: LayerRefs, add: AddActor): void {
   });
   const toggles = "ft-ui-toggle-row";
   add(layerActor(toggles, "Toggle Row", [
-    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 246, height: 30, gap: 21 }),
+    ui(`${toggles}-box`, "2DHorizontalBoxComponent", { width: 246, height: 30, gap: 15 }),
   ], { parentId: column }));
   control("ft-ui-checkbox", "Checkbox", "2DCheckboxComponent", { width: 30, checked: true }, toggles);
   control("ft-ui-radio-low", "Radio Low", "2DRadioButtonComponent", { width: 30, group: "quality", checked: true }, toggles);
   control("ft-ui-radio-high", "Radio High", "2DRadioButtonComponent", { width: 30, group: "quality" }, toggles);
   control("ft-ui-toggle", "Toggle", "2DToggleComponent", { width: 60, checked: true }, toggles);
+  control("ft-ui-checkbox-disabled", "Disabled Checkbox", "2DCheckboxComponent", { width: 30, checked: true, enabled: false, disabledMaterialGuid: refs.buttonStates.disabled }, toggles);
   add(classInstance(refs.classes.textField, "ft-ui-text-input", "Text Input", { parentId: column }));
   control("ft-ui-numeric-input", "Numeric Input", "2DNumericInputComponent", {
     width: 246,
@@ -1138,21 +1139,27 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
 /**
  * 2D Button state Materials: in a content-sized row, a button with a solid colour Material per state (Normal, Hovered,
  * Pressed, Disabled, Focused) hugging its label, and the same button with Is Enabled off, which draws Disabled and
- * takes no clicks or focus.
+ * takes no clicks or focus, nor does the Checkbox it holds, which is on and shows its own Disabled Material.
  */
 function addButtonStates(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-button-states";
   const row = "ft-ui-button-states";
   add(layerActor(row, "Button States Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 12 }),
-  ], { position: [-480, -135], folderId }));
+  ], { position: [-466, -135], folderId }));
   const materials = Object.fromEntries(OVERLAY_BUTTON_STATES.map((state) => [OVERLAY_BUTTON_MATERIAL_KEYS[state], refs.buttonStates[state]]));
   const button = (id: string, name: string, label: string, enabled: boolean) => {
     add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled, layoutContainer: padding4(8) })], { parentId: row }),
       layoutSlot: { verticalAlignment: "center" } });
+    // The Checkbox stands beside the label, in a row that the button holds.
+    const content = enabled ? id : `${id}-content`;
+    if (!enabled) {
+      add(layerActor(content, `${name} Content`, [ui(`${content}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 8 })], { parentId: id }));
+      add(layerActor(`${id}-checkbox`, `${name} Checkbox`, [ui(`${id}-checkbox-box`, "2DCheckboxComponent", { width: 18, height: 18, checked: true, disabledMaterialGuid: refs.buttonStates.disabled })], { parentId: content }));
+    }
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { alignment: "center" })),
-    ], { parentId: id }));
+    ], { parentId: content }));
   };
   button(`${row}-live`, "State Button", "Hover, Press, Focus", true);
   button(`${row}-disabled`, "Disabled Button", "Disabled", false);

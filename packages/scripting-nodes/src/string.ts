@@ -1,5 +1,7 @@
 import {
+  anyInputText,
   pin,
+  type CodegenContext,
   type NodeDefinition,
   STRING,
   INT,
@@ -95,10 +97,7 @@ function isFormatWired(properties: Record<string, unknown>): boolean {
   return properties.formatWired === true;
 }
 
-function formatStringCodegen(ctx: {
-  input: (pinName: string) => string;
-  node: { properties: Record<string, unknown> };
-}): Record<string, string> {
+function formatStringCodegen(ctx: Pick<CodegenContext, "hoist" | "input" | "inputType" | "node">): Record<string, string> {
   if (isFormatWired(ctx.node.properties)) {
     return { out: `String(${ctx.input("format")})` };
   }
@@ -108,8 +107,7 @@ function formatStringCodegen(ctx: {
   );
   if (tokens.length === 0) return { out: '""' };
   const names = parseFormatPlaceholders(format);
-  const arg = (name: string) =>
-    `ctx.formatValue(${ctx.input(formatArgPinId(name))})`;
+  const arg = (name: string) => anyInputText(ctx, formatArgPinId(name));
   const argTokens = tokens.filter((token) => token.kind === "arg").length;
   if (argTokens === names.length) {
     // Every placeholder appears once: concatenate the formatted values in place.

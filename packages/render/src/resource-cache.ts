@@ -2,7 +2,7 @@ import { installedAssetHeader, installedEnvironmentInfo, environmentTextureConta
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Scene } from "@babylonjs/core/scene";
-import type { MaterialTextureFilter } from "@haptic/shader-graph";
+import type { MaterialTextureRead } from "@haptic/shader-graph";
 import { CubeTexture, type ICubeTextureCreationOptions } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -36,6 +36,11 @@ export interface TextureSamplingOptions {
    * texture cannot be a framebuffer's attachment, so reading one back fails without an error and gives zeros.
    */
   readable?: boolean;
+  /**
+   * Uploads the image as colors (an sRGB format): the GPU makes each texel linear before it blends texels and mip levels,
+   * and the shader does not. Only where `colorUpload` allows it; an upload of its own beside one of the plain numbers.
+   */
+  color?: boolean;
 }
 
 interface CacheEntry {
@@ -224,7 +229,8 @@ function textureSourceSize(bytes: Uint8Array): TextureSourceSize | null {
   return ktx2 ?? sniffImageSize(bytes);
 }
 
-function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
+/** The container of a cube's bytes; null for a picture's. */
+export function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
   if (bytes instanceof Uint8Array) return environmentTextureContainer(bytes);
   if (bytes.type === "application/vnd.babylon.env") return "env";
   if (bytes.type === "image/vnd-ms.dds") return "dds";
@@ -246,7 +252,20 @@ function uploadSamplingKey(options: TextureSamplingOptions = {}): string {
     options.invertY === false ? "0" : "1",
     options.isCube ? "1" : "0",
     options.readable ? "1" : "0",
+    options.color ? "1" : "0",
   ].join(":");
+}
+
+/**
+ * `options` with `color` only where the device and the upload can take it and it changes something. A cube and pixels to
+ * be read back keep the plain numbers. So does an image that is never blended (nearest texels, no mip levels): it looks
+ * the same either way, and its Color, Data and 2D uses share one upload. A block format without an sRGB twin on the
+ * device loses it as it uploads (Babylon clears `_useSRGBBuffer`), and the shader decodes it as before.
+ */
+function colorUpload(engine: AbstractEngine, options: TextureSamplingOptions): TextureSamplingOptions {
+  if (!options.color) return options;
+  const blends = !options.noMipmap || options.samplingMode !== Texture.NEAREST_SAMPLINGMODE;
+  return blends && engine.getCaps().supportSRGBBuffers && !options.isCube && !options.readable ? options : { ...options, color: false };
 }
 
 function samplingKey(options: TextureSamplingOptions = {}): string {
@@ -430,7 +449,7 @@ export class ResourceCache {
     options: TextureSamplingOptions = {},
   ): boolean {
     const normalized = {
-      ...options,
+      ...colorUpload(engine, options),
       anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)),
     };
     const existing = cache.entries.get(`${assetGuid}\0${contentKey(bytes)}`);
@@ -450,7 +469,7 @@ export class ResourceCache {
   /** A lease owns one exact generation. Reading its resource never acquires again. */
   acquireTexture(assetGuid: string, engine: AbstractEngine, bytes: Uint8Array | Blob,
     options: TextureSamplingOptions = {}): ResourceLease<Texture | CubeTexture> {
-    options = { ...options, anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
+    options = { ...colorUpload(engine, options), anisotropicFilteringLevel: Math.max(1, Math.min(options.anisotropicFilteringLevel ?? 4, engine.getCaps().maxAnisotropy ?? 4)) };
     const lease = this.lease(this.prepareTexture(assetGuid, engine, bytes, options));
     return { ...lease, key: `${lease.key}\0${samplingKey(options)}` };
   }
@@ -848,7 +867,7 @@ export class ResourceCache {
               options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE,
               Constants.TEXTURETYPE_UNSIGNED_BYTE,
               undefined,
-              false,
+              options.color === true,
             );
             rawTex.name = blobUrl;
             rawTex.url = blobUrl;
@@ -858,7 +877,7 @@ export class ResourceCache {
           noMipmap: options.noMipmap ?? false,
           invertY: options.invertY !== false && !flipV,
           samplingMode: options.samplingMode ?? Texture.TRILINEAR_SAMPLINGMODE,
-          useSRGBBuffer: false,
+          useSRGBBuffer: options.color === true,
           mimeType: ktx2.mimeType,
           forcedExtension: ktx2.forcedExtension,
           ...(options.readable ? { loaderOptions: { forceRGBA: true } } : {}),
@@ -1300,9 +1319,15 @@ export const MATERIAL_TEXTURE_SAMPLING: TextureSamplingOptions = {
   invertY: false,
 };
 
-/** A Material's sampling of a texture for a Texture Sample's Filter: Nearest is pixel art's, without the flip. */
-export function materialTextureSampling(filter?: MaterialTextureFilter): TextureSamplingOptions | undefined {
-  return filter === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
+/** As the Scene's environment takes its cube, so both share one upload. */
+const CUBE_TEXTURE_SAMPLING: TextureSamplingOptions = { isCube: true };
+
+/** A Material's sampling of a texture for how it reads it: Nearest is pixel art's, without the flip, and a cube a cube's. */
+export function materialTextureSampling(read?: MaterialTextureRead): TextureSamplingOptions | undefined {
+  if (read === "cube") return CUBE_TEXTURE_SAMPLING;
+  if (read === "linearColor") return { color: true };
+  if (read === "nearestColor") return { ...PIXEL_ART_TEXTURE_SAMPLING, color: true };
+  return read === "nearest" ? PIXEL_ART_TEXTURE_SAMPLING : undefined;
 }
 
 const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_ADDRESSMODE } as const;
@@ -1310,9 +1335,11 @@ const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_AD
 /**
  * `sampling` as a Material takes the Texture `guid`, with the settings of its asset: its wrap, no pixel art's nearest
  * texels under Smooth Filtering, and its Mipmaps, which a Linear sample has unless they are off and a Nearest one only
- * where they are on. Nearest ones then blend at a distance, as glTF's NEAREST with LINEAR_MIPMAP_LINEAR does.
+ * where they are on. Nearest ones then blend at a distance, as glTF's NEAREST with LINEAR_MIPMAP_LINEAR does. A cube has
+ * none of these settings.
  */
 export function assetTextureSampling(engine: AbstractEngine, guid: string, sampling?: TextureSamplingOptions): TextureSamplingOptions {
+  if (sampling?.isCube) return CUBE_TEXTURE_SAMPLING;
   const taken: TextureSamplingOptions = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
   const asset = textureSamplerOf(engine, guid);
   if (!asset) return taken;
@@ -1338,6 +1365,11 @@ export function assetTextureSampling(engine: AbstractEngine, guid: string, sampl
   return taken;
 }
 
+/**
+ * The Texture `assetGuid` for a Material, in the sampling its node asks for (`materialTextureSampling`): null where that
+ * is a cube and the asset a picture, or the other way round. The compiler gives a cube to Cube Texture Samples alone, so
+ * the lease passes for one of a `Texture` on its way there.
+ */
 export function acquireMaterialTexture(
   cache: TextureResources,
   assetGuid: string,
@@ -1345,42 +1377,43 @@ export function acquireMaterialTexture(
   bytes: Uint8Array | Blob,
   options: TextureSamplingOptions = {},
 ): ResourceLease<Texture> | null {
-  if (environmentContainer(bytes)) return null;
+  if ((environmentContainer(bytes) !== null) !== (options.isCube === true)) return null;
   const lease = cache.acquireTexture(
     assetGuid,
     engine,
     bytes,
     assetTextureSampling(engine, assetGuid, options),
   );
+  if (options.isCube) return lease as ResourceLease<BaseTexture> as ResourceLease<Texture>;
   if (lease.resource.isCube) { lease.release(); return null; }
   // The cache's own uploads are Textures; an injected cache (a preview's or a test's) may hand back anything.
   if (lease.resource instanceof Texture) {
     const texture = lease.resource;
     // Mip levels given later are part of what the cache holds for the texture, until it goes.
-    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture), assetGuid);
+    trackMaterialTexture(engine, texture, lease.ready, () => textureRequests.get(texture)?.cache.remeasureTexture(texture), assetGuid, options.color);
   }
   return lease as ResourceLease<Texture>;
 }
 
 /** One material generation owns its sampled textures; compiler callbacks only borrow. */
 export function materialTextureBindings(
-  acquire: ((guid: string, filter?: MaterialTextureFilter) => ResourceLease<Texture> | null) | undefined,
+  acquire: ((guid: string, read?: MaterialTextureRead) => ResourceLease<Texture> | null) | undefined,
   identity?: (guid: string) => string | undefined,
 ) {
   const leases = new Map<string, ResourceLease<Texture>>();
-  const bindingKey = (guid: string, filter?: MaterialTextureFilter) => `${guid}\0${identity?.(guid) ?? ""}\0${filter ?? "linear"}`;
+  const bindingKey = (guid: string, read?: MaterialTextureRead) => `${guid}\0${identity?.(guid) ?? ""}\0${read ?? "linear"}`;
   return {
-    resolve(guid: string, filter?: MaterialTextureFilter): Texture | null {
-      const key = bindingKey(guid, filter);
+    resolve(guid: string, read?: MaterialTextureRead): Texture | null {
+      const key = bindingKey(guid, read);
       const current = leases.get(key);
       if (current && !isDisposedGpuTexture(current.resource)) return current.resource;
-      const next = acquire?.(guid, filter);
+      const next = acquire?.(guid, read);
       if (!next) return null;
       leases.set(key, next);
       current?.release();
       return next.resource;
     },
-    ready(guid: string, filter?: MaterialTextureFilter) { return leases.get(bindingKey(guid, filter))?.ready; },
+    ready(guid: string, read?: MaterialTextureRead) { return leases.get(bindingKey(guid, read))?.ready; },
     prune(textures: readonly BaseTexture[]) {
       const used = new Set(textures);
       const generations = new Set(textures.flatMap((texture) => {

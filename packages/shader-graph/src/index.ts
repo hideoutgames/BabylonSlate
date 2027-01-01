@@ -1,6 +1,11 @@
 export {
   MATERIAL_CATALOG,
   materialNodeDefinition,
+  materialNodeNeedsSeeThrough,
+  materialNodeHandsTextureOn,
+  materialNodeSamplesTexture,
+  PER_INSTANCE_RANDOM_TYPE,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   type MaterialCapability,
   parseMaterialDomain,
@@ -45,7 +50,9 @@ export {
   type MaterialOperation,
   type MaterialOperationSource,
   type MaterialTextureBinding,
-  type MaterialTextureFilter,
+  MATERIAL_COLOR_TEXTURE_PIN,
+  materialTextureReads,
+  type MaterialTextureRead,
 } from "./lower";
 export { lowerMaterialDocumentCached } from "./lower-cache";
 export { createWaterMaterialDocument } from "./water-materials";
@@ -79,6 +86,8 @@ export {
 } from "./pin-defaults";
 export {
   componentCount,
+  isMaterialTextureType,
+  isNumericType,
   materialTypeLabel,
   type MaterialConversion,
   type MaterialNumericType,
@@ -104,7 +113,7 @@ export {
   type MaterialPreviewState,
   type MaterialPreviewStatus,
 } from "./preview-state";
-export { isMaterialParameterNode, isPerInstanceParameter, materialParameterName, validateMaterialParameterNames } from "./parameters";
+export { isMaterialParameterNode, isMaterialTextureParameter, isPerInstanceParameter, materialParameterKind, materialParameterName, validateMaterialParameterNames } from "./parameters";
 export {
   canConvertMaterialConstantToParameter,
   canConvertMaterialParameterToConstant,
@@ -137,10 +146,15 @@ export {
 export { customGlslInterface, customGlslInterfaceError, newCustomGlslProperties, type CustomGlslPin } from "./custom-glsl";
 export { materialGradientStops, type MaterialGradientStop } from "./gradient";
 export * from "./vector-mask";
+export * from "./static-switch";
+export * from "./space-transform";
+export * from "./noise-settings";
 export * from "./global-parameter";
 
 export { ignoredMaterialOutputPins } from "./output-pin-use";
-export { buildMaterialParameterCatalog, materialParameterDefaults } from "./material-parameter-catalog";
+export { ATTRIBUTE_BLENDS, attributeBlend, BLEND_ATTRIBUTES_TYPE, MATERIAL_ATTRIBUTES, takesMaterialAttributes, usesMaterialAttributes, type AttributeBlend } from "./material-attributes";
+export { setUseMaterialAttributes } from "./use-material-attributes";
+export { buildMaterialParameterCatalog, materialParameterDefaults, materialGraphParameters } from "./material-parameter-catalog";
 export { convertGlslToMaterial, type GlslToMaterialOptions, type GlslToMaterialResult } from "./glsl-to-material";
 export {
   MATERIAL_INSTANCE_MAX_DEPTH,
@@ -152,6 +166,7 @@ export {
   normalizeMaterialInstanceDocument,
   resolveMaterialInstance,
   type MaterialInstanceDocument,
+  type MaterialInstanceOverride,
   type MaterialInstanceResolution,
   type MaterialSource,
 } from "./material-instance";

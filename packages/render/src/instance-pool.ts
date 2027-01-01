@@ -20,6 +20,7 @@ import { hasDrawn } from "./reveal-pending";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { handOverNode } from "./node-handover";
+import { ObjectMarks } from "./object-table";
 
 /**
  * Automatic instancing: a per-Scene pool of hidden source meshes whose regular instances draw actors that share a
@@ -189,12 +190,12 @@ export function groupReflectionProbe(mesh: AbstractMesh): string | null | undefi
 }
 
 /** Whether `mesh` is a pool group's hidden source. */
-export function isInstancePoolSource(mesh: Mesh): boolean {
-  return sources.has(mesh);
+export function isInstancePoolSource(mesh: AbstractMesh): boolean {
+  return sources.has(mesh as Mesh);
 }
 
 /** Meshes outside the pool that cast no shadows (`setMeshShadowFlags`). */
-const nonCasters = new WeakSet<AbstractMesh>();
+const nonCasters = new ObjectMarks<AbstractMesh>();
 
 /**
  * Whether the geometry pass marks `mesh`'s pixels as a shadow caster's, which Screen-Space Shadows march over: a pool
@@ -216,7 +217,7 @@ export class SceneInstancePool {
   private rekeys = 0;
   private sourceCount = 0;
   /** What passes draw with of another group's until their own Effect is linked (`drawWithVariantsOf`). */
-  private lent: Array<{ wrapper: DrawWrapper; effect: Effect }> = [];
+  private readonly lent: Array<{ wrapper: DrawWrapper; effect: Effect }> = [];
   private returning: Observer<Scene> | null = null;
 
   constructor(scene: Scene) {
@@ -297,12 +298,15 @@ export class SceneInstancePool {
    * defines are settled then. A wrapper disposed meanwhile has let go of it itself.
    */
   private returnLent(): void {
-    this.lent = this.lent.filter(({ wrapper, effect }) => {
-      if (wrapper.effect === effect && (wrapper.defines as MaterialDefines | null)?.isDirty !== false) return true;
-      if (wrapper.effect) effect.dispose();
-      return false;
-    });
-    if (this.lent.length) return;
+    // In place: a pass that does not draw, such as a Mirror's out of view, stays for as long as that lasts.
+    let kept = 0;
+    for (let index = 0; index < this.lent.length; index++) {
+      const held = this.lent[index]!, { wrapper, effect } = held;
+      if (wrapper.effect === effect && (wrapper.defines as MaterialDefines | null)?.isDirty !== false) this.lent[kept++] = held;
+      else if (wrapper.effect) effect.dispose();
+    }
+    this.lent.length = kept;
+    if (kept) return;
     this.scene.onAfterRenderObservable.remove(this.returning);
     this.returning = null;
   }

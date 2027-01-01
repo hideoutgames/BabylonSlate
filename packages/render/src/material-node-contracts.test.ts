@@ -1,4 +1,4 @@
-import { setSceneGameTimePaused } from "./scene-game-time";
+import { setSceneGameTimePaused, setSceneGameTimeRate } from "./scene-game-time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { AddBlock } from "@babylonjs/core/Materials/Node/Blocks/addBlock";
@@ -266,13 +266,13 @@ describe("material node contracts", () => {
     expect(block.colorSteps[1]!.color.r).toBeCloseTo(1, 6);
     expect(block.colorSteps[1]!.color.g).toBe(0);
   });
-  it.each(["noise.perlin", "noise.worley"])("feeds an unwired %s the mesh UV, so it shows a pattern instead of one flat value", async (type) => {
+  it.each([["noise.perlin", "out", "seed"], ["noise.worley", "f1", "seed"], ["noise.levels", "out", "position"], ["noise.vector", "xyz", "position"]])("feeds an unwired %s the mesh UV, so it shows a pattern instead of one flat value", async (type, output, pin) => {
     const doc = createDefaultMaterialDocument();
     node(doc, "noise", type);
-    wire(doc, "noise", type === "noise.perlin" ? "out" : "f1", "output", "emissive");
+    wire(doc, "noise", output, "output", "emissive");
     const result = await compile(doc);
     const noise = result.material.getBlockByName(nodeBlockName(doc, "noise"))!;
-    const seed = noise.getInputByName("seed")!.connectedPoint!.ownerBlock as VectorMergerBlock;
+    const seed = noise.getInputByName(pin)!.connectedPoint!.ownerBlock as VectorMergerBlock;
     expect(seed).toBeInstanceOf(VectorMergerBlock);
     // The compiler wired its UV into the pair of channels the noise reads.
     expect(seed.xyIn.isConnected).toBe(true);
@@ -542,6 +542,15 @@ describe("material node contracts", () => {
     clock.mockReturnValue(engine.startTime + 11500);
     scene.render();
     expect(scalar(time) - frozen).toBeCloseTo(0.25);
+    // The game's speed: at a quarter for 2 s, held for 5 s, then twice as fast for 1 s, each from where Time stood.
+    let last = scalar(time), real = 11500;
+    for (const [rate, milliseconds, gone] of [[0.25, 2000, 0.5], [0, 5000, 0], [2, 1000, 2], [1, 500, 0.5]] as const) {
+      setSceneGameTimeRate(scene, rate);
+      clock.mockReturnValue(engine.startTime + (real += milliseconds));
+      scene.render();
+      expect(scalar(time) - last, `at ${rate}`).toBeCloseTo(gone);
+      last = scalar(time);
+    }
   });
   it.each(["a", "b"])("compiles animated normal displacement with Time on Multiply %s", async (timePin) => {
     const doc = createDefaultMaterialDocument();
@@ -684,7 +693,9 @@ describe("material node contracts", () => {
         // Screen Position reads too, to count its rows from the top.
         expect(shaders.includes("dFdx(")).toBe(pin === "elementSize" || pin === "elementPosition");
         expect(/uniform vec2 \w*screenSize/.test(shaders)).toBe(pin === "screenSize" || pin === "screenUv" || pin === "screenPosition");
-        expect(shaders.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
+        // A draw batch's clip reads the pixel too, under the batch's define alone (`DrawBatchClipBlock`).
+        const own = shaders.replace(/#ifdef HAPTIC_BATCH\n[^#]*#endif/g, "");
+        expect(own.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
       },
     );
     it.each([

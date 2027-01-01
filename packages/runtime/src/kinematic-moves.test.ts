@@ -45,6 +45,13 @@ async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScri
   return { runtime, place, asleep, run: (seconds: number, each: () => void = () => {}) => { for (let i = 0; i < seconds * fps; i++) { runtime.frame(1 / fps); each(); } } };
 }
 
+/** The speed of a body that a script moves at `speed`. At 144 frames a second a step has two or three frames' way in turn. */
+function expectSpeed(actual: number, speed: number, fps: number): void {
+  const ways = fps === 144 ? [2, 3].map((frames) => (speed * frames * 60) / fps) : [speed];
+  const off = Math.min(...ways.map((way) => Math.abs(actual - way)));
+  expect(off, `${actual} m a second, not ${ways.join(" or ")}`).toBeLessThan(0.05);
+}
+
 describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s", (kind) => {
   const crateOn = () => block("crate", kind, [0, 0.36], "dynamic", [0.25, 0.25]);
   /** A trigger on a Static actor of its own, attached to `parentId`. */
@@ -68,7 +75,7 @@ describe.each(["3d", "2d"] as const)("a Kinematic body moved by a script in %s",
       game.run(1.5, () => gaps.push(game.place("crate").y - game.place("lift").y - 0.35 * M));
       expect(game.place("lift").y).toBeGreaterThan(4 * M);
       // It has a speed of its own while it moves.
-      expect(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.y / M).toBeCloseTo(3, fps === 144 ? -1 : 1);
+      expectSpeed(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.y / M, 3, fps);
       // It stays on it, to what a step more or less in a frame is worth.
       expect(Math.min(...gaps)).toBeGreaterThan(-0.05 * M);
       expect(Math.max(...gaps)).toBeLessThan(0.05 * M);
@@ -340,8 +347,7 @@ export function onPhysicsTick(ctx) { globalThis.__seen.push(ctx.self.transform.p
       const held = game.runtime.getPhysicsSync()!.actorBodyVelocity("crate")!.linear.x;
       game.run(0.2);
       const from = game.place("crate"), { linear } = game.runtime.getPhysicsSync()!.actorBodyVelocity("crate")!;
-      // At 144 a step has two or three frames' way in turn.
-      expect([held / M, linear.x / M].map(Math.round)).toEqual(fps === 144 ? [expect.closeTo(3, -1), expect.closeTo(3, -1)] : [3, 3]);
+      for (const speed of [held, linear.x]) expectSpeed(speed / M, 3, fps);
       game.run(0.5);
       expect(game.place("crate").x - from.x).toBeCloseTo(linear.x / 2, -1);
       expect(from.y - game.place("crate").y).toBeGreaterThan(M);
@@ -535,7 +541,7 @@ describe.each([
       game.run(0.25);
       const gaps: number[] = [];
       game.run(1.5, () => gaps.push(game.place("crate").y - game.place("lift").y - 0.35 * M));
-      expect(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.y / M).toBeCloseTo(3, fps === 144 ? -1 : 1);
+      expectSpeed(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.y / M, 3, fps);
       // At 144 the steps get two or three frames' way in turn, and what stands on it hops a little.
       expect(Math.min(...gaps)).toBeGreaterThan(-0.05 * M);
       expect(Math.max(...gaps)).toBeLessThan((fps === 144 ? 0.08 : 0.05) * M);

@@ -26,4 +26,4 @@ Runs Loop Body once for every element of an array.
 
 - Elements are visited in order. An empty or missing array skips Loop Body and runs **Completed**.
 - The loop visits the items the array held when it started: an array node in Loop Body that changes the variable, such as [Append Array Item](append-array-item.md) or [Remove Array Item](remove-array-item.md), does not change what is visited, and the variable keeps the change. See [Arrays and maps](../variables.md#loops-over-a-container-you-change).
-- Connect [**Break**](break.md) inside Loop Body to leave the loop early. **Completed** then runs.
+- Connect [**Break**](break.md) inside Loop Body to leave the loop early, after the pass that is running. **Completed** then runs.

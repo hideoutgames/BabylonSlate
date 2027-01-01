@@ -135,6 +135,11 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     this.host.destroyActor(effect.actor);
   }
 
+  /** Whether the actor is a spawned effect, which detaches from a departing parent and ends by itself (`departed`). */
+  isEffect(actor: Actor): boolean {
+    return this.effects.some((effect) => effect.actor === actor);
+  }
+
   retireActor(actor: Actor): void {
     this.departed(actor);
   }

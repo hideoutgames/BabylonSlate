@@ -139,6 +139,7 @@ import { useExtensionAssetTypes } from "./use-extension-asset-types";
 const noMenuContext = () => ({});
 import { useDiagnosticResultsStore } from "../context/diagnostic-results-context";
 import { useMaterialRenderControl } from "../context/material-render-control-context";
+import { RestartToolsButton } from "./restart-tools-button";
 import {
   playChromeLaunchAriaLabel,
   playChromeLaunchLabel,
@@ -396,6 +397,7 @@ export function EditorChromeBar({
     playing,
     preparing,
     canPlay,
+    startupSceneAdvice,
     sceneViewportLoading,
     previewBuild,
     setPreviewBuild,
@@ -1104,6 +1106,7 @@ export function EditorChromeBar({
             </ActionFeedbackButton>
             </ToolbarOverflowItem>
           ) : null}
+          <RestartToolsButton />
         </ToolbarOverflowTrack>
 
         <ToolbarOverflowTrack className="editor-global-toolbar-center">
@@ -1179,7 +1182,7 @@ export function EditorChromeBar({
                         : !canPlay
                         ? playFromScene && !previewBuild
                           ? "Open a scene to play"
-                          : "Set Startup Scene in Project Settings."
+                          : startupSceneAdvice
                         : sceneViewportLoading
                           ? "Wait for the scene to finish loading"
                           : undefined

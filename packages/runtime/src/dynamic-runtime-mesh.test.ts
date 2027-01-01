@@ -21,15 +21,15 @@ describe("dynamic runtime mesh component", () => {
         source: `
           export function Create(ctx) {
             const mesh = ctx.addComponent(ctx.self, "DynamicRuntimeMeshComponent");
-            ctx.setVariable("mesh", mesh);
-            ctx.setVariable("created", ctx.callComponentFunction(mesh, "setDynamicMeshGeometry", { positions: [0,0,0, 1,0,0, 0,1,0], indices: [0,1,2] }).success);
+            ctx.$setVariable("mesh", mesh);
+            ctx.$setVariable("created", ctx.callComponentFunction(mesh, "setDynamicMeshGeometry", { positions: [0,0,0, 1,0,0, 0,1,0], indices: [0,1,2] }).success);
           }
           export function Edit(ctx) {
-            const mesh = ctx.getVariable("mesh");
+            const mesh = ctx.$getVariable("mesh");
             ctx.callComponentFunction(mesh, "updateDynamicMeshVertices", { firstVertex: 1, positions: [2,0,0] });
             ctx.callComponentFunction(mesh, "updateDynamicMeshVertices", { firstVertex: 2, positions: [0,2,0] });
           }
-          export function Material(ctx) { ctx.setVariableOn(ctx.getVariable("mesh"), "materialGuid", "surface"); }
+          export function Material(ctx) { ctx.$setVariableOn(ctx.$getVariable("mesh"), "materialGuid", "surface"); }
           export function WrongTarget(ctx) { ctx.callComponentFunction(ctx.self, "clearDynamicMeshGeometry", {}); }
         ` }]);
       runtime.realizePlayWorld(); runtime.start();

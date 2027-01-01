@@ -4,6 +4,8 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { isPoolMember, materialIneligibility, sceneInstancePool } from "./instance-pool";
+import { ObjectTable } from "./object-table";
+import { drawAmongCutouts } from "./sorted-cutouts";
 
 /**
  * Visuals drawn through the instance pool: a slot root or named part stays a `Mesh` without geometry, and its drawn
@@ -11,9 +13,9 @@ import { isPoolMember, materialIneligibility, sceneInstancePool } from "./instan
  * goes through here, so the leaf moves to the group that draws it, or leaves the pool when no group can.
  */
 
-const leaves = new WeakMap<AbstractMesh, InstancedMesh>();
+const leaves = new ObjectTable<AbstractMesh, InstancedMesh>();
 /** The mesh of its own that draws a root whose leaf left the pool. */
-const ownLeaves = new WeakMap<AbstractMesh, Mesh>();
+const ownLeaves = new ObjectTable<AbstractMesh, Mesh>();
 
 /** Records `leaf` as the pooled drawn leaf of `root`. */
 export function attachPooledLeaf(root: Mesh, leaf: InstancedMesh): void {
@@ -115,6 +117,7 @@ export function sortPooledLeaf(root: AbstractMesh): void {
   const metadata = root.metadata as { sortingGroupId?: string; sortingLayerKey?: number } | null;
   leaf.alphaIndex = root.alphaIndex;
   leaf.metadata = { ...(leaf.metadata as object | null), sortingGroupId: metadata?.sortingGroupId, sortingLayerKey: metadata?.sortingLayerKey ?? 0 };
+  drawAmongCutouts(leaf);
   sceneInstancePool(root.getScene()).update(leaf, {
     renderingGroupId: root.renderingGroupId,
     sortKey: `${root.alphaIndex}|${metadata?.sortingGroupId ?? ""}|${metadata?.sortingLayerKey ?? 0}`,

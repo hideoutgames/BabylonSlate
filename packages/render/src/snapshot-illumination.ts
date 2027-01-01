@@ -58,6 +58,15 @@ export function setActorIllumination(root: Mesh, helpers: ComponentIllumination[
 
 export const PLAY_FREE_CAM_NAME = "playFreeCam";
 
+/** The possessed slot's camera: its chosen Camera component's while it has one, else its first. */
+export function possessedCameraOf(binding: SnapshotSceneBinding): Camera | undefined {
+  const slotId = binding.possessedCameraSlotId, componentId = binding.possessedCameraComponentId;
+  if (slotId === null) return undefined;
+  const root = componentId === undefined ? undefined : binding.meshes.get(slotId);
+  const chosen = root && actorIllumination.get(root)?.find((helper) => helper.camera && helper.componentId === componentId)?.camera;
+  return chosen ?? binding.cameras.get(slotId);
+}
+
 /**
  * The game listener/camera, independent of a viewport-owned free camera: the
  * possessed camera slot's camera, else the main Scene's Layer Camera
@@ -66,8 +75,7 @@ export const PLAY_FREE_CAM_NAME = "playFreeCam";
  */
 export function resolvePlayGameCamera(scene: Scene, binding: SnapshotSceneBinding): Camera | null {
   const own = (camera: Camera | null | undefined) => camera && !camera.isDisposed() && camera.getScene() === scene ? camera : null;
-  const possessed = binding.possessedCameraSlotId !== null ? binding.cameras.get(binding.possessedCameraSlotId) : undefined;
-  return own(possessed) ?? own(binding.layerCamera) ?? scene.getCameraByName("camera");
+  return own(possessedCameraOf(binding)) ?? own(binding.layerCamera) ?? scene.getCameraByName("camera");
 }
 
 export function refreshPlayActiveCamera(
@@ -106,13 +114,15 @@ export function applyPlayLightProperties(light: Light, properties: AuthoredLight
     shadows.requestSync();
 }
 
-/** View through `slotId`'s camera; null returns the view to the Layer Camera. */
+/** View through `slotId`'s camera, or its Camera component `componentId`; a null slot returns the view to the Layer Camera. */
 export function applyPossessCamera(
   scene: Scene,
   binding: SnapshotSceneBinding,
   slotId: number | null,
+  componentId?: string,
 ): void {
   binding.possessedCameraSlotId = slotId;
+  binding.possessedCameraComponentId = componentId;
   refreshPlayActiveCamera(scene, binding);
 }
 

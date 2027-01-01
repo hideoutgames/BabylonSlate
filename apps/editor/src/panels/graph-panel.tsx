@@ -179,8 +179,8 @@ export function GraphPanel(
   // A Scene or Scene Layer edits its embedded script as `Scene:<guid>` / `SceneLayer:<guid>`.
   const { classId, parentClass } = logicGraphHostClass(doc?.ref.kind, doc?.ref.path, indexed, classIdForGraphPath);
   const embeddedScript = embeddedScriptHost(doc?.ref.kind, indexed);
-  /** The asset a Scene or Scene Layer script is named by; a Class goes by its class id. */
-  const scriptName = embeddedScript?.className;
+  /** The name a watch or a breakpoint gives this script: its asset's. */
+  const scriptName = embeddedScript?.className ?? indexed?.header.name;
   const {
     parentOf,
     otherClassGraphs,
@@ -1108,6 +1108,7 @@ export function GraphPanel(
     storedEdges: (activeFunctionId ? graphContent?.functionGraphs?.[activeFunctionId] : graphContent)?.edges,
     commit: commitCanvasGraph,
     hierarchy,
+    enums: typeAssets.enums,
     refreshNodes,
   });
   // A wire of another type onto a Make Array or Make Map holding values asks before retyping it.

@@ -81,6 +81,12 @@ describe("Save Games linked to a Data Definition", () => {
     expect(resolved.skipped).toEqual([{ name: "Squad", reason: "Its Structure is missing or holds object references." }]);
   });
 
+  it.each(["constructor", "prototype", "__proto__"])("takes a field called %s, as the game saves one", (name) => {
+    const resolved = resolveSaveGameDefinition(linked, dataDefinition([{ id: "odd-id", name, typeId: "int", defaultValue: 4 }]));
+    expect(resolved.skipped).toEqual([]);
+    expect(resolved.definition.fields).toEqual([{ id: "odd-id", name, type: "int", defaultValue: 4 }]);
+  });
+
   it("follows Data Definition edits without changing field identity", () => {
     const renamed = fields.map((field) => field.id === "coins-id" ? { ...field, name: "Gold", typeId: "float" } : field);
     expect(resolveSaveGameDefinition(linked, dataDefinition(renamed)).definition.fields[0]).toEqual({ id: "coins-id", name: "Gold", type: "float", defaultValue: 50 });

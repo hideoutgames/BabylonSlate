@@ -2,6 +2,7 @@ import { humanizePropertyLabel, normalizePaletteColorValue, normalizeTag, normal
 import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry, UnboxedVector } from "./node-registry";
 import { pinRejectsStoredDefault, readPinDefaultForPin } from "./pin-defaults";
+import { storedValueLiteral, type DefaultSchemas } from "./type-default-literal";
 import { defaultValueLiteral, type PinType } from "./types";
 import { graphNodeTitle } from "./variable-references";
 
@@ -171,65 +172,47 @@ const IMMUTABLE_OBJECT_PIN_KINDS = new Set<PinType["kind"]>([
   "vec2", "vec3", "vec4", "rotator", "quat", "color", "paletteColor", "transform", "boxedWildcard",
 ]);
 
-/** Immutable deep-freeze literal text for pooling non-primitive value defaults. */
-export function frozenLiteralText(type: PinType, literal: string): string {
-  if (type.kind === "transform") {
+/** A Transform's or Tag Container's literal with the parts a stored one lacks. */
+function completeLiteral(type: PinType, literal: string): string {
+  const read = (): Record<string, unknown> => {
     try {
-      const parsed = JSON.parse(literal) as {
-        position?: unknown;
-        rotation?: unknown;
-        scale?: unknown;
-      };
-      if (parsed && typeof parsed === "object") {
-        const pos = parsed.position ?? { x: 0, y: 0, z: 0 };
-        const rot = parsed.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
-        const scale = parsed.scale ?? { x: 1, y: 1, z: 1 };
-        return `{ position: Object.freeze(${JSON.stringify(pos)}), rotation: Object.freeze(${JSON.stringify(rot)}), scale: Object.freeze(${JSON.stringify(scale)}) }`;
-      }
+      return (JSON.parse(literal) as Record<string, unknown> | null) ?? {};
     } catch {
-      // Fall back to default transform literal.
+      return {};
     }
-    return "{ position: Object.freeze({ x: 0, y: 0, z: 0 }), rotation: Object.freeze({ x: 0, y: 0, z: 0, w: 1 }), scale: Object.freeze({ x: 1, y: 1, z: 1 }) }";
+  };
+  if (type.kind === "transform") {
+    const { position, rotation, scale } = read();
+    return JSON.stringify({ position: position ?? { x: 0, y: 0, z: 0 }, rotation: rotation ?? { x: 0, y: 0, z: 0, w: 1 }, scale: scale ?? { x: 1, y: 1, z: 1 } });
   }
   if (type.kind === "structRef" && type.guid === "engine:TagContainer") {
-    try {
-      const parsed = JSON.parse(literal) as { Tags?: unknown };
-      const tags = Array.isArray(parsed?.Tags) ? parsed.Tags : [];
-      return `{ Tags: Object.freeze(${JSON.stringify(tags)}) }`;
-    } catch {
-      return "{ Tags: Object.freeze([]) }";
-    }
+    const { Tags } = read();
+    return JSON.stringify({ Tags: Array.isArray(Tags) ? Tags : [] });
   }
   return literal;
 }
 
 function isObjectOrArrayLiteral(literal: string): boolean {
   const first = literal.trimStart()[0];
-  return first === "{" || first === "[";
+  return first === "{" || first === "[" || literal.startsWith("new Map(");
 }
 
 function shouldPoolLiteral(type: PinType, literal: string, allowMutableContainers: boolean): boolean {
   if (!isObjectOrArrayLiteral(literal)) return false;
   if (IMMUTABLE_OBJECT_PIN_KINDS.has(type.kind)) return true;
   if (type.kind === "structRef" && type.guid === "engine:TagContainer") return true;
-  if (allowMutableContainers && (type.kind === "array" || type.kind === "structRef")) return true;
-  return false;
+  return allowMutableContainers && (type.kind === "array" || type.kind === "map" || type.kind === "structRef");
 }
 
-/**
- * Default JS expression for `type`, using a module-top frozen constant or shared empty Map
- * sentinel for non-primitive types so entry preambles allocate nothing per tick.
- */
+/** Default JS expression for `type`, a module-top constant for non-primitive types so entry preambles allocate nothing per tick. */
 export function pooledDefaultValueLiteral(
   type: PinType,
   poolConstant: (literal: string) => string,
-  emptyMap?: () => string,
   allowMutableContainers = true,
 ): string {
-  if (type.kind === "map" && allowMutableContainers && emptyMap) return emptyMap();
   const literal = defaultValueLiteral(type);
   if (shouldPoolLiteral(type, literal, allowMutableContainers)) {
-    return poolConstant(frozenLiteralText(type, literal));
+    return poolConstant(completeLiteral(type, literal));
   }
   return literal;
 }
@@ -238,19 +221,16 @@ export function disconnectedPinLiteral(
   node: GraphNode,
   dataPin: GraphPin,
   registry: NodeRegistry,
-  fallbackLiteral?: string,
+  fallbackLiteral?: string | (() => string),
   poolConstant?: (literal: string) => string,
-  emptyMap?: () => string,
   allowMutableContainers = true,
+  schemas?: DefaultSchemas,
 ): string {
   if (catalogFlag(node, dataPin, registry, "selfWhenUnwired")) return "ctx.self";
   const maybePool = (literal: string): string => {
     if (!poolConstant) return literal;
-    if (dataPin.type.kind === "map" && allowMutableContainers && emptyMap && literal === "new Map()") {
-      return emptyMap();
-    }
     if (shouldPoolLiteral(dataPin.type, literal, allowMutableContainers)) {
-      return poolConstant(frozenLiteralText(dataPin.type, literal));
+      return poolConstant(completeLiteral(dataPin.type, literal));
     }
     return literal;
   };
@@ -263,13 +243,13 @@ export function disconnectedPinLiteral(
     if (dataPin.type.kind === "structRef" && dataPin.type.guid === "engine:TagContainer") {
       return maybePool(JSON.stringify(normalizeTagContainer(prop)));
     }
-    return maybePool(JSON.stringify(prop));
+    return maybePool(storedValueLiteral(dataPin.type, prop, schemas));
   }
   const catalog = catalogPinDefault(node, dataPin, registry);
-  if (catalog !== undefined) return maybePool(JSON.stringify(catalog));
-  if (fallbackLiteral !== undefined) return fallbackLiteral;
+  if (catalog !== undefined) return maybePool(storedValueLiteral(dataPin.type, catalog, schemas));
+  if (fallbackLiteral !== undefined) return typeof fallbackLiteral === "function" ? fallbackLiteral() : fallbackLiteral;
   return poolConstant
-    ? pooledDefaultValueLiteral(dataPin.type, poolConstant, emptyMap, allowMutableContainers)
+    ? pooledDefaultValueLiteral(dataPin.type, poolConstant, allowMutableContainers)
     : defaultValueLiteral(dataPin.type);
 }
 

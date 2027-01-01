@@ -113,14 +113,14 @@ describe("typed asset dependencies", () => {
     expect(metadata.requiredDependencies).toEqual([]);
   });
 
-  it("requires a Scene's Post-Processing LUT unless the Scene turns Color Grading off", () => {
+  it("requires a Scene's Post-Processing LUT where the Scene turns Color Grading on, and leaves it to the document where the project's switch decides", () => {
     const lut = (colorGrading: Record<string, unknown>) =>
       collectAssetDependencyMetadata("Scene", { settings: { effectsOverrides: { colorGrading } }, actors: [] });
-    expect(lut({ lutTextureGuid: "warm" }).requiredDependencies).toEqual(["warm"]);
     expect(lut({ enabled: true, lutTextureGuid: "warm" }).requiredDependencies).toEqual(["warm"]);
-    const off = lut({ enabled: false, lutTextureGuid: "warm" });
-    expect(off.dependencies).toEqual(["warm"]);
-    expect(off.requiredDependencies).toEqual([]);
+    for (const unsure of [{ enabled: false, lutTextureGuid: "warm" }, { lutTextureGuid: "warm" }]) {
+      expect(lut(unsure).dependencies).toEqual(["warm"]);
+      expect(lut(unsure).requiredDependencies).toEqual([]);
+    }
   });
 
   it("keeps saved scene-owned material textures in the required source closure without loading stale overrides", async () => {
@@ -1026,6 +1026,8 @@ describe("sceneComponentAssetGuids", () => {
     expect(named("2DSliderComponent", ["background", "track", "fill", "thumb", "indicator"])).toEqual([
       ["background-material", "track-material", "fill-material", "thumb-material", "indicator-material"],
       ["background-texture", "track-texture", "fill-texture", "thumb-texture", "indicator-texture"], 10]);
+    // A script may switch a control off, so its Disabled Material ships with one that is on.
+    expect(sceneComponentAssetGuids(scene(["2DCheckboxComponent", { enabled: true, backgroundMaterialGuid: "back", disabledMaterialGuid: "gray" }]), "Material")).toEqual(["back", "gray"]);
     expect(named("2DJoystickComponent", ["background", "joystick"])).toEqual([
       ["background-material", "joystick-material"], ["background-texture", "joystick-texture"], 4]);
   });

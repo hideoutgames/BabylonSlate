@@ -21,6 +21,7 @@ import {
   type SerializedActor,
   type SerializedScene,
   type SerializedSceneLayer,
+  classVariableKey,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -268,17 +269,17 @@ function wall(id: string, x: number, classId = "Actor", half = 0.5) {
 /** Records each Scene query's answer on the calling actor. */
 const PROBE_SOURCE = `
 export function Probe(ctx) {
-  ctx.setVariable("trace", ctx.lineTrace({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, undefined, { drawDebug: false }).actor);
-  ctx.setVariable("sweep", ctx.shapeSweep({ kind: "sphere", radius: 0.1 }, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
+  ctx.$setVariable("trace", ctx.lineTrace({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 }, undefined, { drawDebug: false }).actor);
+  ctx.$setVariable("sweep", ctx.shapeSweep({ kind: "sphere", radius: 0.1 }, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
     { position: { x: 10, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }).actor);
-  ctx.setVariable("overlap", ctx.sphereOverlap({ x: 2, y: 0, z: 0 }, 0.2).actors);
-  ctx.setVariable("cursor", ctx.projectCursorToScene(undefined, { drawDebug: false }));
+  ctx.$setVariable("overlap", ctx.sphereOverlap({ x: 2, y: 0, z: 0 }, 0.2).actors);
+  ctx.$setVariable("cursor", ctx.projectCursorToScene(undefined, { drawDebug: false }));
 }
 export function TurnLayerCamera(ctx) {
-  const camera = ctx.getVariableFrom(ctx.self, "layerCamera");
-  ctx.setVariableOn(camera, "location", { x: 200, y: 0 });
-  ctx.setVariableOn(camera, "rotation", 180);
-  ctx.setVariableOn(camera, "zoom", 2);
+  const camera = ctx.$getVariableFrom(ctx.self, "layerCamera");
+  ctx.$setVariableOn(camera, "location", { x: 200, y: 0 });
+  ctx.$setVariableOn(camera, "rotation", 180);
+  ctx.$setVariableOn(camera, "zoom", 2);
 }`;
 
 /**
@@ -723,7 +724,7 @@ describe("SceneLayer runtime compositor", () => {
       const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id))!;
       const read = (id: string) => {
         runtime.invokeScriptEvent("AnchorProbe", "Read", actor(id));
-        const vector = (name: string) => Object.values(actor(id).getVariable(name) as Record<string, number>);
+        const vector = (name: string) => Object.values(actor(id).getVariable(classVariableKey(name)) as Record<string, number>);
         return { location: vector("Location"), scale: vector("Scale"), canvasPosition: vector("CanvasPosition"), canvasSize: vector("CanvasSize"), world: vector("WorldLocation") };
       };
       const run = (id: string, event: string) => { runtime.invokeScriptEvent("AnchorProbe", event, actor(id)); runtime.tick(); };
@@ -868,12 +869,12 @@ describe("SceneLayer runtime compositor", () => {
   it("sets and gets a layer's and an actor's Z-Order from a script, sending each layer change once", async () => {
     // The first tick creates the layers; the second, once their actors are in the world, reorders.
     const { runtime, commands, actor } = await tickLayerRuntime(`
-      if (!ctx.getVariable("layers")) {
-        ctx.setVariable("layers", [ctx.createSceneLayer('hud', 0), ctx.createSceneLayer('hud', 5)]);
+      if (!ctx.$getVariable("layers")) {
+        ctx.$setVariable("layers", [ctx.createSceneLayer('hud', 0), ctx.createSceneLayer('hud', 5)]);
         done = false;
         return;
       }
-      const [low, high] = ctx.getVariable("layers");
+      const [low, high] = ctx.$getVariable("layers");
       ctx.setSceneLayerZOrder(low, 10.7);
       ctx.setSceneLayerZOrder(low, 10);
       ctx.setSceneLayerZOrder(ctx.self, 3);
@@ -882,7 +883,7 @@ describe("SceneLayer runtime compositor", () => {
       const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === low);
       ctx.setActorZOrder(banner, 99);
       ctx.setActorZOrder(ctx.self, -4);
-      ctx.setVariable("orders", [ctx.getSceneLayerZOrder(low), ctx.getSceneLayerZOrder(high), ctx.getSceneLayerZOrder(ctx.self),
+      ctx.$setVariable("orders", [ctx.getSceneLayerZOrder(low), ctx.getSceneLayerZOrder(high), ctx.getSceneLayerZOrder(ctx.self),
         ctx.getActorZOrder(banner), ctx.getActorZOrder(ctx.self)]);`);
     try {
       const [low, high] = actor!.getVariable("layers") as Array<{ guid: string; zOrder: number }>;
@@ -899,8 +900,8 @@ describe("SceneLayer runtime compositor", () => {
   it("draws a layer actor at the Z-Order a script sets: its slot's depth moves, its hierarchy paint order stays", async () => {
     // Paint order breaks Z-Order ties only: the renderer sorts by depth first, so Set Actor Z-Order needs no new rank.
     const { runtime, commands } = await tickLayerRuntime(`
-      if (!ctx.getVariable("layer")) { ctx.setVariable("layer", ctx.createSceneLayer('hud', 0)); done = false; return; }
-      const layer = ctx.getVariable("layer");
+      if (!ctx.$getVariable("layer")) { ctx.$setVariable("layer", ctx.createSceneLayer('hud', 0)); done = false; return; }
+      const layer = ctx.$getVariable("layer");
       const [banner] = ctx.getAllActorsOfClass('SceneLayerActor').filter((entry) => ctx.getOwningSceneLayer(entry) === layer);
       ctx.setActorZOrder(banner, 7);`, 16);
     try {
@@ -919,19 +920,19 @@ describe("SceneLayer runtime compositor", () => {
   it("moves, turns and zooms a layer's Layer Camera from a script, sending each change once", async () => {
     const { runtime, commands, actor } = await tickLayerRuntime(`
       const layer = ctx.createSceneLayer('hud', 0);
-      const camera = ctx.getVariableFrom(layer, "layerCamera");
-      ctx.setVariableOn(camera, "location", { x: 3, y: -1 });
+      const camera = ctx.$getVariableFrom(layer, "layerCamera");
+      ctx.$setVariableOn(camera, "location", { x: 3, y: -1 });
       ctx.callComponentFunction(camera, "addLayerCameraOffset", { delta: { x: 1, y: 1 } });
-      ctx.setVariableOn(camera, "rotation", 30);
-      ctx.setVariableOn(camera, "zoom", 2);
-      ctx.setVariableOn(camera, "zoom", 2);
-      ctx.setVariableOn(camera, "location", { x: Number.NaN, y: 5 });
-      ctx.setVariable("camera", [ctx.getVariableFrom(camera, "location"), ctx.getVariableFrom(camera, "rotation"), ctx.getVariableFrom(camera, "zoom")]);
-      ctx.setVariable("owning", ctx.getOwningSceneLayer(ctx.self));
-      ctx.setVariable("worldActorCamera", ctx.getVariableFrom(ctx.self, "layerCamera"));
+      ctx.$setVariableOn(camera, "rotation", 30);
+      ctx.$setVariableOn(camera, "zoom", 2);
+      ctx.$setVariableOn(camera, "zoom", 2);
+      ctx.$setVariableOn(camera, "location", { x: Number.NaN, y: 5 });
+      ctx.$setVariable("camera", [ctx.$getVariableFrom(camera, "location"), ctx.$getVariableFrom(camera, "rotation"), ctx.$getVariableFrom(camera, "zoom")]);
+      ctx.$setVariable("owning", ctx.getOwningSceneLayer(ctx.self));
+      ctx.$setVariable("worldActorCamera", ctx.$getVariableFrom(ctx.self, "layerCamera"));
       ctx.removeSceneLayer(layer);
-      ctx.setVariableOn(camera, "zoom", 3);
-      ctx.setVariable("removedCameraDestroyed", camera.destroyed);`);
+      ctx.$setVariableOn(camera, "zoom", 3);
+      ctx.$setVariable("removedCameraDestroyed", camera.destroyed);`);
     try {
       expect(commands.flatMap((command) => command.type === "sceneLayerCamera" ? [command.camera] : [])).toEqual([
         { x: 3, y: -1, rotation: 0, zoom: 1 },
@@ -1450,12 +1451,12 @@ describe("SceneLayer runtime compositor", () => {
       await runtime.loadScripts([{
         assetGuid: "size-probe", classId: "SizeProbe", parentClassId: "SceneLayerActor", anchors: [],
         source: [
-          `export function read(ctx) { ctx.log("log", "Size", String(ctx.getVariableFrom(${slider}, "width")) + " " + String(ctx.getVariableFrom(${label}, "wrapWidth") ?? 0)); }`,
-          `export function bump(ctx) { ctx.setVariableOn(${slider}, "width", ctx.getVariableFrom(${slider}, "width") + 50); }`,
-          `export function laid(ctx) { ctx.setVariableOn(${slider}, "width", 400); }`,
-          `export function same(ctx) { ctx.setVariableOn(${slider}, "width", 100); }`,
+          `export function read(ctx) { ctx.log("log", "Size", String(ctx.$getVariableFrom(${slider}, "width")) + " " + String(ctx.$getVariableFrom(${label}, "wrapWidth") ?? 0)); }`,
+          `export function bump(ctx) { ctx.$setVariableOn(${slider}, "width", ctx.$getVariableFrom(${slider}, "width") + 50); }`,
+          `export function laid(ctx) { ctx.$setVariableOn(${slider}, "width", 400); }`,
+          `export function same(ctx) { ctx.$setVariableOn(${slider}, "width", 100); }`,
           // Tween Text Wrap Size with no duration: writes B (the actor's Wrap variable) at once.
-          `export function wrap(ctx) { const b = { x: ctx.getVariable("Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
+          `export function wrap(ctx) { const b = { x: ctx.$getVariable("$Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
         ].join("\n"),
         entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false }, { name: "same", event: "Same", isAsync: false },
           { name: "wrap", event: "Wrap", isAsync: false }],
@@ -1505,7 +1506,7 @@ describe("SceneLayer runtime compositor", () => {
       try {
         // Tween Text Wrap Size writing exactly the wrap the Fill gave the text: the text keeps it as its own.
         const laidOut = component("label").getVariable("wrapWidth") as number;
-        component("label").owner!.setVariable("Wrap", laidOut);
+        component("label").owner!.setVariable("$Wrap", laidOut);
         run("Wrap");
         expect(read()).toBe(`100 ${laidOut}`);
       } finally { runtime.stop(); }
@@ -1574,10 +1575,10 @@ describe("SceneLayer runtime compositor", () => {
     });
 
     it("shows Pressed while the focus Activate key is held, from down to up, then clicks", async () => {
-      const { runtime, button, heard, material, keys } = await buttonSession(STATE_MATERIALS);
+      const { runtime, button, heard, material, keys } = await buttonSession({ ...STATE_MATERIALS, focusInitial: true });
       try {
         keys(["Enter", "down"]);
-        // Pressed wins over the Focused the activation gave it.
+        // Pressed wins over Focused.
         expect(button.getVariable("focused")).toBe(true);
         expect(button.getVariable("pressed")).toBe(true);
         expect(material()).toBe("mat-pressed");
@@ -1597,7 +1598,7 @@ describe("SceneLayer runtime compositor", () => {
     });
 
     it("ends a held activation without a Click when the button is disabled or the focus moves away", async () => {
-      const disabled = await buttonSession(STATE_MATERIALS);
+      const disabled = await buttonSession({ ...STATE_MATERIALS, focusInitial: true });
       try {
         disabled.keys(["Enter", "down"]);
         disabled.button.setVariable("enabled", false);
@@ -1611,7 +1612,7 @@ describe("SceneLayer runtime compositor", () => {
         disabled.runtime.tick();
         expect(disabled.button.getVariable("pressed")).toBe(false);
       } finally { disabled.runtime.stop(); }
-      const moved = await buttonSession(STATE_MATERIALS, true);
+      const moved = await buttonSession({ ...STATE_MATERIALS, focusInitial: true }, true);
       try {
         moved.keys(["Enter", "down"]);
         expect(moved.button.getVariable("pressed")).toBe(true);
@@ -1749,7 +1750,7 @@ describe("SceneLayer runtime compositor", () => {
     assetGuid: "badge-script",
     classId: "HudBadge",
     parentClassId: "SceneLayerActor",
-    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("Label")); }',
+    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("$Label")); }',
     anchors: [],
     entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
     variables: [{ name: "Label", type: "string", defaultValue: "none" }],
@@ -2024,7 +2025,7 @@ describe("SceneLayer runtime compositor", () => {
     try {
       const bodies = {
         Attach: 'ctx.attachActor(ctx.self, ctx.getFirstComponentOfType("2DTextureComponent").owner);',
-        Ignore: 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "btn"), "hitTest", "ignore");',
+        Ignore: 'ctx.$setVariableOn(ctx.getComponentById(ctx.self, "btn"), "hitTest", "ignore");',
         Detach: "ctx.detachActor(ctx.self);",
         Destroy: "ctx.destroyActor(ctx.self);",
       };
@@ -2279,7 +2280,7 @@ describe("SceneLayer runtime compositor", () => {
         classId: "SceneLayerActor",
         parentClassId: "Actor",
         // The test marks components destroyed directly, so each Refresh writes a new value to re-send the actor: an unchanged write sends nothing.
-        source: 'export function Refresh(ctx) { const tex = ctx.getComponentById(ctx.self, "tex"); ctx.setVariableOn(tex, "refreshes", (ctx.getVariableFrom(tex, "refreshes") ?? 0) + 1); }',
+        source: 'export function Refresh(ctx) { const tex = ctx.getComponentById(ctx.self, "tex"); ctx.$setVariableOn(tex, "refreshes", (ctx.$getVariableFrom(tex, "refreshes") ?? 0) + 1); }',
         anchors: [],
         entryPoints: [{ name: "Refresh", event: "Refresh", isAsync: false }],
       }]);

@@ -71,6 +71,7 @@ import { engineScriptApiFor } from "@haptic/object-model";
 import { classGraph, gChain, gExec, getVar, gNode, gWire, printString, varMember } from "./graph";
 import { FEATURE_TEST_MATERIAL_NAMES, featureTestMaterialAssetGuid } from "./materials";
 import { OWNED_COMPONENT_GET_NODE_ID, ownedGetNodeProperties } from "@haptic/scripting-nodes";
+import { buildFeatureTestSpriteCrowd, turningGraph } from "./sprite-crowd";
 import { animationObjectHearing, playerNode, playerState, poseGraph, stateMachineGraph } from "./anim-pose-graphs";
 import {
   actor,
@@ -264,6 +265,7 @@ export async function buildFeatureTestTwoD(ctx: FeatureTestContext): Promise<voi
   const navScout = (await saveNavScout(ctx)).classId;
   const scene = buildScene(ctx, { sprites, graph, slotAnimation, torch, tilemap, skyIsland, cameraProbe, orbitLight, textureSprite, navScout });
   placeThreeDShadedSprite(ctx, sprites);
+  await buildFeatureTestSpriteCrowd(ctx, sprites.robotIdle);
   await ctx.addSceneDocument({
     kind: "scene",
     folder: "Scenes",
@@ -1236,31 +1238,7 @@ async function saveOrbitLight(ctx: FeatureTestContext): Promise<{ classId: strin
       ...parseLight2DProperties({ lightKind: "point", color: [0.6, 1, 0.75], intensity: 1.3, radius: 400, innerRadius: 30 }),
     }, tf([ORBIT_LIGHT_REACH, 0, 0])),
   ];
-  const graph = classGraph({
-    members: [spinRate],
-    components,
-    nodes: [
-      gNode("tick", "flow.event.tick", 0, 0),
-      getVar("get-spin-rate", spinRate, 0, 160),
-      gNode("degrees", "math.mul", 240, 120),
-      gNode("roll", "struct.makeRotator", 460, 120, { "default:pitch": 0, "default:yaw": 0 }),
-      gNode("self", "actor.getSelf", 240, 300),
-      gNode("current", "transform.getRotation", 460, 300),
-      gNode("combine", "rotator.combine", 700, 200),
-      gNode("turn", "transform.setRotation", 940, 0),
-    ],
-    edges: [
-      gExec("tick", "turn"),
-      gWire("tick", "deltaSeconds", "degrees", "a"),
-      gWire("get-spin-rate", "value", "degrees", "b"),
-      gWire("degrees", "out", "roll", "roll"),
-      gWire("self", "out", "current", "target"),
-      gWire("self", "out", "turn", "target"),
-      gWire("current", "out", "combine", "a"),
-      gWire("roll", "out", "combine", "b"),
-      gWire("combine", "out", "turn", "rotation"),
-    ],
-  });
+  const graph = turningGraph(spinRate, components);
   const { classId } = await ctx.saveClass({ folder: FOLDER, name: NAMES.orbitLight, parentClass: "Actor", graph });
   return { classId, components };
 }

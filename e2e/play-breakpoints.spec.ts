@@ -83,12 +83,12 @@ test("a breakpoint stops editor Play behind the editor at the node, and Resume r
   await expect(overlay).toBeHidden();
   await expect(page.getByTestId("focused-graph-node")).toHaveAttribute("data-node-id", "print");
   await expect(page.getByTestId("play-break-resume")).toBeVisible();
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at main › Event Tick › Print on Hero");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at Main › Event Tick › Print on Hero");
   await expect(page.getByTestId("graph-debug-instance-select")).toContainText("Hero");
   // Nothing was watched while Play ran, yet the frame it stopped in is lit, and stepping sits beside Resume.
   await expect.poll(() => heldNodes(page), { timeout: 15_000 }).toEqual(["print", "tick"]);
   const island = page.getByTestId("debug-step-island");
-  await expect(island.getByTestId("simulation-breakpoint-stop")).toHaveText("main");
+  await expect(island.getByTestId("simulation-breakpoint-stop")).toHaveText("Main");
   await expect(island.getByTestId("graph-stepping-bar")).toBeVisible();
   await expect(island.getByRole("button", { name: "Next Frame" })).toBeVisible();
   // The editor is back and read-only while Play is stopped.

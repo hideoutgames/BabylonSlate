@@ -8,7 +8,9 @@ Editor Utility Objects and Editor Function Libraries are classes that run inside
 2. Build the tool's logic.
 3. In **Project Settings > General**, find **Editor Utility Objects**, choose **Add Class** and pick your class.
 
-The editor starts every listed class when the project opens, as one object of that class. All its events run on that object, so its variables start at their defaults and keep what an event sets them to until the tools stop. Only listed classes start: a parent class you did not list runs only through the listed class that extends it, where that class's events call the parent's (**Call Parent**, or `super` in Code). Changing the list shuts the running tools down and starts the new list, with fresh variables. After you edit a tool, reopen the project to run the new version. A listed class that is missing or does not compile does not start, and the **Output Log** names it. [Plugins](../projects/plugins.md) can bring their own Editor Utility Objects, which start when the plugin is enabled.
+The editor starts every listed class when the project opens, as one object of that class. All its events run on that object, so its variables start at their defaults and keep what an event sets them to until the tools stop. Only listed classes start: a parent class you did not list runs only through the listed class that extends it, where that class's events call the parent's (**Call Parent**, or `super` in Code). Changing the list shuts the running tools down and starts the new list, with fresh variables. A listed class that is missing, does not compile or has an error that would stop Play does not start, and the **Output Log** says why. [Plugins](../projects/plugins.md) can bring their own Editor Utility Objects, which start when the plugin is enabled.
+
+A running tool keeps running as it started while you edit it. **Restart Tools** appears in the main toolbar once what a tool would run has changed since it started: its class, a class it extends, a Function Library or a type it uses, or a listed class that could not start and now can. Choose it to shut all the tools down and start them again with your edits, saved or not, and fresh variables. The new code is compiled first: a tool that no longer compiles, or whose graph has an error that would stop Play, is left running as it was, and the **Output Log** says why. Undo the change and the button goes away. While a game runs in the editor the button is hidden; it comes back when the game stops.
 
 Editor Utility Objects run code in the editor, so they start only in a project this computer trusts: turn on **Trust This Project** beside the list. In a project you have not trusted, nothing starts and the **Output Log** says why. Projects you create from scratch are trusted. See [Trust project extensions](../projects/extensions.md#trust-project-extensions).
 
@@ -20,7 +22,7 @@ Editor Utility Objects run code in the editor, so they start only in a project t
 | [Event On Editor Startup](class/event-on-editor-startup.md) | Next, when the project's editor tools start. |
 | [Event On Scene Open](class/event-on-scene-open.md) | When a scene is opened. Also runs at startup if a scene is already open. |
 | [Event On Scene Saved](class/event-on-scene-saved.md) | When a scene is saved. |
-| [Event On Editor Shutdown](class/event-on-editor-shutdown.md) | When the project closes or the tools restart. |
+| [Event On Editor Shutdown](class/event-on-editor-shutdown.md) | When the project closes or the tools restart: with **Restart Tools**, or when their list changes. |
 
 Editor Utility Objects have no **Event Begin Play** or **Event Tick**.
 

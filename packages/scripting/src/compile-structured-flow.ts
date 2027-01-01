@@ -17,6 +17,7 @@ import {
   emitBody,
   emitJump,
   epochFragment,
+  inChain,
   isLoopBodyReadOnlyFor,
   loopCheck,
   ownRegion,
@@ -27,6 +28,8 @@ import {
   type ExecPath,
   type EmitAlong,
 } from "./compile-codegen-state";
+import { withChains } from "./compile-exec-chains";
+import { waitsAlong } from "./compile-exec-merges";
 import { makeCtx, wiredDataSource } from "./compile-expressions";
 import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
@@ -44,9 +47,11 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  * frame takes a label only when a Break in the body uses it, so a loop without
  * Break compiles to an unlabelled native loop.
  */
-function loopBody(s: CodegenState, opening: BodyLine, emit: () => void): void {
-  s.loopStack.push({ opening, fork: s.forks.length });
-  ownRegion(s, emit);
+function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], visited: ExecPath, along: EmitAlong): void {
+  s.loopStack.push({ opening, fork: s.forks.length, chains: s.chains! });
+  // A Break before the first output that waits has to know of it: the pass may reach both.
+  const mayWait = s.hasOutputsInOrder && targets.some((edge) => waitsAlong(s, edge, visited));
+  ownRegion(s, () => withChains(s, visited, along, mayWait, () => along(s, targets, visited)));
   s.loopStack.pop();
 }
 
@@ -56,6 +61,12 @@ function loopBody(s: CodegenState, opening: BodyLine, emit: () => void): void {
  */
 function holdSnapshot(s: CodegenState, line: BodyLine, name: string): void {
   if (!s.isAsync) return;
+  if (inChain(s)) {
+    // Chains that run at once can each be in this loop, with a copy of their own.
+    line.text += ` const ${name}_hold = ctx.holdFrame?.(() => [${name}]); try {`;
+    emitBody(s, `    } finally { ${name}_hold?.(); }`);
+    return;
+  }
   s.outputDecls.set(`${name}_held`, `  let ${name}_held;`);
   line.text = line.text.replace(`${name} =`, () => `${name} = ${name}_held =`);
 }
@@ -159,7 +170,7 @@ export function emitStructuredFlow(
   };
 
   if (meta.kind === "break") {
-    // Leaves the nearest enclosing loop of any kind; its Completed runs next.
+    // Leaves the nearest enclosing loop of any kind once its pass is over; its Completed runs next.
     // Outside one the validator reports flow.break_outside_loop; a bare
     // `break;` would stop the module from parsing.
     const loop = s.loopStack.at(-1);
@@ -171,7 +182,7 @@ export function emitStructuredFlow(
       loop.label = `__loop_${s.nextLabel++}`;
       loop.opening.text = `  ${loop.label}: ${loop.opening.text.trimStart()}`;
     }
-    emitJump(s, "break", loop.label, loop.fork, anchor);
+    emitJump(s, { keyword: "break", label: loop.label, fork: loop.fork, chains: loop.chains }, anchor);
     return true;
   }
 
@@ -182,7 +193,7 @@ export function emitStructuredFlow(
     const opening = emitBody(s, `  while (${epochFragment(s, epochCondition, conditionExpr)}) {`, anchor);
     trackEpochFragment(s, opening, epochCondition, conditionExpr);
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+    loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
     emitBody(s, `  }`, anchor);
     along(s, execSuccessorEdges(s.index, node.id, meta.completedPin), visited);
     return true;
@@ -242,7 +253,7 @@ export function emitStructuredFlow(
       if (s.instrumentLoops) emitBody(s, `      ${loopCheck(s, anchor.nodeId)}`, anchor);
       emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
       emitOutputProbe(s, node, ctx);
-      loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+      loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
       emitBody(s, `    }`, anchor);
       emitBody(s, `  }`, anchor);
     } else if (meta.kind === "forEach") {
@@ -270,7 +281,7 @@ export function emitStructuredFlow(
         emitBody(s, `        ${indexSlot} = ${iter};`, anchor);
         emitBody(s, `        ${elementSlot} = ${element(`${source}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+        loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
         emitBody(s, `      }`, anchor);
         emitBody(s, `    }`, anchor);
       } else {
@@ -289,7 +300,7 @@ export function emitStructuredFlow(
         emitBody(s, `      ${indexSlot} = ${iter};`, anchor);
         emitBody(s, `      ${elementSlot} = ${element(`${snap}[${iter}]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+        loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
         emitBody(s, `    }`, anchor);
         holdSnapshot(s, snapshot, snap);
       }
@@ -320,7 +331,7 @@ export function emitStructuredFlow(
         emitBody(s, `        ${keySlot} = ${key(keyVar)};`, anchor);
         emitBody(s, `        ${valueSlot} = ${value(valVar)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+        loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
         emitBody(s, `      }`, anchor);
         emitBody(s, `    }`, anchor);
       } else {
@@ -342,7 +353,7 @@ export function emitStructuredFlow(
         emitBody(s, `      ${keySlot} = ${key(`${snap}[${iter}][0]`)};`, anchor);
         emitBody(s, `      ${valueSlot} = ${value(`${snap}[${iter}][1]`)};`, anchor);
         emitOutputProbe(s, node, ctx);
-        loopBody(s, opening, () => along(s, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited));
+        loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
         emitBody(s, `    }`, anchor);
         holdSnapshot(s, snapshot, snap);
       }
