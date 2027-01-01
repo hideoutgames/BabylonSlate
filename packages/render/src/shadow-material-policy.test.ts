@@ -189,6 +189,24 @@ describe("shadow material cache policy", () => {
       expect(canCacheShadowMaterial(material, mesh)).toBe(cacheable);
     });
 
+    it("caches a cutout that reads the size of an asset's texture, and none of a texture whose size can change in place", async () => {
+      const { scene, mesh } = fixture();
+      const asset = new ResourceCache().acquireTexture("mask", scene.getEngine(), new Uint8Array([1, 2, 3])).resource as Texture;
+      // Hard squares of the texture's own pixels: a fraction of UV times Size.
+      const lowered = lowerMaterialDocument(cutoutDocument(node("split", "vector.split"), "x", [node("map", "param.texture", { name: "Map", textureGuid: "mask" }), node("size", "texture.size"), node("uv", "input.uv"), node("scaled", "math.multiply"), node("within", "math.fract")],
+        [["map", "out", "size", "texture"], ["uv", "uv", "scaled", "a"], ["size", "size", "scaled", "b"], ["scaled", "out", "within", "value"], ["within", "out", "split", "value"]]
+          .map(([sourceNodeId, sourcePinId, targetNodeId, targetPinId], index) => ({ id: `e${index}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId } as MaterialDocument["edges"][number]))));
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      for (const [bound, cacheable] of [[asset, true], [new Texture(null, scene), false]] as const) {
+        const result = compileMaterialPlan(lowered.plan, { scene, name: "sized cutout", resolveTexture: () => bound });
+        if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+        await result.ready;
+        mesh.material = result.material;
+        expect(canCacheShadowMaterial(result.material, mesh)).toBe(cacheable);
+        result.dispose();
+      }
+    });
+
     it("caches a static cutout's texture only while it samples an asset's texture, and stops for a faded mesh", async () => {
       const { scene, mesh } = fixture();
       const cache = new ResourceCache();
