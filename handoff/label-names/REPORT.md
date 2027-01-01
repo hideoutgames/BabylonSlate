@@ -1,8 +1,22 @@
 # Display names that keep their capitals
 
-Branch `agent/label-names-s12c`, cut from `859684e809`. Checked at `8b116aaa33`; only this file came after it. It merges without conflict with `main` and with `agent/assets-decisions-s12g`.
+Branch `agent/label-names-s12c`, cut from `859684e809`. Checked at `97c0471150`; only this file came after it. It merges without conflict with `agent/assets-decisions-s12g`. `main` holds the earlier commits now, so merging the whole branch there gives one conflict, in `project-service.label-function.test.ts`: both sides added it. Picking the two commits below avoids that; the branch's version of the file is the newer one.
 
 **All points of the fix round are in, except one that I confirmed is no fault and left as it is.** Nothing reads old data any more, no shown name is stored where an id gives it, and a test in the current format shows that changing the label function changes no behaviour.
+
+## Follow-up round
+
+| Commit | Point | What it does |
+| --- | --- | --- |
+| `0293662f59` | F1 | An event placed without a member gets one under its stored name |
+| `97c0471150` | F2 | A folder moved to another content root has its Code classes' names from the first |
+
+**F1.** Confirmed: with other labels, the event's Call ran nothing once the event was bound. The member takes the stored name now.
+
+- **The Inspector had the same fault, and a worse one.** The first output given to such an event also renamed the event itself to its shown name. Both places use one function now, `withEventMember`.
+- Three tests failed first: the bind and the Inspector with an event stored as `Zone 2 D`, and the label function test, which binds the event under other labels, saves, and plays it.
+
+**F2.** Confirmed: the class's members had no names when storage failed between the two passes. The first pass makes the names from the stored header. The test makes the read of the moved source fail, and then asks the registry for the names.
 
 ## Fix round
 
@@ -103,18 +117,18 @@ The engine has two of these, iOS and macOS, which were wrong before as well. The
 
 ## Checks
 
-All on `8b116aaa33`:
+All on `97c0471150`, unless it says otherwise:
 
 | Check | Result |
 | --- | --- |
-| Unit tests: changed files and their importers, every test of Code, classes, graphs, Play and export, the Feature Test, and the three that always run | 168 files, 3,834 passed, 13 skipped (one file of 13 tests is skipped here) |
-| Docs page tests | 11 files, 116 passed |
+| Unit tests: changed files and their importers, every test of Code, classes, graphs, Play and export, the Feature Test, and the three that always run | 180 files, 3,634 passed, 1 skipped. The list was made anew, so the number differs from the last one |
+| Docs page tests, with the documentation index and its examples | 13 files, 130 passed |
 | Tooling | 315 passed |
 | Browser specs: the three Code specs, custom events, copied class members, function tabs, Global Events, type editors, Scene scripts, value drops, Scene Layer class chain, delegates | 12 files, 27 passed, 1 skipped |
 | Types: core, assets, editor-kit, scripting, runtime, the player, and the editor's four programs | Clean |
 | ESLint on the changed files, public hygiene (tree, range and messages), docs build | Clean |
-| A trial merge with `agent/assets-decisions-s12g`, not kept: types, and 20 test files around what both branches change | Clean, 517 passed |
+| A trial merge with `agent/assets-decisions-s12g`, not kept | No conflict. Types and 20 test files around what both change were last run at `8b116aaa33`: clean, 517 passed |
 
 - **Browser version:** the project pins Chromium 1260; this machine has 1243, so the browser specs ran on that.
-- **New tests' times:** the label test's three cases take about 7 s together and have a limit of 30 s, because each starts the editor twice. Every other new test takes well under 1.5 s.
+- **New tests' times:** the label test's four cases take about 7 s together and have a limit of 30 s, because each starts the editor twice. Every other new test takes well under 1.5 s.
 - **Skills used:** writing-tests, wait-efficiently.
