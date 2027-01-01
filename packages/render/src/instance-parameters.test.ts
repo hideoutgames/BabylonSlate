@@ -212,7 +212,7 @@ describe("per-instance Material parameters", () => {
     void shadow.release();
   });
 
-  it("keeps an actor's own value on its copy beyond a Portal", () => {
+  it("keeps an actor's own value on its copy beyond a Portal, also one it takes or loses while it stands there", () => {
     const { scene, material } = tinted(true), binding = Object.assign(createSnapshotSceneBinding(), { resolveMaterial: () => material });
     setSceneInstancing(scene, true);
     applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, actorGuid: "traveler", meshKind: "box", meshAssetGuid: null, materialAssetGuid: "tinted", primaryComponentId: "body" } as never);
@@ -223,7 +223,15 @@ describe("per-instance Material parameters", () => {
     copies.setTravelers([{ slotId: 1, slots: [1] }]);
     copies.update();
     const copy = scene.meshes.find(({ name }) => name.startsWith("portalCopy:"))!;
-    expect((copy.instancedBuffers[attribute] as Color4).equalsWithEpsilon(linear(0, 1, 0))).toBe(true);
+    const shown = () => (copy.instancedBuffers[attribute] as Color4).asArray().map((channel) => Math.round(channel * 1000) / 1000);
+    const rounded = (color: Color4) => color.asArray().map((channel) => Math.round(channel * 1000) / 1000);
+    expect(shown()).toEqual(rounded(linear(0, 1, 0)));
+    setMeshInstanceParameters(leaf, material, new Map([["Tint", { kind: "color", value: [1, 0, 0, 1] }]]));
+    copies.update();
+    expect(shown()).toEqual(rounded(linear(1, 0, 0)));
+    setMeshInstanceParameters(leaf, material);
+    copies.update();
+    expect(shown()).toEqual(rounded(linear(1, 0.5, 0.25)));
   });
 
   it("names per-instance parameters as such only when every one is", () => {

@@ -268,6 +268,15 @@ export function carryInstanceParameters(holder: AbstractMesh, mesh: AbstractMesh
   refreshInstanceParameters(mesh);
 }
 
+/** Keeps `copy`, which stands apart from `original`, at the values `original` has of its own now. Costs nothing while they stay. */
+export function followInstanceParameters(original: AbstractMesh, copy: AbstractMesh): void {
+  const own = overrides.get(original);
+  if (overrides.get(copy) === own) return;
+  if (own) overrides.set(copy, own);
+  else overrides.delete(copy);
+  refreshInstanceParameters(copy);
+}
+
 /**
  * Sets `material`'s value of its per-instance parameter `name` (a Material Instance asset, a script's or the
  * editor's write to the Material): each mesh it prepared, and their instances, draw it unless they carry their own.

@@ -5,7 +5,7 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { portalLocalPoint, portalMap, type PortalFrame, type PortalMap } from "@haptic/core";
-import { carryInstanceParameters } from "./instance-parameters";
+import { carryInstanceParameters, followInstanceParameters } from "./instance-parameters";
 import { copyVisualRandom } from "./instance-random";
 import { isPortalSurfaceMesh } from "./portal-surface-state";
 import { scenePortalOpenings } from "./portals";
@@ -70,6 +70,7 @@ export class PortalTravelerCopies {
       for (const source of meshes) {
         let copy = traveler.copies.get(source);
         if (!copy) traveler.copies.set(source, copy = this.copyOf(source as Mesh | InstancedMesh));
+        followInstanceParameters(source, copy.mesh);
         const shows = !!passage && source.isEnabled() && source.isVisible && source.visibility > 0 && reaches(source, passage.through);
         if (shows) this.place(copy, passage.map);
         if (copy.mesh.isEnabled(false) !== shows) copy.mesh.setEnabled(shows);
