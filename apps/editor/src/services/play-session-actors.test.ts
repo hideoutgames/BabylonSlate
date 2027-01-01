@@ -16,6 +16,7 @@ import { createEngine, RenderingContextLostError } from "@haptic/render";
 import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 import { createGameWorkerHost } from "./game-worker-host";
 import { startPlaySession, type PlaySceneSourceLoader, type PlaySession } from "./play-session";
+import { RuntimeContinuationCancelled } from "../../../../packages/runtime/src/simulation-waits";
 
 vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
@@ -831,6 +832,15 @@ describe.each(["worker", "in-process"] as const)(
       ]);
       const printed = onLog.mock.calls.map(([message]) => String(message));
       for (const message of ["Low", "Empty", "Tank", "No target"]) expect(printed.filter((line) => line.includes(message))).toHaveLength(1);
+    });
+
+    it("prints a rejection that nobody handled, but not the end of a wait that Code started without await", async () => {
+      const printed: string[] = [];
+      await play({ onLog: (message) => { printed.push(String(message)); } });
+      printed.length = 0;
+      const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
+      expect([reject(new RuntimeContinuationCancelled("retriggered")), reject("broken")]).toEqual([true, false]);
+      expect(printed).toEqual(["broken"]);
     });
 
     it("keeps a placed main actor at its authored position and runs Begin Play", async () => {
