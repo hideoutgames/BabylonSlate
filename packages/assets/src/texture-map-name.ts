@@ -1,8 +1,9 @@
 /**
  * What an image of a surface holds, as its name says. `orm` is occlusion, roughness and metalness in its red, green and
- * blue; `rm` is the same without occlusion, and its red says nothing.
+ * blue; `rm` is the same without occlusion, and its red says nothing. `mixed` is the three named in another order, which
+ * does not say what its channels hold: the tools that write such names do not agree.
  */
-export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao" | "orm" | "rm";
+export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao" | "orm" | "rm" | "mixed";
 
 /** What ends the name of each map. Two words that stand apart are found run together too (`BaseColor`, `basecolor`). */
 const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
@@ -15,16 +16,23 @@ const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
   // `arm` counts only before a size (`brick_arm_2k`): `robot_arm` and `Arm_01` are pictures of an arm.
   orm: ["orm", "arm"],
   rm: ["roughness metallic", "roughness metalness"],
+  mixed: [],
   baseColor: ["base color", "albedo", "diffuse", "diff", "color", "col"],
 };
 /** A packed image's name written out, in the order of its channels: `OcclusionRoughnessMetallic`, `occlusion-rough-metal`. */
 const WRITTEN_OUT = LAST_WORDS.ao.flatMap((occlusion) => LAST_WORDS.roughness.flatMap((roughness) => [...LAST_WORDS.metallic, "metal"].map((metallic) => `${occlusion} ${roughness} ${metallic}`)));
 /** As glTF files name it, and only run together: `Paint_Metallic_Roughness` is the roughness of a metallic paint. */
 const RUN_TOGETHER = ["metallicroughness", "metalnessroughness"];
+/** The three in every other order. obj2gltf puts occlusion in the red of its `MetallicRoughnessOcclusion`, other tools metalness. */
+const OTHER_ORDERS = LAST_WORDS.ao.flatMap((occlusion) => ["metallic", "metalness"].flatMap((metallic) => [
+  `${metallic} roughness ${occlusion}`, `roughness ${metallic} ${occlusion}`, `${occlusion} ${metallic} roughness`, `${metallic} ${occlusion} roughness`, `roughness ${occlusion} ${metallic}`,
+]));
 const apartAndTogether = (map: TextureMap, endings: readonly string[]) => endings.flatMap((words) => [[words, map], [words.replaceAll(" ", ""), map]] as const);
 const MAP_OF_LAST_WORDS: ReadonlyMap<string, TextureMap> = new Map([
-  ...(Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => apartAndTogether(map, LAST_WORDS[map])), ...apartAndTogether("orm", WRITTEN_OUT), ...apartAndTogether("rm", RUN_TOGETHER),
+  ...(Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => apartAndTogether(map, LAST_WORDS[map])), ...apartAndTogether("orm", WRITTEN_OUT), ...apartAndTogether("rm", RUN_TOGETHER), ...apartAndTogether("mixed", OTHER_ORDERS),
 ]);
+/** glTF's other spelling, a word of its own: `Default_metalRoughness`, where `RustyMetalRoughness` is the roughness of a metal. */
+const METAL_ROUGHNESS = /[_\-. ]metalRoughness$/;
 const MOST_LAST_WORDS = Math.max(...[...MAP_OF_LAST_WORDS.keys()].map((words) => words.split(" ").length));
 const NORMAL_WORDS: ReadonlySet<string> = new Set(["normal", "normals", "normalmap"]);
 
@@ -86,7 +94,7 @@ export function textureMapName(imageName: string): TextureMapName | null {
   for (let count = Math.min(MOST_LAST_WORDS, last + 1); count > 0; count -= 1) {
     const ending = tokens.slice(last + 1 - count, last + 1), words = ending.map(({ word }) => word);
     const runTogether = ending.every(({ end }, index) => index === count - 1 || end === ending[index + 1]!.start);
-    const map = MAP_OF_LAST_WORDS.get(words.join(" ")) ?? (runTogether ? MAP_OF_LAST_WORDS.get(words.join("")) : undefined);
+    const map = count === 2 && METAL_ROUGHNESS.test(imageName.slice(0, tokens[last]!.end)) ? "rm" : MAP_OF_LAST_WORDS.get(words.join(" ")) ?? (runTogether ? MAP_OF_LAST_WORDS.get(words.join("")) : undefined);
     if (map && (tokens[last]!.word !== "arm" || tokens.slice(last + 1).some(isSize))) return found(last + 1 - count, last, map);
   }
   return null;

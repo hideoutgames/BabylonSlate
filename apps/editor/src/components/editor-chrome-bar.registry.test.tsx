@@ -463,6 +463,17 @@ describe("chrome Git Benchmark", () => {
   });
 });
 
+describe("chrome documentation", () => {
+  it("closes the phone's More Tools sheet, so it does not cover the page Documentation opens", async () => {
+    state.phone = true;
+    render(<Chrome />);
+    fireEvent.click(screen.getByRole("button", { name: "More Tools" }));
+    fireEvent.click(await screen.findByTestId("settings-menu"));
+    fireEvent.click(await screen.findByTestId("documentation"));
+    await waitFor(() => expect(screen.queryByTestId("editor-tools-sheet")).toBeNull());
+  });
+});
+
 describe("chrome Simulation", () => {
   it("turns Simulate into a Stop that ends the running Simulation", () => {
     state.sessionState = { generation: 1, mode: "simulate", lifecycle: "running", quarantined: false, error: null };
