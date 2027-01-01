@@ -2767,6 +2767,23 @@ describe("DocumentProvider actions and route", () => {
     }
   });
 
+  it("says beforehand which tabs a running session keeps open: edited ones and Scenes, except the one whose close ends it", async () => {
+    const actions = await openProject();
+    await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
+    expect(actions.documentCloseRefusal(MAIN_SCENE_ID)).toBeNull();
+    const unlock = actions.lockAuthoring("Read-only during Simulation Play");
+    const stop = vi.fn(() => true);
+    try {
+      expect(actions.documentCloseRefusal(MAIN_SCENE_ID)).toBe("Read-only during Simulation Play");
+      const unregister = actions.registerBeforeTransition(stop, (transition) => transition.documentId === MAIN_SCENE_ID);
+      expect(actions.documentCloseRefusal(MAIN_SCENE_ID)).toBeNull();
+      expect(stop).not.toHaveBeenCalled();
+      unregister();
+    } finally {
+      act(unlock);
+    }
+  });
+
   it("closes a project only after a Save All already writing has finished", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));

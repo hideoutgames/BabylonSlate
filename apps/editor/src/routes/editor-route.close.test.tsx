@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
     void options;
     state.documents = state.documents.filter((doc) => doc.id !== id);
   }),
+  documentCloseRefusal: vi.fn((id: string): string | null => { void id; return null; }),
   pendingExclusiveScene: null as DocumentRef | null,
   cancelExclusiveSceneOpen: vi.fn(() => {
     state.pendingExclusiveScene = null;
@@ -69,6 +70,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   saveAll: state.saveAll,
   setAutoSavePaused: state.setAutoSavePaused,
   closeDocument: state.closeDocument,
+  documentCloseRefusal: state.documentCloseRefusal,
 })));
 
 // Keep the document menu and close dialogs real; omit unrelated engine hosts.
@@ -185,6 +187,7 @@ beforeEach(() => {
   state.saveAll.mockReset().mockResolvedValue("saved");
   state.play = {};
   state.closeDocument.mockReset();
+  state.documentCloseRefusal.mockReset().mockReturnValue(null);
   state.setAutoSavePaused.mockClear();
   state.pendingExclusiveScene = null;
   state.cancelExclusiveSceneOpen.mockClear();
@@ -196,6 +199,15 @@ afterEach(cleanup);
 function requestBulkClose() {
   fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Close All Tabs" }));
+}
+
+/** A Simulation's authoring lock on the edited tab `locked`: its close is refused. */
+function lockDocument(locked: string) {
+  state.documentCloseRefusal.mockImplementation((id) => id === locked ? "Read-only during Simulation Play" : null);
+  state.closeDocument.mockImplementation((id: string) => {
+    if (id === locked) throw new Error("Read-only during Simulation Play");
+    state.documents = state.documents.filter((doc) => doc.id !== id);
+  });
 }
 
 describe("document tab close requests", () => {
@@ -287,15 +299,32 @@ describe("document tab close requests", () => {
     expect(state.saveAll).not.toHaveBeenCalled();
   });
 
-  it("reports a tab the authoring lock keeps open and still closes the others", async () => {
+  it.each([["the tab alone", "scene"], ["every tab, the others saved", "graph"]])("says at once that an edited tab is read-only while a Simulation runs, instead of asking about it: %s", async (asked, locked) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    state.closeDocument.mockImplementation((id: string) => {
-      if (id === "graph") throw new Error("Read-only during Simulation Play");
-      state.documents = state.documents.filter((doc) => doc.id !== id);
-    });
+    for (const doc of state.documents) doc.dirty = doc.id === locked;
+    lockDocument(locked);
+    try {
+      render(<EditorRoute />);
+      if (asked === "the tab alone") {
+        fireEvent.click(screen.getByRole("button", { name: "Open Documents" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Close Main" }));
+      } else requestBulkClose();
+      expect((await screen.findByTestId("close-error-dialog")).textContent).toContain("Read-only during Simulation Play");
+      expect(screen.queryByTestId("dirty-close-dialog")).toBeNull();
+      expect(state.documents.map((doc) => doc.id)).toEqual(asked === "the tab alone" ? [CONTENT_BROWSER_ID, "scene", "graph", "other"] : [CONTENT_BROWSER_ID, "graph"]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("asks only about the tabs that can close, closes them, and reports the one the authoring lock keeps open", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    lockDocument("graph");
     try {
       render(<EditorRoute />);
       requestBulkClose();
+      const prompt = screen.getByTestId("dirty-close-dialog");
+      expect(within(prompt).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Main"]);
       fireEvent.click(screen.getByTestId("dirty-discard"));
       expect(state.documents.map((doc) => doc.id)).toEqual([CONTENT_BROWSER_ID, "graph"]);
       expect((await screen.findByTestId("close-error-dialog")).textContent).toContain("Read-only during Simulation Play");

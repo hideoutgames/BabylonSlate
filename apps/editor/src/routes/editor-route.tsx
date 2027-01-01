@@ -289,6 +289,7 @@ function EditorChromeAndPrompts() {
     cancelExclusiveSceneOpen,
     openDocument,
     closeDocument,
+    documentCloseRefusal,
     getOpenDocuments,
     confirmExternalChangeReloadProject,
     confirmExternalChangeReloadDocs,
@@ -385,14 +386,14 @@ function EditorChromeAndPrompts() {
   // open (an auto-save already running) shortens the list instead of leaving
   // names that Discard no longer discards.
   const promptNames = pendingTabClose
-    ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id)).map((doc) => doc.ref.label)
+    ? dirtyDocuments.filter((doc) => pendingTabClose.includes(doc.id) && documentCloseRefusal(doc.id) === null).map((doc) => doc.ref.label)
     : projectClosePrompt
       ? unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty })
       : exclusiveDirtyNames;
 
   const requestCloseTabs = (ids: readonly string[]) => {
     closeRequest.current += 1;
-    const request = tabCloseRequest(ids, getOpenDocuments);
+    const request = tabCloseRequest(ids, getOpenDocuments, documentCloseRefusal);
     if (!request) return;
     if (request.decision === "prompt") setPendingTabClose(request.ids);
     else closeTabs(request.ids);
@@ -421,7 +422,7 @@ function EditorChromeAndPrompts() {
     if (!nothingListed || savingBeforeClose) return;
     if (pendingTabClose) {
       const tabs = getOpenDocuments().filter((doc) => pendingTabClose.includes(doc.id));
-      if (tabs.some((doc) => doc.dirty)) return;
+      if (tabs.some((doc) => doc.dirty && documentCloseRefusal(doc.id) === null)) return;
       setPendingTabClose(null);
       closeTabs(tabs.map((doc) => doc.id));
     } else if (projectClosePrompt) {

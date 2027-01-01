@@ -287,10 +287,15 @@ export class DocumentService {
     if (this.authoringLock.readOnly) throw new Error(this.authoringLock.reason!);
   }
 
-  /** Navigation may close a clean asset tab; source-scene/dirty closure needs Stop. */
-  assertDocumentCanClose(id: string): void {
+  /** Why a tab cannot close now: navigation may close a clean asset tab; source-scene/dirty closure needs Stop. */
+  documentCloseRefusal(id: string): string | null {
     const document = this.state.openDocuments.get(id);
-    if (document && (document.ref.kind === "scene" || document.dirty)) this.assertAuthoringWritable();
+    return document && (document.ref.kind === "scene" || document.dirty) && this.authoringLock.readOnly ? this.authoringLock.reason : null;
+  }
+
+  assertDocumentCanClose(id: string): void {
+    const refusal = this.documentCloseRefusal(id);
+    if (refusal !== null) throw new Error(refusal);
   }
 
   private publishAuthoringLock(): void {
