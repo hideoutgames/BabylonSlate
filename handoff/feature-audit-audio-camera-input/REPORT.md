@@ -39,10 +39,10 @@ Everything in this table was measured, in 3D where nothing else is said.
 | Sound Attenuation: Natural, Linear, Inverse, Exponential, Custom | At 350, 600 and 850 units with radii of 100 and 1,100: 0.74, 0.31, 0.05; 0.75, 0.5, 0.25; 0.60, 0.33, 0.14; 0.65, 0.38, 0.17; the curve 0.60, 0.20, 0.10. Full up to the inner radius, silent from the outer |
 | Equal Power, HRTF | Right and left apart, in front and behind alike with Equal Power, behind quieter with HRTF |
 | Cone | 1 up to 45 degrees off, 0.75 at 50, 0.25 (Outer Gain) from 60 |
-| Doppler | 3,200 Hz coming at 34.3 m a second: 3,530 (3,556 by the formula). Going away: 2,880 (2,909) |
+| Doppler | 3,200 Hz coming at 34.3 m a second: 3,530. Going away: 2,880. Our rule is linear (rate = 1 + Doppler Factor × speed towards the listener ÷ speed of sound), which gives 3,520 and 2,880 |
 | Play Sound at Location, a moving emitter | One stays, the other follows |
 | A 3D sound without a place (Game Instance) | Full everywhere, as its warning says |
-| Max Concurrent Voices | With 32: the 3D one goes first, then the quietest, then the one that comes, if it is 3D or plays once and is no louder |
+| Max Concurrent Voices | With 32: 3D ones go first, then the quietest. At equal level one that plays once goes before a loop, then the oldest: the one that comes stays at a full tie |
 | Change Scene | The Box's sound ends, the Game Instance's goes on, with its fade, its pause and its handle. The volumes are the mixer's again |
 | 2D scene | Heard from the middle of the Layer Camera's view: left, right, and quieter above and below |
 | Environment Reverb, Muffle Through Walls | In a closed room saved in the editor: 6 kHz at half behind a wall, 250 Hz as before. A short sound echoes for about 0.6 s |
@@ -66,7 +66,7 @@ Everything was measured in the running game. Where nothing else is said, the pic
 | Spring Arm: length, location lag, rotation lag, Max Location Lag Distance | 400 and 250 exact. Behind an actor at 500 a second it trails by the 50 of the page plus the frames that I read late. It ends where it should when the actor stops |
 | Spring Arm: Camera Probe, Probe Size, Probe Channel, Probe Return Speed | Stops 15 and 50 in front of the wall, pulls in at once, eases back out. Dynamic passes through a static wall. With 2D physics it has nothing to touch, because the arm runs along Z |
 | Camera shakes: Play, Scale, Pause, Resume, Stop, Stop All, Is Playing, Is Paused | A sine of 100 units moves the view by 100, turns of 10 degrees by 10. Two add up. A pause of the shake or the game holds it, slow motion slows it, Stop fades it over its Blend Out Time. The camera's actor stays where it is |
-| Play World Camera Shake, Play Camera Shake on Scene Layer | Half the strength at half the distance. The layer's shake leaves the world still, and the other way round |
+| Play World Camera Shake, Play Camera Shake on Scene Layer | Half the strength at half the distance, from an actor whose camera is at its origin. The distance was measured from the actor, not from the Camera component in view: found by the review, fixed on the clean branch. The layer's shake leaves the world still, and the other way round |
 | Project World to Screen, Deproject Screen to World, Get Viewport Size | Right for each camera above, also during a shake |
 
 There is no Set View Target node. Possess Camera does its work.
@@ -85,7 +85,7 @@ Measured with real keys, mouse and fingers of the browser. Gamepads, motion sens
 | Tap, Double Tap, Long Press, Swipe, Pinch, Two-Finger Drag | As the page says, timed in real time also in slow motion. Two-Finger Rotate by its tests alone |
 | Gamepads: connect, disconnect, several, dead zone, rumble | The dead zone of a stick is round. Four numbers apart. A pad that goes while a button is held releases it. Rumble clamps to 1 and 5 seconds |
 | Get Device Motion, Calibrate Tilt, Tilt, Shake | 15 degrees give 0.5, more than 30 give 1, a second shake within 0.75 seconds does not count |
-| The window loses focus | Everything held is released once, and counts again only when pressed anew |
+| The window loses focus | Everything held is released once. A key or button counts again when pressed anew, a stick once it returns to rest or moves well away from where it was held |
 | A key held over Change Scene | The actors of the new scene get Held and Released, and no Started, as it began before them |
 | Scene Layer controls | A slider and a 2D Joystick keep their finger from the game, a second finger beside them plays on. A 2D Button's press reaches both, as the page says |
 | Set Input Mode, Scene Only | The controls are silent, the press goes to the game, and a joystick that is held returns to the middle |

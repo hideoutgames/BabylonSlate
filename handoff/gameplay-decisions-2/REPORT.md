@@ -26,12 +26,14 @@ Each as Unreal Engine does it, as far as I know it from use. I had no Unreal Eng
 - **Is Timeline Clip Reversed** says which node played the clip last, whatever its rate. So a door that toggles between Play and Reverse works at any rate.
 - **Where it starts:** a player, a Blend Space and a slot animation start at the clip's end when they have no start of their own. With a Start Position, a Start Frame or a Start Time above 0 they start there and go back.
 - **An event window** begins at its end and ends at its begin.
-- **Time nodes of an Animation Graph:** Get Normalized Time is the place in the clip, so it falls from 1 to 0. Exit Time Reached, Just Finished, Get Remaining Ratio and Seconds and Get Elapsed Seconds count the way the clip plays, so an exit rule fires when it has played through. Unreal measures its time remaining to the clip's end either way, which would leave such a rule shut. This one is ours.
-- **A Once clip** that Play From Start plays below 0 starts at its end, where Unreal's would be finished at once.
+- **Time nodes of an Animation Graph:** Get Normalized Time is the place in the clip, so it falls from 1 to 0. Exit Time Reached, Just Finished, Get Remaining Ratio and Seconds and Get Elapsed Seconds count the way the clip plays, so an exit rule fires when it has played through. Unreal has adjusted its time remaining for a negative rate since 4.17, as the review told me, so the two agree.
+- **A Once clip** that Play From Start plays below 0 starts at its end, where Unreal's would be finished at once. The same goes for a **slot animation** without a Start Time: Unreal's Play Montage starts at 0 unless it is given a position, so at a negative rate it is over at once. These two are the real differences from Unreal.
 
 ## For the owner to know
 
 A game that relied on a negative Play Rate to hold a frame has to use 0 now.
+
+**After the review:** the fixes to these answers are on `agent/gameplay-audio-clean-s15b`. Its report is `handoff/gameplay-audio-clean/REPORT.md`, and that branch replaces this one.
 
 ## Checks at `2f82b58859`
 
