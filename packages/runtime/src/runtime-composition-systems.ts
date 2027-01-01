@@ -1,4 +1,5 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
+import { releaseChildren } from "./parent-release";
 import { defaultGravity, multiplyQuats, rotatorToQuat, resolveWaterStyling, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
 import { unreadableNavMeshMessage } from "@haptic/navigation";
@@ -399,6 +400,7 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
     // Strict gate: Tick only after On Init, while the main Scene may run.
     canTickSceneSubsystem: (subsystem) =>
       rt.admission.isCreated(subsystem) && rt.admission.canRunSceneSubsystem(subsystem),
+    releaseChildren: (parent) => releaseChildren(rt.world, parent, rt.physicsInterpolation, (child) => rt.particleEffects.isEffect(child)),
     onPhysics: (ctx) => {
       rt.dynamicMeshes.flush();
       // This frame's Movement input steers every step it runs.
