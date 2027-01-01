@@ -340,6 +340,29 @@ describe("Scene Layer draw batching", () => {
     expect(new Set(unbatched)).toEqual(new Set(batched));
   });
 
+  it("draws under each turned clip's own scissor where two stand in the same upright rectangle, in a view that is turned with them", async () => {
+    const context = host();
+    const { scene, engine, layer } = context;
+    layer.cameraState = { ...layer.cameraState, rotation: 45 };
+    const angle = Math.PI / 4, side = 10 * Math.SQRT1_2;
+    /** A box of `width` by `height` turned by 45°: the upright square around it depends on their sum alone. */
+    const turned = (width: number, height: number) => ({ x: 0, y: 0, width: side, height: side, turned: { x: 0, y: 0, width, height, angle } });
+    // All four stand across a side of their box.
+    clippedRow(scene, [[-1.4, turned(8, 2)], [1.4, turned(8, 2)], [-1.4, turned(2, 8)], [1.4, turned(2, 8)]]);
+    await context.compositor.prepare("hud", () => {});
+    const scissors = (batched: boolean) => {
+      const scissor = vi.spyOn(engine, "enableScissor");
+      setSceneDrawBatching(scene, batched);
+      layerDraws(engine, context.compositor, 1);
+      const set = new Set(scissor.mock.calls.map((call) => call.join()));
+      scissor.mockRestore();
+      return set;
+    };
+    const own = scissors(false);
+    expect(own.size).toBe(2);
+    expect(scissors(true)).toEqual(own);
+  });
+
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
     // A list's rows scrolled out of its box, and one off the target.
     const context = host();

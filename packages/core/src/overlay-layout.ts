@@ -212,6 +212,12 @@ function turnedPoint(x: number, y: number, angle: number): { x: number; y: numbe
   const c = Math.cos(angle), s = Math.sin(angle);
   return { x: x * c - y * s, y: x * s + y * c };
 }
+const sameOverlayRect = (a: OverlayLayoutRect, b: OverlayLayoutRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+/** Whether two clips cut the same in every view: turned boxes may differ inside the same upright rectangle. */
+export function sameOverlayClip(a: OverlayLayoutRect | null | undefined, b: OverlayLayoutRect | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a === b || sameOverlayRect(a, b) && (a.turned && b.turned ? a.turned.angle === b.turned.angle && sameOverlayRect(a.turned, b.turned) : !a.turned && !b.turned);
+}
 /** Whether a clip keeps a point: `turned`, of the rectangle that its container's own turn gives it, where it has one. */
 export function overlayClipContains(clip: OverlayLayoutRect, x: number, y: number, turned: boolean): boolean {
   if (!turned || !clip.turned) return overlayRectContains(clip, x, y);
@@ -514,7 +520,7 @@ export function sameOverlayLayoutTraits(before: SerializedActor, next: Serialize
   return sameLayoutShape(before, next) && hides(before) === hides(next) && clips(before) === clips(next);
 }
 /** What an arranged child actor is given: its parent's pose, its place and size in its cell, its clip, and what its holders pass down. */
-const GIVEN = 31;
+const GIVEN = 33;
 /** What `source`'s elements switch on for a whole document (`OverlayLayoutOptions.traits`): a document's are any of its trees'. */
 export function overlayLayoutTraits(source: readonly SerializedActor[], canvas?: OverlayLayoutCanvas): OverlayLayoutTraits {
   const sourceById = actorsById(source);
@@ -1459,7 +1465,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     given[20] = realized ? 1 : 0; given[21] = mode === "clip" ? 1 : 0; given[22] = layoutScale[0]; given[23] = layoutScale[1];
     given[24] = holder ? 1 : 0; given[25] = holder?.drawn === false ? 1 : 0; given[26] = holder?.interactive === false ? 1 : 0;
     given[27] = holdsHitTestable.get(n.parent) === false ? 1 : 0;
-    given[28] = clip?.turned?.angle ?? 0; given[29] = clip?.turned?.width ?? 0; given[30] = clip?.turned?.height ?? 0;
+    given[28] = clip?.turned?.angle ?? 0; given[29] = clip?.turned?.width ?? 0; given[30] = clip?.turned?.height ?? 0; given[31] = clip?.turned?.x ?? 0; given[32] = clip?.turned?.y ?? 0;
     if (n.pass > 0) {
       const before = n.givenAncestors!;
       let same = before.length === ancestors.length;
