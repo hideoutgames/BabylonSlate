@@ -11,6 +11,7 @@ import {
 } from "@haptic/core";
 import type { ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent } from "@haptic/object-model";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerActorTakesPointer, layerComponentTakesInput, layerVisibilityDrawn } from "./scene-layer-visibility";
 import { actorParentGuid } from "./actor-world-transform";
 
@@ -52,7 +53,7 @@ export class UIControls2DRuntime {
     if (!this.alive(component) || component.classId === "2DProgressBarComponent") return false;
     const owner = component.owner!;
     const properties = this.read(component);
-    if (!properties.enabled || properties.readOnly || component.getVariable("visible") === false || !layerVisibilityDrawn(component)) return false;
+    if (!properties.enabled || layerElementTurnedOff(component) || properties.readOnly || component.getVariable("visible") === false || !layerVisibilityDrawn(component)) return false;
     const seenComponents = new Set<ActorComponent>([component]);
     let parentId = component.parentId;
     while (parentId) {

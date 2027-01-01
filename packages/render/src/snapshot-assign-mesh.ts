@@ -282,7 +282,7 @@ function sameButText(previous: AssignMeshCommand, next: AssignMeshCommand): bool
 }
 
 /** How an assignment's visual takes pointers (`stampOverlayPick`), which Visibility changes with what it hides. */
-const pickFields = ["hitTest", "hasButton", "buttonComponentId", "buttonActorGuid", "notHitTestable", "disabledInButton"] as const;
+const pickFields = ["hitTest", "hasButton", "buttonComponentId", "buttonActorGuid", "notHitTestable", "disabledInButton", "turnedOff"] as const;
 const visibilityCarriers: ReadonlySet<string> = new Set(["hidden", "parts", ...pickFields]);
 const partVisibility: ReadonlySet<string> = new Set(["hidden", "pick"]);
 
@@ -863,7 +863,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     return command;
   };
   const apply = (target: AbstractMesh) => {
-    const { hitTest, hasButton, buttonComponentId, buttonActorGuid, notHitTestable, disabledInButton } = pickOf(target);
+    const { hitTest, hasButton, buttonComponentId, buttonActorGuid, notHitTestable, disabledInButton, turnedOff } = pickOf(target);
     target.metadata = {
       ...(typeof target.metadata === "object" && target.metadata
         ? target.metadata
@@ -878,6 +878,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     if (control) {
       // The control stamps its own Hit Test, which its updates write again.
       control.setHitTestable(!notHitTestable, disabledInButton ? hitTest : undefined);
+      control.setTurnedOff(turnedOff === true);
       return;
     }
     if (target.metadata?.uiControl2DDecoration || target.metadata?.uiControl2DOption) {
@@ -886,6 +887,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     }
     const joystick = joystick2DMesh(target);
     if (joystick) {
+      joystick.turnedOff = turnedOff === true;
       // A disabled one still keeps the tap from what is behind it, and gives it to the button that holds it.
       target.metadata.overlayHitTest = notHitTestable ? "ignore" : disabledInButton ? hitTest : "block";
       target.metadata.overlayHasButton = disabledInButton === true;

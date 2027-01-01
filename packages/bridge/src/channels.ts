@@ -955,8 +955,10 @@ export type CommandMessage =
       buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
-      /** It is a form control or joystick in a 2D Button, off by its own Enabled or by a button's that holds it: the button takes the pointer in its place, and the control shows its disabled look. */
+      /** It is a form control or joystick in a 2D Button, off by its own Enabled or by a button's that holds it: the button takes the pointer in its place. */
       disabledInButton?: true;
+      /** It is a form control or joystick that a 2D Button holds which is off: it is off with it, whatever its own Enabled says. */
+      turnedOff?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -1015,7 +1017,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true; turnedOff?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;

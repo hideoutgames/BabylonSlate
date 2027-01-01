@@ -18,7 +18,7 @@ import {
   parseSpringArmProperties, POST_PROCESSING_PANEL_CLASS_ID, PRIMITIVE_MESH_DIMENSIONS, UNITS_PER_METRE, SPRING_ARM_COMPONENT_CLASS_ID, supportsOverlayVisualStyle, waterKindForClass,
   type SerializedActor, type SerializedComponent,
   overlayButtonCurrentMaterial,
-  overlayInDisabledButton,
+  overlayComponentsTurnedOff,
   isDefaultSpriteLook,
   parseSpriteLook,
   parseSkyboxProperties,
@@ -423,7 +423,7 @@ function createComponentMesh(
   }
   if (isUIControl2DClass(classId)) {
     const mesh = createUIControl2DMesh(scene, name, component, assets, component.id);
-    if (overlayInDisabledButton(component, actor.components)) uiControl2DMesh(mesh)!.setHitTestable(true, "block");
+    uiControl2DMesh(mesh)!.setTurnedOff(overlayComponentsTurnedOff(actor.components, false).has(component.id));
     return mesh;
   }
   if (classId === "2DJoystickComponent") return createJoystick2DMesh(scene, name, component.properties, assets);

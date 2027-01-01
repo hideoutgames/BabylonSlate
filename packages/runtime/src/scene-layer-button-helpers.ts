@@ -1,7 +1,7 @@
 import { overlayActorDraws } from "@haptic/core";
 import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
-import { isOverlayControlOff, type RenderCommandEmitter } from "./render-command-emitter";
+import { isLayerControlOff, type RenderCommandEmitter } from "./render-command-emitter";
 import { overlaySlotActor } from "./scene-layer-layout-inputs";
 import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
 import { componentOwners } from "./world-component-index";
@@ -68,7 +68,7 @@ export class SceneLayerButtonHelpers {
   }
 
   private readOff(actor: Actor): void {
-    if (!actor.destroyed && actor.sceneLayerId && actorParentGuid(actor) && actor.components.some(isOverlayControlOff)) this.off.add(actor);
+    if (!actor.destroyed && actor.sceneLayerId && actorParentGuid(actor) && actor.components.some(isLayerControlOff)) this.off.add(actor);
     else this.off.delete(actor);
   }
 
@@ -105,7 +105,7 @@ export class SceneLayerButtonHelpers {
    * everything under it inherits of Visibility.
    */
   private follow({ actors, parents }: SceneLayerStructureChange, affected: Set<Actor>): void {
-    if (this.helpers.size === 0 && this.off.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent" || isOverlayControlOff(component)))) return;
+    if (this.helpers.size === 0 && this.off.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent" || isLayerControlOff(component)))) return;
     const { world } = this.host;
     const near = new Set<Actor>();
     const under = (actor: Actor) => {
