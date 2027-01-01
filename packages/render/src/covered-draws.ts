@@ -9,6 +9,7 @@ import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import type { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { Scene } from "@babylonjs/core/scene";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { CoverInputs } from "./cover-inputs";
 import { drawAreaOf, intersectArea, setDrawArea, type TargetArea } from "./draw-area";
 import { endSortedPass, forgetWholePass, isPresortedPass, isRetiredQueueEntry, noteWholePass, renderOpaque, sceneDrawBatcher, type PassEnding } from "./draw-batching";
 import { FrameMap } from "@haptic/core";
@@ -160,6 +161,9 @@ class CoveredDraws {
   readonly blended: BlendedDraws;
   private readonly renderer: ObjectRenderer;
   private own: SpriteCoverPlan | null = null;
+  /** What `own` was made of, and whether it has anything to draw. */
+  private readonly inputs = new CoverInputs();
+  private covers = false;
   private readonly endings: (GroupEnding | undefined)[] = [];
   /** The queue entries of each mesh of the plan, in queue order: where its first is, the last, and the next of each entry. */
   private readonly first = new FrameMap<AbstractMesh, number>();
@@ -201,25 +205,39 @@ class CoveredDraws {
       const queues = groups[index] as unknown as GroupQueues | undefined;
       sorted = !!queues && !queues._empty && isSeeThroughSorted(queues._transparentSubMeshes);
     }
-    if (!sorted) {
+    if (!sorted || !camera) {
       this.own?.clear();
+      this.inputs.forget();
       return null;
     }
-    const plan = this.own ??= new SpriteCoverPlan();
-    if (!plan.begin(camera)) return null;
+    const plan = this.own ??= new SpriteCoverPlan(), { inputs } = this;
+    inputs.begin(camera);
+    for (let index = 0; index < groups.length; index += 1) {
+      const queues = groups[index] as unknown as GroupQueues | undefined;
+      if (!queues || queues._empty) continue;
+      watchSorted(inputs, queues._transparentSubMeshes, BLENDS);
+      watchSorted(inputs, queues._alphaTestSubMeshes, COVERS);
+    }
+    if (!inputs.end()) this.covers = this.make(plan, groups, camera);
+    return this.covers ? plan : null;
+  }
+
+  /** Makes `plan` afresh; false when nothing is covered. */
+  private make(plan: SpriteCoverPlan, groups: readonly (RenderingGroup | undefined)[], camera: Camera): boolean {
+    if (!plan.begin(camera)) return false;
     for (let index = 0; index < groups.length; index += 1) {
       const queues = groups[index] as unknown as GroupQueues | undefined;
       if (queues && !queues._empty) addSorted(plan, queues._transparentSubMeshes, true);
     }
-    if (!plan.seal()) return null;
+    if (!plan.seal()) return false;
     for (let index = 0; index < groups.length; index += 1) {
       const queues = groups[index] as unknown as GroupQueues | undefined;
       if (!queues || queues._empty) continue;
       addSorted(plan, queues._alphaTestSubMeshes, false);
     }
-    if (!plan.solve()) return null;
+    if (!plan.solve()) return false;
     for (let index = 0; index < plan.orderCount; index += 1) plan.draw(plan.order[index]!.mesh!, plan.order[index]!);
-    return plan;
+    return true;
   }
 
   private arrangeGroup(group: RenderingGroup, plan: DrawnCoverPlan): void {
@@ -339,6 +357,19 @@ class CoveredDraws {
     if (!observable.hasObservers()) return;
     observable.notifyObservers(this.scene);
     (this.scene.getEngine() as unknown as EngineInternals)._recordedDrawReferencesEpoch += 1;
+  }
+}
+
+const BLENDS = 2, COVERS = 1;
+
+/** Gives `inputs` the sorted 2D visuals of `list`, as `addSorted` gives them to a plan. */
+function watchSorted(inputs: CoverInputs, list: SmartArray<SubMesh>, does: number): void {
+  let before: AbstractMesh | null = null;
+  for (let index = 0; index < list.length; index += 1) {
+    const mesh = list.data[index]!.getMesh();
+    if (mesh === before || !isSorted2DVisual(mesh)) continue;
+    before = mesh;
+    inputs.add(mesh, does);
   }
 }
 

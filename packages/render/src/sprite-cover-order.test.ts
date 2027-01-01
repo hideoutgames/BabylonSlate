@@ -9,11 +9,12 @@ import { Scene } from "@babylonjs/core/scene";
 import type { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type SpritePayload } from "@haptic/assets";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
-import type { OverlayLayoutEntry } from "@haptic/core";
+import { createSeededRng, DEFAULT_SORTING_LAYERS, type OverlayLayoutEntry } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { CameraShakeView } from "./camera-shake-view";
+import { CoverInputs } from "./cover-inputs";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { createHeadlessEngine } from "./large-world";
@@ -24,9 +25,9 @@ import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
 import { drawOnlySeamlessArea, type SeamlessView } from "./seamless-view";
 import { applyAssignMesh, applySnapshotToScene, applySpriteLookCommand, createSnapshotSceneBinding, disposeSnapshotBinding } from "./snapshot-apply";
-import { configureCutoutSorting, RENDERING_GROUP } from "./sorting";
+import { applyComponentSorting, configureCutoutSorting, RENDERING_GROUP } from "./sorting";
 import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
-import { sceneCoverPlanner, setSceneCoverPlanner } from "./sprite-cover-order";
+import { sceneCoverPlanner, setSceneCoverPlanner, SpriteCoverPlan } from "./sprite-cover-order";
 import { markWaterSurfaceMesh } from "./water-mesh-surface";
 import { batchedSpriteOf, ejectBatchedSprite, findWorldSpriteBatcher, setSceneWorldSpriteBatching, worldSpriteBatcher, worldSpriteBatchStats } from "./world-sprite-batcher";
 
@@ -105,8 +106,21 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
     return batch.members.slice(0, batch.count).map(({ owner }) => named(owner.root.name));
   };
   const frame = () => { engine.beginFrame(); try { graph.render(camera); } finally { engine.endFrame(); } };
+  /** What one frame draws now, as `draws` gives it. */
+  const now = (into: string[][] = [], noted?: (names: string[]) => void): string[][] => {
+    const render = Mesh.prototype.render;
+    into.length = 0;
+    const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { const names = members(this); into.push(names); noted?.(names); return render.apply(this, args); });
+    try { frame(); } finally { spy.mockRestore(); }
+    return into;
+  };
+  /** Gives `name` the Sorting Layer and order it has in `visuals` now. */
+  const sort = (name: string) => {
+    const slotId = visuals.findIndex((visual) => visual.name === name), visual = visuals[slotId]!;
+    applyComponentSorting(scene.getMeshByName(`actor-${slotId}`) as Mesh, DEFAULT_SORTING_LAYERS, visual.layer ?? "Default", visual.order ?? 0, name);
+  };
   return {
-    scene, camera, graph, fade, place, visuals, binding,
+    scene, camera, graph, fade, place, sort, now, visuals, binding,
     /** What a frame draws, in draw order, in `into`: each draw the visuals it holds. `noted` hears of each as it is made. */
     async draws(into: string[][] = [], noted?: (names: string[]) => void): Promise<string[][]> {
       // The Null Engine decodes no image: each texture counts as loaded.
@@ -117,11 +131,7 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
         frame();
         expect(scene.meshes.filter((mesh) => mesh.isVisible && mesh.isEnabled() && mesh.getTotalVertices() > 0 && !mesh.isReady(true)).map((mesh) => mesh.name)).toEqual([]);
       });
-      const draws = into, render = Mesh.prototype.render;
-      draws.length = 0;
-      const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { const names = members(this); draws.push(names); noted?.(names); return render.apply(this, args); });
-      try { frame(); } finally { spy.mockRestore(); }
-      return draws;
+      return now(into, noted);
     },
   };
 }
@@ -405,6 +415,39 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
   it("keeps the order of a view at an angle, where the depth test tells what lies on what", async () => {
     const { draws } = world(batching, [{ name: "cover", order: 1 }, { name: "ghost", alpha: 0.5 }], new Vector3(-700, 0, -700));
     expect(seen(await draws())).toEqual(["cover", "ghost"]);
+  });
+
+  it("keeps its plan while nothing moves, and draws whatever changes as a new plan would", async () => {
+    const rng = createSeededRng(batching ? 5 : 6), pick = <T,>(values: readonly T[]): T => values[Math.floor(rng.nextFloat() * values.length)]!;
+    const game = world(batching, [...Array.from({ length: 9 }, (_, index): Visual => ({ name: `s${index}`, x: (index % 3) * 60 - 60, y: Math.floor(index / 3) * 60 - 60, order: index % 2, alpha: index % 3 ? 1 : 0.5 })),
+      { name: "tiles", map: "map", order: 1, x: 30 }, { name: "mist", map: "wide", alpha: 0.5, x: -40 }]);
+    const { scene, visuals, camera } = game, engine = scene.getEngine();
+    vi.spyOn(engine, "getRenderWidth").mockReturnValue(1600);
+    vi.spyOn(engine, "getRenderHeight").mockReturnValue(900);
+    const clips: string[] = [], made = vi.spyOn(SpriteCoverPlan.prototype, "begin"), end = CoverInputs.prototype.end, same = vi.spyOn(CoverInputs.prototype, "end");
+    vi.spyOn(engine, "enableScissor").mockImplementation((...clip) => { clips.push(clip.join()); });
+    vi.spyOn(engine, "disableScissor").mockImplementation(() => {});
+    await game.draws();
+    /** What a frame draws, and the plans it makes. */
+    const frame = () => { clips.length = 0; made.mockClear(); const names = game.now().map((draw) => draw.join()); return { picture: [...names, ...clips].join(" "), plans: made.mock.calls.length }; };
+    frame();
+    let kept = 0, covered = 0;
+    for (let step = 0; step < 150; step += 1) {
+      const visual = pick(visuals), edit = pick(["move", "move", "fade", "order", "depth", "camera", "nothing", "nothing"]);
+      if (edit === "move") { visual.x = pick([-90, -30, 0, 30, 90, 2000]); visual.y = pick([-60, 0, 60]); }
+      else if (edit === "fade") game.fade(visual.name, pick([0.5, 1]));
+      else if (edit === "order") { visual.order = pick([0, 1, 2]); game.sort(visual.name); }
+      else if (edit === "depth") visual.z = pick([0, 0, 10]);
+      else if (edit === "camera") camera.position.x = pick([0, 15, 40]);
+      game.place();
+      const { picture, plans } = frame();
+      if (picture.includes(",") && clips.length > 0) covered += 1;
+      if (edit === "nothing" && plans === 0) kept += 1;
+      if (edit === "nothing") expect([step, plans]).toEqual([step, 0]);
+      same.mockImplementationOnce(function (this: CoverInputs) { end.call(this); return false; });
+      expect([step, edit, frame().picture]).toEqual([step, edit, picture]);
+    }
+    expect([kept > 20, covered > 50]).toEqual([true, true]);
   });
 
   it("draws as before once it is opaque again", async () => {

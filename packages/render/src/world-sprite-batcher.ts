@@ -47,6 +47,7 @@ import {
   type SpriteBounds,
   type SpriteLayerState as BaseSpriteLayerState,
 } from "./sprite-batch-handle";
+import { CoverInputs } from "./cover-inputs";
 import { drawAmongCutouts } from "./sorted-cutouts";
 import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
@@ -368,6 +369,9 @@ export class WorldSpriteBatcher {
   /** The camera of the frame last prepared, and whether a pass of it asked for the plan. */
   private coverCamera: Camera | null = null;
   private coverAsked = false;
+  /** What the plan was made of beside this batcher's own sprites, and whether one of those changed since. */
+  private readonly coverInputs = new CoverInputs();
+  private spritesChanged = true;
   /** The batches that draw covering sprites once more, in the order they draw. */
   private readonly copies: SpriteBatch[] = [];
   /** Every batch made, drawing or pooled. */
@@ -778,6 +782,7 @@ export class WorldSpriteBatcher {
     this.placeAll = false;
 
     const queued = this.queuedHandles;
+    this.spritesChanged ||= queued.length > 0;
     for (let index = 0; index < queued.length; index += 1) {
       const handle = queued[index]!;
       if (handle.disposed || !handle.placementDirty) continue;
@@ -796,6 +801,7 @@ export class WorldSpriteBatcher {
     }
 
     const dirtyBuckets = this.dirtyBuckets;
+    this.spritesChanged ||= dirtyBuckets.length > 0;
     for (let index = 0; index < dirtyBuckets.length; index += 1) this.partition(dirtyBuckets[index]!);
     dirtyBuckets.length = 0;
 
@@ -828,14 +834,28 @@ export class WorldSpriteBatcher {
   private readonly coverPlan = (camera: Camera): DrawnCoverPlan | null => {
     if (this.disposed || camera !== this.coverCamera) return null;
     this.coverAsked = true;
-    this.dropCopies(this.planCover(camera) ? this.drawCovers() : 0);
-    this.uploadQueued();
+    if (!this.hasSeeThrough()) this.forgetCovers();
+    else if (this.coversChanged(camera)) {
+      this.dropCopies(this.planCover(camera) ? this.drawCovers() : 0);
+      this.uploadQueued();
+    }
     return this.cover;
   };
 
-  /** No pass asked for a plan: none of its copies draws, and it names no mesh. */
+  /** Whether anything the plan was made of is other than then: the view, a sprite, a Tilemap. */
+  private coversChanged(camera: Camera): boolean {
+    const { coverInputs: inputs, others } = this;
+    inputs.begin(camera);
+    for (let index = 0; index < others.length; index += 1) inputs.add(others[index]!, !draws(others[index]!) ? 0 : blends(others[index]!) ? 2 : 1);
+    const same = inputs.end() && !this.spritesChanged;
+    this.spritesChanged = false;
+    return !same;
+  }
+
+  /** No plan: nothing see-through, or no pass that asked. None of its copies draws, and it names no mesh. */
   private forgetCovers(): void {
     this.cover.clear();
+    this.coverInputs.forget();
     this.dropCopies(0);
   }
 
@@ -996,6 +1016,7 @@ export class WorldSpriteBatcher {
   private releaseAlone(layer: Layer): void {
     const batch = layer.batch;
     if (!batch || batch.bucket) return;
+    this.spritesChanged = true;
     const last = this.alone.pop()!;
     if (last !== layer) {
       this.alone[layer.bucketIndex] = last;
@@ -1053,7 +1074,7 @@ export class WorldSpriteBatcher {
   /** Plans the draws of the see-through visuals in view that an opaque one covers; false when none is. */
   private planCover(camera: Camera): boolean {
     const { alone, cover, others } = this;
-    if (!this.hasSeeThrough() || !cover.begin(camera)) {
+    if (!cover.begin(camera)) {
       cover.clear();
       return false;
     }
