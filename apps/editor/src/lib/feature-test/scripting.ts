@@ -125,6 +125,7 @@ const CLASS = {
   saveMark: "FT_DataSaveMark",
   saveMarkQuiet: "FT_DataSaveMarkQuiet",
   streamLoader: "FT_StreamLoader",
+  roomMemory: "FT_StreamedMemory",
   editorProbe: "FT_EditorProbe",
   editorMath: "FT_EditorMath",
 } as const;
@@ -2510,6 +2511,7 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
 /** Scene Streaming Actor Class: Begin Play waits, then Load Scene (Async) on itself. */
 async function saveStreamLoader(ctx: FeatureTestContext): Promise<PlacedClass> {
   const components = createSceneStreamingActor("prefab").components;
+  Object.assign(components[0]!.properties, { persistentState: true });
   const graph = classGraph({
     components,
     nodes: [
@@ -2521,6 +2523,12 @@ async function saveStreamLoader(ctx: FeatureTestContext): Promise<PlacedClass> {
       gNode("scene-name", "sceneStreaming.getTargetSceneName", 700, 200),
       format("loading-text", 940, 200, "Streaming {scene}"),
       printText("loading", 1180, 0, "ft-stream-loader"),
+      // Once, so that Persistent State brings the room back: the Streamed Spinner goes on from its angle.
+      delay("stay", 1420, 0, 0.5),
+      gNode("is-loaded", "sceneStreaming.isSceneLoaded", 1420, 200),
+      gNode("if-loaded", "flow.branch", 1660, 0),
+      gNode("unload-room", "sceneStreaming.unloadSceneBlocking", 1900, 0),
+      gNode("reload-room", "sceneStreaming.loadSceneBlocking", 2140, 0),
     ],
     edges: [
       ...gChain("begin", "settle", "as-streaming"),
@@ -2531,9 +2539,45 @@ async function saveStreamLoader(ctx: FeatureTestContext): Promise<PlacedClass> {
       gWire("as-streaming", "result", "scene-name", "target"),
       gWire("scene-name", "out", "loading-text", fmtArg("scene")),
       gWire("loading-text", "out", "loading", "inString"),
+      ...gChain("loading", "stay", "if-loaded"),
+      gExec("if-loaded", "unload-room", "true"),
+      gExec("unload-room", "reload-room"),
+      ...["is-loaded", "unload-room", "reload-room"].map((id) => gWire("as-streaming", "result", id, "target")),
+      gWire("is-loaded", "out", "if-loaded", "condition"),
     ],
   });
   const ref = await saveClass(ctx, CLASS.streamLoader, "SceneStreamingActor", graph);
+  return { ref, components };
+}
+
+/**
+ * An actor of the Streamed Room that counts its first Begin Play. When the room comes back (Is Loading), its Begin Play
+ * clears the count, and Event On State Restored finds it again: Persistent State puts it back after Begin Play.
+ */
+async function saveRoomMemory(ctx: FeatureTestContext): Promise<PlacedClass> {
+  const visits = varMember("ft-stream-var-visits", "Visits", "int", 0);
+  const components = [scaledMesh("prefab-mesh", "sphere", 0.3, null)];
+  const ref = await saveClass(ctx, CLASS.roomMemory, "Actor", classGraph({
+    members: [visits],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("loading", "saveGame.isLoading", 220, 0),
+      setVar("count", visits, 460, -80, 1),
+      setVar("clear", visits, 460, 80, 0),
+      gNode("restored", "flow.event.stateRestored", 0, 320),
+      getVar("visits", visits, 220, 480),
+      gNode("assert-visits", "debug.assertEqual", 220, 320, { "default:expected": 1, "default:message": "Persistent State did not put Visits back after Begin Play" }),
+      printText("back", 460, 320, "ft-stream-memory", "Streamed Room came back as it was", 8),
+    ],
+    edges: [
+      gExec("begin", "loading"),
+      gWire("loading", "false", "count", "execIn"),
+      gWire("loading", "true", "clear", "execIn"),
+      ...gChain("restored", "assert-visits", "back"),
+      gWire("visits", "value", "assert-visits", "actual"),
+    ],
+  }));
   return { ref, components };
 }
 
@@ -2867,6 +2911,8 @@ async function addStreamedRoom(ctx: FeatureTestContext, spinner: PlacedClass, fo
       meshComp(`${id}-mesh`, "cylinder"),
     ]));
   });
+  const memory = await saveRoomMemory(ctx);
+  add(actor("ft-scripting-room-memory", "Room Memory", tfm([1.5, 0.6, 0]), instanceComponents("ft-scripting-room-memory", memory.components), { classId: memory.ref.classId }));
   add(actor("ft-scripting-room-sign", "Room Sign", tfm([0, 2.6, 3.4]), [
     textLabel("ft-scripting-room-sign-text", "Streamed Room", font, [0, 0, 0], 0.45),
   ]));

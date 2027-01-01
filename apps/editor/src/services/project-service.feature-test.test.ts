@@ -1327,6 +1327,8 @@ describe("FeatureTest starter", () => {
       "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness",
       // Save Game: the actor that the probe saved and destroyed begins play as Load Game makes it.
       "Save Mark began play again as Load Game made it",
+      // Persistent State: the Stream Loader unloads its room once and loads it again.
+      "Streamed Room came back as it was",
       // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack.
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.
