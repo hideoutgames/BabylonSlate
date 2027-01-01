@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createActor, createMeshComponent, type ProjectSettings, type SerializedActor } from "../packages/core/src/index";
@@ -47,7 +46,6 @@ async function floor({ page, canvas, said, name }: GameHost): Promise<{ near: nu
   await page.waitForTimeout(1_000);
   const taken = await canvas.screenshot(), picture = taken.toString("base64");
   await test.info().attach(name, { body: taken, contentType: "image/png" });
-  if (process.env.EMISSIVE_PICTURES) writeFileSync(`${process.env.EMISSIVE_PICTURES}/${test.info().title.slice(0, 24)}-${name}-${Date.now()}.png`.replaceAll(" ", "_"), taken);
   return page.evaluate(async (data) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const draw = new OffscreenCanvas(image.width, image.height).getContext("2d")!;

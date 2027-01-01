@@ -11,6 +11,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, DEFAULT_MATERIAL_EMIT_LIGHT, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { allowEmissiveLight, emissiveLightPrepared, emissiveLightStats, followEmissiveLightQuality, prepareEmissiveLight } from "./emissive-light";
 import { texturesPastEmissiveLight } from "./haptic-lighting-block";
+import { sceneInstancePool } from "./instance-pool";
 import { compileMaterialPlan } from "./material-compiler";
 import { renderChangeJournalStats } from "./render-change-journal";
 import { updateSceneRenderingSettings } from "./render-settings";
@@ -128,6 +129,23 @@ describe("Emit Light in a Scene", () => {
     other.isVisible = false;
     expect(frame(scene).lights).toBe(1);
     mesh.dispose();
+    expect(frame(scene).lights).toBe(0);
+  });
+
+  it("follows an object the instance pool draws to the Material it is given, and back to one without light", async () => {
+    const scene = world("load"), pool = sceneInstancePool(scene), template = MeshBuilder.CreateBox("template", { size: 50 }, scene);
+    template.setEnabled(false);
+    const geometry = { key: "box", build: (_scene: Scene, name: string) => { const source = template.clone(name, null, true)!; source.setEnabled(true); return source; }, retain: () => () => {} };
+    const key = async (document: MaterialDocument) => ({ geometry, material: (await compile(scene, document)).material, receiveShadows: true, renderingGroupId: 1 });
+    await prepareEmissiveLight(scene, true);
+    const member = pool.join(await key(lamp()), "pooled");
+    member.computeWorldMatrix(true);
+    expect(frame(scene).lights).toBe(1);
+    const { work } = frame(scene);
+    pool.rekey(member, await key(lamp({ source: "custom", color: [0, 0, 1] })));
+    expect(frame(scene).work).toBeGreaterThan(work);
+    expect(frame(scene).lights).toBe(1);
+    pool.rekey(member, await key(createDefaultMaterialDocument()));
     expect(frame(scene).lights).toBe(0);
   });
 

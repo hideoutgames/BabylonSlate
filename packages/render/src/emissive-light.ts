@@ -117,7 +117,9 @@ async function load(scene: Scene, state: SceneState): Promise<void> {
   texture.wrapR = Constants.TEXTURE_CLAMP_ADDRESSMODE;
   state.light = createEmissiveLight({
     scene, texture, kinds: RenderChange,
-    openReader: () => openRenderChangeReader(scene, RenderChange.Transform | RenderChange.Visibility | RenderChange.Enabled | RenderChange.Material | RenderChange.Geometry),
+    // `Ready` too: the one kind noted for an object the instance pool moves to another Material's source.
+    openReader: () => openRenderChangeReader(scene, RenderChange.Transform | RenderChange.Visibility | RenderChange.Enabled | RenderChange.Material |
+      RenderChange.Geometry | RenderChange.Ready),
     active: () => sceneRenderingSettings(scene).emissiveLight,
     isMesh: (node): node is AbstractMesh => node instanceof AbstractMesh,
     sourceOf: (material) => sources.get(material),
