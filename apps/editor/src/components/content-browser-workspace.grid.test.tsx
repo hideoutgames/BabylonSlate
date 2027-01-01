@@ -3398,6 +3398,8 @@ describe("ContentBrowserWorkspace creating assets", () => {
     const sheets = registry.list().filter((asset) => asset.header.type === "SpriteAnimation" && asset.header.guid !== animation.header.guid)
       .map((asset) => asset.header.payload as { source: string; sheet: { textureGuid: string; cellWidth: number; cellHeight: number }; frames: Array<{ cell?: number }> })
       .sort((a, b) => a.sheet.textureGuid.localeCompare(b.sheet.textureGuid));
+    // Each is a whole animation, so it keeps its Texture's name, number and all.
+    expect(registry.list().filter((asset) => sheets.some((sheet) => sheet === asset.header.payload)).map((asset) => asset.header.name).sort()).toEqual(["Run_10", "Run_2"]);
     // A 64 × 32 strip cuts two square cells; a 20 × 30 image that is no strip is one frame.
     expect(sheets.map((sheet) => [sheet.source, sheet.sheet.textureGuid, sheet.sheet.cellWidth, sheet.sheet.cellHeight, sheet.frames.map((frame) => frame.cell)]))
       .toEqual([["sheet", "tex-Run_10", 32, 32, [1, 2]], ["sheet", "tex-Run_2", 20, 30, [1]]]);
