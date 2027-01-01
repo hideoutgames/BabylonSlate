@@ -13,6 +13,7 @@ const UNREAL_NAMES: Record<string, string> = {
   SmoothStep: "math.smoothstep", Step: "math.step", ConstantBiasScale: "math.biasScale", RemapValueRange: "math.remap", SphereMask: "math.sphereMask",
   Arctangent2: "math.atan2", DotProduct: "vector.dot", CrossProduct: "vector.cross", AppendVector: "vector.append", ComponentMask: "vector.mask",
   DeriveNormalZ: "vector.deriveNormalZ", RotateAboutAxis: "vector.rotateAboutAxis", If: "logic.if",
+  Transform: "space.transformVector", TransformVector: "space.transformVector", TransformPosition: "space.transformPosition",
   VertexNormalWS: "input.worldNormal", PixelNormalWS: "input.worldNormal", VertexTangentWS: "input.worldTangent", AbsoluteWorldPosition: "input.worldPosition",
   CameraPositionWS: "input.cameraPosition", CameraVectorWS: "input.viewDirection", CameraVector: "input.viewDirection", ReflectionVectorWS: "input.reflectionVector",
   ObjectPositionWS: "input.objectPosition", ActorPositionWS: "input.objectPosition", ObjectOrientation: "input.objectOrientation", ObjectScale: "input.objectScale",

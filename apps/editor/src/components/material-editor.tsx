@@ -64,6 +64,10 @@ import {
   vectorMaskChannelName,
   vectorMaskChannels,
   swizzleComponents,
+  isSpaceTransformType,
+  materialSpaceLabel,
+  materialSpacesOf,
+  spaceTransform,
   SWIZZLE_AXES,
   VECTOR_MASK_CHANNELS,
   materialNodeDefinition,
@@ -1216,6 +1220,16 @@ function materialNodeRows<T extends MaterialGraphDocument>(
       options: [...(index > 0 ? [{ value: "none", label: "None" }] : []), ...SWIZZLE_AXES.map((axis) => ({ value: axis, label: axis.toUpperCase() }))],
       disabled: index > axes.length,
       onChange: (axis) => setProperties({ components: (axis === "none" ? axes.slice(0, index) : [...axes.slice(0, index), axis, ...axes.slice(index + 1)]).join("") }),
+    });
+  }
+  if (isSpaceTransformType(node.type)) {
+    const spaces = spaceTransform(node), document = edit.read();
+    // The space a node already has stays in the list where the Material has none such, for its error to be told from.
+    const offered = materialSpacesOf(node.type, "domain" in document ? document.domain as MaterialDomain : undefined);
+    for (const [id, label] of [["source", "Source"], ["destination", "Destination"]] as const) rows.push({
+      id, kind: "enum", label, value: spaces[id],
+      options: materialSpacesOf(node.type).filter((space) => offered.includes(space) || space === spaces[id]).map((value) => ({ value, label: materialSpaceLabel(value) })),
+      onChange: (space) => setProperties({ [id]: space }),
     });
   }
   if (node.type === "texture.sample" || node.type === "texture.sampleLod" || node.type === "texture.triplanar") rows.push({

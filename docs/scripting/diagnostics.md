@@ -340,6 +340,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.appendVector` | An Append Vector joins more than 4 channels. Take fewer with **Component Mask** or **Swizzle** first. |
 | `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
 | `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
+| `material.space` | A Vector Transform uses a space that this Material does not have. Choose World or View. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |

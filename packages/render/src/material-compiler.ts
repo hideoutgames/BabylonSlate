@@ -50,7 +50,7 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
@@ -504,11 +504,17 @@ export function compileMaterialPlan(
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
     logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers };
-  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "texture.triplanar", "landscape.uv", "landscape.height"].includes(operation.nodeType))) {
+  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;
     plumbing.worldOrigin = origin.output;
     created.push(origin);
+  }
+  if (plan.domain === "postProcess" && plan.operations.some((operation) => operation.nodeType === VECTOR_TRANSFORM_TYPE)) {
+    const view = new InputBlock("hapticSceneView", undefined, NodeMaterialBlockConnectionPointTypes.Matrix);
+    view.valueCallback = () => scene.activeCamera?.getViewMatrix() ?? scene.getViewMatrix();
+    plumbing.sceneView = view.output;
+    created.push(view);
   }
   const outputNodes: NodeMaterialBlock[] = [];
   /** The output pin that holds what of the surface shows. */
@@ -898,7 +904,7 @@ export function compileMaterialPlan(
     pixelCopies = shared;
     for (const id of shared) realized.delete(id);
     for (const [key, { operationId }] of convertedPoints) if (shared.has(operationId)) convertedPoints.delete(key);
-    applyLatticeDeformerPlumbing(MATERIAL_BLOCK_PREFIX, created, plumbing, scene, plan.operations.some((operation) => operation.nodeType === "input.worldTangent" || operation.nodeType === "shading.normalMap"));
+    applyLatticeDeformerPlumbing(MATERIAL_BLOCK_PREFIX, created, plumbing, scene, plan.operations.some((operation) => operation.nodeType === "input.worldTangent" || operation.nodeType === "shading.normalMap" || operation.nodeType === VECTOR_TRANSFORM_TYPE));
     if (!realizeOperations()) return fail();
     if (plumbing.clipPosition && plumbing.worldPosition) {
       plumbing.worldPosition.connectTo(plumbing.clipPosition);

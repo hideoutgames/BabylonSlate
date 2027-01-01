@@ -5,6 +5,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
+import { createSpaceTransform } from "./space-transform-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -77,7 +78,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, materialGradientStops, swizzleComponents, vectorMaskChannels, VECTOR_MASK_CHANNELS } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, materialGradientStops, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -127,6 +128,8 @@ export interface MaterialPlumbing {
   /** Offset used only to restore authored world-space graph input semantics. */
   worldOrigin?: NodeMaterialConnectionPoint;
   view?: NodeMaterialConnectionPoint;
+  /** The matrix of the camera a Post-Process pass works on, whose own draw has none (`VECTOR_TRANSFORM_TYPE`). */
+  sceneView?: NodeMaterialConnectionPoint;
   /** The camera's projection matrix: whether it is orthographic, for the view vector (`view-vector-block.ts`). */
   projection?: NodeMaterialConnectionPoint;
   viewProjection?: NodeMaterialConnectionPoint;
@@ -1552,6 +1555,15 @@ function meshAxes(plumbing: MaterialPlumbing): { axes: MeshAxesBlock; blocks: No
   plumbing.position.connectTo(axes.position);
   plumbing.localNormal.connectTo(axes.normal);
   return { axes, blocks: [axes] };
+}
+for (const type of [VECTOR_TRANSFORM_TYPE, POSITION_TRANSFORM_TYPE]) {
+  ADAPTERS[type] = ({ name, operation, plumbing }) => {
+    const { decal } = plumbing;
+    const { block, blocks } = createSpaceTransform(name, { type, properties: operation.properties },
+      { ...plumbing, view: plumbing.view ?? plumbing.sceneView ?? decal?.viewMatrix, decal: decal && { tangent: decal.tangent } },
+      () => decal ? { rows: decal.rows, blocks: [] } : (({ axes, blocks }) => ({ rows: axes.rows, blocks }))(meshAxes(plumbing)));
+    return { blocks, inputs: { value: block.getInputByName("value")! }, outputs: { out: block.output } };
+  };
 }
 for (const [type, pin, output] of [["input.vertexPosition", "position", "localPosition"], ["input.vertexNormal", "normal", "localNormal"],
   ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"]] as const) {

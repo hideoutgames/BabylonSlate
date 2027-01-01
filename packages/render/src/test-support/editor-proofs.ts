@@ -9,7 +9,7 @@ export { retainAreaLightLookup } from "../area-light-resources";
 export { OwnedRectAreaLight } from "../area-rect-light";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";
-export { sceneDecalStats, setDecalMaterialSource, upsertDecals } from "../decal-pass";
+export { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal, upsertDecals } from "../decal-pass";
 export { createDepthTextureTarget } from "../depth-texture-target";
 export { setTileBasedGpu } from "../device-profile";
 export { readEngineDrawCalls } from "../draw-calls";

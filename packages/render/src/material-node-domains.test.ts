@@ -49,9 +49,9 @@ function outputs(definition: Definition): { id: string; type: "float" | "vec2" |
 }
 
 /** The node with its inputs unwired, but for a Texture it cannot pick itself. */
-function place(graph: Graph, definition: Definition): void {
+function place(graph: Graph, definition: Definition, added: Record<string, unknown> = {}): void {
   const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
-  node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe" });
+  node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe", ...added });
   if (!texture) return;
   node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
   wire(graph, "image", "out", "probe", texture.id);
@@ -121,7 +121,7 @@ describe("every Material node", () => {
     expect(definitions.length).toBeGreaterThan(90);
     expect(await failures(definitions, async (definition) => {
       const doc = empty(domain);
-      place(doc, definition);
+      place(doc, definition, materialPaletteNodes(domain).find(({ id }) => id === definition.type)!.defaultData);
       read(doc, domain, outputs(definition).map(({ id, type }) => ({ node: "probe", pin: id, type })));
       await shader(doc);
       return null;

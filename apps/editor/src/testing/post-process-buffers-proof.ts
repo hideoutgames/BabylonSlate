@@ -16,8 +16,11 @@ const SIZE = 128;
 /** The camera's height over the ground, half its field of view and its far plane, in centimetres and radians. */
 export const POST_PROCESS_BUFFERS_VIEW = { size: SIZE, height: 100, halfFov: 0.4, far: 2000 } as const;
 
-/** What the pass shows: Scene Depth's Distance over the far plane, its Depth, or half of Scene Normal plus a half. */
-export type PostProcessBuffersShown = "distance" | "depth" | "normal";
+/**
+ * What the pass shows: Scene Depth's Distance over the far plane, its Depth, or half of Scene Normal plus a half, in the
+ * world or as the camera, then rolled by 30 degrees, sees it (Vector Transform).
+ */
+export type PostProcessBuffersShown = "distance" | "depth" | "normal" | "viewNormal";
 
 function passMaterial(shows: PostProcessBuffersShown): MaterialDocument {
   const doc = createDefaultMaterialDocument("Buffers", "postProcess");
@@ -26,13 +29,14 @@ function passMaterial(shows: PostProcessBuffersShown): MaterialDocument {
   const [scale, bias] = shows === "distance" ? [1 / POST_PROCESS_BUFFERS_VIEW.far, 0] : shows === "depth" ? [1, 0] : [0.5, 0.5];
   doc.nodes = [
     output,
-    node("buffer", shows === "normal" ? "input.sceneNormal" : "input.sceneDepth"),
+    node("buffer", shows === "normal" || shows === "viewNormal" ? "input.sceneNormal" : "input.sceneDepth"),
+    ...(shows === "viewNormal" ? [node("seen", "space.transformVector", { source: "world", destination: "view" })] : []),
     node("scaled", "math.multiply", { [materialPinDefaultPropertyKey("b")]: [scale] }),
     node("shown", "math.add", { [materialPinDefaultPropertyKey("b")]: [bias] }),
   ];
   const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
     ({ id: `${sourceNodeId}-${targetNodeId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
-  doc.edges = [wire("buffer", shows, "scaled", "a"), wire("scaled", "out", "shown", "a"), wire("shown", "out", output.id, "color")];
+  doc.edges = [...(shows === "viewNormal" ? [wire("buffer", "normal", "seen", "value"), wire("seen", "out", "scaled", "a")] : [wire("buffer", shows, "scaled", "a")]), wire("scaled", "out", "shown", "a"), wire("shown", "out", output.id, "color")];
   return doc;
 }
 
@@ -48,6 +52,7 @@ export async function runPostProcessBuffersProof(shows: PostProcessBuffersShown)
   try {
     const camera = new FreeCamera("camera", new Vector3(0, POST_PROCESS_BUFFERS_VIEW.height, 0), scene);
     camera.setTarget(new Vector3(0, POST_PROCESS_BUFFERS_VIEW.height, 100));
+    if (shows === "viewNormal") camera.rotation.z = Math.PI / 6;
     camera.fov = POST_PROCESS_BUFFERS_VIEW.halfFov * 2;
     camera.minZ = 1;
     camera.maxZ = POST_PROCESS_BUFFERS_VIEW.far;

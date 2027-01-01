@@ -60,6 +60,8 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "vector.dot": 6,
   "vector.length": 6,
   "vector.swizzle": 6,
+  "space.transformVector": 5,
+  "space.transformPosition": 4,
   "param.vec2": 6,
   "param.vec3": 6,
   "param.vec4": 6,

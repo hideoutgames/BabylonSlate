@@ -179,6 +179,7 @@ describe("shadow material cache policy", () => {
       ["a Panner, which reads the game's clock when its Time is unwired", cutoutDocument(node("split", "vector.split"), "x", [node("pan", "texture.panner")],
         [{ id: "pan-split", sourceNodeId: "pan", sourcePinId: "out", targetNodeId: "split", targetPinId: "value" }]), false],
       ["World Position", cutoutDocument(node("world", "input.worldPosition"), "position"), false],
+      ["a place told in the world", cutoutDocument(node("place", "space.transformPosition"), "out"), false],
       ["a Per Instance parameter", cutoutDocument(node("cut", "param.float", { name: "Cut", value: [0.7], perInstance: true }), "out"), false],
     ] as const)("caches a cutout built from %s only when nothing it reads changes unobserved", async (_name, document, cacheable) => {
       const { scene, mesh } = fixture();

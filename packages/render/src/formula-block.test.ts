@@ -72,7 +72,7 @@ describe("If", () => {
 });
 
 /** Compiles `type` with its first generic or vector pin wired to a constant `width` wide and its output on Emissive or Color. */
-async function compile(type: string, domain: MaterialDomain, output: string, wired?: string, twice = false, pins: Record<string, number[]> = {}) {
+async function compile(type: string, domain: MaterialDomain, output: string, wired?: string, twice = false, pins: Record<string, number[]> = {}, properties: Record<string, unknown> = {}) {
   const engine = new NullEngine(), scene = new Scene(engine);
   dispose.push(() => { scene.dispose(); engine.dispose(); });
   const doc = createDefaultMaterialDocument("Node", domain);
@@ -80,7 +80,7 @@ async function compile(type: string, domain: MaterialDomain, output: string, wir
   const add = (id: string, nodeType: string, properties = {}) => doc.nodes.push({ id, type: nodeType, position: { x: 0, y: 0 }, properties });
   const wire = (source: string, pin: string, target: string, targetPin: string) =>
     doc.edges.push({ id: `${source}-${target}`, sourceNodeId: source, sourcePinId: pin, targetNodeId: target, targetPinId: targetPin });
-  add("node", type, Object.fromEntries(Object.entries(pins).map(([pin, value]) => [materialPinDefaultPropertyKey(pin), value])));
+  add("node", type, { ...properties, ...Object.fromEntries(Object.entries(pins).map(([pin, value]) => [materialPinDefaultPropertyKey(pin), value])) });
   if (wired) { add("wide", "param.vec3", { name: "Wide", value: [0.2, 0.4, 0.6] }); wire("wide", "out", "node", wired); }
   if (twice) { add("again", type); wire("node", output, "again", wired!); }
   wire(twice ? "again" : "node", output, "output", domain === "postProcess" ? "color" : "emissive");
@@ -125,6 +125,22 @@ describe("nodes of one formula", () => {
     }
     const material = await compile("input.twoSidedSign", "surface", "sign");
     expect(material.attachedBlocks.some((entry) => entry instanceof TwoSidedSignBlock)).toBe(true);
+  });
+
+  it.each([["surface", ["tangent", "local", "world", "view"]], ["landscape", ["tangent", "local", "world", "view"]], ["decal", ["tangent", "local", "world", "view"]], ["postProcess", ["world", "view"]]] as const)(
+    "builds a Vector Transform between any two spaces of a %s Material", async (domain, spaces) => {
+      for (const source of spaces) for (const destination of spaces) {
+        const material = await compile("space.transformVector", domain, "out", undefined, false, {}, { source, destination });
+        const [vertex, fragment] = material.compiledShaders.split("// Fragment shader") as [string, string];
+        // What a component is in the world is its instance's to say, in the vertex stage; a Decal says it per pixel.
+        const local = (source === "local" || destination === "local") && source !== destination && domain !== "decal";
+        expect([vertex.includes("componentAxes"), fragment.includes("componentAxes")], `${source} to ${destination}`).toEqual([local, false]);
+      }
+    });
+
+  it("reads the drawn mesh once, however many nodes of a Material ask for its own space", async () => {
+    const material = await compile("space.transformPosition", "surface", "out", "value", true, {}, { source: "world", destination: "local" });
+    expect(material.attachedBlocks.filter((block) => block instanceof MeshAxesBlock)).toHaveLength(1);
   });
 
   it("gives each mesh of a frozen Material its own file's axes", async () => {

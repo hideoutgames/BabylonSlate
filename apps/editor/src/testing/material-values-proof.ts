@@ -6,10 +6,13 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { compileMaterialPlan } from "@haptic/render";
+import { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
+import "@babylonjs/core/Meshes/instancedMesh";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -18,8 +21,8 @@ import "@haptic/render/babylon-registrations";
 const SIZE = 32;
 
 export interface MaterialValueCase {
-  /** Node id, node type, and the literal of each unwired pin. */
-  nodes: ReadonlyArray<readonly [id: string, type: string, pins?: Readonly<Record<string, readonly number[]>>]>;
+  /** Node id, node type, the literal of each unwired pin and, of a name, the node's property. */
+  nodes: ReadonlyArray<readonly [id: string, type: string, pins?: Readonly<Record<string, readonly number[] | string>>]>;
   wires?: ReadonlyArray<readonly [source: string, sourcePin: string, target: string, targetPin: string]>;
   read: readonly [node: string, pin: string];
   range: readonly [low: number, high: number];
@@ -27,30 +30,45 @@ export interface MaterialValueCase {
   mesh?: { scale?: [number, number, number]; rotation?: [number, number, number]; position?: [number, number, number] };
   /** The plane is the mesh of an imported Model: under its Import Scale, turned a quarter about Z and scaled by its file. */
   model?: boolean;
+  /** The plane stores tangents along its U. */
+  tangents?: boolean;
+  /** The plane is an instance of one that stands elsewhere, five times as large. */
+  instance?: boolean;
+  /** How far the camera is rolled about its view (radians). */
+  roll?: number;
+  /** A Decal Material's value, on a black plane: `mesh` places the decal's box, 40 wide, whose up faces the camera. */
+  decal?: boolean;
+  /** The value moves the plane by 0 as well, so World Position Offset reads the node too. */
+  offset?: boolean;
 }
 
-export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]): Promise<number[][]> {
+/** `at`: where the camera and everything drawn stand, with Large World Rendering on if it is given. */
+export async function runMaterialValuesProof(cases: readonly MaterialValueCase[], at?: readonly [number, number, number]): Promise<number[][]> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
   document.getElementById("root")!.append(canvas);
-  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: !!at, useHighPrecisionMatrix: true });
   engine.setSize(SIZE, SIZE);
   const scene = new Scene(engine), view = new SceneRenderCoordinator(scene);
   try {
-    const camera = new FreeCamera("camera", new Vector3(0, 0, -300), scene);
+    const place = Vector3.FromArray(at ?? [0, 0, 0]);
+    const camera = new FreeCamera("camera", place.add(new Vector3(0, 0, -300)), scene);
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
     camera.orthoLeft = camera.orthoBottom = -10;
     camera.orthoRight = camera.orthoTop = 10;
     scene.activeCamera = camera;
     const read: number[][] = [];
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model } of cases) {
-      const doc = createDefaultMaterialDocument("Value");
+    const ground = new StandardMaterial("ground", scene);
+    ground.disableLighting = true;
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, offset } of cases) {
+      camera.rotation.z = roll;
+      const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
-      doc.twoSided = true;
+      doc.twoSided = !decal;
       doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
-      const add = (id: string, type: string, pins: Readonly<Record<string, readonly number[]>> = {}) => doc.nodes.push({
+      const add = (id: string, type: string, pins: Readonly<Record<string, readonly number[] | string>> = {}) => doc.nodes.push({
         id, type, position: { x: 0, y: 0 },
-        properties: Object.fromEntries(Object.entries(pins).map(([key, value]) => [type.startsWith("const.") ? key : materialPinDefaultPropertyKey(key), [...value]])),
+        properties: Object.fromEntries(Object.entries(pins).map(([key, value]) => [type.startsWith("const.") || typeof value === "string" ? key : materialPinDefaultPropertyKey(key), typeof value === "string" ? value : [...value]])),
       });
       const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
         doc.edges.push({ id: `${sourceNodeId}.${sourcePinId}-${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
@@ -59,17 +77,37 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
       wire(node, pin, "shown", "value");
       wire("shown", "out", "output", "baseColor");
+      if (offset) {
+        add("still", "math.multiply", { b: [0] });
+        wire(node, pin, "still", "a");
+        wire("still", "out", "output", "worldPositionOffset");
+      }
       const lowered = lowerMaterialDocument(doc);
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
       const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value" });
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
       const problems = await compiled.ready;
       if (problems.length) throw new Error(JSON.stringify(problems));
-      const plane = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+      const made = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+      // Babylon's plane has U along +X.
+      if (tangents) made.setVerticesData("tangent", [0, 1, 2, 3].flatMap(() => [1, 0, 0, 1]));
+      if (instance) {
+        made.position.set(500, 500, 0);
+        made.scaling.setAll(5);
+      }
+      const plane = instance ? made.createInstance("instance") : made;
       const component = model ? new TransformNode("component", scene) : plane;
       component.scaling.fromArray(scale);
       component.rotation.fromArray(rotation);
-      component.position.fromArray(position);
+      component.position.fromArray(position).addInPlace(place);
+      if (decal) {
+        component.position.copyFrom(place);
+        component.rotation.setAll(0);
+        component.scaling.setAll(1);
+        setDecalMaterialSource(scene, { resolve: () => compiled.material });
+        const turned = Quaternion.RotationAxis(Vector3.Right(), -Math.PI / 2).multiply(Quaternion.FromEulerAngles(rotation[0], rotation[1], rotation[2]));
+        spawnDynamicDecal(scene, { materialGuid: "value", position: [position[0] + place.x, position[1] + place.y, position[2] + place.z], rotation: [turned.x, turned.y, turned.z, turned.w], size: [40, 40, 40] });
+      }
       if (model) {
         const importScale = new TransformNode("__importScale", scene);
         importScale.parent = component;
@@ -78,13 +116,15 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         plane.rotation.z = Math.PI / 2;
         plane.scaling.set(0.5, 0.25, 0.5);
       }
-      plane.material = compiled.material;
+      made.material = decal ? ground : compiled.material;
       const deadline = performance.now() + 30_000;
       for (let settled = 0; settled < 2;) {
         engine.beginFrame();
         const result = view.render();
         engine.endFrame();
-        settled = result.rendered && result.readyForPresentation ? settled + 1 : 0;
+        // A decal shows once its program has compiled, which the frame does not wait for.
+        const decals = sceneDecalStats(scene), shown = !decal || (decals.draws > 0 && decals.pending === 0);
+        settled = result.rendered && result.readyForPresentation && shown ? settled + 1 : 0;
         if (performance.now() > deadline) {
           const effects = Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects);
           throw new Error(`${nodes.at(-1)![1]} did not draw: ${JSON.stringify(effects.map((effect) => effect.getCompilationError()).filter(Boolean))}`);
@@ -97,6 +137,8 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         return low + (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * (high - low);
       }));
       component.dispose();
+      made.dispose();
+      clearDecals(scene);
       compiled.dispose();
     }
     return read;

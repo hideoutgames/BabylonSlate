@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { MaterialValueCase, runMaterialValuesProof } from "../apps/editor/src/testing/material-values-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -6,7 +6,7 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
 /** What a node gives for the literals on its pins. */
 type Row = [label: string, graph: MaterialValueCase, expected: number[]];
-const one = (type: string, pins: Record<string, number[]>, range: [number, number], pin = "out", mesh?: MaterialValueCase["mesh"]): MaterialValueCase =>
+const one = (type: string, pins: Record<string, number[] | string>, range: [number, number], pin = "out", mesh?: MaterialValueCase["mesh"]): MaterialValueCase =>
   ({ nodes: [["node", type, pins]], read: ["node", pin], range, mesh });
 /** The same with a pin wired to a constant of its own width, so the node works on a vector. */
 const wide = (type: string, pin: string, value: number[], pins: Record<string, number[]>, range: [number, number]): MaterialValueCase =>
@@ -20,7 +20,72 @@ const blend = (mode: string, value: number, expected: (a: number, b: number) => 
 /** The linear sRGB of a published point of the Planckian locus (CIE 1931 x, y), as bright as a black body is at `kelvin`. */
 const glowing = (kelvin: number, x: number, y: number) => [[3.2404542, -1.5371385, -0.4985314], [-0.969266, 1.8760108, 0.041556], [0.0556434, -0.2040259, 1.0572252]]
   .map(([r, g, b]) => (r! * x / y + g! + b! * (1 - x - y) / y) * (0.0004 * kelvin) ** 4);
-const turned = Math.PI / 6;
+const turned = Math.PI / 6, across = Math.cos(turned), down = Math.sin(turned);
+type Options = Omit<MaterialValueCase, "nodes" | "read" | "range">;
+const transform = (kind: "Vector" | "Position", source: string, destination: string, value: number[], range: [number, number], options: Options = {}): MaterialValueCase =>
+  ({ ...one(`space.transform${kind}`, { source, destination, value }, range), ...options });
+/** How a vector in tangent space differs in the world from what Normal Map makes of it as a color: (0, 0, 0). */
+const againstNormalMap = (options: Options): MaterialValueCase => {
+  const bent = [0.48, -0.36, 0.8];
+  return { nodes: [["map", "shading.normalMap", { packed: bent.map((value) => value / 2 + 0.5) }], ["own", "space.transformVector", { value: bent }], ["node", "math.subtract", {}]],
+    wires: [["map", "normal", "node", "a"], ["own", "out", "node", "b"]], read: ["node", "out"], range: [-1, 1], ...options };
+};
+/** Out of a space and back into it: the vector as it was. */
+const thereAndBack = (kind: "Vector" | "Position", space: string, options: Options): MaterialValueCase => ({
+  nodes: [["into", `space.transform${kind}`, { source: "world", destination: space, value: [0.3, -0.5, 0.8] }], ["node", `space.transform${kind}`, { source: space, destination: "world" }]],
+  wires: [["into", "out", "node", "value"]], read: ["node", "out"], range: [-1, 1], ...options,
+});
+/** A component turned a quarter about Z, scaled 2 by 3, whose own (2, -2, 0) stands at (10, 9, 0). */
+const stands = { rotation: [0, 0, Math.PI / 2] as [number, number, number], scale: [2, 3, 1] as [number, number, number], position: [4, 5, 0] as [number, number, number] };
+const TRANSFORMS: Row[] = [
+  // Babylon's plane faces -Z with V growing upward, so the top of its image, where tangent Y points, lies below.
+  ["Tangent X to World", transform("Vector", "tangent", "world", [1, 0, 0], [-1, 1], { mesh: { rotation: [0, 0, turned] } }), [across, down, 0]],
+  ["Tangent Y to World", transform("Vector", "tangent", "world", [0, 1, 0], [-1, 1]), [0, -1, 0]],
+  ["Tangent Z to World", transform("Vector", "tangent", "world", [0, 0, 1], [-1, 1], { mesh: { rotation: [turned, 0, 0] } }), [0, down, -across]],
+  ["Tangent to World as Normal Map", againstNormalMap({ mesh: { rotation: [0.3, 0.4, 0.5] } }), [0, 0, 0]],
+  ["Tangent to World as Normal Map, by stored tangents", againstNormalMap({ tangents: true, mesh: { rotation: [0.3, 0.4, 0.5] } }), [0, 0, 0]],
+  ["Tangent to World as Normal Map, mirrored", againstNormalMap({ mesh: { scale: [-1, 1, 1], rotation: [0, 0, 0.5] } }), [0, 0, 0]],
+  ["Tangent to World as Normal Map, mirrored, by stored tangents", againstNormalMap({ tangents: true, mesh: { scale: [-1, 1, 1], rotation: [0, 0, 0.5] } }), [0, 0, 0]],
+  ["Tangent to World as Normal Map, from behind", againstNormalMap({ mesh: { rotation: [0, Math.PI, 0.5] } }), [0, 0, 0]],
+  ["Tangent to World as Normal Map, from behind, by stored tangents", againstNormalMap({ tangents: true, mesh: { rotation: [0, Math.PI, 0.5] } }), [0, 0, 0]],
+  ["Into tangent space and back", thereAndBack("Vector", "tangent", { mesh: { rotation: [0.3, 0.4, 0.5], scale: [3, 1, 2] } }), [0.3, -0.5, 0.8]],
+  ["Into local space and back", thereAndBack("Vector", "local", { mesh: { rotation: [0.3, 0.4, 0.5], scale: [3, 1, 2] } }), [0.3, -0.5, 0.8]],
+  ["A place into local space and back", thereAndBack("Position", "local", { mesh: { rotation: [0.3, 0.4, 0.5], scale: [3, 1, 2], position: [7, -2, 5] } }), [0.3, -0.5, 0.8]],
+  ["A place into view space and back", thereAndBack("Position", "view", { roll: turned }), [0.3, -0.5, 0.8]],
+  ["Local to World keeps the scale", transform("Vector", "local", "world", [1, 0, 0], [-2, 2], { mesh: { rotation: [0, 0, turned], scale: [2, 1, 1] } }), [2 * across, 2 * down, 0]],
+  ["World to Local undoes the scale", transform("Vector", "world", "local", [1, 0, 0], [-2, 2], { mesh: { scale: [2, 1, 1] } }), [0.5, 0, 0]],
+  ["Local to World of a Model", transform("Vector", "local", "world", [1, 0, 0], [-2, 2], { mesh: { rotation: [0, 0, turned], scale: [2, 1, 1] }, model: true }), [2 * across, 2 * down, 0]],
+  ["World to Local of a flat component", transform("Vector", "world", "local", [1, 1, 1], [-1, 1], { mesh: { rotation: [0, 0, 0.4], scale: [1, 1, 0] }, model: true }), [0, 0, 0]],
+  ["World to View", transform("Vector", "world", "view", [1, 0, 0], [-1, 1], { roll: turned }), [across, -down, 0]],
+  ["View to World", transform("Vector", "view", "world", [1, 0, 0], [-1, 1], { roll: turned }), [across, down, 0]],
+  ["A vector from World to World", transform("Vector", "world", "world", [0.2, 0.4, 0.6], [0, 1]), [0.2, 0.4, 0.6]],
+  ["A vector that moves the surface too", transform("Vector", "local", "world", [1, 0, 0], [-2, 2], { offset: true, mesh: { rotation: [0, 0, turned] } }), [across, down, 0]],
+  ["A tangent vector that moves the surface too", transform("Vector", "tangent", "world", [1, 0, 0], [-2, 2], { offset: true, tangents: true, mesh: { rotation: [0, 0, turned] } }), [across, down, 0]],
+  ["World place to Local", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands }), [2, -2, 0]],
+  ["World place to Local of a Model", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands, model: true }), [2, -2, 0]],
+  ["World place to Local of an instance", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands, instance: true }), [2, -2, 0]],
+  ["Local place to World", transform("Position", "local", "world", [2, -2, 0], [0, 12], { mesh: stands }), [10, 9, 0]],
+  ["Local place to World of an instance", transform("Position", "local", "world", [2, -2, 0], [0, 12], { mesh: stands, instance: true }), [10, 9, 0]],
+  // The camera stands 300 before the origin.
+  ["World place to View", transform("Position", "world", "view", [10, 9, -295], [0, 12]), [10, 9, 5]],
+  ["View place to Local", transform("Position", "view", "local", [10, 9, 300], [-4, 4], { mesh: stands }), [2, -2, 0]],
+  ["Tangent Y to World on a Decal", transform("Vector", "tangent", "world", [0, 1, 0], [-1, 1], { decal: true }), [0, 1, 0]],
+  ["Tangent Z to World on a Decal", transform("Vector", "tangent", "world", [0, 0, 1], [-1, 1], { decal: true }), [0, 0, -1]],
+  ["Local to World on a Decal, without its size", transform("Vector", "local", "world", [0, 1, 0], [-1, 1], { decal: true }), [0, 0, -1]],
+  ["World to View on a Decal", transform("Vector", "world", "view", [1, 0, 0], [-1, 1], { decal: true, roll: turned }), [across, -down, 0]],
+  ["World place to Local on a Decal", transform("Position", "world", "local", [10, 9, 0], [-8, 8], { decal: true, mesh: { position: [4, 5, 0] } }), [6, 0, 4]],
+];
+/** A kilometre out, where the eye is the origin of what is drawn. */
+const FAR: [number, number, number] = [100_000, 0, 100_000];
+const FAR_TRANSFORMS: Row[] = [
+  ["World place to Local", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands }), [2, -2, 0]],
+  ["World place to View", transform("Position", "world", "view", [FAR[0] + 10, 9, FAR[2] - 295], [0, 12]), [10, 9, 5]],
+  ["View place to Local", transform("Position", "view", "local", [10, 9, 300], [-4, 4], { mesh: stands }), [2, -2, 0]],
+  ["Local place to World, told from there", { nodes: [["place", "space.transformPosition", { value: [2, -2, 0] }], ["far", "const.vec3", { value: FAR }], ["node", "math.subtract", {}]],
+    wires: [["place", "out", "node", "a"], ["far", "out", "node", "b"]], read: ["node", "out"], range: [0, 12], mesh: stands }, [10, 9, 0]],
+  ["World place to Local on a Decal", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-8, 8], { decal: true, mesh: { position: [4, 5, 0] } }), [6, 0, 4]],
+  ["World to Local of a vector", transform("Vector", "world", "local", [0, 3, 0], [-2, 2], { mesh: stands }), [1.5, 0, 0]],
+];
 
 const ROWS: Row[] = [
   ["Logarithm (Base 10)", wide("math.log10", "value", [0.01, 1, 1000], {}, [-4, 4]), [-2, 0, 3]],
@@ -75,14 +140,19 @@ const ROWS: Row[] = [
   ["Reflection Vector off a Normal of its own", one("input.reflectionVector", { normal: [0, 2, -2] }, [-1, 1], "direction"), [0, 1, 0]],
 ];
 
-test("the maths, blend, color and object nodes give the values their pages say", async ({ page }) => {
+/** Draws each row's value and holds it to what is expected. */
+async function check(page: Page, rows: readonly Row[], at?: [number, number, number]): Promise<void> {
   test.setTimeout(180_000);
   await page.goto("/?test=1&materialValuesProof=1");
   await page.waitForFunction(() => typeof (window as unknown as { __materialValuesProof?: unknown }).__materialValuesProof === "function");
-  const read = await page.evaluate((cases) => (window as unknown as { __materialValuesProof: typeof runMaterialValuesProof }).__materialValuesProof(cases), ROWS.map(([, graph]) => graph));
-  ROWS.forEach(([label, { range: [low, high] }, expected], index) => {
+  const read = await page.evaluate(({ cases, at }) => (window as unknown as { __materialValuesProof: typeof runMaterialValuesProof }).__materialValuesProof(cases, at), { cases: rows.map(([, graph]) => graph), at });
+  rows.forEach(([label, { range: [low, high] }, expected], index) => {
     // Eight bits a channel over the range, coarser toward its top, where the display's curve is steepest.
     const step = (high - low) * 0.012;
     expected.forEach((value, channel) => expect.soft(Math.abs(read[index]![channel]! - value), `${label}, channel ${channel}: ${read[index]} for ${expected}`).toBeLessThan(step));
   });
-});
+}
+
+test("the maths, blend, color and object nodes give the values their pages say", ({ page }) => check(page, ROWS));
+test("Vector Transform and Position Transform lead from space to space on every kind of mesh and on Decals", ({ page }) => check(page, TRANSFORMS));
+test("Vector Transform and Position Transform do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

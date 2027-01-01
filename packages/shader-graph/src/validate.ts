@@ -48,6 +48,7 @@ import { callDefinition, createTypeResolver, type TypeResolver } from "./resolve
 import { APPEND_VECTOR_TYPE, appendedChannels } from "./append-vector";
 import { customGlslDefinition, customGlslFunctionBodyError, customGlslInterfaceError } from "./custom-glsl";
 import { swizzleDefinition, swizzleError, vectorMaskDefinition, vectorMaskError } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition, spaceTransformError } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
@@ -171,6 +172,7 @@ function definitionForNode(
   const definition = materialNodeDefinition(node.type);
   if (definition && node.type === "vector.mask") return vectorMaskDefinition(node, definition);
   if (definition && node.type === "vector.swizzle") return swizzleDefinition(node, definition);
+  if (definition && isSpaceTransformType(node.type)) return spaceTransformDefinition(node, definition);
   if (definition && node.type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) return materialGlobalParameterDefinition(node, definition);
   return definition && node.type === "custom.glsl" ? customGlslDefinition(node, definition) : definition;
 }
@@ -300,6 +302,10 @@ function validateGraph(
     if (node.type === "vector.swizzle") {
       const message = swizzleError(node.properties);
       if (message) diagnostics.push({ code: "material.swizzle", message, severity: "error", nodeId: node.id, pinId: "value" });
+    }
+    if (isSpaceTransformType(node.type)) {
+      const message = spaceTransformError(node, definition.title, options.domain);
+      if (message) diagnostics.push({ code: "material.space", message, severity: "error", nodeId: node.id });
     }
     if (node.type === "custom.glsl") {
       const message = customGlslInterfaceError(node.properties) ?? customGlslFunctionBodyError(customGlslBody(node));

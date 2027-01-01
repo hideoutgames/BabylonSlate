@@ -709,6 +709,32 @@ describe("Material details panel", () => {
     expect(await choose(1, "None")).toEqual({ components: "x" });
   });
 
+  it("offers a transform the spaces its Material has, and keeps one it has not for its error to name", async () => {
+    const show = (domain: "surface" | "postProcess", properties: Record<string, unknown>) => {
+      const doc = createDefaultMaterialDocument("Rock", domain);
+      doc.nodes.push({ id: "turn", type: "space.transformVector", position: { x: 0, y: 0 }, properties });
+      harness.content = doc as unknown as Record<string, unknown>;
+      harness.selectedNodeId = "turn";
+      return render(<MaterialDetailsPanel {...panelProps} />);
+    };
+    const options = async (row: string) => {
+      fireEvent.click(screen.getByTestId(`property-${row}`));
+      return (await screen.findAllByRole("option")).map((option) => option.textContent);
+    };
+    let view = show("surface", {});
+    expect(await options("destination")).toEqual(["Tangent", "Local", "World", "View"]);
+    const local = screen.getByRole("option", { name: "Local" });
+    fireEvent.pointerDown(local, { pointerType: "mouse" });
+    fireEvent.click(local);
+    expect(lastCommit().nodes.find((node) => node.id === "turn")?.properties).toEqual({ destination: "local" });
+    view.unmount();
+    view = show("postProcess", {});
+    expect(await options("source")).toEqual(["Tangent", "World", "View"]);
+    view.unmount();
+    show("postProcess", {});
+    expect(await options("destination")).toEqual(["World", "View"]);
+  });
+
   it("names Component Mask toggles X, Y, Z and W, as the other Vector nodes name components", () => {
     const doc = createDefaultMaterialDocument("Rock");
     doc.nodes.push({ id: "mask", type: "vector.mask", position: { x: 0, y: 0 }, properties: {} });

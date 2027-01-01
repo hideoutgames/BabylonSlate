@@ -139,12 +139,14 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Dot Product](dot-product.md) | Returns the dot product of two Vector3 values. |
 | [Length](length.md) | Returns the length of a Vector3. |
 | [Normalize](normalize.md) | Scales a vector to a length of 1 without changing its direction. |
+| [Position Transform (Local to World)](position-transform.md) | Turns a position from one space into another, such as from the component's own space into the world. |
 | [Reflect](reflect.md) | Reflects Incident around Normal and returns the bounced direction. |
 | [Refract](refract.md) | Bends the Incident direction as it passes through a surface with the given Normal and Eta. |
 | [Rotate About Axis](rotate-about-axis.md) | Returns how far a position moves when it turns about an axis. |
 | [Split](split.md) | Splits a Vector2, Vector3 or Color into separate Float components. |
 | [Component Mask (X)](component-mask.md) | Extracts chosen components from a Vector4 and outputs them as a Float or a smaller vector. |
 | [Swizzle (XYZ)](swizzle.md) | Reorders or repeats the components of a vector. |
+| [Vector Transform (Tangent to World)](vector-transform.md) | Turns a direction from one space into another, such as from the surface's tangent space into the world. |
 
 ## Logic
 

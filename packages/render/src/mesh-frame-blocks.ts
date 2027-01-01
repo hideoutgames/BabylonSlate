@@ -42,6 +42,7 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     this.registerOutput("worldScale", Types.Vector3);
     this.registerOutput("localPosition", Types.Vector3);
     this.registerOutput("localNormal", Types.Vector3);
+    for (const row of ["X", "Y", "Z"]) this.registerOutput(`componentRow${row}`, Types.Vector4);
   }
   get world() { return this._inputs[0]!; }
   /** The mesh's own vertex, as its file has it. */
@@ -53,6 +54,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
   get scale() { return this._outputs[1]!; }
   get localPosition() { return this._outputs[2]!; }
   get localNormal() { return this._outputs[3]!; }
+  /** The three rows that take a place in the component to the world, its origin last (`space-transform-blocks.ts`). */
+  get rows() { return this._outputs.slice(4); }
   override getClassName(): string { return "MeshAxesBlock"; }
   override bind(effect: Effect, _material: NodeMaterial, mesh?: AbstractMesh): void {
     if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
@@ -65,16 +68,21 @@ export class MeshAxesBlock extends NodeMaterialBlock {
       state._emitUniformFromString(own, Types.Matrix);
       return own;
     };
-    const inWorld = this.up.hasEndpoints || this.scale.hasEndpoints;
+    const rows = this.rows.filter((row) => row.hasEndpoints);
+    const inWorld = this.up.hasEndpoints || this.scale.hasEndpoints || rows.length > 0;
     this.axesUniform = inWorld || this.localNormal.hasEndpoints ? uniform("hapticFileAxes") : "";
     this.fileUniform = this.localPosition.hasEndpoints ? uniform("hapticFileMatrix") : "";
     state.sharedData.forcedBindableBlocks.push(this);
     if (inWorld) {
       const world = state._getFreeVariableName("componentAxes");
-      state.compilationString += `mat3 ${world} = mat3(${this.world.associatedVariableName}) * mat3(${this.axesUniform});\n`;
-      if (this.up.hasEndpoints) state.compilationString += `${state._declareOutput(this.up)} = ${world}[1] / max(length(${world}[1]), 1e-9);\n`;
+      state.compilationString += `mat4 ${world} = ${this.world.associatedVariableName} * ${this.axesUniform};\n`;
+      if (this.up.hasEndpoints) state.compilationString += `${state._declareOutput(this.up)} = ${world}[1].xyz / max(length(${world}[1].xyz), 1e-9);\n`;
       if (this.scale.hasEndpoints) {
-        state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0]), length(${world}[1]), length(${world}[2]));\n`;
+        state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0].xyz), length(${world}[1].xyz), length(${world}[2].xyz));\n`;
+      }
+      for (const row of rows) {
+        const axis = "xyz"[this.rows.indexOf(row)]!;
+        state.compilationString += `${state._declareOutput(row)} = vec4(${[0, 1, 2, 3].map((column) => `${world}[${column}].${axis}`).join(", ")});\n`;
       }
     }
     if (this.localPosition.hasEndpoints) {
