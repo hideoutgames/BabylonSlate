@@ -10,7 +10,8 @@ import {
 import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { codeGraphCompileClasses, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "../lib/code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
 import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
@@ -937,7 +938,7 @@ describe("codeHeaderMeta", () => {
   });
 
   it("stamps a saved class's public fields by their source names, with their annotations, for a child's this. completion", async () => {
-    const { meta } = await codeHeaderForSave({ source: `export default class EnemyBase extends Actor {
+    const { meta } = await savedCodeHeader({ source: `export default class EnemyBase extends Actor {
   health: number = 100;
   target = null;
   _armor = 2;
@@ -1026,7 +1027,7 @@ describe("a Debug Command's console command", () => {
     expect(graphEntry!.command).toBeDefined();
     expect(code.bundles[0]!.command).toEqual(graphEntry!.command);
     // The header a save stamps registers the same command for a closed asset.
-    expect((await codeHeaderForSave({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
+    expect((await savedCodeHeader({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
     // A static is no variable of the class.
     expect(codeHeaderMeta((await loadCodeTools()).analyze(HEAL, "DebugCommand")).variables).toEqual([]);
   });
@@ -1231,7 +1232,7 @@ describe("an open Code tab's members", () => {
     await loadCodeTools();
     const usable = { guid: "usable-guid", name: "Usable", methods: [{ name: "Use", pins: [{ name: "By", typeId: "object", typeClassId: "Actor", direction: "in" }] }] };
     const parentSource = "export default class EnemyBase extends Actor {\n  died = new EventDispatcher<[killer: Actor, score: number]>();\n}\n";
-    const parentHeader = await codeHeaderForSave({ source: parentSource }, "Actor", [], "EnemyBase");
+    const parentHeader = await savedCodeHeader({ source: parentSource }, "Actor", [], "EnemyBase");
     const assets = [
       { path: "assets/EnemyBase.code.hasset", header: { type: "Code", name: "EnemyBase", parentClass: "Actor", payload: parentHeader.meta } },
       { path: "assets/Boss.code.hasset", header: { type: "Code", name: "Boss", parentClass: "Actor", payload: { ...codeHeaderMeta({ methods: [], fields: [] }), codeClassName: "Boss" } } },
@@ -1255,7 +1256,7 @@ describe("an open Code tab's members", () => {
     const openGraph = collectClassGraphsForPalette({
       assets, openDocuments: [{ ref: { kind: "code", path: "assets/Boss.code.hasset" }, content: { source } }], classIdForPath: classIdForGraphPath,
     }).Boss!;
-    const saved = await codeHeaderForSave({ source }, "Actor", assets, "Boss");
+    const saved = await savedCodeHeader({ source }, "Actor", assets, "Boss");
     expect(saved.parentClass).toBe("EnemyBase");
     const savedGraph = collectClassGraphsForPalette({
       assets: assets.map((asset) => asset.path === "assets/Boss.code.hasset" ? { ...asset, header: { ...asset.header, parentClass: saved.parentClass, payload: saved.meta as unknown as Record<string, unknown> } } : asset),

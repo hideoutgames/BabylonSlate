@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { headerCodeMethods } from "./code-parent-members";
 import { codeTemplateSource } from "./code-template";
 import { loadCodeTools } from "./code-tools";
@@ -283,7 +284,7 @@ ${body}
   });
 
   it("knows a Code parent's async methods from its saved header, as an open Code tab does", async () => {
-    const { meta } = await codeHeaderForSave({ source: door.source }, "Actor", [], "Door");
+    const { meta } = await savedCodeHeader({ source: door.source }, "Actor", [], "Door");
     const asset = { path: "assets/Door.code.hasset", header: { type: "Code", name: "Door", parentClass: "Actor", payload: meta as unknown as Record<string, unknown> } };
     const { diagnostics } = compileCodeDocumentsWith(await loadCodeTools(), [{ path: "assets/Made.code.hasset", parentClassId: "Door", content: { source: child } }], {
       parentOf: (id) => id === "Made" ? "Door" : id === "Door" ? "Actor" : null,

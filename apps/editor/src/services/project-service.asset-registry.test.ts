@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readAssetDocumentHeader } from "@haptic/assets";
 import { createActor, type ProjectDocument, type SerializedGraph, type SerializedScene } from "@haptic/core";
 import { mergeEngineTypeSchemas } from "@haptic/scripting";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -135,8 +136,24 @@ describe("a graph Class that Code names", () => {
     const scene = (await service.loadDocument("scene", scenePath)) as SerializedScene;
     await service.saveDocument("scene", scenePath, { ...scene, actors: [...scene.actors, createActor("spawner", "Spawner", { classId: "Spawner" })] });
     const guidOf = (path: string) => service.registry!.getByPath(path)!.header.guid;
-    return { service, document, scenePath, guidOf };
+    return { service, storage, document, scenePath, guidOf };
   }
+
+  it("stores none of a Code class's shown names, and lists them all", async () => {
+    const { service, storage } = await gardenProject(`export default class Spawner extends Actor {
+  maxHP = 100;
+  onHit = new EventDispatcher<[newHP: number, number]>();
+  takeHP(byHP: number): number { return byHP; }
+}
+`);
+    const path = "assets/Spawner.code.hasset";
+    const names = (payload: Record<string, unknown> | undefined) => [...payload!.functions as Row[], ...payload!.variables as Row[], ...payload!.dispatchers as Row[]]
+      .flatMap((row) => [row.name, ...(row.pins ?? []).map((pin) => pin.name)]);
+    type Row = { name?: string; pins?: Array<{ name?: string }> };
+    // Only what no id gives: the Return Value, and the value without a label.
+    expect(names(readAssetDocumentHeader(await storage.readBinary(path)).payload)).toEqual([undefined, undefined, "Return Value", undefined, undefined, undefined, "NewInput"]);
+    expect(names(service.registry!.getByPath(path)!.header.payload)).toEqual(["Take HP", "By HP", "Return Value", "Max HP", "On Hit", "New HP", "NewInput"]);
+  });
 
   it("keeps being the class Code spawns after a rename, which rewrites its name in the source", async () => {
     const { service, document, scenePath, guidOf } = await gardenProject(spawner("Flower"));

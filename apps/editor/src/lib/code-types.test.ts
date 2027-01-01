@@ -5,7 +5,8 @@ import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "./code-tools";
 import { codeComponentPropertyRows } from "./asset-component-property-rows";
 import { codeAnnotationValueType } from "./code-types";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
 import { compileGraphDocuments } from "../services/script-compiler";
@@ -97,9 +98,9 @@ async function compileCode(docs: ReadonlyArray<{ name: string; parent: string; s
   return result.bundles;
 }
 
-/** The header a saved Code asset gets (`codeHeaderForSave`), against the project's asset headers. */
+/** The header a saved Code asset gets (`savedCodeHeader`), against the project's asset headers. */
 async function codeCompileHeaderMeta(source: string, assets = ASSETS) {
-  return (await codeHeaderForSave({ source }, "Actor", assets, "Saved")).meta;
+  return (await savedCodeHeader({ source }, "Actor", assets, "Saved")).meta;
 }
 
 /** Header members without their ids and their pins' ids, which differ by design (`code:<field>`, `code:<method>:<param>`). */
