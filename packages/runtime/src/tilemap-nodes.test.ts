@@ -144,7 +144,7 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     edges: [wire("begin", "execOut", "wait", "execIn"), wire("wait", "execOut", "loop", "execIn"), wire("loop", "loopBody", "set", "execIn"),
       wire("loop", "index", "set", "x"), wire("self", "out", "set", "target")] });
 
-  it("send the physics world only the collider a write changed", async () => {
+  it("send the physics world only the outline a write changed and the inside of its chunk", async () => {
     // Three lone blocks after the row, in three chunks; the new tile stands between the first two.
     let map = groundMap();
     for (const x of [10, 40, 60]) map = setTile(map, "layer-1", x, 0, 1);
@@ -156,7 +156,9 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     expect(authored).toHaveLength(4);
     const changes = vi.spyOn(backend, "applyColliderChanges");
     await scenario.tick(10);
-    expect(changes.mock.calls.map(([, change]) => [change.upsert.length, change.remove.length])).toEqual([[1, 0]]);
+    // The new block's outline, and the inside of the first chunk, which holds it: the other chunks' insides stay.
+    expect(changes.mock.calls.map(([, change]) => [change.upsert.map(({ id, shape }) => [shape.kind, id.split(":").slice(4).join(":")]), change.remove.length]))
+      .toEqual([[[["chain", "4"], ["inside", "inside:0:0"]], 0]]);
     expect(ids()).toEqual(expect.arrayContaining(authored));
     expect(new Set(ids()).size).toBe(5);
     scenario.stop();

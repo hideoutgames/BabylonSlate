@@ -6,6 +6,7 @@ import {
   spriteAnimationFrameAt,
   spriteCollision2DFrame,
   tilemapLightOutlines,
+  tilemapPhysicsInsides,
   tilemapPhysicsShapes,
   tilemapTilesetGuids,
   TilemapOutlineCache,
@@ -14,6 +15,7 @@ import {
   type SpriteAnimationPayload,
   type SpritePayload,
   type SpritePayloadSources,
+  type TilemapInside,
   type TilemapPayload,
   type TilesetPayload,
 } from "@haptic/assets";
@@ -57,7 +59,12 @@ interface PreparedTilemapLight extends PreparedTilemap<Occluder2DShape> {
 interface PreparedTilemapColliders extends PreparedTilemap<Collision2DGeometry> {
   /** Each shape's collider and the number in its id: a shape that outlives an edit keeps both, so its body does too. */
   byShape: Map<Collision2DGeometry, { number: number; collider: ColliderDesc }>;
+  /** The colliders of the insides that the outlines leave hollow, one per chunk, named after it. */
+  insides: Map<TilemapInside, ColliderDesc>;
 }
+
+/** Every collider of a Tilemap blocks every layer, on the first one. */
+const TILE_TUNING = { friction: 0.5, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff } as const;
 
 /** What `SpriteTileColliders` uses of the collider sets that own it. */
 export interface SpriteTileCollidersHost {
@@ -247,12 +254,12 @@ export class SpriteTileColliders {
       if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
         const kept = prepared?.assetGuid === assetGuid ? prepared : undefined;
         const cache = kept?.cache ?? new TilemapOutlineCache();
-        prepared = { assetGuid, cells, cache, byShape: this.tilemapColliders(actor, bodyId, tilemap, cache, kept?.byShape) };
+        prepared = { assetGuid, cells, cache, ...this.tilemapColliders(actor, bodyId, tilemap, cache, kept) };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
       // Chains follow the component's place on the actor and the actor's scale,
       // as the tilemap's visual does.
-      for (const { collider } of prepared.byShape.values()) {
+      for (const collider of [...[...prepared.byShape.values()].map((entry) => entry.collider), ...prepared.insides.values()]) {
         // A circle tile shape keeps its map-local centre as its translation until the component transform moves it.
         const baked = this.host.bakePlaced(tilemap, placed, scale, (place, actorScale) => {
           const local = collider.shape.kind === "circle" && collider.translation
@@ -414,16 +421,17 @@ export class SpriteTileColliders {
     bodyId: string,
     component: ActorComponent,
     cache: TilemapOutlineCache<Collision2DGeometry>,
-    previous?: PreparedTilemapColliders["byShape"],
-  ): PreparedTilemapColliders["byShape"] {
-    const byShape: PreparedTilemapColliders["byShape"] = new Map();
+    kept?: PreparedTilemapColliders,
+  ): Pick<PreparedTilemapColliders, "byShape" | "insides"> {
+    const byShape: PreparedTilemapColliders["byShape"] = new Map(), insides: PreparedTilemapColliders["insides"] = new Map();
+    const previous = kept?.byShape;
     const tilemap = componentTilemap(component, componentAssetGuid(component), this.tilemaps);
-    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return byShape;
-    const ppu = this.unitPixels();
+    if (!tilemap || tilemapTilesetGuids(tilemap).length === 0) return { byShape, insides };
+    const ppu = this.unitPixels(), width = tilemap.tileWidth / ppu, height = tilemap.tileHeight / ppu;
     // One outline per layer: solid tiles merge across chunk borders, so no
     // chain edge sits at a border for a body to catch on.
     // In Tilemap-local space with the map's pivot at the origin, as the chunk meshes draw it.
-    const shapes = tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, cache);
+    const shapes = tilemapPhysicsShapes(tilemap, this.tilesets, width, height, cache);
     const taken = new Set<number>();
     for (const { geometry } of shapes) {
       const kept = previous?.get(geometry);
@@ -445,15 +453,19 @@ export class SpriteTileColliders {
         bodyId,
         // Tilemap-local; the caller bakes the component transform and scale.
         shape,
-        friction: 0.5,
-        restitution: 0,
-        isTrigger: false,
-        layer: 1,
-        mask: 0xffffffff,
+        ...TILE_TUNING,
         ...(shape.kind === "circle" ? { translation: { ...local.position } } : {}),
       } });
     }
-    return byShape;
+    for (const { layerId, inside } of tilemapPhysicsInsides(tilemap, this.tilesets, width, height, cache)) {
+      insides.set(inside, kept?.insides.get(inside) ?? {
+        id: `tilemap:${actor.guid}:${component.guid}:${layerId}:inside:${inside.cx}:${inside.cy}`,
+        bodyId,
+        shape: { kind: "inside", rects: inside.rects },
+        ...TILE_TUNING,
+      });
+    }
+    return { byShape, insides };
   }
 }
 
