@@ -70,8 +70,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     };
     const rows = this.rows.filter((row) => row.hasEndpoints);
     const inWorld = this.up.hasEndpoints || this.scale.hasEndpoints || rows.length > 0;
-    this.axesUniform = inWorld || this.localNormal.hasEndpoints ? uniform("hapticFileAxes") : "";
-    this.fileUniform = this.localPosition.hasEndpoints ? uniform("hapticFileMatrix") : "";
+    this.axesUniform = inWorld ? uniform("hapticFileAxes") : "";
+    this.fileUniform = this.localPosition.hasEndpoints || this.localNormal.hasEndpoints ? uniform("hapticFileMatrix") : "";
     state.sharedData.forcedBindableBlocks.push(this);
     if (inWorld) {
       const world = state._getFreeVariableName("componentAxes");
@@ -89,9 +89,12 @@ export class MeshAxesBlock extends NodeMaterialBlock {
       state.compilationString += `${state._declareOutput(this.localPosition)} = (${this.fileUniform} * vec4(${this.position.associatedVariableName}, 1.0)).xyz;\n`;
     }
     if (this.localNormal.hasEndpoints) {
-      // By the inverse turned over, which keeps a normal square to a surface that its file stretches.
-      const normal = state._getFreeVariableName("componentNormal");
-      state.compilationString += `vec3 ${normal} = ${this.normal.associatedVariableName} * mat3(${this.axesUniform});\n`
+      // By the inverse turned over, which keeps a normal square to a surface that its file stretches: for three columns
+      // their cross products, and their side where the file mirrors.
+      const [turn, normal] = ["fileTurn", "componentNormal"].map((name) => state._getFreeVariableName(name)), own = this.normal.associatedVariableName;
+      state.compilationString += `mat3 ${turn} = mat3(${this.fileUniform});\n`
+        + `vec3 ${normal} = cross(${turn}[1], ${turn}[2]) * ${own}.x + cross(${turn}[2], ${turn}[0]) * ${own}.y + cross(${turn}[0], ${turn}[1]) * ${own}.z;\n`
+        + `${normal} *= dot(${turn}[0], cross(${turn}[1], ${turn}[2])) < 0.0 ? -1.0 : 1.0;\n`
         + `${state._declareOutput(this.localNormal)} = ${normal} / max(length(${normal}), 1e-9);\n`;
     }
     return this;

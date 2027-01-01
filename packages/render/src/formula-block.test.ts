@@ -143,8 +143,8 @@ describe("nodes of one formula", () => {
     expect(material.attachedBlocks.filter((block) => block instanceof MeshAxesBlock)).toHaveLength(1);
   });
 
-  it("gives each mesh of a frozen Material its own file's axes", async () => {
-    const material = await compile("input.objectScale", "surface", "scale"), scene = material.getScene();
+  it.each([["input.objectScale", "scale", "hapticFileAxes", ["0.010", "0.020"]], ["input.vertexPosition", "position", "hapticFileMatrix", ["100.000", "50.000"]]])("gives each mesh of a frozen Material its own file's matrix (%s)", async (type, output, uniform, expected) => {
+    const material = await compile(type, "surface", output), scene = material.getScene();
     const meshes = ["one", "two"].map((name) => {
       const mesh = MeshBuilder.CreateBox(name, {}, scene);
       mesh.material = material;
@@ -160,9 +160,9 @@ describe("nodes of one formula", () => {
     const bound = new Map<string, Matrix>(), setMatrix = vi.spyOn(Effect.prototype, "setMatrix").mockImplementation(function (this: Effect, name, matrix) { bound.set(name, matrix as Matrix); return this; });
     const axes = meshes.map((mesh) => {
       material.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes![0]!);
-      return [...bound].find(([name]) => name.startsWith("hapticFileAxes"))?.[1].m[0]?.toFixed(3);
+      return [...bound].find(([name]) => name.startsWith(uniform))?.[1].m[0]?.toFixed(3);
     });
     setMatrix.mockRestore();
-    expect(axes).toEqual(["0.010", "0.020"]);
+    expect(axes).toEqual(expected);
   });
 });

@@ -29,7 +29,7 @@ import {
 } from "./glb-anim";
 import { SCENE_SHADER_WARM_TIMEOUT_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
-import { meshFileMatrix } from "./mesh-file-axes";
+import { meshFileAxes, meshFileMatrix } from "./mesh-file-axes";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
   encodeMorphTriangleGlb,
@@ -39,6 +39,7 @@ import {
   encodeTriangleGlb,
   encodeUvSphereGlb,
   encodeAnimatedTriangleGlb,
+  encodeScaledArmatureGlb,
 } from "./glb-test-fixtures";
 import { accountedGeometryBytes } from "./perf-ceilings";
 import {
@@ -252,6 +253,16 @@ describe("beginSlotModelAnimLoad", () => {
         applyPoseClip(poseRigFor(clips), clips[0]!, (clips[0]!.from + clips[0]!.to) / 2);
         expect(mesh.position.y).toBeCloseTo(0.5, 3);
         expect(place(0, 1, 0)).toEqual([0, 100, 0]);
+      } finally { dispose(); }
+    });
+
+    it("is where a skinned model's skeleton holds them at rest, not where its mesh's node stands", async () => {
+      const { mesh, place, dispose } = await loaded(encodeScaledArmatureGlb());
+      try {
+        // 180 cm up and 50 to the side; glTF's X points the other way in this engine's space.
+        expect([place(0, 0, 180), place(50, 0, 0)]).toEqual([[0, 180, 0], [-50, 0, 0]]);
+        // What the component is in the world goes by the mesh's own node, which its skeleton stands under.
+        expect(meshFileAxes(mesh).multiply(mesh.computeWorldMatrix(true)).equalsWithEpsilon(Matrix.Identity(), 1e-6)).toBe(true);
       } finally { dispose(); }
     });
   });

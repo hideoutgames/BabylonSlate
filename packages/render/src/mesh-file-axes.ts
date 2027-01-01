@@ -37,7 +37,7 @@ export function noteModelFile(importScale: TransformNode): void {
       file = file.multiply(restMatrix(node));
       if (node === importScale) break;
     }
-    ofGeometry.set(geometry, { file, axes: Matrix.Invert(file), importScale: scale });
+    ofGeometry.set(geometry, { file: skinAtRest(mesh)?.multiply(file) ?? file, axes: Matrix.Invert(file), importScale: scale });
   }
 }
 
@@ -63,6 +63,18 @@ function fileSpace(mesh: AbstractMesh): FileSpace {
 
 function geometryOf(mesh: AbstractMesh): Geometry | null {
   return (mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh as Mesh).geometry ?? null;
+}
+
+/**
+ * What a skinned mesh's skeleton does to its vertices at rest, which its mesh's node says nothing of: a file's armature
+ * often has units and axes of its own. By its first joint, above the others: a skeleton that rests in the pose its
+ * vertices were bound in does the same by every joint, and in another pose this leaves them as they were bound.
+ */
+function skinAtRest(mesh: AbstractMesh): Matrix | null {
+  const { skeleton } = mesh, joint = skeleton?.bones.map((bone) => bone.getIndex()).find((index) => index >= 0);
+  if (!skeleton || joint === undefined) return null;
+  skeleton.prepare(true);
+  return Matrix.FromArray(skeleton.getTransformMatrices(mesh), joint * 16);
 }
 
 /** A node's own matrix; a file may start one at a scale of 0 for a clip to grow, which counts as 1. */

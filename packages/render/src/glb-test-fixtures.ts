@@ -349,6 +349,51 @@ export function encodeSkinnedRigGlb(clips: readonly string[], boneLength: number
   );
 }
 
+/**
+ * A skinned triangle as an exporter with units and axes of its own writes it: its vertices in centimetres with Z up, its
+ * armature, a joint itself, scaled by 0.01 and turned by -90 degrees about X. Its tip, (0, 0, 180) in the file, stands
+ * 1.8 m up. glTF skins by the joints alone, so the mesh's own node says nothing of either.
+ */
+export function encodeScaledArmatureGlb(): Uint8Array {
+  const views = [
+    new Float32Array([0, 0, 0, 50, 0, 0, 0, 0, 180]),
+    new Float32Array([0, -1, 0, 0, -1, 0, 0, -1, 0]),
+    new Uint8Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    // The vertices are as they stand in the armature, where the hips are 90 up.
+    new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -90, 1]),
+  ];
+  const bin = new Uint8Array(views.reduce((total, view) => total + view.byteLength, 0));
+  let offset = 0;
+  const bufferViews = views.map((view) => {
+    bin.set(new Uint8Array(view.buffer), offset);
+    offset += view.byteLength;
+    return { buffer: 0, byteOffset: offset - view.byteLength, byteLength: view.byteLength };
+  });
+  const turn = Math.SQRT1_2;
+  return encodeGlbJsonBin({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [
+      { name: "armature", rotation: [-turn, 0, 0, turn], scale: [0.01, 0.01, 0.01], children: [1, 2] },
+      { name: "body", mesh: 0, skin: 0 },
+      { name: "hips", translation: [0, 0, 90] },
+    ],
+    skins: [{ joints: [0, 2], inverseBindMatrices: 4 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, JOINTS_0: 2, WEIGHTS_0: 3 } }] }],
+    accessors: [
+      { bufferView: 0, componentType: FLOAT, count: 3, type: "VEC3", min: [0, 0, 0], max: [50, 0, 180] },
+      { bufferView: 1, componentType: FLOAT, count: 3, type: "VEC3" },
+      { bufferView: 2, componentType: 5121, count: 3, type: "VEC4" },
+      { bufferView: 3, componentType: FLOAT, count: 3, type: "VEC4" },
+      { bufferView: 4, componentType: FLOAT, count: 2, type: "MAT4" },
+    ],
+    bufferViews,
+    buffers: [{ byteLength: bin.byteLength }],
+  }, bin);
+}
+
 export type UvHierarchyGlbOptions = {
   /** Each part uses its own glTF material (slots 0 and 1) instead of sharing slot 0. */
   separateMaterials?: boolean;
