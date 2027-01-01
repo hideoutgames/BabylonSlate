@@ -13,6 +13,7 @@ import {
 } from "../context/document-context";
 import { useEditorTools } from "../context/editor-tools-context";
 import { usePlayDiagnosticsActions } from "../context/play-context";
+import { toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "../lib/editor-tool-sources";
 import {
   createEditorUtilityDelays,
   createEditorUtilityObjects,
@@ -34,8 +35,11 @@ import { useRegisteredEditorUtilities } from "./use-registered-editor-utilities"
 export const UNTRUSTED_EDITOR_UTILITIES_MESSAGE =
   "Editor Utilities did not start: this project is not trusted on this computer. Turn on Trust This Project in Project Settings to run them.";
 
-/** The documents a tool's code comes from: its Class or Code, and the types they use. */
-const TOOL_SOURCE_KINDS: readonly DocumentKind[] = ["graph", "code", "enum", "structure", "data-definition", "script-interface"];
+/** The kinds of document a tool's code can come from (`editorToolSourcePaths`): its Class or Code, and what they compile with. */
+const TOOL_SOURCE_KINDS: readonly DocumentKind[] = [
+  "graph", "code", "enum", "structure", "data-definition", "data-tree", "script-interface", "global-event", "save-game", "input-action", "input-axis", "anim-graph-2d", "anim-graph-3d",
+];
+const NO_ASSETS: readonly ToolSourceAsset[] = [];
 /** How long editing pauses before the tools are compiled to see whether they changed. */
 const CHANGE_CHECK_DELAY_MS = 500;
 
@@ -72,8 +76,8 @@ export function EditorUtilityRuntime() {
   const { projectDocument, projectName } = useProjectState();
   const { projectGuid, assetRegistry, registryEpoch } = useRegistryState();
   const { offerRestart } = useEditorTools();
-  /** What a tool's code can change with: an edit of an open document, or a file saved, pulled or moved. */
-  const sourceRevision = `${useDocumentKindsRevision(TOOL_SOURCE_KINDS)}:${registryEpoch}`;
+  /** Moves with every edit, save, pull and move a tool's code could come from; most are of files no tool uses. */
+  const editRevision = `${useDocumentKindsRevision(TOOL_SOURCE_KINDS)}:${registryEpoch}`;
   // What the data reader and authoring API read: actions and the registry.
   const documents = useMemo(() => ({ ...actions, assetRegistry }), [actions, assetRegistry]);
   const { appendLog } = usePlayDiagnosticsActions();
@@ -86,7 +90,10 @@ export function EditorUtilityRuntime() {
     compileScripts: compileEditorUtilityScripts,
     getOpenDocuments,
     documents,
-    sourceRevision,
+    snapshot: (): ToolSourceSnapshot => ({
+      open: new Map(getOpenDocuments().map((doc) => [doc.ref.path, doc.content])),
+      assets: assetRegistry?.list() ?? NO_ASSETS,
+    }),
   };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {
@@ -100,8 +107,13 @@ export function EditorUtilityRuntime() {
   const stopDelaysRef = useRef<() => void>(() => {});
   /** Counts the restarts asked for. */
   const [restarts, setRestarts] = useState(0);
-  /** What the running tools were compiled from and to (`editorUtilityScriptsKey`); null while none run. */
-  const [running, setRunning] = useState<{ revision: string; scripts: string } | null>(null);
+  /** What the running tools run (`editorUtilityScriptsKey`); null while none run. */
+  const [running, setRunning] = useState<{ scripts: string } | null>(null);
+  /** The tools' files at the compile looked at last, and which they were; null when that compile failed. */
+  const lookedAtRef = useRef<{ snapshot: ToolSourceSnapshot; sources: readonly string[] | null } | null>(null);
+  /** A look compiles one at a time; `looks` counts those done, so an edit made meanwhile is looked at after it. */
+  const lookingRef = useRef(false);
+  const [looks, setLooks] = useState(0);
   const registeredKey = useRegisteredEditorUtilities().join("|");
   // Workspace Trust: Editor Utility graphs run project code in the editor, so they start only in a trusted project.
   const { ready: trustReady, trusted } = useProjectTrust();
@@ -136,8 +148,8 @@ export function EditorUtilityRuntime() {
     });
     hostRef.current = host;
     // An edit made while these compile is a change to what then runs.
-    const revision = latestRef.current.sourceRevision;
-    void latestRef.current.compileScripts().then(async (scripts) => {
+    const snapshot = latestRef.current.snapshot();
+    void latestRef.current.compileScripts().then(async ({ scripts, sources }) => {
       for (const script of scripts) {
         // A replaced or unmounted host loads nothing further.
         if (cancelled) return;
@@ -156,12 +168,16 @@ export function EditorUtilityRuntime() {
         fireEditorUtilityEvent(host, objects, event);
       }
       startedRef.current = true;
-      if (registeredKey) setRunning({ revision, scripts: editorUtilityScriptsKey(scripts) });
+      if (!registeredKey) return;
+      lookedAtRef.current = { snapshot, sources };
+      setRunning({ scripts: editorUtilityScriptsKey(scripts) });
     }).catch((error: unknown) => {
       if (cancelled) return;
       latestRef.current.appendLog(`Editor utility scripts could not start: ${error instanceof Error ? error.message : String(error)}`);
       // Whatever compiles after the next edit differs from nothing.
-      if (registeredKey) setRunning({ revision, scripts: "" });
+      if (!registeredKey) return;
+      lookedAtRef.current = { snapshot, sources: null };
+      setRunning({ scripts: "" });
     });
     return () => {
       cancelled = true;
@@ -177,20 +193,29 @@ export function EditorUtilityRuntime() {
 
   // Nothing restarts by itself: a tool may hold work its graph set up. Once editing pauses, tools whose code came out
   // different are offered a restart, and an edit taken back takes the offer back.
+  // Compiling them takes a while in a large project, so an edit of a file they do not come from stops at a comparison.
+  const runningRef = useRef(running);
+  useLayoutEffect(() => {
+    runningRef.current = running;
+  });
   useEffect(() => {
-    if (!running || running.revision === sourceRevision) return;
-    let cancelled = false;
+    const lookedAt = lookedAtRef.current;
+    if (!running || !lookedAt || lookingRef.current || !toolSourcesChanged(lookedAt.snapshot, latestRef.current.snapshot(), lookedAt.sources)) return;
     const timer = setTimeout(() => {
-      void latestRef.current.compileScripts().then((scripts) => {
-        if (cancelled) return;
-        offerRestart(editorUtilityScriptsKey(scripts) === running.scripts ? null : () => setRestarts((count) => count + 1));
-      }, () => { /* A source that cannot be read now is looked at again after the next change. */ });
+      lookingRef.current = true;
+      const snapshot = latestRef.current.snapshot();
+      const look = (sources: readonly string[] | null, scripts?: string) => {
+        lookingRef.current = false;
+        if (runningRef.current !== running) return;
+        lookedAtRef.current = { snapshot, sources };
+        // A source that cannot be read now is looked at again after the next change.
+        if (scripts !== undefined) offerRestart(scripts === running.scripts ? null : () => setRestarts((count) => count + 1));
+        setLooks((count) => count + 1);
+      };
+      void latestRef.current.compileScripts().then(({ scripts, sources }) => look(sources, editorUtilityScriptsKey(scripts)), () => look(lookedAt.sources));
     }, CHANGE_CHECK_DELAY_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [running, sourceRevision, offerRestart]);
+    return () => clearTimeout(timer);
+  }, [running, editRevision, looks, offerRestart]);
 
   useEffect(() => {
     const onLifecycle = (event: Event) => {

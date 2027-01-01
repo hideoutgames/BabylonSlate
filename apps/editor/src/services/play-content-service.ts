@@ -76,6 +76,7 @@ import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-
 import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
+import { editorToolSourcePaths } from "../lib/editor-tool-sources";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
@@ -285,6 +286,12 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
     throw new PlaySourceError(`Could not load ${label} ${path}: ${error instanceof Error ? error.message : String(error)}`, [{ assetGuid: path }], error);
   }
   console.error(`[play] failed to load ${label} ${path}`, error);
+}
+
+/** The compiled editor tools, and the files they were compiled from (`editorToolSourcePaths`), for telling when they change. */
+export interface EditorUtilityCompile {
+  scripts: ScriptBundleEntry[];
+  sources: string[];
 }
 
 /**
@@ -638,9 +645,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 
-  const compileEditorUtilityScripts = async (): Promise<
-    ScriptBundleEntry[]
-  > => {
+  const compileEditorUtilityScripts = async (): Promise<EditorUtilityCompile> => {
     const assets = projectService.registry?.list() ?? [];
     const headers = Object.fromEntries(
       assets.map((asset) => [
@@ -658,7 +663,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((plugin) => plugin.settings),
     );
     const classIds = new Set(registered.map((id) => id.trim()).filter(Boolean));
-    if (classIds.size === 0) return [];
+    if (classIds.size === 0) return { scripts: [], sources: [] };
     // The host holds the registered classes, their parents (whose variables and events they inherit) and every Editor
     // Function Library, which a utility may call, whether a graph or Code. With them, the other Function Libraries those
     // call, and the ones these call in turn. Only the registered ones get an object (`createEditorUtilityObjects`).
@@ -707,7 +712,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
       scripts: selected.map((document) => document.content),
     });
-    return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
+    return {
+      scripts: [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles],
+      sources: editorToolSourcePaths([...documents, ...codeDocuments], {
+        open: new Map([...documentService.getState().openDocuments.values()].map((doc) => [doc.ref.path, doc.content])), assets,
+      }),
+    };
   };
 
   const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{
