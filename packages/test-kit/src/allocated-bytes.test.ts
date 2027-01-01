@@ -20,7 +20,8 @@ describe("allocatedBytesPerCall", () => {
   }, 20_000);
 
   it("counts 16 bytes for each fraction that code which is never optimised reads", () => {
-    const { fractions, object } = readings("--no-opt");
+    // Both optimising compilers off: a newer V8 takes the path with the second one where only the first is off.
+    const { fractions, object } = readings("--no-opt", "--no-maglev");
     expect(fractions).toBeGreaterThan(31);
     expect(fractions).toBeLessThan(34);
     expect(object).toBeGreaterThan(39);
