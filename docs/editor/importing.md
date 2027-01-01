@@ -113,11 +113,11 @@ Haptic picks a texture's **Usage** from its file name: from whole words anywhere
 | contains pixel, pixelart, sprite, spritesheet or tileset | Pixel Art |
 | contains lut or colorgrading | Color Grading LUT |
 | contains ui, gui, hud or button | UI |
-| contains normal or normalmap, or ends in norm, nrm or nor | Normal |
+| contains normal, normals or normalmap, or ends in norm, nrm or nor | Normal |
 | ends in roughness, rough, rgh, metallic, metalness, mtl, ambientocclusion, occlusion or ao | Mask |
 | anything else | Albedo, or Pixel Art when the project has **Nearest Texture Filtering** on |
 
-The last word follows `_`, `-`, `.` or a space, or starts with a capital: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `brushed_metal` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) reads names by the same rule. A map named another way, or an image that packs several maps, needs its Usage set by hand, as do **Skybox** and **Particle** images. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+Words are split at `_`, `-`, `.`, spaces and digits, and where a capital starts one: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `brushed_metal` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) finds the Normal and Mask maps by the same words, but knows nothing of the first three rows: `HUD_Normal` imports as UI and is still wired as a normal map. A map named another way, or an image that packs several maps, needs its Usage set by hand, as do **Skybox** and **Particle** images. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
 
 ### Samplers in a glTF file
 
