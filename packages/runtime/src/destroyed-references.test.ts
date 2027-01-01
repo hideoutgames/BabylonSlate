@@ -142,10 +142,10 @@ describe("script calls on a destroyed object", () => {
       className: "Victim Pawn" };
     scenario = await startGraphScenario({
       scripts: [victimWithState, toucher(`
-        const gone = ctx.getVariable("$Target");
-        ctx.setVariable("read", ctx.getVariableFrom(gone, "health"));
-        ctx.setVariableOn(gone, "health", 5);
-        ctx.setVariable("called", ctx.invokeFunction(gone, "Heal", {}));
+        const gone = ctx.$getVariable("$Target");
+        ctx.$setVariable("read", ctx.$getVariableFrom(gone, "health"));
+        ctx.$setVariableOn(gone, "health", 5);
+        ctx.$setVariable("called", ctx.invokeFunction(gone, "Heal", {}));
       `)],
       actors: [createActor("toucher-1", "Toucher", { classId: "Toucher" }), createActor("victim-1", "Rook", { classId: "Victim" })],
     });

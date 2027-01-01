@@ -60,8 +60,8 @@ async function simulate() {
     scripts: [{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [], source: `
       const number = (ctx) => ctx.getComponentById(ctx.self, "number");
       export function Set7(ctx) { ctx.callComponentFunction(number(ctx), "setUIControlValue", { value: 7 }); }
-      export function Off(ctx) { ctx.setVariableOn(number(ctx), "enabled", false); }
-      export function On(ctx) { ctx.setVariableOn(number(ctx), "enabled", true); }
+      export function Off(ctx) { ctx.$setVariableOn(number(ctx), "enabled", false); }
+      export function On(ctx) { ctx.$setVariableOn(number(ctx), "enabled", true); }
       export function Focus(ctx) { ctx.callComponentFunction(number(ctx), "setFocusTarget", {}); }`,
       entryPoints: events.map((name) => ({ name, event: name, isAsync: false })) }],
   });

@@ -44,7 +44,7 @@ describe("Tween compilation", () => {
     const calls: unknown[][] = [];
     const running = load(graph, registry)({
       nextTarget: () => { reads += 1; return selected; },
-      variableReference: (target: typeof first, key: string) => ({ set: (value: number) => { target[classVariableNameOf(key) as "Amount"] = value; } }),
+      $variableReference: (target: typeof first, key: string) => ({ set: (value: number) => { target[classVariableNameOf(key) as "Amount"] = value; } }),
       tweenValue: (reference: { set(value: number): void }, ...args: unknown[]) => {
         calls.push(args); reference.set(args[1] as number);
         return new Promise<boolean>((resolve) => { finish = () => { reference.set(args[2] as number); resolve(true); }; });
@@ -94,7 +94,7 @@ describe("Tween compilation", () => {
     graph.edges = graph.edges.filter((entry) => entry.sourceNodeId !== "entry");
     graph.edges.push(edge("entry", "execOut", "sequence", "execIn"), edge("sequence", "then0", "tween", "execIn"), edge("sequence", "then1", "sibling", "execIn"));
     const logs: string[] = [];
-    await load(graph, registry)({ variableReference: () => ({}), tweenValue: async () => false,
+    await load(graph, registry)({ $variableReference: () => ({}), tweenValue: async () => false,
       formatValue: String, log: (_severity: string, _category: string, message: string) => logs.push(message) });
     expect(logs).toEqual(["sibling"]);
   });
@@ -105,7 +105,7 @@ describe("Tween compilation", () => {
     graph.edges.push(edge("done", "execOut", "tween", "execIn"));
     const logs: string[] = [];
     let calls = 0;
-    await load(graph, registry)({ variableReference: () => ({}), tweenValue: async () => ++calls < 3,
+    await load(graph, registry)({ $variableReference: () => ({}), tweenValue: async () => ++calls < 3,
       formatValue: String, log: (_severity: string, _category: string, message: string) => logs.push(message) });
     expect(calls).toBe(3);
     expect(logs).toEqual(["completed", "completed"]);

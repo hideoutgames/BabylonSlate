@@ -33,8 +33,8 @@ describe("Simulation final capture boundary", () => {
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
         source: `export function onBeginPlay(ctx) {
           const [rope, , , lamp] = ctx.self.components;
-          ctx.setVariableOn(rope, "endPosition", { x: 10, y: 20, z: 30 });
-          ctx.setVariableOn(lamp, "color", { x: 1, y: 0, z: 0, w: 1 });
+          ctx.$setVariableOn(rope, "endPosition", { x: 10, y: 20, z: 30 });
+          ctx.$setVariableOn(lamp, "color", { x: 1, y: 0, z: 0, w: 1 });
         }` }]);
       runtime.realizePlayWorld(); runtime.start();
       const world = runtime.getWorld();
@@ -60,7 +60,7 @@ describe("Simulation final capture boundary", () => {
       sessionGeneration: 6, sessionMode: "simulate", playScene: baseline, playSceneGuid: "root" });
     try {
       await runtime.loadScripts([{ classId: "Hero", parentClassId: "Actor", assetGuid: "hero", anchors: [],
-        source: 'export function onBeginPlay(ctx) { ctx.setVariableOn(ctx.getSceneReference(), "gravity", {x:1,y:-3,z:2}); }',
+        source: 'export function onBeginPlay(ctx) { ctx.$setVariableOn(ctx.getSceneReference(), "gravity", {x:1,y:-3,z:2}); }',
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });

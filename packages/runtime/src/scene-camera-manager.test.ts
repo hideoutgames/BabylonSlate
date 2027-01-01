@@ -48,14 +48,14 @@ async function runBeginPlay(scene: SerializedScene, body: string) {
 
 const READ_VIEW = `
   const manager = ctx.getSceneCameraManager();
-  const view = () => [ctx.getVariableFrom(manager, "cameraActor"), ctx.getVariableFrom(manager, "cameraComponent")];`;
+  const view = () => [ctx.$getVariableFrom(manager, "cameraActor"), ctx.$getVariableFrom(manager, "cameraComponent")];`;
 
 describe("Scene Camera Manager", () => {
   it("reports the Default Camera possessed at the start, then the Layer Camera after Possess Camera with None", async () => {
     const { runtime, commands, hero, world } = await runBeginPlay(cameraScene("rig"), `${READ_VIEW}
-      ctx.setVariable("start", view());
+      ctx.$setVariable("start", view());
       ctx.possessCamera(null);
-      ctx.setVariable("released", view());`);
+      ctx.$setVariable("released", view());`);
     try {
       const rig = world.findActor("rig")!;
       expect(hero.getVariable("start")).toEqual([rig, rig.components[0]]);
@@ -67,11 +67,11 @@ describe("Scene Camera Manager", () => {
   it("switches to a possessed camera actor, and back to the Layer Camera for an actor without a Camera component", async () => {
     const { runtime, hero, world } = await runBeginPlay(cameraScene(null), `${READ_VIEW}
       const [other, prop] = ["other", "prop"].map((id) => ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === id));
-      ctx.setVariable("start", view());
+      ctx.$setVariable("start", view());
       ctx.possessCamera(other);
-      ctx.setVariable("possessed", view());
+      ctx.$setVariable("possessed", view());
       ctx.possessCamera(prop);
-      ctx.setVariable("refused", view());`);
+      ctx.$setVariable("refused", view());`);
     try {
       const other = world.findActor("other")!;
       expect(hero.getVariable("start")).toEqual([null, null]);
@@ -82,11 +82,11 @@ describe("Scene Camera Manager", () => {
 
   it("moves the Scene's own Layer Camera, starting from its Layer Camera Location", async () => {
     const { runtime, commands, hero, world } = await runBeginPlay(cameraScene(null), `
-      const camera = ctx.getVariableFrom(ctx.getSceneCameraManager(), "layerCamera");
-      ctx.setVariable("startLocation", ctx.getVariableFrom(camera, "location"));
-      ctx.setVariableOn(camera, "zoom", 2);
+      const camera = ctx.$getVariableFrom(ctx.getSceneCameraManager(), "layerCamera");
+      ctx.$setVariable("startLocation", ctx.$getVariableFrom(camera, "location"));
+      ctx.$setVariableOn(camera, "zoom", 2);
       ctx.callComponentFunction(camera, "addLayerCameraOffset", { delta: { x: 1, y: 1 } });
-      ctx.setVariable("camera", camera);`);
+      ctx.$setVariable("camera", camera);`);
     try {
       const sceneCamera = world.currentScene!.camera;
       expect(hero.getVariable("camera")).toBe(sceneCamera);
@@ -109,9 +109,9 @@ describe("Scene Camera Manager", () => {
     await runtime.loadScripts([{
       assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
       source: `export function onTick(ctx) {
-        if (ctx.getVariable("moved")) return;
-        ctx.setVariable("moved", true);
-        const camera = ctx.getVariableFrom(ctx.getSceneCameraManager(), "layerCamera");
+        if (ctx.$getVariable("moved")) return;
+        ctx.$setVariable("moved", true);
+        const camera = ctx.$getVariableFrom(ctx.getSceneCameraManager(), "layerCamera");
         ctx.callComponentFunction(camera, "addLayerCameraOffset", { delta: { x: 1, y: 0 } });
         const prop = ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "prop");
         ctx.teleportActor(prop, { x: 9, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false);

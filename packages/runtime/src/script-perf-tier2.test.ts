@@ -98,9 +98,9 @@ describe("Tier 2 scripting optimizations: runtime parity and caching", () => {
   it("caches interface override resolution per class and invalidates cleanly on replaceScripts", async () => {
     const runtime = createInProcessRuntime({ seed: 1 });
     const callerSource = `export function onTick(ctx) {
-      const b = ctx.callInterface(ctx.getVariable("base"), "iface-dmg", "TakeDamage", { amount: 5 });
-      const s = ctx.callInterface(ctx.getVariable("sub"), "iface-dmg", "TakeDamage", { amount: 5 });
-      ctx.setVariable("results", [b.out, s.out]);
+      const b = ctx.callInterface(ctx.$getVariable("base"), "iface-dmg", "TakeDamage", { amount: 5 });
+      const s = ctx.callInterface(ctx.$getVariable("sub"), "iface-dmg", "TakeDamage", { amount: 5 });
+      ctx.$setVariable("results", [b.out, s.out]);
     }`;
 
     await runtime.loadScripts([

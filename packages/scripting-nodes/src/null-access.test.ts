@@ -200,7 +200,7 @@ describe("inputs where null is a legitimate value", () => {
       setOwner: (...args: unknown[]) => calls.push(["setOwner", ...args]),
       attachActor: (...args: unknown[]) => calls.push(["attachActor", ...args]),
       attachToBone: (...args: unknown[]) => calls.push(["attachToBone", ...args]),
-      setVariable: (...args: unknown[]) => calls.push(["setVariable", ...args]),
+      $setVariable: (...args: unknown[]) => calls.push(["setVariable", ...args]),
       ...extras,
     });
     return { logged, calls };

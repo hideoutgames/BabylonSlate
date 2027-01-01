@@ -42,9 +42,9 @@ function variableCtx(vars: Map<string, unknown>, extra: Record<string, unknown> 
   const read = (key: string) => vars.get(classVariableNameOf(key)!);
   const write = (key: string, v: unknown) => { const name = classVariableNameOf(key)!; vars.set(name, v); stored.push([name, v]); };
   return {
-    getVariable: read,
-    setVariable: write,
-    variableReference: (_target: unknown, k: string) => ({ get: () => read(k), peek: () => read(k), set: (v: unknown) => write(k, v) }),
+    $getVariable: read,
+    $setVariable: write,
+    $variableReference: (_target: unknown, k: string) => ({ get: () => read(k), peek: () => read(k), set: (v: unknown) => write(k, v) }),
     ...extra,
   };
 }
@@ -208,7 +208,7 @@ describe("zero-closure unboxing and frozen constants", () => {
       const reads: string[] = [];
       const read = (how: string) => (name: string) => { reads.push(`${how} ${name}`); return { x: 1, y: 2, z: 3 }; };
       const { source } = compileGraph(graph, { assetGuid: "a", registry, changedByCode });
-      loadEntry(source, "onBeginPlay")(variableCtx(new Map(), { getVariable: read("look at"), keepVariable: read("keep") }));
+      loadEntry(source, "onBeginPlay")(variableCtx(new Map(), { $getVariable: read("look at"), $keepVariable: read("keep") }));
       return reads;
     };
     expect(readsOf(true)).toEqual(["keep $Home", "look at $Velocity", "look at $Wind"]);

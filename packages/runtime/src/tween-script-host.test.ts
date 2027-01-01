@@ -29,15 +29,15 @@ describe("Tween script targets", () => {
   it("writes retained scalar references and native color storage through the property refresh path", async () => {
     const { ctx, component, tweens, actor, refresh } = harness();
     const text = component("2DTextComponent", { color: [1, 1, 1] });
-    const scalar = ctx.tweenValue(ctx.variableReference(null, "$score", true), "float", 10, 20, 2, "linear");
-    const color = ctx.tweenValue(ctx.variableReference(text, "color"), "color", [1, 0, 0], [0, 0, 1], 2, "linear");
+    const scalar = ctx.tweenValue(ctx.$variableReference(null, "$score", true), "float", 10, 20, 2, "linear");
+    const color = ctx.tweenValue(ctx.$variableReference(text, "color"), "color", [1, 0, 0], [0, 0, 1], 2, "linear");
     tweens.advance(1);
     expect(actor.getVariable("$score")).toBe(15);
     expect(text.getVariable("color")).toEqual([0.5, 0, 0.5]);
     expect(refresh).toHaveBeenLastCalledWith(text, "color");
     tweens.advance(1);
     expect(await scalar).toBe(true); expect(await color).toBe(true);
-    expect(ctx.variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
+    expect(ctx.$variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
   });
 
   it("says once that a tween whose Duration is not a number was cancelled", async () => {
@@ -61,16 +61,16 @@ describe("Tween script targets", () => {
     const { ctx, logs, component } = harness();
     const text = component("2DTextComponent", { size: 24, color: [1, 1, 1], text: "Hi" });
     for (const value of [Number.NaN, Infinity]) {
-      ctx.setVariableOn(text, "size", value);
-      ctx.setVariableOn(text, "color", { x: 0, y: value, z: 0, w: 1 });
+      ctx.$setVariableOn(text, "size", value);
+      ctx.$setVariableOn(text, "color", { x: 0, y: value, z: 0, w: 1 });
     }
     expect([text.getVariable("size"), text.getVariable("color")]).toEqual([24, [1, 1, 1]]);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatch(/^Set .* got NaN, which is not a finite number, so the 2D Text component keeps its value\.$/);
-    ctx.setVariableOn(text, "size", 30);
-    ctx.setVariableOn(text, "text", "Bye");
+    ctx.$setVariableOn(text, "size", 30);
+    ctx.$setVariableOn(text, "text", "Bye");
     // A project's own variable takes any number.
-    ctx.setVariableOn(text, "mine", Infinity);
+    ctx.$setVariableOn(text, "mine", Infinity);
     expect([text.getVariable("size"), text.getVariable("text"), text.getVariable("mine")]).toEqual([30, "Bye", Infinity]);
   });
 
@@ -106,7 +106,7 @@ describe("Tween script targets", () => {
     const { ctx, tweens, actor } = harness();
     try {
       setCustomEasingCurves({ Square: Array.from({ length: 129 }, (_, index) => (index / 128) ** 2) });
-      const done = ctx.tweenValue(ctx.variableReference(null, "$score", true), "float", 0, 100, 2, "class:Square");
+      const done = ctx.tweenValue(ctx.$variableReference(null, "$score", true), "float", 0, 100, 2, "class:Square");
       tweens.advance(1);
       expect(actor.getVariable("$score")).toBe(25);
       tweens.advance(1);
@@ -175,7 +175,7 @@ describe("Tween script targets", () => {
     const { ctx, component, tweens } = harness();
     const text = component("2DTextComponent", { size: 12 });
     const named = ctx.tweenProperty(text, "text.fontSize", "float", 12, 20, 2, "linear");
-    const ref = ctx.tweenValue(ctx.variableReference(text, "size"), "float", 8, 16, 2, "linear");
+    const ref = ctx.tweenValue(ctx.$variableReference(text, "size"), "float", 8, 16, 2, "linear");
     expect(await named).toBe(false);
     tweens.advance(1);
     expect(text.getVariable("size")).toBe(12);

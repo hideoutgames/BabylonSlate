@@ -297,7 +297,7 @@ describe("Float to Int", () => {
     };
     const logged: string[] = [];
     loadBeginPlay(compileGraph(graph, { assetGuid: "a", registry }).source)({
-      getVariable: () => value,
+      $getVariable: () => value,
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logged.push(message),
     });

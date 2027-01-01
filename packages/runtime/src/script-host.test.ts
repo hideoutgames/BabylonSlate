@@ -1699,12 +1699,12 @@ describe("script host runs compiled graphs", () => {
         source: `export async function begin(ctx) {
           const kept = await ctx.beginDeferredSpawnActorAsync("Child");
           const cancelled = await ctx.beginDeferredSpawnActorAsync("Child");
-          ctx.setVariable("liveBeforeFinish", ctx.getAllActorsOfClass("Child").length);
-          ctx.setVariable("beganBeforeFinish", kept.getVariable("began") === true);
+          ctx.$setVariable("liveBeforeFinish", ctx.getAllActorsOfClass("Child").length);
+          ctx.$setVariable("beganBeforeFinish", kept.getVariable("began") === true);
           ctx.destroyActor(cancelled);
-          ctx.setVariable("cancelledResult", ctx.finishDeferredSpawnActor(cancelled));
-          ctx.setVariable("kept", ctx.finishDeferredSpawnActor(kept));
-          try { ctx.finishDeferredSpawnActor(kept); } catch (error) { ctx.setVariable("finishedTwice", error.message); }
+          ctx.$setVariable("cancelledResult", ctx.finishDeferredSpawnActor(cancelled));
+          ctx.$setVariable("kept", ctx.finishDeferredSpawnActor(kept));
+          try { ctx.finishDeferredSpawnActor(kept); } catch (error) { ctx.$setVariable("finishedTwice", error.message); }
         }`,
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }] },
     ]);
@@ -2503,9 +2503,9 @@ describe("script host runs compiled graphs", () => {
       source: [
         "export function aim(ctx) {",
         "  const ray = ctx.projectCursorToScene(undefined, { drawDebug: false });",
-        "  ctx.setVariable('origin', ray.worldOrigin);",
-        "  ctx.setVariable('direction', ray.worldDirection);",
-        "  ctx.setVariable('location', ray.location);",
+        "  ctx.$setVariable('origin', ray.worldOrigin);",
+        "  ctx.$setVariable('direction', ray.worldDirection);",
+        "  ctx.$setVariable('location', ray.location);",
         "}",
       ].join("\n"),
       entryPoints: [{ name: "aim", event: "Aim", isAsync: false }],

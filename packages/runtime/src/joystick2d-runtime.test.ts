@@ -38,7 +38,7 @@ describe("Movement Vector 2D", () => {
     entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
     source: `export function onTick(ctx) {
       const stick = ctx.self.components.find((component) => component.classId === "2DJoystickComponent");
-      const value = ctx.getVariableFrom(stick, "movementVector2D");
+      const value = ctx.$getVariableFrom(stick, "movementVector2D");
       ctx.self.setVariable("seen", [...(ctx.self.getVariable("seen") ?? []), [value.x, value.y]]);
     }`,
   };

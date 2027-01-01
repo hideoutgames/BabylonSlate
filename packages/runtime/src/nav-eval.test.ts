@@ -509,7 +509,7 @@ describe("runtime navmesh import and crowd", () => {
               "export function onTick(ctx) {",
               "  if (ctx.tickIndex !== 1) return;",
               '  const c = ctx.getComponentById(ctx.self, "nav");',
-              `  ctx.setVariableOn(c, "maxSpeed", ${setMaxSpeed});`,
+              `  ctx.$setVariableOn(c, "maxSpeed", ${setMaxSpeed});`,
               "}",
             ].join("\n"),
             anchors: [],

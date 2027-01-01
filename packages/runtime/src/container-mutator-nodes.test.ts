@@ -323,7 +323,7 @@ describe("Arrays and Maps are copied by value between variables", () => {
 
     const script = await playHero(graph([
       n("begin", "flow.event.beginPlay"), add("first"), getItems("first_t"),
-      n("read", "debug.executeScript", { inputs: [], outputs: [{ name: "found", type: { kind: "array", element: { kind: "string" } } }], body: 'found = ctx.getVariable("$Items");' }),
+      n("read", "debug.executeScript", { inputs: [], outputs: [{ name: "found", type: { kind: "array", element: { kind: "string" } } }], body: 'found = ctx.$getVariable("$Items");' }),
       store("keep"), add("second"), getItems("second_t"), ...show.nodes,
     ], [
       ...chain("begin", "first", "read", "keep", "second", "show"), wire("first_t", "value", "first", "target"),

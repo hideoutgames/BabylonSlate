@@ -66,8 +66,8 @@ describe("a default actor's wrapper variables", () => {
       self: "layer",
       getActorOfClass: () => actor,
       getComponent: (target: unknown, classId: string) => (target === actor ? components[classId] ?? null : null),
-      getVariableFrom: (object: unknown, key: string) => (object ? stored[key] : undefined),
-      setVariableOn: (object: unknown, key: string, value: unknown) => { if (object) stored[key] = value; },
+      $getVariableFrom: (object: unknown, key: string) => (object ? stored[key] : undefined),
+      $setVariableOn: (object: unknown, key: string, value: unknown) => { if (object) stored[key] = value; },
       nullAccess: (_location: unknown, message: string) => { errors.push(message); },
       formatValue: (value: unknown) => value,
       print: (value: unknown) => printed.push(value),
@@ -180,7 +180,7 @@ describe("variables.get / variables.set", () => {
     expect(mapPins[0]?.type.kind).toBe("map");
   });
 
-  it("compiles implicit-self Get/Set to ctx.getVariable / ctx.setVariable", () => {
+  it("compiles implicit-self Get/Set to ctx.$getVariable / ctx.$setVariable", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
@@ -230,8 +230,8 @@ describe("variables.get / variables.set", () => {
     const store = new Map<string, unknown>();
     const logs: string[] = [];
     onBeginPlay({
-      setVariable: (key: string, value: unknown) => store.set(key, value),
-      getVariable: (key: string) => store.get(key),
+      $setVariable: (key: string, value: unknown) => store.set(key, value),
+      $getVariable: (key: string) => store.get(key),
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logs.push(message),
     });
@@ -276,7 +276,7 @@ describe("variables.get / variables.set", () => {
     expect(compiled.source).toContain(
       'ctx.getComponentById(ctx.self, "text-1")',
     );
-    expect(compiled.source).not.toContain('ctx.getVariable("$3D Text")');
+    expect(compiled.source).not.toContain('ctx.$getVariable("$3D Text")');
   });
 
   it("compiles a wired Target component-ref Get to getComponentById on that actor", () => {
@@ -317,7 +317,7 @@ describe("variables.get / variables.set", () => {
     expect(compiled.source).toMatch(
       /ctx\.getComponentById\([^,]+,\s*"text-1"\)/,
     );
-    expect(compiled.source).not.toContain("ctx.getVariableFrom");
+    expect(compiled.source).not.toContain("ctx.$getVariableFrom");
   });
 
   it("sets an engine property of Self through the object's own write path, which applies it", () => {
@@ -333,8 +333,8 @@ describe("variables.get / variables.set", () => {
       ],
       edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "set", targetPinId: "execIn" }],
     }, { assetGuid: "a", registry });
-    // `ctx.setVariable` only stores the value: the world would keep its gravity.
-    expect(compiled.source).toContain('ctx.setVariableOn(ctx.self, "gravity", ');
+    // `ctx.$setVariable` only stores the value: the world would keep its gravity.
+    expect(compiled.source).toContain('ctx.$setVariableOn(ctx.self, "gravity", ');
   });
 
   it("compiles engine property Get/Set with propertyKey, not the display name", () => {
@@ -386,10 +386,10 @@ describe("variables.get / variables.set", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toMatch(/ctx\.getVariableFrom\([^,]+,\s*"text"\)/);
-    expect(compiled.source).toMatch(/ctx\.setVariableOn\([^,]+,\s*"text"/);
-    expect(compiled.source).not.toContain('ctx.getVariableFrom(ctx.input("target"), "Text")');
-    expect(compiled.source).not.toContain('ctx.setVariableOn(ctx.input("target"), "Text"');
+    expect(compiled.source).toMatch(/ctx\.\$getVariableFrom\([^,]+,\s*"text"\)/);
+    expect(compiled.source).toMatch(/ctx\.\$setVariableOn\([^,]+,\s*"text"/);
+    expect(compiled.source).not.toContain('ctx.$getVariableFrom(ctx.input("target"), "Text")');
+    expect(compiled.source).not.toContain('ctx.$setVariableOn(ctx.input("target"), "Text"');
   });
 
   it.each([
@@ -418,7 +418,7 @@ describe("variables.get / variables.set", () => {
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     const run = new Function(`${compiled.source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => unknown;
     const logs: unknown[] = [];
-    await run({ self: {}, getVariable: () => stored, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
+    await run({ self: {}, $getVariable: () => stored, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
     expect(logs).toEqual([expected]);
   });
 
@@ -440,7 +440,7 @@ describe("variables.get / variables.set", () => {
     };
     const run = new Function(`${compileGraph(graph, { assetGuid: "a", registry }).source.replace(/^export /gm, "")}\nreturn onBeginPlay;`)() as (context: unknown) => unknown;
     const logs: unknown[] = [];
-    await run({ self: {}, getVariable: () => null, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
+    await run({ self: {}, $getVariable: () => null, formatValue: String, log: (_severity: string, _category: string, message: unknown) => logs.push(message) });
     expect(logs).toEqual(["!"]);
   });
 
@@ -494,8 +494,8 @@ describe("variables.get / variables.set", () => {
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
     expect(compiled.source).toContain("__lv_Temp");
     expect(compiled.source).toContain("__lv_Temp = 4");
-    expect(compiled.source).not.toContain("ctx.getVariable");
-    expect(compiled.source).not.toContain("ctx.setVariable");
+    expect(compiled.source).not.toContain("ctx.$getVariable");
+    expect(compiled.source).not.toContain("ctx.$setVariable");
   });
 
   it("reads a wired Target Get through getVariableFrom on that object", async () => {
@@ -553,7 +553,7 @@ describe("variables.get / variables.set", () => {
     await run({
       self: { who: "hero" },
       spawnActorAsync: async () => guard,
-      getVariableFrom: (...args: unknown[]) => { reads.push(args); return 12; },
+      $getVariableFrom: (...args: unknown[]) => { reads.push(args); return 12; },
       formatValue: String,
       log: (_severity: string, _category: string, message: unknown) => logs.push(message),
     });
@@ -598,8 +598,8 @@ describe("variables.get / variables.set", () => {
     onBeginPlay({
       self: { classId: "Guard" },
       random: { float: () => (samples += 1) },
-      setVariable: (_key: string, value: unknown) => writes.push(value),
-      setVariableOn: (_owner: unknown, _key: string, value: unknown) => writes.push(value),
+      $setVariable: (_key: string, value: unknown) => writes.push(value),
+      $setVariableOn: (_owner: unknown, _key: string, value: unknown) => writes.push(value),
       formatValue: (value: unknown) => value,
       log: (_severity: string, _category: string, message: unknown) => messages.push(message),
     });
@@ -645,8 +645,8 @@ describe("variables.get / variables.set", () => {
     const guard = { classId: "Guard" };
     onBeginPlay({
       self: guard,
-      setVariable: (key: string, value: unknown) => writes.push([guard, key, value]),
-      setVariableOn: (owner: unknown, key: string, value: unknown) => writes.push([owner, key, value]),
+      $setVariable: (key: string, value: unknown) => writes.push([guard, key, value]),
+      $setVariableOn: (owner: unknown, key: string, value: unknown) => writes.push([owner, key, value]),
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => messages.push(message),
     });
@@ -737,7 +737,7 @@ describe("variables.get / variables.set", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain('ctx.getVariable("$Target")');
+    expect(compiled.source).toContain('ctx.$getVariable("$Target")');
     expect(compiled.source).toContain("} else {");
 
     const body = compiled.source.replace(
@@ -748,7 +748,7 @@ describe("variables.get / variables.set", () => {
       .onBeginPlay as (ctx: unknown) => void;
     const messages: string[] = [];
     const ctx = {
-      getVariable: (name: string): unknown =>
+      $getVariable: (name: string): unknown =>
         name === classVariableKey("Target") ? { classId: "Actor" } : undefined,
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => {
@@ -758,16 +758,16 @@ describe("variables.get / variables.set", () => {
     onBeginPlay(ctx);
     expect(messages).toEqual(["ok"]);
     messages.length = 0;
-    ctx.getVariable = () => null;
+    ctx.$getVariable = () => null;
     onBeginPlay(ctx);
     expect(messages).toEqual(["missing"]);
     messages.length = 0;
-    ctx.getVariable = () => undefined;
+    ctx.$getVariable = () => undefined;
     onBeginPlay(ctx);
     expect(messages).toEqual(["missing"]);
     messages.length = 0;
     // A destroyed object is not valid either.
-    ctx.getVariable = () => ({ classId: "Actor", destroyed: true });
+    ctx.$getVariable = () => ({ classId: "Actor", destroyed: true });
     onBeginPlay(ctx);
     expect(messages).toEqual(["missing"]);
   });

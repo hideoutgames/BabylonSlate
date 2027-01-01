@@ -44,6 +44,21 @@ Haptic removes the types when it compiles the script and does not check them. A 
 
 The body can also use `ctx`, the script API that graph nodes run and that a Code class has as [`this.ctx`](code.md#the-object-and-the-script-api). It is untyped and only valid while the body runs, so use pins and regular nodes where they can do the same.
 
+These calls read and set variables by the names you see in the **Class** panel:
+
+| Call | What it does |
+| --- | --- |
+| `ctx.getVariable("Health")` | Reads a variable of this object. |
+| `ctx.setVariable("Health", 5)` | Sets it. |
+| `ctx.getVariableFrom(enemy, "Health")` | Reads a variable of another object. |
+| `ctx.setVariableOn(enemy, "Health", 5)` | Sets it. |
+| `await ctx.spawnActorAsync("Enemy", transform, { Health: 50 })` | Spawns an actor whose variables start at these values. |
+| `ctx.createObject("Item", { Count: 3 })` | Creates an object whose variables start at these values. |
+
+- They reach the variables a Class or its parent declares, whatever they are called. A name that is none of them reads `undefined` and sets nothing, and the **Output Log** warns once.
+- The engine's own values, such as whether an actor is visible, are no variables: use the functions for them, such as `ctx.setActorHidden(actor, true)`.
+- An object has a `getVariable` of its own, which is the engine's and does not take these names. Use `ctx.getVariableFrom`.
+
 ## Extension libraries
 
 The body can call the game library of any enabled [gameplay extension](../projects/extensions.md#gameplay-extensions) through `extensions`, named by its **Library Name**:

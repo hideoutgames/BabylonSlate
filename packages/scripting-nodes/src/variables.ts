@@ -117,13 +117,13 @@ function storedMemberExpr(
   name: string,
 ): string {
   const forwarded = forwardedOwnerExpr(ctx, name);
-  // `ctx.getVariableFrom` makes its reader an owner of an array or Map, unless told that it only looks at it.
+  // `ctx.$getVariableFrom` makes its reader an owner of an array or Map, unless told that it only looks at it.
   const looks = ctx.onlyLooksAtContainer ? ", false" : "";
   if (forwarded) {
     const quoted = JSON.stringify(storedVariableKey(ctx.node.properties));
     const valueType = ctx.node.pins.find((entry) => entry.id === "value" && entry.direction === "out")?.type;
     // A missing component reads the value's type default, as an empty Target does.
-    return `(ctx.getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
+    return `(ctx.$getVariableFrom(${forwarded}, ${quoted}${looks}) ?? ${valueType ? missingValue(ctx, valueType) : "null"})`;
   }
   const componentId = ctx.node.properties.componentId;
   const target = usesImplicitSelf(ctx) ? "ctx.self" : ctx.input("target");
@@ -132,8 +132,8 @@ function storedMemberExpr(
   }
   const quoted = JSON.stringify(storedVariableKey(ctx.node.properties));
   // An array or Map that stays in use goes through `__cowShare`; a vector or Structure is asked for only in a project with Code.
-  if (usesImplicitSelf(ctx)) return `ctx.${ctx.mustShareContainer && !mayBeCowContainer(outputPinType(ctx, "value")) ? "keepVariable" : "getVariable"}(${quoted})`;
-  return `ctx.getVariableFrom(${target}, ${quoted}${looks})`;
+  if (usesImplicitSelf(ctx)) return `ctx.${ctx.mustShareContainer && !mayBeCowContainer(outputPinType(ctx, "value")) ? "$keepVariable" : "$getVariable"}(${quoted})`;
+  return `ctx.$getVariableFrom(${target}, ${quoted}${looks})`;
 }
 
 export const variableNodes: NodeDefinition[] = [
@@ -207,15 +207,15 @@ export const variableNodes: NodeDefinition[] = [
       ctx.emit(`${out} = ${value};`);
       const forwarded = forwardedOwnerExpr(ctx, name);
       if (forwarded) {
-        ctx.emit(`ctx.setVariableOn(${forwarded}, ${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariableOn(${forwarded}, ${quoted}, ${out});`);
       } else if (usesImplicitSelf(ctx) && ctx.node.properties.propertyKey) {
         // An engine property takes effect as it is written (a Scene's Gravity), so Self is written as any object is.
-        ctx.emit(`ctx.setVariableOn(ctx.self, ${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariableOn(ctx.self, ${quoted}, ${out});`);
       } else if (usesImplicitSelf(ctx)) {
-        ctx.emit(`ctx.setVariable(${quoted}, ${out});`);
+        ctx.emit(`ctx.$setVariable(${quoted}, ${out});`);
       } else {
         ctx.emit(
-          `ctx.setVariableOn(${ctx.input("target")}, ${quoted}, ${out});`,
+          `ctx.$setVariableOn(${ctx.input("target")}, ${quoted}, ${out});`,
         );
       }
     },

@@ -194,7 +194,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | --- | --- |
 | `this.self` | The engine object the class runs on: the actor, the component, the Game Instance or the object. For a Behaviour Tree node, the actor whose tree runs it; for an Editor Utility Object, the one object the editor starts for its class; for a Function Library or a Debug Command, null. |
 | `this.owner` | For a component, its actor; otherwise null. |
-| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit), the [components' members](#components-in-code) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
+| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit), the [components' members](#components-in-code) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. Its [variable calls](typescript.md#the-script-api) take a field by the name graphs show, `"Max Health"` for `maxHealth`. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
 | `this.print(value, duration?)` | Shows the value on screen for `duration` seconds (2 by default), as **Print** does. |

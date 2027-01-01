@@ -134,7 +134,7 @@ describe("animation nodes", () => {
     const evaluate = loadEvaluate(compiled.source);
     expect(
       evaluate({
-        getVariable: () => false,
+        $getVariable: () => false,
       }),
     ).toEqual({ enter: true, exit: true });
   });
@@ -170,12 +170,12 @@ describe("animation nodes", () => {
     const evaluate = loadEvaluate(compiled.source);
     expect(
       evaluate({
-        getVariable: (key: string) => key === classVariableKey("moving"),
+        $getVariable: (key: string) => key === classVariableKey("moving"),
       }),
     ).toEqual({ enter: true, exit: true });
     expect(
       evaluate({
-        getVariable: () => false,
+        $getVariable: () => false,
       }),
     ).toEqual({ enter: true, exit: false });
   });

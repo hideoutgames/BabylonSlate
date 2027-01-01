@@ -127,8 +127,8 @@ describe("compiled Tags", () => {
     }
 
     const values = f.run({
-      getVariable: (name: string) => variables.get(name),
-      setVariable: (name: string, value: unknown) => { variables.set(name, value); },
+      $getVariable: (name: string) => variables.get(name),
+      $setVariable: (name: string, value: unknown) => { variables.set(name, value); },
     });
     expect(values).toEqual({ CurrentTag: 3, CurrentTags: { Tags: [3, 6] } });
     expect(variables.get("$CurrentTag")).toBe(3);
@@ -155,7 +155,7 @@ describe("compiled Tags", () => {
     f.wire(input, "value", matches, "value");
     f.capture(matches);
 
-    expect(f.run({ getVariable: () => value })).toEqual({ matches: expected });
+    expect(f.run({ $getVariable: () => value })).toEqual({ matches: expected });
   });
 
   it("matches through parents derived from paths when the serialized parent table is cyclic", () => {
@@ -188,8 +188,8 @@ describe("compiled Tags", () => {
       f.capture(target, "value");
     }
     expect(f.run({
-      getVariable: (name: string) => stored.get(name),
-      variableReference: (_owner: unknown, name: string) => ({ set: (value: unknown) => { stored.set(name, value); } }),
+      $getVariable: (name: string) => stored.get(name),
+      $variableReference: (_owner: unknown, name: string) => ({ set: (value: unknown) => { stored.set(name, value); } }),
     })).toEqual({ "get-Current": 3, "get-CurrentTags": { Tags: [3, 6] } });
 
     const invalid = fixture();
@@ -237,8 +237,8 @@ describe("compiled Tags", () => {
       f.capture(f.add(`${id}-read`, "variables.get", tags), "value");
     }
     const values = f.run({
-      getVariable: (key: string) => stored.get(classVariableNameOf(key)!),
-      variableReference: (_owner: unknown, key: string) => ({
+      $getVariable: (key: string) => stored.get(classVariableNameOf(key)!),
+      $variableReference: (_owner: unknown, key: string) => ({
         get: () => stored.get(classVariableNameOf(key)!), set: (value: unknown) => { stored.set(classVariableNameOf(key)!, value); },
       }),
     });
@@ -316,7 +316,7 @@ describe("compiled Tags", () => {
     f.wire(containerVariable, "value", toArray, "container");
     f.capture(fromArray);
     f.capture(toArray);
-    const values = f.run({ getVariable: (key: string) => key === classVariableKey("Ids") ? ids : stored });
+    const values = f.run({ $getVariable: (key: string) => key === classVariableKey("Ids") ? ids : stored });
 
     expect(values).toEqual({
       union: { Tags: [3, 4, 6] }, intersection: { Tags: [4] }, difference: { Tags: [3] },
@@ -431,9 +431,9 @@ describe("compiled Tags", () => {
     const compiled = compileTransitionRuleGraph(f.graph, { assetGuid: "tag-rule", registry: f.registry, tagRegistry });
     const evaluate = loadEntry(compiled.source, "evaluate");
 
-    expect(evaluate({ getVariable: () => 3 })).toEqual({ enter: true, exit: false });
-    expect(evaluate({ getVariable: () => 4 })).toEqual({ enter: true, exit: true });
-    expect(evaluate({ getVariable: () => 0 })).toEqual({ enter: false, exit: false });
+    expect(evaluate({ $getVariable: () => 3 })).toEqual({ enter: true, exit: false });
+    expect(evaluate({ $getVariable: () => 4 })).toEqual({ enter: true, exit: true });
+    expect(evaluate({ $getVariable: () => 0 })).toEqual({ enter: false, exit: false });
   });
 
   it("selects by Tag case in animation transition rules and keeps the rule anchor on its entry", () => {
@@ -456,9 +456,9 @@ describe("compiled Tags", () => {
     const compiled = compileTransitionRuleGraph(f.graph, { assetGuid: "tag-select-rule", registry: f.registry, tagRegistry });
     const evaluate = loadEntry(compiled.source, "evaluate");
 
-    expect(evaluate({ getVariable: () => 3 })).toEqual({ enter: true, exit: false });
-    expect(evaluate({ getVariable: () => 2 })).toEqual({ enter: false, exit: true });
-    expect(evaluate({ getVariable: () => 4 })).toEqual({ enter: true, exit: false });
+    expect(evaluate({ $getVariable: () => 3 })).toEqual({ enter: true, exit: false });
+    expect(evaluate({ $getVariable: () => 2 })).toEqual({ enter: false, exit: true });
+    expect(evaluate({ $getVariable: () => 4 })).toEqual({ enter: true, exit: false });
     expect(compiled.source.split("\n")[compiled.anchors[0]!.line - 1]).toMatch(/^export function evaluate/);
   });
 });

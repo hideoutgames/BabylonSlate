@@ -1,7 +1,7 @@
 import type { CodegenContext, NodeDefinition, UnboxedVector } from "./node-registry";
 import type { GraphNode } from "./ir";
 
-const CONTEXT_MEMBER = /\bctx\??\.(\w+)/g;
+const CONTEXT_MEMBER = /\bctx\??\.(\$?\w+)/g;
 
 /** The script context members `code` uses. */
 export function contextMembersIn(code: string): Set<string> {

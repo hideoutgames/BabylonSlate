@@ -230,9 +230,9 @@ describe("a component reference's members", () => {
     expect(code.problems).toEqual([["warning", "code.component_read_only", 9, "Line 9: velocity is read-only on Movement; assigning it stops the method with an error."]]);
     // What the Set, Get and Call nodes generate, on another actor of the same scene.
     const graph = await compileBody(`    const movement = this.ctx.getComponent(this.self, "MovementComponent");
-    this.ctx.setVariableOn(movement, "jumpSpeed", 700);
+    this.ctx.$setVariableOn(movement, "jumpSpeed", 700);
     const { direction } = this.ctx.callComponentFunction(movement, "convertMovementInput", { input: { x: 0, y: 1 }, yaw: 90 });
-    this.log(this.ctx.getVariableFrom(movement, "jumpSpeed"), this.ctx.getVariableFrom(movement, "isGrounded") ?? false, JSON.stringify(direction));
+    this.log(this.ctx.$getVariableFrom(movement, "jumpSpeed"), this.ctx.$getVariableFrom(movement, "isGrounded") ?? false, JSON.stringify(direction));
     this.ctx.callComponentFunction(movement, "jumpMovement");
     this.ctx.callComponentFunction(movement, "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
     this.log("TypeError: velocity is read-only.");`);
@@ -264,7 +264,7 @@ describe("a component reference's members", () => {
     this.label.setText("Score 2");
     this.label.color = { x: 1, y: 0, z: 0, w: 1 };
     // It keeps the color as an array.
-    this.log(this.label.text, JSON.stringify(this.label.color), Array.isArray(this.ctx.getVariableFrom(this.label, "color")));`, "SceneLayerActor", `slider: Slider2DComponent | null = null;
+    this.log(this.label.text, JSON.stringify(this.label.color), Array.isArray(this.ctx.$getVariableFrom(this.label, "color")));`, "SceneLayerActor", `slider: Slider2DComponent | null = null;
   label: Text2DComponent | null = null;`);
     expect(problems).toEqual([]);
     // The fields are references of those classes to graphs and the Inspector.
@@ -348,7 +348,7 @@ describe("a component reference's members", () => {
     const { bundles, problems } = await compileBody(`    const light = this.getComponent(LightComponent), lake = this.getComponent(WaterLakeComponent), mesh = this.getComponent(MeshComponent);
     light.kind = "spot";
     lake.length = 12;
-    this.log(light.kind, lake.length, this.ctx.getVariableFrom(light, "lightKind"), [1, 2].length, mesh.materialObject === this.ctx.getVariableFrom(mesh, "materialObject"));`);
+    this.log(light.kind, lake.length, this.ctx.$getVariableFrom(light, "lightKind"), [1, 2].length, mesh.materialObject === this.ctx.$getVariableFrom(mesh, "materialObject"));`);
     expect(problems).toEqual([]);
     const { runtime, logs, reports } = await play(bundles, [component("light", "LightComponent"), component("lake", "WaterLakeComponent"), component("mesh", "MeshComponent", { materialGuid: "gold" })]);
     try {
@@ -370,7 +370,7 @@ describe("a component reference's members", () => {
     expect(plain.bundles[0]!.code!.assigned).toBeUndefined();
     const { bundles } = await compileBody("    this.getComponent(AudioComponent).enabled = false;");
     const source = bundles[0]!.source;
-    expect(source.match(/ctx\.setVariableOn\(\w+, "enabled"/g)).toHaveLength(1);
+    expect(source.match(/ctx\.\$setVariableOn\(\w+, "enabled"/g)).toHaveLength(1);
     expect(source).toContain('"MovementComponent"');
     expect(source).not.toContain("jumpMovement");
   });

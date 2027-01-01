@@ -534,7 +534,7 @@ describe("structured flow compile + runtime", () => {
     expect(readOnly.source).not.toContain("__cowShare(");
     const roLogs: string[] = [];
     (loadModule(readOnly.source).run as (c: unknown) => void)(
-      stubCtx({ logs: roLogs, getVariable: () => [10, 20, 30] }),
+      stubCtx({ logs: roLogs, $getVariable: () => [10, 20, 30] }),
     );
     expect(roLogs).toEqual(["10", "20", "30"]);
 
@@ -567,8 +567,8 @@ describe("structured flow compile + runtime", () => {
     (loadModule(mutating.source).run as (c: unknown) => void)(
       stubCtx({
         logs: mutLogs,
-        getVariable: () => stored,
-        variableReference: () => ({ peek: () => stored, get: () => stored, set: (v: unknown) => { stored = v; } }),
+        $getVariable: () => stored,
+        $variableReference: () => ({ peek: () => stored, get: () => stored, set: (v: unknown) => { stored = v; } }),
       }),
     );
     expect(mutLogs).toEqual(["1", "2"]);
@@ -628,9 +628,9 @@ describe("structured flow compile + runtime", () => {
     const ctx = stubCtx({
       logs,
       self: { guid: "actor", destroyed: false },
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-      variableReference: (_t: unknown, k: string) => ({ peek: () => vars.get(k), get: () => vars.get(k), set: (v: unknown) => vars.set(k, v) }),
+      $getVariable: (k: string) => vars.get(k),
+      $setVariable: (k: string, v: unknown) => vars.set(k, v),
+      $variableReference: (_t: unknown, k: string) => ({ peek: () => vars.get(k), get: () => vars.get(k), set: (v: unknown) => vars.set(k, v) }),
       invokeFunction: () => {
         (loadModule(callee.source).run as (c: unknown) => void)(ctx);
         return { r: 0 };
@@ -665,7 +665,7 @@ describe("structured flow compile + runtime", () => {
     expect(readOnly.source).not.toContain("__mapEntries");
     const roLogs: string[] = [];
     (loadModule(readOnly.source).run as (c: unknown) => void)(
-      stubCtx({ logs: roLogs, getVariable: () => new Map([["a", 4], ["b", 9]]) }),
+      stubCtx({ logs: roLogs, $getVariable: () => new Map([["a", 4], ["b", 9]]) }),
     );
     expect(roLogs).toEqual(["4", "9"]);
 
@@ -740,8 +740,8 @@ describe("structured flow compile + runtime", () => {
     (loadModule(dynamicCompiled.source).run as (c: unknown) => void)(
       stubCtx({
         logs: dynLogs,
-        getVariable: () => limit,
-        setVariable: (_k: string, v: unknown) => { limit = Number(v); },
+        $getVariable: () => limit,
+        $setVariable: (_k: string, v: unknown) => { limit = Number(v); },
       }),
     );
     expect(dynLogs).toEqual(["0", "1"]);

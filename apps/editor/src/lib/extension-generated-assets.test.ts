@@ -186,7 +186,7 @@ describe("Generated extension assets", () => {
       parentOf: (id) => (id === "Chatter" ? "Talker" : id === "Talker" ? "Object" : null), otherClassGraphs: { Talker: graph },
     })!.source;
     const [library] = extensionLibraryClasses(extension);
-    expect(source).toContain(`ctx.getVariable(${JSON.stringify(classVariableKey(library!.properties[1]!.variable))})`);
+    expect(source).toContain(`ctx.$getVariable(${JSON.stringify(classVariableKey(library!.properties[1]!.variable))})`);
     expect(source).toContain(JSON.stringify(library!.events[0]!.dispatcher));
   });
 });

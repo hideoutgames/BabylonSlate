@@ -119,8 +119,8 @@ describe("array-map nodes", () => {
     };
     let stored: unknown = items;
     const logs = runLog(compileGraph(graph, { assetGuid: "a", registry }).source, {
-      getVariable: (key: string) => key === classVariableKey("Items") ? stored : Number.NaN,
-      variableReference: () => ({ get: () => stored, peek: () => stored, set: (value: unknown) => { stored = value; } }),
+      $getVariable: (key: string) => key === classVariableKey("Items") ? stored : Number.NaN,
+      $variableReference: () => ({ get: () => stored, peek: () => stored, set: (value: unknown) => { stored = value; } }),
     });
     expect(logs).toEqual(["true", "1", "1", "true"]);
     expect(stored).toEqual([1]);

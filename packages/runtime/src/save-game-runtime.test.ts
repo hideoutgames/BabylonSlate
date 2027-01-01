@@ -901,7 +901,7 @@ describe("runtime Save Game", () => {
       const turret: CompiledScript = { assetGuid: "turret-asset", classId: "Turret", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
         ...actorSaving({ actorVariables: ["m-target"] }), variables: [{ id: "m-target", name: "target", type: "Actor" }] };
       const { runtime, reports } = await level([createActor("boss", "Boss", { classId: "Boss" })], [turret, beginning("Enemy", ""),
-        beginning("Boss", `ctx.spawnActorAsync("Turret", undefined, { $target: ctx.spawnActor("Enemy") });`)]);
+        beginning("Boss", `ctx.spawnActorAsync("Turret", undefined, { target: ctx.spawnActor("Enemy") });`)]);
       const spawned = runtime.getWorld().getActors().find((actor) => actor.classId === "Turret");
       const target = spawned?.getVariable("$target") as { classId?: string } | undefined;
       runtime.stop();
@@ -925,7 +925,7 @@ describe("runtime Save Game", () => {
 
     it("keeps saving after Remove Component took a selected component, and ignores an older save's values for it once reported", async () => {
       const drop: CompiledScript = { ...beginning("Hiker", ""), entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
-        source: "export function tick(ctx) { if (ctx.getVariable('drop')) ctx.removeComponent(ctx.self.components.find((entry) => entry.guid === 'pack')); ctx.setVariable('drop', false); }" };
+        source: "export function tick(ctx) { if (ctx.$getVariable('drop')) ctx.removeComponent(ctx.self.components.find((entry) => entry.guid === 'pack')); ctx.$setVariable('drop', false); }" };
       const hiker = createActor("hiker", "Hiker", { classId: "Hiker", ...actorSaving({ componentVariables: { pack: ["charge"] } },
         [{ id: "pack", classId: "ActorComponent", properties: { charge: 3 } }]) });
       const { runtime, service, reports } = await level([hiker], [drop]);

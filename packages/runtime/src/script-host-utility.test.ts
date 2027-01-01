@@ -282,7 +282,7 @@ describe("ScriptHost utility bindings", () => {
     // The getters read what the setters wrote.
     expect([ctx.getLightIntensity(actor), ctx.getLightColor(actor), ctx.isLightEnabled(actor)]).toEqual([2, { x: 1, y: 0, z: 0, w: 1 }, false]);
     // The component's own Set Color leaves a Color rather than the array Set Light Color writes.
-    ctx.setVariableOn(light, "color", { x: 0, y: 1, z: 0, w: 1 });
+    ctx.$setVariableOn(light, "color", { x: 0, y: 1, z: 0, w: 1 });
     expect(ctx.getLightColor(actor)).toEqual({ x: 0, y: 1, z: 0, w: 1 });
     // An actor without a light sends nothing, and reads as an unlit white light.
     const plain = new Actor({ classId: "Actor" });

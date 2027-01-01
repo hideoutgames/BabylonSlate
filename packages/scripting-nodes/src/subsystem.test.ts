@@ -166,12 +166,12 @@ describe("Get <Subsystem>", () => {
         requested.push(classId);
         return classId === "InventorySubsystem" ? inventory : null;
       },
-      getVariableFrom: (target: typeof inventory, key: string) => target.vars[key],
+      $getVariableFrom: (target: typeof inventory, key: string) => target.vars[key],
       invokeFunction: (target: unknown, name: string, args: unknown) => {
         calls.push({ target, name, args });
         return { total: 12 };
       },
-      setVariableOn: (target: typeof inventory, key: string, value: unknown) => {
+      $setVariableOn: (target: typeof inventory, key: string, value: unknown) => {
         target.vars[key] = value;
       },
     });

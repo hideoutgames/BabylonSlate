@@ -280,7 +280,7 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   if (source.properties.scope === "local") {
     const local = localVariableIdent(name);
     const reference = `__ref_${local}`;
-    // As `ctx.variableReference`: whoever reads an array or Map through `get` is a second owner of it.
+    // As `ctx.$variableReference`: whoever reads an array or Map through `get` is a second owner of it.
     const read = mayBeCowContainer(sourcePin.type) ? cowShared(s, local) : local;
     s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${read}, peek: () => ${local}, set: value => { ${local} = value; } };`);
     return { reference: () => reference };
@@ -289,10 +289,10 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
   const ownerPin = pinForCodegen(source, "target", "in");
   const connected = ownerPin && s.index.incoming(source.id, ownerPin.id);
   const implicitSelf = !ownerPin || (!connected && source.properties.implicitSelf === true);
-  if (implicitSelf) return { reference: () => `ctx.variableReference(null, ${JSON.stringify(property)}, true)` };
+  if (implicitSelf) return { reference: () => `ctx.$variableReference(null, ${JSON.stringify(property)}, true)` };
   const expression = pinExpr(s, source, ownerPin!);
   return {
-    reference: (owner) => `ctx.variableReference(${owner || expression}, ${JSON.stringify(property)}, false)`,
+    reference: (owner) => `ctx.$variableReference(${owner || expression}, ${JSON.stringify(property)}, false)`,
     owner: { expression, variable: name },
   };
 }

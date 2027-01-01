@@ -125,7 +125,7 @@ function gameSubsystem(classId: string, tag: string, end: string, extra: Record<
     "flow.event.end": end,
     ...extra,
   }, {
-    functions: { Describe: `export function Describe(ctx) { return { text: "${tag}#" + ctx.getVariable("$slot") }; }` },
+    functions: { Describe: `export function Describe(ctx) { return { text: "${tag}#" + ctx.$getVariable("$slot") }; }` },
     variables: [{ name: "slot", type: "int", defaultValue: 3 }],
   });
 }

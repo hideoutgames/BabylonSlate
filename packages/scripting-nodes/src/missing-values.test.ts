@@ -58,7 +58,7 @@ function run(nodes: GraphNode[], edges: string[], variables: Record<string, unkn
     return { get: () => variables[name], peek: () => variables[name], set: (value: unknown) => { variables[name] = value; } };
   };
   module.run({
-    getVariable: (key: string) => variables[classVariableNameOf(key)!], variableReference: reference,
+    $getVariable: (key: string) => variables[classVariableNameOf(key)!], $variableReference: reference,
     formatValue: (value: unknown) => value, print: (value: unknown) => printed.push(value), ...context,
   });
   return { printed, variables };
@@ -160,7 +160,7 @@ describe("a value a graph finds missing", () => {
   ])("an unconnected Structure input of %s has each field at its default", (_title, nodes, edges, read) => {
     const sent: Record<string, unknown> = { Items: [] };
     const result = run(nodes, ["start.execOut > use.execIn", ...edges], sent, typeSchemas,
-      { setVariable: (key: string, value: unknown) => { sent[classVariableNameOf(key)!] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
+      { $setVariable: (key: string, value: unknown) => { sent[classVariableNameOf(key)!] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
     expect(read(result)).toEqual(STATS);
   });
 
@@ -175,7 +175,7 @@ describe("a value a graph finds missing", () => {
     const set = node("use", "variables.set", { variableName: "Item", implicitSelf: true, ...type });
     const { source } = compileGraph({ id: "g", kind: "event", nodes: [node("start", "flow.entry"), set], edges: wires("start.execOut > use.execIn") }, { assetGuid: "a", registry, typeSchemas });
     const module = new Function(`${source.replace(/export /g, "")}\nreturn { run };`)() as { run(ctx: unknown): void };
-    const use = () => { let given: unknown; module.run({ setVariable: (_key: string, value: unknown) => { given = value; } }); return given; };
+    const use = () => { let given: unknown; module.run({ $setVariable: (_key: string, value: unknown) => { given = value; } }); return given; };
     for (const write of writes) expect(() => write(use() as never)).toThrow(TypeError);
     expect(use()).toEqual(expected);
   });

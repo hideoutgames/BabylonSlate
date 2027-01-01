@@ -216,11 +216,11 @@ describe("actor nodes", () => {
   it.each([
     ["actor.spawn", "spawnActorAsync", undefined, {}],
     ["actor.deferredSpawn", "beginDeferredSpawnActorAsync", undefined, {}],
-    ["actor.spawn", "spawnActorAsync", { [classVariableKey("Label")]: "Gold" }, {
+    ["actor.spawn", "$spawnActorAsync", { [classVariableKey("Label")]: "Gold" }, {
       spawnVariables: [{ id: "var-label", name: "Label", typeId: "string", defaultValue: "none" }, { id: "var-rank", name: "Rank", typeId: "int", defaultValue: 1 }],
       "default:var-label": "Gold",
     }],
-    ["actor.deferredSpawn", "beginDeferredSpawnActorAsync", { [classVariableKey("Label")]: "Gold" }, {
+    ["actor.deferredSpawn", "$beginDeferredSpawnActorAsync", { [classVariableKey("Label")]: "Gold" }, {
       spawnVariables: [{ id: "var-label", name: "Label", typeId: "string", defaultValue: "none" }],
       "default:var-label": "Gold",
     }],
@@ -254,6 +254,8 @@ describe("actor nodes", () => {
     await (mod.onBeginPlay as (ctx: unknown) => Promise<void>)({
       spawnActorAsync: record("spawnActorAsync"),
       beginDeferredSpawnActorAsync: record("beginDeferredSpawnActorAsync"),
+      $spawnActorAsync: record("$spawnActorAsync"),
+      $beginDeferredSpawnActorAsync: record("$beginDeferredSpawnActorAsync"),
     });
     expect(calls).toEqual([{
       call,

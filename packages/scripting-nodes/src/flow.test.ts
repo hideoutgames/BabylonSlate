@@ -623,7 +623,7 @@ describe("chains that meet again", () => {
     const logs: string[] = [];
     const waits: Array<() => void> = [];
     (loadModule(compiled.source).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: (key: string) => read(classVariableNameOf(key)!), formatValue: String,
+      $getVariable: (key: string) => read(classVariableNameOf(key)!), formatValue: String,
       log: (_severity: string, _category: string, message: string) => logs.push(message),
       delay: () => ({ then: (done: () => void) => waits.push(done) }),
     });
@@ -722,7 +722,7 @@ describe("For Loop's Last Index through a disabled node", () => {
     let value: unknown = 2;
     const visited: unknown[] = [];
     (loadModule(source).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: () => value, setVariable: (_name: string, next: unknown) => { value = next; },
+      $getVariable: () => value, $setVariable: (_name: string, next: unknown) => { value = next; },
       formatValue: (entry: unknown) => entry, log: (_severity: string, _category: string, index: unknown) => visited.push(index),
     });
     expect(visited).toEqual([1, 2, 3, 4]);

@@ -191,8 +191,8 @@ describe("Animation Graph debugging", () => {
     anchors: [], entryPoints: [{ name: "evaluate", event: "onAnimRule", isAsync: false }],
   });
   const scripts = () => [
-    rule("idle-run", 'ctx.getVariable("go") === true'),
-    rule("run-idle", 'ctx.getVariable("go") !== true'),
+    rule("idle-run", 'ctx.$getVariable("go") === true'),
+    rule("run-idle", 'ctx.$getVariable("go") !== true'),
   ];
 
   async function startHeroes(extra: CompiledScript[] = []) {

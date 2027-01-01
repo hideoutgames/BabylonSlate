@@ -156,7 +156,7 @@ describe("ScriptHost Object receivers", () => {
       ctx.setCameraFieldOfView(rig, value as number);
       const byNode = lens.getVariable("fieldOfView");
       lens.setVariable("fieldOfView", 60);
-      ctx.setVariableOn(lens, "fieldOfView", value);
+      ctx.$setVariableOn(lens, "fieldOfView", value);
       const byVariable = lens.getVariable("fieldOfView");
       lens.setVariable("fieldOfView", 60);
       return [byNode, byVariable];
@@ -164,7 +164,7 @@ describe("ScriptHost Object receivers", () => {
     expect([-30, 0, 0.5, 1, 90, 179, 180, 400].map(read)).toEqual([[1, 1], [1, 1], [1, 1], [1, 1], [90, 90], [179, 179], [179, 179], [179, 179]]);
     expect(read(NaN)).toEqual([60, 60]);
     // A project component's own variable of that name takes any value.
-    ctx.setVariableOn(other, "fieldOfView", 400);
+    ctx.$setVariableOn(other, "fieldOfView", 400);
     expect(other.getVariable("fieldOfView")).toBe(400);
   });
 
@@ -190,15 +190,15 @@ describe("ScriptHost Object receivers", () => {
     const ctx = new ScriptHost(stubServices()).createContext(door, 0, 0);
     const after = (value: number) => {
       component.setVariable(name, held);
-      ctx.setVariableOn(component, name, value);
-      const read = ctx.getVariableFrom(component, name);
+      ctx.$setVariableOn(component, name, value);
+      const read = ctx.$getVariableFrom(component, name);
       return [read, (parse({ [name]: read }) as Record<string, unknown>)[name]];
     };
     expect(writes.map(([value]) => after(value!))).toEqual(writes.map(([, kept]) => [kept, kept]));
     // With no value yet, one that is not finite leaves the default: the component draws with it, whether the write is
     // refused before it is stored or stored as the default.
     component.variables.delete(name);
-    ctx.setVariableOn(component, name, NaN);
+    ctx.$setVariableOn(component, name, NaN);
     expect((parse({ [name]: component.getVariable(name) }) as Record<string, unknown>)[name]).toBe((parse({}) as Record<string, unknown>)[name]);
   });
 

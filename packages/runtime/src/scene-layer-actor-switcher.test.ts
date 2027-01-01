@@ -31,11 +31,11 @@ describe("SceneLayer actor switcher", () => {
         { assetGuid: "menu", classId: "Menu", parentClassId: "SceneLayerActorSwitcher", anchors: [],
           actorDefaults: { properties: { initialIndex: -1 } },
           entryPoints: entryPoints("onBeginPlay", "onTick", "onSceneLayerActorSwitching", "onSceneLayerActorSwitched"),
-          source: `export function onBeginPlay(ctx) { ctx.self.setVariable("classes", ctx.getVariableFrom(ctx.self, "sceneLayerActors")); }
+          source: `export function onBeginPlay(ctx) { ctx.self.setVariable("classes", ctx.$getVariableFrom(ctx.self, "sceneLayerActors")); }
           export function onTick(ctx) {
             const replacementClasses = ctx.self.getVariable("replacementClasses");
             if (replacementClasses) {
-              ctx.setVariableOn(ctx.self, "sceneLayerActors", replacementClasses);
+              ctx.$setVariableOn(ctx.self, "sceneLayerActors", replacementClasses);
               ctx.self.setVariable("replacementClasses", undefined);
             }
             const next = ctx.self.getVariable("nextIndex");

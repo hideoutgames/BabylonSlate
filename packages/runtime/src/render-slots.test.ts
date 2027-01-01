@@ -47,7 +47,7 @@ describe("render slots", () => {
       playScene: scene, onCommand: (command) => commands.push(command) });
     try {
       await runtime.loadScripts([{ assetGuid: "hider-script", classId: "Hider", parentClassId: "Actor",
-        source: 'export function Update(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "col"), "renderInGame", false); }',
+        source: 'export function Update(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "col"), "renderInGame", false); }',
         anchors: [], entryPoints: [{ name: "Update", event: "Update", isAsync: false }] }]);
       runtime.realizePlayWorld();
       const shown = commands.find((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh");

@@ -211,7 +211,7 @@ describe("Tween runtime integration", () => {
     const script: CompiledScript = { classId: "CameraRig", parentClassId: "SceneLayerActor", assetGuid: "rig", anchors: [],
       entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: true }],
       source: `export async function onBeginPlay(ctx) {
-        const camera = ctx.getVariableFrom(ctx.self, "layerCamera");
+        const camera = ctx.$getVariableFrom(ctx.self, "layerCamera");
         const moved = ctx.tweenProperty(camera, "layerCamera.location", "vec2", {x:0,y:0}, {x:4,y:2}, 2, "linear");
         const turned = ctx.tweenProperty(camera, "layerCamera.rotation", "float", 0, 90, 2, "linear");
         const zoomed = await ctx.tweenProperty(camera, "layerCamera.zoom", "float", 1, 3, 2, "linear");

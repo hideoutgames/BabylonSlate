@@ -212,7 +212,7 @@ describe("a Code Custom Easing Curve", () => {
       const mover = runtime.spawnScriptedActor({ classId: "Mover" })!;
       for (let index = 0; index < 30; index++) runtime.tick();
       // Half way through the second, the squared curve is at a quarter, not the linear half.
-      expect(mover.getVariable("Progress") as number).toBeCloseTo(0.25, 2);
+      expect(mover.getVariable("$Progress") as number).toBeCloseTo(0.25, 2);
     } finally {
       runtime.stop();
     }

@@ -94,8 +94,8 @@ interface Workload {
 }
 
 const SPIN = script("Spinner", `export function onTick(ctx) {
-  const phase = ctx.getVariable("Phase") + ctx.deltaSeconds;
-  ctx.setVariable("Phase", phase);
+  const phase = ctx.$getVariable("Phase") + ctx.deltaSeconds;
+  ctx.$setVariable("Phase", phase);
   ctx.addActorWorldOffset(ctx.self, { x: Math.cos(phase), y: 0, z: Math.sin(phase) });
 }`, ["onTick"], { variables: [{ name: "Phase", type: { kind: "float" }, defaultValue: 0 }] as unknown as CompiledScript["variables"] });
 
@@ -113,8 +113,8 @@ const WORKLOADS: Record<string, () => Workload> = {
   churn: () => ({
     scripts: [
       script("Bullet", `export function onTick(ctx) {
-        const age = ctx.getVariable("Age") + 1;
-        ctx.setVariable("Age", age);
+        const age = ctx.$getVariable("Age") + 1;
+        ctx.$setVariable("Age", age);
         if (age > 30) { ctx.destroyActor(ctx.self); return; }
         ctx.addActorWorldOffset(ctx.self, { x: 20, y: 0, z: 0 });
       }`, ["onTick"], { variables: [{ name: "Age", type: { kind: "int" }, defaultValue: 0 }] as unknown as CompiledScript["variables"],
@@ -172,7 +172,7 @@ const WORKLOADS: Record<string, () => Workload> = {
   }),
   /** 40 kinematic enemies, each with a trigger range that follows it as a static child, among 200 still-moving crates. */
   ranges: () => ({
-    scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.setVariable('Seen', 1); }", ["onBeginOverlap"])],
+    scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.$setVariable('Seen', 1); }", ["onBeginOverlap"])],
     actors: [floor3d(), ...Array.from({ length: many(40) }, (_, index) => {
       const [x, z] = grid(index, 7, 8 * M);
       return [
@@ -211,9 +211,9 @@ const WORKLOADS: Record<string, () => Workload> = {
       for (let ray = 0; ray < 3; ray++) {
         const angle = turn + ray * 2;
         const hit = ctx.lineTrace({ x, y, z }, { x: x + Math.cos(angle) * 2000, y, z: z + Math.sin(angle) * 2000 }, "Visibility");
-        if (hit.Hit) ctx.setVariable("Seen", hit.Distance);
+        if (hit.Hit) ctx.$setVariable("Seen", hit.Distance);
       }
-      ctx.setVariable("Near", ctx.sphereOverlap({ x, y, z }, 600).length);
+      ctx.$setVariable("Near", ctx.sphereOverlap({ x, y, z }, 600).length);
     }`, ["onTick"])],
     actors: [floor3d(), ...props(many(800)), ...Array.from({ length: many(80) }, (_, index) => {
       const [x, z] = grid(index, 10, 6 * M);
@@ -235,8 +235,8 @@ const WORKLOADS: Record<string, () => Workload> = {
   flicker: () => ({
     scripts: [script("Flicker", `export function onTick(ctx) {
       const [mesh, light] = ctx.self.components;
-      ctx.setVariableOn(light, "intensity", 1 + Math.sin(ctx.tickIndex / 10));
-      if (ctx.tickIndex % 8 === 0) ctx.setVariableOn(mesh, "visible", ctx.tickIndex % 16 === 0);
+      ctx.$setVariableOn(light, "intensity", 1 + Math.sin(ctx.tickIndex / 10));
+      if (ctx.tickIndex % 8 === 0) ctx.$setVariableOn(mesh, "visible", ctx.tickIndex % 16 === 0);
       ctx.setActorScaleXYZ(ctx.self, 1, 1 + Math.sin(ctx.tickIndex / 10) / 4, 1);
     }`, ["onTick"])],
     actors: Array.from({ length: many(150) }, (_, index) => createActor(`lamp-${index}`, `Lamp ${index}`, {
@@ -249,7 +249,7 @@ const WORKLOADS: Record<string, () => Workload> = {
     scripts: [
       script("Brain", `export function onTick(ctx) {
         const phase = ctx.tickIndex / 40;
-        ctx.setVariable("Seen", Math.sin(phase + ctx.self.guid.length) > 0);
+        ctx.$setVariable("Seen", Math.sin(phase + ctx.self.guid.length) > 0);
       }`, ["onTick"], { parentClassId: "Actor" }),
       { ...script("BTTask_Look", `export function onBtTick(ctx) { ctx.setBlackboard("seen", ctx.self.getVariable("Seen") === true); if (ctx.tickIndex % 20 === 0) ctx.btFinish("success"); }`, []),
         entryPoints: [{ name: "onBtTick", event: "onBtTick", isAsync: false }] },
@@ -281,7 +281,7 @@ const WORKLOADS: Record<string, () => Workload> = {
           const turn = Number(ctx.self.guid.split("-")[1]);
           ctx.setAnimGraphVariable(ctx.self.components.find((entry) => entry.classId === "AnimationGraphComponent"), "speed", 3 + 3 * Math.sin((ctx.tickIndex + turn * 11) / 45));
         }`, ["onTick"]),
-        ...rules.map(([from, to, rule]) => ({ ...script(animRuleScriptClassId("loco", `${from}-${to}`), `export function evaluate(ctx) { const speed = ctx.getVariable("speed"); return { enter: ${rule}, exit: true }; }`, [], { parentClassId: "Object" }),
+        ...rules.map(([from, to, rule]) => ({ ...script(animRuleScriptClassId("loco", `${from}-${to}`), `export function evaluate(ctx) { const speed = ctx.$getVariable("speed"); return { enter: ${rule}, exit: true }; }`, [], { parentClassId: "Object" }),
           entryPoints: [{ name: "evaluate", event: "evaluate", isAsync: false }] }) as CompiledScript),
       ],
       actors: Array.from({ length: many(60) }, (_, index) => createActor(`runner-${index}`, `Runner ${index}`, {
@@ -310,11 +310,11 @@ const WORKLOADS: Record<string, () => Workload> = {
   /** One dispatcher with 200 listeners called every tick, and 40 actors that each ask for all 200 of a class. */
   events: () => ({
     scripts: [
-      script("Listener", `export function heard(ctx) { ctx.setVariable("Heard", ctx.tickIndex); }`, [], { entryPoints: [{ name: "heard", event: "Heard", isAsync: false }] as never }),
+      script("Listener", `export function heard(ctx) { ctx.$setVariable("Heard", ctx.tickIndex); }`, [], { entryPoints: [{ name: "heard", event: "Heard", isAsync: false }] as never }),
       script("Caller", `export function onTick(ctx) {
         let total = 0;
         for (const actor of ctx.getAllActorsOfClass("Listener")) { ctx.invokeCustomEvent(actor, "Heard", {}); total++; }
-        ctx.setVariable("Total", total);
+        ctx.$setVariable("Total", total);
       }`, ["onTick"]),
       script("Seeker", `export function onTick(ctx) {
         const { x, y } = ctx.self.transform.position;
@@ -323,7 +323,7 @@ const WORKLOADS: Record<string, () => Workload> = {
           const place = actor.transform.position;
           best = Math.min(best, (place.x - x) ** 2 + (place.y - y) ** 2);
         }
-        ctx.setVariable("Nearest", best);
+        ctx.$setVariable("Nearest", best);
       }`, ["onTick"]),
     ],
     actors: [createActor("caller", "Caller", { classId: "Caller" }),
@@ -355,19 +355,19 @@ const WORKLOADS: Record<string, () => Workload> = {
   /** 1000 actors that each wait on a Delay of their own length, over and over: 20 to 60 frames. */
   delays: () => ({ scripts: [script("Waiter", `export async function onBeginPlay(ctx) {
       const seconds = (20 + Number(ctx.self.guid.split("-")[1]) % 41) / 60;
-      for (;;) { await ctx.delay(seconds); ctx.setVariable("Turns", (ctx.getVariable("Turns") ?? 0) + 1); }
+      for (;;) { await ctx.delay(seconds); ctx.$setVariable("Turns", (ctx.$getVariable("Turns") ?? 0) + 1); }
     }`, [], { entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: true }] })],
     actors: Array.from({ length: many(1000) }, (_, index) => createActor(`waiter-${index}`, `Waiter ${index}`, { classId: "Waiter" })) }),
   /** One Global Event a tick that 500 actors receive. */
   globals: () => ({ scripts: [
-    script("Receiver", `export function ${globalEventEntryName("bench-ping")}(ctx) { ctx.setVariable("Points", ctx.commandArgs.Points); }`, [],
+    script("Receiver", `export function ${globalEventEntryName("bench-ping")}(ctx) { ctx.$setVariable("Points", ctx.commandArgs.Points); }`, [],
       { entryPoints: [{ name: globalEventEntryName("bench-ping"), event: globalEventEntryName("bench-ping"), isAsync: false }] }),
     script("Announcer", `export function onTick(ctx) { ctx.callGlobalEvent("bench-ping", { Points: ctx.tickIndex }); }`, ["onTick"]),
   ], actors: [createActor("announcer", "Announcer", { classId: "Announcer" }),
     ...Array.from({ length: many(500) }, (_, index) => createActor(`receiver-${index}`, `Receiver ${index}`, { classId: "Receiver" }))] }),
   /** An explosion: 200 pieces with a dynamic body spawn in one tick of 60 and go in one tick 30 later: see `max` and `p95`. */
   bursts: () => ({ scripts: [
-    script("Piece", "export function onBeginPlay(ctx) { ctx.setVariable('Born', ctx.tickIndex); }", ["onBeginPlay"], { components: [createMeshComponent("piece-mesh", "box", "none"),
+    script("Piece", "export function onBeginPlay(ctx) { ctx.$setVariable('Born', ctx.tickIndex); }", ["onBeginPlay"], { components: [createMeshComponent("piece-mesh", "box", "none"),
       part("piece-body", "RigidBodyComponent", { motionType: "dynamic", mass: 1 }), part("piece-collider", "ColliderComponent", { shape: box(0.2 * M) })] as unknown as CompiledScript["components"] }),
     script("Bomb", `export function onTick(ctx) {
       if (ctx.tickIndex % 60 === 0) for (let piece = 0; piece < ${many(200)}; piece++) ctx.spawnActor("Piece", { position: { x: (piece % 20) * 60, y: 200 + Math.floor(piece / 400) * 60, z: (Math.floor(piece / 20) % 20) * 60 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
@@ -390,7 +390,7 @@ const WORKLOADS: Record<string, () => Workload> = {
   carrier: () => ({ scripts: [SPIN], actors: [createActor("ship", "Ship", { classId: "Spinner", components: [createMeshComponent("ship-mesh", "box", "none")] }),
     ...Array.from({ length: many(300) }, (_, index) => createActor(`crew-${index}`, `Crew ${index}`, { parentId: "ship", transform: at([...grid(index, 17, M), 0] as unknown as Vec), components: [createMeshComponent(`crew-${index}-mesh`, "box", "none")] }))] }),
   /** 200 moving kinematic bodies inside one trigger that hears each of them. */
-  zone: () => ({ scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.setVariable('Seen', 1); }", ["onBeginOverlap"])], actors: [
+  zone: () => ({ scripts: [SPIN, script("Watcher", "export function onBeginOverlap(ctx) { ctx.$setVariable('Seen', 1); }", ["onBeginOverlap"])], actors: [
     createActor("zone", "Zone", { classId: "Watcher", components: [part("zone-body", "RigidBodyComponent", { motionType: "static" }),
       part("zone-collider", "ColliderComponent", { shape: box(200 * M), isTrigger: true })] }),
     ...Array.from({ length: many(200) }, (_, index) => {
@@ -428,8 +428,8 @@ const WORKLOADS: Record<string, () => Workload> = {
     layer.actors = layer.actors.map((actor) => actor.classId === "Readout" ? { ...actor, classId: "SceneLayerActor" } : actor.id === "root" ? { ...actor, classId: "Feed" } : actor);
     return { ...load, layer, scripts: [
       script("Line", `export function onTick(ctx) {
-        const age = ctx.getVariable("Age") + 1;
-        ctx.setVariable("Age", age);
+        const age = ctx.$getVariable("Age") + 1;
+        ctx.$setVariable("Age", age);
         if (age > 40) ctx.destroyActor(ctx.self);
       }`, ["onTick"], { parentClassId: "SceneLayerActor", variables: [{ name: "Age", type: { kind: "int" }, defaultValue: 0 }] as unknown as CompiledScript["variables"],
         components: [part("line-text", "2DTextComponent", { text: "Ada won over Bo", fontSize: 24 })] as unknown as CompiledScript["components"] }),
@@ -446,8 +446,8 @@ const WORKLOADS: Record<string, () => Workload> = {
     const layer = hud("Dealer");
     return { ...layer, actors: [], scripts: [...layer.scripts,
       script("Number", `export function onTick(ctx) {
-        const age = ctx.getVariable("Age") + 1;
-        ctx.setVariable("Age", age);
+        const age = ctx.$getVariable("Age") + 1;
+        ctx.$setVariable("Age", age);
         if (age > 40) { ctx.destroyActor(ctx.self); return; }
         ctx.addActorWorldOffset(ctx.self, { x: 0, y: 2, z: 0 });
       }`, ["onTick"], { parentClassId: "SceneLayerActor", variables: [{ name: "Age", type: { kind: "int" }, defaultValue: 0 }] as unknown as CompiledScript["variables"],
@@ -532,7 +532,7 @@ function hud(second = "SceneLayerActor") {
   }));
   return {
     layer,
-    scripts: [SPIN, script("Counter", `export function onTick(ctx) { ctx.setVariable("Count", ctx.tickIndex); }`, ["onTick"], { parentClassId: "SceneLayerActor" })],
+    scripts: [SPIN, script("Counter", `export function onTick(ctx) { ctx.$setVariable("Count", ctx.tickIndex); }`, ["onTick"], { parentClassId: "SceneLayerActor" })],
     begin: (runtime: RuntimeDriver) => { runtime.createSceneLayer("hud"); },
   };
 }

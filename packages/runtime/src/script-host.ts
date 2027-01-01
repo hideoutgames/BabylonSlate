@@ -29,6 +29,7 @@ import type { ScriptBreakpoints } from "./script-breakpoints";
 import { createScriptContextClass, type PooledScriptContext, type ScriptContextConstructor, type ScriptContextHost } from "./script-context-factory";
 import type {
   BtScriptExtras,
+  VariableStore,
   CallerFrame,
   CompiledScript,
   HostContextMembers,
@@ -257,6 +258,10 @@ export class ScriptHost {
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
+  /** The names of the variables each Class, its parents included, declares, kept as scripts ask for them by name. */
+  private readonly variableNames = new Map<string, ReadonlySet<string>>();
+  /** Names scripts asked for that are no variable of the object's Class, reported once for each Class and place. */
+  private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
   private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
   /** Each Function Library as a value in Code (`libraryValue`); cleared with the lineage. */
@@ -295,7 +300,7 @@ export class ScriptHost {
     });
     this.hostMembers = createHostMembers({
       ...shared, frames: this.latentFrames, breakpoints: () => this.breakpoints, code: this.code,
-      eventDeltaSeconds: () => this.eventDeltaSeconds,
+      eventDeltaSeconds: () => this.eventDeltaSeconds, variablesByKey: (classId, values) => this.variablesByKey(classId, values),
     });
     this.contextHost = {
       ...shared,
@@ -313,6 +318,8 @@ export class ScriptHost {
       acquireContext: (self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner) =>
         this.acquireContext(self, deltaSeconds, tickIndex, commandArgs, extras, flowNamespace, callerOwner),
       releaseContext: (ctx) => this.releaseContext(ctx),
+      variableKeyNamed: (object, name) => this.variableKeyNamed(object, name),
+      variablesByKey: (classId, values) => this.variablesByKey(classId, values),
       dispatchGlobalEvent: (guid, args, deltaSeconds, tickIndex) => this.dispatchGlobalEvent(guid, args, deltaSeconds, tickIndex),
       invokeCodeDelegate: (delegate, values, deltaSeconds, tickIndex) => this.invokeCodeDelegate(delegate, values, deltaSeconds, tickIndex),
     };
@@ -423,9 +430,9 @@ export class ScriptHost {
     const runtime: ExtensionObjectRuntime = {
       isA: (object, classId) => object instanceof EngineObject &&
         (this.services.classRegistry?.isA(object.classId, classId) ?? object.classId === classId),
-      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.getVariableFrom(object, classVariableKey(name))) : undefined),
+      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.$getVariableFrom(object, classVariableKey(name))) : undefined),
       setVariable: (object, name, value) => {
-        if (object instanceof EngineObject) withContext((ctx) => ctx.setVariableOn(object, classVariableKey(name), value));
+        if (object instanceof EngineObject) withContext((ctx) => ctx.$setVariableOn(object, classVariableKey(name), value));
       },
       fireDispatcher: (object, dispatcher, values) => {
         if (live && object instanceof EngineObject) this.fireDispatcher(object, dispatcher, values);
@@ -506,6 +513,7 @@ export class ScriptHost {
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
+    this.variableNames.clear();
     this.objectCallables = new WeakMap();
     this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
@@ -1348,17 +1356,56 @@ export class ScriptHost {
     }
   }
 
+  /** The names of the variables Class `classId` and its parents declare, a Code class's public fields by the names graphs show them. */
+  private declaredVariableNames(classId: string): ReadonlySet<string> {
+    let names = this.variableNames.get(classId);
+    if (!names) this.variableNames.set(classId, names = new Set(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map((variable) => variable.name))));
+    return names;
+  }
+
+  private variableKeyNamed(object: VariableStore, name: string): string | null {
+    const key = classVariableKey(String(name));
+    // The Animation Graph preview keeps its variables in a store of its own, by these keys.
+    if (!(object instanceof EngineObject)) return key;
+    const codeClassId = this.code.codeClassIdOf(object);
+    if (this.declaredVariableNames(object.classId).has(name) || (codeClassId !== null && this.declaredVariableNames(codeClassId).has(name)) ||
+      (object instanceof ActorComponent && this.services.animGraphs?.variableNames?.(object)?.names.includes(name))) return key;
+    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name);
+    return null;
+  }
+
+  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    // A Class that is not loaded yet keeps every name: the spawn loads it, and a stray value reaches nothing.
+    const names = this.byClassId.has(classId) ? this.declaredVariableNames(classId) : null;
+    const byKey: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(values)) {
+      if (names === null || names.has(name)) byKey[classVariableKey(name)] = value;
+      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name);
+    }
+    return byKey;
+  }
+
+  private reportUnknownVariable(className: string, classId: string, name: string): void {
+    const location = this.services.locateScriptNode?.() ?? null;
+    const key = [classId, name, location?.assetGuid, location?.graphId, location?.nodeId, location?.bodyLine].join("|");
+    if (this.unknownVariables.has(key)) return;
+    this.unknownVariables.add(key);
+    const message = `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values have functions of their own.`;
+    if (this.services.reportScriptDiagnostic) this.services.reportScriptDiagnostic({ severity: "warning", code: "script.unknown_variable", category: "Script", message, location });
+    else this.services.log("warning", "Script", message);
+  }
+
   /** `target`'s variable as another object's Code reads it: as its own class's Code does (`ownValue`), to change in place. */
   private variableForCode(ctx: ScriptContext, target: EngineObject, key: string): unknown {
     const held = target.getVariable(key);
-    const reference = held !== null && typeof held === "object" ? ctx.variableReference(target, key) : null;
-    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.getVariableFrom(target, key);
+    const reference = held !== null && typeof held === "object" ? ctx.$variableReference(target, key) : null;
+    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.$getVariableFrom(target, key);
   }
 
   /** Sets `target`'s variable from another object's Code, as its own class's Code does. */
   private setVariableForCode(ctx: ScriptContext, target: EngineObject, key: string, value: unknown): void {
     if (value !== target.getVariable(key)) noteStored(target, value);
-    ctx.setVariableOn(target, key, value);
+    ctx.$setVariableOn(target, key, value);
   }
 
   /** `CodeMemberResolver.set`: false when no Code runs here or `target` has no such member. */
@@ -1967,7 +2014,7 @@ export class ScriptHost {
   /**
    * A context for one script call: one object holding what depends on the call (self, tick, arguments,
    * extras), whose members are methods every context of this host shares, so building it creates no
-   * function. A member that reads the call must be called on its context (`ctx.getVariable(name)`).
+   * function. A member that reads the call must be called on its context (`ctx.$getVariable(key)`).
    * Adding a `ScriptContext` member that is not a `HostContextKey` means adding it to
    * `createScriptContextClass`, which fails to compile until you do.
    */

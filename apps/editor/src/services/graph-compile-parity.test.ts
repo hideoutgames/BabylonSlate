@@ -56,8 +56,8 @@ it("compiles for the Code the game ships, so Code it leaves out costs its graphs
   const hero = await addClass("Hero", { members, nodes: [start, get, set], edges: [...chain(start, set), wire("get", "value", "set", "value")] });
   const { play, exported } = await compiled([actorOf(hero.path)], (script) => script.classId === "Hero");
   // Play may load the Code later, and Code can change a vector it was handed, so Play hands out a kept value.
-  expect(play.source).toContain('ctx.keepVariable("$From")');
-  expect(exported.source).toContain('ctx.getVariable("$From")');
+  expect(play.source).toContain('ctx.$keepVariable("$From")');
+  expect(exported.source).toContain('ctx.$getVariable("$From")');
   expect(exported.source.replace("getVariable", "keepVariable")).toBe(play.source);
 });
 

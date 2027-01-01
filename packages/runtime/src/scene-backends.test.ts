@@ -56,7 +56,7 @@ describe("scene backend ownership", () => {
     };
     try {
       await runtime.loadScripts([{ assetGuid: "probe", classId: "Probe", anchors: [],
-        source: 'export function begin(ctx) { const x = ctx.self.transform.position.x; ctx.setVariable("pathCount", ctx.findPathTo({x:x-400,y:0,z:0},{x:x+400,y:0,z:0}).length); }',
+        source: 'export function begin(ctx) { const x = ctx.self.transform.position.x; ctx.$setVariable("pathCount", ctx.findPathTo({x:x-400,y:0,z:0},{x:x+400,y:0,z:0}).length); }',
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }] }]);
       await runtime.realizePlayWorld();
       expect(runtime.getWorld().findActor("probe")!.getVariable("pathCount")).toBeGreaterThan(1);

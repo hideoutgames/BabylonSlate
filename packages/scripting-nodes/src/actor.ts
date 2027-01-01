@@ -140,7 +140,7 @@ function spawnNode(
       const values = spawnVariableValues(ctx);
       const out = ctx.output("out");
       ctx.emit(withPick(ctx, "classId", "spawned nothing", (classId) =>
-        `${out} = (yield ctx.${call}(${[classId, ctx.input("transform"), ...(values ? [values] : [])].join(", ")}));`,
+        `${out} = (yield ctx.${values ? "$" : ""}${call}(${[classId, ctx.input("transform"), ...(values ? [values] : [])].join(", ")}));`,
       { name: out, label: "Out" }));
     },
   };
