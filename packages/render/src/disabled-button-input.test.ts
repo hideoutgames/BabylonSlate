@@ -22,6 +22,7 @@ const SOURCE = `
   ${NAMES.map((name) => `export function ${name}(ctx) { note(ctx, "${name}"); }`).join("\n")}
   export function Off(ctx) { ctx.setVariableOn(part(ctx, "outer"), "enabled", false); }
   export function On(ctx) { ctx.setVariableOn(part(ctx, "outer"), "enabled", true); }
+  export function Ignore(ctx) { ctx.setVariableOn(part(ctx, "outer"), "hitTest", "ignore"); }
   export function Focus(ctx) { form(ctx).setVariable("took", ctx.callComponentFunction(part(ctx, form(ctx).getVariable("ask")), "setFocusTarget", {}).success); }
   export function Leave(ctx) { ctx.detachActor(ctx.getAllActorsOfClass("Form").find((actor) => actor.guid.endsWith(":card"))); }
   export function Join(ctx) { ctx.attachActor(ctx.getAllActorsOfClass("Form").find((actor) => actor.guid.endsWith(":card")), form(ctx)); }`;
@@ -115,6 +116,26 @@ describe("what a 2D Button that is off turns off in a running game", () => {
     }
   });
 
+  it("is a whole window where its button lies on the panel, and the taps on the panel alone with a button on a child actor or with Hit Test Ignore", async () => {
+    const panel = layerPart("panel", "2DPanelComponent", {}, { scale: [2, 2] });
+    // In the middle of the panel, as one that is no button stretches what it holds.
+    const volume = layerPart("volume", "2DSliderComponent", { ...slider().properties, layoutSlot: { horizontalAlignment: "center", verticalAlignment: "center" } }, { parentId: "panel" });
+    const catcher = (parentId: string | null) => layerPart("outer", "2DButtonComponent", { hitTest: "block" }, { parentId });
+    const on = await play([panel, catcher("panel"), volume]);
+    expect([on.tap(), on.tap(-80)]).toEqual([[[], 5], [["outer"], 5]]);
+    on.part("volume").setVariable("value", 0);
+    on.run("Off");
+    expect([on.tap(), on.tap(-80)]).toEqual([[[], 0], [[], 0]]);
+    const beside = await play([panel, volume], child("click", "form", catcher(null)));
+    expect([beside.tap(), beside.tap(-80)]).toEqual([[[], 5], [["outer"], 5]]);
+    beside.part("volume").setVariable("value", 0);
+    beside.run("Off");
+    expect([beside.tap(), beside.tap(-80)]).toEqual([[[], 5], [[], 5]]);
+    const ignored = await play([panel, catcher("panel"), volume]);
+    ignored.run("Ignore");
+    expect([ignored.tap(), ignored.tap(-80)]).toEqual([[[], 5], [[], 5]]);
+  });
+
   it("gives up a Scroll Box that the player drags, for good until the next press", async () => {
     const list = (parentId: string | null) => [layerPart("list", "2DScrollBoxComponent", { width: 100, height: 100 }, { parentId }), layerPart("content", "2DPanelComponent", { layoutSize: { minWidth: 100, minHeight: 600 } }, { parentId: "list" })];
     for (const game of [await play([holder(200)], child("card", "form", ...list(null), slider(null, 200))), await play([holder(200), ...list("outer"), slider(null, 200)])]) {
@@ -187,6 +208,17 @@ describe("the focus and a 2D Button that is off", () => {
     expect([game.focus("inner"), game.focus("volume")]).toEqual([[false, false], [false, false]]);
     game.run("On");
     expect(game.focus("inner")).toEqual([true, true]);
+  });
+
+  it("is not given by Initial Focus to what it holds, nor later as it is on again, while something else can take it", async () => {
+    const first = { focusInitial: true };
+    for (const enabled of [true, false]) {
+      const game = await play([layerPart("menu", "2DVerticalBoxComponent", {}), button("outer", 120, { enabled }, "menu"), button("inner", 40, first, "outer"), button("ok", 40, {}, "menu")]);
+      game.tick();
+      expect(game.hasFocus()).toEqual(enabled ? ["inner"] : []);
+      game.run("On"); game.tick();
+      expect(game.hasFocus()).toEqual(enabled ? ["inner"] : []);
+    }
   });
 
   it("goes from what it holds as it is turned off, and does not come back by itself", async () => {
