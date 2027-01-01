@@ -41,7 +41,7 @@ async function projectFiles(guid: string, version: "first" | "next"): Promise<Ma
   files.set("assets/Progress.savegame.hasset", await encodeAssetDocument({ guid: SAVE.id, name: "Progress", type: "SaveGame", version: 1, payload: { ...SAVE } }));
   const putClass = async (classGuid: string, name: string, graph: SerializedGraph) => files.set(`assets/${name}.class.hasset`, await encodeAssetDocument(
     { guid: classGuid, type: "Class", name, version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown> },
-    { parentClass: "Actor", headerMeta: classHeaderMeta(graph, "Actor"), dependencies: name === "Maker" && version === "first" ? [ENEMY] : [] }));
+    { parentClass: "Actor", headerMeta: classHeaderMeta(graph), dependencies: name === "Maker" && version === "first" ? [ENEMY] : [] }));
   // A Soft (Load on Demand) variable: it ships the Class without loading it.
   const enemyClass = { id: "m-enemy", kind: "variable", name: "Enemy Class", typeId: "class", typeClassId: "Actor", defaultValue: "Enemy", loading: "soft" };
   await putClass("30000000-0000-4000-8000-000000000001", "Maker", { ...onEvent("flow.event.beginPlay", MAKE), members: version === "first" ? [enemyClass] : [] } as SerializedGraph);
