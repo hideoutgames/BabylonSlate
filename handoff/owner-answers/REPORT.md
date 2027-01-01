@@ -4,7 +4,7 @@ Each has a clean branch of its own from `main` at `1381a5cead`, with nothing und
 
 # 1. Change Scene ends a pause
 
-**State: done and can be reviewed.** Branch `agent/change-scene-pause-s15v`, head `8bc714f330`, two commits.
+**State: reviewed and taken.** Branch `agent/change-scene-pause-s15v`, head `8bc714f330`, two commits.
 
 **What happens now:** the pause of **Set Game Paused** ends once the last Scene is gone and before the next one's Begin Play. The time dilation stays.
 
@@ -38,7 +38,35 @@ One detail: a sound that the new Scene plays as it begins is held until the next
 
 # 2. Saves skip a Class that changed
 
-Under way.
+**State: done and can be reviewed.** Branch `agent/saves-skip-class-s15x`, head `5627854da9`, one commit.
+
+**What happens now:** the save loads. The actor is left out, and one warning a load names it with its Class.
+
+| Case | The actor | The warning |
+| --- | --- | --- |
+| A spawned actor whose Class was deleted | Is not made. What named it is empty, and what was attached to it has no parent | The game no longer has the Class of scout (Scout) |
+| The same, but the game already spawned an actor of another Class under that id | Stays as it is | scout (Crate) is of another Class than in the save (Scout) |
+| A placed actor of another Class now, in the game | Stays as it is. What is attached to it stays so | chest (Crate) is of another Class than in the save (Guard) |
+| The same, but the game destroyed it before the load | Stays destroyed | The same |
+| The same, and the save holds it as destroyed | Stays as it is | The same |
+| The saved Class was deleted, and the Scene places another one | As the placed ones above | The same |
+
+**Still refused:** a spawned actor whose Class the game has but cannot spawn, for example because its script did not load. The data is not lost for good there, so I kept the error `incompatible` rather than drop it.
+
+**A case you did not name:** a spawned actor of another Class under the same id (the second row). It refused the whole save too. I treat it like the placed one.
+
+**Tests:** seven new ones in `packages/runtime/src/save-game-runtime.test.ts`, all failed first. One old test held that a save is refused when another asset takes the old Class's name. It holds the new rule.
+
+**Pages:** Save Games lost its two exceptions, and the reference says the same.
+
+| Check at `5627854da9` | Result |
+| --- | --- |
+| All tests of the runtime | 283 files, 4,209 passed, 31 skipped |
+| Eleven more packages, or the parts of them that concern games | 380 files, 6,087 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 160 files, 2,537 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: saves in Play, a Preview Build and an export | 5 of 5 |
+| Types of the runtime, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 # 3. Components begin before their actor
 
