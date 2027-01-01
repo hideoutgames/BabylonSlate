@@ -73,6 +73,8 @@ type CaptureTarget = {
 type Probe = {
   actorId: string;
   id: string;
+  /** Names it in a pool group's key. */
+  key: string;
   /** Its actor is hidden: it lights nothing and captures nothing, and keeps its cube for when it shows. */
   hidden: boolean;
   properties: ReflectionProbeProperties;
@@ -101,9 +103,6 @@ const faceTargets = [
   new Vector3(1, 0, 0), new Vector3(-1, 0, 0), new Vector3(0, -1, 0),
   new Vector3(0, 1, 0), new Vector3(0, 0, 1), new Vector3(0, 0, -1),
 ];
-
-/** Names a probe in a pool group's key. */
-const probeKey = (probe: Probe): string => `${probe.actorId}/${probe.id}`;
 
 /** The raw cube with its mips, at 8 bytes a texel. */
 function cubeBytes(size: number): number {
@@ -136,6 +135,8 @@ export function isEditorStaticMesh(mesh: AbstractMesh, statics: ReadonlySet<stri
 export class ReflectionProbes {
   private readonly scene: Scene;
   private readonly probes = new Map<string, Probe[]>();
+  /** Those that are published and shown, which every draw and every moving shape asks (`republish`). */
+  private lit: Probe[] = [];
   private isStatic: (mesh: AbstractMesh) => boolean = () => false;
   private readonly assignments = new WeakMap<AbstractMesh, Assignment>();
   /** Hears of moved meshes while a probe lights any (`groupMembers`), and those heard of since the last frame. */
@@ -228,7 +229,7 @@ export class ReflectionProbes {
         continue;
       }
       next.push({
-        actorId, id: binding.id, hidden: false, properties: binding.properties, local, root,
+        actorId, id: binding.id, key: `${actorId}/${binding.id}`, hidden: false, properties: binding.properties, local, root,
         min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: null, askedAt: -Infinity, busy: false, failed: false,
       });
     }
@@ -325,8 +326,9 @@ export class ReflectionProbes {
   /** The smallest published probe whose box holds `center`. */
   private around(center: Vector3): Probe | undefined {
     let best: Probe | undefined;
-    for (const probes of this.probes.values()) for (const probe of probes) {
-      if (!probe.published || probe.hidden || probe.volume >= (best?.volume ?? Infinity)) continue;
+    for (let i = 0; i < this.lit.length; i++) {
+      const probe = this.lit[i]!;
+      if (probe.volume >= (best?.volume ?? Infinity)) continue;
       if (center.x < probe.min.x || center.y < probe.min.y || center.z < probe.min.z ||
         center.x > probe.max.x || center.y > probe.max.y || center.z > probe.max.z) continue;
       best = probe;
@@ -336,8 +338,7 @@ export class ReflectionProbes {
 
   /** The published probe a pool group is keyed by (`groupMembers`), while it lights. */
   private lighting(key: string): Probe | undefined {
-    for (const probes of this.probes.values()) for (const probe of probes)
-      if (probe.published && !probe.hidden && probeKey(probe) === key) return probe;
+    for (let i = 0; i < this.lit.length; i++) if (this.lit[i]!.key === key) return this.lit[i];
     return undefined;
   }
 
@@ -377,8 +378,7 @@ export class ReflectionProbes {
     // Placed for this frame now: Babylon computes it after the before-render observers, and then finds it done.
     if (this.resolving) member.computeWorldMatrix();
     const probe = this.resolving ? this.around(member.getBoundingInfo().boundingSphere.centerWorld) : undefined;
-    const key = probe && probeKey(probe);
-    if (group.probe !== key) pool.update(member, { probe: key });
+    if (group.probe !== probe?.key) pool.update(member, { probe: probe?.key });
   };
 
   /** A mesh that changes cube may need other defines (format, box projection): rebuild its material's. */
@@ -415,7 +415,8 @@ export class ReflectionProbes {
 
   private republish(): void {
     this.generation++;
-    const any = [...this.probes.values()].some((probes) => probes.some((probe) => probe.published && !probe.hidden));
+    this.lit = [...this.probes.values()].flatMap((probes) => probes.filter((probe) => probe.published && !probe.hidden));
+    const any = this.lit.length > 0;
     setMeshEnvironmentResolver(this.scene, any ? (mesh) => this.resolve(mesh) : null);
     if (any !== this.resolving) {
       this.resolving = any;
