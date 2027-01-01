@@ -47,6 +47,8 @@ export type GraphPin = {
    * keeps the parameter required, so an argument left out in Code never clears anything by accident.
    */
   emptyIsValue?: boolean;
+  /** Types an argument may have in Code besides `type`, where the call takes more than the graph's pin offers. */
+  codeAccepts?: PinType[];
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */
   unit?: string;
   /**

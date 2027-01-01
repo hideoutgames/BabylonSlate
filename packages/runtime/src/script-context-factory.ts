@@ -1604,14 +1604,17 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             asActorComponent(collider),
           );
         },
-        playSoundAttached(asset, attachTo, location, locationType, stopWithTarget = true, volume, pitch) {
+        playSoundAttached(asset, attachTo, bone, location, rotation, locationType, stopWithTarget, volume, pitch) {
           const owner = this.#owner;
           const target = attachTo == null ? asActor(owner) ?? asActorComponent(owner)?.owner ?? null : asActorComponent(attachTo) ?? asActor(attachTo);
           const actor = target instanceof ActorComponent ? target.owner : target;
           // Attached to what is gone, it has no place to play.
           if (attachTo != null && (!actor || actor.destroyed || target?.destroyed)) return { Id: 0 };
           return playScriptSound(owner, asset, volume, {
-            ...(target ? { attach: { target, location: finiteVector(location as never, 0) ?? { x: 0, y: 0, z: 0 }, locationType, stopWithTarget: stopWithTarget !== false } } : {}),
+            ...(target ? { attach: {
+              target, bone: typeof bone === "string" ? bone.trim() : "", location: finiteVector(location as never, 0) ?? { x: 0, y: 0, z: 0 },
+              rotation: rotatorToQuat(finiteRotator(rotation as never)), locationType, stopWithTarget: stopWithTarget === true,
+            } } : {}),
             pitch: pitchMultiplier(pitch),
           });
         },

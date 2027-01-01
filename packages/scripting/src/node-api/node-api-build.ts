@@ -617,7 +617,7 @@ function pinSignature(pins: readonly GraphPin[]): Pick<NodeApiFunction, "params"
   return {
     params: nodeApiParams(pins.filter((pin) => pin.kind === "data" && pin.direction === "in").map((pin) => ({
       name: pinFieldName(pin.name),
-      type: isInputType(pin.type) ? `String | ${nodeApiTypeName(pin.type)}` : nodeApiTypeName(pin.type),
+      type: isInputType(pin.type) ? `String | ${nodeApiTypeName(pin.type)}` : [pin.type, ...pin.codeAccepts ?? []].map(nodeApiTypeName).join(" | "),
       hasDefault: pin.optional === true || pin.selfWhenUnwired === true || pin.defaultValue !== undefined,
     }))),
     returns: outputs.length === 0

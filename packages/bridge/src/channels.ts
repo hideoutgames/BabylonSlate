@@ -1587,6 +1587,12 @@ export type CommandMessage =
       nonSpatial?: true;
       /** Play Sound Attached: where the sound is on its emitter; at the emitter itself when omitted. */
       emitterOffset?: VoiceOffset;
+      /** Where the emitter was as the sound was played: its place until a snapshot has one, and when it is gone before the sound starts. */
+      emitterPlace?: VoiceOffset;
+      /** A bone or socket of the emitter's model that the sound follows; `emitterOffset` is then from it. Without that bone, from the emitter. */
+      emitterBone?: string;
+      /** With a bone, in place of `emitterOffset`: the point of the world where the sound starts, from which it goes with the bone. */
+      emitterWorld?: VoiceOffset;
       loop?: boolean;
       voiceId?: string;
       /**

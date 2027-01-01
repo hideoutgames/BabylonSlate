@@ -35,7 +35,7 @@ Open **Place Actors** and choose your Audio asset on the **Project** page. Hapti
 
 ## Play sounds from scripts
 
-- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays an Audio asset on a component or an actor, and follows it.
+- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays an Audio asset on a component, or one of its actor's bones, and follows it.
 - [Play Sound 2D](../scripting/class/play-sound-2d.md) plays one with no place, at the same level everywhere: menus, buttons, music.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays one at a fixed point in the world.
 - Both return a **Handle**: pass it to [Stop Sound](../scripting/class/stop-sound.md), [Set Sound Volume](../scripting/class/set-sound-volume.md), [Set Sound Pitch](../scripting/class/set-sound-pitch.md), [Fade In Sound](../scripting/class/fade-in-sound.md), [Fade Out Sound](../scripting/class/fade-out-sound.md) or [Is Sound Playing](../scripting/class/is-sound-playing.md).

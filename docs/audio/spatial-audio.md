@@ -14,7 +14,7 @@ Every sound that uses this Audio asset is now spatial. One Sound Attenuation ass
 
 - The **listener** is the camera in view: the possessed camera actor, otherwise the scene's [Layer Camera](../graphics/cameras.md#layer-camera), which hears from the centre of its view on the X/Y plane.
 - A sound from an **Audio** component plays at its actor and follows it as it moves.
-- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays at a component or an actor, by default the actor running the graph, and follows it as it moves.
+- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays at a component or a bone, by default at the actor running the graph, and follows it as it moves.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays at a fixed point and stays there.
 - [Play Sound 2D](../scripting/class/play-sound-2d.md) is never spatial, whatever Sound Attenuation the Audio asset uses.
 - Select an actor with an Audio component to see its range in the viewport: a green sphere for **Inner Radius** and a yellow sphere for **Max Radius**.

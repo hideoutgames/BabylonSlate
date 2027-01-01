@@ -43,7 +43,7 @@ async function play(script: string, options: { layer?: boolean } = {}) {
   const sounds = () => commands.splice(0).filter((command) => command.type === "playSound" || command.type === "stopSound" || command.type === "setVoiceOffset");
   const actor = world.getActors().find((entry) => entry.classId === "Hero")!;
   return {
-    runtime, sounds, hero: actor, muzzle: actor.components.find((entry) => entry.guid === "muzzle")!,
+    runtime, sounds, hero: actor, muzzle: (actor ? actor.components.find((entry) => entry.guid === "muzzle") : undefined)!,
     tick: () => { runtime.tick(); return sounds(); },
   };
 }
@@ -61,7 +61,7 @@ describe("Play Sound Attached", () => {
   });
 
   it("follows a child component: its place and turn on the actor, sent again only when it moves there", async () => {
-    const { sounds, tick, hero, muzzle } = await play('ctx.playSoundAttached("shot", muzzle, { x: 0, y: 3, z: 0 })');
+    const { sounds, tick, hero, muzzle } = await play('ctx.playSoundAttached("shot", muzzle, "", { x: 0, y: 3, z: 0 })');
     const [started] = sounds();
     // The actor's scale of 2 reaches both the muzzle and the offset from it; its turn is the host's to apply.
     expect(started?.type === "playSound" && place(started.emitterOffset)).toEqual([2, 6, 0]);
@@ -82,7 +82,7 @@ describe("Play Sound Attached", () => {
     ["Keep World Position", [0, 0, -9]],
     ["Snap to Target", [2, 0, 0]],
   ])("reads Location as %s does", async (type, expected) => {
-    const { sounds, tick, muzzle } = await play(`ctx.playSoundAttached("shot", muzzle, { x: 1, y: 0, z: 0 }, ${JSON.stringify(type)})`);
+    const { sounds, tick, muzzle } = await play(`ctx.playSoundAttached("shot", muzzle, "", { x: 1, y: 0, z: 0 }, null, ${JSON.stringify(type)})`);
     const [started] = sounds();
     expect(started?.type === "playSound" && place(started.emitterOffset)).toEqual(expected);
     // Each goes on with the muzzle from there.
@@ -93,7 +93,7 @@ describe("Play Sound Attached", () => {
 
   it.each([[true, { type: "stopSound", voiceId: "script:1" }], [false, { type: "setVoiceOffset", voiceId: "script:1", offset: null }]])(
     "with Stop When Attached to Destroyed %s, a destroyed component ends the sound or leaves it where it was", async (stops, expected) => {
-      const { sounds, tick, hero } = await play(`ctx.playSoundAttached("shot", muzzle, null, "Snap to Target", ${stops})`);
+      const { sounds, tick, hero } = await play(`ctx.playSoundAttached("shot", muzzle, "", null, null, "Snap to Target", ${stops})`);
       sounds();
       hero.setVariable("disarm", true);
       expect(tick()).toEqual([expected]);
@@ -102,22 +102,59 @@ describe("Play Sound Attached", () => {
 
   it.each([[true, [{ type: "stopSound", voiceId: "script:1" }]], [false, []]])(
     "with Stop When Attached to Destroyed %s, the actor destroyed ends the sound or leaves it to the host, which holds its last place", async (stops, expected) => {
-      const { runtime, sounds, tick, hero } = await play(`ctx.playSoundAttached("shot", muzzle, null, undefined, ${stops})`);
+      const { runtime, sounds, tick, hero } = await play(`ctx.playSoundAttached("shot", muzzle, "", null, null, undefined, ${stops})`);
       sounds();
       runtime.getWorld().destroyActor(hero.guid);
       expect(tick()).toEqual(expected);
     });
 
   it("belongs to the actor it is attached to, whoever plays it, and plays nothing on what is destroyed", async () => {
-    const { sounds, tick, hero } = await play('(() => { const other = ctx.getActorOfClass("Other"); ctx.$setVariable("target", other); const sound = ctx.playSoundAttached("shot", other); ctx.destroyActor(other); return sound; })()');
+    const { sounds, tick, hero } = await play('(() => { const other = ctx.getActorOfClass("Other"); ctx.$setVariable("target", other); const sound = ctx.playSoundAttached("shot", other, "", null, null, undefined, true); ctx.destroyActor(other); return sound; })()');
     expect(sounds()).toEqual([expect.objectContaining({ type: "playSound", assetGuid: "shot", emitterActorGuid: "other" }), { type: "stopSound", voiceId: "script:1" }]);
     hero.setVariable("late", true);
     expect(tick()).toEqual([]);
     expect(hero.getVariable("lateSound")).toEqual({ Id: 0 });
   });
 
+  it("turns by Rotation as Location Type reads Location: on the component, in the world, or not at all", async () => {
+    // Half a turn about Y. The actor has a quarter turn of its own, which the host applies.
+    const turned = async (type: string) => {
+      const { sounds } = await play(`ctx.playSoundAttached("shot", muzzle, "", null, { pitch: 0, yaw: 180, roll: 0 }, ${JSON.stringify(type)})`);
+      const [started] = sounds();
+      stop?.();
+      const offset = started?.type === "playSound" ? started.emitterOffset! : null;
+      return offset && Math.round(2 * Math.atan2(offset.qy, offset.qw) * 180 / Math.PI);
+    };
+    expect([Math.abs((await turned("Keep Relative Offset"))!), await turned("Keep World Position"), await turned("Snap to Target")]).toEqual([180, 90, 0]);
+  });
+
+  it("names the Bone for the host, which knows where that is: the offset is from the bone, and a point in the world stays one", async () => {
+    const bone = async (type: string) => {
+      const { sounds, tick, muzzle } = await play(`ctx.playSoundAttached("shot", muzzle, " Hand ", { x: 1, y: 2, z: 3 }, null, ${JSON.stringify(type)})`);
+      const [started] = sounds();
+      // The component moving does not move the bone.
+      muzzle.transform.position.x = 4;
+      expect(tick()).toEqual([]);
+      stop?.();
+      return started?.type === "playSound" ? [started.emitterBone, place(started.emitterOffset), place(started.emitterWorld)] : null;
+    };
+    // The actor is twice its size.
+    expect(await bone("Keep Relative Offset")).toEqual(["Hand", [2, 4, 6], undefined]);
+    expect(await bone("Keep World Position")).toEqual(["Hand", undefined, [1, 2, 3]]);
+    expect(await bone("Snap to Target")).toEqual(["Hand", undefined, undefined]);
+  });
+
+  it("says where its actor was as it was played, for one destroyed before the sound can start", async () => {
+    const { sounds } = await play('(() => { ctx.setActorLocation(ctx.self, { x: 70, y: 0, z: 0 }); const sound = ctx.playSoundAttached("shot", muzzle); ctx.destroyActor(ctx.self); return sound; })()');
+    const [started, ...rest] = sounds();
+    expect(started?.type === "playSound" && [place(started.emitterPlace), place(started.emitterOffset)]).toEqual([[70, 0, 0], [2, 0, 0]]);
+    expect(started).toMatchObject({ emitterPlace: { qy: expect.closeTo(Math.SQRT1_2, 9), qw: expect.closeTo(Math.SQRT1_2, 9) } });
+    // Nothing stops it, unless Stop When Attached to Destroyed is on.
+    expect(rest).toEqual([]);
+  });
+
   it("is heard from the actor's own place on a Scene Layer, and still ends with its component", async () => {
-    const { sounds, tick, hero } = await play('ctx.playSoundAttached("shot", muzzle, { x: 9, y: 9, z: 0 })', { layer: true });
+    const { sounds, tick, hero } = await play('ctx.playSoundAttached("shot", muzzle, "", { x: 9, y: 9, z: 0 }, null, undefined, true)', { layer: true });
     const [started] = sounds();
     expect(started).toMatchObject({ type: "playSound", assetGuid: "shot" });
     expect(started).not.toHaveProperty("emitterOffset");
@@ -125,7 +162,7 @@ describe("Play Sound Attached", () => {
     expect(tick()).toEqual([{ type: "stopSound", voiceId: "script:1" }]);
   });
 
-  it("runs from a graph with its pins' defaults: the actor, no offset, and a stop when it is destroyed", async () => {
+  it("runs from a graph with its pins' defaults: the actor, no offset, and on where that was once it is destroyed", async () => {
     const registry = createDefaultNodeRegistry(), commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command) });
     stop = () => runtime.stop();
@@ -138,6 +175,6 @@ describe("Play Sound Attached", () => {
     expect(commands.filter((command) => command.type === "playSound")).toEqual([expect.objectContaining({ assetGuid: "shot", volume: 1, emitterActorGuid: actor.guid })]);
     runtime.getWorld().destroyActor(actor.guid);
     runtime.tick();
-    expect(commands.filter((command) => command.type === "stopSound")).toHaveLength(1);
+    expect(commands.filter((command) => command.type === "stopSound" || command.type === "setVoiceOffset")).toEqual([]);
   });
 });

@@ -257,7 +257,7 @@ import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimH
 import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
-import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
+import { applyBoneAttachmentAudioPoses, createBonePoses } from "./bone-attachment";
 import { actorMeshSlot, isWorldSurface } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
@@ -2735,6 +2735,7 @@ function initializeEngine(
       applyBoneAttachmentAudioPoses(binding, probe);
       return probe[0]!.position;
     });
+    audioService.setBonePoseSource(createBonePoses(binding));
   }
   let lastDrawCalls = 0;
   /** The view's frames' draws by pass (`RenderDiagnostics.drawPasses`); `last` is the last frame it drew. */

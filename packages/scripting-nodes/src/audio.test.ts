@@ -57,7 +57,7 @@ describe("audio nodes", () => {
     };
     const plays: Array<[string, number]> = [];
     mod.onBeginPlay({
-      playSoundAttached: (asset: string, _to: unknown, _at: unknown, _type: unknown, _stop: unknown, volume: number) => {
+      playSoundAttached: (asset: string, _to: unknown, _bone: unknown, _at: unknown, _turn: unknown, _type: unknown, _stop: unknown, volume: number) => {
         plays.push([asset, volume]);
       },
     });
@@ -126,7 +126,7 @@ describe("audio nodes", () => {
     };
     const plays: Array<[string, number]> = [];
     mod.onBeginPlay({
-      playSoundAttached: (asset: string, _to: unknown, _at: unknown, _type: unknown, _stop: unknown, volume: number) => {
+      playSoundAttached: (asset: string, _to: unknown, _bone: unknown, _at: unknown, _turn: unknown, _type: unknown, _stop: unknown, volume: number) => {
         plays.push([asset, volume]);
       },
     });

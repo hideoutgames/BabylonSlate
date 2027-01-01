@@ -168,7 +168,7 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
     playSound: (asset, volume, options) => {
       const level = Number(volume ?? 1);
       const voiceId = options?.voiceId ?? deps.scriptVoiceId();
-      const emitterOffset = options?.attach ? deps.attachedSounds.attach(voiceId, options.attach) : null;
+      const place = options?.attach ? deps.attachedSounds.attach(voiceId, options.attach) : {};
       deps.emit({
         type: "playSound",
         assetGuid: String(asset ?? ""),
@@ -177,7 +177,7 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
         emitterActorGuid: options?.emitterActorGuid ?? null,
         loop: options?.loop,
         voiceId,
-        ...(emitterOffset ? { emitterOffset } : {}),
+        ...place,
         ...(options?.unplaced ? { unplaced: true } : {}),
         ...(options?.nonSpatial ? { nonSpatial: true } : {}),
         ...(options?.location ? { location: options.location } : {}),

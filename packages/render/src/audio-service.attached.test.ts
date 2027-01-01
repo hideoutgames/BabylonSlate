@@ -52,6 +52,74 @@ describe("a sound on an offset from its actor", () => {
     expect(heard()).toEqual([200, 0, -5]);
   });
 
+  it("starts where its actor was as it was played, when that is destroyed before the sound is ready, and where it is before a snapshot holds it", async () => {
+    for (const barrel of ["destroyed", "unheard of", "there"]) {
+      const backend = new FakeAudioPlaybackBackend(), service = new AudioService({ backend });
+      service.setLibrary({
+        mixerGuid: null, mixers: new Map(), channels: new Map(), audio: new Map([["shot", { ...createDefaultAudioPayload(), loop: true, soundAttenuationGuid: "near" }]]),
+        attenuations: new Map([["near", { innerRadius: 0, maxRadius: 1000, falloff: "linear", falloffCurveGuid: null, customCurve: null, spatialisation: "equalPower", cone: null, doppler: null }]]),
+      });
+      service.setSourceBytes("shot", new Uint8Array([1]));
+      await service.unlockAsync();
+      service.syncListener({ x: 0, y: 0, z: 0 });
+      // Spawned in this tick: no snapshot has it yet.
+      service.setEmitterPoseSource(() => undefined);
+      // Made and destroyed in one tick, an actor may never reach the page.
+      if (barrel !== "unheard of") service.noteActorSlot("barrel", 1);
+      service.handleCommand({ type: "playSound", assetGuid: "shot", volume: 1, frameId: 1, voiceId: "v", emitterActorGuid: "barrel", emitterPlace: at(300, 0, 0, QUARTER), emitterOffset: at(5, 0, 0) });
+      if (barrel === "destroyed") service.forgetActorSlot("barrel", 1);
+      await service.flush();
+      expect(backend.plays[0]!.pose).toMatchObject({ x: 300, y: 0, z: expect.closeTo(-5, 9) });
+      expect(backend.plays[0]!.attenuation).toBeCloseTo(0.7, 3);
+      // It stays there, and goes on hearing the listener move.
+      service.syncSnapshot([], { x: 300, y: 0, z: 0 });
+      expect(backend.attenuations.get("v")).toBeCloseTo(0.995, 3);
+      service.dispose();
+    }
+  });
+
+  it("starts where its actor last was, when that moved on and went while the sound waited for the player's first tap", async () => {
+    const { service, backend } = await shot({ unlockLast: true });
+    service.syncSnapshot([], { x: 0, y: 0, z: 0 });
+    service.setEmitterPoseSource(() => at(400, 0, 0, QUARTER));
+    service.forgetActorSlot("gun", 1);
+    await service.unlockAsync();
+    await service.flush();
+    expect(backend.plays[0]!.pose).toMatchObject({ x: 400, z: expect.closeTo(-5, 9) });
+  });
+
+  it("plays at a bone of its actor, in the bone's axes, and at the actor while it has no such bone", async () => {
+    const { service, backend, pose, heard, move } = await shot();
+    let hand: VoiceOffset | undefined = at(100, 50, 0, QUARTER);
+    const asked: unknown[] = [];
+    service.setBonePoseSource((slotId, bone) => { asked.push([slotId, bone]); return hand; });
+    const playAt = async (voiceId: string, more: object) => {
+      service.handleCommand({ type: "playSound", assetGuid: "shot", volume: 1, frameId: 1, voiceId, emitterActorGuid: "gun", emitterBone: "Hand", ...more });
+      await service.flush();
+      const { x, y, z } = backend.plays.at(-1)!.pose!;
+      return [x, y, z].map((value) => Math.round(value * 1e6) / 1e6 + 0);
+    };
+    expect(await playAt("v", { emitterOffset: at(5, 0, 0) })).toEqual([100, 50, -5]);
+    expect(asked[0]).toEqual([1, "Hand"]);
+    hand = at(0, 80, 0);
+    await pose(100);
+    expect(heard()).toEqual([5, 80, 0]);
+    move(null);
+    await service.flush();
+    hand = at(0, 500, 0);
+    await pose(100);
+    expect(heard()).toEqual([5, 80, 0]);
+    // A point in the world goes with the bone from where that is as it starts, or as its model arrives.
+    hand = undefined;
+    expect(await playAt("v", { emitterWorld: at(10, 20, 30) })).toEqual([10, 20, 30]);
+    hand = at(0, 20, 0);
+    await pose(100);
+    expect(heard()).toEqual([10, 20, 30]);
+    hand = at(7, 20, 0);
+    await pose(100);
+    expect(heard()).toEqual([17, 20, 30]);
+  });
+
   it("takes the last offset sent while it waited for the player's first tap", async () => {
     const { service, backend, move, pose, heard } = await shot({ unlockLast: true });
     for (let step = 0; step < 100; step++) move(at(0, step, 0));

@@ -8,6 +8,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import type { ModelPayload, SkeletonSocket } from "@haptic/assets";
 import { modelRestMatrix } from "./glb-anim";
 import { isRigJointNode } from "./skeleton-preview";
+import type { AudioPose } from "./audio-playback-backend";
 import type { SampledAudioPose } from "./snapshot-sync";
 
 type BoneAttachmentCommand = Extract<CommandMessage, { type: "attachToBone" }>;
@@ -152,37 +153,23 @@ function attachmentBasis(rest: Matrix | null, socket: SkeletonSocket | undefined
   return Matrix.Scaling(mirrored ? -1 : 1, 1, 1).multiply(own).multiply(Matrix.Scaling(1 / x, 1 / y, 1 / z));
 }
 
-function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, frame: number): void {
-  const attachment = binding.boneAttachments.get(slotId);
-  if (!attachment || attachment.frame === frame) return;
-  attachment.frame = frame;
-  if (attachment.targetSlotId === null) {
-    // The snapshot's TRS writes made the visual compute its own matrix again, into `visualWorld`.
-    const child = binding.meshes.get(slotId);
-    if (child) drawAt(child, attachment);
-    return;
-  }
-  restoreSnapshotPose(binding, slotId);
-  attachment.applied = false;
-  updateAttachedSlot(binding, attachment.targetSlotId, frame);
-  const child = binding.meshes.get(slotId);
-  const target = binding.meshes.get(attachment.targetSlotId);
-  if (!child || !target || child.isDisposed() || target.isDisposed()) return;
-  // An actor spawned and attached in Begin Play has its visual before the first snapshot that holds its transform.
-  const targetRotation = target.rotationQuaternion, childRotation = child.rotationQuaternion;
-  if (!targetRotation || !childRotation) return;
+/** A bone or socket by name on the model a slot draws, as it was found there, and where it is (`boneWorld`). */
+type BonePoint = Pick<BoneAttachment, "boneName" | "boneWorld" | "root" | "resolved" | "socketPosition" | "basis">;
+
+/** Finds `attachment`'s bone on `target`, slot `slotId`'s visual, and where it is now; false while that has none of its name. */
+function updateBoneWorld(binding: BoneAttachmentBinding, attachment: BonePoint, slotId: number, target: Mesh): boolean {
   let source = attachment.resolved;
   if (attachment.root !== target || !source ||
     ("node" in source ? source.node.isDisposed() : source.mesh.isDisposed() || source.mesh.skeleton !== source.bone.getSkeleton())) {
     attachment.root = target;
     // A socket attaches to its bone, offset along the bone's axes in centimetres of the Model at rest.
-    const socket = targetSocket(binding, attachment.targetSlotId, attachment.boneName);
+    const socket = targetSocket(binding, slotId, attachment.boneName);
     source = attachment.resolved = resolveBone(target, socket ? socket.bone : attachment.boneName);
     const rest = source ? boneRestMatrix(source) : null;
     attachment.socketPosition = socket && socketPositionInBone(socket.position, axisScale(rest));
     attachment.basis = source && attachmentBasis(rest, socket);
   }
-  if (!source) return;
+  if (!source) return false;
   if ("node" in source) {
     attachment.boneWorld.copyFrom(source.node.computeWorldMatrix(true));
   } else {
@@ -205,6 +192,29 @@ function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, fram
     attachment.basis.multiplyToRef(attachment.boneWorld, attachBasis);
     attachment.boneWorld.copyFrom(attachBasis).setTranslation(attachPoint);
   }
+  return true;
+}
+
+function updateAttachedSlot(binding: BoneAttachmentBinding, slotId: number, frame: number): void {
+  const attachment = binding.boneAttachments.get(slotId);
+  if (!attachment || attachment.frame === frame) return;
+  attachment.frame = frame;
+  if (attachment.targetSlotId === null) {
+    // The snapshot's TRS writes made the visual compute its own matrix again, into `visualWorld`.
+    const child = binding.meshes.get(slotId);
+    if (child) drawAt(child, attachment);
+    return;
+  }
+  restoreSnapshotPose(binding, slotId);
+  attachment.applied = false;
+  updateAttachedSlot(binding, attachment.targetSlotId, frame);
+  const child = binding.meshes.get(slotId);
+  const target = binding.meshes.get(attachment.targetSlotId);
+  if (!child || !target || child.isDisposed() || target.isDisposed()) return;
+  // An actor spawned and attached in Begin Play has its visual before the first snapshot that holds its transform.
+  const targetRotation = target.rotationQuaternion, childRotation = child.rotationQuaternion;
+  if (!targetRotation || !childRotation) return;
+  if (!updateBoneWorld(binding, attachment, attachment.targetSlotId, target)) return;
   // Snapshot TRS is already parent-composed. Undo the runtime's TRS composition
   // before applying the bone, including nonuniform scale without introducing shear.
   if (!target.scaling.x || !target.scaling.y || !target.scaling.z) return;
@@ -260,4 +270,28 @@ export function applyBoneAttachmentAudioPoses(binding: BoneAttachmentBinding, po
     pose.qz = attachment.rotation.z;
     pose.qw = attachment.rotation.w;
   }
+}
+
+/**
+ * Where a voice on a bone (Play Sound Attached's Bone) finds it: the bone or socket `name` of the model slot `slotId`
+ * draws, undefined while that has none. The pose returned is reused by the next call.
+ */
+export function createBonePoses(binding: BoneAttachmentBinding): (slotId: number, name: string) => AudioPose | undefined {
+  const models = new WeakMap<Mesh, Map<string, BonePoint>>();
+  const position = new Vector3(), scale = new Vector3(), rotation = new Quaternion(), pose: AudioPose = { x: 0, y: 0, z: 0 };
+  return (slotId, name) => {
+    const target = binding.meshes.get(slotId);
+    if (!target || target.isDisposed()) return undefined;
+    let points = models.get(target);
+    if (!points) models.set(target, points = new Map());
+    let point = points.get(name);
+    if (!point) points.set(name, point = { boneName: name, boneWorld: Matrix.Identity() });
+    try {
+      if (!updateBoneWorld(binding, point, slotId, target)) return undefined;
+    } finally {
+      preparedSkeletons.clear();
+    }
+    point.boneWorld.decompose(scale, rotation, position);
+    return Object.assign(pose, { x: position.x, y: position.y, z: position.z, qx: rotation.x, qy: rotation.y, qz: rotation.z, qw: rotation.w });
+  };
 }

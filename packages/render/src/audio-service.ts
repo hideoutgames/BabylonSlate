@@ -155,6 +155,12 @@ type LiveVoice = {
   fixedPose: AudioPose | null;
   /** Play Sound Attached: where the voice is on its emitter, null at the emitter itself. */
   offset: VoiceOffset | null;
+  /** The emitter's place as the voice was played, for the time no snapshot has one. */
+  emitterPlace: AudioPose | null;
+  /** The bone or socket of its emitter's model it follows. */
+  bone: string | null;
+  /** The point of the world it starts at, until its bone is there to take it along (`offset`). */
+  boneWorld: VoiceOffset | null;
   /** Where that puts the voice now: scratch of `voiceEmitterPose`. */
   offsetPose: AudioPose | null;
   reverbSend: boolean;
@@ -275,6 +281,24 @@ function finiteOffset(offset: VoiceOffset | undefined): VoiceOffset | null {
   return offset && [offset.x, offset.y, offset.z, offset.qx, offset.qy, offset.qz, offset.qw].every(Number.isFinite) ? offset : null;
 }
 
+/** `offset` from `emitter`, in its axes, written to `into`. */
+function offsetPlace(emitter: AudioPose, offset: VoiceOffset, into: AudioPose): AudioPose {
+  const turn = { x: emitter.qx ?? 0, y: emitter.qy ?? 0, z: emitter.qz ?? 0, w: emitter.qw ?? 1 };
+  const at = rotateVectorRawInto(turn, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
+  const facing = multiplyQuatsRaw(turn, { x: offset.qx, y: offset.qy, z: offset.qz, w: offset.qw });
+  into.x = emitter.x + at.x; into.y = emitter.y + at.y; into.z = emitter.z + at.z;
+  into.qx = facing.x; into.qy = facing.y; into.qz = facing.z; into.qw = facing.w;
+  return into;
+}
+
+/** Where `place` is from `emitter`, in its axes: what `offsetPlace` takes back to it. */
+function offsetFrom(emitter: AudioPose, place: VoiceOffset): VoiceOffset {
+  const back = { x: -(emitter.qx ?? 0), y: -(emitter.qy ?? 0), z: -(emitter.qz ?? 0), w: emitter.qw ?? 1 };
+  const at = rotateVectorRawInto(back, place.x - emitter.x, place.y - emitter.y, place.z - emitter.z, { x: 0, y: 0, z: 0 });
+  const turn = multiplyQuatsRaw(back, { x: place.qx, y: place.qy, z: place.qz, w: place.qw });
+  return { x: at.x, y: at.y, z: at.z, qx: turn.x, qy: turn.y, qz: turn.z, qw: turn.w };
+}
+
 /** What the voice cap ranks a voice by, and the queue a play that waits for the first gesture. */
 type VoiceRank = Pick<LiveVoice, "spatial" | "gain" | "attenuation" | "loop">;
 
@@ -349,6 +373,13 @@ export class AudioService {
   /** Latest pose of each emitter slot; see {@link collectEmitterSlots}. */
   private readonly slotPoses = new Map<number, AudioPose>();
   private emitterPoseSource: ((slotId: number) => AudioPose | undefined) | null = null;
+  private bonePoseSource: ((slotId: number, bone: string) => AudioPose | undefined) | null = null;
+  /** Snapshots applied: what a waiting play's own place (`emitterPlace`) is older than. */
+  private snapshotsApplied = 0;
+  /** The snapshot each waiting play was accepted after. */
+  private readonly acceptedAt = new WeakMap<PlaySoundCommand, number>();
+  /** Where each waiting play's sound was as its emitter went, before it could start. */
+  private readonly departed = new WeakMap<PlaySoundCommand, AudioPose>();
   private readonly voices = new Map<string, LiveVoice>();
   /**
    * Streamed voices still starting (their media element loading). They hold no place on the command chain, so other
@@ -675,7 +706,30 @@ export class AudioService {
 
   /** Despawn: a voice outliving its emitter must not follow the slot's next owner. */
   forgetActorSlot(actorGuid: string, slotId: number): void {
-    if (this.actorSlots.get(actorGuid) === slotId) this.actorSlots.delete(actorGuid);
+    if (this.actorSlots.get(actorGuid) !== slotId) return;
+    for (const voice of this.voices.values()) {
+      if (voice.emitterActorGuid !== actorGuid || !voice.spatial || voice.fixedPose) continue;
+      const place = this.voiceEmitterPose(voice);
+      if (place) voice.fixedPose = { ...place };
+    }
+    for (const plays of this.pendingPlays.values()) for (const command of plays) if (command.emitterActorGuid?.trim() === actorGuid) this.keepPlace(command, slotId);
+    this.actorSlots.delete(actorGuid);
+  }
+
+  /** A play that still waits loses its emitter: its sound starts where that had it. */
+  private keepPlace(command: PlaySoundCommand, slotId: number): void {
+    const bone = command.emitterBone ? this.bonePoseSource?.(slotId, command.emitterBone) : undefined;
+    if (!bone && command.emitterWorld) {
+      this.departed.set(command, { ...command.emitterWorld });
+      return;
+    }
+    const sent = finiteOffset(command.emitterPlace);
+    const emitter = bone ?? (sent && this.acceptedAt.get(command) === this.snapshotsApplied ? sent : this.emitterPoseSource?.(slotId) ?? sent);
+    if (!emitter) return;
+    const moved = this.queue.find((waiting) => waiting.type === "setVoiceOffset" && waiting.voiceId === command.voiceId);
+    const offset = command.emitterWorld ? offsetFrom(emitter, command.emitterWorld)
+      : finiteOffset((moved?.type === "setVoiceOffset" && moved.offset) || command.emitterOffset);
+    this.departed.set(command, offset ? offsetPlace(emitter, offset, { x: 0, y: 0, z: 0 }) : { ...emitter });
   }
 
   handleCommand(command: CommandMessage): void {
@@ -690,6 +744,7 @@ export class AudioService {
     }
     if (!isAudioCommand(command)) return;
     const named = command.type === "playSound" ? command.voiceId?.trim() : "";
+    if (command.type === "playSound") this.acceptedAt.set(command, this.snapshotsApplied);
     if (named && command.type === "playSound") this.pendingPlays.set(named, [...(this.pendingPlays.get(named) ?? []), command]);
     if (!this.unlocked) {
       // Until the gesture every sound is a waiting play: a setting or a stop of one that was dropped acts on nothing.
@@ -957,6 +1012,14 @@ export class AudioService {
   }
 
   /**
+   * Where a bone or socket of a slot's model is: `source(slotId, bone)`, undefined while that model has none of that
+   * name. The returned object may be reused by the next call.
+   */
+  setBonePoseSource(source: ((slotId: number, bone: string) => AudioPose | undefined) | null): void {
+    this.bonePoseSource = source;
+  }
+
+  /**
    * Apply one admitted snapshot's emitter poses; `actors` need list only the
    * slots from {@link collectEmitterSlots}. Pass the frame's `listener` to
    * move it in the same refresh, so each voice is placed once per snapshot:
@@ -968,6 +1031,7 @@ export class AudioService {
     actors: ReadonlyArray<{ slotId: number; position: AudioPose }>,
     listener: AudioPose | null = null,
   ): void {
+    this.snapshotsApplied++;
     this.slotPoses.clear();
     for (const actor of actors) {
       this.slotPoses.set(actor.slotId, actor.position);
@@ -1040,6 +1104,7 @@ export class AudioService {
     this.actorSlots.clear();
     this.slotPoses.clear();
     this.emitterPoseSource = null;
+    this.bonePoseSource = null;
     this.backend.dispose();
     this.sentListener = null;
     this.listenerKnown = false;
@@ -1248,7 +1313,7 @@ export class AudioService {
     const clip = pickWeightedAudioClip(payload.clips, drawOr(command.clipRoll, this.random));
     const assetPitch = resolveAudioPitch(payload, drawOr(command.pitchRoll, this.random));
     const pitch = assetPitch * clampPitchMultiplier(command.pitch ?? 1);
-    const fixedPose = finitePose(command.location);
+    const fixedPose = finitePose(command.location) ?? this.departed.get(command) ?? null;
     const cacheKey = this.clipKey(assetGuid, clip.chunkId);
     const streamed = resolved.playbackMode === "streamed";
     let decoded: Uint8Array = EMPTY_AUDIO_BYTES;
@@ -1360,6 +1425,9 @@ export class AudioService {
       assetPitch,
       fixedPose,
       offset: finiteOffset(command.emitterOffset),
+      emitterPlace: finiteOffset(command.emitterPlace),
+      bone: command.emitterBone?.trim() || null,
+      boneWorld: finiteOffset(command.emitterWorld),
       offsetPose: null,
       reverbSend: resolved.environmentReverb,
       muffleThroughWalls: resolved.muffleThroughWalls,
@@ -1762,17 +1830,16 @@ export class AudioService {
     if (voice.fixedPose) return voice.fixedPose;
     if (voice.emitterActorGuid === null) return undefined;
     const slotId = this.actorSlots.get(voice.emitterActorGuid);
-    if (slotId === undefined) return undefined;
-    const emitter = this.slotPoses.get(slotId);
-    const { offset } = voice;
-    if (!emitter || !offset) return emitter;
-    const turn = { x: emitter.qx ?? 0, y: emitter.qy ?? 0, z: emitter.qz ?? 0, w: emitter.qw ?? 1 };
-    const at = rotateVectorRawInto(turn, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
-    const facing = multiplyQuatsRaw(turn, { x: offset.qx, y: offset.qy, z: offset.qz, w: offset.qw });
-    const pose = (voice.offsetPose ??= { x: 0, y: 0, z: 0 });
-    pose.x = emitter.x + at.x; pose.y = emitter.y + at.y; pose.z = emitter.z + at.z;
-    pose.qx = facing.x; pose.qy = facing.y; pose.qz = facing.z; pose.qw = facing.w;
-    return pose;
+    const bone = voice.bone !== null && slotId !== undefined ? this.bonePoseSource?.(slotId, voice.bone) : undefined;
+    if (voice.boneWorld) {
+      if (!bone) return voice.boneWorld;
+      voice.offset = offsetFrom(bone, voice.boneWorld);
+      voice.boneWorld = null;
+    }
+    // Its own word is for an actor that no snapshot holds: one just spawned, or gone before the page heard of it.
+    const emitter = bone ?? (slotId !== undefined ? this.slotPoses.get(slotId) : undefined) ?? voice.emitterPlace ?? undefined;
+    if (!emitter || !voice.offset) return emitter;
+    return offsetPlace(emitter, voice.offset, voice.offsetPose ??= { x: 0, y: 0, z: 0 });
   }
 
   private collectDebugVoices(): AudioDebugVoiceSnapshot[] {

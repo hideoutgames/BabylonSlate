@@ -7,17 +7,25 @@ import { componentWorldTransform } from "./tween-transforms";
 /** What Play Sound Attached attaches its voice to, as the script context passes it. */
 export interface SoundAttachment {
   target: Actor | ActorComponent;
+  /** A bone or socket of the target's actor to follow; empty for the target itself. */
+  bone: string;
   location: { x: number; y: number; z: number };
+  rotation: Transform["rotation"];
   locationType: unknown;
   stopWithTarget: boolean;
 }
 
+/** What `playSound` says of where the voice is on its emitter. */
+type SoundPlace = Pick<Extract<CommandMessage, { type: "playSound" }>, "emitterOffset" | "emitterPlace" | "emitterBone" | "emitterWorld">;
 type Vec3 = Transform["position"];
 type Attached = {
   target: Actor | ActorComponent;
   actor: Actor;
-  /** The sound's place in the target's own space, scaled with it. */
+  /** The sound's place in the target's own space, scaled with it, and its turn there. */
   local: Vec3;
+  turn: Transform["rotation"];
+  /** On a bone, which the host follows: nothing here moves it. */
+  onBone: boolean;
   stopWithTarget: boolean;
   sent: VoiceOffset | null;
 };
@@ -33,7 +41,8 @@ const OFFSET_EPSILON = 1e-6;
 
 /**
  * Where each Play Sound Attached voice is on its actor. The audio host places a voice by its actor's drawn pose (bones
- * included), so the worker sends only the rigid offset from that actor, again when it changes. A target destroyed while
+ * included), so the worker sends only the rigid offset from that actor, again when it changes; on a bone, which only the
+ * host knows the place of, it names the bone once. A target destroyed while
  * its actor lives frees the voice where it is, or stops it; the host already leaves a voice where a destroyed actor was.
  */
 export class RuntimeAttachedSounds {
@@ -44,21 +53,41 @@ export class RuntimeAttachedSounds {
     this.host = host;
   }
 
-  /** Attaches a voice about to play; its first offset, null when it plays at the actor itself. */
-  attach(voiceId: string, attachment: SoundAttachment): VoiceOffset | null {
+  /** Attaches a voice about to play; where its play command says it is, nothing when it plays at the actor itself. */
+  attach(voiceId: string, attachment: SoundAttachment): SoundPlace {
     const { target, stopWithTarget } = attachment;
     const actor = target instanceof ActorComponent ? target.owner : target;
-    if (!actor) return null;
-    const entry: Attached = { target, actor, local: { x: 0, y: 0, z: 0 }, stopWithTarget, sent: null };
+    if (!actor) return {};
+    const entry: Attached = { target, actor, local: { x: 0, y: 0, z: 0 }, turn: { x: 0, y: 0, z: 0, w: 1 }, onBone: false, stopWithTarget, sent: null };
     const type = parseAttachLocationType(attachment.locationType);
-    if (type === "Keep Relative Offset") entry.local = { ...attachment.location };
-    else if (type === "Keep World Position") {
-      const frame = this.targetPose(entry);
-      if (frame) entry.local = toLocal(frame, attachment.location);
-    }
     this.attached.set(voiceId, entry);
+    // An actor in a Scene Layer is heard from its own place.
+    if (actor.sceneLayerId) return {};
+    const { location, rotation } = attachment;
+    const pose = actorChainWorldTransform(actor, (guid) => this.host.findActor(guid));
+    const place = pose ? { emitterPlace: voicePlace(pose.position, pose.rotation) } : {};
+    if (attachment.bone) {
+      entry.onBone = true;
+      const scale = pose?.scale ?? { x: 1, y: 1, z: 1 };
+      const offset = voicePlace({ x: location.x * scale.x, y: location.y * scale.y, z: location.z * scale.z }, rotation);
+      return {
+        ...place, emitterBone: attachment.bone,
+        ...(type === "Keep World Position" ? { emitterWorld: voicePlace(location, rotation) } : {}),
+        ...(type === "Keep Relative Offset" && !sameOffset(offset, null) ? { emitterOffset: offset } : {}),
+      };
+    }
+    if (type === "Keep Relative Offset") {
+      entry.local = { ...location };
+      entry.turn = rotation;
+    } else if (type === "Keep World Position") {
+      const frame = this.targetPose(entry);
+      if (frame) {
+        entry.local = toLocal(frame, location);
+        entry.turn = multiplyQuatsRaw(inverseQuat(frame.rotation), rotation);
+      }
+    }
     entry.sent = this.offset(entry);
-    return entry.sent;
+    return { ...place, ...(entry.sent ? { emitterOffset: entry.sent } : {}) };
   }
 
   /** After a tick's scripts: sends the offsets that changed, and lets go of what was destroyed. */
@@ -74,6 +103,7 @@ export class RuntimeAttachedSounds {
         else if (!entry.actor.destroyed) this.host.emit({ type: "setVoiceOffset", voiceId, offset: null });
         continue;
       }
+      if (entry.onBone) continue;
       const offset = this.offset(entry);
       if (sameOffset(offset, entry.sent)) continue;
       entry.sent = offset;
@@ -89,7 +119,6 @@ export class RuntimeAttachedSounds {
   }
 
   private offset(entry: Attached): VoiceOffset | null {
-    // An actor in a Scene Layer is heard from its own place.
     if (entry.actor.sceneLayerId) return null;
     const actor = actorChainWorldTransform(entry.actor, (guid) => this.host.findActor(guid));
     const target = this.targetPose(entry);
@@ -99,10 +128,14 @@ export class RuntimeAttachedSounds {
     const inverse = inverseQuat(actor.rotation);
     rotateVectorRawInto(inverse, at.x + target.position.x - actor.position.x, at.y + target.position.y - actor.position.y,
       at.z + target.position.z - actor.position.z, at);
-    const turn = multiplyQuatsRaw(inverse, target.rotation);
+    const turn = multiplyQuatsRaw(multiplyQuatsRaw(inverse, target.rotation), entry.turn);
     const offset = { x: at.x, y: at.y, z: at.z, qx: turn.x, qy: turn.y, qz: turn.z, qw: turn.w };
     return sameOffset(offset, null) ? null : offset;
   }
+}
+
+function voicePlace(position: Vec3, rotation: Transform["rotation"]): VoiceOffset {
+  return { x: position.x, y: position.y, z: position.z, qx: rotation.x, qy: rotation.y, qz: rotation.z, qw: rotation.w };
 }
 
 function toLocal(frame: Transform, world: Vec3): Vec3 {

@@ -273,6 +273,13 @@ describe("render bone attachment", () => {
     expect(child.getAbsolutePosition().x).toBeCloseTo(12);
     expect(child.getAbsolutePosition().y).toBeCloseTo(2);
     expect(child.getAbsolutePosition().z).toBeCloseTo(0);
+    // A voice on the socket finds the same place, and nowhere on a name the model has not.
+    const bones = attachments.createBonePoses(binding);
+    expect(bones(2, "Grip")).toEqual({ x: expect.closeTo(12, 5), y: expect.closeTo(2, 5), z: expect.closeTo(0, 5), qx: 0, qy: expect.closeTo(Math.SQRT1_2, 5), qz: 0, qw: expect.closeTo(Math.SQRT1_2, 5) });
+    hand.position.y = 5;
+    expect(bones(2, "Grip")!.y).toBeCloseTo(5);
+    expect([bones(2, "Foot"), bones(9, "Grip")]).toEqual([undefined, undefined]);
+    hand.position.y = 2;
     // A bone name still attaches to the bone itself.
     attach("Hand");
     apply();
