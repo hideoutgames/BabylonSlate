@@ -29,9 +29,26 @@ Branch `agent/restart-tools-s14e`, cut from `main` (`f78f036949`). Head: `381cd1
 
 **S2.** The test compiles the same two tools in the other order and expects no button.
 
+## Review of the follow-ups
+
+Two commits on `agent/restart-tools-followups-s15k`. Head: `0f773bd685`. Each has a test that failed first.
+
+| Commit | Point | What it does |
+| --- | --- | --- |
+| `704b7ab648` | B1 | Only an error that would stop Play stops a tool, by the same function (`isBlockingError`) |
+| `0f773bd685` | B2 | The button compares each tool with what it runs now; one that is not running counts as different |
+
+- **B1.** The test's graph has a wire to a missing pin and an execution loop, which is a warning. It fails when every error counts, and when warnings count. This is also the first of the two tests the reviewer missed: what does not count as a failure is what restarts. The page names the rule: "an error that would stop Play".
+- **B2.** While a listed tool waits for its repair, a change of its files also runs the check of Compiler Results, as only that shows a repair that leaves the code as it was. With no tool waiting, looking costs what it did.
+- **A tool kept running:** the button comes when the code that failed compiles as it is. It does not come when the edit is undone, as the tool runs that code already.
+- **The second missed test:** a tool whose parent has errors runs on, and the Output Log names the parent's errors. It passed from the start; it fails when I take the parents out of the rule.
+- **New, look at:** if new code compiles but fails to load, the tools run on as before, and the button comes back after the next change of their files, even one that leaves the new code the same. Before, it stayed away until the code changed again.
+
+Checks at `0f773bd685`: unit tests 24 files, 708 passed; tooling 315 passed; browser specs 2 files, 4 passed (plugins, Code asset); types, ESLint, hygiene and docs build clean. I did not press the button by hand in the editor.
+
 ## Follow-ups
 
-Branch `agent/restart-tools-followups-s15k`, cut from `381cd19c26`. Head: `7afba989d8`. F1 to F3 each have a test that failed first.
+Branch `agent/restart-tools-followups-s15k`, cut from `381cd19c26`. Head then: `7afba989d8`. F1 to F3 each have a test that failed first.
 
 | Commit | Point | What it does |
 | --- | --- | --- |
