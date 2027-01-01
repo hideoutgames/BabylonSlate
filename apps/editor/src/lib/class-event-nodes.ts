@@ -137,18 +137,9 @@ function eventDataPinsFromNode(
   return [];
 }
 
-function callParentNodeId(
-  eventType: string,
-  eventName?: string,
-): string {
-  if (eventType === "flow.event.custom") {
-    const slug = formatEventMemberName(eventName ?? "Custom")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    return `call-parent-custom-${slug || "event"}`;
-  }
-  return `call-parent-${eventType.replace(/\./g, "-")}`;
+/** The id a Call Parent node gets: an engine event's by its type, a custom event's by the id of the parent's event. */
+function callParentNodeId(eventType: string, parentEventId?: string): string {
+  return eventType === "flow.event.custom" ? `call-parent-custom-${parentEventId ?? "event"}` : `call-parent-${eventType.replace(/\./g, "-")}`;
 }
 
 function callParentDisplayTitle(
@@ -170,20 +161,17 @@ function callParentDisplayTitle(
   return `Call ${body || "Event"} Parent`;
 }
 
-/** The event's Call Parent node on the graph: its deterministic id, or any Call Parent of the same event. */
+/** The event's Call Parent node on the graph: of the same engine event, or of the parent's custom event with the same id. */
 function findCallParentNode(
   graph: SerializedGraph,
   eventType: string,
-  eventName?: string,
   parentEventId?: string,
 ): SerializedGraph["nodes"][number] | undefined {
-  const callId = callParentNodeId(eventType, eventName);
   return graph.nodes.find(
     (node) =>
-      node.id === callId ||
-      (node.type === "flow.event.callParent" &&
-        node.data.eventType === eventType &&
-        (eventType !== "flow.event.custom" || node.data.eventId === parentEventId)),
+      node.type === "flow.event.callParent" &&
+      node.data.eventType === eventType &&
+      (eventType !== "flow.event.custom" || node.data.eventId === parentEventId),
   );
 }
 
@@ -212,8 +200,8 @@ export function ensureCallParentForEvent(
   const eventNode = graph.nodes.find((node) => node.id === options.eventNodeId);
   if (!eventNode) return graph;
 
-  const callId = callParentNodeId(options.eventType, options.eventName);
-  const existingCall = findCallParentNode(graph, options.eventType, options.eventName, options.parentEventId);
+  const callId = callParentNodeId(options.eventType, options.parentEventId);
+  const existingCall = findCallParentNode(graph, options.eventType, options.parentEventId);
   const pins = (options.pins ?? eventDataPinsFromNode(graph, options.eventNodeId)).filter(
     (pin) => pin.typeId !== "exec" && pin.direction !== "in",
   );
@@ -369,7 +357,7 @@ export function superNodeAvailability(
 ): "add" | "present" | null {
   const target = superNodeTarget(graph, eventNodeId, options);
   if (!target) return null;
-  return findCallParentNode(graph, target.eventType, target.eventName, target.parentEventId) ? "present" : "add";
+  return findCallParentNode(graph, target.eventType, target.parentEventId) ? "present" : "add";
 }
 
 /** Whether two nodes' estimated boxes overlap. */
@@ -397,9 +385,9 @@ export function addSuperNode(
   options: ClassEventOptions,
 ): { graph: SerializedGraph; callNodeId: string } | null {
   const target = superNodeTarget(graph, eventNodeId, options);
-  if (!target || findCallParentNode(graph, target.eventType, target.eventName, target.parentEventId)) return null;
+  if (!target || findCallParentNode(graph, target.eventType, target.parentEventId)) return null;
   const next = ensureCallParentForEvent(graph, { eventNodeId, ...target });
-  const call = findCallParentNode(next, target.eventType, target.eventName, target.parentEventId);
+  const call = findCallParentNode(next, target.eventType, target.parentEventId);
   if (!call) return null;
   const others = next.nodes.filter((node) => node.id !== call.id);
   let placed = call;

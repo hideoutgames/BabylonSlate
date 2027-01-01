@@ -304,7 +304,7 @@ describe("addClassMember", () => {
       });
     }
     const next = removeClassMember(graph, "evt-1");
-    expect(next.nodes.map((node) => node.id)).toEqual(["evt-2", "call-parent-custom-on-land"]);
+    expect(next.nodes.map((node) => node.id)).toEqual(["evt-2", "call-parent-custom-base-land"]);
     expect(next.edges.map((edge) => edge.source)).toEqual(["evt-2"]);
   });
 

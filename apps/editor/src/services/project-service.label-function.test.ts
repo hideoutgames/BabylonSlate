@@ -10,11 +10,7 @@ import type { ProjectService } from "./project-service";
  * started anew, whose modules remember nothing of the other's.
  */
 const labels = vi.hoisted(() => ({ word: "" }));
-vi.mock("@haptic/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@haptic/core")>();
-  const switched = (format: (key: string) => string) => (key: string) => labels.word ? `${labels.word} ${format(key)}` : format(key);
-  return { ...actual, formatMemberName: switched(actual.formatMemberName), humanizePropertyLabel: switched(actual.humanizePropertyLabel) };
-});
+vi.mock("@haptic/core", async (original) => (await import("../testing/label-switch")).withLabelSwitch(await original(), labels));
 
 const FIGHTER = `export default class Fighter extends Actor {
   maxHP = 100;

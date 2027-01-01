@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SerializedGraph } from "@haptic/core";
 import { addSuperNode, superNodeAvailability } from "./class-event-nodes";
+
+const labels = vi.hoisted(() => ({ word: "" }));
+vi.mock("@haptic/core", async (original) => (await import("../testing/label-switch")).withLabelSwitch(await original(), labels));
+afterEach(() => { labels.word = ""; });
 
 type GraphNode = SerializedGraph["nodes"][number];
 
@@ -33,6 +37,26 @@ const heroOptions = {
 };
 
 describe("Add Super Node", () => {
+  it("gives each override its own Call Parent by the event's id, whatever alphabet its name has and however it is shown", () => {
+    const events = [{ id: "evt-jump", name: "Прыжок" }, { id: "evt-hit", name: "Удар" }];
+    const options = { ...heroOptions, parentGraphs: { BaseHero: { nodes: [], edges: [], members: events.map((event) => ({ ...event, kind: "event" as const, pins: [] })) } } };
+    let graph: SerializedGraph = {
+      nodes: events.map(({ id, name }, row) => node(`own-${id}`, "flow.event.custom", 80, 80 + row * 300, { name, eventQualifier: "Inherited", eventId: id })), edges: [],
+    };
+    for (const { id } of events) {
+      expect(superNodeAvailability(graph, `own-${id}`, options)).toBe("add");
+      graph = addSuperNode(graph, `own-${id}`, options)!.graph;
+    }
+    const calls = graph.nodes.filter((entry) => entry.type === "flow.event.callParent");
+    expect(calls.map((entry) => entry.data.eventId)).toEqual(["evt-jump", "evt-hit"]);
+    expect(new Set(calls.map((entry) => entry.id)).size).toBe(2);
+    labels.word = "Shown";
+    for (const { id } of events) expect(superNodeAvailability(graph, `own-${id}`, options)).toBe("present");
+    // The node an event gets does not follow the label either.
+    const again = addSuperNode({ nodes: [graph.nodes[0]!], edges: [] }, "own-evt-jump", options)!;
+    expect(again.callNodeId).toBe(calls[0]!.id);
+  });
+
   it("adds a native event's Call Parent beside it, wired from the event, calling the parent Class", () => {
     const graph: SerializedGraph = { nodes: [beginPlay], edges: [] };
     expect(superNodeAvailability(graph, "begin", heroOptions)).toBe("add");
