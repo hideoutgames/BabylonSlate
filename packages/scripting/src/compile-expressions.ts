@@ -24,7 +24,6 @@ import {
   cowCopied,
   cowShared,
   emitBody,
-  emptyMapSentinel,
   loopCheck,
   memoExpression,
   memoResultExpression,
@@ -100,7 +99,7 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
   return lit;
 }
 
-/** What an unwired data input of `node` reads: its stored, catalog or type default, a new value for a Structure. */
+/** What an unwired data input of `node` reads: its stored, catalog or type default. */
 function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
   const { type } = dataPin;
   return disconnectedPinLiteral(
@@ -109,7 +108,6 @@ function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string
     s.options.registry,
     type.kind === "structRef" && type.guid !== "engine:TagContainer" ? () => pooledTypeDefault(s, type) : undefined,
     (literal) => poolFrozenConstant(s, literal),
-    () => emptyMapSentinel(s),
     !s.hasExecuteScript,
   );
 }

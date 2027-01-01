@@ -655,26 +655,30 @@ export function beginEntry(s: CodegenState): void {
 }
 
 /**
- * Deduplicates an immutable value literal at module scope (`Object.freeze(...)`),
- * returning the hoisted `var` identifier so entry points allocate nothing per call.
+ * Makes a value unchangeable all the way down: every object and array in it is frozen, and a Map, which cannot be, refuses
+ * its changes. Nodes copy a container before they change it and Code gets a copy, so only a script's own code meets this.
+ */
+const FIXED_HELPER =
+  'var __fixed=(v)=>{if(v===null||typeof v!=="object"||Object.isFrozen(v))return v;' +
+  'if(v instanceof Map){const no=()=>{throw new TypeError("This Map is a default value, which every use of it shares. Change a copy: new Map(map).");};' +
+  'for(const e of v)e.forEach((x)=>__fixed(x));for(const k of ["set","delete","clear"])Object.defineProperty(v,k,{value:no});}' +
+  'else for(const x of Object.values(v))__fixed(x);return Object.freeze(v);};';
+
+/** Whether a literal holds an object, array or Map inside another, so freezing the outer one is not enough. */
+const NESTED_LITERAL = /^.[^]*[[{(]/;
+
+/**
+ * A value the module makes once, whose uses share it and nobody can change, so entry points allocate nothing per call:
+ * the hoisted `var` that holds it.
  */
 export function poolFrozenConstant(s: CodegenState, literal: string): string {
   const existing = s.constPool.get(literal);
   if (existing) return existing;
   const name = `__c_${identifierSafe(s.graph.id)}_${s.constPool.size}`;
   s.constPool.set(literal, name);
-  s.hoisted.push({ nodeId: "", source: `var ${name} = Object.freeze(${literal});` });
-  return name;
-}
-
-/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteScript). */
-export function emptyMapSentinel(s: CodegenState): string {
-  const key = "__EMPTY_MAP_SENTINEL__";
-  const existing = s.constPool.get(key);
-  if (existing) return existing;
-  const name = `__c_${identifierSafe(s.graph.id)}_${s.constPool.size}`;
-  s.constPool.set(key, name);
-  s.hoisted.push({ nodeId: "", source: `var ${name} = new Map();` });
+  const nested = NESTED_LITERAL.test(literal);
+  if (nested && !s.hoisted.some((chunk) => chunk.source === FIXED_HELPER)) s.hoisted.push({ nodeId: "", source: FIXED_HELPER });
+  s.hoisted.push({ nodeId: "", source: `var ${name} = ${nested ? "__fixed" : "Object.freeze"}(${literal});` });
   return name;
 }
 
@@ -691,15 +695,14 @@ export function typeDefault(s: CodegenState, type: PinType): string {
   return `${name}()`;
 }
 
-/** `typeDefault` as a value the module makes once, for an output slot: Execute Script could change a shared one, so its graph gets a new one. */
+/** `typeDefault` as a value the module makes once, for an unwired input or an output slot; a graph with Execute Script gets a new one each time, which its bodies may change. */
 export function pooledTypeDefault(s: CodegenState, type: PinType): string {
   if (type.kind === "enumRef") return typeDefault(s, type);
   if (type.kind === "structRef" && type.guid !== "engine:TagContainer") {
     if (s.hasExecuteScript) return typeDefault(s, type);
-    const frozen = typeDefaultLiteral(type, s.options.typeSchemas, true);
-    return poolFrozenConstant(s, /^Object\.freeze\((.*)\)$/s.exec(frozen)?.[1] ?? frozen);
+    return poolFrozenConstant(s, typeDefaultLiteral(type, s.options.typeSchemas));
   }
-  return pooledDefaultValueLiteral(type, (literal) => poolFrozenConstant(s, literal), () => emptyMapSentinel(s), !s.hasExecuteScript);
+  return pooledDefaultValueLiteral(type, (literal) => poolFrozenConstant(s, literal), !s.hasExecuteScript);
 }
 
 /** Allocates a per-entry scalar temporary name (`__u0`, …), declared only when referenced. */
