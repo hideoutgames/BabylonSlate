@@ -63,6 +63,8 @@ const ROWS: Row[] = [
   ["Two Sided Sign outside, mirrored", one("input.twoSidedSign", {}, [-1, 1], "sign", { scale: [-1, 1, 1] }), [1, 1, 1]],
   ["Object Orientation", one("input.objectOrientation", {}, [-1, 1], "up", { rotation: [turned, 0, 0], scale: [1, 3, 1], position: [0, 4, 0] }), [0, Math.cos(turned), Math.sin(turned)]],
   ["Object Scale", one("input.objectScale", {}, [0, 4], "scale", { rotation: [turned, 0.4, 0], scale: [1, 3, 2] }), [1, 3, 2]],
+  ["Object Orientation of a Model", { ...one("input.objectOrientation", {}, [-1, 1], "up", { rotation: [turned, 0, 0], scale: [1, 3, 1] }), model: true }, [0, Math.cos(turned), Math.sin(turned)]],
+  ["Object Scale of a Model", { ...one("input.objectScale", {}, [0, 4], "scale", { rotation: [turned, 0.4, 0], scale: [1, 3, 2] }), model: true }, [1, 3, 2]],
   // The camera looks along +Z at a plane that faces it: the view comes straight back.
   ["Reflection Vector", one("input.reflectionVector", {}, [-1, 1], "direction"), [0, 0, -1]],
   ["Reflection Vector off a tilted plane", one("input.reflectionVector", {}, [-1, 1], "direction", { rotation: [turned, 0, 0] }), [0, Math.sin(2 * turned), -Math.cos(2 * turned)]],

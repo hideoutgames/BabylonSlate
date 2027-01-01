@@ -12,6 +12,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { compileMaterialPlan } from "@haptic/render";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import "@haptic/render/babylon-registrations";
 
 const SIZE = 32;
@@ -24,6 +25,8 @@ export interface MaterialValueCase {
   range: readonly [low: number, high: number];
   /** The plane drawn, facing the camera unless turned (radians). */
   mesh?: { scale?: [number, number, number]; rotation?: [number, number, number]; position?: [number, number, number] };
+  /** The plane is the mesh of an imported Model: under its Import Scale, turned a quarter about Z and scaled by its file. */
+  model?: boolean;
 }
 
 export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]): Promise<number[][]> {
@@ -40,7 +43,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     camera.orthoRight = camera.orthoTop = 10;
     scene.activeCamera = camera;
     const read: number[][] = [];
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {} } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model } of cases) {
       const doc = createDefaultMaterialDocument("Value");
       doc.shadingModel = "unlit";
       doc.twoSided = true;
@@ -63,9 +66,18 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       const problems = await compiled.ready;
       if (problems.length) throw new Error(JSON.stringify(problems));
       const plane = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
-      plane.scaling.fromArray(scale);
-      plane.rotation.fromArray(rotation);
-      plane.position.fromArray(position);
+      const component = model ? new TransformNode("component", scene) : plane;
+      component.scaling.fromArray(scale);
+      component.rotation.fromArray(rotation);
+      component.position.fromArray(position);
+      if (model) {
+        const importScale = new TransformNode("__importScale", scene);
+        importScale.parent = component;
+        importScale.scaling.setAll(100);
+        plane.parent = importScale;
+        plane.rotation.z = Math.PI / 2;
+        plane.scaling.set(0.5, 0.25, 0.5);
+      }
       plane.material = compiled.material;
       const deadline = performance.now() + 30_000;
       for (let settled = 0; settled < 2;) {
@@ -84,7 +96,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         const encoded = byte / 255;
         return low + (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * (high - low);
       }));
-      plane.dispose();
+      component.dispose();
       compiled.dispose();
     }
     return read;

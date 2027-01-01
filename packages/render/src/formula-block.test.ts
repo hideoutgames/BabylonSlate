@@ -1,9 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Effect } from "@babylonjs/core/Materials/effect";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, materialPinDefaultPropertyKey, type MaterialDomain } from "@haptic/shader-graph";
 import { CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, type Formula } from "./formula-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { setMeshFileMatrix } from "./mesh-file-axes";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 
 const dispose: Array<() => void> = [];
@@ -121,5 +125,28 @@ describe("nodes of one formula", () => {
     }
     const material = await compile("input.twoSidedSign", "surface", "sign");
     expect(material.attachedBlocks.some((entry) => entry instanceof TwoSidedSignBlock)).toBe(true);
+  });
+
+  it("gives each mesh of a frozen Material its own file's axes", async () => {
+    const material = await compile("input.objectScale", "surface", "scale"), scene = material.getScene();
+    const meshes = ["one", "two"].map((name) => {
+      const mesh = MeshBuilder.CreateBox(name, {}, scene);
+      mesh.material = material;
+      setMeshFileMatrix(mesh, Matrix.Scaling(name === "one" ? 100 : 50, 1, 1));
+      return mesh;
+    });
+    for (const mesh of meshes) {
+      await material.forceCompilationAsync(mesh);
+      expect(material.isReadyForSubMesh(mesh, mesh.subMeshes![0]!)).toBe(true);
+    }
+    scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+    material.freeze();
+    const bound = new Map<string, Matrix>(), setMatrix = vi.spyOn(Effect.prototype, "setMatrix").mockImplementation(function (this: Effect, name, matrix) { bound.set(name, matrix as Matrix); return this; });
+    const axes = meshes.map((mesh) => {
+      material.bindForSubMesh(mesh.computeWorldMatrix(true), mesh, mesh.subMeshes![0]!);
+      return [...bound].find(([name]) => name.startsWith("hapticFileAxes"))?.[1].m[0]?.toFixed(3);
+    });
+    setMatrix.mockRestore();
+    expect(axes).toEqual(["0.010", "0.020"]);
   });
 });
