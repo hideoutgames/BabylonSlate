@@ -1,5 +1,4 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
-import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
@@ -196,9 +195,8 @@ interface SpriteBatch {
   copy: boolean;
   /** Of a copy, each row's `Layer.written` when it was copied. */
   readonly copied: number[];
-  /** Of a copy, the batch its sprites are in, whose bounds its mesh shares, and what it had of its own. */
+  /** Of a copy, the batch its sprites are in, whose bounds it has too. */
   source: SpriteBatch | null;
-  ownBounds: BoundingInfo | null;
   /** While a plan takes its copies: the last plan's of this batch, and the next of the list a copy is in. */
   firstCopy: SpriteBatch | null;
   nextCopy: SpriteBatch | null;
@@ -248,6 +246,11 @@ interface Layer extends BaseSpriteLayerState<SpriteBatch> {
 
 /** White and unflipped: a sprite draws as without a look. */
 const DEFAULT_LOOK: SpriteLook = Object.freeze({ tint: [1, 1, 1, 1], flipX: false, flipY: false }) as SpriteLook;
+
+function sameBounds(a: SpriteBounds, b: SpriteBounds): boolean {
+  for (let index = 0; index < 6; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
 
 const batchingEnabledScenes = new WeakSet<Scene>();
 const batchers = new WeakMap<Scene, WorldSpriteBatcher>();
@@ -1219,9 +1222,8 @@ export class WorldSpriteBatcher {
   }
 
   /**
-   * A copy for sprites of `source`, its own of the last plan if it had one. It shares the batch's bounds: their middle tells
-   * which Reflection Probe lights a mesh, and a cover looks as its batch does beside the cut. A mesh that changes its probe
-   * has every mesh of the Scene asked anew whether it is ready.
+   * A copy for sprites of `source`, its own of the last plan if it had one: a mesh that changes the Reflection Probe it is
+   * lit by has every mesh of the Scene asked anew whether it is ready.
    */
   private takeCopy(source: SpriteBatch): SpriteBatch {
     let copy = source.firstCopy;
@@ -1232,11 +1234,11 @@ export class WorldSpriteBatcher {
       else {
         copy = this.acquireBatch(source.mirrored);
         copy.copy = true;
-        copy.ownBounds = copy.mesh.getBoundingInfo();
+        // What its mesh has is of another use.
+        copy.boundsChanged = true;
         this.activeBatchCount += 1;
       }
       copy.source = source;
-      copy.mesh.setBoundingInfo(source.mesh.getBoundingInfo());
     }
     copy.nextCopy = null;
     this.copies[this.copiesTaken++] = copy;
@@ -1267,6 +1269,14 @@ export class WorldSpriteBatcher {
       batch.copied[slot] = layer.written;
       this.writeInstance(batch, slot, layer, MASK_ALL);
     }
+    // The middle of a mesh's bounds tells which Reflection Probe lights it, and a cover looks as its batch does beside the
+    // cut. Values, not the batch's own object: Babylon rebuilds a mesh's bounds from its rows as the mesh moves.
+    const { bounds } = batch.source!;
+    if (batch.boundsChanged || !sameBounds(batch.bounds, bounds)) {
+      batch.bounds.set(bounds);
+      batch.boundsChanged = true;
+      this.queueBatch(batch);
+    }
     return batch;
   }
 
@@ -1276,8 +1286,7 @@ export class WorldSpriteBatcher {
   }
 
   private dropCopy(batch: SpriteBatch): void {
-    batch.mesh.setBoundingInfo(batch.ownBounds!);
-    batch.source = batch.ownBounds = null;
+    batch.source = null;
     this.activeBatchCount -= 1;
     this.recycleBatch(batch);
   }
@@ -1455,7 +1464,6 @@ export class WorldSpriteBatcher {
       copy: false,
       copied: [],
       source: null,
-      ownBounds: null,
       firstCopy: null,
       nextCopy: null,
       covering: 0,
@@ -1650,9 +1658,7 @@ export class WorldSpriteBatcher {
       }
     }
     if (mesh.thinInstanceCount !== batch.count) mesh.thinInstanceCount = batch.count;
-    // A copy is in no pass's list: it is never culled, and stays hidden.
-    if (batch.copy) return;
-    if (batch.boundsStale) {
+    if (batch.boundsStale && !batch.copy) {
       batch.boundsStale = false;
       batch.boundsChanged = true;
       const bounds = batch.bounds;
@@ -1663,13 +1669,15 @@ export class WorldSpriteBatcher {
       batch.boundsChanged = false;
       this.applyBounds(batch);
     }
+    // A copy is in no pass's list: it is never culled, and stays hidden.
+    if (batch.copy) return;
     if (!mesh.isEnabled()) mesh.setEnabled(true);
     if (!mesh.isVisible) mesh.isVisible = true;
   }
 
   private applyBounds(batch: SpriteBatch): void {
     const mesh = batch.mesh;
-    if (!batch.bucket) {
+    if (!batch.bucket && !batch.copy) {
       // Alone, the bounds its quad would have drawn one by one: the transparent queue sorts by their centre.
       const layer = batch.members[0]!;
       const left = Math.fround(-layer.pivotX * layer.width);
