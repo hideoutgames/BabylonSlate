@@ -239,10 +239,11 @@ function validateStructural(
     const target = findNode(graph, edge.targetNodeId);
     if (!source || !target) continue;
     // Warn only on unconditional synchronous paths. Branches and stateful
-    // flow controls may exit; latent actions yield to the runtime.
-    const definition = registry?.get(source.typeId);
-    if (definition?.latent || definition?.structuredFlow || source.properties.async === true ||
-      source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out").length !== 1 ||
+    // flow controls may exit; latent actions yield to the runtime, but not through the output that runs at once beside
+    // the one that waits (Out of a Tween or a Move to).
+    const definition = registry?.get(source.typeId), atOnce = definition?.latentOutput !== undefined && edge.sourcePinId !== definition.latentOutput;
+    if ((definition?.latent && !atOnce) || definition?.structuredFlow || source.properties.async === true ||
+      (!atOnce && source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out").length !== 1) ||
       source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "in").length > 1) continue;
     if (findPin(source, edge.sourcePinId)?.kind === "exec" &&
       findPin(target, edge.targetPinId)?.kind === "exec") {
