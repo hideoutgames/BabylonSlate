@@ -38,6 +38,12 @@ A link leads one way. **Portal 1** can link to **Portal 2** while Portal 2 links
 
 A link to a Portal that is disabled or destroyed leads nowhere: the surface is black and nothing goes through, until that Portal is enabled again or a script links another.
 
+### Into a streamed scene
+
+A Portal can lead into a [streamed scene](../scenes/streaming.md#through-portals) that loads by itself. Turn on **Auto Load** on its Scene Streaming actor and place the other Portal inside that actor's box. The scene then loads while this Portal is in view, within its **Max View Distance**, or the player is near it. Until it has loaded, the Portal is closed: it shows its last image, or black before the first one, and nothing goes through. The game never waits for it.
+
+### Self
+
 With **Self**, a Portal shows its own surroundings turned half round, and whoever walks in walks back out of it. It is no mirror: left and right are not swapped.
 
 ### Sizes

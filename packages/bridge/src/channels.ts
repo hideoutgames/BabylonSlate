@@ -618,7 +618,13 @@ export type ControlMessage =
    * camera Play draws the world through. `serial` is the newest watch the renderer had taken when it measured, so a
    * recycled watch id reads nothing until a report covers it. Sent only when a bit or the serial changed.
    */
-  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number };
+  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number }
+  /**
+   * Main → worker: the `streamed` Portals of `portalLinks` that Play's view sees, also through other Portals, whether or
+   * not their Scene is there, with a measure of how large each is in the picture (the power of two nearest its pixels).
+   * Sent only when it changes.
+   */
+  | { type: "portalsInView"; portals: Array<[key: string, size: number]> };
 
 export type DebugColliderPrimitive = {
   id: string;
@@ -830,8 +836,12 @@ export type CommandMessage =
    * children attach, or null when its probe is off (back to Arm Length).
    */
   | { type: "springArmProbe"; frameId: number; arms: Array<{ slotId: number; componentId: string; length: number | null }> }
-  /** Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. Sent when it changes. */
-  | { type: "portalLinks"; links: Array<[key: string, link: string | null]> }
+  /**
+   * Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. `streamed` has those that lead
+   * into a Scene with Auto Load, and whether that is there: until then the Portal is closed and shows its last image.
+   * Left out without any. Sent when either changes, and anew with each main Scene.
+   */
+  | { type: "portalLinks"; links: Array<[key: string, link: string | null]>; streamed?: Array<[key: string, ready: boolean]> }
   /**
    * The actors that may reach through an opening (`near`), and always the one the game's camera belongs to (`view`): its
    * slot, the middle of its collision in its own axes, and the slots of it and what is attached to it.

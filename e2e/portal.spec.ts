@@ -1,16 +1,16 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { decodeAssetDocument, encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { readHassetHeader } from "../packages/assets/src/hasset";
-import { MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
+import { createDefaultMigrationRegistry, MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import {
-  createActor, createMeshComponent, eulerDegreesToQuaternion, identitySerializedTransform, MAIN_SCENE_FILE, parseMirrorProperties, parsePortalProperties, PROJECT_FILE,
+  createActor, createDefaultScene, createMeshComponent, createSceneStreamingActor, eulerDegreesToQuaternion, identitySerializedTransform, MAIN_SCENE_FILE, parseMirrorProperties, parsePortalProperties, PROJECT_FILE,
   type SerializedActor, type SerializedScene,
 } from "../packages/core/src/index";
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -369,3 +369,41 @@ test("a Portal Material's World Position and Fresnel hold on a turned opening, t
   await measure("near", near, eye, add(near.position, turn(near.rotation, [0, 1, 500])), [-1.5, -0.7, 0, 0.7, 1.5].flatMap((x) => [[x, 0.3], [x, -0.4]] as const), same, eye, 0.2);
   expect(errors).toEqual([]);
 });
+
+const ROOM = "00000000-0000-4000-8000-000000000058";
+for (const host of ["Play", "a Preview Build"] as const) {
+  test(`a Portal in view brings the Scene behind it by Auto Load in ${host}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = collectErrors(page);
+    const files = await projectWith((camera) => {
+      camera.transform = placed([0, 200, -500]);
+      const streaming = createSceneStreamingActor("room", ROOM, "Room", placed([9000, 0, 0]));
+      // 4 m from the Portal and 90 m from the room: only the view asks for it.
+      Object.assign(streaming.components[0]!.properties, { autoLoad: true, boundsSize: [1000, 1000, 2000], loadDistance: 100, unloadDistance: 100 });
+      return [camera, portal("door", "Door", [0, 200, 0], [0, 0, 0], "exit"), portal("exit", "Exit", [9000, 200, 0], [0, 0, 0], null), streaming];
+    });
+    const room = createDefaultScene();
+    Object.assign(room, { name: "Room", actors: [cube("red", "Red Wall", [0, 200, -700], [1200, 1200, 20], "Red")] });
+    room.settings.defaultCameraActorId = null;
+    files.set("assets/Room.scene.hasset", await encodeAssetDocument({
+      guid: ROOM, type: "Scene", name: "Room", version: createDefaultMigrationRegistry().currentVersion("Scene"), payload: room as unknown as Record<string, unknown>,
+    }, { dependencies: [materialGuid("Red")] }));
+    const main = await decodeAssetDocument(files.get(MAIN_SCENE_FILE)!);
+    files.set(MAIN_SCENE_FILE, await encodeAssetDocument(main, { dependencies: [...readHassetHeader(files.get(MAIN_SCENE_FILE)!).dependencies, ROOM] }));
+    await openMinimalTestProject(page, files);
+    await openMainScene(page);
+    let canvas = page.getByTestId("play-canvas");
+    if (host === "Play") {
+      await clickPlayAndWaitForOverlay(page);
+      await waitForPlayLoaded(page);
+    } else {
+      await page.getByTestId("debug-menu").click();
+      await page.getByTestId("preview-build-toggle").click();
+      await page.getByTestId("play-preview").click();
+      await waitForPreviewBuildBoot(page);
+      canvas = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
+    }
+    await expectThrough(canvas, "Red", "room");
+    expect(errors).toEqual([]);
+  });
+}

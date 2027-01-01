@@ -2081,7 +2081,10 @@ function initializeEngine(
     return camera && camera.name !== PLAY_FREE_CAM_NAME ? camera : null;
   }) : null;
   // Portals move the drawn camera last, past its shake, and first among the observers that ask what it sees.
-  const playPortals = options.playMode ? new PlayPortals(scene, binding, snapshots, () => worldShake?.apply()) : null;
+  const playPortals = options.playMode ? new PlayPortals(scene, binding, snapshots, () => worldShake?.apply(), options.onPortalsInView && {
+    // What a free camera flies past brings no Scene.
+    counts: (camera) => camera.name !== PLAY_FREE_CAM_NAME, report: options.onPortalsInView,
+  }) : null;
   // Every orthographic 2D view (the editor's 2D camera, the Layer Camera, a 2D Scene's orthographic camera actor) draws
   // with its near and far planes fitted to the Scene's content, so no Z-Order is clipped. Added after the shake's, so
   // the fit holds the view as this draw shakes it, and before the drawn view's report, which carries the fitted planes.

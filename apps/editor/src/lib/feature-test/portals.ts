@@ -16,10 +16,11 @@ import { m } from "./layout";
  * ever, and a Portal whose script closes, opens and links it anew with every Portal node.
  *
  * Rooms Two and Three each stream in a column with Auto Load: it arrives as the character comes into the room, and goes
- * once it has left.
+ * once it has left. In Room Two a Portal on the side wall leads into an alcove that is no more than its exit until it streams in, while
+ * that Portal is in view or the character near it.
  */
 const PORTAL_SCENE = "FT_Portals";
-const COLUMN_SCENE = "FT_PortalColumn";
+const COLUMN_SCENE = "FT_PortalColumn", ALCOVE_SCENE = "FT_PortalAlcove";
 const FOLDER = "Portals";
 /** Metres between the rooms' middles, and a room's width, depth and height. */
 const ROOM_SPACING = 30, ROOM_WIDTH = 14, ROOM_DEPTH = 9, ROOM_HEIGHT = 4;
@@ -255,20 +256,21 @@ async function saveSwitch(ctx: FeatureTestContext): Promise<{ classId: string; c
   return { classId: ref.classId, components };
 }
 
-/** `FT_PortalColumn`: one column that says so when it arrives. */
-async function saveColumn(ctx: FeatureTestContext, materialGuid: string): Promise<string> {
+/** A Scene to stream in: a column that says so when it arrives, and what stands around it. */
+async function saveArrival(ctx: FeatureTestContext, name: string, className: string, materialGuid: string, position: Vec3, around: readonly SerializedActor[] = []): Promise<string> {
   const components = [meshComp("prefab-mesh", "cylinder", { collision: "simple", materialGuid })];
-  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PortalArrival", parentClass: "Actor", graph: classGraph({
+  const ref = await ctx.saveClass({ folder: FOLDER, name: className, parentClass: "Actor", graph: classGraph({
     components,
-    nodes: [gNode("begin", "flow.event.beginPlay", 0, 0), printString("arrived", 280, 0, "FT_PortalColumn arrived by Auto Load")],
+    nodes: [gNode("begin", "flow.event.beginPlay", 0, 0), printString("arrived", 280, 0, `${name} arrived by Auto Load`)],
     edges: [gExec("begin", "arrived")],
   }) });
   const scene = createDefaultScene("3d");
-  scene.name = COLUMN_SCENE;
+  scene.name = name;
   scene.actors = [];
   scene.settings.defaultCameraActorId = null;
-  ctx.addActor(actor("ft-portal-column", "Column", tfm([0, 1.5, 0], { scale: [0.8, 2, 0.8] }), instanceComponents("ft-portal-column", components), { classId: ref.classId }), { scene });
-  return (await ctx.addSceneDocument({ kind: "scene", folder: "Scenes", name: COLUMN_SCENE, content: scene, order: SCENE_SAVE_ORDER.subScene })).guid;
+  for (const entry of around) ctx.addActor(entry, { scene });
+  ctx.addActor(actor("ft-portal-column", "Column", tfm(position, { scale: [0.8, 2, 0.8] }), instanceComponents("ft-portal-column", components), { classId: ref.classId }), { scene });
+  return (await ctx.addSceneDocument({ kind: "scene", folder: "Scenes", name, content: scene, order: SCENE_SAVE_ORDER.subScene })).guid;
 }
 
 export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<void> {
@@ -315,13 +317,21 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
   add(actor("ft-portal-switch", "Switched Portal", tfm([middle(0) + 4, half, -0.02]), instanceComponents("ft-portal-switch", toggled.components), {
     classId: toggled.classId, variables: { [SWITCH_VAR.first]: linkTo("ft-portal-two"), [SWITCH_VAR.second]: linkTo("ft-portal-three") },
   }));
-  const column = await saveColumn(ctx, colors.torso!);
+  const column = await saveArrival(ctx, COLUMN_SCENE, "FT_PortalArrival", colors.torso!, [0, 1.5, 0]);
   for (const [index, name] of [[1, "two"], [2, "three"]] as const) {
     const streaming = createSceneStreamingActor(`ft-portal-stream-${name}`, column, COLUMN_SCENE, tfm([middle(index) - 5.5, 0, -7.5]));
     // The rooms are 30 m apart: only the one the character is in is near enough.
     Object.assign(streaming.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(1.5), 0], boundsSize: [m(1), m(3), m(1)], loadDistance: m(12), unloadDistance: m(16), unloadDelay: 1 });
     add({ ...streaming, name: `Column Stream ${name === "two" ? "Two" : "Three"}` });
   }
+  // Only the exit stands there until the alcove around it streams in.
+  const alcove = middle(-1), alcoveScene = await saveArrival(ctx, ALCOVE_SCENE, "FT_PortalAlcoveArrival", colors.FT_PortalRoomOne!, [0, 1.5, -5],
+    room("ft-portal-alcove-room", "Alcove", 0, colors.FT_PortalRoomTwo!));
+  add(portal("ft-portal-alcove", "Alcove Portal", [middle(1) - ROOM_WIDTH / 2 + 0.02, half, -3.5], "ft-portal-alcove-exit", { rotationDeg: [0, -90, 0] }));
+  add(portal("ft-portal-alcove-exit", "Alcove Exit", [alcove, half, 0], "ft-portal-alcove"));
+  const alcoveStream = createSceneStreamingActor("ft-portal-stream-alcove", alcoveScene, ALCOVE_SCENE, tfm([alcove, 0, 0]));
+  Object.assign(alcoveStream.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(ROOM_HEIGHT / 2), m(-ROOM_DEPTH / 2)], boundsSize: [m(ROOM_WIDTH + 1), m(ROOM_HEIGHT + 1), m(ROOM_DEPTH + 1)], loadDistance: m(8), unloadDistance: m(10), unloadDelay: 1 });
+  add({ ...alcoveStream, name: "Alcove Stream" });
   add(actor("ft-portal-walker", "Portal Walker", tfm([middle(0), 0.95, -5]), instanceComponents("ft-portal-walker", walker.components), { classId: walker.classId }));
   scene.settings.defaultCameraActorId = "ft-portal-walker";
 

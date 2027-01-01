@@ -17,11 +17,11 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 | Setting | Description |
 | --- | --- |
 | Target Scene | The Scene to stream. Pick a Scene asset. |
-| Auto Load | Loads the Scene while the player is near its bounds, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
+| Auto Load | Loads the Scene while the player is near its bounds or a Portal that leads into it, or sees such a Portal, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
 | Bounds Center | The middle of the space the streamed Scene takes up, in centimetres from its origin. Default 0, 0, 0. |
 | Bounds Size | The size of that space, in centimetres. The Transform and the actor's scale apply to it. Default 1000, 1000, 1000. |
-| Load Distance | How near the bounds the player is when the Scene loads, in centimetres. Default 2000. |
-| Unload Distance | How far from the bounds a loaded Scene is kept, in centimetres. Less than Load Distance counts as that. Default 3000. |
+| Load Distance | How near the bounds, or a Portal that leads into them, the player is when the Scene loads, in centimetres. Default 2000. |
+| Unload Distance | How far from the bounds and such Portals a loaded Scene is kept, in centimetres. Less than Load Distance counts as that. Default 3000. |
 | Unload Delay | Seconds of game time the Scene stays once the player is farther than that. Default 10. |
 | Transform | Position, rotation and scale of the streamed Scene's origin, relative to the actor. |
 

@@ -560,6 +560,8 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
+    present: (actor) => rt.streams.actorReady(actor),
+    scenes: () => rt.autoStreams.portalScenes(),
     streamedBy: (actor) => rt.streams.actorInstance(actor)?.actor,
     carry: (actor, map, parent, turnsVelocity) => {
       const physics = rt.physics.forActor(actor);

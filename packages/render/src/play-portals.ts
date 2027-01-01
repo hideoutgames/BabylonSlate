@@ -8,7 +8,7 @@ import {
   mapPortalPoint, mapPortalRotation, portalDistance, portalPath, quatRotateVector, type PortalMap, type Vec3,
 } from "@haptic/core";
 import { PortalTravelerCopies } from "./portal-traveler-copies";
-import { scenePortalOpenings, setPortalLinks } from "./portals";
+import { scenePortalOpenings, setPortalLinks, setPortalSightReporter, type PortalSightReporter } from "./portals";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 import { possessedCameraOf } from "./snapshot-illumination";
 import { carrySpringArmLag } from "./snapshot-spring-arms";
@@ -43,12 +43,16 @@ export class PlayPortals {
   private readonly trail = new Map<string, string>();
   private saved: SavedCamera | null = null;
 
-  /** `beforeCamera` finishes the game camera's own pose for the draw (its shake) before portals move it. */
-  constructor(scene: Scene, binding: SnapshotSceneBinding, snapshots: SnapshotSampler, beforeCamera: () => void) {
+  /**
+   * `beforeCamera` finishes the game camera's own pose for the draw (its shake) before portals move it; `sight` hears
+   * which portals into streamed Scenes the view sees.
+   */
+  constructor(scene: Scene, binding: SnapshotSceneBinding, snapshots: SnapshotSampler, beforeCamera: () => void, sight?: PortalSightReporter) {
     this.scene = scene;
     this.binding = binding;
     this.snapshots = snapshots;
     this.copies = new PortalTravelerCopies(scene, binding);
+    if (sight) setPortalSightReporter(scene, sight);
     // First, so everything that asks what the camera sees this frame (captures, occlusion) asks from where it is drawn.
     this.before = scene.onBeforeRenderObservable.add(() => {
       this.copies.update();
@@ -60,7 +64,7 @@ export class PlayPortals {
   }
 
   apply(command: CommandMessage): boolean {
-    if (command.type === "portalLinks") setPortalLinks(this.scene, new Map(command.links));
+    if (command.type === "portalLinks") setPortalLinks(this.scene, new Map(command.links), new Map(command.streamed));
     else if (command.type === "portalTravelers") this.setTravelers(command);
     else if (command.type === "portalTravel") this.travel(command);
     else return false;

@@ -15,7 +15,7 @@ The viewport shows only the actor's icon and the target scene's name. The stream
 
 ## Load by itself
 
-Turn on **Auto Load** in the **Inspector** of a Scene Streaming actor to have its scene load when the player comes near and unload when they have gone. It is off by default, so you choose for each streaming actor.
+Turn on **Auto Load** in the **Inspector** of a Scene Streaming actor to have its scene load when the player comes near, or sees it through a Portal, and unload when they have gone. It is off by default, so you choose for each streaming actor.
 
 1. Turn on **Auto Load**.
 2. Check the box in the viewport: it must hold the streamed scene. Choosing a **Target Scene** fits it to what that scene's actors show and collide with, until you change **Bounds Center** or **Bounds Size** yourself. After you have changed the streamed scene, choose **Fit Bounds to Target Scene**.
@@ -25,16 +25,28 @@ The player is the actor the game looks through: the possessed camera's actor or 
 
 Distances count from the box. If it is too small, a player deep inside a large room can be beyond **Unload Distance**, and the room unloads around them. With a size of 0 they count from its center.
 
+### Through Portals
+
+A [Portal](../components/portal.md) that leads into the scene loads it too: while the game's camera sees that Portal, within its **Max View Distance** and also through other Portals, or while the player is within **Load Distance** of it. Place the Portal it links to inside the box, in the parent scene. A Portal that stands in the streamed scene itself goes when that unloads, and its link with it, so it keeps the scene loaded while in view but never brings it back.
+
+- Until the scene has loaded, the Portal is closed: it shows its last image, or black, and nothing goes through.
+- Rooms behind rooms load one after another as each new one shows the next Portal, as deep as **Max Recursion** lets the view go.
+- The scene stays while such a Portal is in view, and **Unload Delay** counts from when it is neither in view nor near.
+- Only the eight views that the camera draws in a frame count, and no [Render Target Capture](../components/render-target-capture.md). A Portal hidden behind [occluders](../graphics/index.md#occlusion-culling) doesn't count.
+- Set **Max View Distance** on Portals that can be seen from far away, or their scenes load from there.
+
+### What to expect
+
 - The game never waits. A player who is faster than the load sees the scene appear, and can fall where its floor is still missing: keep such floors in the parent scene, or raise **Load Distance**.
 - Scenes that are near the start camera when the parent scene begins load behind its loading screen, before any **Event Begin Play**.
-- Scenes load one after another, the nearest first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
-- A scene unloads once the player has been beyond **Unload Distance** for **Unload Delay** seconds, and starts fresh the next time.
+- Scenes load one after another, the near ones first, then those seen through Portals, the largest in the picture first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
+- A scene unloads once the player has been beyond **Unload Distance**, with no Portal into it in view, for **Unload Delay** seconds, and starts fresh the next time.
 - A scene is never unloaded while the player belongs to it, such as a character placed in the streamed scene, even after it left through a door or a Portal. Every other actor of the scene goes with it, wherever it stands.
 - A scene also stays while another one that it streams in itself is near the player with **Auto Load** on, or was loaded by a script.
 - The free camera of the console is not the player, nor is the editor's view while you simulate: scenes load around the game's own camera.
-- A scene that fails to load logs an error, and is tried again the next time the player comes near.
+- A scene that fails to load logs an error, and is tried again the next time the player comes near or a Portal into it comes into view.
 
-Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. When **Auto Load** is just unloading it, the load follows at once. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**. The events and the nodes that check on a load work as for a script's load.
+Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. When **Auto Load** is just unloading it, the load follows at once. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**, with no Portal into it in view. The events and the nodes that check on a load work as for a script's load.
 
 ## Load and unload from scripts
 

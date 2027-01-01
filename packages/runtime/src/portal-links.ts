@@ -1,6 +1,6 @@
 import {
   parsePortalProperties, portalFrame, PORTAL_CLASS_ID, UNITS_PER_METRE,
-  type PortalFrame, type PortalOpening, type PortalProperties, type Transform,
+  type PortalFrame, type PortalOpening, type PortalProperties, type Transform, type Vec3,
 } from "@haptic/core";
 import { ActorComponent, type Actor, type World } from "@haptic/object-model";
 import { ParsedComponentProperties } from "./parsed-component-properties";
@@ -36,7 +36,19 @@ export type LivePortal = PortalOpening & {
   component: ActorComponent;
   key: string;
   properties: PortalProperties;
+  /** The Scene Streaming actors with Auto Load on into whose Scenes it leads. */
+  into: readonly Actor[];
+  /** One of those Scenes is not there yet: its `link` is -1 until it is. */
+  waits: boolean;
 };
+
+/** What Auto Load knows of where Portals lead (`SceneAutoStreams.portalScenes`). */
+export interface PortalScenes {
+  /** The Scene Streaming actors with Auto Load on whose Scene the exit belongs to or stands in. */
+  around(exit: ActorComponent, position: Vec3): readonly Actor[];
+  ready(streaming: Actor): boolean;
+}
+const NO_SCENES: readonly Actor[] = [];
 
 /** Where each portal of the world leads, open or closed, by their keys. */
 export function portalLinks(world: World): [key: string, link: string | null][] {
@@ -49,7 +61,7 @@ export function portalLinks(world: World): [key: string, link: string | null][] 
 }
 
 /** The world's enabled portals where they are now, in world order. */
-export function livePortals(world: World, eligible: (actor: Actor) => boolean): LivePortal[] {
+export function livePortals(world: World, eligible: (actor: Actor) => boolean, scenes?: PortalScenes | null): LivePortal[] {
   const owners = componentOwners(world, PORTAL_CLASS_ID);
   if (!owners.length) return [];
   const findActor = (guid: string) => world.findActor(guid);
@@ -61,12 +73,18 @@ export function livePortals(world: World, eligible: (actor: Actor) => boolean): 
       const properties = settings.get(component);
       if (!properties.enabled) continue;
       const pose = componentWorldTransform(component, findActor);
-      if (pose) found.push({ component, key: portalKey(component), properties, frame: portalFrame(pose, properties.width, properties.height), link: -1 });
+      if (pose) found.push({ component, key: portalKey(component), properties, frame: portalFrame(pose, properties.width, properties.height), link: -1, into: NO_SCENES, waits: false });
     }
   }
   for (const portal of found) {
     const target = portalLinkedTo(portal.component);
     if (target) portal.link = found.findIndex(({ component }) => component === target);
+    const exit = scenes && found[portal.link];
+    if (!exit) continue;
+    portal.into = scenes.around(exit.component, exit.frame.position);
+    if (portal.into.every((streaming) => scenes.ready(streaming))) continue;
+    portal.waits = true;
+    portal.link = -1;
   }
   return found;
 }

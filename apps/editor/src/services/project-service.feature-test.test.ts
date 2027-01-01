@@ -1370,6 +1370,8 @@ describe("FeatureTest starter", () => {
       "FT_PortalSwitch closed, linked and opened its Portal",
       // The Scene Streaming actor with Auto Load in the room the character came into.
       "FT_PortalColumn arrived by Auto Load",
+      // The Scene behind the Portal that the character came near.
+      "FT_PortalAlcove arrived by Auto Load",
     ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [

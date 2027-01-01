@@ -1508,6 +1508,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.animGraphs.setVisibility(visible, maxSlotId);
   }
 
+  applyPortalsInView(portals: readonly (readonly [key: string, size: number])[]): void {
+    this.autoStreams.seePortals(portals);
+  }
+
   /** The renderer's Inside Frustum report (`insideFrustum`); the runtime owns `inside` from now on. */
   applyInsideFrustum(inside: Uint32Array, serial: number): void {
     this.insideFrustum.apply(inside, serial);

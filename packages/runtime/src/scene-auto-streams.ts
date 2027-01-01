@@ -1,6 +1,7 @@
-import { normalizeSceneStreamingProperties, sceneStreamingDistance, sceneStreamingKeepDistance, type SceneStreamingProperties, type Vec3 } from "@haptic/core";
+import { normalizeSceneStreamingProperties, portalOpeningDistance, sceneStreamingDistance, sceneStreamingKeepDistance, UNITS_PER_METRE, type SceneStreamingProperties, type Transform, type Vec3 } from "@haptic/core";
 import { Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { ParsedComponentProperties } from "./parsed-component-properties";
+import { livePortals, type PortalScenes } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { sceneRealizationCancelled } from "./scene-realization-work";
 import type { SceneStreams } from "./scene-streams";
@@ -8,6 +9,9 @@ import { componentWorldTransform } from "./tween-transforms";
 import { componentOwners } from "./world-component-index";
 
 const settingsOf = new ParsedComponentProperties<SceneStreamingProperties>(normalizeSceneStreamingProperties);
+
+/** An exit this close to a Scene's bounds stands in them: a doorway on the outside of its wall (10 cm). */
+const EXIT_REACH = 0.1 * UNITS_PER_METRE;
 
 interface SceneAutoStreamsHost {
   world(): World;
@@ -43,14 +47,22 @@ interface AutoStream {
 interface Candidate {
   actor: Actor;
   settings: SceneStreamingProperties;
+  /** From the player to its bounds or to the nearest Portal that leads into it. */
   distance: number;
+  /** How large the largest such Portal in view is; 0 for none. */
+  sight: number;
   loaded: boolean;
 }
 
 /**
  * Auto Load: loads the Scene of each Scene Streaming actor that asks for it while the player is within Load Distance of
- * its bounds, and unloads it once the player has been farther than Unload Distance for Unload Delay. One Scene loads at
- * a time, the nearest first, and the game runs on. There is no limit on how many are loaded.
+ * its bounds or of a Portal that leads into it, or sees such a Portal, and unloads it once the player has been farther
+ * than Unload Distance, with none in view, for Unload Delay. One Scene loads at a time: the near ones first, then those
+ * in view, the largest first; the game runs on. There is no limit on how many are loaded.
+ *
+ * Only the view knows what it sees (`seePortals`): `ScenePortals.plan`, which draws at most so many views and looks no
+ * deeper than Max Recursion, so a chain of Scenes grows by what each new one shows. A Portal into a Scene that is not
+ * there is closed (`portalScenes`).
  *
  * A loaded Scene is kept whatever the distance while a script's Load Scene holds it or a Scene it streams itself, while
  * one with Auto Load that it streams is wanted, and while the player belongs to it: unloading it would take those away.
@@ -63,6 +75,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
   private current: Actor | null = null;
   /** An actor has held this Scene's view: without one, the player is gone and not at the Layer Camera. */
   private hadPlayer = false;
+  private inView: ReadonlyMap<string, number> = new Map();
   private readonly host: SceneAutoStreamsHost;
 
   constructor(host: SceneAutoStreamsHost) { this.host = host; }
@@ -131,6 +144,31 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     })();
   }
 
+  /** The view's report: which Portals that lead into these Scenes it sees, and how large (`portalsInView`). */
+  seePortals(portals: readonly (readonly [key: string, size: number])[]): void {
+    this.inView = new Map(portals);
+  }
+
+  /** Where Portals lead into these Scenes, loaded or not; null without an actor that has Auto Load on. */
+  portalScenes(): PortalScenes | null {
+    const world = this.host.world(), streams = this.host.streams(), findActor = (guid: string) => world.findActor(guid);
+    const placed: { actor: Actor; settings: SceneStreamingProperties; origin: Transform }[] = [];
+    for (const actor of componentOwners(world, "SceneStreamingComponent")) {
+      const component = streams.streamingComponent(actor), settings = component && settingsOf.get(component);
+      if (!settings?.autoLoad || !settings.sceneGuid || actor.destroyed || actor.sceneLayerId || !streams.actorReady(actor)) continue;
+      const origin = componentWorldTransform(component!, findActor);
+      if (origin) placed.push({ actor, settings, origin });
+    }
+    if (!placed.length) return null;
+    return {
+      around: (exit, position) => placed.filter(({ actor, settings, origin }) => {
+        for (let held = exit.owner && streams.actorInstance(exit.owner)?.actor; held; held = streams.actorInstance(held)?.actor) if (held === actor) return true;
+        return sceneStreamingDistance(origin, settings, position) <= EXIT_REACH;
+      }).map(({ actor }) => actor),
+      ready: (actor) => streams.state(actor) === "Loaded" && streams.actorReady(actor),
+    };
+  }
+
   retireActor(actor: Actor): void {
     this.entries.delete(actor);
     if (this.current === actor) this.current = null;
@@ -140,6 +178,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     this.entries.clear();
     this.current = null;
     this.hadPlayer = false;
+    this.inView = new Map();
   }
 
   dispose(): void { this.resetForSceneLoad(); }
@@ -156,6 +195,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     if (!owners.length) return [];
     const streams = this.host.streams(), found: Candidate[] = [];
     let points: readonly Vec3[] | undefined;
+    const portals = this.portalsInto();
     for (const actor of owners) {
       const component = streams.streamingComponent(actor);
       if (!component || actor.destroyed || actor.sceneLayerId) continue;
@@ -166,11 +206,21 @@ export class SceneAutoStreams implements RuntimeSubsystem {
       if (state === "Unloading" || !streams.actorReady(actor)) continue;
       points ??= this.playerPoints();
       if (!points.length) return [];
-      const distance = this.distance(component, settings, points);
-      if (entry?.waits && distance > settings.loadDistance) entry.waits = false;
-      found.push({ actor, settings, distance, loaded: state !== "Unloaded" });
+      let distance = this.distance(component, settings, points), sight = 0;
+      for (const { key, frame, into } of portals()) if (into.includes(actor)) {
+        distance = Math.min(distance, ...points.map((point) => portalOpeningDistance(frame, point)));
+        sight = Math.max(sight, this.inView.get(key) ?? 0);
+      }
+      if (entry?.waits && distance > settings.loadDistance && !sight) entry.waits = false;
+      found.push({ actor, settings, distance, sight, loaded: state !== "Unloaded" });
     }
     return found;
+  }
+
+  /** The Portals that lead into these Scenes, looked up once a survey and only when it has such a Scene. */
+  private portalsInto(): () => ReturnType<typeof livePortals> {
+    let found: ReturnType<typeof livePortals> | undefined;
+    return () => found ??= livePortals(this.host.world(), (actor) => this.host.streams().actorReady(actor), this.portalScenes()).filter(({ into }) => into.length);
   }
 
   private distance(component: ActorComponent, settings: SceneStreamingProperties, points: readonly Vec3[]): number {
@@ -194,22 +244,29 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     for (const actor of this.host.playerActors()) keepAround(actor);
     // With Auto Load on or off: what a script holds would go with the Scene around it.
     for (const [actor, { heldLoad }] of this.entries) if (heldLoad !== null && heldLoad === streams.loadIdOf(actor)) { kept.add(actor); keepAround(actor); }
-    for (const { actor, settings, distance, loaded } of candidates) {
-      if (loaded ? distance > sceneStreamingKeepDistance(settings) : distance > settings.loadDistance || this.entries.get(actor)?.waits) continue;
+    for (const candidate of candidates) {
+      const { actor, settings, distance, sight, loaded } = candidate;
+      if (loaded ? distance > sceneStreamingKeepDistance(settings) && !sight : !this.wanted(candidate)) continue;
       if (loaded) kept.add(actor);
       keepAround(actor);
     }
     return kept;
   }
 
-  /** The nearest Scene to load, the first in the world's order of those equally near. */
+  /** Whether a Scene that is not loaded is to load. */
+  private wanted({ actor, settings, distance, sight }: Candidate): boolean {
+    return (distance <= settings.loadDistance || sight > 0) && !this.entries.get(actor)?.waits;
+  }
+
+  /** The next Scene to load: the nearest of the near ones, else the one largest in view; the first in the world's order of equals. */
   private next(candidates: readonly Candidate[]): Actor | null {
-    let nearest: Candidate | null = null;
+    let first: Candidate | null = null;
+    const near = ({ distance, settings }: Candidate) => distance <= settings.loadDistance;
     for (const candidate of candidates) {
-      if (candidate.loaded || candidate.distance > candidate.settings.loadDistance || this.entries.get(candidate.actor)?.waits) continue;
-      if (!nearest || candidate.distance < nearest.distance) nearest = candidate;
+      if (candidate.loaded || !this.wanted(candidate)) continue;
+      if (!first || (near(candidate) !== near(first) ? near(candidate) : near(first) ? candidate.distance < first.distance : candidate.sight > first.sight)) first = candidate;
     }
-    return nearest?.actor ?? null;
+    return first?.actor ?? null;
   }
 
   private async begin(actor: Actor): Promise<void> {
