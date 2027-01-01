@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { runCascadeBorderProof } from "../apps/editor/src/testing/shadow-cascade-border-proof";
+import type { runCascadeBorderProof, runCascadeReadsProof } from "../apps/editor/src/testing/shadow-cascade-border-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -40,4 +40,41 @@ for (const { level, border, ends, strip, softer, change } of borders)
     expect(ratio).toBeLessThan(softer);
     expect(result.jump.points).toBeGreaterThan(300);
     expect(result.jump.change).toBeLessThan(change);
+  });
+
+/**
+ * How often a pixel reads the sun's shadow map, per cascade and band of view depth: at a shadow's edge, and where it is
+ * wholly lit or wholly shadowed. A cascade starts with its own kernel; from 85% of its end its widened filter takes nine taps,
+ * then sixteen once it is wider than 7 texels; over the last tenth of its length an edge reads the next cascade's four
+ * besides, and a pixel off an edge does not.
+ */
+const reads = {
+  low: [[[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4]]],
+  medium: [[[9, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
+  high: [[[21, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
+  ultra: [[[21, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
+} as const;
+
+for (const level of ["low", "medium", "high", "ultra"] as const)
+  test(`at ${level} shadow quality a pixel reads the sun's shadow map as often as the lights readout says`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto("/?test=1&cascadeBorderProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __cascadeReadsProof?: unknown }).__cascadeReadsProof === "function");
+    const result = await page.evaluate((quality) =>
+      (window as unknown as { __cascadeReadsProof: typeof runCascadeReadsProof }).__cascadeReadsProof(quality), level);
+    expect(result.reads.map((bands) => bands.map(({ edge, clear }) => [edge, clear]))).toEqual(reads[level]);
+    result.counted.slice(0, -1).forEach((bands, cascade) => bands.forEach((band, index) => {
+      const [edge, clear] = reads[level][cascade]![index]!, where = `cascade ${cascade}, band ${index}`;
+      // A band a few centimetres deep holds no pixel away from its ends.
+      const deep = (result.reads[cascade]![index + 1]?.from ?? result.ends[cascade]!) - result.reads[cascade]![index]!.from;
+      if (deep < 20) return;
+      expect(Object.keys(band.between).map(Number), `${where}, at an edge`).toEqual([edge]);
+      // The first taps may disagree over a texel the box does not cover: then the cascade's own others are read too, never the next one's.
+      const own = edge === 13 || edge === 20 ? edge - 4 : edge;
+      for (const [kind, tally] of [["lit", band.lit], ["shadowed", band.shadowed]] as const) {
+        const pixels = Object.values(tally).reduce((sum, count) => sum + count, 0);
+        expect(tally[clear]! / pixels, `${where}, wholly ${kind}`).toBeGreaterThan(0.9);
+        expect(Math.max(...Object.keys(tally).map(Number)), `${where}, wholly ${kind}`).toBeLessThanOrEqual(own);
+      }
+    }));
   });

@@ -6,7 +6,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Scene } from "@babylonjs/core/scene";
 import { liveShadowAtlasEdge } from "./shadow-atlas";
 import { findSceneShadowController, shadowLightDiagnostics } from "./shadow-controller";
-import { SHADOW_SOFTENED_FETCHES } from "./shadow-filter";
+import type { ShadowReadBand } from "./shadow-filter";
 import { effectiveShadowSettings, UNITS_PER_METRE } from "@haptic/core";
 import { resolveSceneRenderingQuality, sceneEffectsQualityLimits, sceneRenderingSettings } from "./render-settings";
 import { sceneViewRenderSize } from "./scene-output-scale";
@@ -462,13 +462,19 @@ export function engineAdapterInfo(engine: AbstractEngine) {
   };
 }
 
+/** A cascade's reads per lit pixel: at a shadow's edge, then off it, and how they change with the distance (`shadowViewFetches`). */
+function readsText([first, ...farther]: readonly ShadowReadBand[]): string {
+  const reads = ({ edge, clear }: ShadowReadBand) => `${edge}/${clear}`;
+  return `reads ${reads(first!)}${farther.length ? ` (${farther.map((band) => `${reads(band)} from ${(band.from / UNITS_PER_METRE).toFixed(1)} m`).join(", ")})` : ""}`;
+}
+
 export function lightsDebugText(diagnostics: RenderDiagnostics): string | null {
   if (!diagnostics.shadowLights.length) return null;
   return diagnostics.shadowLights
     .map(
       (light) =>
         `${light.name}: illumination ${light.illumination}; shadows ${light.status}${light.reason ? ` (${light.reason})` : ""}; ${light.mapSize}px / ${light.passes} passes${light.effectiveFilter ? ` / ${light.effectiveFilter}` : ""}${
-          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${(cascade.end / UNITS_PER_METRE).toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m, ${cascade.taps} taps${cascade.widensAt === null ? "" : ` (${SHADOW_SOFTENED_FETCHES} from ${(cascade.widensAt / UNITS_PER_METRE).toFixed(1)} m)`}`).join(", ")}` : ""}`,
+          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${(cascade.end / UNITS_PER_METRE).toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m, ${readsText(cascade.bands)}`).join(", ")}` : ""}`,
     )
     .join("\n");
 }

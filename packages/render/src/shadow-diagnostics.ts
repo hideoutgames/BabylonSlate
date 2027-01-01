@@ -219,9 +219,9 @@ export function captureShadowDiagnostics(
               filteringQuality: generator.filteringQuality,
               autoBias: state.shadows.autoBias,
               receiverCorrection: receiverPlane ? { method: "pcf-receiver-plane" } : null,
-              // Per shaded pixel, per view (cascade or tile) as last drawn: the kernel each view filters with,
-              // or Contact Hardening's search and compare taps at most. A cascade's rise from its `widensAt` on.
-              textureFetches: fetches?.map(({ taps }) => taps) ?? null,
+              // Per lit pixel, per view (cascade or tile) as last drawn: the kernel each view filters with, or Contact
+              // Hardening's search and compare taps, at most. A cascade's `reads` say how they change with the distance.
+              textureFetches: fetches?.map(({ bands }) => bands[0]!.edge) ?? null,
               // For CSM these scalars may be restored after drawing; never label
               // them as the value that was used by every cascade.
               currentBias: {
@@ -267,8 +267,10 @@ export function captureShadowDiagnostics(
                     texelsPerMetre: generator instanceof CascadedShadowGenerator && extents?.width
                       ? finite(shadowTileSize(generator, layer) / extents.width * UNITS_PER_METRE)
                       : null,
-                    // The view depth from which its filter widens, to `SHADOW_SOFTENED_FETCHES` fetches; null where it does not.
+                    // The view depth from which its filter widens; null where it does not.
                     widensAt: generator instanceof AtlasCascadedShadowGenerator ? finite(fetches?.[layer]?.widensAt) : null,
+                    // A lit pixel's texture fetches by view depth, at a shadow's edge and off it (`shadowViewFetches`).
+                    reads: generator instanceof AtlasCascadedShadowGenerator ? fetches?.[layer]?.bands ?? null : null,
                   };
                 },
               ),

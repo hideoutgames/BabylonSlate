@@ -64,8 +64,10 @@ export function shadowKernelTexels(quality: "low" | "medium" | "high", ratio: nu
 
 /** How soft each kernel makes a shadow's edge, as the width in texels of the box filter that makes it as soft. */
 export const SHADOW_KERNEL_BOX_TEXELS = { 3: 2.96, 5: 4.05, 7: 4.6 } as const satisfies Record<ShadowKernelTexels, number>;
-/** The widest box the light block's sixteen taps cover texel by texel, whatever the position within one. */
+/** The widest box the light block's sixteen taps cover texel by texel, whatever the position within one, and the widest it takes nine for. */
 export const SHADOW_BOX_TEXELS = 7;
+/** The widest box nine taps cover so; over one of up to `SHADOW_BOX_TEXELS` they stand further apart. */
+export const SHADOW_NINE_BOX_TEXELS = 5;
 /** How far past that a box may be stretched: its taps then stand further apart, and its edge has faint steps. */
 const SHADOW_BOX_STRETCH = 1.5;
 /** From which share of a cascade's far end on its filter widens (`shadowCascadeSoftening`). */
@@ -102,35 +104,60 @@ export function shadowCascadeReach(shadow: AtlasCascadedShadowGenerator, index: 
   return Math.max(SHADOW_FILTER_REACH_TEXELS, softenedBox(shadow, shadowViewTexelRatios(shadow, reachRatios), index) / 2 + 1);
 }
 
-/** Texture fetches per shaded pixel and view: the kernel's taps, with or without receiver-plane bias. */
-export function shadowFilterFetches(quality: "low" | "medium" | "high", ratio: number): number {
-  const kernel = shadowKernelTexels(quality, ratio);
-  return kernel === 7 ? 16 : kernel === 5 ? 9 : 4;
+/**
+ * Texture fetches of a lookup at a pixel: `clear` where the taps read first agree, as nearly everywhere but at a shadow's
+ * edge, and `edge` where they do not and the rest are read too.
+ */
+export interface ShadowReads { clear: number; edge: number }
+
+/** Each kernel's reads: the widest reads its middle and corners first, and then its sixteen taps besides. */
+const KERNEL_READS = { 3: { clear: 4, edge: 4 }, 5: { clear: 5, edge: 9 }, 7: { clear: 5, edge: 21 } } as const satisfies Record<ShadowKernelTexels, ShadowReads>;
+/** A widened filter's reads (`shadowCascadeSoftening`): a box of up to `SHADOW_BOX_TEXELS`, and a wider one. */
+const NINE_READS: ShadowReads = { clear: 5, edge: 9 }, SIXTEEN_READS: ShadowReads = { clear: 8, edge: 16 };
+
+/** A lookup's reads with the exact kernel a view of texel `ratio` takes at `quality`, with or without receiver-plane bias. */
+export function shadowFilterFetches(quality: "low" | "medium" | "high", ratio: number): ShadowReads {
+  return KERNEL_READS[shadowKernelTexels(quality, ratio)];
 }
 
 /**
- * Texture fetches of a Contact Hardening lookup at most, whatever the view's texels: its search for what blocks the light,
- * then the compare taps, which one that finds nothing leaves out.
+ * A Contact Hardening lookup's reads, whatever the view's texels: its search for what blocks the light, all of them where
+ * nothing does, then the compare taps.
  */
-export function shadowContactFetches(quality: "low" | "medium" | "high"): number {
-  return quality === "low" ? 16 + 16 : quality === "medium" ? 16 + 32 : 32 + 64;
+export function shadowContactFetches(quality: "low" | "medium" | "high"): ShadowReads {
+  return quality === "low" ? { clear: 16, edge: 16 + 16 } : quality === "medium" ? { clear: 16, edge: 16 + 32 } : { clear: 32, edge: 32 + 64 };
 }
 
-/** Texture fetches where a cascade's filter has widened (`shadowCascadeSoftening`): these, or half of them off a shadow's edge. */
-export const SHADOW_SOFTENED_FETCHES = 16;
+/** The reads of a pixel from view depth `from` on, to the next band's or the view's end. */
+export interface ShadowReadBand extends ShadowReads { from: number }
 
 /**
- * Per view of `shadow` as last drawn, its filter's texture fetches (`shadowFilterFetches`; Contact Hardening's at most,
- * `shadowContactFetches`) and the view depth from which a cascade's widens to `SHADOW_SOFTENED_FETCHES`, null where it does not.
+ * Per view of `shadow` as last drawn, a lit pixel's texture fetches as the light block takes them, nearest band first, and
+ * the view depth from which a cascade's filter widens (`shadowCascadeSoftening`), null where it does not. A local light's
+ * view has one band. A cascade has one more from where its filter widens, from where it is wider than nine taps draw, and
+ * from where it is mixed into the next: the next cascade's reads come on top there, but for `clear` where its filter
+ * widens, as the light block then leaves the next cascade out.
  */
-export function shadowViewFetches(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator): { taps: number; widensAt: number | null }[] {
+export function shadowViewFetches(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator): { bands: ShadowReadBand[]; widensAt: number | null }[] {
   const ratios = shadowViewTexelRatios(shadow);
-  const softening = shadow instanceof AtlasCascadedShadowGenerator ? shadowCascadeSoftening(shadow, ratios, []) : [];
   const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low" : shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
-  return ratios.map((ratio, index) => ({
-    taps: shadow.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratio),
-    widensAt: softening[index * 2]! > 0 ? softening[index * 2 + 1]! : null,
-  }));
+  const kernels = ratios.map((ratio) => shadow.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratio));
+  if (!(shadow instanceof AtlasCascadedShadowGenerator)) return kernels.map((kernel) => ({ bands: [{ from: 0, ...kernel }], widensAt: null }));
+  const softening = shadowCascadeSoftening(shadow, ratios, []), ends = shadow.cascadeEnds;
+  return kernels.map((kernel, index) => {
+    const end = ends[index]!, box = softening[index * 2]!, next = end > 0 ? kernels[index + 1] : undefined;
+    const widensAt = box > 0 ? softening[index * 2 + 1]! : null;
+    const own = SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index]!)];
+    const sixteenAt = widensAt !== null && box > SHADOW_BOX_TEXELS ? widensAt + (end - widensAt) * (SHADOW_BOX_TEXELS - own) / (box - own) : Infinity;
+    const mixesAt = next ? end - shadow.cascadeBlendPercentage * shadow.cascadeLengths[index]! : Infinity;
+    const starts = [index ? ends[index - 1] || 0 : 0, widensAt ?? Infinity, sixteenAt, mixesAt].filter((from) => from < Infinity).sort((a, b) => a - b);
+    const bands = starts.map((from) => {
+      const { clear, edge } = from >= sixteenAt ? SIXTEEN_READS : widensAt !== null && from >= widensAt ? NINE_READS : kernel;
+      if (!next || from < mixesAt) return { from, clear, edge };
+      return { from, clear: widensAt === null ? clear + next.clear : clear, edge: edge + next.edge };
+    });
+    return { bands, widensAt };
+  });
 }
 
 /**

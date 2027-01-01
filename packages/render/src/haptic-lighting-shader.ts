@@ -1,5 +1,5 @@
 import { HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S } from "./haptic-lights";
-import { SHADOW_BOX_TEXELS, SHADOW_KERNEL_BOX_TEXELS } from "./shadow-filter";
+import { SHADOW_BOX_TEXELS, SHADOW_KERNEL_BOX_TEXELS, SHADOW_NINE_BOX_TEXELS } from "./shadow-filter";
 import { UNITS_PER_METRE } from "@haptic/core";
 import { CLUSTER_SLICES, CLUSTER_TILES_X, CLUSTER_TILES_Y } from "./light-clusters";
 
@@ -277,11 +277,13 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
   vec2 high = tile.xy + tile.z - tile.w;
 #ifndef HAPTIC_SHADOW_NARROW
   if (box > 0.0) {
-    // Sixteen taps over the box, two texels each a way, a texel weighing what the box covers of it: its edge neither dips
-    // nor steps. A box wider than they cover stretches them apart. Every other tap first, as on a chessboard: where those
-    // eight agree, as nearly everywhere but at a shadow's edge, the rest are taken to agree too. Two of the four corner taps
+    // Bilinear taps over the box, two texels each a way, a texel weighing what the box covers of it: its edge neither dips
+    // nor steps. Three by three cover a box of up to ${SHADOW_NINE_BOX_TEXELS} texels and are stretched apart over one of up to ${SHADOW_BOX_TEXELS}; four by four
+    // cover that, and are stretched over a wider one. Every other tap comes first, as on a chessboard: where those agree, as
+    // nearly everywhere but at a shadow's edge, the rest are taken to agree too. Of the sixteen, two of the four corner taps
     // are among the rest, so an edge that enters the box there can show only once it reaches one of the eight.
-    float stretch = max(box / ${SHADOW_BOX_TEXELS.toFixed(1)}, 1.0);
+    bool nine = box <= ${SHADOW_BOX_TEXELS.toFixed(1)};
+    float stretch = max(box / (nine ? ${SHADOW_NINE_BOX_TEXELS.toFixed(1)} : ${SHADOW_BOX_TEXELS.toFixed(1)}), 1.0);
     float halfBox = box / stretch * 0.5;
     vec2 first = floor(texels - halfBox);
     vec4 wx, wy, x, y;
@@ -294,20 +296,35 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
     vec4 riseY = depth + gradient.y * (y - texels.y) - (gradient.y > 0.0 ? gradient.y * fract(y - 0.5) : -gradient.y * (1.0 - fract(y - 0.5)));
     x = clamp(tile.x + x * tile.w, low.x, high.x);
     y = clamp(tile.y + y * tile.w, low.y, high.y);
-    float agreed = 0.0;
-    lit = 0.0;
-    for (int j = 0; j < 8; j++) {
-      if (j == 4 && (agreed <= 0.0 || agreed >= 8.0)) break;
-      int row = j & 3;
-      // The first four rows take the even columns in even rows and the odd ones in odd rows; the next four the others.
-      bool odd = ((j ^ (j >> 2)) & 1) == 1;
-      vec2 across = odd ? x.yw : x.xz;
-      vec2 at = clamp(riseY[row] + (odd ? riseX.yw : riseX.xz), 0.0, maximum);
-      vec2 sampled = vec2(hapticAtlasTap(vec2(across.x, y[row]), layer, at.x), hapticAtlasTap(vec2(across.y, y[row]), layer, at.y));
-      if (j < 4) agreed += sampled.x + sampled.y;
-      lit += wy[row] * dot(odd ? wx.yw : wx.xz, sampled);
+    float area = 4.0 * halfBox * halfBox;
+    if (nine) {
+      vec4 at = clamp(riseY.xxzz + riseX.xzxz, 0.0, maximum);
+      vec4 corners = vec4(hapticAtlasTap(vec2(x.x, y.x), layer, at.x), hapticAtlasTap(vec2(x.z, y.x), layer, at.y),
+        hapticAtlasTap(vec2(x.x, y.z), layer, at.z), hapticAtlasTap(vec2(x.z, y.z), layer, at.w));
+      lit = hapticAtlasTap(vec2(x.y, y.y), layer, clamp(riseY.y + riseX.y, 0.0, maximum));
+      float agreed = dot(corners, vec4(1.0)) + lit;
+      if (agreed > 0.0 && agreed < 5.0) {
+        at = clamp(vec4(riseY.x + riseX.y, riseY.y + riseX.x, riseY.y + riseX.z, riseY.z + riseX.y), 0.0, maximum);
+        lit = (dot(corners, vec4(wx.x * wy.x, wx.z * wy.x, wx.x * wy.z, wx.z * wy.z)) + wx.y * wy.y * lit
+          + wx.y * wy.x * hapticAtlasTap(vec2(x.y, y.x), layer, at.x) + wx.x * wy.y * hapticAtlasTap(vec2(x.x, y.y), layer, at.y)
+          + wx.z * wy.y * hapticAtlasTap(vec2(x.z, y.y), layer, at.z) + wx.y * wy.z * hapticAtlasTap(vec2(x.y, y.z), layer, at.w)) / area;
+      }
+    } else {
+      float agreed = 0.0;
+      lit = 0.0;
+      for (int j = 0; j < 8; j++) {
+        if (j == 4 && (agreed <= 0.0 || agreed >= 8.0)) break;
+        int row = j & 3;
+        // The first four rows take the even columns in even rows and the odd ones in odd rows; the next four the others.
+        bool odd = ((j ^ (j >> 2)) & 1) == 1;
+        vec2 across = odd ? x.yw : x.xz;
+        vec2 at = clamp(riseY[row] + (odd ? riseX.yw : riseX.xz), 0.0, maximum);
+        vec2 sampled = vec2(hapticAtlasTap(vec2(across.x, y[row]), layer, at.x), hapticAtlasTap(vec2(across.y, y[row]), layer, at.y));
+        if (j < 4) agreed += sampled.x + sampled.y;
+        lit += wy[row] * dot(odd ? wx.yw : wx.xz, sampled);
+      }
+      lit = agreed <= 0.0 ? 0.0 : agreed >= 8.0 ? 1.0 : lit / area;
     }
-    lit = agreed <= 0.0 ? 0.0 : agreed >= 8.0 ? 1.0 : lit / (4.0 * halfBox * halfBox);
   } else
 #endif
   if (texelsWide < 4.0) {
@@ -402,9 +419,12 @@ struct hapticSunLookup {
   bool fades;
   float fade;
   float first;
+  // Whether the cascade's filter widens toward the next one's softness (\`shadowCascadeSoftening\`): where it finds a
+  // position wholly lit or wholly shadowed, that is taken for the next cascade too, which is then not read.
+  bool widens;
 };
 hapticSunLookup hapticSunCascade(vec3 P) {
-  hapticSunLookup sun = hapticSunLookup(-1, false, 0.0, false, 0.0, 0.0);
+  hapticSunLookup sun = hapticSunLookup(-1, false, 0.0, false, 0.0, 0.0, false);
   vec4 cascades = hapticSunShadow[0];
   int count = int(cascades.x);
   if (count == 0) return sun;
@@ -423,6 +443,9 @@ hapticSunLookup hapticSunCascade(vec3 P) {
   sun.first = cascades.w;
   sun.blend = clamp(ahead / hapticSunShadow[3][sun.index], 0.0, 1.0) * cascades.y;
   sun.blends = sun.index < count - 1 && sun.blend < 1.0;
+#ifndef HAPTIC_SHADOW_NARROW
+  sun.widens = hapticShadowViews[int(cascades.w + float(sun.index)) * ${HAPTIC_SHADOW_VIEW_VEC4S} + 7].z > 0.0;
+#endif
   float end = ends[count - 1];
   sun.fades = cascades.z > 0.0;
   if (sun.fades) sun.fade = smoothstep(end * (1.0 - cascades.z), end, abs(depth));
@@ -817,6 +840,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       sunShadow = lit;
+      if (sun.widens && (lit <= 0.0 || lit >= 1.0)) sun.blends = false;
       continue;
     }
     if (slot == 1) {

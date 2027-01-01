@@ -21,11 +21,11 @@ describe("shadow filter kernel", () => {
     expect(shadowKernelRatio({ x: 0.01, y: 0.01 }, { x: 0, y: 0 })).toBe(1);
   });
 
-  it("counts the taps the light block reads per view", () => {
+  it("counts the taps the light block reads per view, off a shadow's edge and at one", () => {
     expect([
       shadowFilterFetches("low", 1), shadowFilterFetches("medium", 1),
       shadowFilterFetches("high", 1), shadowFilterFetches("high", 0.7), shadowFilterFetches("high", 0.3),
-    ]).toEqual([4, 9, 16, 9, 4]);
+    ].map(({ clear, edge }) => [clear, edge])).toEqual([[4, 4], [5, 9], [5, 21], [5, 9], [4, 4]]);
   });
 
   it("widens a cascade's filter toward its end to the softness of the next one's, but not the last's, Low's or Contact Hardening's", () => {

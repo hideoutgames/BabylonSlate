@@ -14,7 +14,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { type AntiAliasingMethod, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
-import { applyAuthoredLightProperties, compileMaterialPlan, setSceneRenderSettings } from "@haptic/render";
+import { applyAuthoredLightProperties, captureShadowDiagnostics, compileMaterialPlan, setSceneRenderSettings } from "@haptic/render";
 import "@haptic/render/babylon-registrations";
 import { type AtlasCascadedShadowGenerator, findSceneShadowController, setAuthoredLightEnabled, setSceneBindsPreviousEffects } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
@@ -213,6 +213,14 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
     const depth = camera.position.y / -ray.y;
     return { point: camera.position.add(ray.scale(depth)), depth };
   };
+  /** Puts the wall so that the straight edge of its shadow runs through the origin, along `WALL`; the vector across it. */
+  const wallEdgeThroughOrigin = () => {
+    // The top edge's shadow lies this far along the sun from the wall's foot.
+    const reach = SUN.scale(200 / -SUN.y), across = new Vector3(WALL.z, 0, -WALL.x);
+    const edgeOffset = Vector3.Dot(reach, across) + Math.sign(Vector3.Dot(reach, across)) * 5;
+    wall.position = across.scale(-edgeOffset).add(new Vector3(0, 100, 0));
+    return across;
+  };
   return {
     engine, scene, camera, sun, canvas,
     rewritten: () => rewritten,
@@ -224,11 +232,8 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
     /** The edge of the wall's shadow in slices of view depth `step` deep, from `from` to `to`, with the camera's eye on it. */
     async edgeWidths(from: number, to: number, step: number, reachAcross = 20): Promise<EdgeWidth[]> {
       showWall(true);
-      // The top edge's shadow lies this far along the sun from the wall's foot; the camera's middle follows that line.
-      const reach = SUN.scale(200 / -SUN.y), middle = (from + to) / 2;
-      const across = new Vector3(WALL.z, 0, -WALL.x);
-      const edgeOffset = Vector3.Dot(reach, across) + Math.sign(Vector3.Dot(reach, across)) * 5;
-      wall.position = across.scale(-edgeOffset).add(new Vector3(0, 100, 0));
+      // The camera's middle follows the edge.
+      const middle = (from + to) / 2, across = wallEdgeThroughOrigin();
       const slices = Array.from({ length: Math.ceil((to - from) / step) }, () => [] as { off: number; lit: number }[]);
       // From high up, where the floor is seen least at a slant, and from several places beside each other.
       for (let view = 0; view < 4; view++) {
@@ -261,6 +266,39 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
         const centimetres = Math.abs(crossing(0.9) - crossing(0.1));
         return { depth, centimetres, pixels: centimetres / perPixel, samples: points.length };
       });
+    },
+    /** What the light block's reads are said to be, per cascade (`shadowViewFetches`). */
+    reads: () => captureShadowDiagnostics(scene).lights.find(({ type }) => type === "DirectionalLight")!.generator!.projections.map(({ reads }) => reads!),
+    /**
+     * Drawn with `countShadowReads`: how many of the floor's pixels in each of the reported bands took how many reads of
+     * the shadow map, apart by whether they are drawn wholly lit, wholly shadowed or between. Two views at each border.
+     */
+    async countedReads() {
+      wallEdgeThroughOrigin();
+      for (const mesh of casters) mesh.setEnabled(true);
+      const cascades = this.reads(), count = () => ({ lit: {} as Record<number, number>, shadowed: {} as Record<number, number>, between: {} as Record<number, number> });
+      const counted = cascades.map((bands) => bands.map(count));
+      for (const end of this.density().slice(0, -1).map((cascade) => cascade.end)) for (const across of [0, 60]) {
+        place(end, end * 0.7, new Vector3(across, 0, 0));
+        await settle();
+        await render();
+        const pixels = await read();
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const depth = floorAt(x, y)?.depth, at = (y * width + x) * 4;
+          // Blue marks the floor.
+          if (depth === undefined || pixels[at + 2] !== 255) continue;
+          const cascade = this.density().findIndex((one) => depth < one.end);
+          if (cascade < 0) continue;
+          const bands = cascades[cascade]!, band = bands.filter(({ from }) => depth >= from).length - 1;
+          // Not within a hand's breadth of a change, where rounding may put a pixel on either side.
+          if (band < 0 || [...bands.map(({ from }) => from), this.density()[cascade]!.end].some((from) => Math.abs(depth - from) < 5)) continue;
+          const kind = pixels[at + 1]! > 200 ? "lit" : pixels[at + 1]! < 50 ? "shadowed" : "between", reads = Math.round(pixels[at]! / READ_STEP);
+          const tally = counted[cascade]![band]![kind];
+          tally[reads] = (tally[reads] ?? 0) + 1;
+        }
+      }
+      showWall(false);
+      return counted;
     },
     /** Milliseconds a frame takes on this machine while the camera moves, so that the sun's map draws: whole, and without the map's own passes. */
     async cost(distance: number, frames = 15) {
@@ -331,6 +369,36 @@ export async function openCascadeBorder(options: CascadeBorderOptions) {
       canvas.remove();
     },
   };
+}
+
+/** How far apart two counts of reads lie in the red a pixel is drawn with, of 255. */
+const READ_STEP = 6;
+
+/**
+ * A surface's fragment shader that draws, instead of light, how often a pixel reads the shadow map (red, `READ_STEP` a
+ * read), whether the sun's shadow there is whole, none or between (green: 0, 1 or a half) and that it is the pale floor, not a dark caster (blue).
+ */
+function countShadowReads(source: string): string {
+  const put = (text: string, line: string, instead: string) => {
+    if (!text.includes(line)) throw new Error(`The light block's shader has no line "${line}"`);
+    return text.replaceAll(line, instead);
+  };
+  const tap = "float hapticAtlasTap(vec2 uv, float layer, float depth) {";
+  const faded = "if (sun.fades) sunShadow = mix(sunShadow, 1.0, sun.fade);\n      for";
+  const lights = "hapticDirectLights(hapticS, hapticP, hapticN, hapticV, hapticDiffuseLight, hapticSpecularLight);";
+  let counted = put(source, tap, `int hapticProofReads = 0;\nfloat hapticProofSun = 1.0;\n${tap}\n  hapticProofReads++;`);
+  counted = put(counted, faded, `hapticProofSun = sunShadow;\n      ${faded}`);
+  return put(counted, lights, `${lights}
+hapticDiffuseLight = hapticToLinear(vec3(float(hapticProofReads) * ${(READ_STEP / 255).toFixed(6)}, hapticProofSun <= 0.0 ? 0.0 : hapticProofSun >= 1.0 ? 1.0 : 0.5, step(0.15, hapticS.diffuse.g))) / max(hapticS.diffuse, vec3(1e-4));
+hapticSpecularLight = vec3(0.0);`);
+}
+
+/** What the reads of the sun's shadow map are said to be at a quality level, per cascade and band of view depth, and what the pixels there take. */
+export async function runCascadeReadsProof(level: CascadeBorderOptions["level"]) {
+  const view = await openCascadeBorder({ level, width: 800, height: 600, antiAliasing: "off", shader: countShadowReads });
+  try {
+    return { ends: view.density().map(({ end }) => end), reads: view.reads(), counted: await view.countedReads(), rewritten: view.rewritten() };
+  } finally { view.dispose(); }
 }
 
 /** The border between the first two cascades, or the second and third: where it lies and what the edge does there. */

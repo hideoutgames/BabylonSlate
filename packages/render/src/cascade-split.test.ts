@@ -16,7 +16,7 @@ import { sceneShadowController, shadowLightDiagnostics } from "./shadow-controll
 import { captureShadowDiagnostics } from "./shadow-diagnostics";
 import { screenShadowThicknessCaps } from "./screen-shadows";
 import { casterNormalBias, markSmoothNormalShadowCaster } from "./shadow-bias";
-import { shadowCascadeReach } from "./shadow-filter";
+import { shadowCascadeReach, shadowViewFetches } from "./shadow-filter";
 
 // A 0.8 rad, 16:9 view with Haptic's 10 cm near plane and 1 km far plane; lengths in centimetres.
 const VIEW = { fov: 0.8, aspect: 16 / 9, near: 10, far: 100_000 } as const;
@@ -120,11 +120,11 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
-/** A scene whose sun the controller draws as a three-cascade atlas map over 250 m at `profile`. */
-function sunScene(profile: ShadowProfile, mode = Camera.PERSPECTIVE_CAMERA, firstCascadeScale: 1 | 2 = 1) {
+/** A scene whose sun the controller draws as a three-cascade atlas map over 250 m at `profile`, or as `profile` itself does. */
+function sunScene(profile: ShadowProfile, mode = Camera.PERSPECTIVE_CAMERA, firstCascadeScale: 1 | 2 = 1, asAuthored = false) {
   const engine = new NullEngine({ renderWidth: 512, renderHeight: 256, textureSize: 256, deterministicLockstep: false, lockstepMaxSteps: 1 });
   engines.push(engine);
-  Object.assign(engine.getCaps(), { maxTexturesImageUnits: 16, maxTextureSize: 4096, textureHalfFloatRender: true });
+  Object.assign(engine.getCaps(), { maxTexturesImageUnits: 16, maxTextureSize: asAuthored ? 8192 : 4096, textureHalfFloatRender: true });
   engine._features.supportCSM = true;
   engine._features.supportShadowSamplers = true;
   const scene = new Scene(engine);
@@ -135,7 +135,7 @@ function sunScene(profile: ShadowProfile, mode = Camera.PERSPECTIVE_CAMERA, firs
   camera.mode = mode;
   scene.activeCamera = camera;
   updateSceneRenderingSettings(scene, {
-    shadows: normalizeShadowSettings({ profile, mapSize: 1024, cascades: 3, distance: 25_000, autoBias: false, firstCascadeScale }),
+    shadows: normalizeShadowSettings(asAuthored ? { profile } : { profile, mapSize: 1024, cascades: 3, distance: 25_000, autoBias: false, firstCascadeScale }),
   });
   const light = new DirectionalLight("sun", new Vector3(0.3, -1, 0.4), scene);
   const controller = sceneShadowController(scene);
@@ -215,6 +215,38 @@ describe("the sun's drawn cascades", () => {
     expect(casterNormalBias(smooth, 0, 2, reaches[1])).toBeCloseTo(12.5, 6);
   });
 
+  // Per cascade, from which view depth a lit pixel takes how many reads at a shadow's edge, and how many off it: a kernel of
+  // 3, 5 or 7 texels 4/4, 9/5 or 21/5; from 85% of the end 9/5, or 16/8 once the filter is wider than 7 texels; and over the last
+  // tenth of the length the next cascade's four besides, at an edge alone.
+  it.each<[ShadowProfile, string[][]]>([
+    ["low", [
+      ["0.0 m: 9/5", "7.4 m: 9/5", "7.8 m: 13/5", "8.7 m: 20/8"],
+      ["8.7 m: 4/4", "18.7 m: 9/5", "20.5 m: 16/8", "20.7 m: 20/8"],
+      ["22.0 m: 4/4"],
+    ]],
+    ["medium", [
+      ["0.0 m: 9/5", "7.2 m: 9/5", "7.9 m: 13/5"],
+      ["8.5 m: 4/4", "14.7 m: 9/5", "16.1 m: 16/8", "16.4 m: 20/8"],
+      ["17.3 m: 4/4", "43.3 m: 9/5", "47.6 m: 13/5", "48.7 m: 20/8"],
+      ["51.0 m: 4/4"],
+    ]],
+    ["high", [
+      ["0.0 m: 21/5", "8.2 m: 9/5", "8.9 m: 13/5"],
+      ["9.7 m: 4/4", "19.0 m: 9/5", "20.9 m: 16/8", "21.1 m: 20/8"],
+      ["22.4 m: 4/4", "63.6 m: 9/5", "69.5 m: 13/5", "69.6 m: 20/8"],
+      ["74.8 m: 4/4"],
+    ]],
+    ["ultra", [
+      ["0.0 m: 21/5", "9.2 m: 9/5", "10.0 m: 13/5", "10.6 m: 20/8"],
+      ["10.9 m: 4/4", "24.0 m: 9/5", "26.3 m: 16/8", "26.5 m: 20/8"],
+      ["28.3 m: 4/4", "90.4 m: 9/5", "98.6 m: 13/5", "99.0 m: 20/8"],
+      ["106.4 m: 4/4"],
+    ]],
+  ])("report a pixel's reads in each band of view depth at %s", (profile, expected) => {
+    const { generator } = sunScene(profile, Camera.PERSPECTIVE_CAMERA, 1, true);
+    expect(shadowViewFetches(generator).map(({ bands }) => bands.map(({ from, edge, clear }) => `${(from / UNITS_PER_METRE).toFixed(1)} m: ${edge}/${clear}`))).toEqual(expected);
+  });
+
   it("are reported per cascade in the Lights debug text and the shadow capture", () => {
     const { scene, generator } = sunScene("medium");
     const [first] = generator.cascadeDensity;
@@ -223,15 +255,19 @@ describe("the sun's drawn cascades", () => {
     expect(textureFetches).toEqual([9, 4, 4]);
     [1228.3, 4250].forEach((depth, index) => expect(capture[index]!.widensAt).toBeCloseTo(depth, 0));
     expect(capture[2]!.widensAt).toBeNull();
+    expect(capture.map(({ reads }) => reads!.map(({ edge, clear }) => [edge, clear]))).toEqual([
+      [[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]],
+    ]);
     expect(capture.map((projection) => projection.cascadeEnd)).toEqual([...generator.cascadeEnds]);
     expect(capture[0]!.texelsPerMetre).toBeCloseTo(first!.texelsPerMetre, 4);
     const shadowLights = shadowLightDiagnostics(scene, sceneShadowController(scene));
     const text = lightsDebugText({ shadowLights } as RenderDiagnostics);
-    expect(text).toContain(`cascades 14.4 m @ ${Math.round(first!.texelsPerMetre)}/m, 9 taps (16 from 12.3 m), 50.0 m @ `);
+    expect(text).toContain(`cascades 14.4 m @ ${Math.round(first!.texelsPerMetre)}/m, reads 9/5 (9/5 from 12.3 m, 13/5 from 13.2 m, 20/8 from 13.4 m), 50.0 m @ `);
     // Contact Hardening's search and compare taps, which do not widen.
     generator.useContactHardeningShadow = true;
     expect(generator.usePercentageCloserFiltering).toBe(false);
-    expect(shadowLightDiagnostics(scene, sceneShadowController(scene))[0]!.cascades.map(({ taps, widensAt }) => [taps, widensAt])).toEqual([[48, null], [48, null], [48, null]]);
+    expect(shadowLightDiagnostics(scene, sceneShadowController(scene))[0]!.cascades.map(({ bands, widensAt }) => [bands.map(({ edge, clear }) => [edge, clear]), widensAt]))
+      .toEqual([[[[48, 16], [96, 32]], null], [[[48, 16], [96, 32]], null], [[[48, 16]], null]]);
     const contact = captureShadowDiagnostics(scene).lights[0]!.generator!;
     expect(contact.textureFetches).toEqual([48, 48, 48]);
     expect(contact.projections.map(({ widensAt }) => widensAt)).toEqual([null, null, null]);

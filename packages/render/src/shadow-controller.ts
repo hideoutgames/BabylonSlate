@@ -91,7 +91,7 @@ import {
   AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkEmptyShadowAtlas, parkedShadowAtlasEdge,
   releaseEmptyShadowAtlas, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes, shadowAtlasRenderTarget,
 } from "./shadow-atlas";
-import { shadowViewFetches } from "./shadow-filter";
+import { shadowViewFetches, type ShadowReadBand } from "./shadow-filter";
 import { ShadowCasterVariants } from "./shadow-caster-variants";
 import { shadowMapChanges } from "./shadow-change-journal";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
@@ -147,8 +147,8 @@ function shadowLightRow(light: Light, entry?: Entry) {
   };
 }
 
-/** Per cascade as last drawn: where it ends, its texels per metre, its filter's taps and where, in view depth, they widen (null: nowhere). */
-function cascadeReport(generator: AtlasCascadedShadowGenerator): { end: number; texelsPerMetre: number; taps: number; widensAt: number | null }[] {
+/** Per cascade as last drawn: where it ends, its texels per metre, a lit pixel's reads by view depth and from where its filter widens (null: nowhere). */
+function cascadeReport(generator: AtlasCascadedShadowGenerator): { end: number; texelsPerMetre: number; bands: ShadowReadBand[]; widensAt: number | null }[] {
   const fetches = shadowViewFetches(generator);
   return generator.cascadeDensity.map((cascade, index) => ({ ...cascade, ...fetches[index]! }));
 }

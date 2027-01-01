@@ -66,3 +66,17 @@ it("reads a cascade's widened filter's taps like a chessboard first, then the ot
   expect(cells(0, 4)).toEqual(["X.X.", ".X.X", "X.X.", ".X.X"]);
   expect(cells(4, 8)).toEqual([".X.X", "X.X.", ".X.X", "X.X."]);
 });
+
+// The same for a widened filter's nine taps: a thin shadow between the corners would be missed without the middle.
+it("reads the corners and the middle of a widened filter's nine taps first, then the others, each once", () => {
+  const shader = body(HAPTIC_LIGHTING_FUNCTIONS_GLSL, "float hapticShadow(float index");
+  const nine = shader.slice(shader.indexOf("if (nine) {"), shader.indexOf("} else {", shader.indexOf("if (nine) {")));
+  const [first, rest] = nine.split("if (agreed > 0.0 && agreed < 5.0) {");
+  const cells = (text: string) => {
+    const rows = Array.from({ length: 3 }, () => [0, 0, 0]);
+    for (const [, column, row] of text.matchAll(/hapticAtlasTap\(vec2\(x\.([xyz]), y\.([xyz])\)/g)) rows["xyz".indexOf(row!)]!["xyz".indexOf(column!)]! += 1;
+    return rows;
+  };
+  expect(cells(first!)).toEqual([[1, 0, 1], [0, 1, 0], [1, 0, 1]]);
+  expect(cells(rest!)).toEqual([[0, 1, 0], [1, 0, 1], [0, 1, 0]]);
+});
