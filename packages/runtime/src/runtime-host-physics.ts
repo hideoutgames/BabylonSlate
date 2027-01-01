@@ -222,9 +222,9 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
     },
     teleportActor: (actor, options) => {
       deps.ragdolls.scriptMoved(actor);
-      deps.placedIn(actor)?.teleportActor(actor, deps.world(), options);
+      const elsewhere = deps.placedIn(actor)?.teleportActor(actor, deps.world(), options) ?? true;
       // Movement holds what no body does: its own velocity without a dynamic Rigid Body, and the ground it may jump from.
-      if (options) deps.movement.arrive(actor, options.velocity === "reset");
+      if (options) deps.movement.arrive(actor, options.velocity === "reset", elsewhere);
       deps.navigation().placeAgent(actor);
     },
   };

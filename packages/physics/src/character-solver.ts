@@ -95,6 +95,8 @@ export type CharacterFooting = {
 const NORMAL_NOISE_DEGREES = 0.5;
 /** Distances are exact to a few hundredths of a centimetre, so a character keeps at least this gap (1 mm). */
 const MIN_SKIN = 0.001 * UNITS_PER_METRE;
+/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
+export const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 
 /** What a controller's moves keep to. A free one looks `ahead` skins past its end. */
 export function characterLimits(desc: CharacterControllerDesc, ahead = 0): CharacterLimits {

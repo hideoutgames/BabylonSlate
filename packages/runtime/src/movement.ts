@@ -210,14 +210,14 @@ export class MovementWorldSync {
 
   /**
    * A Teleport put the actor elsewhere, with Reset Velocity at rest. The ground it stood on or has just left (Coyote
-   * Time) is gone, so it jumps only if it stands on some there, as Unreal's TeleportTo looks for the floor anew.
-   * Input and a jump it still owes stay.
+   * Time) is gone, so it jumps only if it stands on some there, as Unreal's TeleportTo looks for the floor anew. One
+   * that only turned it, or put it where it was, is not `elsewhere`. Input and a jump it still owes stay.
    */
-  arrive(actor: Actor, atRest: boolean): void {
+  arrive(actor: Actor, atRest: boolean, elsewhere: boolean): void {
     for (const component of actor.components) {
       const state = this.states.get(component);
       if (!state) continue;
-      state.sinceGround = Infinity; state.arrived = true;
+      if (elsewhere) { state.sinceGround = Infinity; state.arrived = true; }
       if (!atRest) continue;
       state.velocity = zero(); state.velocityWritten = false;
       state.climb = 0; state.lift = 0;

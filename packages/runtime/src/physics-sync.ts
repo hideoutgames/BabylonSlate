@@ -6,6 +6,7 @@ import {
   parseRigidBodyProperties,
   quatToPlanarAngle,
   rotateQuatVec,
+  TELEPORT_EPS,
   type CharacterMovementResult,
   type ColliderDesc,
   type BodyPlacement,
@@ -2097,22 +2098,24 @@ export class PhysicsWorldSync {
    *
    * With `options` the actor is put there: a Teleport, a layout, a loaded save. Without them it is moved there, and the
    * next step carries a kinematic body the way, pushing what is in it (`moveKinematics`), unless that outruns the step.
+   *
+   * Returns false when that left the actor's body where it stood, turned or not.
    */
-  teleportActor(actor: Actor, world: World, options?: TeleportOptions): void {
+  teleportActor(actor: Actor, world: World, options?: TeleportOptions): boolean {
     // Even a body-less write moves its descendants, including Movement actors.
     this.passStale = true;
-    if (actor.destroyed || !this.actorFilter(actor)) return;
+    if (actor.destroyed || !this.actorFilter(actor)) return true;
     this.bindWorld(world);
-    if (world.findActor(actor.guid) !== actor) return;
+    if (world.findActor(actor.guid) !== actor) return true;
     const jump = options !== undefined;
     const move = this.kinematicGoals.get(actor);
     if (jump) {
       this.kinematicGoals.delete(actor);
       this.putAttached(actor, world);
     } else if (move) this.rewriteMove(actor, move);
-    if (options?.velocity !== "reset" && this.deferPlacement(actor, jump)) return;
+    if (options?.velocity !== "reset" && this.deferPlacement(actor, jump)) return true;
     // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
-    if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
+    if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return true;
     this.flushPlacements();
     if (
       this.bodyOwnerByActor.has(actor.guid) &&
@@ -2121,21 +2124,24 @@ export class PhysicsWorldSync {
       this.retireActor(actor.guid);
     // A hosted actor's write moves its shapes on its host's compound.
     const host = this.refreshLiveHost(actor, this.suppressedActors.has(actor) ? false : this.classifier.classify(actor));
-    if (host && this.applyHostedActor(actor, host)) return;
+    if (host && this.applyHostedActor(actor, host)) return true;
     let transforms: Map<string, Transform> | undefined;
     const current = (target: Actor) =>
       (transforms ??= this.liveTransforms(target)).get(target.guid)!;
     if (!this.bodyByActor.has(actor.guid)) this.createForActor(actor, current);
     const bodyId = this.bodyByActor.get(actor.guid);
-    if (!bodyId) return;
+    if (!bodyId) return true;
     const pose = current(actor);
     this.applyActorColliders(actor, bodyId, pose);
     // A static body has no velocity to preserve or reset. Rewriting its
     // unchanged pose would only refresh native membership and trigger pairs.
     if (this.isStaticBody(actor.guid)) {
       this.syncStaticPose(actor, bodyId, pose);
-      return;
+      return true;
     }
+    const { position: p } = pose, { position: from } = this.standingScratch;
+    const elsewhere = !this.backend.readBodyTransform(bodyId, this.standingScratch) ||
+      Math.hypot(p.x - from.x, p.y - from.y, this.backend.kind === "2d" ? 0 : p.z - from.z) > TELEPORT_EPS;
     this.noteKinematicOrigin(actor, bodyId, jump);
     this.backend.teleportBody(bodyId, physicsPose(pose), options);
     // A kinematic body (including Movement) may hold this tick's pre-step
@@ -2145,6 +2151,7 @@ export class PhysicsWorldSync {
       this.backend.setBodyTargetTransform(bodyId, target);
       this.recordKinematicTargetWritten(actor.guid, target);
     }
+    return elsewhere;
   }
 
   /** `actor` is put at a new place: the Kinematic bodies attached to it, at any depth, are not swept there either. */
