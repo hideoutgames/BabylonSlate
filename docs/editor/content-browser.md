@@ -100,7 +100,7 @@ New assets are named after their source. If an asset of the same type in the fol
 | --- | --- |
 | `_normal`, `_norm`, `_nrm`, `_nor` | **Normal**, through a Normal Map node |
 | `_roughness`, `_rough`, `_rgh` | **Roughness** (red channel) |
-| `_metallic`, `_metalness`, `_metal`, `_mtl` | **Metallic** (red channel) |
+| `_metallic`, `_metalness`, `_mtl` | **Metallic** (red channel) |
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
