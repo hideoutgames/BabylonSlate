@@ -16,7 +16,10 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 /** The overlay over a player page that answers the tools as a game's page does; `restart` replaces it by a new one. */
 function preview() {
   const iframeRef = createRef<HTMLIFrameElement>();
-  render(<PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef} onClose={() => {}} />);
+  const overlay = (error: string | null) => <PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef} onClose={() => {}} error={error} />;
+  const view = render(overlay(null));
+  /** The page says that its game did not start. */
+  const fails = (error: string) => act(async () => { view.rerender(overlay(error)); });
   const frame = iframeRef.current!.contentWindow!;
   const from = (data: unknown) => act(async () => { window.dispatchEvent(new MessageEvent("message", { data, source: frame, origin: window.location.origin })); });
   /** What each page was asked, by the page that received it; a page that is gone or still loading receives nothing. */
@@ -32,7 +35,7 @@ function preview() {
   const loaded = async (name: "first" | "second") => { page = name; await from({ type: PREVIEW_CONSOLE_CATALOG_MESSAGE, commands: [], scenes: [], actors: [] }); };
   const restart = async () => { page = "nobody"; await from({ type: PREVIEW_RESTARTING_MESSAGE }); };
   const inputOf = (name: "first" | "second") => received[name]!.filter((message) => message.operation === "input").map((message) => message.inputSuppressed);
-  return { from, received, loaded, restart, inputOf };
+  return { from, received, loaded, restart, inputOf, fails };
 }
 const openConsole = () => act(async () => { fireEvent.click(screen.getByTestId("preview-build-tools-open")); });
 const PROFILE = { durationMs: 10_000, byteBudget: 4 << 20 };
@@ -127,4 +130,28 @@ it("says nothing of a recording when none ran", async () => {
   await loaded("first");
   await restart();
   expect(diagnostics.store!.getSnapshot().error).toBeNull();
+});
+
+it("answers what it holds with the error when the restarted page does not start, and takes the next line", async () => {
+  const { loaded, restart, fails } = preview();
+  const store = diagnostics.store!;
+  await loaded("first");
+  await openConsole();
+  await restart();
+  const run = async (line: string) => {
+    fireEvent.change(screen.getByRole("combobox", { name: /Console Command/i }), { target: { value: line } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run" })); });
+  };
+  await run("showpathfinding on");
+  await act(async () => { fireEvent.click(screen.getByTestId("preview-build-stats-toggle")); });
+  await act(async () => { void store.startTrace(); });
+  await fails("WebGL is not available");
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  const answer = "The game did not start again: WebGL is not available";
+  expect(screen.getByText(answer)).toBeTruthy();
+  expect(store.getSnapshot()).toMatchObject({ tracing: null, error: answer });
+  expect(screen.getByTestId("preview-build-stats-toggle").getAttribute("aria-pressed")).toBe("false");
+  await run("help");
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.queryByText(/A command is still running/)).toBeNull();
 });

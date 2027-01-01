@@ -140,7 +140,18 @@ export function PreviewBuildOverlay({
     >(),
   );
   /** Commands given while the game restarts, sent once its new page listens. */
-  const held = useRef<Array<() => void>>([]);
+  const held = useRef<Array<{ id: number; deliver: () => void }>>([]);
+  useEffect(() => {
+    if (!error || !restartingRef.current) return;
+    // No page comes that could take what is held.
+    restartingRef.current = false;
+    setRestarting(false);
+    setStatsOpen(false);
+    for (const { id } of held.current.splice(0)) {
+      pending.current.get(id)?.resolve({ success: false, output: `The game did not start again: ${error}` });
+      pending.current.delete(id);
+    }
+  }, [error]);
   const origin = previewTargetFromSrc(src, window.location.href).origin;
   const commands = useMemo(() => {
     const registry = createCommandRegistry({ includeDebug: true });
@@ -189,7 +200,7 @@ export function PreviewBuildOverlay({
         return;
       }
       pending.current.set(requestId, { resolve });
-      held.current.push(deliver);
+      held.current.push({ id: requestId, deliver });
     });
   const recorderCommandRef = useRef<(line: string) => Promise<void>>(async () => undefined);
   recorderCommandRef.current = async (line) => {
@@ -275,13 +286,14 @@ export function PreviewBuildOverlay({
   }, [diagnosticResults, iframeRef, origin, src, restarts, pushLog]);
   // The console and the tree debugger take the player's input; the Profiler floats over the game and leaves it.
   useEffect(() => {
-    if (stoppingRef.current || restarting) return;
+    // A page whose game did not start has no input to take.
+    if (stoppingRef.current || restarting || (error && restarts > 0)) return;
     const owner = diagnosticOwner.current;
     if (!owner) return;
     void owner.adapter.setInputSuppressed(consoleOpen || treeOpen).then(result => {
       if (!result.success && !stoppingRef.current) owner.reportError(result.reason ?? "Preview input ownership failed.");
     });
-  }, [consoleOpen, treeOpen, src, restarts, restarting]);
+  }, [consoleOpen, treeOpen, src, restarts, restarting, error]);
   useEffect(() => {
     const requests = pending.current;
     const receive = (event: MessageEvent) => {
@@ -330,7 +342,7 @@ export function PreviewBuildOverlay({
           ready.current = true;
           restartingRef.current = false;
           setRestarting(false);
-          for (const deliver of held.current.splice(0)) deliver();
+          for (const { deliver } of held.current.splice(0)) deliver();
           setUserCommands(data.commands);
         }
         // The open console polls this catalog; an unchanged list keeps the previous state.
