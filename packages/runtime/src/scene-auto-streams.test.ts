@@ -627,4 +627,14 @@ describe("a Portal that a script links into a streamed copy", () => {
       expect(session.commands.filter((command) => command.type === "log" && command.category === "Portal")).toHaveLength(1);
     }, { room: changing });
   });
+
+  it("waits for its own Scene only, also where it stands in a neighbour's box", async () => {
+    // The rooms stand wall to wall, and the door in the wall between them.
+    await play([player(-5000), portal("door", 0), stream("a", 90_000), stream("b", 90_100)], async (session) => {
+      await linked(session);
+      sees(session, "door"); await session.run(3);
+      expect(told(session, "door")).toEqual([keyOf(inCopy(session, session.actor("a"), "inner")), true]);
+      expect([session.state("a"), session.state("b")]).toEqual(["Loaded", "Unloaded"]);
+    }, { room: sceneOf([portal("inner", 50)]) });
+  });
 });

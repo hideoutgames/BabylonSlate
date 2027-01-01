@@ -46,7 +46,7 @@ export type PortalTarget = { exit: ActorComponent | null; awaited: Actor | null 
 /** What streamed Scenes have to do with where Portals lead (`StreamedPortals.rooms`), asked once for a frame. */
 export interface PortalRooms {
   target(component: ActorComponent): PortalTarget;
-  /** The Scene Streaming actors to whose copy the exit belongs, and those with Auto Load on in whose bounds it stands. */
+  /** The Scene Streaming actors whose copies hold the exit; for one in no copy, those with Auto Load on in whose bounds it stands. */
   around(exit: ActorComponent, position: Vec3): readonly Actor[];
   ready(streaming: Actor): boolean;
 }

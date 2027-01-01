@@ -12,6 +12,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { parsePortalProperties, portalFrame, portalLocalPoint, type PortalProperties } from "@haptic/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installPlayViewCulling, settlePlayViewCulling } from "./play-view-culling";
+import { availableManagedRenderBytes, beginManagedRenderAllocation, limitManagedRenderBytes } from "./managed-render-resources";
 import { writeViewOpening } from "./portal-openings";
 import { portalEyes, portalSurfaceBinding, portalViewDrawer, SCENE_VIEWER } from "./portal-surface-state";
 import {
@@ -446,6 +447,46 @@ describe("a portal into a Scene that streams in", () => {
     expect(frame().stats.waiting).toBe(18);
     for (let render = 0; render < 130; render++) frame();
     expect(frame().stats.pictures).toBe(18);
+  });
+
+  describe("and many more doors than the budget for rendering has room for", () => {
+    /** Passes `count` doors in turn, each of whose rooms goes once it is behind, with room for 32 MB. */
+    const passed = (count: number) => {
+      const view = host(), doors = Array.from({ length: count }, (_, index) => `door${index}`);
+      limitManagedRenderBytes(view.engine, 32 * 1000 * 1000);
+      view.portal("exit", null, [900_000, 0, 0]);
+      const meshes = doors.map((key, index) => view.portal(key, "exit", [index * 3000, 0, 0]));
+      const all = new Map<string, string | null>([...doors.map((key): [string, string] => [key, "exit"]), ["exit", null]]), there = new Map(doors.map((key) => [key, true]));
+      setPortalLinks(view.scene, all, there);
+      doors.forEach((key, index) => {
+        view.camera.position.x = index * 3000;
+        view.frame();
+        setPortalLinks(view.scene, all, there.set(key, false));
+        view.frame();
+      });
+      return { ...view, all, there, kept: () => meshes.map((mesh) => portalSurfaceBinding(mesh)!.last !== null) };
+    };
+
+    it("keeps the last images seen latest in a sixteenth of it, and turns the other doors black", () => {
+      const { frame, kept } = passed(40);
+      // 2 MB hold 16 images of 200 by 150.
+      expect(frame().stats.waiting).toBe(16);
+      expect(kept()).toEqual(Array.from({ length: 40 }, (_, index) => index >= 24));
+    });
+
+    it("gives them up for a view that finds no memory", () => {
+      const { engine, frame, camera, scene, portal, all, there } = passed(16);
+      camera.rotation.y = Math.PI;
+      for (let render = 0; render < 130; render++) frame();
+      expect(frame().stats).toMatchObject({ waiting: 16, pictures: 16 });
+      // Everything else of the game takes what is left.
+      beginManagedRenderAllocation(engine, availableManagedRenderBytes(engine));
+      portal("open", "exit", [0, 0, -1000], {}).rotation.y = Math.PI;
+      camera.position.x = 0;
+      setPortalLinks(scene, new Map([...all, ["open", "exit"]]), there);
+      // One full picture is as large as the 16 small ones.
+      expect(frame().stats).toMatchObject({ views: 1, waiting: 0 });
+    });
   });
 
   it("shows its small image until a view of the Scene that is back has drawn", () => {

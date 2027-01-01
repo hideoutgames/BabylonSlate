@@ -104,7 +104,7 @@ A character walks into a Portal on a solid wall, so you need no hole behind it, 
 - Ragdolls don't go through while they simulate, nor do line traces and cursor projection.
 - Seen from the side or from behind, an actor halfway through a free-standing Portal sticks out of its back. Hang the Portal on a wall or give it a frame.
 - Outlines, mirrors and planar water reflections don't show what lies through a Portal: outlines are left out, and reflections show its last image.
-- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** once that scene has loaded. The link stays when the scene unloads and loads again.
+- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** once that scene has loaded. The link stays when the scene unloads and loads again. A [save](../scripting/save-games.md) doesn't hold it: set it again when the game has loaded.
 - With a Self link and a third-person camera, the actor walks back toward its own camera, and past it.
 
 ## Related

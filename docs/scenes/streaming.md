@@ -29,10 +29,10 @@ Distances count from the box. If it is too small, a player deep inside a large r
 
 A [Portal](../components/portal.md) that leads into the scene loads it too: while the game's camera sees that Portal, within its **Max View Distance** and also through other Portals, or while the player is within **Load Distance** of it. There are two ways to lead into the scene:
 
-- Place the Portal it links to inside the box, in the parent scene.
-- Link it with a Portal of the streamed scene by script, once that has loaded. Call [Link Portal](../components/portal.md#script-it) once: the link stays when the scene unloads and leads to the same Portal each time the scene is back. So does a link that a script gives the streamed scene's Portal back out. The link ends when a script sets another, when the Scene Streaming actor is destroyed, or while that has another **Target Scene**.
+- Place the Portal it links to inside the box, in the parent scene. Keep it out of the boxes of other Scene Streaming actors: in two boxes it waits for both scenes.
+- Link it with a Portal of the streamed scene by script, once that has loaded. Call [Link Portal](../components/portal.md#script-it) once: the link stays when the scene unloads and leads to the same Portal each time the scene is back. So does a link that a script gives the streamed scene's Portal back out. The link ends when a script sets another, when the Scene Streaming actor is destroyed, or while that has another **Target Scene**. A [save](../scripting/save-games.md) doesn't hold a link that a script set: set it again when the game has loaded.
 
-- Until the scene has loaded, the Portal is closed: it shows its last image, softer than before, or black, and nothing goes through.
+- Until the scene has loaded, the Portal is closed: it shows its last image, softer than before, or black, and nothing goes through. Of very many closed Portals, those seen longest ago turn black.
 - Rooms behind rooms load one after another as each new one shows the next Portal, as deep as **Max Recursion** lets the view go.
 - The scene stays while such a Portal is in view, and **Unload Delay** counts from when it is neither in view nor near.
 - Only the eight views that the camera draws in a frame count, and no [Render Target Capture](../components/render-target-capture.md). A Portal hidden behind [occluders](../graphics/index.md#occlusion-culling) doesn't count.

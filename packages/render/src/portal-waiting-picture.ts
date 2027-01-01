@@ -4,6 +4,9 @@ import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWr
 /** A waiting portal's picture has this fraction of the view's width and height: a sixteenth of its memory. */
 export const WAITING_PICTURE_SCALE = 1 / 4;
 
+/** Waiting portals' pictures together take at most this share of the budget for rendering; the ones seen longest ago go. */
+export const WAITING_BUDGET_SHARE = 1 / 16;
+
 type GlEngine = AbstractEngine & { _gl?: WebGL2RenderingContext; _currentFramebuffer?: WebGLFramebuffer | null };
 type GlTarget = RenderTargetWrapper & { _framebuffer?: WebGLFramebuffer | null };
 

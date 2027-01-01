@@ -44,9 +44,10 @@ export class StreamedPortals {
     return {
       target: (component) => this.target(component),
       around: (exit, position) => {
-        const streams = this.host.streams(), around = new Set((bounds ??= this.host.bounds())(position));
-        for (let held = exit.owner && streams.actorInstance(exit.owner)?.actor; held; held = streams.actorInstance(held)?.actor) around.add(held);
-        return [...around];
+        const streams = this.host.streams(), around: Actor[] = [];
+        for (let held = exit.owner && streams.actorInstance(exit.owner)?.actor; held; held = streams.actorInstance(held)?.actor) around.push(held);
+        // One of a copy is in that Scene, whichever neighbour's bounds reach past it too.
+        return around.length ? around : (bounds ??= this.host.bounds())(position);
       },
       ready: (streaming) => this.ready(streaming),
     };

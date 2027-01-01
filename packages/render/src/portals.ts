@@ -20,7 +20,7 @@
  * last picture from where the viewer stands.
  *
  * A portal into a streamed Scene that is not there waits: it keeps its last picture, made small (each closed door of a
- * level has one), or is black without one. Nothing is drawn for it, but one that covers enough of the picture takes its
+ * level has one, the ones seen latest within `WAITING_BUDGET_SHARE`), or is black without one. Nothing is drawn for it, but one that covers enough of the picture takes its
  * place among the views, and Play hears that it is in view (`setPortalSightReporter`), as it does of every portal into
  * such a Scene.
  *
@@ -52,7 +52,7 @@ import {
 import { onContextRestored } from "./context-restore";
 import { enterDrawPass, leaveDrawPass } from "./draw-passes";
 import { connectGeometrySurfaceOutput, GeometrySurfaceOutputBlock } from "./geometry-surface-output-block";
-import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
+import { beginManagedRenderAllocation, managedRenderReservations, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import type { MaterialPlumbing } from "./material-block-registry";
 import { isMaterialFallback } from "./material-fallback";
 import { setPixelArtTextureFilter } from "./nearest-textures";
@@ -66,7 +66,7 @@ import {
 } from "./portal-surface-state";
 import { registerViewOpenings } from "./portal-openings";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
-import { shrinkPicture, WAITING_PICTURE_SCALE } from "./portal-waiting-picture";
+import { shrinkPicture, WAITING_BUDGET_SHARE, WAITING_PICTURE_SCALE } from "./portal-waiting-picture";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
@@ -765,7 +765,8 @@ class ScenePortals {
     const free = this.pictures.find((picture) => picture.holders === 0 && picture.width === width && picture.height === height && picture.type === type);
     if (free) { this.hold(free); return free; }
     const engine = this.scene.getEngine();
-    const lease = beginManagedRenderAllocation(engine, pictureBytes(width, height, type));
+    const bytes = pictureBytes(width, height, type);
+    const lease = beginManagedRenderAllocation(engine, bytes) ?? (this.makeRoom(bytes) ? beginManagedRenderAllocation(engine, bytes) : null);
     if (!lease) return null;
     const scene = this.scene, blocked = scene._blockEntityCollection;
     scene._blockEntityCollection = true;
@@ -790,6 +791,34 @@ class ScenePortals {
     } finally {
       scene._blockEntityCollection = blocked;
     }
+  }
+
+  /** Frees up to `bytes` for a view: pictures nobody shows, then the small ones of closed doors, the one seen longest ago first. */
+  private makeRoom(bytes: number): boolean {
+    let freed = 0;
+    for (const picture of this.pictures.filter(({ holders }) => holders === 0)) {
+      if (freed >= bytes) break;
+      freed += pictureBytes(picture.width, picture.height, picture.type);
+      this.freePicture(picture);
+    }
+    for (const surface of this.waitingLongestFirst()) {
+      if (freed >= bytes) break;
+      freed += this.dropSmall(surface);
+    }
+    return freed > 0;
+  }
+
+  private waitingLongestFirst(): Surface[] {
+    return this.surfaces.filter(({ small }) => small).sort((a, b) => a.seenIn - b.seenIn);
+  }
+
+  /** The portal turns black; how much that frees. */
+  private dropSmall(surface: Surface): number {
+    const picture = surface.lastPicture!;
+    this.keepLast(surface, null, Infinity);
+    if (picture.holders) return 0;
+    this.freePicture(picture);
+    return pictureBytes(picture.width, picture.height, picture.type);
   }
 
   private hold(picture: Picture): void { picture.holders++; }
@@ -825,6 +854,13 @@ class ScenePortals {
     } }, lastDepth);
     surface.small = true;
     this.release(picture);
+    const waiting = this.waitingLongestFirst(), size = ({ lastPicture }: Surface) => pictureBytes(lastPicture!.width, lastPicture!.height, lastPicture!.type);
+    let over = waiting.reduce((sum, entry) => sum + size(entry), 0) - managedRenderReservations(this.scene.getEngine()).limit * WAITING_BUDGET_SHARE;
+    for (const entry of waiting) {
+      if (over <= 0) break;
+      over -= size(entry);
+      this.dropSmall(entry);
+    }
   }
 
   private freePicture(picture: Picture): void {
