@@ -28,7 +28,7 @@ import {
   type ForkFrame,
 } from "./compile-codegen-state";
 import { startChain } from "./compile-exec-chains";
-import { execInput, execMerges, waitsAlong } from "./compile-exec-merges";
+import { execInput, execMerges, mayLoseItsWait, waitsAlong } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
 import { emitExecProbes, emitStatementNode } from "./compile-statements";
@@ -141,7 +141,7 @@ export function emitExecChain(
     if (previous) {
       previous.repeats = true;
       previous.opening.text = `  ${previous.label}: while (true) {`;
-      if (s.instrumentLoops) emitBody(s, `  ${loopCheck(s, anchor.nodeId)}`, anchor);
+      if (s.instrumentLoops || mayLoseItsWait(s, [{ id: "", targetNodeId: node.id, targetPinId: input.pinId!, viaEdgeIds: [] }], node.id)) emitBody(s, `  ${loopCheck(s, anchor.nodeId)}`, anchor);
       emitJump(s, { keyword: "continue", label: previous.label, fork: previous.fork, chains: previous.chains, to: previous }, anchor);
       break;
     }

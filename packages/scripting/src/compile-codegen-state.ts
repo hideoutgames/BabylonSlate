@@ -160,6 +160,8 @@ export type CodegenState = {
    */
   readonly shouldStrip: (node: GraphNode) => boolean;
   readonly instrumentLoops: boolean;
+  /** The latent nodes this compile skips: a loop that waited at one has the loop guard in every build (`mayLoseItsWait`). */
+  readonly skippedWaits: ReadonlySet<string>;
   /** True when the current entry emitted at least one inline loop-guard check referencing `__lg`. */
   usesLoopGuard: boolean;
   readonly traceExecution: boolean;
@@ -280,6 +282,7 @@ export function createCodegenState(
     nextLabel: 0,
     shouldStrip,
     instrumentLoops: options.instrumentInfiniteLoops === true,
+    skippedWaits: new Set(graph.nodes.filter((node) => shouldStrip(node) && options.registry.get(node.typeId)?.latent === true).map((node) => node.id)),
     usesLoopGuard: false,
     traceExecution:
       options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true,

@@ -55,6 +55,33 @@ export function waitsAlong(s: CodegenState, edge: ExecTarget, visited: ExecPath)
   return false;
 }
 
+/** Every node that the chains from `edges` can reach. */
+function reachedFrom(s: CodegenState, edges: readonly ExecTarget[]): Set<string> {
+  const reached = new Set<string>(), todo = [...edges];
+  for (let edge = todo.pop(); edge; edge = todo.pop()) {
+    const node = s.index.node(edge.targetNodeId);
+    if (!node || reached.has(node.id)) continue;
+    reached.add(node.id);
+    todo.push(...onwards(s, node));
+  }
+  return reached;
+}
+const onwards = (s: CodegenState, node: GraphNode): ExecTarget[] => s.shouldStrip(node) ? stripExecSuccessors(s.index, node) : execSuccessorEdges(s.index, node.id);
+
+/**
+ * Whether a loop that runs on through `edges`, and comes `back` to this node where that is what repeats it, was meant to
+ * wait at a node this compile skips, or at a Call whose function may have lost its wait so. Play runs such a loop, or its
+ * author saw it stop; an export without Bundle Debugger, which has no loop guard elsewhere, would stand still in it.
+ */
+export function mayLoseItsWait(s: CodegenState, edges: readonly ExecTarget[], back?: string): boolean {
+  // A Call waits for its function; a latent node and an `async` Execute Script wait by themselves.
+  const waitingCall = (node: GraphNode) => s.waits.has(node.id) && node.typeId !== "debug.executeScript" && s.options.registry.get(node.typeId)?.latent !== true;
+  const lost = s.graph.nodes.filter((node) => s.skippedWaits.has(node.id) || waitingCall(node));
+  if (lost.length === 0) return false;
+  const reached = reachedFrom(s, edges);
+  return lost.some((node) => reached.has(node.id) && (back === undefined || reachedFrom(s, onwards(s, node)).has(back)));
+}
+
 /**
  * Where the exclusive chains from `start` meet again: by the last node all of them pass (the immediate dominator), the
  * inputs that several of its wires lead to, each before those it leads to itself. A wire back to `visited`, or to a node
