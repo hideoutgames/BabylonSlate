@@ -976,7 +976,7 @@ describe("runtime Save Game", () => {
         expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
         expect([state("guard"), state("chest"), state("rider")]).toEqual([[40, 107, null], undefined, [40, 207 + 37, null]]);
         expect(warnings).toEqual(report("The Scene no longer has the actor chest (Guard); its saved state is ignored.",
-          "Guard (rider) was attached to an actor the Scene no longer has; it has no parent."));
+          "rider (Guard) was attached to an actor the Scene no longer has; it has no parent."));
       });
 
       it("leaves an actor attached to one whose place is not in the save where the Scene has it", async () => {
@@ -990,7 +990,7 @@ describe("runtime Save Game", () => {
           expect(await next.service.loadGame()).toMatchObject({ ok: true });
           const rider = next.runtime.getWorld().findActor("rider")!;
           expect([rider.getVariable("$health"), rider.transform.position.x, rider.getVariable("parentId") ?? null]).toEqual([40, 12, null]);
-          expect(next.reports()).toEqual(report("Guard (rider) was attached to an actor the Scene no longer has; it has no parent and stays where the Scene has it."));
+          expect(next.reports()).toEqual(report("rider (Guard) was attached to an actor the Scene no longer has; it has no parent and stays where the Scene has it."));
         } finally { next.runtime.stop(); }
       });
 
@@ -1020,11 +1020,11 @@ describe("runtime Save Game", () => {
         expect(bare.result).toMatchObject({ ok: true });
         expect([bare.state("guard"), bare.state("chest"), bare.state("rider")]).toEqual([[40, 107, null], [100, 200, null], [40, 37, "chest"]]);
         expect(bare.find("guard")!.getVariable("$target")).toBe(bare.find("chest"));
-        expect(bare.warnings).toEqual(report("Guard (chest) no longer has a Save Game Component; its saved state is ignored."));
+        expect(bare.warnings).toEqual(report("chest (Guard) no longer has a Save Game Component; its saved state is ignored."));
         const still = await load([placed("guard", 100, { components: [saver({ ...pick, saveTransform: false })] }), placed("chest", 200), placed("rider", 30, { parentId: "chest" })]);
         expect(still.result).toMatchObject({ ok: true });
         expect(still.state("guard")).toEqual([40, 100, null]);
-        expect(still.warnings).toEqual(report("Guard (guard) no longer saves its transform; the saved one is ignored."));
+        expect(still.warnings).toEqual(report("guard (Guard) no longer saves its transform; the saved one is ignored."));
       });
 
       it("says nothing of a destroyed actor that the Scene no longer has, and keeps one that no longer saves it", async () => {
@@ -1032,7 +1032,18 @@ describe("runtime Save Game", () => {
         expect([gone.result, gone.state("guard"), gone.warnings]).toMatchObject([{ ok: true }, [40, 107, null], []]);
         const kept = await load([placed("guard", 100), placed("chest", 200, { components: [] })], ({ destroy }) => { destroy("rider"); destroy("chest"); });
         expect([kept.result, kept.state("chest")]).toMatchObject([{ ok: true }, [100, 200, null]]);
-        expect(kept.warnings).toEqual(report("Guard (chest) no longer saves that it was destroyed; its saved state is ignored."));
+        expect(kept.warnings).toEqual(report("chest (Guard) no longer saves that it was destroyed; its saved state is ignored."));
+      });
+
+      it("names what New Game could not put back as New Game's, not as a loaded save's", async () => {
+        const bare = { ...guard, entryPoints: [{ name: "lose", event: "lose", isAsync: false }], source: `export function lose(ctx) { ctx.removeComponent(ctx.self.components.find((entry) => entry.classId === "SaveGameComponent")); }` };
+        const { runtime, service, reports } = await level([placed("guard", 100)], [bare], new MemoryStorage());
+        try {
+          const actor = runtime.getWorld().findActor("guard")!;
+          runtime.invokeScriptEvent("Guard", "lose", actor, {});
+          expect(await service.newGame()).toMatchObject({ ok: true });
+          expect(reports()).toEqual(["warning: New Game could not put back everything as the Scene began. guard (Guard) no longer has a Save Game Component; its saved state is ignored."]);
+        } finally { runtime.stop(); }
       });
     });
 

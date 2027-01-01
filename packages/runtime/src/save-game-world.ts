@@ -3,7 +3,7 @@ import {
   Actor, ActorComponent, EngineObject, classVariableValuesByKey, hydrateClassVariableValue, isLockedEngineClassId, variableKey,
   type VariableDef, type World,
 } from "@haptic/object-model";
-import { composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
+import { actorDisplayName, composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
 import type { PhysicsPose } from "./physics-interpolation";
 import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
 
@@ -89,6 +89,12 @@ export interface SaveGameWorldHost {
   reportWarning(code: string, message: string): void;
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas?(): SavedValueSchemas;
+}
+
+/** An actor as a report names it: its name, and its Class unless that says the same. */
+function reportName(actor: Actor): string {
+  const name = actorDisplayName(actor);
+  return name === actor.classId ? name : `${name} (${actor.classId})`;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -638,7 +644,7 @@ export class SaveGameWorld {
           throw new SaveGameError("incompatible", `Saved destruction cannot be restored: ${saved.id}`);
         }
         if (!selection(candidate)?.destruction) {
-          skip(saved, `${candidate.classId} (${saved.id}) no longer saves that it was destroyed`);
+          skip(saved, `${reportName(candidate)} no longer saves that it was destroyed`);
           continue;
         }
         if (saved.transform || saved.parent !== undefined || Object.keys(saved.variables).length || Object.keys(saved.components).length) {
@@ -660,7 +666,7 @@ export class SaveGameWorld {
       }
       const selected = selection(actor);
       if (!selected) {
-        skip(saved, `${actor.classId} (${saved.id}) no longer has a Save Game Component`);
+        skip(saved, `${reportName(actor)} no longer has a Save Game Component`);
         continue;
       }
       if (!targets.has(saved.id)) {
@@ -671,7 +677,7 @@ export class SaveGameWorld {
         // Unticked since the save: ignored, as an unticked variable's value is.
         delete saved.transform;
         delete saved.parent;
-        problems.push(`${actor.classId} (${saved.id}) no longer saves its transform; the saved one is ignored.`);
+        problems.push(`${reportName(actor)} no longer saves its transform; the saved one is ignored.`);
       }
       const plan: StagedActor = { ...this.stageValues(actor.classId, actor.classId, saved.variables, selected.variables, problems), components: [] };
       for (const [id, variables] of Object.entries(saved.components)) {
@@ -711,12 +717,12 @@ export class SaveGameWorld {
       }
       for (const key of Object.keys(values)) values[key] = withoutGone(values[key]!, targets);
     };
-    const classId = targets.get(saved.id)!.classId;
+    const actor = targets.get(saved.id)!, { classId } = actor;
     release(classId, plan, saved.variables);
     for (const [id, staged] of plan.components) release(`${classId} (${id})`, staged, saved.components[id]!);
     if (!saved.parent || targets.has(saved.parent)) return;
     const place = this.placeWithoutParent(saved, targets, rows);
-    problems.push(`${classId} (${saved.id}) was attached to an actor the Scene no longer has; it has no parent${place ? "" : " and stays where the Scene has it"}.`);
+    problems.push(`${reportName(actor)} was attached to an actor the Scene no longer has; it has no parent${place ? "" : " and stays where the Scene has it"}.`);
     if (place) {
       saved.transform = place;
       saved.parent = null;
@@ -798,7 +804,7 @@ export class SaveGameWorld {
     return def ? typedValuesToSaved(variableSlot(def), value, this.savedValueSchemas()) as SaveGameValue : value;
   }
 
-  apply(staged: unknown): SaveGameStateReport {
+  apply(staged: unknown, outcome = "The loaded save has values the game no longer takes."): SaveGameStateReport {
     const { snapshot, restores, prepared, targets, plans, problems, skipped, dataReferences = [] } = staged as StagedWorldSave;
     if (restores !== (snapshot.sceneId === this.host.sceneId())) throw new SaveGameError("incompatible", "The scene changed while the save was loading.");
     const report = { actorsRestored: restores, savedScene: snapshot.sceneId };
@@ -891,7 +897,7 @@ export class SaveGameWorld {
     this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed, reparented));
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
-      this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${problems.join(" ")}`));
+      this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `${outcome} ${problems.join(" ")}`));
     }
     return report;
   }
@@ -908,6 +914,6 @@ export class SaveGameWorld {
   reset(): void {
     this.updateScene();
     const snapshot = { version: 1, sceneId: this.scene, actors: [...this.tracked.values()].flatMap((entry) => entry.spawned || !entry.initial ? [] : [entry.initial]) };
-    this.apply(this.stage(snapshot as unknown as SaveGameValue));
+    this.apply(this.stage(snapshot as unknown as SaveGameValue), "New Game could not put back everything as the Scene began.");
   }
 }
