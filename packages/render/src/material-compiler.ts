@@ -105,6 +105,8 @@ import {
   MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, materialRecordHoldsParameters, planMaterialRecord, setCopyRecord, type MaterialRecordValue,
 } from "./material-record";
 import { LayerMultiplyBlock, MultiplyBlendFactorBlock, MultiplyFactorOutputBlock } from "./multiply-blend-block";
+import { emitSceneColorLimit, SceneFragmentOutputBlock } from "./scene-color-limit";
+import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { followLayerMultiplyAlphaMode } from "./layer-composite";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBound } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
@@ -986,7 +988,7 @@ export function compileMaterialPlan(
     } else if (plan.domain === "postProcess" || plan.domain === "particle") {
       const fragment = plan.domain === "particle"
         ? new DisplayFragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`)
-        : new FragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
+        : new SceneFragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
       created.push(fragment);
       let color = outputPoint("color", `${MATERIAL_BLOCK_PREFIX}_color`, true);
       if (color && plan.domain === "particle") {
@@ -2283,6 +2285,12 @@ class DisplayFragmentOutputBlock extends FragmentOutputBlock {
     this.convertToLinearSpace = material.imageProcessingConfiguration.applyByPostProcess;
     super.prepareDefines(defines, material);
   }
+
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    super._buildBlock(state);
+    emitSceneColorLimit(state);
+    return this;
+  }
 }
 
 RegisterClass(
@@ -2687,7 +2695,7 @@ function attachDecalShading(
     outputs.push(fragment);
     return outputs;
   }
-  const fragment = new FragmentOutputBlock(`${name}_fragment`);
+  const fragment = new SceneFragmentOutputBlock(`${name}_fragment`);
   created.push(fragment);
   writeLinearSurfaceColor(fog.output, fragment, name, created);
   (plan.blendMode === "translucent" || plan.blendMode === "additive" ? alpha : constant("float", [1], "decalOpaqueAlpha")).connectTo(fragment.a);

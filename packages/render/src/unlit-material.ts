@@ -219,6 +219,7 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   const finish = new UnlitFinishBlock(`${NAME}_finish`);
   imageProcessing.output.connectTo(finish.input);
   const output = new UnlitOutputBlock(`${NAME}_output`);
+  output.lit = lighting === "3d";
   finish.output.connectTo(output.rgba);
   viewPosition.output.connectTo(output.geometryViewPosition);
   surface.faceNormal.connectTo(output.geometryNormal);

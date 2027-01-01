@@ -12,6 +12,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { drawsAlphaCoverage } from "./alpha-to-coverage";
+import { limitSceneColorGlsl } from "./scene-color-limit";
 import { isDrawBatchMesh, markDrawBatchMesh } from "./draw-batch-world-block";
 import { acquireAuthoredMaterialVariant } from "./material-compiler";
 import { materialIneligibility } from "./instance-pool";
@@ -101,6 +102,16 @@ describe("unlit Material", () => {
     // No light block: no light defines, and the surface reads no normal.
     expect(plane.subMeshes[0]!.effect!.defines).not.toMatch(/#define LIGHT\d|#define NORMAL\b|#define UV2\b/);
     expect(plane.subMeshes[0]!.effect!.defines).toMatch(/#define UV1\b/);
+  });
+
+  it("keeps the color of a sprite lit in 3D within what the scene holds, whatever its lights", async () => {
+    const target = scene(), limit = `gl_FragColor.rgb = ${limitSceneColorGlsl("gl_FragColor.rgb")};`;
+    for (const lighting of [undefined, "3d"] as const) {
+      const plane = MeshBuilder.CreatePlane("plane", {}, target);
+      const material = setUnlitMaterial(plane, { ...solid, lighting }, binding());
+      await ready(material, plane);
+      expect(material.compiledShaders.includes(limit), String(lighting)).toBe(lighting === "3d");
+    }
   });
 
   it("writes the geometry normal by the drawn position and the facing alone, whatever the binding and the view", async () => {

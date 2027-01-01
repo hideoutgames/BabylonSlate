@@ -18,6 +18,7 @@ import { FrameGraphExtractHighlightsTask } from "@babylonjs/core/FrameGraph/Task
 import { ThinBlurPostProcess } from "@babylonjs/core/PostProcesses/thinBlurPostProcess";
 import { ThinExtractHighlightsPostProcess } from "@babylonjs/core/PostProcesses/thinExtractHighlightsPostProcess";
 import { postProcessCover, type FullTargetTask } from "./full-target-clear";
+import { SCENE_COLOR_LIMIT } from "./scene-color-limit";
 
 export interface BloomBlurSettings {
   /** Only a pixel brighter than this luminance adds bloom: white, at 1, adds none at a threshold of 1. */
@@ -37,6 +38,22 @@ export interface BloomBlurSettings {
   fog?: { texture: FrameGraphTextureHandle; runs: () => boolean };
 }
 
+/** Blended colors can add up past what the scene and the blur targets hold: infinity would fill the whole blur. */
+const HOLD_HIGHLIGHT = `gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(${SCENE_COLOR_LIMIT}.0));`;
+// Babylon's `extractHighlights.fragment`, strict at the threshold as the pinned patch makes it, with that limit. Babylon
+// stores its own only where the name is free.
+ShaderStore.ShadersStore["extractHighlightsPixelShader"] = `#include<helperFunctions>
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform float threshold;
+uniform float exposure;
+void main(void) {
+  gl_FragColor = texture2D(textureSampler, vUV);
+  ${HOLD_HIGHLIGHT}
+  float luma = dot(LuminanceEncodeApprox, gl_FragColor.rgb * exposure);
+  gl_FragColor.rgb = float(luma > threshold) * gl_FragColor.rgb;
+}
+`;
 const FOGGED_HIGHLIGHTS_SHADER = "hapticFoggedHighlights";
 // Babylon's `extractHighlights.fragment` over the fogged colour, strict at the threshold as the pinned patch makes it. A
 // plain filtered read of the fog, where the picture's own takes four depth-weighted taps: this is a reduced-size source
@@ -53,6 +70,7 @@ void main(void) {
     vec4 fog = textureLod(fogSampler, vUV, 0.0);
     gl_FragColor.rgb = gl_FragColor.rgb * fog.a + fog.rgb;
   }
+  ${HOLD_HIGHLIGHT}
   float luma = dot(LuminanceEncodeApprox, gl_FragColor.rgb);
   gl_FragColor.rgb = float(luma > threshold) * gl_FragColor.rgb;
 }

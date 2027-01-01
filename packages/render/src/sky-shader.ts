@@ -2,6 +2,7 @@ import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { SKY_HAZE_ANISOTROPY, SKY_TABLE_HEIGHT, SKY_TABLE_WIDTH } from "@haptic/core";
 import { FOG_GLOW_SHARE, fogGlowSource } from "./sky-fog";
+import { limitSceneColorGlsl } from "./scene-color-limit";
 
 /** Towards the sun painted into the engine's sky pictures (`engine-content/skybox`): the Atmosphere shows its own. */
 const PAINTED_SUN = "vec3(-0.3665, 0.7664, -0.5275)";
@@ -210,7 +211,7 @@ void main(void) {
   vec3 color = skyRadiance(d, true, disc);
   // A display-space view has no tone curve after it.
   if (skyLight.a < 0.5) color = pow(skyNeutral(color), vec3(1.0 / 2.2));
-  gl_FragColor = vec4(skyHazed(d, color, disc), 1.0);
+  gl_FragColor = vec4(${limitSceneColorGlsl("skyHazed(d, color, disc)")}, 1.0);
 }
 `;
 
