@@ -14,14 +14,15 @@ import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
 import type { Scene } from "@babylonjs/core/scene";
 import { observeSortedPasses, sceneDrawBatcher, setPresortedPass } from "./draw-batching";
-import { layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
+import { LAYER_FULL_CHECK_INTERVAL, layerDrawableMeshes, layerDrawableMeshRevision } from "./layer-drawable-meshes";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
-import { compareOverlayPaintDraws, overlayPaintRevision } from "./overlay-paint-order";
+import { compareOverlayPaintDraws, drawsInOverlayPaintOrder, overlayPaintRevision } from "./overlay-paint-order";
 import { isRevealPending, revealPendingRevision } from "./reveal-pending";
 import { onSceneReadinessScope, sceneUnscopedReadinessRevision } from "./scene-readiness-signal";
 import { computeUnsettledPoses } from "./settled-poses";
 import { setTransparentBlendKeys } from "./transparent-depth-pre-pass";
 import { NodeTable } from "./node-table";
+import { blendsWholePaintOrder } from "./unlit-material";
 
 /**
  * A Scene Layer's retained draw list: what its objects pass draws, kept between frames, so that Babylon's per-frame
@@ -42,16 +43,19 @@ import { NodeTable } from "./node-table";
  *   flags and parent links, an ancestor's asked once for all it holds). So a write of any kind, by any writer, is caught,
  *   and exactly the moved meshes (and the descendants they move) are recomputed. Each recompute notes `Transform` in the
  *   render change journal.
- * - The render change journal (all kinds): a mesh it names is read again. `Transform` moves its frustum answer and its
- *   distance to the camera; `Style` alone changes nothing here (a style that crosses full opacity marks the readiness
- *   revision); any other kind asks its readiness again too.
+ * - The render change journal (its default kinds): a mesh it names is read again. `Transform` and `BoundsReplaced` move
+ *   its frustum answer and its distance to the camera; `Style` alone changes nothing here (a style that crosses full
+ *   opacity marks the readiness revision of the meshes it makes blend differently); any other kind asks its readiness
+ *   again too.
  * - The drawable list's rebuilds (members added, removed or reordered), the readiness revision, the reveal revision,
  *   the camera (view, projection, eye, layer mask) and the renderer's and groups' settings: each reads what it moves.
  * - Polled every frame, as no write point reaches them: each drawable mesh's `alphaIndex` and `alwaysSelectAsActiveMesh`,
  *   the alpha-test sort keys (`compareAlphaTestDraws`: sorting metadata and name) of one that draws alpha-tested, and each
  *   drawing mesh's submeshes, their Materials and which list each Material puts them in (blending, alpha testing, depth
- *   pre-pass). A mesh the journal cannot hear (`journalFollows` false) and one that was not ready are read again every
- *   frame, as Babylon asks them every frame.
+ *   pre-pass), but for a mesh of the Scene's 2D paint order whose Material blends all of those (`blendsWholePaintOrder`,
+ *   the unlit Material): only another rendering group or Material, or the paint order configured otherwise, changes
+ *   that, and the journal hears each. A mesh the journal cannot hear (`journalFollows` false) and one that was not ready
+ *   are read again every frame, as Babylon asks them every frame.
  *
  * A blended list whose members only moved keeps its order when each moved member still sits between its neighbours
  * (Babylon's compare, ties by dispatch order, which is what its stable sort keeps); any other change rebuilds the list
@@ -63,15 +67,13 @@ import { NodeTable } from "./node-table";
  * instances, LOD, skeletons, edges, depth pre-passes of opaque or alpha-tested draws, and renderer settings Babylon's
  * preparation reads otherwise (custom render functions or lists, bounding boxes, order-independent transparency).
  *
- * Every `CHECK_INTERVAL`th frame, and every `VERIFY_INTERVAL`th while `verifyLayerDrawLists` is on, the frame takes
+ * Every `LAYER_FULL_CHECK_INTERVAL`th frame, and every `VERIFY_INTERVAL`th while `verifyLayerDrawLists` is on, the frame takes
  * Babylon's full path and the sorted lists it hands the batcher are compared with the retained ones, list by list in
  * order: a difference is healed (the next frame reads everything anew) and counted in `heals`, or while verifying in
  * `mismatches`.
  */
 
-/** Every this many layer frames, Babylon's full path draws and its lists are compared with the retained ones. */
-const CHECK_INTERVAL = 32;
-/** While verifying, every this many layer frames (the others draw from the retained lists). */
+/** While verifying, every this many layer frames are checked (the others draw from the retained lists). */
 const VERIFY_INTERVAL = 4;
 const MAX_MISMATCH_DETAILS = 4;
 
@@ -94,7 +96,7 @@ export interface LayerDrawListWork {
   checkedFrames: number;
   fullReads: number;
   rereads: number;
-  /** Meshes only their pose named, whose scaling and frustum tests alone were asked again. */
+  /** Meshes only their pose or replaced bounds named, whose scaling and frustum tests alone were asked again. */
   reposes: number;
   /** What sent the list down a full read: never read, a lost journal, renderer settings, readiness or reveal revisions. */
   fullReadReasons: Partial<Record<"invalid" | "journal" | "settings" | "readiness" | "reveal", number>>;
@@ -164,6 +166,8 @@ interface Part {
   blends: boolean;
   tests: boolean;
   depth: boolean;
+  /** Whether that answer holds until the mesh is read again (`blendsWholePaintOrder`): it is not polled. */
+  fixed: boolean;
   /** Its place in its list's dispatch order and in its sorted list, as last listed. */
   seq: number;
   at: number;
@@ -361,7 +365,7 @@ export class LayerDrawList {
     }
     this.relist(renderer, meshes);
     this.sinceCheck += 1;
-    if (this.sinceCheck >= (verifies ? VERIFY_INTERVAL : CHECK_INTERVAL)) {
+    if (this.sinceCheck >= (verifies ? VERIFY_INTERVAL : LAYER_FULL_CHECK_INTERVAL)) {
       this.sinceCheck = 0;
       this.checking = true;
       this.work.checkedFrames += 1;
@@ -453,9 +457,9 @@ export class LayerDrawList {
     } else {
       named.forEach((kinds, mesh) => {
         const entry = this.entries.get(mesh);
-        // Style alone moves neither membership nor list (crossing full opacity marks the readiness revision).
+        // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
         if (!entry || !(kinds & ~RenderChange.Style)) return;
-        if (!(kinds & ~(RenderChange.Transform | RenderChange.Style))) this.repose(renderer, entry);
+        if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
         else this.reread(renderer, entry, true);
       });
     }
@@ -583,14 +587,15 @@ export class LayerDrawList {
     this.rekey(before);
   }
 
-  /** The cull's tests a pose moves: scaling and frustum. */
+  /** The cull's tests a pose or other bounds move: scaling and frustum. */
   private inView(mesh: AbstractMesh): boolean {
     return !mesh.scaling.hasAZeroComponent && (this.scene.skipFrustumClipping || mesh.alwaysSelectAsActiveMesh || mesh.isInFrustum(this.frustum()));
   }
 
   /**
-   * A mesh only its pose named: the cull's other tests keep their answers (a change of any of their inputs is named or
-   * polled), so only its scaling and frustum tests are asked again, and a blended member's sort keys set anew.
+   * A mesh only its pose or its replaced bounds named: the cull's other tests keep their answers (a change of any of
+   * their inputs is named or polled), so only its scaling and frustum tests are asked again, and a blended member's sort
+   * keys set anew.
    */
   private repose(renderer: ObjectRenderer, entry: Entry): void {
     if ((entry.posed && this.inView(entry.mesh)) !== entry.member) {
@@ -639,17 +644,19 @@ export class LayerDrawList {
     if (!entry.member) return;
     entry.blocker = entry.own = meshBlocker(mesh);
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
+    const ordered = drawsInOverlayPaintOrder(mesh);
     for (const subMesh of subMeshes) {
       const material = subMesh.getMaterial();
       if (!material) continue;
       const group = manager.getRenderingGroup(mesh.renderingGroupId) as unknown as GroupInternals;
-      const blends = material.needAlphaBlendingForMesh(mesh);
+      const fixed = ordered && blendsWholePaintOrder(material);
+      const blends = fixed || material.needAlphaBlendingForMesh(mesh);
       const tests = !blends && material.needAlphaTestingForMesh(mesh);
       const depth = !blends && material.needDepthPrePass && !group.disableDepthPrePass;
       if (depth) entry.blocker ??= "depthPrePass";
       const kind = blends ? BLENDED : tests ? ALPHA_TEST : OPAQUE;
       if (kind === ALPHA_TEST) entry.sorted = true;
-      entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, seq: -1, at: -1 });
+      entry.parts.push({ subMesh, material, key: mesh.renderingGroupId * 4 + kind, blends, tests, depth: material.needDepthPrePass, fixed, seq: -1, at: -1 });
     }
     if (entry.blocker) this.blocked += 1;
   }
@@ -684,6 +691,7 @@ export class LayerDrawList {
       // hints) changes unheard.
       for (let index = 0; !changed && index < entry.parts.length; index += 1) {
         const part = entry.parts[index]!, material = part.material;
+        if (part.fixed) continue;
         if (material.needDepthPrePass !== part.depth) changed = true;
         else {
           const blends = material.needAlphaBlendingForMesh(mesh);

@@ -103,6 +103,25 @@ export interface PixelRect { x: number; y: number; width: number; height: number
 
 const scratchScissor: PixelRect = { x: 0, y: 0, width: 0, height: 0 };
 
+/** The pixels each clip leaves (`overlayClipPixels`), worked out once a pass and written into the rectangle kept for it. */
+export class PassClipPixels {
+  private readonly kept = new WeakMap<OverlayLayoutRect, PixelRect & { pass: number }>();
+  private pass = 0;
+
+  /** A pass starts: every clip is measured anew. */
+  begin(): void { this.pass += 1; }
+
+  /** What `clip` leaves of a target of `width` × `height` pixels: all of it without a camera, where nothing scissors. */
+  of(scene: Scene, clip: OverlayLayoutRect, width: number, height: number): PixelRect {
+    let pixels = this.kept.get(clip);
+    if (!pixels) this.kept.set(clip, pixels = { x: 0, y: 0, width: 0, height: 0, pass: -1 });
+    if (pixels.pass === this.pass) return pixels;
+    pixels.pass = this.pass;
+    if (!overlayClipPixels(scene, clip, pixels)) { pixels.x = pixels.y = 0; pixels.width = width; pixels.height = height; }
+    return pixels;
+  }
+}
+
 /** Scissors the next draws of `scene` to `clip`'s projected rectangle; false when nothing was enabled (no camera). */
 export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect): boolean {
   if (!overlayClipPixels(scene, clip, scratchScissor)) return false;

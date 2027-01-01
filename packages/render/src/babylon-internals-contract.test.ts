@@ -538,6 +538,10 @@ const INVENTORY: Record<string, Row[]> = {
     patched("NodeMaterial", "_createEffectForParticles", "the particle Effect is created in the material's shader language",
       ["particleSystem, this.shaderLanguage"]),
   ],
+  "draw-batch-world-block.ts": [
+    referenced("NodeMaterial", "_buildId"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("SubMesh", "_drawWrappers", "array"),
+  ],
   "overlay-draw-batcher.ts": [
     field("Scene", "_blockEntityCollection", "boolean"), method("Mesh", "_getInstancesRenderList"), field("SubMesh", "_id", "number"),
     field("Mesh", "_instanceDataStorage", "object"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),

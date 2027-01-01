@@ -30,7 +30,7 @@ export const RenderChange = {
   Other: 32,
   /**
    * An overlay visual's opacity or tint changed (`applyOverlayVisualStyle`): the values it draws with, never its
-   * program. A change that crosses full opacity, which changes how it blends, also marks the Scene's readiness.
+   * program. A change that crosses full opacity also marks the Scene's readiness where that changes how it blends.
    */
   Style: 64,
   /**
@@ -51,6 +51,11 @@ export const RenderChange = {
    * reads too. Recorded only for readers that name it.
    */
   Ready: 512,
+  /**
+   * Its bounding info was replaced (`setBoundingInfo`, `buildBoundingInfo`): the part of `Bounds` a reader hears without
+   * following any world values, so that reading it adds nothing to a bounds write or to a pose.
+   */
+  BoundsReplaced: 1024,
 } as const;
 
 /** Entries kept for the slowest reader; one further behind starts over (`drain` returns false). */
@@ -224,7 +229,7 @@ class Reader implements RenderChangeReader {
 
 /** Every kind of change but `Bounds` and `Ready`, which a reader names when it follows them. */
 const DEFAULT_KINDS = RenderChange.Transform | RenderChange.Visibility | RenderChange.Enabled | RenderChange.Material |
-  RenderChange.Geometry | RenderChange.Other | RenderChange.Style | RenderChange.Dispatch;
+  RenderChange.Geometry | RenderChange.Other | RenderChange.Style | RenderChange.Dispatch | RenderChange.BoundsReplaced;
 
 /**
  * Opens a reader of `scene`'s changes of `kinds` (`RenderChange` bits; all but `Bounds` and `Ready` by default). The Scene records
@@ -602,7 +607,7 @@ function hook(): void {
     if (typeof original !== "function") throw new Error(`Babylon 9.40 AbstractMesh.${name} not found`);
     boundsPrototype[name] = function (this: AbstractMesh, ...args: unknown[]) {
       const result = original.apply(this, args);
-      journalOf(this)?.note(this, RenderChange.Bounds);
+      journalOf(this)?.note(this, RenderChange.Bounds | RenderChange.BoundsReplaced);
       return result;
     };
   }
