@@ -283,7 +283,9 @@ export class SessionBoundaries {
             // checkpoint into an apparent load failure.
             // What a load puts off, such as the items of a virtualized list, is of the load as well.
             const run = loaded ? (notify: () => void) => this.host.gameLoading().restore(notify) : (notify: () => void) => notify();
-            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, loaded, () => this.admission.flush()]) {
+            // The actors that the load made begin play before On Game Loaded, which finds the game as it was saved.
+            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service) : null;
+            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, begin, loaded, () => this.admission.flush()]) {
               try { if (notify) run(notify); }
               catch (error) {
                 try { this.host.reportError(error); } catch { /* The host may be disconnected. */ }
@@ -330,6 +332,25 @@ export class SessionBoundaries {
     this.service = service;
     this.host.scripts().setSaveGameService(service);
     return service;
+  }
+
+  /**
+   * Runs the Begin Play of what a load made, then puts the save's values back. While the game is held (a pause of the
+   * host), both wait, and On Game Loaded behind them: the Game Instance, whose work it is, goes on when they do.
+   */
+  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService): void {
+    const world = this.host.world(), fields = structuredClone(service.getSaveData());
+    const settle = () => {
+      this.admission.flush();
+      // As at the load itself: what goes runs no event, and nothing of the game runs before all is in place.
+      this.boundaryActive = true;
+      try {
+        Object.assign(service.getSaveData(), fields);
+        state.settle();
+      } finally { this.boundaryActive = false; }
+    };
+    this.admission.flush();
+    if (world.gameInstance) this.admission.run(world.gameInstance, settle); else settle();
   }
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {

@@ -40,6 +40,8 @@ interface OwnerAdmissionHost {
    * now on (`ScriptHost.activateGlobalEvents`), also before its own Begin Play or On Init has run.
    */
   activateScriptState(owner: EngineObject): void;
+  /** Before `beginPlayOnLoad` of an actor is read: a Code class sets it in its constructor (`ScriptHost.construct`). */
+  constructScript?(actor: Actor): void;
   /** Whether a save is being restored, and by it this owner (`GameLoading`). Absent for a host without saves. */
   gameLoading?(): GameLoading;
   /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
@@ -271,16 +273,16 @@ export class OwnerAdmission {
       for (const component of actor.components) if (!component.destroyed && component.classId !== CODE_COMPONENT_CLASS_ID) this.host.activateScriptState(component);
     }
     if (!owner.destroyed && owner !== actor) this.host.activateScriptState(owner);
-    // Restored actors already contain checkpoint values. Begin Play must not
-    // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
-    // runs after restoration. No save holds
-    // what is in a Scene Layer: what a load makes there (a Layer Component's content) is new, and begins once it is done.
-    if (this.host.saveBoundaryActive() && !inSceneLayer(owner)) {
+    const loading = this.host.gameLoading?.(), ofRestore = loading?.makes === true;
+    if (ofRestore && actor && !actor.destroyed && !inSceneLayer(owner)) this.host.constructScript?.(actor);
+    // An actor that a load makes has its saved values by now: it begins play once the load is done, which then puts
+    // them back (`SaveGameWorld.settle`), unless its Class turned Begin Play on Load off. So does one in a Scene Layer
+    // (a Layer Component's content), which no save holds. What New Game makes again does not begin play.
+    if (this.host.saveBoundaryActive() && !inSceneLayer(owner) && !(ofRestore && actor?.beginPlayOnLoad)) {
       this.created.add(owner);
       this.join(owner, actor);
       return;
     }
-    const loading = this.host.gameLoading?.(), ofRestore = loading?.makes === true;
     this.run(owner, () => {
       // The first of an actor and its components. Spawned before a SceneSubsystem existed: it hears about it now.
       if (actor && !this.entered.has(actor)) {

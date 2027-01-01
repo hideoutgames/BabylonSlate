@@ -7,7 +7,7 @@
  */
 import { classGraphComponentFromHeaderRow, classHeaderComponentRow, codeSourcePathFor, ENGINE_VERSION, type SerializedComponent } from "@haptic/core";
 import { engineClassIds, engineParentOf } from "@haptic/editor-kit";
-import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, codeBaseTicksOnPause, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
+import { CODE_ENGINE_CLASSES, ENGINE_CODE_BASE_CLASSES, codeBaseBeginsOnLoad, codeBaseMembersFor, codeBaseTicksOnPause, codeEngineClassName, codeReferenceClasses, engineClassAncestry, engineScriptApiFor } from "@haptic/object-model";
 import { camelCaseName, collectLatentFunctions, isLatentInterfaceMethod, latentSourcesFromSerializedGraph, NodeRegistry, pinFieldName } from "@haptic/scripting";
 import { classIdFromClassAsset, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeBaseTicks } from "./code-members";
@@ -27,6 +27,8 @@ export interface CodeIdeBase {
   ticks?: boolean;
   /** Whether its classes have `tickOnPause`: actors and the Game Instance. */
   ticksOnPause?: boolean;
+  /** Whether its classes have `beginPlayOnLoad`: actors that a save can hold. */
+  beginsOnLoad?: boolean;
 }
 
 /** One overridable member of an engine base, as the shared member table (`codeBaseMembersFor`) lists it. */
@@ -290,6 +292,11 @@ const TICK_ON_PAUSE_MEMBER: readonly string[] = [
   "tickOnPause: boolean;",
 ];
 
+const BEGIN_ON_LOAD_MEMBER: readonly string[] = [
+  "/** Whether beginPlay runs when Load Game makes the actor, as Begin Play on Load in a graph Class's defaults; on unless set. */",
+  "beginPlayOnLoad: boolean;",
+];
+
 /**
  * What a Debug Command declares its console command with (`static override debugCommand = { … }`), read from the
  * source by the compile; every key is optional, as on the Event On Command Run node.
@@ -323,6 +330,7 @@ function baseDeclaration(base: CodeIdeBase, members: ReadonlyMap<string, readonl
     ...(heritage ? [] : ["constructor();", ...COMMON_BASE_MEMBERS]),
     ...(base.ticks && !parent?.ticks ? TICK_MEMBERS : []),
     ...(base.ticksOnPause && !parent?.ticksOnPause ? TICK_ON_PAUSE_MEMBER : []),
+    ...(base.beginsOnLoad && !parent?.beginsOnLoad ? BEGIN_ON_LOAD_MEMBER : []),
     ...(base.id === "DebugCommand" ? DEBUG_COMMAND_STATIC : []),
     ...lines,
     ...engineDispatcherLines(base),
@@ -577,7 +585,7 @@ export function codeIdeBases(): CodeIdeBase[] {
   return bases.map((id) => {
     let parent = engineParentOf(id) ?? null;
     while (parent && !bases.includes(parent)) parent = engineParentOf(parent) ?? null;
-    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members), ticksOnPause: codeBaseTicksOnPause(id) };
+    return { id, parent, ticks: codeBaseTicks(codeBaseMembersFor(id).members), ticksOnPause: codeBaseTicksOnPause(id), beginsOnLoad: codeBaseBeginsOnLoad(id) };
   });
 }
 

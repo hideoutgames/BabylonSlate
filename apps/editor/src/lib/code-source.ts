@@ -179,7 +179,7 @@ export interface CodeSourceAnalysis {
  * Members a Code class may not declare: its base class's own API (`this.self`, `this.owner`,
  * `this.ctx` and the conveniences), which a field or method of the same name would hide.
  */
-export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy", "tickEnabled", "tickInterval", "tickOnPause"];
+export const CODE_RESERVED_MEMBERS: readonly string[] = ["self", "owner", "ctx", "deltaSeconds", "log", "print", "destroy", "tickEnabled", "tickInterval", "tickOnPause", "beginPlayOnLoad"];
 
 type Node = { type: string; start: number; end: number; loc?: { start: { line: number; column: number } } } & Record<string, unknown>;
 

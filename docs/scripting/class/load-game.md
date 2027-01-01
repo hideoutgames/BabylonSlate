@@ -30,6 +30,7 @@ Restores the game from a saved slot.
 
 - Waits until it finishes, then runs **Completed** or **Failed**; a failed load leaves the current game unchanged.
 - A save made in another Scene still loads: its Save Game fields are restored, its saved actors are skipped, and the current Scene's actors stay as they are. To restore the actors, run [**Change Scene**](change-scene.md) with **Saved Scene** and load again once it has loaded ([Games with several levels](../save-games.md#games-with-several-levels)).
+- The actors that it makes run their [**Event Begin Play**](event-begin-play.md), and the saved values are put back after it ([Begin Play after a load](../save-games.md#begin-play-after-a-load)).
 - A slot with no save runs **Failed** with the error code missing.
 - [**Event On Game Loaded**](event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after the saved state is restored, also when the saved actors were skipped.
 - Latent: the node finishes later without pausing the rest of the game.

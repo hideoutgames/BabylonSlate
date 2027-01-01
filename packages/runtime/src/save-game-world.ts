@@ -188,6 +188,10 @@ function componentId(component: ActorComponent): string { return component.sourc
 function findComponent(actor: Actor, id: string): ActorComponent | undefined {
   return actor.components.find((component) => !component.destroyed && componentId(component) === id);
 }
+function sameTransform(a: Transform, b: Transform): boolean {
+  const same = <T extends object>(one: T, other: T) => (Object.keys(one) as Array<keyof T>).every((axis) => Object.is(one[axis], other[axis]));
+  return same(a.position, b.position) && same(a.rotation, b.rotation) && same(a.scale, b.scale);
+}
 function validTransform(value: unknown): value is Transform {
   if (!record(value)) return false;
   return (["position", "rotation", "scale"] as const).every((key) => {
@@ -212,6 +216,9 @@ export class SaveGameWorld {
   private unreported = new Map<string, string>();
   /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
   private final: { capture(): SaveGameValue; actors: ReadonlyMap<string, string | null> } | null = null;
+
+  /** The load that made actors which begin play after it, until `settle`. */
+  private unsettled: StagedWorldSave | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
@@ -889,6 +896,7 @@ export class SaveGameWorld {
   apply(staged: unknown, outcome = "The loaded save has values the game no longer takes."): SaveGameStateReport {
     const { snapshot, restores, prepared, targets, plans, problems, skipped, dataReferences = [] } = staged as StagedWorldSave;
     if (restores !== (snapshot.sceneId === this.host.sceneId())) throw new SaveGameError("incompatible", "The scene changed while the save was loading.");
+    this.unsettled = null;
     const report = { actorsRestored: restores, savedScene: snapshot.sceneId };
     if (!restores) return report;
     this.validateReferences(snapshot, new Map(targets));
@@ -912,24 +920,7 @@ export class SaveGameWorld {
           throw new SaveGameError("incompatible", "Actor membership changed while the save was loading.");
         }
         rollback.push({ actor, transform: structuredClone(actor.transform), variables: new Map(actor.variables), components: actor.components.map((component) => [component, new Map(component.variables)]) });
-        if (saved.transform) actor.transform = structuredClone(saved.transform);
-        if (saved.parent !== undefined) {
-          const parent = saved.parent ? targets.get(saved.parent)!.guid : null;
-          if ((actor.getVariable("parentId") ?? null) !== parent) reparented.add(actor);
-          actor.setVariable("parentId", parent);
-        }
-        const plan = plans.get(saved.id)!;
-        for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
-        for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
-        for (const [id, values] of plan.components) {
-          const component = findComponent(actor, id)!;
-          const writes = [...values.values.map(([name, value]) => [name, this.decode(value, targets)] as const),
-            ...values.defaults.map(([name, def]) => [name, hydrateClassVariableValue(def)] as const)];
-          for (const [name, decoded] of writes) {
-            if (!Object.is(component.getVariable(name), decoded)) changed.push([component, name]);
-            component.setVariable(name, decoded);
-          }
-        }
+        this.write(saved, plans.get(saved.id)!, actor, targets, changed, reparented);
       }
       for (const saved of snapshot.actors) {
         const actor = prepared.get(saved.id);
@@ -967,21 +958,77 @@ export class SaveGameWorld {
         this.tracked.set(saved.id, { actor, id: saved.id, spawned: saved.spawned, selection: selection(actor)!, initial: previous?.initial ?? saved, captured: true });
       }
     }
-    for (const [id, entry] of this.tracked) {
-      if (entry.spawned && !savedIds.has(id)) {
-        if (!entry.actor.destroyed) this.finishCommit(() => this.host.remove(entry.actor));
-        this.tracked.delete(id);
-      }
-    }
-    this.finishCommit(() => this.host.world.flushPending());
+    this.removeUnsaved(savedIds);
     // Only now: a load that failed and rolled back leaves what was moving in motion.
     const placed = new Set(snapshot.actors.flatMap((saved) => saved.transform ? [targets.get(saved.id)!] : []));
     this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed, reparented));
+    this.unsettled = [...prepared.values()].some((actor) => actor.beginPlayOnLoad) ? staged as StagedWorldSave : null;
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `${outcome} ${problems.join(" ")}`));
     }
     return report;
+  }
+
+  /** Writes one saved actor into `actor`. `changed` and `reparented` as `SaveGameWorldHost.synchronize` takes them. */
+  private write(saved: SavedActor, plan: StagedActor, actor: Actor, targets: Map<string, Actor>, changed: Array<readonly [ActorComponent, string]>, reparented: Set<Actor>): void {
+    if (saved.transform) actor.transform = structuredClone(saved.transform);
+    if (saved.parent !== undefined) {
+      const parent = saved.parent ? targets.get(saved.parent)!.guid : null;
+      if ((actor.getVariable("parentId") ?? null) !== parent) reparented.add(actor);
+      actor.setVariable("parentId", parent);
+    }
+    for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
+    for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
+    for (const [id, values] of plan.components) {
+      const component = findComponent(actor, id);
+      if (!component) continue;
+      const writes = [...values.values.map(([name, value]) => [name, this.decode(value, targets)] as const),
+        ...values.defaults.map(([name, def]) => [name, hydrateClassVariableValue(def)] as const)];
+      for (const [name, decoded] of writes) {
+        if (!Object.is(component.getVariable(name), decoded)) changed.push([component, name]);
+        component.setVariable(name, decoded);
+      }
+    }
+  }
+
+  /** Spawned actors that saves hold and this save does not are of the game it replaces. */
+  private removeUnsaved(savedIds: ReadonlySet<string>): void {
+    for (const [id, entry] of this.tracked) {
+      if (!entry.spawned || savedIds.has(id)) continue;
+      if (!entry.actor.destroyed) this.finishCommit(() => this.host.remove(entry.actor));
+      this.tracked.delete(id);
+    }
+    this.finishCommit(() => this.host.world.flushPending());
+  }
+
+  /** Whether the actors of the last load begin play now, so that `settle` has to follow. */
+  get settles(): boolean { return this.unsettled !== null; }
+
+  /**
+   * The actors that a load made have begun play: every actor of the save gets its saved values and place again, which a
+   * Begin Play may have changed on any of them, and a spawned actor with a Save Game Component that came meanwhile
+   * goes, as the save holds the one it stands for. One that a Begin Play destroyed stays gone.
+   */
+  settle(): void {
+    const staged = this.unsettled;
+    this.unsettled = null;
+    if (!staged || staged.snapshot.sceneId !== this.host.sceneId()) return;
+    const { snapshot, targets, plans, skipped } = staged;
+    this.host.world.flushPending();
+    this.trackWorld();
+    const changed: Array<readonly [ActorComponent, string]> = [], placed = new Set<Actor>(), reparented = new Set<Actor>();
+    for (const saved of snapshot.actors) {
+      const actor = targets.get(saved.id);
+      if (saved.destroyed || !actor || actor.destroyed) continue;
+      const plan = plans.get(saved.id)!, before = actor.transform;
+      const kept = ({ values, defaults }: StagedValues): StagedValues => ({ values: values.map(([name, value, def]) => [name, withoutGone(value, targets), def]), defaults });
+      const held = !saved.parent || targets.get(saved.parent)?.destroyed === false;
+      this.write(held ? saved : { ...saved, transform: undefined, parent: undefined }, { ...kept(plan), components: plan.components.map(([id, values]) => [id, kept(values)]) }, actor, targets, changed, reparented);
+      if (!sameTransform(before, actor.transform)) placed.add(actor);
+    }
+    this.removeUnsaved(new Set([...snapshot.actors.map((saved) => saved.id), ...skipped]));
+    this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), changed, placed, reparented));
   }
 
   /** After committing destruction, host notification faults are diagnostics,
@@ -997,5 +1044,7 @@ export class SaveGameWorld {
     this.updateScene();
     const snapshot = { version: 1, sceneId: this.scene, actors: [...this.tracked.values()].flatMap((entry) => entry.spawned || !entry.initial ? [] : [entry.initial]) };
     this.apply(this.stage(snapshot as unknown as SaveGameValue), "New Game could not put back everything as the Scene began.");
+    // What New Game makes again does not begin play.
+    this.unsettled = null;
   }
 }

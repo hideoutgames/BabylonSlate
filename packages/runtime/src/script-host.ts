@@ -830,6 +830,11 @@ export class ScriptHost {
     }
   }
 
+  /** Runs the constructor of `object`'s Code class now, if it has one that did not run yet. Its first call reports an error in it. */
+  construct(object: EngineObject): void {
+    try { this.code.ensureInstance(object); } catch { /* Begin Play makes it again and reports why it cannot. */ }
+  }
+
   /**
    * `object`'s script became active (its Begin Play or On Init is about to run, or a checkpoint restored it): from
    * now until it is released it receives every Global Event its class lineage has an event node for, in the order

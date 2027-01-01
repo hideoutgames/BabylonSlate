@@ -349,6 +349,7 @@ export class ActorRealization {
     actor.tickEnabled = resolved.eventTick;
     actor.tickInterval = resolved.tickInterval;
     actor.tickOnPause = resolved.tickOnPause;
+    actor.beginPlayOnLoad = resolved.beginPlayOnLoad;
   }
 
   /**

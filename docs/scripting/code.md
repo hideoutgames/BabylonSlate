@@ -67,6 +67,7 @@ An Actor class and the Game Instance have a third:
 | Property | What it does |
 | --- | --- |
 | `this.tickOnPause` | Whether the object ticks while the game is [paused](class/set-game-paused.md). Off unless you turn it on. It is **Tick on Pause** in a graph Class's defaults, and what the code sets replaces the value a child Class or a placed actor has there. |
+| `this.beginPlayOnLoad` | Whether an actor runs `beginPlay` when [Load Game](class/load-game.md) makes it. On unless you turn it off, in the constructor. It is **Begin Play on Load** in a graph Class's defaults, and a class of a Scene Layer Actor does not have it. |
 
 New assets set `this.tickEnabled = true;` in their constructor. Set each property in the constructor or in any method at run time; a change takes effect from the next frame. `tickEnabled` and `tickInterval` do not affect `physicsTick`, which runs at every physics step. Behaviour Tree ticks follow the tree, and setting one of these properties in a class whose parent does not have it is a warning, since it does nothing there.
 

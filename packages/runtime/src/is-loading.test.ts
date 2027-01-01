@@ -162,7 +162,8 @@ describe("Is Loading", () => {
       expect(next.said()).toEqual(["Spawner false", "Helper false"]);
       await next.load();
       await next.tick();
-      expect([next.count("Helper"), next.said()]).toEqual([1, ["Game true"]]);
+      // The save made its Helper, which began play with that.
+      expect([next.count("Helper"), next.said()]).toEqual([1, saves ? ["Helper true", "Game true"] : ["Game true"]]);
     } finally { next.runtime.stop(); }
   });
 });
