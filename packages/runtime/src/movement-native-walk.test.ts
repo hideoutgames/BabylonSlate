@@ -485,6 +485,19 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
     expect(Math.abs(Math.max(...above) - (speed * speed) / 2 / 981)).toBeLessThan(speed / 60);
   });
 
+  // A script that turns its character each frame, as one that faces the mouse, and may have Teleport on.
+  it.each([
+    ["its capsule", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: frame, roll: 0 }, true);"], ["a Dynamic Rigid Body", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: frame, roll: 0 }, true);"],
+    ["its capsule", "ctx.teleportActor(ctx.self, ctx.self.transform.position, { pitch: 0, yaw: frame, roll: 0 }, false);"],
+  ])("jumps over an edge during Coyote Time, moved by %s, while each frame teleports it to where it is: %s", async (body, each) => {
+    const run = (jumpAt: number) => record(kind, [ground("floor", kind, -10, 1)], STAND, 100, { jumpAt, each, motor: { coyoteTime: 0.1 },
+      components: body === "its capsule" ? [] : [{ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, lockRotation: true } }] as SerializedComponent[] });
+    const edge = await run(-1);
+    const left = Number(edge.events.find((event) => event.startsWith("left"))!.split(" ").at(-1));
+    const jumped = Math.max(...(await run(left + 3)).track.map(({ y }) => y));
+    expect(jumped - STAND[1]).toBeGreaterThan(1.5 * M);
+  });
+
   it("jumps from the edge of a slope during Coyote Time and not after it", async () => {
     const run = (jumpAt: number) =>
       record(kind, [slope("ramp", kind, 30, -4, 0, 4)], [-2 * M, standOn(30, 2)[1], 0], 100, { jumpAt, motor: { coyoteTime: 0.1 } });

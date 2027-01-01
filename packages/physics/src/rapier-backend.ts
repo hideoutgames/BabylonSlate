@@ -36,7 +36,7 @@ import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./col
 import { colliderPairResponse } from "./collision-response";
 import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
-import { characterLimits, CharacterSolver, keptFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { characterLimits, CharacterSolver, keptFooting, TELEPORT_EPS, type CharacterFooting, type CharacterLimits } from "./character-solver";
 import { RapierCharacterQueries, shapeReach } from "./rapier-characters";
 
 type RapierEventQueue = {
@@ -268,9 +268,6 @@ type CharacterRecord = {
   /** Where its last move ended, or a teleport put it. */
   position: { x: number; y: number };
 };
-
-/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
-const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 
 function miss(): HitResult {
   return {
