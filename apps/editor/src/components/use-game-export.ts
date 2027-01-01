@@ -24,7 +24,7 @@ export interface GameExport {
   /** The last run's export warnings: set once the game is collected, kept if a later packaging step fails. */
   warnings: string[];
   packageTarget: (target: PackagingTarget, options?: PackageOptions) => Promise<void>;
-  /** Whether the project takes no edits now (a Simulation runs), so nothing can be saved first; the error then says why. */
+  /** Whether nothing can be saved now (a Simulation runs), so unsaved work cannot be packaged; the error then says why. */
   refuseLocked: () => boolean;
   /** Forgets the last run's error, notice and warnings. */
   clearResult: () => void;
@@ -75,7 +75,7 @@ export function useGameExport(
     log: (line: string) => void;
   },
 ): GameExport {
-  const { exportGameArtifact, getAuthoringLock, saveAll, zipExportedGame, updateProjectSettings } = useDocumentActions();
+  const { exportGameArtifact, getSaveRefusal, saveAll, zipExportedGame, updateProjectSettings } = useDocumentActions();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,11 +97,11 @@ export function useGameExport(
   }, []);
 
   const refuseLocked = () => {
-    const authoring = getAuthoringLock();
-    if (!authoring.readOnly) return false;
+    const reason = getSaveRefusal();
+    if (reason === null) return false;
     clearResult();
-    options.log(`Packaging did not start: ${authoring.reason}.`);
-    setError(readOnlyRefusal(authoring.reason));
+    options.log(`Packaging did not start: ${reason}.`);
+    setError(readOnlyRefusal(reason));
     return true;
   };
 
