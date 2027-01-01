@@ -331,9 +331,14 @@ test("a direction held as Scene Layer controls get input back moves focus only w
   await page.keyboard.press("Enter");
   await page.keyboard.up("ArrowUp");
   await page.keyboard.press("Enter");
-  // Nor does a fresh Up give it: Tab does, to the first button, and only this Enter clicks A.
+  // Nor does a fresh Up give it. Space, a jump, comes last: with it the game has heard them all, and clicked nothing.
+  const heard = (await gameLines(page)).length;
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await expect.poll(() => linesSince(page, heard)).toEqual(["SCENE jump started", "SCENE jump released"]);
+  expect(await lines(back)).toEqual([]);
+  // Tab gives it at once, to the first button, and only this Enter clicks A.
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
