@@ -7,7 +7,7 @@ import {
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import type { CharacterOpening } from "@haptic/physics";
 import { actorParentGuid, composeTransformChain, copyTransform } from "./actor-world-transform";
-import { livePortals, nearOpening, PORTAL_NEAR, portalLinks, type LivePortal, type PortalScenes } from "./portal-links";
+import { livePortals, nearOpening, PORTAL_NEAR, portalLinks, takingPart, type LivePortal, type PortalRooms } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ProbeLeg } from "./spring-arm-probe";
 import { componentOwners } from "./world-component-index";
@@ -31,8 +31,8 @@ interface PortalTravelHost {
   eligible(actor: Actor): boolean;
   /** Whether the actor's Scene is there, running or not. */
   present(actor: Actor): boolean;
-  /** Where Auto Load brings Scenes; null without it. */
-  scenes(): PortalScenes | null;
+  /** What streamed Scenes have to do with where portals lead, for one frame. */
+  rooms(): PortalRooms;
   /** The render slot this actor's commands target. */
   slot(actor: Actor): number | undefined;
   /** The Scene Streaming actor whose copy the actor belongs to. */
@@ -102,7 +102,9 @@ export class PortalTravel implements RuntimeSubsystem {
   /** Portals as the last frame saw them, by component: a moving one is crossed by a path relative to it. */
   private last = new Map<ActorComponent, LivePortal["frame"]>();
   /** This frame's portals. */
-  private portals: LivePortal[] = [];
+  private portals: readonly LivePortal[] = [];
+  /** Every portal as this frame found it, until its end: placed and measured once. */
+  private surveyed: { portals: readonly LivePortal[]; rooms: PortalRooms } | null = null;
   private watching = false;
   private opened = false;
   private sentLinks = "[]";
@@ -134,9 +136,9 @@ export class PortalTravel implements RuntimeSubsystem {
    * publishes. Closed ones too, so one that opens shows what it leads to at once, whenever a script linked it.
    */
   announce(): void {
-    const links = portalLinks(this.host.world), scenes = links.length ? this.host.scenes() : null;
-    const streamed = scenes ? livePortals(this.host.world, this.host.present, scenes).filter(({ into }) => into.length)
-      .map(({ key, waits }): [string, boolean] => [key, !waits]) : [];
+    const { portals, rooms } = this.surveyed ??= this.survey();
+    this.surveyed = null;
+    const { links, streamed } = portalLinks(this.host.world, rooms, portals);
     const sent = streamed.length ? JSON.stringify([links, streamed]) : JSON.stringify(links);
     this.watch(links.length > 0);
     if (sent === this.sentLinks) return;
@@ -145,7 +147,8 @@ export class PortalTravel implements RuntimeSubsystem {
   }
 
   step(dt: number, frameId: number): void {
-    const portals = this.portals = livePortals(this.host.world, this.host.eligible, this.host.scenes());
+    this.surveyed = this.survey();
+    const portals = this.portals = takingPart(this.surveyed.portals);
     if (!portals.length) {
       if (this.opened) this.host.open([]);
       this.opened = false;
@@ -184,6 +187,16 @@ export class PortalTravel implements RuntimeSubsystem {
     this.jumped.clear();
     this.last = new Map(portals.map(({ component, frame }) => [component, frame]));
     this.sendTravelers(portals, frameId);
+  }
+
+  private survey(): { portals: readonly LivePortal[]; rooms: PortalRooms } {
+    const rooms = this.host.rooms();
+    return { rooms, portals: livePortals(this.host.world, this.host.present, this.host.eligible, rooms) };
+  }
+
+  /** Every portal as this frame found it; `fresh` looks anew, between frames. */
+  placedPortals(fresh: boolean): readonly LivePortal[] {
+    return (fresh ? this.survey() : this.surveyed ??= this.survey()).portals;
   }
 
   /** Follows every actor from here on, or none while the world has no portal. */
@@ -338,6 +351,7 @@ export class PortalTravel implements RuntimeSubsystem {
     this.last.clear();
     this.holdsScene.clear();
     this.portals = [];
+    this.surveyed = null;
     // The next Scene says where its portals lead, also where they lead as before: the view answers with what it sees.
     if (this.sentLinks !== "[]") this.sentLinks = "";
     this.watch(false);

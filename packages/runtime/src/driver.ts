@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { StreamedPortals } from "./streamed-portals";
 import { LoadingDeadlines } from "./loading-deadlines";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { SimulationSession } from "./simulation-session";
@@ -158,6 +159,7 @@ import {
   createSceneRealizer,
   createSimulation,
   createAutoStreams,
+  createStreamedPortals,
   createStreams,
   createWaits,
 } from "./runtime-composition-scene";
@@ -422,6 +424,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
   readonly layerComponents: LayerComponents;
+  readonly streamedPortals: StreamedPortals;
   readonly dataCatalog: RuntimeDataCatalog;
   /** Curve assets of the current sources, by guid; absent means not loaded. */
   readonly curveCatalog = new Map<string, CurveAssetCatalogEntry>();
@@ -494,6 +497,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.navigation = createNavigation(this);
     this.streams = createStreams(this, options);
     this.autoStreams = createAutoStreams(this);
+    this.streamedPortals = createStreamedPortals(this);
     this.sceneRealizer = createSceneRealizer(this);
     this.boundaries = createBoundaries(this);
     this.animGraphs = createAnimGraphs(this);

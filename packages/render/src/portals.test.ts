@@ -416,7 +416,75 @@ describe("a portal into a Scene that streams in", () => {
     expect(last).not.toBeNull();
     setPortalLinks(scene, links, new Map([["a", false]]));
     for (let render = 0; render < 130; render++) expect(frame().stats.views).toBe(0);
-    expect(binding.last).toBe(last);
+    expect(binding.last).not.toBeNull();
+    // The same view from the same eye, and smaller.
+    expect(binding.last!.viewProjection.equals(last!.viewProjection)).toBe(true);
+    expect(binding.last!.texture.getSize()).toEqual({ width: 200, height: 150 });
+  });
+
+  it("keeps small images for many closed doors, and frees each once its Scene is back or the door is gone", () => {
+    const { portal, frame, scene, camera } = host(), doors = Array.from({ length: 20 }, (_, index) => `door${index}`);
+    portal("exit", null, [90_000, 0, 0]);
+    const meshes = doors.map((key, index) => portal(key, "exit", [index * 3000, 0, 0]));
+    const all = new Map<string, string | null>([...doors.map((key): [string, string] => [key, "exit"]), ["exit", null]]);
+    const there = new Map(doors.map((key) => [key, true]));
+    setPortalLinks(scene, all, there);
+    // Past each door in turn, whose room goes once it is behind.
+    doors.forEach((key, index) => {
+      camera.position.x = index * 3000;
+      frame();
+      setPortalLinks(scene, all, there.set(key, false));
+      frame();
+    });
+    camera.rotation.y = Math.PI;
+    for (let render = 0; render < 130; render++) frame();
+    expect(frame().stats).toMatchObject({ waiting: 20, pictures: 20 });
+    expect(frame().stats.pictureBytes).toBeLessThan(800 * 600 * 4 * 1.5);
+    meshes[0]!.dispose();
+    setPortalLinks(scene, all, there.set("door1", true));
+    frame();
+    expect(frame().stats.waiting).toBe(18);
+    for (let render = 0; render < 130; render++) frame();
+    expect(frame().stats.pictures).toBe(18);
+  });
+
+  it("shows its small image until a view of the Scene that is back has drawn", () => {
+    const { portal, frame, scene } = host();
+    const binding = portalSurfaceBinding(portal("a", "b", [0, 0, 0]))!;
+    portal("b", null, [5000, 0, 0]);
+    const there = (ready: boolean) => setPortalLinks(scene, links, new Map([["a", ready]]));
+    there(true); frame();
+    there(false); frame();
+    const small = binding.last;
+    there(true);
+    drawn.ready = false;
+    frame();
+    expect(binding.last).toBe(small);
+    drawn.ready = true;
+    expect(frame().stats.waiting).toBe(0);
+    expect(binding.last!.texture.getSize()).toEqual({ width: 800, height: 600 });
+  });
+
+  it("asks for its Scene from a ten-thousandth of the picture on, and keeps it down to half of that", () => {
+    const { portal, frame, scene } = host([0, 0, -500]), { reports } = sight(scene), shown = () => reports.at(-1)?.map(([key]) => key) ?? [];
+    const a = portal("a", "b", [0, 0, 0]);
+    portal("b", null, [5000, 0, 0]);
+    const at = (share: number, ready: boolean) => {
+      // What it covers grows with the square of its scale.
+      a.scaling.setAll(1);
+      a.scaling.setAll(Math.sqrt(share / full));
+      setPortalLinks(scene, links, new Map([["a", ready]]));
+      const { stats } = frame();
+      return [shown(), stats.views];
+    };
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    frame();
+    const f = 1 / Math.tan(scene.activeCamera!.fov / 2), full = (200 / 500 * f / 2) * (300 / 500 * f / 2) * (600 / 800);
+    expect(at(0.8e-4, false)).toEqual([[], 0]);
+    expect(at(1.3e-4, false)).toEqual([["a"], 0]);
+    expect(at(0.7e-4, true)).toEqual([["a"], 1]);
+    // It still shows its view: only its Scene is no longer asked for.
+    expect(at(0.4e-4, true)).toEqual([[], 1]);
   });
 
   it("is reported as it comes into view and leaves it, by Max View Distance too, whether its Scene is there or not", () => {
@@ -426,7 +494,7 @@ describe("a portal into a Scene that streams in", () => {
     setPortalLinks(scene, links, new Map([["a", false]]));
     frame(); frame();
     expect(reports).toEqual([[["a", expect.any(Number)]]]);
-    expect(Math.log2(reports[0]![0]![1]) % 1).toBe(0);
+    expect(Number.isInteger(Math.log2(reports[0]![0]![1]))).toBe(true);
     // Its Scene arrives: the same is in view, said once more as the links may be a new Scene's.
     setPortalLinks(scene, links, new Map([["a", true]]));
     frame(); frame();

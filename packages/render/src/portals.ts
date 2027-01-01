@@ -19,9 +19,10 @@
  * deep as Max Recursion says and within `PORTAL_VIEWS_PER_VIEWER`, the largest first; past that a surface shows its
  * last picture from where the viewer stands.
  *
- * A portal into a Scene that Auto Load has not brought yet waits: it keeps its last picture, black without one, and
- * nothing is drawn for it, but it takes its place among the views, and Play hears that it is in view
- * (`setPortalSightReporter`), as it does of every portal into such a Scene.
+ * A portal into a streamed Scene that is not there waits: it keeps its last picture, made small (each closed door of a
+ * level has one), or is black without one. Nothing is drawn for it, but one that covers enough of the picture takes its
+ * place among the views, and Play hears that it is in view (`setPortalSightReporter`), as it does of every portal into
+ * such a Scene.
  *
  * One prepared graph per viewer size draws every view (their programs are the same, so a portal that comes into sight
  * compiles nothing), and pictures come from a pool that keeps only what a surface still shows.
@@ -65,6 +66,7 @@ import {
 } from "./portal-surface-state";
 import { registerViewOpenings } from "./portal-openings";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
+import { shrinkPicture, WAITING_PICTURE_SCALE } from "./portal-waiting-picture";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
@@ -78,6 +80,8 @@ import { createSurfacePlumbing } from "./surface-material-plumbing";
 export const PORTAL_VIEWS_PER_VIEWER = 8;
 /** An opening smaller than this in the picture (pixels) keeps its last picture. */
 const MIN_AREA = 16;
+/** The share of the picture an opening covers for the view to ask for the streamed Scene behind it; half of it keeps that. */
+const SIGHT_SHARE = 1e-4;
 /** Texels of margin around an opening's area: a filtered or offset sample at its edge reads the next one out. */
 const AREA_MARGIN = 2;
 /** Clip-space w below which a corner counts as behind the eye. */
@@ -109,14 +113,17 @@ export interface PortalDiagnostics {
   readonly draws: number;
   /** Meshes the last frame's views listed. */
   readonly meshes: number;
-  /** Pictures holding GPU storage. */
+  /** Pictures holding GPU storage, and how much. */
   readonly pictures: number;
+  readonly pictureBytes: number;
+  /** Portals that hold the small last picture of a Scene that went. */
+  readonly waiting: number;
 }
 /** Hears which portals into streamed Scenes the scene's own view sees, when that changes. */
 export interface PortalSightReporter {
   /** Whether what this camera sees counts: a free camera's view does not, and leaves the last report as it is. */
   counts(camera: Camera): boolean;
-  /** Each with the power of two nearest its pixels, so moving about seldom changes it. */
+  /** Each with the power of two nearest its share of the picture, so moving about seldom changes it. */
   report(portals: [key: string, size: number][]): void;
 }
 export const PORTAL_CULLS = ["closed", "behind", "outside", "distant", "small", "occluded"] as const;
@@ -137,6 +144,10 @@ type Surface = {
   /** The pooled picture behind `binding.last`, and how it ranked this frame (its depth first; Infinity before). */
   lastPicture: Picture | null;
   lastDepth: number;
+  /** `lastPicture` is a small one, kept from before its Scene went. */
+  small: boolean;
+  /** The render a viewer last saw it in. */
+  seenIn: number;
 };
 
 /** Pooled GPU storage for one picture. */
@@ -239,8 +250,10 @@ class ScenePortals {
   private readonly shown: Picture[] = [];
   /** Surfaces the scene's own view found wholly behind occluders this frame. */
   private occluded: ReadonlySet<AbstractMesh> | null = null;
-  /** The largest area of each portal the scene's own view sees this frame; null without one that counts. */
+  /** The largest share of the picture of each portal the scene's own view sees this frame; null without one that counts. */
   private sighted: Map<string, number> | null = null;
+  /** The scene's own view looked for portals this render. */
+  private planned = false;
   readonly counts = { views: 0, nested: 0, held: 0, draws: 0, meshes: 0, culled: emptyCulls() };
   private last = { views: 0, nested: 0, held: 0, meshes: 0, culled: emptyCulls() };
 
@@ -267,7 +280,7 @@ class ScenePortals {
   add(mesh: Mesh, options: PortalSurfaceOptions): void {
     const surface: Surface = {
       mesh, key: options.key, link: options.link, properties: options.properties, binding: createPortalSurfaceBinding(),
-      frame: null, target: null, waiting: false, cap: null, lastPicture: null, lastDepth: Infinity,
+      frame: null, target: null, waiting: false, cap: null, lastPicture: null, lastDepth: Infinity, small: false, seenIn: -1,
     };
     bindPortalSurface(mesh, surface.binding);
     this.surfaces.push(surface);
@@ -302,7 +315,10 @@ class ScenePortals {
   }
 
   diagnostics(): PortalDiagnostics {
-    return { portals: this.surfaces.length, ...this.last, draws: this.counts.draws, pictures: this.pictures.length };
+    return { portals: this.surfaces.length, ...this.last, draws: this.counts.draws, pictures: this.pictures.length,
+      pictureBytes: this.pictures.reduce((bytes, { width, height, type }) => bytes + pictureBytes(width, height, type), 0),
+      waiting: this.surfaces.filter(({ small }) => small).length,
+    };
   }
 
   /** The openings paths can go through now, in the order of their list's keys (`portalPath`). */
@@ -346,19 +362,25 @@ class ScenePortals {
     this.counts.views = this.counts.nested = this.counts.held = this.counts.meshes = 0;
     this.counts.culled = emptyCulls();
     this.sighted = null;
+    this.planned = false;
   }
 
   private endRender(): void {
     const { views, nested, held, meshes, culled } = this.counts;
     this.last = { views, nested, held, meshes, culled };
     this.reportSight();
+    for (const surface of this.surfaces) {
+      if (surface.waiting && surface.lastPicture && !surface.small) this.shrinkLast(surface);
+      // Its Scene is back: a view draws anew as it comes into sight, and one in sight shows this until it has drawn.
+      else if (surface.small && !surface.waiting && this.planned && surface.seenIn !== this.render) this.keepLast(surface, null, Infinity);
+    }
     this.releaseIdle(false);
   }
 
   private reportSight(): void {
     const reporter = sightReporters.get(this.scene), streamed = playStreamed.get(this.scene), { sighted } = this;
     if (!reporter || !sighted || (!streamed?.size && reporter.sent === "[]")) return;
-    const seen = [...sighted].filter(([key]) => streamed?.has(key)).map(([key, area]): [string, number] => [key, 2 ** Math.round(Math.log2(area))])
+    const seen = [...sighted].filter(([key]) => streamed?.has(key)).map(([key, share]): [string, number] => [key, 2 ** Math.round(Math.log2(share))])
       .sort(([a], [b]) => a < b ? -1 : 1);
     const sent = JSON.stringify(seen);
     if (sent === reporter.sent) return;
@@ -403,6 +425,7 @@ class ScenePortals {
 
   /** Draws the views of the portals `camera` sees; their surfaces show them to `viewer` until the next render. */
   private drawFor(viewer: object, camera: Camera, width: number, height: number, projection: Matrix = camera.getProjectionMatrix()): void {
+    if (viewer === SCENE_VIEWER) this.planned = true;
     if (viewer === SCENE_VIEWER && !this.drawing) this.sighted = sightReporters.get(this.scene)?.counts(camera) ? new Map() : null;
     if (this.drawing || !this.surfaces.length || camera.mode !== Camera.PERSPECTIVE_CAMERA || !(width >= 1 && height >= 1)) return;
     const engine = this.scene.getEngine();
@@ -448,13 +471,15 @@ class ScenePortals {
       const wanted = level.flatMap(({ parent, candidates }) => candidates.map((candidate) => ({ parent, candidate })))
         .sort((a, b) => b.candidate.area - a.candidate.area);
       for (const { parent, candidate: { surface, rect, area } } of wanted) {
+        const inSight = this.inSight(surface, area / (width * height));
+        if (surface.waiting && !inSight) { this.counts.culled.small++; continue; }
         const remaining = Math.min(surface.properties.maxRecursion, parent ? parent.remaining - 1 : Infinity);
         if (left <= 0 || (parent && parent.remaining <= 0)) {
           this.counts.held++;
           continue;
         }
         left--;
-        if (viewer === SCENE_VIEWER) this.sighted?.set(surface.key, Math.max(area, this.sighted.get(surface.key) ?? 0));
+        if (viewer === SCENE_VIEWER && inSight) this.sighted?.set(surface.key, Math.max(area / (width * height), this.sighted.get(surface.key) ?? 0));
         if (surface.waiting) { this.counts.culled.closed++; continue; }
         const carried = carryEye(portalMap(surface.frame!, surface.target!.frame!), parent?.eye ?? eye);
         const view: View = { surface, eye: carried, depth: (parent?.depth ?? -1) + 1, remaining, rect, children: [], picture: null };
@@ -465,6 +490,11 @@ class ScenePortals {
       level = next;
     }
     return roots;
+  }
+
+  /** Whether the streamed Scene behind the portal is wanted for what it covers: less keeps one that is there, so it does not come and go. */
+  private inSight(surface: Surface, share: number): boolean {
+    return share >= (playStreamed.get(this.scene)?.get(surface.key) ? SIGHT_SHARE / 2 : SIGHT_SHARE);
   }
 
   /** The portals an eye sees within `within` of the picture; `through` is the one it looks out of. */
@@ -493,6 +523,7 @@ class ScenePortals {
       const area = (rect[2] - rect[0]) * width / 2 * (rect[3] - rect[1]) * height / 2;
       if (area < MIN_AREA) { this.counts.culled.small++; continue; }
       if (!through && viewer === SCENE_VIEWER && this.occluded?.has(surface.mesh)) { this.counts.culled.occluded++; continue; }
+      surface.seenIn = this.render;
       found.push({ surface, rect, area });
     }
     return found;
@@ -730,13 +761,11 @@ class ScenePortals {
 
   // ---- Pictures ---------------------------------------------------------------------------------------------------
 
-  private acquire(renderer: Renderer): Picture | null {
-    const { width, height, type } = renderer;
+  private acquire({ width, height, type }: { width: number; height: number; type: number }): Picture | null {
     const free = this.pictures.find((picture) => picture.holders === 0 && picture.width === width && picture.height === height && picture.type === type);
     if (free) { this.hold(free); return free; }
     const engine = this.scene.getEngine();
-    const bytes = renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_RGBA, type });
-    const lease = beginManagedRenderAllocation(engine, bytes);
+    const lease = beginManagedRenderAllocation(engine, pictureBytes(width, height, type));
     if (!lease) return null;
     const scene = this.scene, blocked = scene._blockEntityCollection;
     scene._blockEntityCollection = true;
@@ -775,6 +804,27 @@ class ScenePortals {
     surface.lastPicture = next?.picture ?? null;
     surface.binding.last = next?.shown ?? null;
     surface.lastDepth = depth;
+    surface.small = false;
+  }
+
+  /** Its Scene went: a small copy takes the place of its last picture. Without memory for that it turns black, which frees some. */
+  private shrinkLast(surface: Surface): void {
+    const from = surface.lastPicture!, shown = surface.binding.last!, { lastDepth } = surface;
+    const width = Math.ceil(from.width * WAITING_PICTURE_SCALE), height = Math.ceil(from.height * WAITING_PICTURE_SCALE);
+    const picture = this.acquire({ width, height, type: from.type });
+    if (!picture) { this.keepLast(surface, null, Infinity); return; }
+    shrinkPicture(this.scene.getEngine(), from.target.renderTarget!, picture.target.renderTarget!);
+    picture.viewProjection.copyFrom(shown.viewProjection);
+    picture.origin.copyFrom(shown.origin);
+    // The middles of its own outermost texels.
+    const inward = (size: number, was: number) => (0.5 / size) - (0.5 / was), u = inward(width, from.width), v = inward(height, from.height);
+    const [left, bottom, right, top] = shown.bounds, across = (left + right) / 2, up = (bottom + top) / 2;
+    this.keepLast(surface, { picture, shown: {
+      ...shown, texture: picture.thin, rim: rimOf(shown.viewWidth / width), viewProjection: picture.viewProjection, origin: picture.origin,
+      bounds: [Math.min(left + u, across), Math.min(bottom + v, up), Math.max(right - u, across), Math.max(top - v, up)],
+    } }, lastDepth);
+    surface.small = true;
+    this.release(picture);
   }
 
   private freePicture(picture: Picture): void {
@@ -831,6 +881,9 @@ class ScenePortals {
     this.releaseIdle(true);
   }
 }
+
+const pictureBytes = (width: number, height: number, type: number): number =>
+  renderTargetAllocationBytes({ width, height, format: Constants.TEXTUREFORMAT_RGBA, type });
 
 /** Resolution Scale in steps of a twentieth: each scale in use holds a prepared graph. */
 const pictureScale = ({ resolutionScale }: PortalProperties): number => Math.round(resolutionScale * 20) / 20;

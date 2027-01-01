@@ -1,21 +1,13 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { decodeAssetDocument, encodeAssetDocument } from "../packages/assets/src/asset-document";
-import { readHassetHeader } from "../packages/assets/src/hasset";
-import { createDefaultMigrationRegistry, MATERIAL_PAYLOAD_VERSION } from "../packages/assets/src/migration";
-import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
-import {
-  createActor, createDefaultScene, createMeshComponent, createSceneStreamingActor, eulerDegreesToQuaternion, identitySerializedTransform, MAIN_SCENE_FILE, parseMirrorProperties, parsePortalProperties, PROJECT_FILE,
-  type SerializedActor, type SerializedScene,
-} from "../packages/core/src/index";
-import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
+import { expect, test } from "@playwright/test";
+import { createActor, eulerDegreesToQuaternion, identitySerializedTransform, parseMirrorProperties, PROJECT_FILE } from "../packages/core/src/index";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
+import { blocks, collectErrors, cube, CUT, expectThrough, GAUGE, magentaPixels, placed, portal, projectWith, type Vec } from "./portal-project";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
-type Vec = [number, number, number];
 type Portals = { portals: number; views: number; culled: Record<"closed" | "behind" | "outside", number> };
 type Hosts = {
   __hapticViewportTest: {
@@ -28,134 +20,6 @@ type Hosts = {
     measuredScene(): { activeCamera: { globalPosition: { x: number; y: number; z: number } } | null; onAfterRenderObservable: { add(done: () => void): unknown; remove(observer: unknown): unknown } } | null;
   };
 };
-
-const COLORS = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], Grey: [0.35, 0.35, 0.35], White: [0.9, 0.9, 0.9], Magenta: [1, 0, 1] } as const;
-type ColorName = keyof typeof COLORS;
-const materialGuid = (color: ColorName) => `00000000-0000-4000-8000-00000000005${Object.keys(COLORS).indexOf(color)}`;
-
-const placed = (position: Vec, rotation: Vec = [0, 0, 0], scale: Vec = [1, 1, 1]) =>
-  ({ ...identitySerializedTransform(), position, rotation: eulerDegreesToQuaternion(rotation), scale });
-
-/** A cube of `size` centimetres (the built-in one is 150), unlit: the sun differs between turned places. */
-function cube(id: string, name: string, position: Vec, size: Vec, color: ColorName): SerializedActor {
-  const mesh = createMeshComponent(`${id}-mesh`, "box");
-  mesh.properties = { ...mesh.properties, materialGuid: materialGuid(color) };
-  return createActor(id, name, { transform: placed(position, [0, 0, 0], size.map((value) => value / 150) as Vec), components: [mesh] });
-}
-
-function portal(id: string, name: string, position: Vec, rotation: Vec, link: string | null, materialGuid: string | null = null): SerializedActor {
-  const linkTo = link && { $sceneValue: "reference", actorId: link, componentId: `${link}-surface` };
-  return createActor(id, name, {
-    transform: placed(position, rotation),
-    components: [{
-      id: `${id}-surface`, classId: "PortalComponent", parentId: null, transform: identitySerializedTransform(),
-      properties: { ...parsePortalProperties({ width: 300, height: 300, linkTo, materialGuid }) },
-    }],
-  });
-}
-
-const GAUGE = "00000000-0000-4000-8000-000000000059";
-/** The world height above which the Gauge cuts its opening away, in centimetres. */
-const CUT = 200;
-
-/** A Portal Material to measure: open below `CUT`, and there green, with a linear Fresnel (1 - cosine) as its red. */
-function gaugeMaterial() {
-  const doc = createDefaultMaterialDocument("Gauge", "portal");
-  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
-  const wire = (from: string, out: string, to: string, into: string) =>
-    doc.edges.push({ id: `${from}-${to}-${into}`, sourceNodeId: from, sourcePinId: out, targetNodeId: to, targetPinId: into });
-  node("world", "input.worldPosition");
-  node("axes", "vector.split");
-  node("below", "math.subtract", { "default:a": [CUT + doc.alphaCutoff] });
-  node("fresnel", "shading.fresnel", { "default:exponent": [1], "default:baseReflectFraction": [0] });
-  node("light", "vector.combine", { "default:y": [1] });
-  wire("world", "position", "axes", "value");
-  wire("axes", "y", "below", "b");
-  wire("below", "out", "output", "mask");
-  wire("fresnel", "out", "light", "x");
-  wire("light", "xyz", "output", "emissive");
-  return doc;
-}
-
-async function projectWith(actors: (camera: SerializedActor) => SerializedActor[]): Promise<Map<string, Uint8Array>> {
-  const files = await minimalProjectFiles();
-  files.set("assets/Gauge.material.hasset", await encodeAssetDocument({
-    guid: GAUGE, type: "Material", name: "Gauge", version: MATERIAL_PAYLOAD_VERSION, payload: gaugeMaterial() as unknown as Record<string, unknown>,
-  }));
-  for (const [name, value] of Object.entries(COLORS)) {
-    const material = createDefaultMaterialDocument(name);
-    material.shadingModel = "unlit";
-    material.nodes.find((node) => node.id === "baseColor")!.properties.value = [...value];
-    files.set(`assets/${name}.material.hasset`, await encodeAssetDocument({
-      guid: materialGuid(name as ColorName), type: "Material", name, version: MATERIAL_PAYLOAD_VERSION, payload: material as unknown as Record<string, unknown>,
-    }));
-  }
-  const sceneFile = files.get(MAIN_SCENE_FILE)!;
-  const decoded = await decodeAssetDocument(sceneFile);
-  const scene = decoded.payload as unknown as SerializedScene;
-  scene.actors = actors(scene.actors.find((actor) => actor.id === scene.settings.defaultCameraActorId)!);
-  files.set(MAIN_SCENE_FILE, await encodeAssetDocument(
-    { ...decoded, payload: scene as unknown as Record<string, unknown> },
-    { dependencies: [...readHassetHeader(sceneFile).dependencies, GAUGE, ...Object.keys(COLORS).map((name) => materialGuid(name as ColorName))] },
-  ));
-  return files;
-}
-
-/** The canvas as 48 × 32 blocks of average colour. */
-async function blocks(canvas: Locator): Promise<number[]> {
-  return canvas.evaluate((node: HTMLCanvasElement) => {
-    // Read a copy: reading the view canvas itself would change how the browser backs it.
-    const copy = document.createElement("canvas");
-    copy.width = 48;
-    copy.height = 32;
-    const ctx = copy.getContext("2d", { willReadFrequently: true })!;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(node, 0, 0, 48, 32);
-    return [...ctx.getImageData(0, 0, 48, 32).data];
-  });
-}
-
-/** How many of the canvas's own pixels are magenta. */
-async function magentaPixels(canvas: Locator): Promise<number> {
-  return canvas.evaluate((node: HTMLCanvasElement) => {
-    const copy = document.createElement("canvas");
-    copy.width = node.width;
-    copy.height = node.height;
-    const ctx = copy.getContext("2d", { willReadFrequently: true })!;
-    ctx.drawImage(node, 0, 0);
-    const { data } = ctx.getImageData(0, 0, node.width, node.height);
-    let count = 0;
-    for (let at = 0; at < data.length; at += 4) if (data[at]! > 150 && data[at + 1]! < 90 && data[at + 2]! > 150) count++;
-    return count;
-  });
-}
-
-/** A block a little up and left of the middle, clear of the selection's gizmo. */
-async function sample(canvas: Locator): Promise<Vec> {
-  const all = await blocks(canvas), at = (11 * 48 + 19) * 4;
-  return [all[at]!, all[at + 1]!, all[at + 2]!];
-}
-
-/** What shows through the opening: a primary colour, or none of them (black, grey). */
-async function expectThrough(canvas: Locator, color: "Red" | "Green" | "Blue" | null, name: string): Promise<void> {
-  try {
-    await expect.poll(async () => {
-      const [r, g, b] = await sample(canvas);
-      return r > 120 && g < 90 && b < 90 ? "Red" : g > 120 && r < 90 && b < 90 ? "Green" : b > 120 && r < 90 && g < 90 ? "Blue" : null;
-    }, { timeout: 30_000 }).toBe(color);
-  } finally {
-    await canvas.screenshot({ path: test.info().outputPath(`${name}.png`) });
-  }
-}
-
-function collectErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type()) && /shader|VALIDATE_STATUS|ERROR: 0:|GL_INVALID|INVALID_OPERATION|feedback loop|outlived/i.test(message.text())) errors.push(message.text());
-  });
-  return errors;
-}
 
 test("a Portal shows the place its Link to picks, itself included, and draws nothing out of sight", async ({ page }) => {
   test.setTimeout(240_000);
@@ -369,41 +233,3 @@ test("a Portal Material's World Position and Fresnel hold on a turned opening, t
   await measure("near", near, eye, add(near.position, turn(near.rotation, [0, 1, 500])), [-1.5, -0.7, 0, 0.7, 1.5].flatMap((x) => [[x, 0.3], [x, -0.4]] as const), same, eye, 0.2);
   expect(errors).toEqual([]);
 });
-
-const ROOM = "00000000-0000-4000-8000-000000000058";
-for (const host of ["Play", "a Preview Build"] as const) {
-  test(`a Portal in view brings the Scene behind it by Auto Load in ${host}`, async ({ page }) => {
-    test.setTimeout(240_000);
-    const errors = collectErrors(page);
-    const files = await projectWith((camera) => {
-      camera.transform = placed([0, 200, -500]);
-      const streaming = createSceneStreamingActor("room", ROOM, "Room", placed([9000, 0, 0]));
-      // 4 m from the Portal and 90 m from the room: only the view asks for it.
-      Object.assign(streaming.components[0]!.properties, { autoLoad: true, boundsSize: [1000, 1000, 2000], loadDistance: 100, unloadDistance: 100 });
-      return [camera, portal("door", "Door", [0, 200, 0], [0, 0, 0], "exit"), portal("exit", "Exit", [9000, 200, 0], [0, 0, 0], null), streaming];
-    });
-    const room = createDefaultScene();
-    Object.assign(room, { name: "Room", actors: [cube("red", "Red Wall", [0, 200, -700], [1200, 1200, 20], "Red")] });
-    room.settings.defaultCameraActorId = null;
-    files.set("assets/Room.scene.hasset", await encodeAssetDocument({
-      guid: ROOM, type: "Scene", name: "Room", version: createDefaultMigrationRegistry().currentVersion("Scene"), payload: room as unknown as Record<string, unknown>,
-    }, { dependencies: [materialGuid("Red")] }));
-    const main = await decodeAssetDocument(files.get(MAIN_SCENE_FILE)!);
-    files.set(MAIN_SCENE_FILE, await encodeAssetDocument(main, { dependencies: [...readHassetHeader(files.get(MAIN_SCENE_FILE)!).dependencies, ROOM] }));
-    await openMinimalTestProject(page, files);
-    await openMainScene(page);
-    let canvas = page.getByTestId("play-canvas");
-    if (host === "Play") {
-      await clickPlayAndWaitForOverlay(page);
-      await waitForPlayLoaded(page);
-    } else {
-      await page.getByTestId("debug-menu").click();
-      await page.getByTestId("preview-build-toggle").click();
-      await page.getByTestId("play-preview").click();
-      await waitForPreviewBuildBoot(page);
-      canvas = page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("player-canvas");
-    }
-    await expectThrough(canvas, "Red", "room");
-    expect(errors).toEqual([]);
-  });
-}

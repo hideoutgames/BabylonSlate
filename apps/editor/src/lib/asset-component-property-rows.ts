@@ -359,7 +359,7 @@ export function sceneStreamingPropertyRows(
   return [
     assetRow(actorId, component, "sceneGuid", "Target Scene", ["Scene"], update, context, "Pick Target Scene"),
     { kind: "boolean", ...row("autoLoad"), label: "Auto Load", value: properties.autoLoad, defaultValue: defaults.autoLoad,
-      description: "Loads the Scene while the player is near its bounds or a Portal into it, or sees such a Portal, and unloads it after.",
+      description: "Loads the Scene while the player is near its bounds or a Portal into it, or sees such a Portal at least a ten-thousandth of the picture large, and unloads it after.",
       ...(missing ? { status: missing } : {}),
       onChange: (next) => update("autoLoad", next) },
     ...(properties.autoLoad ? [

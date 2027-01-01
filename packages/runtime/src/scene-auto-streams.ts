@@ -1,7 +1,7 @@
 import { normalizeSceneStreamingProperties, portalOpeningDistance, sceneStreamingDistance, sceneStreamingKeepDistance, UNITS_PER_METRE, type SceneStreamingProperties, type Transform, type Vec3 } from "@haptic/core";
 import { Actor, type ActorComponent, type World } from "@haptic/object-model";
 import { ParsedComponentProperties } from "./parsed-component-properties";
-import { livePortals, type PortalScenes } from "./portal-links";
+import type { LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { sceneRealizationCancelled } from "./scene-realization-work";
 import type { SceneStreams } from "./scene-streams";
@@ -20,6 +20,8 @@ interface SceneAutoStreamsHost {
   /** The player: the actor the game looks through and the one that carries it. */
   playerActors(): readonly Actor[];
   worldPosition(actor: Actor): Vec3 | null;
+  /** The world's Portals as this frame found them, or looked up anew (`PortalTravel.placedPortals`). */
+  portals(fresh: boolean): readonly LivePortal[];
   /** Where the game looks from when no actor has held its view yet; null for nowhere. */
   viewPoint(): Vec3 | null;
   /** The world has no depth (2D). */
@@ -62,7 +64,7 @@ interface Candidate {
  *
  * Only the view knows what it sees (`seePortals`): `ScenePortals.plan`, which draws at most so many views and looks no
  * deeper than Max Recursion, so a chain of Scenes grows by what each new one shows. A Portal into a Scene that is not
- * there is closed (`portalScenes`).
+ * there is closed (`livePortals`).
  *
  * A loaded Scene is kept whatever the distance while a script's Load Scene holds it or a Scene it streams itself, while
  * one with Auto Load that it streams is wanted, and while the player belongs to it: unloading it would take those away.
@@ -110,7 +112,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
 
   /** Once per frame of game time, with every actor where the frame leaves it. */
   step(dt: number): void {
-    const candidates = this.survey();
+    const candidates = this.survey(false);
     if (!candidates.length) return;
     const streams = this.host.streams(), kept = this.kept(candidates);
     for (const { actor, settings, loaded } of candidates) {
@@ -134,10 +136,10 @@ export class SceneAutoStreams implements RuntimeSubsystem {
    * screen still shows. Null when nothing is. `active` turns false when another Scene takes over.
    */
   loadForStart(active: () => boolean): Promise<void> | null {
-    if (!this.next(this.survey())) return null;
+    if (!this.next(this.survey(true))) return null;
     return (async () => {
       while (active() && !this.host.stopped()) {
-        const next = this.next(this.survey());
+        const next = this.next(this.survey(true));
         if (!next) return;
         await this.begin(next);
       }
@@ -149,8 +151,8 @@ export class SceneAutoStreams implements RuntimeSubsystem {
     this.inView = new Map(portals);
   }
 
-  /** Where Portals lead into these Scenes, loaded or not; null without an actor that has Auto Load on. */
-  portalScenes(): PortalScenes | null {
+  /** Looks up the actors with Auto Load on whose bounds hold a point: an exit there leads into their Scenes, loaded or not. */
+  bounds(): (point: Vec3) => readonly Actor[] {
     const world = this.host.world(), streams = this.host.streams(), findActor = (guid: string) => world.findActor(guid);
     const placed: { actor: Actor; settings: SceneStreamingProperties; origin: Transform }[] = [];
     for (const actor of componentOwners(world, "SceneStreamingComponent")) {
@@ -159,14 +161,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
       const origin = componentWorldTransform(component!, findActor);
       if (origin) placed.push({ actor, settings, origin });
     }
-    if (!placed.length) return null;
-    return {
-      around: (exit, position) => placed.filter(({ actor, settings, origin }) => {
-        for (let held = exit.owner && streams.actorInstance(exit.owner)?.actor; held; held = streams.actorInstance(held)?.actor) if (held === actor) return true;
-        return sceneStreamingDistance(origin, settings, position) <= EXIT_REACH;
-      }).map(({ actor }) => actor),
-      ready: (actor) => streams.state(actor) === "Loaded" && streams.actorReady(actor),
-    };
+    return (point) => placed.filter(({ settings, origin }) => sceneStreamingDistance(origin, settings, point) <= EXIT_REACH).map(({ actor }) => actor);
   }
 
   retireActor(actor: Actor): void {
@@ -190,12 +185,12 @@ export class SceneAutoStreams implements RuntimeSubsystem {
   }
 
   /** Every actor with Auto Load on whose own Scene runs, and how far the player is from its bounds; none while no player is known. */
-  private survey(): Candidate[] {
+  private survey(fresh: boolean): Candidate[] {
     const world = this.host.world(), owners = componentOwners(world, "SceneStreamingComponent");
     if (!owners.length) return [];
     const streams = this.host.streams(), found: Candidate[] = [];
     let points: readonly Vec3[] | undefined;
-    const portals = this.portalsInto();
+    let portals: readonly LivePortal[] | undefined;
     for (const actor of owners) {
       const component = streams.streamingComponent(actor);
       if (!component || actor.destroyed || actor.sceneLayerId) continue;
@@ -207,7 +202,7 @@ export class SceneAutoStreams implements RuntimeSubsystem {
       points ??= this.playerPoints();
       if (!points.length) return [];
       let distance = this.distance(component, settings, points), sight = 0;
-      for (const { key, frame, into } of portals()) if (into.includes(actor)) {
+      for (const { key, frame, into } of portals ??= this.host.portals(fresh).filter(({ into }) => into.length)) if (into.includes(actor)) {
         distance = Math.min(distance, ...points.map((point) => portalOpeningDistance(frame, point)));
         sight = Math.max(sight, this.inView.get(key) ?? 0);
       }
@@ -215,12 +210,6 @@ export class SceneAutoStreams implements RuntimeSubsystem {
       found.push({ actor, settings, distance, sight, loaded: state !== "Unloaded" });
     }
     return found;
-  }
-
-  /** The Portals that lead into these Scenes, looked up once a survey and only when it has such a Scene. */
-  private portalsInto(): () => ReturnType<typeof livePortals> {
-    let found: ReturnType<typeof livePortals> | undefined;
-    return () => found ??= livePortals(this.host.world(), (actor) => this.host.streams().actorReady(actor), this.portalScenes()).filter(({ into }) => into.length);
   }
 
   private distance(component: ActorComponent, settings: SceneStreamingProperties, points: readonly Vec3[]): number {

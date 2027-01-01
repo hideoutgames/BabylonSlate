@@ -17,7 +17,7 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 | Setting | Description |
 | --- | --- |
 | Target Scene | The Scene to stream. Pick a Scene asset. |
-| Auto Load | Loads the Scene while the player is near its bounds or a Portal that leads into it, or sees such a Portal, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
+| Auto Load | Loads the Scene while the player is near its bounds or a Portal that leads into it, or sees such a Portal at least about a ten-thousandth of the picture large, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
 | Bounds Center | The middle of the space the streamed Scene takes up, in centimetres from its origin. Default 0, 0, 0. |
 | Bounds Size | The size of that space, in centimetres. The Transform and the actor's scale apply to it. Default 1000, 1000, 1000. |
 | Load Distance | How near the bounds, or a Portal that leads into them, the player is when the Scene loads, in centimetres. Default 2000. |
@@ -27,7 +27,7 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 
 The bounds and distances show only with **Auto Load** on, and the viewport then draws the bounds of the selected actor.
 
-Choosing a **Target Scene** fits the bounds to its content, until you change them yourself. **Fit Bounds to Target Scene** fits them again, over your own values too. Skies, open water, lights and what only scripts create don't count. The bounds don't follow later changes to the Target Scene.
+Choosing a **Target Scene** fits the bounds to its content, until you change them yourself. **Fit Bounds to Target Scene** fits them again, over your own values too. Skies, open water, lights, Scenes that it streams in itself and what only scripts create don't count. The bounds don't follow later changes to the Target Scene.
 
 ## Notes
 

@@ -16,7 +16,7 @@ import { m } from "./layout";
  * ever, and a Portal whose script closes, opens and links it anew with every Portal node.
  *
  * Rooms Two and Three each stream in a column with Auto Load: it arrives as the character comes into the room, and goes
- * once it has left. In Room Two a Portal on the side wall leads into an alcove that is no more than its exit until it streams in, while
+ * once it has left. In Room Two a Portal on the back wall, ahead of the character as it comes in, leads into an alcove that is no more than its exit until it streams in, while
  * that Portal is in view or the character near it.
  */
 const PORTAL_SCENE = "FT_Portals";
@@ -326,8 +326,8 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
   }
   // Only the exit stands there until the alcove around it streams in.
   const alcove = middle(-1), alcoveScene = await saveArrival(ctx, ALCOVE_SCENE, "FT_PortalAlcoveArrival", colors.FT_PortalRoomOne!, [0, 1.5, -5],
-    room("ft-portal-alcove-room", "Alcove", 0, colors.FT_PortalRoomTwo!));
-  add(portal("ft-portal-alcove", "Alcove Portal", [middle(1) - ROOM_WIDTH / 2 + 0.02, half, -3.5], "ft-portal-alcove-exit", { rotationDeg: [0, -90, 0] }));
+    room("ft-portal-alcove-room", "Alcove", 0, colors.FT_PortalRoomThree!));
+  add(portal("ft-portal-alcove", "Alcove Portal", [middle(1) - 2.3, half, -ROOM_DEPTH + 0.02], "ft-portal-alcove-exit", { rotationDeg: [0, 180, 0] }));
   add(portal("ft-portal-alcove-exit", "Alcove Exit", [alcove, half, 0], "ft-portal-alcove"));
   const alcoveStream = createSceneStreamingActor("ft-portal-stream-alcove", alcoveScene, ALCOVE_SCENE, tfm([alcove, 0, 0]));
   Object.assign(alcoveStream.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(ROOM_HEIGHT / 2), m(-ROOM_DEPTH / 2)], boundsSize: [m(ROOM_WIDTH + 1), m(ROOM_HEIGHT + 1), m(ROOM_DEPTH + 1)], loadDistance: m(8), unloadDistance: m(10), unloadDelay: 1 });

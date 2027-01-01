@@ -623,8 +623,8 @@ export type ControlMessage =
   | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number }
   /**
    * Main → worker: the `streamed` Portals of `portalLinks` that Play's view sees, also through other Portals, whether or
-   * not their Scene is there, with a measure of how large each is in the picture (the power of two nearest its pixels).
-   * Sent only when it changes.
+   * not their Scene is there, with the share of the picture each covers (the nearest power of two). One that covers
+   * less than a ten-thousandth is left out. Sent only when it changes.
    */
   | { type: "portalsInView"; portals: Array<[key: string, size: number]> };
 
@@ -840,7 +840,8 @@ export type CommandMessage =
   | { type: "springArmProbe"; frameId: number; arms: Array<{ slotId: number; componentId: string; length: number | null }> }
   /**
    * Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. `streamed` has those that lead
-   * into a Scene with Auto Load, and whether that is there: until then the Portal is closed and shows its last image.
+   * into a streamed Scene, loaded or not, and whether that is there: until then the Portal is closed and shows its last
+   * image.
    * Left out without any. Sent when either changes, and anew with each main Scene.
    */
   | { type: "portalLinks"; links: Array<[key: string, link: string | null]>; streamed?: Array<[key: string, ready: boolean]> }

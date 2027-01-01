@@ -40,7 +40,7 @@ A link to a Portal that is disabled or destroyed leads nowhere: the surface is b
 
 ### Into a streamed scene
 
-A Portal can lead into a [streamed scene](../scenes/streaming.md#through-portals) that loads by itself. Turn on **Auto Load** on its Scene Streaming actor and place the other Portal inside that actor's box. The scene then loads while this Portal is in view, within its **Max View Distance**, or the player is near it. Until it has loaded, the Portal is closed: it shows its last image, or black before the first one, and nothing goes through. The game never waits for it.
+A Portal can lead into a [streamed scene](../scenes/streaming.md#through-portals) that loads by itself. Turn on **Auto Load** on its Scene Streaming actor and place the other Portal inside that actor's box, or link this one by script with a Portal of the streamed scene. The scene then loads while this Portal is in view, within its **Max View Distance** and covering at least about a ten-thousandth of the picture, or the player is near it. Until it has loaded, the Portal is closed: it shows its last image, a little softer, or black before the first one, and nothing goes through. The game never waits for it.
 
 ### Self
 
@@ -104,7 +104,7 @@ A character walks into a Portal on a solid wall, so you need no hole behind it, 
 - Ragdolls don't go through while they simulate, nor do line traces and cursor projection.
 - Seen from the side or from behind, an actor halfway through a free-standing Portal sticks out of its back. Hang the Portal on a wall or give it a frame.
 - Outlines, mirrors and planar water reflections don't show what lies through a Portal: outlines are left out, and reflections show its last image.
-- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** each time that scene has loaded.
+- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** once that scene has loaded. The link stays when the scene unloads and loads again.
 - With a Self link and a third-person camera, the actor walks back toward its own camera, and past it.
 
 ## Related

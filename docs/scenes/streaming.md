@@ -27,13 +27,17 @@ Distances count from the box. If it is too small, a player deep inside a large r
 
 ### Through Portals
 
-A [Portal](../components/portal.md) that leads into the scene loads it too: while the game's camera sees that Portal, within its **Max View Distance** and also through other Portals, or while the player is within **Load Distance** of it. Place the Portal it links to inside the box, in the parent scene. A Portal that stands in the streamed scene itself goes when that unloads, and its link with it, so it keeps the scene loaded while in view but never brings it back.
+A [Portal](../components/portal.md) that leads into the scene loads it too: while the game's camera sees that Portal, within its **Max View Distance** and also through other Portals, or while the player is within **Load Distance** of it. There are two ways to lead into the scene:
 
-- Until the scene has loaded, the Portal is closed: it shows its last image, or black, and nothing goes through.
+- Place the Portal it links to inside the box, in the parent scene.
+- Link it with a Portal of the streamed scene by script, once that has loaded. Call [Link Portal](../components/portal.md#script-it) once: the link stays when the scene unloads and leads to the same Portal each time the scene is back. So does a link that a script gives the streamed scene's Portal back out. The link ends when a script sets another, when the Scene Streaming actor is destroyed, or while that has another **Target Scene**.
+
+- Until the scene has loaded, the Portal is closed: it shows its last image, softer than before, or black, and nothing goes through.
 - Rooms behind rooms load one after another as each new one shows the next Portal, as deep as **Max Recursion** lets the view go.
 - The scene stays while such a Portal is in view, and **Unload Delay** counts from when it is neither in view nor near.
 - Only the eight views that the camera draws in a frame count, and no [Render Target Capture](../components/render-target-capture.md). A Portal hidden behind [occluders](../graphics/index.md#occlusion-culling) doesn't count.
-- Set **Max View Distance** on Portals that can be seen from far away, or their scenes load from there.
+- A Portal counts as seen once its opening covers about a ten-thousandth of the picture: a patch of 14 by 14 pixels at 1920 × 1080, or a door 2.5 m high from about 145 m away. A smaller one loads its scene only when the player is near it or the box. Set **Max View Distance** to have scenes load from less far.
+- Scenes that stream each other from inside stay loaded all the way up, since a scene keeps those around it. Scenes placed side by side in the parent scene unload one by one.
 
 ### What to expect
 

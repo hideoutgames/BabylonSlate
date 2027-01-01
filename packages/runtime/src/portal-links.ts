@@ -15,12 +15,6 @@ export function isLivePortal(value: unknown): value is ActorComponent {
     !!value.owner && !value.owner.destroyed && !value.owner.sceneLayerId;
 }
 
-/** The live portal a Portal component leads to, or null. */
-function portalLinkedTo(component: ActorComponent): ActorComponent | null {
-  const link = component.getVariable("linkTo");
-  return isLivePortal(link) ? link : null;
-}
-
 /** What names a portal among the live ones, for the renderer too: component ids can repeat across actors. */
 export function portalKey(component: ActorComponent): string {
   return `${component.owner?.guid ?? ""}/${component.guid}`;
@@ -36,57 +30,92 @@ export type LivePortal = PortalOpening & {
   component: ActorComponent;
   key: string;
   properties: PortalProperties;
-  /** The Scene Streaming actors with Auto Load on into whose Scenes it leads. */
+  /** Whether its actor takes part in this frame. */
+  eligible: boolean;
+  /** The portal it is linked to, open or closed. */
+  exit: ActorComponent | null;
+  /** The Scene Streaming actors into whose Scenes it leads. */
   into: readonly Actor[];
-  /** One of those Scenes is not there yet: its `link` is -1 until it is. */
+  /** One of those Scenes is not there: its `link` is -1 until it is. */
   waits: boolean;
 };
 
-/** What Auto Load knows of where Portals lead (`SceneAutoStreams.portalScenes`). */
-export interface PortalScenes {
-  /** The Scene Streaming actors with Auto Load on whose Scene the exit belongs to or stands in. */
+/** Where a Portal leads: its exit, or the Scene Streaming actor whose Scene that is to come with; neither for nowhere. */
+export type PortalTarget = { exit: ActorComponent | null; awaited: Actor | null };
+
+/** What streamed Scenes have to do with where Portals lead (`StreamedPortals.rooms`), asked once for a frame. */
+export interface PortalRooms {
+  target(component: ActorComponent): PortalTarget;
+  /** The Scene Streaming actors to whose copy the exit belongs, and those with Auto Load on in whose bounds it stands. */
   around(exit: ActorComponent, position: Vec3): readonly Actor[];
   ready(streaming: Actor): boolean;
 }
 const NO_SCENES: readonly Actor[] = [];
 
-/** Where each portal of the world leads, open or closed, by their keys. */
-export function portalLinks(world: World): [key: string, link: string | null][] {
-  return componentOwners(world, PORTAL_CLASS_ID).flatMap((owner) => owner.destroyed || owner.sceneLayerId ? [] :
-    owner.components.filter((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed)
-      .map((component): [string, string | null] => {
-        const target = portalLinkedTo(component);
-        return [portalKey(component), target && portalKey(target)];
-      }));
+/**
+ * Where each portal of the world leads, open or closed, by their keys, and for those that lead into streamed Scenes
+ * whether these are there. `known` has this frame's portals: only one that was linked since is looked at again.
+ */
+export function portalLinks(world: World, rooms: PortalRooms, known: readonly LivePortal[]): { links: [key: string, link: string | null][]; streamed: [key: string, ready: boolean][] } {
+  const links: [string, string | null][] = [], streamed: [string, boolean][] = [];
+  const owners = componentOwners(world, PORTAL_CLASS_ID);
+  if (!owners.length) return { links, streamed };
+  const placed = new Map(known.map((portal) => [portal.component, portal]));
+  for (const owner of owners) {
+    if (owner.destroyed || owner.sceneLayerId) continue;
+    for (const component of owner.components) {
+      if (component.classId !== PORTAL_CLASS_ID || component.destroyed) continue;
+      const { exit, awaited } = rooms.target(component), portal = placed.get(component);
+      links.push([portalKey(component), exit && portalKey(exit)]);
+      if (!portal) continue;
+      const at = exit && placed.get(exit);
+      const into = awaited ? [awaited] : !at ? NO_SCENES : exit === portal.exit ? portal.into : rooms.around(at.component, at.frame.position);
+      if (into.length) streamed.push([portal.key, !awaited && into.every((streaming) => rooms.ready(streaming))]);
+    }
+  }
+  return { links, streamed };
 }
 
 /** The world's enabled portals where they are now, in world order. */
-export function livePortals(world: World, eligible: (actor: Actor) => boolean, scenes?: PortalScenes | null): LivePortal[] {
+export function livePortals(world: World, present: (actor: Actor) => boolean, eligible: (actor: Actor) => boolean, rooms: PortalRooms): LivePortal[] {
   const owners = componentOwners(world, PORTAL_CLASS_ID);
   if (!owners.length) return [];
   const findActor = (guid: string) => world.findActor(guid);
-  const found: LivePortal[] = [];
+  const found: LivePortal[] = [], indexOf = new Map<ActorComponent, number>();
   for (const owner of owners) {
-    if (owner.destroyed || owner.sceneLayerId || !eligible(owner)) continue;
+    if (owner.destroyed || owner.sceneLayerId || !present(owner)) continue;
+    const takesPart = eligible(owner);
     for (const component of owner.components) {
       if (component.classId !== PORTAL_CLASS_ID || component.destroyed) continue;
       const properties = settings.get(component);
       if (!properties.enabled) continue;
       const pose = componentWorldTransform(component, findActor);
-      if (pose) found.push({ component, key: portalKey(component), properties, frame: portalFrame(pose, properties.width, properties.height), link: -1, into: NO_SCENES, waits: false });
+      if (!pose) continue;
+      indexOf.set(component, found.length);
+      found.push({
+        component, key: portalKey(component), properties, frame: portalFrame(pose, properties.width, properties.height), link: -1,
+        eligible: takesPart, exit: null, into: NO_SCENES, waits: false,
+      });
     }
   }
   for (const portal of found) {
-    const target = portalLinkedTo(portal.component);
-    if (target) portal.link = found.findIndex(({ component }) => component === target);
-    const exit = scenes && found[portal.link];
-    if (!exit) continue;
-    portal.into = scenes.around(exit.component, exit.frame.position);
-    if (portal.into.every((streaming) => scenes.ready(streaming))) continue;
-    portal.waits = true;
-    portal.link = -1;
+    const { exit, awaited } = rooms.target(portal.component);
+    portal.exit = exit;
+    if (awaited) { portal.into = [awaited]; portal.waits = true; continue; }
+    const index = exit ? indexOf.get(exit) : undefined;
+    if (index === undefined) continue;
+    portal.into = rooms.around(exit!, found[index]!.frame.position);
+    portal.waits = !portal.into.every((streaming) => rooms.ready(streaming));
+    if (!portal.waits) portal.link = index;
   }
   return found;
+}
+
+/** The portals whose actors take part, linked among themselves. */
+export function takingPart(portals: readonly LivePortal[]): readonly LivePortal[] {
+  if (portals.every(({ eligible }) => eligible)) return portals;
+  const kept = portals.filter(({ eligible }) => eligible), indexOf = new Map(kept.map((portal, index) => [portal, index]));
+  return kept.map((portal) => ({ ...portal, link: portal.link < 0 ? -1 : indexOf.get(portals[portal.link]!) ?? -1 }));
 }
 
 /** Whether something within `radius` of `point` may reach into the opening. */
