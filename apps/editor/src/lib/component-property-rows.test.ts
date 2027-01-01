@@ -93,14 +93,37 @@ it("stores no Bone Radius a Ragdoll cannot be read with again", () => {
   expect(radius.min).toBe(0.1);
 });
 
+describe("NavMesh Type", () => {
+  const navMesh = (properties: Record<string, unknown>) => rowsFor({ id: "nav", classId: "NavMeshComponent", properties });
+
+  it("comes first, offers Static and Dynamic Obstacles, and stores the pick", () => {
+    const nav = navMesh({});
+    const type = nav.rows[0]!;
+    expect(type).toMatchObject({
+      kind: "enum", label: "Type", value: "static",
+      options: [{ value: "static", label: "Static" }, { value: "dynamicObstacles", label: "Dynamic Obstacles" }],
+    });
+    if (type.kind !== "enum") throw new Error("Type is not an enum row");
+    type.onChange("dynamicObstacles");
+    expect(nav.update).toHaveBeenCalledWith("type", "dynamicObstacles");
+    expect(navMesh({ type: "dynamicObstacles" }).rows[0]).toMatchObject({ label: "Type", value: "dynamicObstacles" });
+  });
+
+  it("shows Generate for Static only, since Dynamic Obstacles always bakes in tiles", () => {
+    const labels = (type: string) => navMesh({ type, tiled: true }).rows.map((row) => row.label);
+    expect(labels("static")).toContain("Generate");
+    expect(labels("dynamicObstacles")).toEqual(labels("static").filter((label) => label !== "Generate"));
+  });
+});
+
 describe("NavMesh Plane", () => {
   const navMesh = (properties: Record<string, unknown>, physicsWorld: "2d" | "3d" = "3d") =>
     rowsFor({ id: "nav", classId: "NavMeshComponent", properties }, { physicsWorld });
   const rowOf = ({ rows }: ReturnType<typeof navMesh>, label: string) => rows.find((row) => row.label === label);
 
-  it("comes first, offers Ground and 2D, and stores the pick", () => {
+  it("offers Ground and 2D, and stores the pick", () => {
     const nav = navMesh({ plane: "xz" });
-    const plane = nav.rows[0]!;
+    const plane = rowOf(nav, "Plane")!;
     expect(plane).toMatchObject({
       kind: "enum", label: "Plane", value: "xz",
       options: [{ value: "xz", label: "Ground (X/Z)" }, { value: "xy", label: "2D (X/Y)" }],
@@ -972,7 +995,6 @@ describe("componentPropertyRows", () => {
       properties: {
         cellSize: 25,
         tiled: false,
-        supportDynamicObstacles: false,
         autoBakeOnSave: false,
       },
     });
@@ -984,9 +1006,6 @@ describe("componentPropertyRows", () => {
       kind: "enum",
       value: "solo",
     });
-    expect(
-      navMesh.rows.find((row) => row.id.endsWith("-supportDynamicObstacles")),
-    ).toMatchObject({ kind: "boolean", value: false });
     expect(
       navMesh.rows.find((row) => row.id.endsWith("-autoBakeOnSave")),
     ).toMatchObject({ kind: "boolean", label: "Auto Bake on Save", value: false });

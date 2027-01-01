@@ -41,6 +41,7 @@ const state = vi.hoisted(() => ({
   openErrors: [] as { diagnostic: Diagnostic; scopeKey: string }[],
   activeId: "first",
   canPlay: false,
+  playFromScene: true,
   sceneViewportLoading: false,
   compileDiagnostics: [] as Diagnostic[],
   /** The open scripts compile to something else than when they were last compiled. */
@@ -92,10 +93,10 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
-    playing: false, preparing: false, canPlay: state.canPlay, sceneViewportLoading: state.sceneViewportLoading,
+    playing: false, preparing: false, canPlay: state.canPlay, startupSceneAdvice: "Choose another Scene.", sceneViewportLoading: state.sceneViewportLoading,
     requestPlay: state.requestPlay, requestSimulate: state.requestSimulate,
     simulationUnavailableReason: state.simulationUnavailableReason,
-    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: true,
+    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: state.playFromScene,
     sessionState: state.sessionState, sessionOwner: { stop: state.stopSession }, simulationDocumentId: null,
     openSessionSource: vi.fn(),
     reportLocationSources: { findAsset: (ref: string) => ({ guid: ref, path: ref, name: `FT_${ref}`, type: "Class" }) },
@@ -174,6 +175,7 @@ afterEach(() => {
   state.openErrors = [];
   state.activeId = "first";
   state.canPlay = false;
+  state.playFromScene = true;
   state.sceneViewportLoading = false;
   state.compileDiagnostics = [];
   state.scriptsStale = true;
@@ -238,6 +240,16 @@ describe("chrome Source Control tab", () => {
     expect(screen.getByRole("menuitemradio", { name: /Source Control/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: /Close Source Control/ })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Close All Tabs" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says what to do about the Startup Scene on a Play button that has none to play, and to open a Scene where Play starts there", () => {
+    state.playFromScene = false;
+    const { unmount } = render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Choose another Scene.");
+    unmount();
+    state.playFromScene = true;
+    render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Open a scene to play");
   });
 
   it("puts a Source Control button beside the Content Browser button in the phone layout", () => {

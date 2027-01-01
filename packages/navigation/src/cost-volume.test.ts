@@ -56,7 +56,7 @@ function corridorGenerateInput(tileCache = false) {
     ...corridorMesh(),
     settings: {
       ...recastFine,
-      ...(tileCache ? { supportDynamicObstacles: true as const } : {}),
+      ...(tileCache ? { type: "dynamicObstacles" as const } : {}),
     },
   };
 }
@@ -238,7 +238,7 @@ describe("a baked cost volume on open ground", () => {
 
   beforeAll(async () => { await initNavigation(); });
 
-  it.each<[string, NavMeshGenerateSettings]>([["Solo", {}], ["Tiled", { tiled: true }], ["dynamic obstacles", { supportDynamicObstacles: true }]])(
+  it.each<[string, NavMeshGenerateSettings]>([["Solo", {}], ["Tiled", { tiled: true }], ["dynamic obstacles", { type: "dynamicObstacles" }]])(
     "is gone around along its own edge, %s", async (_name, settings) => {
       await withNav(bake(settings), (nav) => {
         // The cut ground itself stays plain ground until it is priced.
@@ -257,7 +257,7 @@ describe("a baked cost volume on open ground", () => {
     });
 
   it("keeps its edge when an obstacle rebuilds the tiles it is in", async () => {
-    await withNav(bake({ supportDynamicObstacles: true }), (nav) => {
+    await withNav(bake({ type: "dynamicObstacles" }), (nav) => {
       nav.applyCostVolume({ ...mud, id: "mud", baked: true });
       const id = nav.addObstacle("box", { x: 0, y: M, z: 5 * M }, { x: 2 * M, y: 2 * M, z: 4 * M });
       const past = nav.findPath(start, goal);

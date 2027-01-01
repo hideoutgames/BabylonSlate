@@ -8,11 +8,11 @@ import { navMeshDebugPrimitives } from "./debug-primitives";
 import { createNavigationBackend, withNavigation } from "./recast-backend";
 import type { NavMeshGenerateSettings, NavPoint } from "./types";
 
-/** The three ways a NavMesh bakes: Generate Solo and Tiled, and Support Dynamic Obstacles. */
+/** The three ways a NavMesh bakes: Static with Generate Solo or Tiled, and Dynamic Obstacles. */
 const GENERATE = [
   ["Solo", {}],
   ["Tiled", { tiled: true }],
-  ["Dynamic", { supportDynamicObstacles: true }],
+  ["Dynamic Obstacles", { type: "dynamicObstacles" }],
 ] as const satisfies ReadonlyArray<readonly [string, NavMeshGenerateSettings]>;
 
 /** A 20 m floor in centimetres, on Recast XZ. */
@@ -246,7 +246,7 @@ describe("a NavMesh Blocker on Ground", () => {
   });
 
   it.each(shapes)("dynamic, does the same as a %s from %s carved in Play", async (kind, _span, y, height) => {
-    await withBake({ supportDynamicObstacles: true }, [FLOOR], (nav) => {
+    await withBake({ type: "dynamicObstacles" }, [FLOOR], (nav) => {
       expect(surfacesAtMiddle(nav)).toEqual([20]);
       expect(nav.addObstacle(kind, { x: 0, y, z: 0 }, { x: 600, y: height, z: 600 })).not.toBe("");
       expect(surfacesAtMiddle(nav)).toEqual([]);
@@ -260,11 +260,11 @@ describe("a NavMesh Blocker on Ground", () => {
     for (const settings of [{}, { walkableHeight: 130, cellHeight: 10 }] satisfies NavMeshGenerateSettings[]) {
       const closed = { static: [] as boolean[], box: [] as boolean[], cylinder: [] as boolean[] };
       for (const bottom of heights) {
-        await withBake({ ...settings, supportDynamicObstacles: true }, [FLOOR, ...blocker("box", [0, bottom + 50, 0], [600, 100, 600])], (nav) => {
+        await withBake({ ...settings, type: "dynamicObstacles" }, [FLOOR, ...blocker("box", [0, bottom + 50, 0], [600, 100, 600])], (nav) => {
           closed.static.push(surfacesAtMiddle(nav).length === 0);
         });
         for (const kind of ["box", "cylinder"] as const) {
-          await withBake({ ...settings, supportDynamicObstacles: true }, [FLOOR], (nav) => {
+          await withBake({ ...settings, type: "dynamicObstacles" }, [FLOOR], (nav) => {
             nav.addObstacle(kind, { x: 0, y: bottom + 50, z: 0 }, { x: 600, y: 100, z: 600 });
             closed[kind].push(surfacesAtMiddle(nav).length === 0);
           });

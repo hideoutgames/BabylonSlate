@@ -17,6 +17,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Ray } from "@babylonjs/core/Culling/ray";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
+import { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
@@ -167,6 +168,7 @@ const scratchLayoutPick = new Matrix();
 const scratchPickRay = new Ray(Vector3.Zero(), Vector3.Forward());
 const scratchLayoutInverse = new Matrix();
 const scratchHostView = new Matrix();
+const scratchHostPlanes = Array.from({ length: 6 }, () => new Plane(0, 0, 0, 0));
 /** The world matrix picking rays are cast with (Babylon reads it, never writes it). */
 const scratchIdentity = Matrix.Identity();
 
@@ -1008,7 +1010,8 @@ export class SceneLayerCompositor {
     this.worldHostDraws = 0;
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
-    const planes = camera ? Frustum.GetPlanes(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView)) : null;
+    const planes = camera ? scratchHostPlanes : null;
+    if (camera) Frustum.GetPlanesToRef(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView), scratchHostPlanes);
     const view = camera ? worldView(camera) : null;
     for (const record of this.byId.values()) {
       const host = record.host;

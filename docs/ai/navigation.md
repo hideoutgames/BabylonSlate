@@ -27,12 +27,12 @@ Blocking Volumes are physics only and do not affect the NavMesh.
 
 | Setting | Description |
 | --- | --- |
+| Type | **Static** (default) never changes in Play. **Dynamic Obstacles** is needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). |
 | Plane | **Ground (X/Z)** or **2D (X/Y)**. See [Ground or 2D](#ground-or-2d). |
 | Cell Size, Cell Height | Detail of the mesh, in world units. Default 20. Smaller values follow geometry more closely but bake more slowly. |
 | Walkable Slope Angle | Steepest walkable slope, in degrees. Default 60. At 0, only flat ground is walkable. |
 | Walkable Height, Walkable Climb, Walkable Radius | The headroom, step height and radius of the agents the mesh is built for, in world units. Defaults 200, 40 and 50, which suit the default Nav Agent. The bake rounds them to whole cells. |
-| Generate | **Solo** (default) or **Tiled**. |
-| Support Dynamic Obstacles | Needed for blockers that move and for [Add Obstacle](../scripting/class/add-obstacle.md). Off by default. |
+| Generate | Static only. **Solo** (default) or **Tiled**. |
 | Auto Bake on Save | Rebakes when you save the scene. Off by default. |
 | Bake Bounds | Bakes only inside **Bake Bounds Min** and **Bake Bounds Max**, so a large scene bakes faster. |
 
@@ -66,7 +66,7 @@ Choose **Place Actors > Gameplay > NavMesh Blocker** and scale the actor to size
 | Kind | **Box** or **Cylinder**. A cylinder's X and Z scale are its diameters. |
 | Area | **Unwalkable** removes the area from the NavMesh. **Cost** keeps it walkable but more expensive, so agents prefer other routes. |
 | Cost | How expensive a Cost area is, above 1. Default 10. |
-| Dynamic | Applies the blocker during Play instead of baking it. A dynamic blocker follows the actor as it moves. A dynamic Unwalkable one needs **Support Dynamic Obstacles**. |
+| Dynamic | Applies the blocker during Play instead of baking it. A dynamic blocker follows the actor as it moves. A dynamic Unwalkable one needs a NavMesh of Type **Dynamic Obstacles**. |
 
 Blockers that are not Dynamic are baked into the NavMesh, so bake again after moving them. From scripts, [Add Obstacle](../scripting/class/add-obstacle.md) and [Remove Obstacle](../scripting/class/remove-obstacle.md) carve temporary holes.
 
@@ -85,8 +85,8 @@ Type these in the Play [console](../debugging/console.md):
 - Without a baked NavMesh, or without a Nav Agent, no actor moves: Move to runs **On Finished** with **Failed**, and the Move to task fails.
 - Navigation queries reach about 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
 - An actor that is not standing on the NavMesh, nor within about 400 units of it along the ground and 300 up or down, does not move. One whose ground a dynamic blocker covers goes on once the ground is free again. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
-- A dynamic Unwalkable blocker blocks nothing on a NavMesh baked without **Support Dynamic Obstacles**, on one that has no room left for all of it, or while a Nav Agent carries it.
-- Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**. A NavMesh baked without **Support Dynamic Obstacles** warns once for the scene instead.
+- A dynamic Unwalkable blocker blocks nothing on a NavMesh baked as **Static**, on one that has no room left for all of it, or while a Nav Agent carries it.
+- Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**. A NavMesh baked as **Static** warns once for the scene instead.
 - On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.
 - Do not combine a Nav Agent with a Movement component on the same actor.
 

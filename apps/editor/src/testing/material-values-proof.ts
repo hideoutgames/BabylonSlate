@@ -17,7 +17,7 @@ import { compileMaterialPlan, MaterialLibrary } from "@haptic/render";
 import { clearDecals, noteModelFile, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
-import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, setUseMaterialAttributes } from "@haptic/shader-graph";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import "@haptic/render/babylon-registrations";
 import { acquireProofCube, PROOF_CUBE } from "./proof-cube";
@@ -74,6 +74,8 @@ export interface MaterialValueCase {
   moves?: readonly [node: string, pin: string];
   /** The width and height of each texture the nodes name (`ramp`), or the one that tells its mip level (`levels`). */
   textures?: Readonly<Record<string, readonly [width: number, height: number] | "levels">>;
+  /** The output node takes Material Attributes, which carry the value and the offset to it. */
+  attributes?: boolean;
   /** A Post-Process Material's value, as the one pass over a black plane. */
   pass?: boolean;
   /** Reads every pixel: the lowest of each channel and then the highest. */
@@ -98,7 +100,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves, textures = {}, pass, every } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves, textures = {}, pass, every, attributes } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : pass ? "postProcess" : "surface");
       doc.shadingModel = "unlit";
@@ -121,7 +123,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         wire("still", "out", "output", "worldPositionOffset");
       }
       if (moves) wire(moves[0], moves[1], "output", "worldPositionOffset");
-      const lowered = lowerMaterialDocument(doc, { quality });
+      const lowered = lowerMaterialDocument(setUseMaterialAttributes(doc, attributes === true), { quality });
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
       const ramps = new Map(Object.entries(textures).map(([guid, size]) => [guid, size === "levels" ? levels(engine) : ramp(scene, size)]));
       const cube = lowered.plan.textures.some(({ textureGuid }) => textureGuid === PROOF_CUBE) ? acquireProofCube(engine) : null;

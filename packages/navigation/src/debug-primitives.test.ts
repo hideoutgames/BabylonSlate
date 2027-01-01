@@ -36,7 +36,7 @@ describe("navMeshDebugPrimitives", () => {
   it("draws tile-cache navmeshes repeatedly when dynamic obstacles are enabled", async () => {
     const handles = trackRecastHandles(["NavMeshExport"]);
     try {
-      const tiled = await generateNavMesh({ ...groundPrism(), settings: { supportDynamicObstacles: true } });
+      const tiled = await generateNavMesh({ ...groundPrism(), settings: { type: "dynamicObstacles" } });
       for (let i = 0; i < 3; i += 1) {
         const primitives = navMeshDebugPrimitives(tiled);
         const tris = primitives.find((primitive) => primitive.type === "tris");

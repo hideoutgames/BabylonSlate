@@ -8,8 +8,9 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { copyMaterialParameterValue } from "@haptic/core";
-import { materialTextureReads, type MaterialBuildPlan, type MaterialOperation, type MaterialTextureRead } from "@haptic/shader-graph";
+import { isMaterialTextureParameter, materialParameterKind, materialTextureReads, type MaterialBuildPlan, type MaterialOperation, type MaterialTextureRead } from "@haptic/shader-graph";
 import type { BlockRealization } from "./material-block-registry";
+import { whiteCube } from "./engine-shared-textures";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { MaterialRecordReadBlock, type MaterialRecordValue } from "./material-record";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -18,6 +19,7 @@ import { markSceneReadinessDirty } from "./scene-readiness-signal";
 export function validMaterialParameterValue(
   parameter: MaterialParameterValue,
   resolveTexture?: (guid: string, read?: MaterialTextureRead) => Texture | null,
+  /** The ways it is read: a cube's is `cube`, as a Cube Texture Parameter takes, and a picture's any other. */
   reads: readonly (MaterialTextureRead | undefined)[] = [undefined],
 ): boolean {
   switch (parameter.kind) {
@@ -37,7 +39,7 @@ export function validMaterialParameterValue(
       const { textureAssetGuid } = parameter;
       return reads.every((read) => {
         const texture = resolveTexture?.(textureAssetGuid, read);
-        return !!texture && !texture.isCube && !isDisposedGpuTexture(texture) && !texture.loadingError;
+        return !!texture && texture.isCube === (read === "cube") && !isDisposedGpuTexture(texture) && !texture.loadingError;
       });
     }
   }
@@ -142,7 +144,7 @@ export function createMaterialParameterBindings(
     const perInstance = instanceParameterValue(material, name);
     if (perInstance) {
       defaults.set(name, perInstance);
-    } else if (operation.nodeType === "param.texture") {
+    } else if (isMaterialTextureParameter(operation.nodeType)) {
       defaults.set(name, { kind: "texture", textureAssetGuid:
         typeof operation.properties.textureGuid === "string" ? operation.properties.textureGuid : null });
     } else if (typeof held === "number" && operation.nodeType === "param.float") {
@@ -222,7 +224,7 @@ export function createMaterialParameterBindings(
       const reads = operation ? materialTextureReads(operation) : [];
       if (
         !operation ||
-        operation.nodeType !== `param.${parameter.kind}` ||
+        materialParameterKind(operation.nodeType) !== parameter.kind ||
         !validMaterialParameterValue(parameter, resolveTexture, reads)
       )
         return false;
@@ -230,7 +232,7 @@ export function createMaterialParameterBindings(
         const guid = parameter.textureAssetGuid;
         const blocks = store.textures(operation);
         if (!blocks.length) return false;
-        const textures = reads.map((read) => guid ? (resolveTexture?.(guid, read) ?? null) : whiteTexture());
+        const textures = reads.map((read) => guid ? (resolveTexture?.(guid, read) ?? null) : read === "cube" ? whiteCube(material.getScene().getEngine()) as Texture : whiteTexture());
         if (blocks.every((block, index) => block.texture === textures[index])) { values.set(name, copy(parameter)); return true; }
         textureObservers.get(name)?.();
         textureObservers.delete(name);
