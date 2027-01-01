@@ -46,6 +46,11 @@ export type CodegenContext = {
    * Session Report. The node still does nothing with a null reference.
    */
   ownedReference?(pinName: string): string;
+  /**
+   * After `input(pinName)`: the reference of the variable that value was read from, with the same Target, for a node
+   * that may have to store into it. Undefined when it comes from no variable. It may only be evaluated after the input.
+   */
+  readReference?(pinName: string): string | undefined;
   /** Run this node's outgoing execution chain only when this expression is true. */
   continueIf?(expression: string): void;
   /** Choose exactly one outgoing execution pin after this node completes. */

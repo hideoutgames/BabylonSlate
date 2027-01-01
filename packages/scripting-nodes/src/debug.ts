@@ -1,7 +1,6 @@
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody } from "@haptic/core";
 import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
-  type CodegenContext,
   isCopiedByValue,
   anyInputText,
   ASSERT_EQUAL_NODE_TYPE,
@@ -132,14 +131,6 @@ function printHudPins(
     pin("duration", "Duration", "in", FLOAT, "data", true, 2),
     pin("color", "Color", "in", COLOR, "data", true, PRINT_COLOR_DEFAULT),
   ];
-}
-
-/** The reference of the Class or local variable, or the by-reference input, wired to `pinId`; a component's property is the engine's to hold. */
-function wiredVariable(ctx: CodegenContext, pinId: string): string | undefined {
-  const wire = ctx.graph.edges.find((edge) => edge.targetNodeId === ctx.node.id && edge.targetPinId === pinId);
-  const source = wire && ctx.graph.nodes.find((node) => node.id === wire.sourceNodeId);
-  const reference = source && !source.properties.propertyKey ? ctx.reference?.(pinId) : undefined;
-  return reference === "null" ? undefined : reference;
 }
 
 export const debugNodes: NodeDefinition[] = [
@@ -315,7 +306,7 @@ export const debugNodes: NodeDefinition[] = [
         // A default every use shares (an unconnected input's, here or where the value was made) gives way to a copy.
         if (isCopiedByValue(i.type)) {
           hoistCowHelpers(ctx);
-          const stored = wiredVariable(ctx, `in_${i.name}`);
+          const stored = ctx.readReference?.(`in_${i.name}`);
           expr = `__cowScript(${expr}${stored ? `, () => ${stored}` : ""})`;
         }
         if (

@@ -8,7 +8,8 @@ import type { CommandMessage } from "@haptic/bridge";
 import { classVariableKey, createActor, createDefaultScene, formatValue, type GraphClassMember } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
-import { beginPlay, chain, compileDocs, customEvent, exec, getVar, node, setVar, wire, type ClassDoc } from "../testing/class-model-kit";
+import { beginPlay, chain, compileDocs, customEvent, exec, getVar, node, setVar, wire, type ClassDoc, type KitNode } from "../testing/class-model-kit";
+import { COMPILE_MODES } from "../testing/flow-graph-kit";
 import { codeGraphCompileClasses, compileCodeDocumentsWith } from "./code-compiler";
 
 const FIELDS = [
@@ -37,10 +38,10 @@ bag.set("b", 3); home.x = 6; made.List.push(8); full[0].List.push(9);`;
 const TYPES = [["item", { kind: "structRef", guid: "rec" }], ["bag", { kind: "map", key: { kind: "string" }, value: { kind: "int" } }], ["home", { kind: "vec3" }], ["made", { kind: "structRef", guid: "rec" }],
   ["full", { kind: "array", element: { kind: "structRef", guid: "rec" } }]] as const;
 
-async function play(docs: ClassDoc[], more: Parameters<ReturnType<typeof createInProcessRuntime>["loadScripts"]>[0] = [], compile: object = {}) {
+async function play(docs: ClassDoc[], more: Parameters<ReturnType<typeof createInProcessRuntime>["loadScripts"]>[0] = [], compile: object = {}, placed: ReadonlyArray<readonly [id: string, classId: string]> = [["Giver", "Giver"], ["Writer", "Writer"]]) {
   const problems: string[] = [], commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, playSceneGuid: "defaults", playScene: { ...createDefaultScene(), actors: ["Giver", "Writer"].map((classId) => createActor(classId, classId, { classId })) },
+    seed: 1, preferSoftwarePhysics: true, playSceneGuid: "defaults", playScene: { ...createDefaultScene(), actors: placed.map(([id, classId]) => createActor(id, id, { classId })) },
     onCommand: (command) => { commands.push(command); if (command.type === "diagnostic") problems.push(command.message); },
   });
   await runtime.loadScripts([...compileDocs(docs, { structs, ...compile }), ...more]);
@@ -48,14 +49,14 @@ async function play(docs: ClassDoc[], more: Parameters<ReturnType<typeof createI
   runtime.start();
   const actor = (id: string) => runtime.getWorld().findActor(id)!;
   return {
-    problems, run: (classId: string, event: string) => runtime.invokeScriptEvent(classId, event, actor(classId)), stop: () => runtime.stop(),
+    problems, actor, run: (classId: string, event: string, id = classId) => runtime.invokeScriptEvent(classId, event, actor(id)), stop: () => runtime.stop(),
     value: (name: string) => actor("Giver").getVariable(classVariableKey(name)),
     held: () => MEMBERS.map((entry) => formatValue(actor("Giver").getVariable(`$${entry.name}`))).join(" "),
   };
 }
 
 describe("a default a script receives", () => {
-  it.each([["Play", {}], ["a release export", { stripDevelopmentOnly: true }], ["the debugger's trace", { instrumentExecutionTrace: true }]])(
+  it.each(COMPILE_MODES)(
     "is its own to change in Execute Script, by a pin and by name: %s", async (_mode, compile) => {
       const byPin = customEvent("pin", "By Pin"), byName = customEvent("named", "By Name"), own = customEvent("own", "Own"), find = node("find", "actor.getOfClass", { "default:classId": "Giver" });
       const script = node("script", "debug.executeScript", { inputs: TYPES.map(([name, type]) => ({ name, type })), outputs: [], body: WRITE });
@@ -90,6 +91,28 @@ describe("a default a script receives", () => {
         expect(game.problems).toEqual([]);
       } finally { game.stop(); }
     });
+
+  it.each(COMPILE_MODES)("belongs to the object it was read from, when the Target is another one each time it is asked for: %s", async (_mode, compile) => {
+    const fill = customEvent("fill", "Fill"), take = customEvent("take", "Take"), sets = setVar("empty", BAG, "Enemy");
+    const all = node("all", "actor.getAllOfClass", { "default:classId": "Enemy" }), pick = node("pick", "random.arrayItem"), bag = getVar("bag", BAG, "Enemy", { implicitSelf: false });
+    const script = node("script", "debug.executeScript", { inputs: [{ name: "bag", type: { kind: "map", key: { kind: "string" }, value: { kind: "int" } } }], outputs: [], body: 'bag.set("taken", 1);' });
+    const event = (from: KitNode) => ({ id: from.id, kind: "event", name: from.data.name, pins: [] }) as unknown as GraphClassMember;
+    const game = await play([
+      { name: "Enemy", parent: "Actor", graph: { members: [BAG, event(fill)], nodes: [fill, sets], edges: chain(fill, sets) } },
+      { name: "Writer", parent: "Actor", graph: { members: [event(take)], nodes: [take, all, pick, bag, script], edges: [exec(take, script), wire("all", "out", "pick", "array"), wire("pick", "item", "bag", "target"), wire("bag", "value", "script", "in_bag")] } },
+    ], [], compile, [["first", "Enemy"], ["second", "Enemy"], ["Writer", "Writer"]]);
+    const seen = new Set<string>();
+    for (let time = 0; time < 40; time++) {
+      game.run("Enemy", "Fill", "first");
+      game.actor("second").setVariable(classVariableKey("Bag"), new Map([["gold", 3]]));
+      game.run("Writer", "Take");
+      seen.add(["first", "second"].map((id) => formatValue(game.actor(id).getVariable(classVariableKey("Bag")))).join(" and "));
+    }
+    game.stop();
+    expect(game.problems).toEqual([]);
+    // One of them was taken from each time, and the other kept what it had.
+    expect([...seen].sort()).toEqual(["{taken: 1} and {gold: 3}", "{} and {gold: 3, taken: 1}"]);
+  });
 
   it("leaves a variable alone that a script set to another variable's array, when a graph adds to that one", async () => {
     const list = (name: string) => member(name, { typeId: "int", container: "array" }), A = list("A"), B = list("B");

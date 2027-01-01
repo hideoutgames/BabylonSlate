@@ -164,6 +164,8 @@ export type CodegenState = {
   readonly checkBreakpoints: boolean;
   /** The event or function entry the exec chain being emitted starts from, for breakpoint hits. */
   entryNodeId: string;
+  /** By pure node, the variable its Target is bound to where its value is read (`guardPureExpression`). */
+  readonly boundTargets: Map<string, string>;
   readonly exprCache: Map<string, string>;
   /** Unboxed scalar outputs per `<nodeId>:<pinId>`, reset per entry. */
   readonly unboxedCache: Map<string, UnboxedVector | null>;
@@ -277,6 +279,7 @@ export function createCodegenState(
     checkBreakpoints:
       options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true,
     entryNodeId: "",
+    boundTargets: new Map<string, string>(),
     exprCache: new Map<string, string>(),
     unboxedCache: new Map<string, UnboxedVector | null>(),
     unboxedInProgress: new Set<string>(),
@@ -683,6 +686,7 @@ export function beginEntry(s: CodegenState): void {
   s.hasOutputsInOrder = false;
   s.region = { merges: [] };
   s.outputDecls.clear();
+  s.boundTargets.clear();
   s.exprCache.clear();
   s.unboxedCache.clear();
   s.unboxedInProgress.clear();
