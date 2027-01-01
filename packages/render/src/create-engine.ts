@@ -151,9 +151,6 @@ import {
   sceneClearColor,
 } from "./editor-clear-color";
 import {
-  applySceneToBabylonScene,
-} from "./scene-loader";
-import {
   accountedGeometryBytesForScene,
   holdSceneInstanceCompiles,
 } from "./glb-anim";
@@ -2514,7 +2511,9 @@ function initializeEngine(
       scheduler.invalidate("asset");
       return;
     }
-    applySceneToBabylonScene(scene, sceneData, binding);
+    // A game is always in Play mode: its meshes come from the runtime, never from the document.
+    if (!editorFeatures) throw new Error("A game's view shows a Scene in Play mode only.");
+    editorFeatures.applySceneDocument(scene, sceneData, binding);
     rebuildPostProcessStack();
     scheduler.invalidate("asset");
   };

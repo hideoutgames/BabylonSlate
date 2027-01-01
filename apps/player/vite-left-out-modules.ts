@@ -4,6 +4,7 @@ import type { Plugin, Rolldown } from "vite";
 const LEFT_OUT: readonly (readonly [RegExp, string])[] = [
   [/@babylonjs\/core\/Cameras\/(arcRotateCamera|Inputs\/(arcRotateCamera|orbitCamera))/, "Babylon's orbit camera, which only the editor's viewports use"],
   [/@babylonjs\/core\/Cameras\/Inputs\/(freeCamera|BaseCamera)/, "the inputs of Babylon's free camera, which a game attaches to nothing"],
+  [/packages\/render\/src\/editor-(camera-model\.ts|camera-geometry\.json|billboard\.ts)$/, "the shapes and icons only the editor draws for what has no look of its own"],
   [/packages\/runtime\/src\/simulation-(scene-capture|capture-transport)\.ts$/, "the capture of a Simulation, which only the editor keeps changes from"],
 ];
 
