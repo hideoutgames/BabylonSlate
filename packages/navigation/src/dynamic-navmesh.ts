@@ -1,5 +1,6 @@
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
-import { navMeshRecastConfig, parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings";
+import { navMeshRecastConfig } from "./recast-config";
+import { parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings";
 import { NavTileBuilder, tileBorderCells } from "./tile-builder";
 import { NavTileDemand, NavTileGrid, type NavTile, type NavTileLimits } from "./tile-grid";
 import { NavTileInput, type NavTileSource } from "./tile-input";

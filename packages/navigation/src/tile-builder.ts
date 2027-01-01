@@ -1,6 +1,6 @@
-import { FloatArray, IntArray, Raw, Recast, RecastBuildContext, UnsignedCharArray } from "@recast-navigation/core";
+import { FloatArray, IntArray, Raw, Recast, UnsignedCharArray } from "@recast-navigation/core";
 import type { NavTileInput } from "./tile-input";
-import type { NavMeshRecastConfig } from "./settings";
+import type { NavMeshRecastConfig } from "./recast-config";
 import type { NavTileData } from "./types";
 
 /** Cells a tile reads beyond its edge, so that it joins its neighbours and keeps the agents' radius from what stands there. */
@@ -21,8 +21,9 @@ export class NavTileBuilder {
   private readonly cells: number;
   private readonly maxPolys: number;
   private readonly border: number;
-  // Logs and timers would allocate for each step.
-  private readonly context = new RecastBuildContext(false);
+  // Recast's own, not the package's wrapper of it, whose logs and timers would allocate for each step.
+  private readonly listener = new Raw.Module.RecastBuildContextJsImpl();
+  private readonly context = new Raw.Module.RecastBuildContext(this.listener);
   private readonly positions = new FloatArray();
   private readonly indices = new IntArray();
   private readonly areas = new UnsignedCharArray();
@@ -35,13 +36,15 @@ export class NavTileBuilder {
     this.cells = cells;
     this.maxPolys = maxPolys;
     this.border = tileBorderCells(config);
+    this.context.enableLog(false);
+    this.context.enableTimer(false);
   }
 
   /** Builds tile (`x`, `z`) of the grid that starts at the origin from `input`, whose triangles lie between `low` and `high`. */
   build(input: NavTileInput, x: number, z: number, low: number, high: number): BuiltTile {
     if (input.triangleCount === 0) return null;
     this.upload(input);
-    const { config, context, border, min, max } = this;
+    const { config, context: raw, border, min, max } = this;
     const { cs, ch } = config;
     const side = this.cells * cs;
     min[0] = x * side - border * cs; min[2] = z * side - border * cs;
@@ -50,7 +53,7 @@ export class NavTileBuilder {
     min[1] = Math.floor(low / ch) * ch;
     max[1] = (Math.ceil(high / ch) + 1) * ch;
     const width = this.cells + border * 2;
-    const recast = Raw.Recast, raw = context.raw;
+    const recast = Raw.Recast;
     const solid = recast.allocHeightfield();
     const open = recast.allocCompactHeightfield();
     const contours = recast.allocContourSet();
@@ -126,7 +129,8 @@ export class NavTileBuilder {
     this.indices.destroy();
     this.areas.destroy();
     Raw.destroy(this.params);
-    this.context.destroy();
+    Raw.destroy(this.context);
+    Raw.destroy(this.listener);
   }
 }
 

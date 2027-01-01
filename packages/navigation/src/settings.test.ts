@@ -7,8 +7,8 @@ import {
   parseNavMeshActorSettings,
   parseNavMeshBlockerProperties,
   navMeshGenerateSettings,
-  navMeshRecastConfig,
 } from "./settings";
+import { navMeshRecastConfig } from "./recast-config";
 
 describe("nav mesh settings", () => {
   it("fills Recast defaults and host toggles", () => {

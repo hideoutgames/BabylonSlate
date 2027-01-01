@@ -5,7 +5,7 @@ import { solidBlockerMesh } from "./blockers";
 import { DynamicNavMesh, type DynamicNavMeshFault } from "./dynamic-navmesh";
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
 import { createNavigationBackend, initNavigation } from "./recast-backend";
-import { navMeshRecastConfig } from "./settings";
+import { navMeshRecastConfig } from "./recast-config";
 import { NavTileBuilder, tileBorderCells } from "./tile-builder";
 import { NavTileInput, type NavTileSource } from "./tile-input";
 import { NavHeightSource, NavTriangleSource } from "./tile-sources";
