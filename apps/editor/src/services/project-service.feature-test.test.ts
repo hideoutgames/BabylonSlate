@@ -1331,6 +1331,8 @@ describe("FeatureTest starter", () => {
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
       // Movement beside a Ragdoll: it rests while the body is limp, then stands up and walks on.
       "FT_PhysStumbler went limp, stood up and walked on",
+      // Ground that moves and turns carries a Movement character that only stands, and Get Movement Base names it.
+      "FT_PhysPassenger stood on FT_PhysFerry and was carried along",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
       // Canvas to Drawn Location and Drawn to Canvas Location return the rig to its own location.
