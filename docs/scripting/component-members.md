@@ -1160,6 +1160,8 @@ Class: `MovementComponent`. See [Movement](../components/movement.md).
 | Ground Snap Distance | `groundSnapDistance` | `Float` |
 | Coyote Time | `coyoteTime` | `Float` |
 | Jump Buffer Time | `jumpBufferTime` | `Float` |
+| Keep Base Velocity | `keepBaseVelocity` | `Bool` |
+| Turn With Base | `turnWithBase` | `Bool` |
 | Velocity | `velocity` | `Vector3`, read-only |
 | Speed | `speed` | `Float`, read-only |
 | Is Grounded | `isGrounded` | `Bool`, read-only |

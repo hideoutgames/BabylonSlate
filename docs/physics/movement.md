@@ -61,6 +61,8 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
 | Coyote Time | 0.1 s | A jump still works this long after walking off an edge, but not after a [Teleport](../scripting/class/teleport.md). |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
+| Keep Base Velocity | On | The actor keeps the speed of the ground it jumps or walks off ([moving ground](#moving-ground)). |
+| Turn With Base | On | 3D only. Ground that turns under the actor turns the actor too ([moving ground](#moving-ground)). |
 
 ## Slopes
 
@@ -89,6 +91,21 @@ Without a Rigid Body, or with a Kinematic one, a jump starts with more than **Ju
 **Add Velocity** and **Add Impulse** upwards add to the lift's speed and to the whole climbing speed, because they add to the velocity the actor has.
 
 With a Dynamic Rigid Body, a jump adds **Jump Speed** to the body's own upward speed.
+
+## Moving ground
+
+The actor goes along with whatever it stands on, its base: a platform that moves sideways, a lift, a turntable, a ship or a crate. In every physics step the base's own movement at the actor's feet is added to what input does, in 3D and 2D, with or without a Rigid Body on the actor.
+
+- It does not matter what moves the base: a script, a [Tween](../scripting/class/tween-actor-location.md), a Timeline, an animation, or physics. Give a platform that you move a Kinematic [Rigid Body](../components/rigid-body.md) and a Collider. A Dynamic Rigid Body, such as a raft or a crate on a lift, carries the actor too.
+- Input works as on a floor that stands still: an actor that walks at 500 along a platform that moves at 200 covers 700 in a second.
+- **Velocity**, **Speed** and **Is Moving** read the actor's own movement, without the base's. An actor that only stands on a moving platform has a Speed of 0 and plays its idle animation.
+- In 3D a base that turns about the vertical also turns the actor. Turn **Turn With Base** off to keep its facing: it still goes round with the base.
+- An actor that jumps, or walks off the edge, keeps the base's speed. On a platform with a steady speed it lands on the spot it jumped from. Turn **Keep Base Velocity** off to leave with only its own speed. Upwards, [rising ground](#jumps-from-slopes-and-lifts) adds to a jump either way.
+- A base the actor only touches at its side pushes it but does not carry it. A wall in the way stops the actor while the base goes on under it.
+- A base that is destroyed or [streamed out](../scenes/streaming.md) leaves the actor in the air. One moved by a [Teleport](../scripting/class/teleport.md) leaves the actor behind, as does one that goes [too fast for physics](index.md#moving-a-kinematic-body).
+- An actor in free movement, without gravity, stands on nothing and is not carried.
+
+Nothing about the base is saved: a loaded game puts the actor where the save says, and it stands on what is there.
 
 ## Movement without gravity
 
@@ -137,7 +154,8 @@ A [Ragdoll](../components/ragdoll.md) may sit on the same actor. While it is act
 
 - Do not combine Movement with a Nav Agent, Water Buoyancy, a second Movement or a Static Rigid Body on the same actor; **Compiler Results** warns that Movement cannot simulate.
 - Without a Rigid Body, or with a Kinematic one, Colliders and Mesh collision on the same actor do not change the capsule. Actor scale does not resize it either; set **Radius** and **Height**.
-- Movement covers walking and jumping, and free movement without gravity. Moving platforms do not reliably carry the character.
+- Movement covers walking and jumping, and free movement without gravity.
+- [Move Character](../scripting/class/move-character.md) is not Movement: ground that moves sideways does not carry an actor moved by it in a 3D scene.
 - For a simple sliding move without Movement, use [Move Character](../scripting/class/move-character.md) on an actor with a Kinematic Rigid Body and a Collider.
 
 ## Related

@@ -24,6 +24,10 @@ export interface MovementProperties {
   groundSnapDistance: number;
   coyoteTime: number;
   jumpBufferTime: number;
+  /** Leaving moving ground, by a jump or off its edge, keeps its velocity. */
+  keepBaseVelocity: boolean;
+  /** Ground that turns under the actor turns it too. */
+  turnWithBase: boolean;
 }
 
 import { numberInRange, type ValueRange } from "./value-range";
@@ -49,6 +53,8 @@ export const DEFAULT_MOVEMENT_PROPERTIES: Readonly<MovementProperties> = {
   groundSnapDistance: 0.1 * UNITS_PER_METRE,
   coyoteTime: 0.1,
   jumpBufferTime: 0.1,
+  keepBaseVelocity: true,
+  turnWithBase: true,
 };
 
 /** Bound authored magnitudes before squared dimensions and velocity calculations. */
@@ -99,6 +105,8 @@ export function parseMovementProperties(value?: unknown): MovementProperties {
     groundSnapDistance: numberInRange(source.groundSnapDistance, defaults.groundSnapDistance, MOVEMENT_RANGES.groundSnapDistance),
     coyoteTime: numberInRange(source.coyoteTime, defaults.coyoteTime, MOVEMENT_RANGES.coyoteTime),
     jumpBufferTime: numberInRange(source.jumpBufferTime, defaults.jumpBufferTime, MOVEMENT_RANGES.jumpBufferTime),
+    keepBaseVelocity: source.keepBaseVelocity !== false,
+    turnWithBase: source.turnWithBase !== false,
   };
 }
 

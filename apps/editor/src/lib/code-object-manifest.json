@@ -386,6 +386,8 @@
     {"title":"Ground Snap Distance","name":"groundSnapDistance","type":"Float"},
     {"title":"Coyote Time","name":"coyoteTime","type":"Float"},
     {"title":"Jump Buffer Time","name":"jumpBufferTime","type":"Float"},
+    {"title":"Keep Base Velocity","name":"keepBaseVelocity","type":"Bool"},
+    {"title":"Turn With Base","name":"turnWithBase","type":"Bool"},
     {"title":"Velocity","name":"velocity","type":"Vector3","readOnly":true},
     {"title":"Speed","name":"speed","type":"Float","readOnly":true},
     {"title":"Is Grounded","name":"isGrounded","type":"Bool","readOnly":true},

@@ -3,6 +3,7 @@ import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import type { Vec3 } from "@haptic/physics";
 import { actorChainWorldTransform, rotateVector } from "./actor-world-transform";
 import { parsedMovementProperties } from "./movement-settings";
+import type { BaseMotion, MovementBase } from "./movement-base";
 import type { MovementDrive } from "./physics-body-classification";
 import type { PhysicsWorldSync } from "./physics-sync";
 
@@ -33,6 +34,12 @@ type MovementState = {
   frameRootMotion: { x: number; z: number } | null;
   unavailable: boolean;
   placement: Placement;
+  /** What it stands on; null in the air and in free movement. */
+  base: MovementBase | null;
+  /** The base's velocity at the actor's feet in the last step; null for one that stayed. */
+  baseVelocity: Vec3 | null;
+  /** The horizontal velocity it left its last base with, which its steering in the air comes on top of; null without. */
+  drift: { x: number; z: number } | null;
 };
 
 /** The Movement components listed ahead of one in its actor's component list, as of one structural revision. */
@@ -81,6 +88,14 @@ function anyLive(entries: readonly ActorComponent[], actor: Actor): boolean {
   for (const entry of entries) if (!entry.destroyed && entry.owner === actor) return true;
   return false;
 }
+
+/** Forgets what the actor stands on and what its last base gave it. */
+function leaveBase(state: MovementState): void {
+  state.base = state.baseVelocity = state.drift = null;
+}
+
+/** The part of `a` that `b` has too: as far as both go the same way. */
+const common = (a: number, b: number): number => a * b <= 0 ? 0 : Math.sign(a) * Math.min(Math.abs(a), Math.abs(b));
 
 function publishValue(component: ActorComponent, name: string, value: number | boolean): void {
   if (!Object.is(component.getVariable(name), value)) component.setVariable(name, value);
@@ -143,7 +158,7 @@ export class MovementWorldSync {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
         climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, arrived: false, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
-        placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
+        placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS }, base: null, baseVelocity: null, drift: null };
       this.states.set(component, state);
       this.publish(component, state);
     }
@@ -204,6 +219,7 @@ export class MovementWorldSync {
       state.rootMotion = null; state.frameRootMotion = null;
       state.jumpRequested = false; state.jumpRemaining = 0;
       state.climb = 0; state.lift = 0; state.sinceGround = Infinity;
+      leaveBase(state);
       this.publish(component, state);
     }
   }
@@ -217,9 +233,9 @@ export class MovementWorldSync {
     for (const component of actor.components) {
       const state = this.states.get(component);
       if (!state) continue;
-      if (elsewhere) { state.sinceGround = Infinity; state.arrived = true; }
+      if (elsewhere) { state.sinceGround = Infinity; state.arrived = true; state.base = state.baseVelocity = null; }
       if (!atRest) continue;
-      state.velocity = zero(); state.velocityWritten = false;
+      state.velocity = zero(); state.velocityWritten = false; state.drift = null;
       state.climb = 0; state.lift = 0;
       this.publish(component, state);
     }
@@ -240,7 +256,9 @@ export class MovementWorldSync {
       if (!state) continue;
       state.velocity = mapPortalVector(map, state.velocity);
       // The next latch replaces what this frame's steps steered by.
-      for (const v of [state.input, state.addedInput, state.frameInput, state.rootMotion, state.frameRootMotion]) if (v) steer(v);
+      for (const v of [state.input, state.addedInput, state.frameInput, state.rootMotion, state.frameRootMotion, state.drift]) if (v) steer(v);
+      // What it stood on may have stayed on the other side: the next step finds what it stands on here.
+      state.base = state.baseVelocity = null;
       this.publish(component, state);
     }
   }
@@ -361,6 +379,7 @@ export class MovementWorldSync {
       state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
       state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
       state.climb = 0; state.lift = 0;
+      leaveBase(state);
       state.jumpRequested = false; state.jumpRemaining = 0;
       // Turned off, Movement steers a Dynamic body no more, but that goes on with the speed it has.
       const body = props.enabled ? null : this.unsteeredVelocity(actor, state, props, physics);
@@ -407,7 +426,12 @@ export class MovementWorldSync {
     state.velocityWritten = false;
     const onGround = state.grounded && (!state.arrived || physics.standsOnGround(actor, props));
     state.arrived = false;
-    this.steer(state, state.velocity, props, is2D, onGround, free, dt);
+    if (!onGround || free) state.base = null;
+    // For ground that stays this one look is all that its moving costs.
+    const motion = state.base === null ? null : physics.baseMotion(actor, state.base, dt);
+    const riding = this.ride(state, motion, onGround, dt), { base } = state;
+    if (free) state.drift = null;
+    this.steerFrom(state, state.velocity, props, is2D, onGround, free, dt);
     if (state.frameRootMotion) {
       state.velocity.x = state.frameRootMotion.x;
       state.velocity.z = is2D ? 0 : state.frameRootMotion.z;
@@ -419,16 +443,28 @@ export class MovementWorldSync {
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
+    // A jump leaves the base in this step, with its velocity. How its rise adds to the jump is `takeOff`'s.
+    if (jumped) this.impart(state, props, false);
     if (!free) {
       if (jumped || onGround) state.velocity.y = takeOff(state, props, jumped);
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
-    const moved = physics.moveMovement(actor, translation, dt, props, free);
+    const moved = physics.moveMovement(actor, translation, dt, props, free, jumped || !riding || !base ? null : { ...riding, bodyId: base.bodyId });
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
+    const { drift } = state;
+    if (drift !== null && !onGround) {
+      // What stops it in the air stops what its base gave it too.
+      if (Math.abs(moved.velocity.x) < Math.abs(state.velocity.x) - MOVING_SPEED) drift.x = common(drift.x, moved.velocity.x);
+      if (Math.abs(moved.velocity.z) < Math.abs(state.velocity.z) - MOVING_SPEED) drift.z = common(drift.z, moved.velocity.z);
+    }
     state.velocity = { ...moved.velocity };
     const grounded = !free && moved.grounded && !jumped;
+    // Off the edge of its base, or with that gone from under it, it goes on as fast as it was taken along.
+    if (!grounded && onGround && !jumped) this.impart(state, props, true);
+    state.base = grounded && moved.supportBody !== null ? physics.movementBase(actor, moved.supportBody, state.base, riding, props.turnWithBase, moved.rideHeld, dt) : null;
+    if (!grounded) state.baseVelocity = null;
     state.climb = grounded ? moved.climb : 0;
     state.lift = grounded ? moved.lift : 0;
     if (grounded) { state.velocity.y = 0; state.sinceGround = 0; }
@@ -458,14 +494,36 @@ export class MovementWorldSync {
     if (!written) state.velocity = body.velocity;
     if (is2D) state.velocity.z = 0;
     const read = { ...state.velocity };
-    const { ground } = body;
-    let supported = !free && ground !== null && read.x * ground.x + read.y * ground.y + read.z * ground.z <= LEAVING_GROUND_SPEED;
-    const target = { ...read };
-    this.steer(state, target, props, is2D, supported, free, dt);
+    const { ground } = body, last = state.baseVelocity, wasOn = state.grounded;
+    const under = !free && ground !== null && ground.bodyId !== null ? physics.groundMotion(ground.bodyId, ground.at, state.base, dt) : null;
+    const way = under?.motion && (under.motion.ahead ?? under.motion.way), carried = way ? { x: way.x / dt, y: way.y / dt, z: way.z / dt } : null;
+    const rising = ground === null ? 0 : read.x * ground.x + read.y * ground.y + read.z * ground.z -
+      (carried && !written ? carried.x * ground.x + carried.y * ground.y + carried.z * ground.z : 0);
+    let supported = !free && ground !== null && rising <= LEAVING_GROUND_SPEED;
+    const on = supported ? carried : null;
+    if (supported && !written) {
+      // On ground that moves its own velocity is what it has on top of what that took it along with, however that changes
+      // now; one that lands had it from its last base. A velocity that a script wrote is all its own.
+      const { drift } = state;
+      state.velocity.x -= wasOn ? last?.x ?? 0 : drift && on ? common(drift.x, on.x) : 0;
+      state.velocity.z -= wasOn ? last?.z ?? 0 : drift && on ? common(drift.z, on.z) : 0;
+      if (on) state.velocity.y -= on.y;
+    }
+    state.base = supported ? under?.base ?? null : null;
+    state.baseVelocity = on;
+    if (supported || free) state.drift = null;
+    else if (wasOn && last) {
+      // It went off its edge as fast as that took it along.
+      if (props.keepBaseVelocity) state.drift = { x: last.x, z: last.z };
+      else { state.velocity.x -= last.x; state.velocity.z -= last.z; }
+    }
+    const target = { ...state.velocity };
+    this.steerFrom(state, target, props, is2D, supported, free, dt);
     if (state.frameRootMotion) {
       target.x = state.frameRootMotion.x;
       target.z = is2D ? 0 : state.frameRootMotion.z;
     }
+    if (on) { target.x += on.x; target.y += on.y; target.z += on.z; }
 
     // In free movement Y is steered like the other axes.
     let jumped = false, vertical = written || (free && target.y !== read.y);
@@ -475,11 +533,17 @@ export class MovementWorldSync {
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = vertical = true; supported = false;
       state.velocity.y = target.y;
+      if (on) {
+        if (props.keepBaseVelocity) { state.drift = { x: on.x, z: on.z }; state.velocity.x += on.x; state.velocity.z += on.z; }
+        else { target.x -= on.x; target.z -= on.z; }
+      }
+      state.base = state.baseVelocity = null;
     }
     if (!free && target.y < -props.maxFallSpeed) { target.y = -props.maxFallSpeed; vertical = true; }
     // Unchanged velocity is not written, so a resting body can sleep.
     if (vertical || target.x !== read.x || target.z !== read.z)
       physics.setActorLinearVelocity(actor.guid, vertical || free ? target : { x: target.x, z: target.z });
+    if (supported && props.turnWithBase && under?.motion && under.motion.yaw !== 0) physics.turnBody(actor, under.motion.yaw);
     if (supported) state.sinceGround = 0;
     else state.sinceGround += dt;
     // A jump pressed for the step that lands waits for the next one: the actor lands first, then jumps from the ground.
@@ -489,6 +553,43 @@ export class MovementWorldSync {
     }
     const moving = speedOf(state.velocity, free) > MOVING_SPEED;
     this.transitions(component, state, supported, moving, jumped);
+  }
+
+  /**
+   * Notes how the base takes the actor along in this step. An actor that lands on a base with what one gave it is as
+   * fast as the base already, so only the rest stays its own: it lands on the spot it jumped from.
+   */
+  private ride(state: MovementState, motion: BaseMotion | "left" | null, onGround: boolean, dt: number): BaseMotion | null {
+    const { drift } = state;
+    if (motion === "left") {
+      state.base = null;
+      return null;
+    }
+    const way = motion && (motion.ahead ?? motion.way);
+    const velocity = state.baseVelocity = way && { x: way.x / dt, y: way.y / dt, z: way.z / dt };
+    if (drift !== null && onGround) {
+      if (velocity) { state.velocity.x -= common(drift.x, velocity.x); state.velocity.z -= common(drift.z, velocity.z); }
+      state.drift = null;
+    }
+    return motion;
+  }
+
+  /** The actor leaves its base: with Keep Base Velocity it is as fast as that took it along, which it then steers from. */
+  private impart(state: MovementState, props: MovementProperties, vertical: boolean): void {
+    const { baseVelocity: v } = state;
+    if (!v || !props.keepBaseVelocity) return;
+    state.velocity.x += v.x; state.velocity.z += v.z;
+    if (vertical) state.velocity.y += Math.min(v.y, props.jumpSpeed);
+    state.drift = { x: v.x, z: v.z };
+  }
+
+  /** `steer`, which in the air works from the velocity that the actor left its base with. */
+  private steerFrom(state: MovementState, velocity: Vec3, props: MovementProperties, is2D: boolean, grounded: boolean, free: boolean, dt: number): void {
+    const { drift } = state;
+    if (drift === null || grounded) { this.steer(state, velocity, props, is2D, grounded, free, dt); return; }
+    velocity.x -= drift.x; velocity.z -= drift.z;
+    this.steer(state, velocity, props, is2D, grounded, free, dt);
+    velocity.x += drift.x; velocity.z += drift.z;
   }
 
   /**

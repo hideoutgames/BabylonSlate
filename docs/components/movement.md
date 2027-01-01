@@ -35,6 +35,8 @@ When the actor has exactly one capsule [Collider](collider.md), the new Movement
 | Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |
+| Keep Base Velocity | The actor keeps the speed of the [moving ground](../physics/movement.md#moving-ground) it jumps or walks off. Default on. |
+| Turn With Base | 3D only. Ground that turns under the actor turns the actor too. Default on. |
 
 ## Use a Collider as the capsule
 
@@ -101,7 +103,7 @@ A character can walk with Movement and go limp with a [Ragdoll](ragdoll.md) on t
 - The actor covers the same distance across the ground uphill and downhill as on a flat floor. See [Slopes](../physics/movement.md#slopes).
 - A capsule from Radius and Height is a fixed size: actor scale does not resize it. A capsule taken from a Collider follows that Collider and the actor's scale. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor: the chosen Collider only describes Movement's capsule.
 - Use one Movement per actor. A Nav Agent, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
-- Moving platforms are not guaranteed to carry the character.
+- Ground that moves or turns carries the actor with it. See [Moving ground](../physics/movement.md#moving-ground).
 - Without a Rigid Body, or with a Kinematic one, walking into a wall or standing on the floor runs no [Event On Hit](../scripting/class/event-on-hit.md) on either actor: Movement stops the capsule just short of every surface. To react when the character reaches something, give it a trigger Collider slightly larger than its solid shape and use [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md). With a Dynamic Rigid Body, hits run as for any body. See [Collision](../physics/collision.md#hits-and-overlaps).
 
 ## Related
