@@ -68,7 +68,8 @@ function geometryOf(mesh: AbstractMesh): Geometry | null {
 /**
  * What a skinned mesh's skeleton does to its vertices at rest, which its mesh's node says nothing of: a file's armature
  * often has units and axes of its own. By its first joint, above the others: a skeleton that rests in the pose its
- * vertices were bound in does the same by every joint, and in another pose this leaves them as they were bound.
+ * vertices were bound in does the same by every joint. In another pose this leaves them as they were bound, but moved and
+ * turned as one by whatever keeps the first joint from where it was bound.
  */
 function skinAtRest(mesh: AbstractMesh): Matrix | null {
   const { skeleton } = mesh, joint = skeleton?.bones.map((bone) => bone.getIndex()).find((index) => index >= 0);
