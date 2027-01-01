@@ -23,7 +23,10 @@ function nameTokens(name: string): NameWord[] {
   return [...name.matchAll(/\d+(?:[xX]\d+|[kK](?![a-z]))?|[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g)].map((match) => ({ word: match[0].toLowerCase(), start: match.index, end: match.index + match[0].length }));
 }
 const isNumber = ({ word }: NameWord) => /^\d/.test(word);
-const isSize = ({ word }: NameWord) => /^(?:\d+k|\d{3,}(?:x\d+)?)$/.test(word);
+const SIDE = "(?:256|512|1024|2048|4096|8192|16384)";
+const SIZE = new RegExp(`^(?:(?:1|2|4|8|16)k|${SIDE}(?:x${SIDE})?)$`);
+/** A size images are made in (`2k`, `2048`, `2048x1024`), which a counter such as `001` is not. */
+const isSize = ({ word }: NameWord) => SIZE.test(word);
 /** The two kinds of normal map, told apart by where their green points: up in `gl`, which is how Haptic reads it, down in `dx`. */
 const isKind = ({ word }: NameWord) => word === "gl" || word === "dx";
 
