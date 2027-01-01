@@ -59,6 +59,8 @@ describe("Sequence", () => {
     it.each([
       ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B"], ["0 7", "3 B"]],
       ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B", "seq:2 second"], ["0 7", "3 B"]],
+      ["in the same step in a loop, whose later passes then do not run", ["fn-in loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 call first", "seq:1 P tween2 B"], ["0 P 7", "3 B"]],
+      ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P tween2 B"], ["0 O P 7", "3 B"]],
     ])("answers a function's caller when the wait before its Output node is ended %s", async (_when, lines, expected) => {
       const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
       const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), FADE = fnMember("fade", "Fade");

@@ -9,8 +9,9 @@ export const ENTRY_WAIT = "__entry";
  * The chains one place in a waiting entry has started, which run at once (`ChainGroup`). `start` runs a chain up to its
  * first wait; one that ends or leaves before it returns how, and one that fails throws, as plain statements would.
  * After a wait the group itself does what a chain leaves for: it runs on from a node the chain leads back to (`again`),
- * or hands a Break or a function's outputs to the code that waits for the group. Outputs reached once that code has gone
- * on end the function all the same (`answer`); a Break then has no loop left to leave. A chain that fails is reported, the
+ * or hands a Break or a function's outputs to the code that waits for the group. What is reached while
+ * that code still starts other chains waits for it in `left`. Outputs reached then, or once that code has gone on, end the
+ * function all the same (`answer`); a Break then has no loop left to leave. A chain that fails is reported, the
  * others go on, and the code that waits for it ends with them, also around a loop it is left in, unless the chain's wait
  * was only replaced from inside the group (`run`: what a chain of it runs, calls included). Replaced by anything else,
  * such as a second call of the event, it ends the code around it as a wait outside a Sequence does. The outermost group frees the entry's held locals (`hold`)
@@ -27,7 +28,7 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
   "enter() { open++; around?.enter(); }, " +
   "exit() { open--; try { settled(); } finally { around?.exit(); } }, " +
   "fail(error) { if (ctx.$chainEndsAlone?.(error, run)) return; failed ??= { error }; around?.fail(error); }, " +
-  "leave(how) { const w = waiter; waiter = undefined; if (w) w[0]?.(how); else if (typeof how !== \"object\") left ??= how; else if (around) around.leave(how); else answer?.(how.value); }, " +
+  "leave(how) { const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } left ??= how; if (typeof how !== \"object\") return; if (around) around.leave(how); else answer?.(how.value); }, " +
   "start(it) { group.enter(); let now = true, ended; " +
   "__latent(ctx, it, undefined, run).then((how) => { if (now) ended = { how }; else over(() => end(how)); }, " +
   "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
