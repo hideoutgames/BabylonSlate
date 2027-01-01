@@ -31,3 +31,24 @@ for (const fogged of [false, true]) {
     expect(above.beside).toBeGreaterThan(40);
   });
 }
+
+// The Threshold is a brightness, in Display Space too, whose picture holds it on the display's curve.
+const THRESHOLDS = [
+  { mode: "sceneLinear", fogged: false, threshold: 4, below: 3.9, above: 4.1 },
+  { mode: "sceneLinear", fogged: true, threshold: 4, below: 3.9, above: 4.1 },
+  { mode: "sceneLinear", fogged: false, threshold: 0.5, below: 0.45, above: 0.55 },
+  { mode: "displaySpace", fogged: false, threshold: 0.5, below: 0.45, above: 0.55 },
+] as const;
+for (const { mode, fogged, threshold, below, above } of THRESHOLDS) {
+  test(`a Bloom Threshold of ${threshold} takes what is brighter than ${threshold}, in ${mode}${fogged ? " with volumetric lighting" : ""}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto("/?test=1&bloomThresholdProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __bloomThresholdProof?: unknown }).__bloomThresholdProof === "function");
+    const glow = (level: number) => page.evaluate(async ({ level, fogged, threshold, mode }) =>
+      (await (window as unknown as { __bloomThresholdProof: Proof }).__bloomThresholdProof(level, fogged, threshold, mode)).beside, { level, fogged, threshold, mode });
+    const beside = [await glow(below), await glow(above)];
+    console.log(`bloom at ${threshold}, ${mode}${fogged ? ", fogged" : ""}: ${JSON.stringify(beside)}`);
+    expect(beside[0]).toBe(0);
+    expect(beside[1]).toBeGreaterThan(20);
+  });
+}
