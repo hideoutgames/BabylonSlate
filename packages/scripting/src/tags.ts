@@ -27,9 +27,10 @@ export function tagOptionPinId(tag: number): string {
   return `option:${tag}`;
 }
 
-/** A Tag, a TagContainer, or an Array of them: values that hold tags by number. */
+/** A Tag, a TagContainer, or an Array or Map of them: values that hold tags by number. */
 function holdsTags(type: PinType | undefined): boolean {
   if (type?.kind === "array") return holdsTags(type.element);
+  if (type?.kind === "map") return holdsTags(type.key) || holdsTags(type.value);
   return type?.kind === "tag" || (type?.kind === "structRef" && type.guid === "engine:TagContainer");
 }
 
@@ -39,8 +40,9 @@ function holdsTags(type: PinType | undefined): boolean {
  * known, as after an Any pin or inside a Structure, the number shows.
  */
 export function anyInputText(ctx: Pick<CodegenContext, "input"> & Partial<Pick<CodegenContext, "inputType">>, pinName: string): string {
-  const value = ctx.input(pinName);
-  return `ctx.formatValue(${holdsTags(ctx.inputType?.(pinName)) ? `__tags.text(${value})` : value})`;
+  const value = ctx.input(pinName), type = ctx.inputType?.(pinName);
+  if (!holdsTags(type)) return `ctx.formatValue(${value})`;
+  return `ctx.formatValue(${type?.kind === "map" ? `__tags.mapText(${value}, ${holdsTags(type.key)}, ${holdsTags(type.value)})` : `__tags.text(${value})`})`;
 }
 
 /** Whether the module of `graph` needs `tagRuntimeSource`: for its Tag nodes, or to write a tag as text (`anyInputText`). */
@@ -85,8 +87,15 @@ export function tagRuntimeSource(registry: TagRegistry | undefined): string {
     return 0;
   };
   const text = value => Array.isArray(value) ? value.map(text) : value && typeof value === "object" ? { Tags: container(value).Tags.map(text) } : names.get(value) ?? "None";
+  // Two tags the project no longer has both read None: the second keeps its number, so every entry shows.
+  const mapText = (map, keys, values) => {
+    if (!(map instanceof Map)) return map;
+    const shown = new Map();
+    for (const [key, value] of map) { const name = keys ? text(key) : key; shown.set(shown.has(name) ? key : name, values ? text(value) : value); }
+    return shown;
+  };
   return {
-    normalize, container, valid, match, has, select, text,
+    normalize, container, valid, match, has, select, text, mapText,
     name: value => names.get(value) ?? "",
     any: (value, queries, exact) => entries(queries).some(query => has(value, query, exact)),
     all: (value, queries, exact) => entries(queries).every(query => has(value, query, exact)),

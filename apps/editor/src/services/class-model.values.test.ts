@@ -17,7 +17,7 @@ import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
 import {
-  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, runLogs, say, sayIn, wire, type ClassDoc,
+  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, say, sayIn, wire, type ClassDoc,
 } from "../testing/class-model-kit";
 
 const FLOAT = { kind: "float" } as const;
@@ -409,13 +409,19 @@ describe("a Tag as text", () => {
     ["Tag set to None", variable("v", "Kind", { typeId: "tag", defaultValue: 0 }), "None"],
     ["Tag Array", variable("v", "Kinds", { typeId: "tag", container: "array", defaultValue: [2, 1] }), "[Enemy.Boss, Enemy]"],
     ["TagContainer", variable("v", "Kinds", { typeId: "struct", typeClassId: "engine:TagContainer", defaultValue: { Tags: [1, 2] } }), "{Tags: [Enemy, Enemy.Boss]}"],
-  ])("is its path in Format String and Wildcard to String: a %s", async (_what, member, text) => {
-    const begin = beginPlay(), read = getVar("read", member), format = node("format", "string.format", { "default:format": "is {kind}" }), any = node("any", "wildcard.to_string");
+    ["Map with Tag keys", variable("v", "Counts", { typeId: "int", container: "map", keyTypeId: "tag", defaultValue: [{ key: 2, value: 1 }, { key: 1, value: 2 }] }), "{Enemy.Boss: 1, Enemy: 2}"],
+    ["Map with Tag values", variable("v", "Kinds", { typeId: "tag", container: "map", keyTypeId: "int", defaultValue: [{ key: 2, value: 1 }] }), "{2: Enemy}"],
+    ["Map with keys the project no longer has", variable("v", "Counts", { typeId: "int", container: "map", keyTypeId: "tag", defaultValue: [{ key: 8, value: 1 }, { key: 9, value: 2 }] }), "{None: 1, 9: 2}"],
+  ])("is its path in Print, Format String and Wildcard to String: a %s", async (_what, member, text) => {
+    const begin = beginPlay(), read = getVar("read", member), format = node("format", "string.format", { "default:format": "is {kind}" }), any = node("any", "wildcard.to_string"), print = node("print", "debug.print");
     const show = say("show", "text", [["format", { kind: "string" }], ["any", { kind: "string" }]]);
     const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
-      nodes: [begin, read, format, any, show], members: [member],
-      edges: [...chain(begin, show), wire("read", "value", "format", "arg:kind"), wire("read", "value", "any", "in"), wire("format", "out", "show", sayIn("format")), wire("any", "out", "show", sayIn("any"))],
+      nodes: [begin, read, format, any, show, print], members: [member],
+      edges: [...chain(begin, show, print), wire("read", "value", "print", "value"), wire("read", "value", "format", "arg:kind"), wire("read", "value", "any", "in"), wire("format", "out", "show", sayIn("format")), wire("any", "out", "show", sayIn("any"))],
     } };
-    expect(await runLogs([doc], ["Hero"], 0, { tagRegistry })).toEqual([`text=${JSON.stringify([`is ${text}`, text])}`]);
+    const session = await play(compileDocs([doc], { tagRegistry }), [createActor("hero", "Hero", { classId: "Hero" })]);
+    session.stop();
+    expect(session.logs()).toEqual([`text=${JSON.stringify([`is ${text}`, text])}`]);
+    expect(session.printed()).toEqual([text]);
   });
 });
