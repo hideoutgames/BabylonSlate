@@ -12,7 +12,8 @@ import type { SaveAllOutcome } from "../context/document-context-types";
 import type { GameShellManifest } from "../lib/game-shells";
 import { PackagingDialog } from "./packaging-dialog";
 
-const { exportGameArtifact, saveAll, zipExportedGame, appendLog, project, shells } = vi.hoisted(() => ({
+const { exportGameArtifact, saveAll, zipExportedGame, appendLog, project, shells, lock } = vi.hoisted(() => ({
+  lock: { current: { readOnly: false, reason: null as string | null } },
   exportGameArtifact: vi.fn(),
   saveAll: vi.fn<(purpose?: string) => Promise<SaveAllOutcome>>(async () => "saved"),
   appendLog: vi.fn(),
@@ -69,6 +70,7 @@ vi.mock("../context/document-context", async () => {
       readAssetChunk: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
       exportGameArtifact,
       saveAll,
+      getAuthoringLock: () => ({ ...lock.current, revision: 0 }),
       zipExportedGame,
     };
   });
@@ -78,6 +80,7 @@ afterEach(() => {
   cleanup();
   exportGameArtifact.mockReset();
   saveAll.mockClear();
+  lock.current = { readOnly: false, reason: null };
   zipExportedGame.mockReset();
   appendLog.mockReset();
   project.startupSceneGuid = "scene-main";
@@ -591,6 +594,44 @@ it.each(["locked", "assets-failed"] as const)("packages nothing when saving ends
   expect(saveAll).toHaveBeenCalledOnce();
   expect(exportGameArtifact).not.toHaveBeenCalled();
   expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("says why, as a Preview Build does, when the project takes no edits and so cannot be saved first, such as in a Simulation", async () => {
+  project.unsaved = { projectDirty: true };
+  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  await renderDialog();
+  const press = () => act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await press();
+  const reason = "Stop the Simulation to edit. Press it again once the documents can be edited.";
+  expect(screen.getByTestId("packaging-error").textContent).toBe(reason);
+  expect(screen.queryByTestId("play-unsaved-dialog")).toBeNull();
+  expect(appendLog).toHaveBeenCalledWith("Packaging did not start: Stop the Simulation to edit.");
+
+  // The lock that comes while the question is open is named too.
+  lock.current = { readOnly: false, reason: null };
+  await press();
+  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  saveAll.mockResolvedValueOnce("authoring-locked");
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(screen.getByTestId("packaging-error").textContent).toBe(reason);
+  expect(exportGameArtifact).not.toHaveBeenCalled();
+});
+
+it("packages a saved project while it takes no edits", async () => {
+  lock.current = { readOnly: true, reason: "Stop the Simulation to edit" };
+  exportGameArtifact.mockResolvedValue(err("stop here"));
+  await renderDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  expect(exportGameArtifact).toHaveBeenCalledOnce();
+});
+
+it("says in the window that the project's folder is missing", async () => {
+  project.unsaved = { projectDirty: true };
+  saveAll.mockResolvedValueOnce("folder-missing");
+  await renderDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(screen.getByTestId("packaging-error").textContent).toBe("The project's folder cannot be found, so your changes were not saved and nothing was packaged.");
 });
 
 it("shows in the window why a save failed, and packages nothing", async () => {

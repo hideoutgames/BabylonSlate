@@ -97,7 +97,7 @@ export function PackagingDialog({
     [shells.desktop, androidAvailable, iosAvailable]);
   const groups = useMemo(() => targetGroups(targets), [targets]);
   const { appendLog } = usePlayDiagnosticsActions();
-  const { busy, stage, error, notice, warnings, packageTarget, clearResult } = useGameExport(projectDocument, { manifest: shells.manifest, projectGuid, log: appendLog });
+  const { busy, stage, error, notice, warnings, packageTarget, refuseLocked, clearResult } = useGameExport(projectDocument, { manifest: shells.manifest, projectGuid, log: appendLog });
   // A result shown when the dialog closed is over: the next opening starts clean. One that came while it was closed is new.
   const seenRef = useRef(false);
   const busyRef = useRef(busy);
@@ -471,7 +471,10 @@ export function PackagingDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {notice && !busy ? "Close" : "Cancel"}
           </Button>
-          <Button data-testid="packaging-package" disabled={!canPackage} onClick={() => { if (unsaved.length > 0) setAsking(true); else startPackaging(false); }}>
+          <Button data-testid="packaging-package" disabled={!canPackage} onClick={() => {
+            if (unsaved.length === 0) startPackaging(false);
+            else if (!refuseLocked()) setAsking(true);
+          }}>
             {busy ? null : <DownloadIcon data-icon="inline-start" />}
             {busy ? "Packaging…" : "Package"}
           </Button>
