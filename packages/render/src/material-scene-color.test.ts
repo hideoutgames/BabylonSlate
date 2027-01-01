@@ -163,6 +163,13 @@ describe("Scene Color in Surface Materials", () => {
     const objects = (graph as unknown as { graph: FrameGraph }).graph.tasks.find((task) => task.name === "Forward objects") as unknown as { resolveMSAAColors: boolean; resolveMSAADepth: boolean };
     expect(graph.render(camera)).toMatchObject({ drewOutput: true });
     expect([objects.resolveMSAAColors, objects.resolveMSAADepth]).toEqual([true, true]);
+    // The view still holds the Material. Its color is all that the rest of the frame reads, as without one.
+    pane.isVisible = false;
+    expect(graph.render(camera)).toMatchObject({ drewOutput: true });
+    expect([objects.resolveMSAAColors, objects.resolveMSAADepth]).toEqual([true, false]);
+    pane.isVisible = true;
+    expect(graph.render(camera)).toMatchObject({ drewOutput: true });
+    expect([objects.resolveMSAAColors, objects.resolveMSAADepth]).toEqual([true, true]);
     graph.dispose();
   });
 

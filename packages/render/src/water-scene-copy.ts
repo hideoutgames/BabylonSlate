@@ -385,6 +385,8 @@ export interface WaterSceneCopyGraphOptions {
    * colour + depth pair and copies its colour to `output`.
    */
   scene?: { color: FrameGraphTextureHandle; depth: FrameGraphTextureHandle };
+  /** Whether `scene` is what its samples resolve to. Its depth then does so in the frames that read it. */
+  multisampled: boolean;
   /** The view's output colour, written by the own pair's final copy. */
   output: { color: FrameGraphTextureHandle; texture: boolean };
   /** Optional extra consumer (such as projected decals) that also requires splitting opaque and transparent draws. */
@@ -441,6 +443,9 @@ export class WaterSceneCopyGraph {
   private readonly screenSpace: boolean;
   private readonly extraSplitDemand?: () => boolean;
   private readonly late?: LateSurfaces;
+  private readonly multisampled: boolean;
+  /** Whether a reader of the view besides this split and `late` needs the objects pass's depth resolved every frame. */
+  private readonly resolvesDepthAnyway: boolean;
   private lease: ManagedRenderLease;
   /** Leases of targets a resize replaced: released once the rebuilt targets are committed. */
   private readonly replacedLeases: ManagedRenderLease[] = [];
@@ -498,6 +503,8 @@ export class WaterSceneCopyGraph {
     this.screenSpace = screenSpaceDemand(clamp);
     this.extraSplitDemand = options.extraSplitDemand;
     this.late = options.late;
+    this.multisampled = options.multisampled && !this.ownTargets;
+    this.resolvesDepthAnyway = options.objects.resolveMSAADepth;
     const textures = graph.textureManager;
     const handles = specs.map((spec) => {
       const handle = textures.createRenderTargetTexture(spec.name, {
@@ -663,6 +670,8 @@ export class WaterSceneCopyGraph {
 
   private apply(waterVisible: boolean, extraVisible = false, lateVisible = false): void {
     if (this.visible === waterVisible && this.extraVisible === extraVisible && this.lateVisible === lateVisible) return;
+    // The copy samples the depth, and so do the later pass's own readers of it (`LateSurfaces`).
+    if (this.multisampled) this.objects.resolveMSAADepth = this.resolvesDepthAnyway || waterVisible || lateVisible;
     this.visible = waterVisible;
     this.extraVisible = extraVisible;
     this.lateVisible = lateVisible;

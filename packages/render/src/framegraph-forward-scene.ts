@@ -2110,8 +2110,6 @@ export class ForwardSceneFrameGraph {
         const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
         if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
-        // The water scene copy samples the scene depth after this pass: resolve it too.
-        if (waterDemand > 0 && samples > 1) this.objects.resolveMSAADepth = true;
         if (depthDemand) {
           this.late = LateSurfaces.create({
             frameGraph: this.graph, objects: this.objects, depth: drawDepth, samples, width: renderSize.width, height: renderSize.height,
@@ -2141,6 +2139,7 @@ export class ForwardSceneFrameGraph {
             };
           }
           this.water = WaterSceneCopyGraph.create({
+            multisampled: samples > 1,
             frameGraph: this.graph, camera, scale: waterDemand, width: renderSize.width, height: renderSize.height,
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
