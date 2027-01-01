@@ -170,7 +170,7 @@ describe("what a tap on something disabled on a child actor in a button reaches"
   });
 
   it.each([["before", 0], ["after", 1]])("lets each part of the child actor take its own taps, with the disabled control %s the others", async (_name, at) => {
-    const among = (...others: ReturnType<typeof layerPart>[]) => held(actor("card", "form", others.toSpliced(at ? others.length : 0, 0, check)));
+    const among = (...others: ReturnType<typeof layerPart>[]) => held(actor("card", "form", at ? [...others, check] : [check, ...others]));
     // A settings row: a label and a panel beside it.
     const row = await among(layerPart("label", "2DTextComponent", { text: "Sound", size: 12, wrapWidth: 40, wrapHeight: 12 }, { y: 60 }), layerPart("back", "2DPanelComponent", {}, { y: -60, scale: [0.2, 0.2] }));
     expect(row.tap()).toEqual([1, false]);
