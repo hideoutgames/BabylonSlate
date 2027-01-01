@@ -88,6 +88,18 @@ it.each([{}, undefined])("gives a tap on something disabled in a button to that 
   at(-40); at(30); expect(said()).toEqual([["first", "first"], true]);
 });
 
+it("gives a tap on a control in a button to the one that takes it as a script turns the control on and off", async () => {
+  const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }], `${CLICKED}
+    export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }
+    export function Off(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", false); }`, { handlers: clicks.slice(0, 1) });
+  const tap = () => { game.tap(0); game.deliver(); game.tick(); return [(game.actor.getVariable("clicked") as string[] | undefined)?.length ?? 0, game.component("check").getVariable("checked") === true]; };
+  expect(tap()).toEqual([1, false]);
+  game.run("On"); game.tick();
+  expect(tap()).toEqual([1, true]);
+  game.run("Off"); game.tick();
+  expect(tap()).toEqual([2, true]);
+});
+
 describe("what the wheel scrolls on a Scene Layer", () => {
   /** A 200 by 200 list of one tall panel that blocks, with what `over` puts after it. */
   const list = (...over: ReturnType<typeof layerPart>[]) => [

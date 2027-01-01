@@ -713,8 +713,8 @@ export class SceneLayerOverlay {
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
     if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
-    // Which button a tap on a disabled button, form control or joystick goes to.
-    if (propertyName === "enabled" && (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId))) this.buttonHelpers.noteSlot(owner);
+    // Which button a tap on a disabled button or joystick goes to.
+    if (propertyName === "enabled" && (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent")) this.buttonHelpers.noteSlot(owner);
     if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
@@ -727,6 +727,12 @@ export class SceneLayerOverlay {
     } else if (isVirtualizedOverlayClass(component.classId)) this.applyLayouts();
     else this.requestLayouts();
     return isOverlayLayoutClass(component.classId);
+  }
+
+  /** A form control's property changed, which `UIControls2DRuntime` has sent: its layer lays out, and Enabled says whether a tap on it goes to the button that holds it. */
+  refreshControl(owner: Actor, propertyName?: string): void {
+    if (propertyName === undefined || propertyName === "enabled") this.buttonHelpers.noteSlot(owner);
+    this.requestLayouts();
   }
 
   /** Where the last layout placed a live layer actor for the view (its entry's rectangle, layer units); null before it or for anything else. */
