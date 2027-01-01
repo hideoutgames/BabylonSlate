@@ -39,14 +39,13 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { QualityImageSourceBlock } from "./texture-quality";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import type {
   MaterialBuildPlan,
   MaterialDiagnostic,
   MaterialOperand,
   MaterialOperation,
-  MaterialTextureFilter,
+  MaterialTextureRead,
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
@@ -63,6 +62,7 @@ import {
   createConstantBlock,
   type BlockRealization,
   type MaterialPlumbing,
+  textureSourceBlocks,
 } from "./material-block-registry";
 import {
   isDisposedGpuTexture,
@@ -79,6 +79,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
+import { MeshAxesBlock } from "./mesh-frame-blocks";
 import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
@@ -105,6 +106,8 @@ import {
   MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, materialRecordHoldsParameters, planMaterialRecord, setCopyRecord, type MaterialRecordValue,
 } from "./material-record";
 import { LayerMultiplyBlock, MultiplyBlendFactorBlock, MultiplyFactorOutputBlock } from "./multiply-blend-block";
+import { emitSceneColorLimit, SceneFragmentOutputBlock } from "./scene-color-limit";
+import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { followLayerMultiplyAlphaMode } from "./layer-composite";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBound } from "./stall-deadline";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
@@ -146,7 +149,7 @@ interface CompileMaterialOptions {
   scene: Scene;
   name: string;
   /** Texture asset guid to a live Babylon texture (through `ResourceCache`). */
-  resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null;
+  resolveTexture?: (guid: string, read?: MaterialTextureRead) => Texture | null;
   /** Packed KTX2 / raster decode failure after the first `build()`. */
   onTextureError?: (diagnostic: MaterialDiagnostic) => void;
   /**
@@ -700,9 +703,9 @@ export function compileMaterialPlan(
       operation.nodeType.startsWith("param.");
     if (isConstant) {
       if (operation.nodeType === "param.texture") {
-        const block = new QualityImageSourceBlock(blockNameOf(operation));
-        created.push(block);
-        const realization = { blocks: [block], inputs: {}, outputs: { out: block.source } };
+        const { sources, outputs } = textureSourceBlocks(operation, blockNameOf(operation), "out");
+        created.push(...sources);
+        const realization = { blocks: sources, inputs: {}, outputs, textureSources: sources };
         realized.set(operation.id, realization);
         return bindTexture(operation, plan, realization, options, diagnostics, pendingTextures);
       }
@@ -986,7 +989,7 @@ export function compileMaterialPlan(
     } else if (plan.domain === "postProcess" || plan.domain === "particle") {
       const fragment = plan.domain === "particle"
         ? new DisplayFragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`)
-        : new FragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
+        : new SceneFragmentOutputBlock(`${MATERIAL_BLOCK_PREFIX}_fragment`);
       created.push(fragment);
       let color = outputPoint("color", `${MATERIAL_BLOCK_PREFIX}_color`, true);
       if (color && plan.domain === "particle") {
@@ -1283,11 +1286,11 @@ export function compileMaterialPlan(
   // Frozen NodeMaterials skip forced bindings when another mesh shared the effect.
   // Bone palettes, morph weights and text atlases belong to each mesh, even
   // when their material is static.
-  // So do Cast Shadows (the geometry pass's caster mark) and, below, Receive Shadows and what the water nodes read of
+  // So do Cast Shadows (the geometry pass's caster mark), an imported model's own axes (Object Orientation and Scale) and, below, Receive Shadows and what the water nodes read of
   // the body they draw (its fields, cut and colours).
   const perMeshBlocks = created.filter(
-    (block): block is BonesBlock | MorphTargetsBlock | TextMaterialBlock | LatticeDeformerBlock | OverlayStyleBlock | WaterWavesBlock | GeometrySurfaceOutputBlock =>
-      block instanceof BonesBlock || block instanceof MorphTargetsBlock || block instanceof TextMaterialBlock || block instanceof LatticeDeformerBlock || block instanceof OverlayStyleBlock || block instanceof WaterWavesBlock || block instanceof GeometrySurfaceOutputBlock,
+    (block): block is BonesBlock | MorphTargetsBlock | TextMaterialBlock | LatticeDeformerBlock | OverlayStyleBlock | WaterWavesBlock | GeometrySurfaceOutputBlock | MeshAxesBlock =>
+      block instanceof BonesBlock || block instanceof MorphTargetsBlock || block instanceof TextMaterialBlock || block instanceof LatticeDeformerBlock || block instanceof OverlayStyleBlock || block instanceof WaterWavesBlock || block instanceof GeometrySurfaceOutputBlock || block instanceof MeshAxesBlock,
   );
   // The stock vertex stage keeps a surface's, a text's or a User Interface Material's vertices on its mesh: no custom
   // blocks, and no World Position Offset (which is also how a graph's water waves move them).
@@ -1625,10 +1628,7 @@ export function copyCompiledMaterial(source: CompiledMaterial, options: CopyMate
   const parameters = createMaterialParameterBindings(plan, {
     read: (operation) => recordRead(operation)?.valueIn(material),
     write: (operation, value) => { if (record) recordRead(operation)?.writeTo(record, value); },
-    texture: (operation) => {
-      const block = realized.get(operation.id)?.outputs.out?.ownerBlock;
-      return block ? material.textureOf(block) : null;
-    },
+    textures: (operation) => (realized.get(operation.id)?.textureSources ?? []).map((source) => material.textureOf(source)),
   }, material, options.resolveTexture);
   const surface = registerSurfaceVariants(material, plan, graph.options, parameters, (kind) => {
     // The pass program's graph is shared too: `source`'s own variant lends it for as long as the copy's draws.
@@ -1958,8 +1958,8 @@ function nodeMaterialBuildInProgress(material: NodeMaterial): boolean {
 
 interface PlanIndex {
   operations: ReadonlyMap<string, MaterialOperation>;
-  /** The first binding of each operation, as `textures.find` answered. */
-  textures: ReadonlyMap<string, MaterialBuildPlan["textures"][number]>;
+  /** The bindings of each texture's source, one for each way it is read. */
+  textures: ReadonlyMap<string, readonly MaterialBuildPlan["textures"][number][]>;
 }
 /** Plans are shared and never changed, so each is indexed once for every compile of it. */
 const planIndices = new WeakMap<MaterialBuildPlan, PlanIndex>();
@@ -1969,8 +1969,8 @@ function planIndex(plan: MaterialBuildPlan): PlanIndex {
   if (index) return index;
   const operations = new Map<string, MaterialOperation>();
   for (const operation of plan.operations) if (!operations.has(operation.id)) operations.set(operation.id, operation);
-  const textures = new Map<string, MaterialBuildPlan["textures"][number]>();
-  for (const binding of plan.textures) if (!textures.has(binding.operationId)) textures.set(binding.operationId, binding);
+  const textures = new Map<string, MaterialBuildPlan["textures"][number][]>();
+  for (const binding of plan.textures) textures.set(binding.operationId, [...textures.get(binding.operationId) ?? [], binding]);
   planIndices.set(plan, (index = { operations, textures }));
   return index;
 }
@@ -2068,6 +2068,10 @@ function neutralParamTexture(engine: AbstractEngine): RawTexture {
       false,
       false,
       Texture.NEAREST_SAMPLINGMODE,
+      undefined,
+      undefined,
+      // As the colors most parameters hold are uploaded. White is white either way.
+      true,
     );
     texture.name = "haptic:neutralParamTexture";
     neutralParamTextures.set(engine, texture);
@@ -2080,7 +2084,7 @@ function neutralParamTexture(engine: AbstractEngine): RawTexture {
   return texture;
 }
 
-/** Bind the shared sampler source for a parameter or an inline sample. */
+/** Gives a texture's source its textures. */
 function bindTexture(
   operation: MaterialOperation,
   plan: MaterialBuildPlan,
@@ -2089,30 +2093,26 @@ function bindTexture(
   diagnostics: MaterialDiagnostic[],
   pendingTextures: Set<Texture>,
 ): boolean {
-  const operand = operation.inputs.texture;
-  const producerId =
-    operand?.kind === "operation" ? operand.operationId : undefined;
-  const { textures } = planIndex(plan);
-  const binding = (producerId === undefined ? undefined : textures.get(producerId)) ?? textures.get(operation.id);
-  const block = (realization.outputs.textureOut?.ownerBlock ?? realization.blocks[0]) as unknown as {
-    texture?: Texture | null;
-  };
-  if (!binding) {
-    if (operation.nodeType === "param.texture") block.texture = neutralParamTexture(options.scene.getEngine());
-    return true;
+  const bindings = planIndex(plan).textures.get(operation.id);
+  for (const [index, source] of (realization.textureSources ?? []).entries()) {
+    const binding = bindings?.[index];
+    if (!binding) {
+      if (operation.nodeType === "param.texture") source.texture = neutralParamTexture(options.scene.getEngine());
+      continue;
+    }
+    const texture = options.resolveTexture?.(binding.textureGuid, binding.read) ?? null;
+    if (!texture || isDisposedGpuTexture(texture)) {
+      diagnostics.push({
+        code: "material.missingTexture",
+        message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,
+        severity: "error",
+        nodeId: anchorNodeId(operation),
+      });
+      return false;
+    }
+    source.texture = texture;
+    if (!isGpuTextureSampleReady(texture)) pendingTextures.add(texture);
   }
-  const texture = options.resolveTexture?.(binding.textureGuid, binding.filter) ?? null;
-  if (!texture || isDisposedGpuTexture(texture)) {
-    diagnostics.push({
-      code: "material.missingTexture",
-      message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,
-      severity: "error",
-      nodeId: anchorNodeId(operation),
-    });
-    return false;
-  }
-  block.texture = texture;
-  if (!isGpuTextureSampleReady(texture)) pendingTextures.add(texture);
   return true;
 }
 
@@ -2282,6 +2282,12 @@ class DisplayFragmentOutputBlock extends FragmentOutputBlock {
   ): void {
     this.convertToLinearSpace = material.imageProcessingConfiguration.applyByPostProcess;
     super.prepareDefines(defines, material);
+  }
+
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    super._buildBlock(state);
+    emitSceneColorLimit(state);
+    return this;
   }
 }
 
@@ -2687,7 +2693,7 @@ function attachDecalShading(
     outputs.push(fragment);
     return outputs;
   }
-  const fragment = new FragmentOutputBlock(`${name}_fragment`);
+  const fragment = new SceneFragmentOutputBlock(`${name}_fragment`);
   created.push(fragment);
   writeLinearSurfaceColor(fog.output, fragment, name, created);
   (plan.blendMode === "translucent" || plan.blendMode === "additive" ? alpha : constant("float", [1], "decalOpaqueAlpha")).connectTo(fragment.a);

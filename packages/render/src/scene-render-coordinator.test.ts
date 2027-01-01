@@ -39,7 +39,9 @@ import { allowSceneScreenShadows, sceneRenderingSettings, updateSceneRenderingSe
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { hasFogVolumes, selectFogVolumes, upsertFogVolumes } from "./fog-volumes";
 import { markSceneReadinessDirty } from "./scene-perf";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EventState } from "@babylonjs/core/Misc/observable";
 import type { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FrameGraphTextureManager } from "@babylonjs/core/FrameGraph/frameGraphTextureManager";
@@ -1127,6 +1129,26 @@ it("keeps the picture while the batch that reflects a new Reflection Probe compi
   // The new batch let go of the old shader: none of its passes draws with it, and what Babylon counts for each request is left.
   expect(shape.sourceMesh.subMeshes[0]!._drawWrappers.some((wrapper) => wrapper?.effect === old)).toBe(false);
   expect(old._refCount).toBe(held + asked);
+  renderer.dispose();
+});
+
+it("asks a batch's borrowed shaders each frame without allocating while one of its passes does not draw", async () => {
+  const { scene, renderer, shape, publish } = await probedShape(true);
+  setSceneBindsPreviousEffects(scene);
+  expect(renderer.render(false).rendered).toBe(true);
+  // A Mirror drew the old batch once, and is out of view from then on.
+  const shared = shape.sourceMesh, part = shared.subMeshes[0]!, drawn = part._drawWrappers.find((wrapper) => wrapper?.effect)!;
+  const mirror = scene.getEngine().createRenderPassId("mirror");
+  part._getDrawWrapper(mirror, true)!.setEffect(drawn.effect, drawn.defines);
+  const before = scene.onAfterRenderObservable.observers.length;
+  publish();
+  for (let frame = 0; frame < 8; frame++) expect(renderer.render(false).rendered).toBe(true);
+  expect(shape.sourceMesh).not.toBe(shared);
+  const after = scene.onAfterRenderObservable.observers.slice(before);
+  expect(shape.sourceMesh.subMeshes[0]!._drawWrappers[mirror]!.effect).toBe(drawn.effect);
+  expect(after).toHaveLength(1);
+  const state = { mask: -1 } as unknown as EventState;
+  expect(allocatedBytesPerCall(() => { after[0]!.callback(scene, state); })).toBeLessThan(4);
   renderer.dispose();
 });
 

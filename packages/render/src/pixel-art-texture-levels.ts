@@ -9,10 +9,23 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
  * The Engine's own levels are plain means, which is right for an opaque image. A cut-out is not one: where its holes
  * and its shapes are finer than a level's texels, the mean of their alpha falls under a Material's cutoff and the whole
  * shape is clipped, so foliage, fences and grates vanish with distance; and the mean of a shape's color with the color
- * stored under its holes darkens what is left. `cutoutMipLevels` builds such a texture's levels itself: color is the
+ * stored under its holes darkens what is left. `pixelArtMipLevels` builds such a texture's levels itself: color is the
  * mean of the texels that are there, weighted by their alpha, and each level's alpha is set so that as much of it
  * passes a cutoff of one half as of the image itself.
+ *
+ * Colors average as light. The Engine does that for an sRGB upload; an image a Material reads as Color without one
+ * (nearest texels without levels share the plain upload with Sprites, `colorUpload`) has its levels built here too,
+ * opaque or not, since the Engine's would be means of the stored numbers and darker than the image.
  */
+
+/** The light each stored number of an sRGB color stands for, 0 to 1. */
+const LIGHT = Float32Array.from({ length: 256 }, (_, stored) => stored <= 10 ? stored / 255 / 12.92 : ((stored / 255 + 0.055) / 1.055) ** 2.4);
+/** The stored number of a light, by steps fine enough to be at most one off. */
+const STORED_STEPS = 4095;
+const STORED = Uint8Array.from({ length: STORED_STEPS + 1 }, (_, step) => {
+  const light = step / STORED_STEPS;
+  return Math.round(255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055));
+});
 
 /** Alpha a texel counts as there from: a Material's default cutoff. */
 const CUTOFF = 128;
@@ -20,11 +33,14 @@ const CUTOFF = 128;
 const MAX_TEXELS = 4096 * 4096;
 
 /**
- * The mip levels of an RGBA8 image with transparent texels, from its second level down to one texel, or null for an
- * image with none (the Engine's levels are right for it). Rows are in the image's own order; a level is half the one
- * before, rounded down, as the GPU sizes them.
+ * The mip levels of an RGBA8 image, from its second level down to one texel, or null for one without transparent texels
+ * (the Engine's levels are right for it) unless `opaque` asks for those too. `light` averages its colors as light, not
+ * as the numbers it stores. Rows are in the image's own order; a level is half the one before, rounded down, as the GPU
+ * sizes them.
  */
-export function cutoutMipLevels(base: Uint8Array, width: number, height: number): Uint8Array[] | null {
+export function pixelArtMipLevels(
+  base: Uint8Array, width: number, height: number, { light = false, opaque = false }: { light?: boolean; opaque?: boolean } = {},
+): Uint8Array[] | null {
   const texels = width * height;
   let there = 0, transparent = false, partial = 0;
   for (let at = 3; at < texels * 4; at += 4) {
@@ -33,9 +49,11 @@ export function cutoutMipLevels(base: Uint8Array, width: number, height: number)
     if (alpha >= CUTOFF) there++;
     if (alpha > 8 && alpha < 247) partial++;
   }
-  if (!transparent) return null;
+  if (!transparent && !opaque) return null;
   // A cut-out's alpha is there or not; one that holds every value between is drawn blended, and keeps its means.
-  const cutout = partial <= texels * 0.1;
+  const cutout = transparent && partial <= texels * 0.1;
+  const value = (stored: number) => light ? LIGHT[stored]! : stored;
+  const store = (mean: number) => light ? STORED[Math.round(mean * STORED_STEPS)]! : Math.round(mean);
   const coverage = there / texels;
   const levels: Uint8Array[] = [];
   let source = base, sourceWidth = width, sourceHeight = height;
@@ -47,15 +65,16 @@ export function cutoutMipLevels(base: Uint8Array, width: number, height: number)
       for (let corner = 0; corner < 4; corner++) {
         const sourceX = Math.min(sourceWidth - 1, x * 2 + (corner & 1)), sourceY = Math.min(sourceHeight - 1, y * 2 + (corner >> 1));
         const from = (sourceY * sourceWidth + sourceX) * 4, weight = source[from + 3]!;
-        red += source[from]! * weight; green += source[from + 1]! * weight; blue += source[from + 2]! * weight;
-        plainRed += source[from]!; plainGreen += source[from + 1]!; plainBlue += source[from + 2]!;
+        const fromRed = value(source[from]!), fromGreen = value(source[from + 1]!), fromBlue = value(source[from + 2]!);
+        red += fromRed * weight; green += fromGreen * weight; blue += fromBlue * weight;
+        plainRed += fromRed; plainGreen += fromGreen; plainBlue += fromBlue;
         alpha += weight;
       }
       const to = (y * levelWidth + x) * 4;
       // Nothing there: the plain mean, which no one sees.
-      level[to] = Math.round(alpha ? red / alpha : plainRed / 4);
-      level[to + 1] = Math.round(alpha ? green / alpha : plainGreen / 4);
-      level[to + 2] = Math.round(alpha ? blue / alpha : plainBlue / 4);
+      level[to] = store(alpha ? red / alpha : plainRed / 4);
+      level[to + 1] = store(alpha ? green / alpha : plainGreen / 4);
+      level[to + 2] = store(alpha ? blue / alpha : plainBlue / 4);
       level[to + 3] = Math.round(alpha / 4);
     }
     // The next level is the mean of this one as it is, not as its alpha is set for the cutoff.
@@ -141,16 +160,19 @@ export function takesPixelArtMipLevels(engine: AbstractEngine, internal: Interna
 }
 
 /**
- * Gives a loaded texture the mip levels it lacks: a cut-out's own (see above), the Engine's for any other. False for a
- * texture no level can be given (`takesPixelArtMipLevels`), which then samples as before.
+ * Gives a loaded texture the mip levels it lacks: a cut-out's own, and those of an image read as `color` that is stored
+ * as plain numbers (see above), the Engine's for any other. False for a texture no level can be given
+ * (`takesPixelArtMipLevels`), which then samples as before.
  */
-export function givePixelArtMipLevels(engine: AbstractEngine, internal: InternalTexture): boolean {
+export function givePixelArtMipLevels(engine: AbstractEngine, internal: InternalTexture, color = false): boolean {
   const native = engine as GlEngine, gl = native._gl;
   if (!gl || !takesPixelArtMipLevels(engine, internal)) return false;
-  const plain = internal.type === Constants.TEXTURETYPE_UNSIGNED_BYTE && !internal._useSRGBBuffer && !internal.isCube &&
+  const srgb = internal._useSRGBBuffer;
+  const flat = internal.type === Constants.TEXTURETYPE_UNSIGNED_BYTE && !internal.isCube &&
     !internal.is3D && !internal.is2DArray && internal.width * internal.height <= MAX_TEXELS;
-  const base = plain ? readTexels(native, internal) : null;
-  const levels = base ? cutoutMipLevels(base, internal.width, internal.height) : null;
+  // Read back as stored, an sRGB format's too.
+  const base = flat ? readTexels(native, internal) : null;
+  const levels = base ? pixelArtMipLevels(base, internal.width, internal.height, { light: color || srgb, opaque: color && !srgb }) : null;
   if (!base || !levels) {
     engine.generateMipmaps(internal);
     return true;
@@ -159,11 +181,12 @@ export function givePixelArtMipLevels(engine: AbstractEngine, internal: Internal
   // The texels as read: rows in the texture's own order.
   native._unpackFlipY?.(false);
   // The first level again, so every level is one format whatever the image was uploaded as.
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, internal.width, internal.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, base);
+  const format = srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8;
+  gl.texImage2D(gl.TEXTURE_2D, 0, format, internal.width, internal.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, base);
   let width = internal.width, height = internal.height;
   for (let index = 0; index < levels.length; index++) {
     width = Math.max(1, width >> 1); height = Math.max(1, height >> 1);
-    gl.texImage2D(gl.TEXTURE_2D, index + 1, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, levels[index]!);
+    gl.texImage2D(gl.TEXTURE_2D, index + 1, format, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, levels[index]!);
   }
   engine._bindTextureDirectly(gl.TEXTURE_2D, null);
   return true;

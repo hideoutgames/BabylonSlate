@@ -39,3 +39,15 @@ export function mockCubeTextureIO(engine: NullEngine): void {
     return internal;
   });
 }
+
+/** Has a NullEngine take uploads of colors (an sRGB format) as a GPU does; its own `createTexture` leaves that out. */
+export function takeColorUploads(engine: NullEngine): void {
+  engine.getCaps().supportSRGBBuffers = true;
+  const create = engine.createTexture.bind(engine);
+  vi.spyOn(engine, "createTexture").mockImplementation((...args) => {
+    const internal = create(...args);
+    // Its signature ends before `useSRGBBuffer`, which every caller passes.
+    internal._useSRGBBuffer = (args as unknown[])[14] === true;
+    return internal;
+  });
+}

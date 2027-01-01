@@ -406,6 +406,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_drawWrappers", "array"), method("SubMesh", "_getDrawWrapper"), method("DrawWrapper", "setEffect"), field("DrawWrapper", "defines", "null"),
     referenced("Effect", "_refCount"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
+    field("AbstractMesh", "_masterMesh", "null"),
   ],
   "instance-uploads.ts": [
     field("AbstractMesh", "_masterMesh", "null"),
@@ -510,6 +511,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
     field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
+  "mesh-file-axes.ts": [field("AbstractMesh", "_masterMesh", "null")],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [

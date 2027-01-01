@@ -1,5 +1,6 @@
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Observer } from "@babylonjs/core/Misc/observable";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
@@ -36,6 +37,14 @@ interface AuthoredPostProcessOptions {
   onDiagnostic?: (diagnostic: PostProcessStackDiagnostic) => void;
 }
 
+/**
+ * Whether `block`'s program must decode its picture's colors, as Babylon's texture blocks choose it: a picture in an sRGB
+ * format is decoded by the GPU, a Render Target Texture or a plain upload by the shader.
+ */
+function decodesInShader(block: { texture?: BaseTexture | null; convertToLinearSpace?: boolean }): boolean {
+  return block.convertToLinearSpace === true && block.texture?.gammaSpace === true;
+}
+
 let nextInstance = 0;
 
 /**
@@ -49,6 +58,8 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
   private readonly instanceKey = `framegraph-post-process:${nextInstance++}`;
   private postProcess: OwnedPostProcess | null = null;
   private material: NodeMaterial | null = null;
+  /** `decodesInShader` of each texture block when the pass's program was made. */
+  private decoding: boolean[] = [];
   private buildObserver: Observer<NodeMaterial> | null = null;
   private acquired = false;
   private disposed = false;
@@ -194,11 +205,22 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
       this.fail(error);
       return true;
     }
-    return Boolean(
-      this.material &&
-      this.postProcess?.isReady() &&
-      nodeMaterialTexturesSampleReady(this.material),
-    );
+    if (!this.material || !this.postProcess || !nodeMaterialTexturesSampleReady(this.material)) return false;
+    if (!this.decodesPictures(this.material)) this.createPostProcess(this.material);
+    return this.postProcess.isReady();
+  }
+
+  /**
+   * Whether the pass's program decodes each picture as it needs now. Its defines are its own, which marking the Material
+   * dirty does not reach: a picture of another kind, set on a Texture Parameter or known once it has loaded, needs
+   * another program.
+   */
+  private decodesPictures(material: NodeMaterial): boolean {
+    const blocks = material.getTextureBlocks();
+    // A graph that builds again makes its pass when it is done (`buildObserver`).
+    if (blocks.length !== this.decoding.length) return true;
+    for (let index = 0; index < blocks.length; index++) if (decodesInShader(blocks[index]!) !== this.decoding[index]) return false;
+    return true;
   }
 
   override record(skipCreationOfDisabledPasses = false): void {
@@ -355,6 +377,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     });
     this.postProcess.externalTextureSamplerBinding = true;
     this.ownedPasses.add(this.postProcess);
+    this.decoding = material.getTextureBlocks().map(decodesInShader);
     material.createEffectForPostProcess(this.postProcess);
   }
 

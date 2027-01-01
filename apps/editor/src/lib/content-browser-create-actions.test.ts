@@ -73,10 +73,13 @@ describe("Content Browser Create actions", () => {
   it("reads a capitalized last word as a map too, and a name that only mentions one as a picture", () => {
     expect(materialTextureGroups([
       { guid: "c", name: "DoorBaseColor" }, { guid: "n", name: "DoorNormal" }, { guid: "r", name: "DoorRough" }, { guid: "m", name: "metal_plate" }, { guid: "only", name: "roughness" },
+      { guid: "w1", name: "Wall_01" }, { guid: "wn1", name: "Wall_Normal_01" }, { guid: "wn2", name: "Floor_normalmap" },
     ])).toEqual([
       { name: "Door", maps: { baseColor: "c", normal: "n", roughness: "r" }, firstGuid: "c" },
       { name: "metal_plate", maps: { baseColor: "m" }, firstGuid: "m" },
       { name: "roughness", maps: { roughness: "only" }, firstGuid: "only" },
+      { name: "Wall_01", maps: { baseColor: "w1", normal: "wn1" }, firstGuid: "w1" },
+      { name: "Floor", maps: { normal: "wn2" }, firstGuid: "wn2" },
     ]);
   });
 

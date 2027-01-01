@@ -20,6 +20,7 @@ import { tapAtlasTile } from "@haptic/editor-kit/test-support/atlas-tile-grid";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilesetAutotiles } from "./tileset-autotiles-window";
 import { TilesetEditor, TilesetPreview } from "./tileset-editor";
+import { whatEdits } from "../testing/try-every-command";
 
 if (
   typeof window !== "undefined" &&
@@ -604,3 +605,12 @@ describe("TilesetPreview", () => {
     revokeObjectURL.mockRestore();
   });
 });
+
+it("takes no edit of a read-only Tileset in its Preview, with and without a texture", async () => {
+  const onChange = vi.fn();
+  const { readOnly, unreached } = await whatEdits(() => <>
+    <TilesetEditingProvider><TilesetPreview payload={twoTilePayload({ textureGuid: "tex-1" })} onChange={onChange} /></TilesetEditingProvider>
+    <TilesetEditingProvider><TilesetPreview payload={twoTilePayload()} onChange={onChange} /></TilesetEditingProvider>
+  </>, () => onChange.mock.calls.length, ["Full", "Tile 1", "choice: NoneClear reference"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

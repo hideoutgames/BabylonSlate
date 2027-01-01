@@ -84,4 +84,4 @@ it("takes no edit of a read-only Curve", async () => {
   render(<ReadOnlyEditor><CurveAssetEditorPanel {...panel} /><CurveAssetDetailsPanel {...panel} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);

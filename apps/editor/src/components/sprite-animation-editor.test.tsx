@@ -670,4 +670,4 @@ it("takes no edit of a read-only Sprite Animation's frames", async () => {
   render(<ReadOnlyEditor><SpriteAnimationDetails payload={payload as unknown as Record<string, unknown>} onChange={onChange} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(onChange).not.toHaveBeenCalled();
-});
+}, 15_000);

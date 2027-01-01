@@ -112,7 +112,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const sceneRef = useRef<SerializedScene | null>(null);
   const dragStartSceneRef = useRef<SerializedScene | null>(null);
   const { documentId } = useDocumentWorkspace();
-  const { applySceneChange } = useDocumentActions();
+  const { applySceneChange, getOpenDocuments } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const activeDocumentId = useActiveDocumentId();
@@ -343,12 +343,14 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     const handle = engineRef.current; const canvas = canvasRef.current;
     if (!handle || !canvas || sceneMode === "design" || activeDocumentId !== documentId || playing || preparing) return;
+    // The document itself, which holds an edit before this panel renders with it.
+    const currentScene = () => (getOpenDocuments().find((open) => open.id === documentId)?.content ?? null) as SerializedScene | null;
     return attachSceneBrushInput(handle, canvas, {
-      getState: () => brushStateRef.current!,
-      commit: (next, before) => brushStateRef.current?.scene === before ? applySceneChange(documentId, next) : Promise.resolve(false),
+      getState: () => ({ ...brushStateRef.current!, scene: currentScene() }),
+      commit: (next, before) => currentScene() === before ? applySceneChange(documentId, next) : Promise.resolve(false),
       onError: (error) => engineCommandBus.dispatch({ type: "log", message: `Scene brush could not apply: ${String(error)}` }),
     });
-  }, [engineEpoch, sceneMode, sceneTools.landscapeTool, sceneTools.foliageTool, documentId, activeDocumentId, playing, preparing, applySceneChange]);
+  }, [engineEpoch, sceneMode, sceneTools.landscapeTool, sceneTools.foliageTool, documentId, activeDocumentId, playing, preparing, applySceneChange, getOpenDocuments]);
   // Each render tests every actor against the selection: a set, not a scan of the id list per actor.
   const selectedActorIdSet = useMemo(() => new Set(selectedActorIds), [selectedActorIds]);
   const audioLibrary = useEditorAudioDebug(Boolean(scene?.actors.some((actor) =>

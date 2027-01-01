@@ -33,6 +33,7 @@ import { signatureOfPins } from "./delegate-signatures";
 import { wiredTargets } from "./reroute-wires";
 import { freeCustomEventName, takenCustomEventNames } from "./custom-event-names";
 import { EVENT_COLUMN_X, nextEventRowY } from "./class-event-nodes";
+import { storedEventName } from "../services/graph-class-symbols";
 
 export {
   COLLISION_EVENT_TYPE_IDS,
@@ -743,6 +744,16 @@ function delegateInputRows(
 }
 
 /**
+ * `graph` with a member for its custom event node `nodeId`, which one placed on the canvas gets with its first pin. It
+ * takes the name the node is stored and runs under, so the event's Calls still run it.
+ */
+export function withEventMember(graph: SerializedGraph, nodeId: string): SerializedGraph {
+  const event = graph.nodes.find((node) => node.id === nodeId);
+  if (!event || (graph.members ?? []).some((member) => member.kind === "event" && member.id === nodeId)) return graph;
+  return { ...graph, members: [...(graph.members ?? []), { id: nodeId, kind: "event", name: storedEventName(event.data) || "Custom", pins: [] }] };
+}
+
+/**
  * Give each custom event that takes nothing the signature of the delegate
  * input its Output Delegate was just wired to, as Unreal does: wiring an empty
  * event to Bind Event to On Damaged gives it On Damaged's inputs, names
@@ -769,13 +780,7 @@ export function adoptBoundEventSignatures(
     const target = next.nodes.find((node) => node.id === edge.nodeId);
     const pins = target ? delegateInputRows(target, edge.pinId) : null;
     if (!pins || pins.length === 0) continue;
-    const name = formatEventMemberName(String(event.data.name ?? event.data.title ?? "Custom"));
-    const member = (next.members ?? []).find((entry) => entry.kind === "event" && entry.id === event.id);
-    // A canvas-only event gets its member row here, as the Inspector's first pin edit gives it one.
-    const withMember: SerializedGraph = member
-      ? next
-      : { ...next, members: [...(next.members ?? []), { id: event.id, kind: "event", name, pins: [] }] };
-    next = patchClassMember(withMember, member?.id ?? event.id, { pins }, classId);
+    next = patchClassMember(withEventMember(next, event.id), event.id, { pins }, classId);
   }
   return next;
 }

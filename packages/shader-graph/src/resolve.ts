@@ -13,6 +13,7 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { resolveGenericType, type MaterialValueType } from "./types";
+import { APPEND_VECTOR_TYPE, appendVectorDefinition } from "./append-vector";
 import { customGlslDefinition } from "./custom-glsl";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition } from "./global-parameter";
@@ -110,6 +111,8 @@ export function createTypeResolver(
   // Declarations being resolved: a usage reached again inside its own chain is a loop that
   // validation reports, so it resolves as unknown instead of recursing.
   const reroutesInProgress = new Set<string>();
+  // Append Vectors being resolved, whose output follows their inputs: one reached again is in a loop too.
+  const appendsInProgress = new Set<string>();
 
   const definition = (node: MaterialGraphNode): MaterialNodeDefinition | undefined => {
     let definition = materialNodeDefinition(node.type);
@@ -117,6 +120,14 @@ export function createTypeResolver(
     if (node.type === "custom.glsl") definition = customGlslDefinition(node, definition);
     if (node.type === "vector.mask") definition = vectorMaskDefinition(node, definition);
     if (node.type === "vector.swizzle") definition = swizzleDefinition(node, definition);
+    if (node.type === APPEND_VECTOR_TYPE && !appendsInProgress.has(node.id)) {
+      appendsInProgress.add(node.id);
+      definition = appendVectorDefinition(definition, (pinId) => {
+        const edge = core.incoming(node.id, pinId);
+        return (edge && core.outputType(edge.sourceNodeId, edge.sourcePinId)) || readMaterialPinType(node.properties, pinId);
+      });
+      appendsInProgress.delete(node.id);
+    }
     if (node.type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) definition = materialGlobalParameterDefinition(node, definition);
     // Unknown reroute types are Float, as the plan reads them.
     if (isNamedRerouteDeclarationType(node.type) || isNamedRerouteUsageType(node.type)) {
