@@ -9,6 +9,7 @@ import { carryInstanceParameters, followInstanceParameters } from "./instance-pa
 import { copyVisualRandom } from "./instance-random";
 import { isPortalSurfaceMesh } from "./portal-surface-state";
 import { scenePortalOpenings } from "./portals";
+import { admitSceneMeshWith } from "./scene-stream-admission";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
 
 type Copy = { readonly source: Mesh | InstancedMesh; readonly mesh: Mesh | InstancedMesh; readonly world: Matrix; bounds: BoundingInfo | null };
@@ -113,6 +114,7 @@ export class PortalTravelerCopies {
     mesh.setEnabled(false);
     mesh.parent = null;
     copyVisualRandom(source, mesh);
+    admitSceneMeshWith(mesh, source);
     carryInstanceParameters(source, mesh);
     mesh.isPickable = false;
     mesh.doNotSerialize = true;

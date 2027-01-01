@@ -4,7 +4,8 @@ import {
 import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
-import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
+import { NodeMaterialConnectionPointDirection, type NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
+import { NodeMaterialConnectionPointCustomObject } from "@babylonjs/core/Materials/Node/nodeMaterialConnectionPointCustomObject";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -13,25 +14,43 @@ import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { materialTextureLodBias } from "./texture-quality";
 
 /**
+ * The cube that Cube Texture Samples read: a Cube Texture Parameter's, or what is picked on a sample. It only holds it: each
+ * sample binds it to a sampler of its own.
+ */
+export class CubeTextureSourceBlock extends NodeMaterialBlock {
+  /** A cube, which a Material's texture leases pass on as the `Texture` every other node has (`acquireMaterialTexture`). */
+  texture: Texture | null = null;
+  constructor(name: string) {
+    super(name, NodeMaterialBlockTargets.VertexAndFragment);
+    this.registerOutput("source", Types.Object, NodeMaterialBlockTargets.VertexAndFragment,
+      new NodeMaterialConnectionPointCustomObject("source", this, NodeMaterialConnectionPointDirection.Output, CubeTextureSourceBlock, "CubeTextureSourceBlock"));
+  }
+  get source(): NodeMaterialConnectionPoint { return this._outputs[0]!; }
+  override getClassName(): string { return "CubeTextureSourceBlock"; }
+}
+
+/**
  * Cube Texture Sample: the linear color of a cube Texture along a world direction, as `EnvironmentSampleBlock` reads the
  * Scene's with the same axes, at the mip level the GPU picks, or the one wired in. A direction of no length reads along +Z.
  */
 export class CubeTextureSampleBlock extends NodeMaterialBlock {
-  /** A cube, which a Material's texture leases pass on as the `Texture` every other node has (`acquireMaterialTexture`). */
-  texture: Texture | null = null;
   private sampler = "";
   /** Whether it stores RGBD, whether its colors are encoded for display, and which way its Z goes. */
   private storage = "";
   constructor(name: string, vertex: boolean) {
     super(name, vertex ? NodeMaterialBlockTargets.Vertex : NodeMaterialBlockTargets.Fragment);
+    this.registerInput("source", Types.Object, false, NodeMaterialBlockTargets.VertexAndFragment,
+      new NodeMaterialConnectionPointCustomObject("source", this, NodeMaterialConnectionPointDirection.Input, CubeTextureSourceBlock, "CubeTextureSourceBlock"));
     this.registerInput("direction", Types.Vector3);
     this.registerInput("lod", Types.Float, true);
     this.registerOutput("rgba", Types.Color4);
     this.registerOutput("rgb", Types.Color3);
     for (const channel of ["r", "g", "b", "a"]) this.registerOutput(channel, Types.Float);
   }
-  get direction(): NodeMaterialConnectionPoint { return this._inputs[0]!; }
-  get lod(): NodeMaterialConnectionPoint { return this._inputs[1]!; }
+  get source(): NodeMaterialConnectionPoint { return this._inputs[0]!; }
+  get direction(): NodeMaterialConnectionPoint { return this._inputs[1]!; }
+  get lod(): NodeMaterialConnectionPoint { return this._inputs[2]!; }
+  get texture(): Texture | null { return (this.source.connectedPoint?.ownerBlock as CubeTextureSourceBlock | undefined)?.texture ?? null; }
   override getClassName(): string { return "CubeTextureSampleBlock"; }
   override isReady(): boolean { return this.texture?.isReadyOrNotBlocking() !== false; }
   override bind(effect: Effect, material: NodeMaterial): void {
@@ -68,4 +87,5 @@ export class CubeTextureSampleBlock extends NodeMaterialBlock {
     return this;
   }
 }
+RegisterClass("BABYLON.CubeTextureSourceBlock", CubeTextureSourceBlock);
 RegisterClass("BABYLON.CubeTextureSampleBlock", CubeTextureSampleBlock);

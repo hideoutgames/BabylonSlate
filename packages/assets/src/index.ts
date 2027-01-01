@@ -118,7 +118,7 @@ export {
   type HdrEnvironmentFaceSize,
 } from "./hdr-environment";
 
-export { materialParameterTextureAssetGuids } from "./material-parameter-textures";
+export { materialParameterTextures } from "./material-parameter-textures";
 export * from "./area-emission";
 export * from "./landscape-chunks";
 export * from "./foliage-chunks";

@@ -1,3 +1,4 @@
+import { defineGreenTurn, noGreenTurn, withGreenTurned } from "./green-channel";
 import { acquireTextureVariant, type ResourceLease } from "./resource-cache";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
@@ -68,6 +69,7 @@ export class QualityTextureBlock extends TextureBlock {
   private qualityAnisotropy?: number;
   /** Set while the texture's first row is its image's bottom (`turnedOver`). */
   private turnedDefine = "";
+  private readonly greenTurn = noGreenTurn();
   private readonly mips: TextureMips;
   constructor(name: string, fragmentOnly = false, mips: TextureMips = "automatic") {
     super(name, fragmentOnly);
@@ -118,6 +120,7 @@ export class QualityTextureBlock extends TextureBlock {
   override prepareDefines(defines: NodeMaterialDefines): void {
     super.prepareDefines(defines);
     if (this.turnedDefine && defines._areTexturesDirty) defines.setValue(this.turnedDefine, this.turnedOver(), true);
+    defineGreenTurn(this.greenTurn, defines, super.texture, super.texture?._texture?.getEngine() ?? undefined);
   }
   override bind(effect: Effect, material?: NodeMaterial): void {
     const source = super.texture;
@@ -156,6 +159,7 @@ export class QualityTextureBlock extends TextureBlock {
   ): this | undefined {
     const start = state.compilationString.length;
     const result = super._buildBlock(state);
+    state.compilationString = state.compilationString.slice(0, start) + withGreenTurned(this, this.greenTurn, state, state.compilationString.slice(start));
     const given = (pin: string) => this.getInputByName(pin)!.associatedVariableName;
     if (state.target !== NodeMaterialBlockTargets.Fragment) {
       // A vertex has no neighbouring pixels to pick a mip level by: it reads the LOD wired in, else the full-resolution

@@ -11,6 +11,8 @@ export type MaterialParameterCatalog = Readonly<
       domain: "surface" | "landscape" | "postProcess" | "particle" | "text" | "decal" | "ui" | "portal";
       planHash: string;
       parameters: Readonly<Record<string, MaterialParameterValue>>;
+      /** The texture parameters that take a cube and no other Texture; left out where there is none. */
+      cubeParameters?: readonly string[];
     }
   >
 >;
@@ -38,12 +40,14 @@ export function normalizeMaterialParameterCatalog(
       !entry.planHash
     )
       continue;
+    const cubeParameters = Array.isArray(entry.cubeParameters) ? entry.cubeParameters.filter((name) => typeof name === "string") : [];
     entries.push([
       guid,
       {
         domain: entry.domain,
         planHash: entry.planHash,
         parameters: normalizeMaterialParameterOverrides(entry.parameters),
+        ...(cubeParameters.length ? { cubeParameters } : {}),
       },
     ]);
   }

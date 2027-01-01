@@ -49,6 +49,8 @@ export interface PlayContextValue {
   editorViewsPaused: boolean;
   requestPlay: (options?: PlayOptions) => Promise<void>;
   canPlay: boolean;
+  /** What to do about a Startup Scene that Play cannot find (`startupSceneAdvice`). */
+  startupSceneAdvice: string;
   previewBuild: boolean;
   setPreviewBuild: (value: boolean) => void;
   playFromScene: boolean;

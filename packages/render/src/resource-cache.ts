@@ -229,7 +229,8 @@ function textureSourceSize(bytes: Uint8Array): TextureSourceSize | null {
   return ktx2 ?? sniffImageSize(bytes);
 }
 
-function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
+/** The container of a cube's bytes; null for a picture's. */
+export function environmentContainer(bytes: Uint8Array | Blob): "env" | "dds" | null {
   if (bytes instanceof Uint8Array) return environmentTextureContainer(bytes);
   if (bytes.type === "application/vnd.babylon.env") return "env";
   if (bytes.type === "image/vnd-ms.dds") return "dds";

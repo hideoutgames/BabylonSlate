@@ -1,4 +1,5 @@
 import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
+import { MATERIAL_ATTRIBUTE_NODES, MATERIAL_ATTRIBUTES } from "./material-attributes";
 import { QUALITY_SWITCH_PINS, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE } from "./static-switch";
 import { isNumericType, type MaterialValueType } from "./types";
 
@@ -39,7 +40,8 @@ export type MaterialCapability =
  */
 export type MaterialPinType =
   | { kind: MaterialValueType }
-  | { kind: "generic"; group?: string }
+  /** `attributes`: it carries Material Attributes too, in place of numbers (a switch's). */
+  | { kind: "generic"; group?: string; attributes?: true }
   | { kind: "wildcard" };
 
 export interface MaterialPinDefinition {
@@ -81,11 +83,13 @@ export interface MaterialNodeDefinition {
 }
 
 const GENERIC: MaterialPinType = { kind: "generic" };
+const SWITCHED: MaterialPinType = { kind: "generic", attributes: true };
 const FLOAT: MaterialPinType = { kind: "float" };
 const VEC2: MaterialPinType = { kind: "vec2" };
 const VEC3: MaterialPinType = { kind: "vec3" };
 const VEC4: MaterialPinType = { kind: "vec4" };
 const TEXTURE: MaterialPinType = { kind: "texture" };
+const CUBE_TEXTURE: MaterialPinType = { kind: "textureCube" };
 const WILDCARD: MaterialPinType = { kind: "wildcard" };
 
 /** A Named Reroute declaration: one input of any type, no output, named `properties.name`. */
@@ -161,6 +165,10 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "math.smoothstep": ["smoothstep","smoothstep(a,b,x)"],
   "vector.normalize": ["normalize(x)","x/length(x)"],
   "vector.reflect": ["reflect(i,n)"],
+  "attributes.make": ["material layer","surface","bundle","pack material"],
+  "attributes.break": ["get material attributes","split material attributes","unpack material"],
+  "attributes.set": ["override material attributes","change surface"],
+  "attributes.blend": ["lerp material","mix materials","matlayerblend","material layer blend","layered material"],
   // Names from other engines and shading languages.
   "math.oneMinus": ["1-x","1 - x","one minus","invert","complement","oneminus"],
   "math.remap": ["remap(x,a,b,c,d)","map range","remap range","fit","remap value range"],
@@ -250,6 +258,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "param.float": ["scalar parameter","float property"],
   "param.color": ["color property","tint","vector parameter"],
   "param.texture": ["texture object","texture 2d property","sampler"],
+  "param.textureCube": ["texture object","cubemap","cube map","cubemap property","texture sample parameter cube","environment map","reflection map","skybox","hdri"],
   "custom.glsl": ["custom expression","custom function","code","shader code"],
   "noise.perlin": ["gradient noise","noise"],
   "const.color": ["rgb","colour"],
@@ -365,10 +374,10 @@ const CONSTANT_NODES: MaterialNodeDefinition[] = [
     category: "Parameter",
     cost: 0,
     inputs: [
-      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
-      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+      { id: "whenTrue", name: "True", type: SWITCHED, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: SWITCHED, defaultValue: [0] },
     ],
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: "param.float",
@@ -422,6 +431,14 @@ const CONSTANT_NODES: MaterialNodeDefinition[] = [
     cost: 0,
     inputs: [],
     outputs: [{ id: "out", name: "Out", type: TEXTURE }],
+  },
+  {
+    type: "param.textureCube",
+    title: "Cube Texture Parameter",
+    category: "Parameter",
+    cost: 0,
+    inputs: [],
+    outputs: [{ id: "out", name: "Out", type: CUBE_TEXTURE }],
   },
   {
     // Outputs follow the selected parameter's type (`materialGlobalParameterDefinition`).
@@ -1251,11 +1268,11 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
     category: "Logic",
     cost: 0,
     inputs: [
-      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
-      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+      { id: "whenTrue", name: "True", type: SWITCHED, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: SWITCHED, defaultValue: [0] },
       { id: "value", name: "Value", type: FLOAT, defaultValue: [0] },
     ],
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: QUALITY_SWITCH_TYPE,
@@ -1263,8 +1280,8 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
     category: "Logic",
     cost: 0,
     // No default but Default's: a level without a wire or a value of its own takes that one.
-    inputs: QUALITY_SWITCH_PINS.map(({ id, name }) => ({ id, name, type: GENERIC, ...(id === "default" ? { defaultValue: [0] } : {}) })),
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    inputs: QUALITY_SWITCH_PINS.map(({ id, name }) => ({ id, name, type: SWITCHED, ...(id === "default" ? { defaultValue: [0] } : {}) })),
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: "logic.if",
@@ -1391,10 +1408,11 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     cost: 8,
     samples: 1,
     inputs: [
+      { id: "texture", name: "Texture", type: CUBE_TEXTURE },
       { id: "direction", name: "Direction", type: VEC3, required: true },
       { id: "lod", name: "LOD", type: FLOAT },
     ],
-    outputs: SAMPLED,
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: CUBE_TEXTURE }],
   },
   {
     type: "texture.size",
@@ -1757,35 +1775,7 @@ const OUTPUT_NODES: MaterialNodeDefinition[] = [
     domains: ["surface"],
     terminal: "surface",
     cost: 0,
-    inputs: [
-      {
-        id: "baseColor",
-        name: "Base Color",
-        type: VEC3,
-        colorHint: true,
-        defaultValue: [0.8, 0.8, 0.8],
-      },
-      { id: "metallic", name: "Metallic", type: FLOAT, defaultValue: [0] },
-      { id: "specular", name: "Specular", type: FLOAT, defaultValue: [0.5] },
-      { id: "roughness", name: "Roughness", type: FLOAT, defaultValue: [0.5] },
-      { id: "environmentInfluence", name: "Environment Influence", type: FLOAT, defaultValue: [1] },
-      { id: "normal", name: "Normal", type: VEC3 },
-      {
-        id: "emissive",
-        name: "Emissive",
-        type: VEC3,
-        colorHint: true,
-        defaultValue: [0, 0, 0],
-      },
-      { id: "opacity", name: "Opacity", type: FLOAT, defaultValue: [1] },
-      { id: "alphaClip", name: "Alpha Clip", type: FLOAT },
-      {
-        id: "worldPositionOffset",
-        name: "World Position Offset",
-        type: VEC3,
-        defaultValue: [0, 0, 0],
-      },
-    ],
+    inputs: MATERIAL_ATTRIBUTES,
     outputs: [],
   },
   {
@@ -1845,6 +1835,7 @@ const DECAL_OUTPUT_NODE: MaterialNodeDefinition = {
     { id: "normal", name: "Normal", type: VEC3 },
     { id: "roughness", name: "Roughness", type: FLOAT, defaultValue: [0.5] },
     { id: "metallic", name: "Metallic", type: FLOAT, defaultValue: [0] },
+    { id: "ambientOcclusion", name: "Ambient Occlusion", type: FLOAT, defaultValue: [1] },
     { id: "emissive", name: "Emissive", type: VEC3, colorHint: true, defaultValue: [0, 0, 0] },
   ],
   outputs: [],
@@ -2080,6 +2071,7 @@ export const MATERIAL_CATALOG: readonly MaterialNodeDefinition[] = [
   ...LOGIC_NODES,
   ...DERIVATIVE_NODES,
   ...TEXTURE_NODES,
+  ...MATERIAL_ATTRIBUTE_NODES,
   ...SHADING_NODES,
   ...CUSTOM_NODES,
   ...FUNCTION_NODES,
@@ -2099,29 +2091,36 @@ export function materialNodeDefinition(
   return BY_TYPE.get(type);
 }
 
-/** The nodes that sample a picture at a UV, each picking the mip level another way, and hand its texture on. */
+/** The nodes that sample a picture at a UV, each picking the mip level another way. */
 const TEXTURE_SAMPLE_NODE_TYPES: ReadonlySet<string> = new Set(["texture.sample", "texture.sampleLod", "texture.sampleBias", "texture.sampleDerivatives"]);
 
 export function materialNodeSamplesTexture(type: string): boolean {
   return TEXTURE_SAMPLE_NODE_TYPES.has(type);
 }
 
+/** Whether a node hands the texture it reads on, by its Texture output. */
+export function materialNodeHandsTextureOn(type: string): boolean {
+  return materialNodeSamplesTexture(type) || type === "texture.sampleCube";
+}
+
+/** The nodes whose texture is a cube. */
+const CUBE_TEXTURE_NODE_TYPES: ReadonlySet<string> = new Set(["param.textureCube", "texture.sampleCube"]);
+
 /**
- * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, what
- * the Texture Samples sample while their Texture pin is unwired, and the cube of a Cube Texture Sample, which has no such
- * pin. Every other Texture input (Triplanar,
+ * Node types whose own `textureGuid` (picked in the Inspector) is a texture: the default of a Texture Parameter or Cube
+ * Texture Parameter, and what the samples sample while their Texture pin is unwired. Every other Texture input (Triplanar,
  * Texture Size, a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
  * dependency.
  */
-const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", ...TEXTURE_SAMPLE_NODE_TYPES, "texture.sampleCube"]);
+const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", ...TEXTURE_SAMPLE_NODE_TYPES, ...CUBE_TEXTURE_NODE_TYPES]);
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);
 }
 
-/** Whether the texture of such a node is a cube, which no other node can read, and which it needs to compile. */
+/** Whether the texture of such a node is a cube, which no other node can read. */
 export function materialNodeTakesCubeTexture(type: string): boolean {
-  return type === "texture.sampleCube";
+  return CUBE_TEXTURE_NODE_TYPES.has(type);
 }
 
 /** Whether a node shows what lies behind the surface: an Opaque or Masked one is itself part of that (`material.sceneColorBlend`). */

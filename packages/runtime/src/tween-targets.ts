@@ -1,5 +1,5 @@
 import {
-  COMPONENT_TWEEN_PROPERTIES, composePortalMaps, humanizePropertyLabel, parseOverlayLayoutProperties, supportsOverlayOpacity, type PortalMap, type TweenValue, type TweenValueType,
+  COMPONENT_TWEEN_PROPERTIES, composePortalMaps, humanizePropertyLabel, parseOverlayLayoutProperties, supportsOverlayOpacity, type PortalMap, type Transform, type TweenValue, type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
 import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
@@ -70,6 +70,15 @@ export function isReadOnlyTweenProperty(target: EngineObject, key: string): bool
   return engineScriptApiFor(target.classId)?.variables?.some((entry) => entry.propertyKey === key && entry.getOnly) === true;
 }
 
+function samePose(a: Transform | null, b: Transform | null): boolean {
+  if (!a || !b) return a === b;
+  return sameNumbers(a.position, b.position) && sameNumbers(a.rotation, b.rotation) && sameNumbers(a.scale, b.scale);
+}
+
+function sameNumbers<T extends object>(a: T, b: T): boolean {
+  return (Object.keys(a) as (keyof T)[]).every((key) => a[key] === b[key]);
+}
+
 /** Bind a named operation once, while reading its live parent/layout on each write. */
 export function propertyTweenReference(
   target: unknown, property: string, type: TweenValueType, space: unknown, services: ScriptHostServices,
@@ -83,15 +92,23 @@ export function propertyTweenReference(
     if (type !== expected) return null;
     const world = space === "world" || space === 1;
     const findActor = (id: string) => services.findActor?.(id);
-    /** The way through every Portal the actor went into since the tween began. */
-    let through: PortalMap | null = null;
+    /**
+     * The way through every Portal the actor went into since the tween began, with the world pose its local samples are
+     * relative to (null for none, and for World samples). Passages with the same one are one way.
+     */
+    const through: { map: PortalMap; parent: Transform | null }[] = [];
     return {
       identity: object, property, owner: object,
       channels: (channel === "transform" ? ["position", "rotation", "scale"] : [channel!]).map((name) => `transform:${name}`),
       ...(world ? { worldTransformDepth: () => tweenWorldTransformDepth(object, findActor) ?? Number.POSITIVE_INFINITY } : {}),
-      carry(map) { through = through ? composePortalMaps(through, map) : map; },
+      carry(map, frame) {
+        const parent = world ? null : frame, last = through.at(-1);
+        if (last && samePose(last.parent, parent)) last.map = composePortalMaps(last.map, map);
+        else through.push({ map, parent });
+      },
       set(value) {
-        const sample = through ? carriedTweenSample(channel as TweenTransformChannel, value as TweenValue, through) : value;
+        let sample = value;
+        for (const { map, parent } of through) sample = carriedTweenSample(channel as TweenTransformChannel, sample as TweenValue, map, parent, object.transform);
         if (!applyTweenTransform(object, channel as TweenTransformChannel, sample,
           world ? "world" : "local", findActor)) return false;
         if (object instanceof Actor) services.teleportActor?.(object);

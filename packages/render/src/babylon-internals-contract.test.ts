@@ -304,6 +304,13 @@ const INVENTORY: Record<string, Row[]> = {
   // Mirrors the cascade split and its view-space ends.
   "cascade-split.ts": [method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_viewSpaceFrustumsZ")],
   "context-lost-error.ts": [field("Engine", "_contextWasLost", "boolean"), referenced("Engine", "_gl")],
+  // Takes draws out of a rendering group's queues, and repeats `_renderParticles` for the systems it takes.
+  "covered-draws.ts": [
+    field("ObjectRenderer", "_renderingManager", "object"), field("RenderingManager", "_renderingGroups", "array"),
+    field("RenderingGroup", "_alphaTestSubMeshes", "object"), field("RenderingGroup", "_transparentSubMeshes", "object"),
+    field("RenderingGroup", "_particleSystems", "object"), field("RenderingGroup", "_empty", "boolean"),
+    method("RenderingGroup", "_renderParticles", 1), method("RenderingGroup", "_notifySceneObservers", 1), field("Engine", "_recordedDrawReferencesEpoch", "number"), field("Scene", "_activeParticles", "object"), field("Scene", "_activeMeshesFrozen", "boolean"),
+  ],
   "create-engine.ts": [
     field("Engine", "_contextWasLost", "boolean"), field("Engine", "_frameHandler", "number"), field("Engine", "_virtualScenes", "array"),
     field("Engine", "_windowIsBackground", "boolean"), method("Engine", "_renderViews"),
