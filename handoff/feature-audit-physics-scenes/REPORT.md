@@ -52,7 +52,7 @@ Not measured again, since tests hold it already: layers and presets in the edito
 
 ## After the review
 
-Branch to take: `agent/physics-audit-clean-s15g`, head `6771403003`. It is cut from `main`, merges `896d70b58f`, and has the audit's commits and these fixes. It can be merged whole.
+Branch to take: `agent/physics-audit-clean-s15g`, head `7f3435719f`. It is cut from `main`, merges `896d70b58f`, and has the audit's commits and these fixes. It can be merged whole.
 
 | Point | Commit | Result |
 | --- | --- | --- |
@@ -82,6 +82,19 @@ So a step costs twice as much as on `main` in this case, because it raises two a
 **The limit of 16** in overlaps and Kinematic hits does not exist, on `main` neither. A Kinematic plate on 40 posts reports all 40. There is nothing to fix or to write on a page.
 
 **Follow-ups to the clean gameplay branch** are on `agent/gameplay-followups-s15d`, cut from `62e9cef726`: `f7d0494f12` (R1, the lost pass of a backwards slot animation; 2 tests failed before, and Sync Groups still fire exactly once) and `9f23782e38` (R2, the page).
+
+### Checks at `7f3435719f`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 279 files, 4,114 passed, 31 skipped |
+| Physics, animation graph, core, nodes, compiler, object model, bridge, input, and the renderer's audio and animation | 341 files, 5,307 passed, 8 skipped |
+| Editor, Feature Test, docs, player | 146 files, 2,160 passed, 1 skipped |
+| Tooling | 315 of 315 |
+| Browser: physics, constraints, tilemaps, touch and click traces, overlaps, Ragdoll, Movement | 22 of 22 |
+| Types of nine packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+All ran at `6771403003`, where one editor test failed: it expected a Collider to begin twice for an actor with two Colliders, which is the fault fixed here. `7f3435719f` corrects that test, and the editor group ran again on it. I had not run that group with Part 1.
 
 ## Questions for the owner
 
