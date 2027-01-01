@@ -6,6 +6,7 @@ import {
 import type { MaterialDocument, MaterialFunctionDocument } from "./document";
 import type { MaterialBuildPlan } from "./lower";
 import { lowerMaterialDocumentCached } from "./lower-cache";
+import { materialNodeTakesCubeTexture } from "./catalog";
 import { isMaterialTextureParameter } from "./parameters";
 
 const NO_FUNCTIONS: ReadonlyMap<string, MaterialFunctionDocument> = new Map();
@@ -43,6 +44,8 @@ function functionsRecord(functions: ReadonlyMap<string, MaterialFunctionDocument
  */
 export function materialGraphParameters(document: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): {
   values: Record<string, MaterialParameterValue>;
+  /** Those of the texture parameters that take a cube. */
+  cubes: string[];
   staticSwitches: Record<string, boolean>;
   /** A choice made while the Material compiles is in the way of what it shows, so another one may show other parameters. */
   switched: boolean;
@@ -53,6 +56,9 @@ export function materialGraphParameters(document: MaterialDocument, functions: R
   const plans = [lowered, ...levels].flatMap((level) => level.ok ? [level.plan] : []);
   return {
     values: Object.assign({}, ...plans.map(materialParameterDefaults)),
+    cubes: [...new Set(plans.flatMap((plan) => plan.operations
+      .filter(({ nodeType, source }) => isMaterialTextureParameter(nodeType) && materialNodeTakesCubeTexture(nodeType) && !source.callPath.length)
+      .map(({ properties }) => String(properties.name ?? "").trim())))],
     staticSwitches: Object.fromEntries(plans.flatMap((plan) => plan.staticSwitches.map(({ name, value }) => [name, value]))),
     switched: plans.some((plan) => plan.followsQuality || plan.staticSwitches.length > 0),
   };
@@ -71,12 +77,14 @@ export function buildMaterialParameterCatalog(
   for (const [guid, document] of documents) {
     const lowered = lowerMaterialDocumentCached(document, record);
     if (!lowered.ok) continue;
+    const { values, cubes } = materialGraphParameters(document, record)!;
     result.push([
       guid,
       {
         domain: lowered.plan.domain,
         planHash: lowered.plan.hash,
-        parameters: materialGraphParameters(document, record)!.values,
+        parameters: values,
+        ...(cubes.length ? { cubeParameters: cubes } : {}),
       },
     ]);
   }

@@ -23,7 +23,7 @@ Sets a named Texture parameter on a Material Object, loading the Texture first.
 
 ## Notes
 
-- It sets a [**Texture Parameter**](../material/texture-parameter.md) or a [**Cube Texture Parameter**](../material/cube-texture-parameter.md), which takes cube Textures only.
+- It sets a [**Texture Parameter**](../material/texture-parameter.md) or a [**Cube Texture Parameter**](../material/cube-texture-parameter.md), which takes cube Textures only. A Texture of the other kind is refused with a script error: the graph ends there, and the parameter keeps the Texture it has.
 - Waits until the Texture is ready before applying it. An empty **Value** clears the parameter.
 - Setting the same parameter of the same Material Object again while it waits replaces it: the new Texture counts. The graph that waited ends there, with the loop around it and, when it waited in a function, what called that.
 - Only this Material Object changes; the Material asset and other meshes that use it keep their values.

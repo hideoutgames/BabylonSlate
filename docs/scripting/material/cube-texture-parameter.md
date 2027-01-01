@@ -26,5 +26,5 @@ In Unreal Engine this is a Texture Object Parameter with a cube texture. Use it 
 
 - Connect it to the **Texture** input of [**Cube Texture Sample**](cube-texture-sample.md). Cube wires and Texture wires do not fit each other.
 - Without a cube Texture it is white in every direction.
-- A [Material Instance](../../assets/material-instance.md) picks another cube Texture for it. In a Node Graph, use [**Set Material Texture Parameter**](../class/set-material-texture-parameter.md), the same node as for a Texture Parameter. It takes cube Textures only: with any other Texture the material keeps the one it has.
+- A [Material Instance](../../assets/material-instance.md) picks another cube Texture for it. In a Node Graph, use [**Set Material Texture Parameter**](../class/set-material-texture-parameter.md), the same node as for a Texture Parameter. It takes cube Textures only: any other Texture is refused with a script error, and the material keeps the one it has.
 - To use it inside a [Material Function](../../assets/material-function.md), give the function an input of the type **Cube Texture**.
