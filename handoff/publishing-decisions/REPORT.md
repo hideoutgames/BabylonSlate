@@ -9,6 +9,24 @@ Branch `agent/publishing-decisions-s14b`, cut from `6ea34c0b7e`, with `main` (`f
 | `9167788e7b` | Packaging asks about unsaved changes: **Save & Package** or **Cancel** |
 | `674f9dfc2b` | A Preview Build that loses its graphics while the Startup Scene loads starts again once |
 
+## Second follow-ups
+
+Branch `agent/publishing-followups-s15e`, cut from `78b6dc657c`. Head: `2cb33fc5c5`. Each commit but the last has a test that failed first.
+
+| Commit | Point | What it does |
+| --- | --- | --- |
+| `33b8a4603f` | N1 | What is typed or pressed while the restarted page loads is held, then given to it |
+| `aa33a3b763` | N2 | The console and the Profiler say that a cut recording is lost |
+| `93d245bdac` | N3 | Packaging with unsaved changes works while Play is stopped at a breakpoint |
+| `2cb33fc5c5` | Spec | The Stop test waits with the usual limit |
+
+- **N1.** Console lines, a Stats press and a trace wait without a time limit of their own. The ten seconds count from when the page gets them. A Stop drops them.
+- **N2.** It only tells: "The game started again, so the recording was lost. Record again once it runs." What was recorded is in the page that is gone, so keeping it would mean sending it over during the recording. A cut frame capture or trace is named too.
+- **N3.** Packaging now asks the same question Save All does: whether files can be written. So a Simulation still refuses with its reason, and so does anything else that holds the files, now with its reason too.
+- **Spec.** The usual limit is 5 s, and the old fault left the preview for 4 s in that case, so this spec alone would no longer catch it. The unit test does: it expects the preview to be gone at once.
+
+Checks at `2cb33fc5c5`: unit tests 175 files, 2,909 passed; tooling 315 passed; browser specs 4 files, 11 passed (lost graphics, the packaging question, Play's console, Profiler); types and hygiene clean.
+
 ## Follow-ups
 
 | Commit | Point | What it does |
