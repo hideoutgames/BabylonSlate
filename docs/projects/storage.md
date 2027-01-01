@@ -4,7 +4,7 @@ Each platform keeps projects in the app's own storage by default. In the apps, y
 
 ## Default storage
 
-The Project Browser status bar names the default location for your platform.
+The line under the Project Browser's title names the default location for your platform, after the number of projects.
 
 | Platform | Location | Notes |
 | --- | --- | --- |
