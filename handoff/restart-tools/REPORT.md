@@ -29,6 +29,26 @@ Branch `agent/restart-tools-s14e`, cut from `main` (`f78f036949`). Head: `381cd1
 
 **S2.** The test compiles the same two tools in the other order and expects no button.
 
+## Follow-ups
+
+Branch `agent/restart-tools-followups-s15k`, cut from `381cd19c26`. Head: `7afba989d8`. F1 to F3 each have a test that failed first.
+
+| Commit | Point | What it does |
+| --- | --- | --- |
+| `5af71bb426` | F1 | A graph tool with errors in its Compiler Results counts as one that does not compile |
+| `d5919eb812` | F2 | One restart at a time |
+| `8969865b83` | F3 | The hint stands under the label; the component catalog describes it |
+| `6540bbd115` | B1's test | Also covers a closed Code parent and a Code library |
+| `7afba989d8` | Page | Says in one place which listed classes do not start |
+
+- **F1.** The graphs go through the same check that fills **Compiler Results**. It runs when tools start, not each time an edit is looked at, so an edit costs what it did.
+- **Look at:** the check also runs when the project opens, as it does for Code. So a listed graph tool with errors, which started until now, no longer starts, and the Output Log gives its errors. The Feature Test's own tool passes the check; a test holds that.
+- **F2.** A second press does nothing and says so to its caller. The test calls the restart twice at once, as **More Actions** can.
+- **F3.** The Play button's tooltip already has a form with two lines; the hint uses it now. The catalog describes `hint` and that form.
+- **B1's test** passes for all three, so there was no further fault.
+
+Checks at `7afba989d8`: unit tests 21 files, 637 passed; tooling 315 passed; browser specs 4 files, 16 passed, 1 skipped (toolbar overflow, Simulation, plugins, Code asset); types, ESLint, hygiene and docs build clean.
+
 ## Checks
 
 All at `4f4a98fe31`; the one commit after it changes a sentence in the reference.

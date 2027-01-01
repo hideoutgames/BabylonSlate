@@ -9,6 +9,12 @@ Branch `agent/publishing-decisions-s14b`, cut from `6ea34c0b7e`, with `main` (`f
 | `9167788e7b` | Packaging asks about unsaved changes: **Save & Package** or **Cancel** |
 | `674f9dfc2b` | A Preview Build that loses its graphics while the Startup Scene loads starts again once |
 
+## When the restarted page does not start
+
+`71e19256ac` on `agent/publishing-followups-s15e` (its head now). The error ends the restarting state. A held console line is answered with "The game did not start again:" and the error, a held trace shows the same in the Profiler, and Stats goes back to off. The console then takes the next line. The test failed first.
+
+Checks at `71e19256ac`: the 5 test files of the change, 72 passed; the lost graphics spec, 8 passed; types and hygiene clean.
+
 ## Second follow-ups
 
 Branch `agent/publishing-followups-s15e`, cut from `78b6dc657c`. Head: `2cb33fc5c5`. Each commit but the last has a test that failed first.
