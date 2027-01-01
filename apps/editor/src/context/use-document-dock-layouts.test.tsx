@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { createDockview, DockviewReact, type DockviewApi, type IDockviewPanelProps } from "dockview-react";
 import { createDefaultScene } from "@haptic/core";
@@ -77,6 +77,32 @@ describe("Focus layout", () => {
     expect(lifecycle.sort()).toEqual(["mount scene-details", "mount scene-outliner"]);
     expect(dock().getPanel("viewport")).toBe(viewportPanel);
     expect(screen.getByTestId("window:viewport")).toBe(viewportElement);
+  });
+});
+
+describe("an arrangement that layout.json has not got yet", () => {
+  it("is reported as it changes, and is a window's size, place, and tab in front, but not which window has the focus", async () => {
+    const { dock, documentService, layouts } = await mountSceneDock(), activity: string[] = [];
+    const written = () => { layouts().captureAllLayouts(); documentService.markLayoutWritten(documentService.buildLayouts()); };
+    const unwritten = () => { layouts().captureAllLayouts(); return documentService.layoutUnwritten(); };
+    written();
+    expect(unwritten()).toBe(false);
+    onTestFinished(documentService.onLayoutActivity((change) => activity.push(change)));
+    act(() => dock().getPanel("scene-outliner")!.group.api.setSize({ width: 333 }));
+    await vi.waitFor(() => expect(activity).toContain("changed"));
+    expect(unwritten()).toBe(true);
+    written();
+    act(() => dock().getPanel("scene-details")!.api.setActive());
+    act(() => dock().getPanel("viewport")!.api.setActive());
+    expect(unwritten()).toBe(false);
+    act(() => { dock().addPanel({ id: "output-log", component: "window", title: "Output Log", position: { referencePanel: "viewport", direction: "within" } }); });
+    expect(unwritten()).toBe(true);
+    written();
+    act(() => dock().getPanel("viewport")!.api.setActive());
+    expect(unwritten()).toBe(true);
+    written();
+    act(() => dock().getPanel("output-log")!.api.close());
+    expect(unwritten()).toBe(true);
   });
 });
 

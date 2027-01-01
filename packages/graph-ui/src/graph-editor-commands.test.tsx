@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DocumentationContext,
+  KEY_SEQUENCE_TIMEOUT_MS,
   type DocumentationHost,
   type DocumentationTarget,
   type OpenDocumentationOptions,
@@ -358,6 +359,85 @@ describe("graph keyboard shortcuts", () => {
     expect(browserKeepsKey({ key: "Backspace", code: "Backspace", ctrlKey: true })).toBe(false);
     expect(onSelectionCommand).toHaveBeenLastCalledWith("delete", ["log-a"]);
     expect(lastGraph(onChange).nodes.map((node) => node.id)).not.toContain("log-a");
+  });
+});
+
+describe("two-step and held graph keys", () => {
+  const cut = { key: "x", code: "KeyX", altKey: true };
+  const twoSteps = { ...DEFAULT_GRAPH_KEYBINDS, duplicate: ["Mod+K Mod+D"], delete: ["Mod+K Delete", "Backspace"] };
+  const graph = (onChange: () => void, extra: Partial<Parameters<typeof GraphEditor>[0]> = {}) => (
+    <GraphKeybindsContext.Provider value={twoSteps}>
+      <GraphEditor initialGraph={wiredGraph()} onChange={onChange} {...extra} />
+    </GraphKeybindsContext.Provider>
+  );
+
+  it("runs a command from a shortcut of two steps, and takes a step that does not go on as a fresh press", () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    const { container } = render(graph(onChange));
+    // Nothing engaged: the first step belongs to no graph.
+    expect(browserKeepsKey(ctrl("K"))).toBe(true);
+    engage();
+    fireEvent.click(nodeEl(container, "log-d"));
+    expect(browserKeepsKey(ctrl("K"))).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    // The modifier let go and pressed again is no step.
+    browserKeepsKey({ key: "Control", code: "ControlLeft", ctrlKey: true });
+    expect(browserKeepsKey(ctrl("D"))).toBe(false);
+    expect(lastGraph(onChange).nodes).toHaveLength(5);
+
+    // A step that comes too late, and one that continues nothing.
+    onChange.mockClear();
+    expect(browserKeepsKey(ctrl("K"))).toBe(false);
+    vi.advanceTimersByTime(KEY_SEQUENCE_TIMEOUT_MS);
+    expect(browserKeepsKey(ctrl("D"))).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(browserKeepsKey(ctrl("K"))).toBe(false);
+    expect(browserKeepsKey(key("Backspace"))).toBe(false);
+    expect(lastGraph(onChange).nodes).toHaveLength(4);
+    onChange.mockClear();
+    expect(browserKeepsKey(key("Delete"))).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("drops a first step when the window loses the focus", () => {
+    const onChange = vi.fn(), { container } = render(graph(onChange));
+    engage();
+    fireEvent.click(nodeEl(container, "log-d"));
+    expect(browserKeepsKey(ctrl("K"))).toBe(false);
+    fireEvent.blur(window);
+    expect(browserKeepsKey(ctrl("D"))).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves both steps of a shortcut a read-only canvas does not take", () => {
+    render(graph(vi.fn(), { readOnly: true }));
+    engage();
+    expect(browserKeepsKey(ctrl("K"))).toBe(true);
+    expect(browserKeepsKey(ctrl("D"))).toBe(true);
+  });
+
+  it("runs a held key's command once and keeps the browser's own action from its repeats", () => {
+    const onChange = vi.fn();
+    const { container } = render(<GraphEditor initialGraph={wiredGraph()} onChange={onChange} />);
+    engage();
+    fireEvent.click(nodeEl(container, "log-d"));
+    expect(fireEvent.keyDown(document.body, ctrl("D"))).toBe(false);
+    for (let index = 0; index < 3; index += 1) expect(fireEvent.keyDown(document.body, { ...ctrl("D"), repeat: true })).toBe(false);
+    fireEvent.keyUp(document.body, ctrl("D"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lastGraph(onChange).nodes).toHaveLength(5);
+    // Cut Links would go on and off under a held key.
+    const cutLinks = () => screen.getByTestId("graph-cut-links").getAttribute("aria-pressed");
+    fireEvent.keyDown(document.body, cut);
+    expect(cutLinks()).toBe("true");
+    fireEvent.keyDown(document.body, { ...cut, repeat: true });
+    expect(cutLinks()).toBe("true");
+    fireEvent.keyUp(document.body, cut);
+    // The mode is every graph's, so off again for the next test.
+    fireEvent.keyDown(document.body, cut);
+    expect(cutLinks()).toBe("false");
+    fireEvent.keyUp(document.body, cut);
   });
 });
 

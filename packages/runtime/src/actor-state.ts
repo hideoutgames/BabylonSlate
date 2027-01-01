@@ -5,7 +5,7 @@ import {
 } from "@haptic/object-model";
 import { actorDisplayName, composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
 import type { PhysicsPose } from "./physics-interpolation";
-import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
+import { typedValuesFromSaved, typedValuesToSaved, withoutOtherClasses, type SavedValueSchemas } from "./save-game-typed-values";
 
 export interface SavedActor {
   id: string;
@@ -55,25 +55,25 @@ export function placedName({ name, classId }: Pick<SerializedActor, "name" | "cl
 }
 
 export const reserved = new Set(["__proto__", "prototype", "constructor"]);
-/**
- * `value` with each reference to an actor or component that is not in `targets`, or that `takes` refuses, as null; the
- * same object when it has none.
- */
-function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>, takes: (object: EngineObject) => boolean = () => true): SaveGameValue {
+/** What a saved reference names in `targets`; undefined when that is gone. */
+function referenced(reference: Record<string, unknown>, targets: ReadonlyMap<string, Actor>): Actor | ActorComponent | undefined {
+  const actor = typeof reference.actor === "string" ? targets.get(reference.actor) : undefined;
+  if (!actor || actor.destroyed) return undefined;
+  return reference.$saveReference === "component" && typeof reference.component === "string" ? findComponent(actor, reference.component) : actor;
+}
+/** `value` with each reference to an actor or component that is not in `targets` as null; the same object when it has none. */
+function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>): SaveGameValue {
   if (Array.isArray(value)) {
-    const kept = value.map((item) => withoutGone(item, targets, takes));
+    const kept = value.map((item) => withoutGone(item, targets));
     return kept.some((item, index) => item !== value[index]) ? kept : value;
   }
   if (!record(value)) return value;
   if ((value.$saveReference === "actor" || value.$saveReference === "component") && typeof value.actor === "string") {
-    const actor = targets.get(value.actor);
-    if (!actor || actor.destroyed) return null;
-    const object = value.$saveReference === "component" && typeof value.component === "string" ? findComponent(actor, value.component) : actor;
-    return object && takes(object) ? value : null;
+    return referenced(value, targets) ? value : null;
   }
   let kept: Record<string, SaveGameValue> | null = null;
   for (const [key, child] of Object.entries(value)) {
-    const next = withoutGone(child as SaveGameValue, targets, takes);
+    const next = withoutGone(child as SaveGameValue, targets);
     if (next !== child) (kept ??= { ...value } as Record<string, SaveGameValue>)[key] = next;
   }
   return kept ?? value;
@@ -109,6 +109,10 @@ function typeLabel(def: VariableDef): string {
 function componentId(component: ActorComponent): string { return component.sourceId ?? component.guid; }
 export function findComponent(actor: Actor, id: string): ActorComponent | undefined {
   return actor.components.find((component) => !component.destroyed && componentId(component) === id);
+}
+function sameTransform(a: Transform, b: Transform): boolean {
+  const same = <T extends object>(one: T, other: T) => (Object.keys(one) as Array<keyof T>).every((axis) => Object.is(one[axis], other[axis]));
+  return same(a.position, b.position) && same(a.rotation, b.rotation) && same(a.scale, b.scale);
 }
 export function validTransform(value: unknown): value is Transform {
   if (!record(value)) return false;
@@ -253,12 +257,15 @@ export class ActorState {
    * empty, and without its parent it stands where it stood, as far as the save knows where that parent was.
    */
   releaseGone(saved: SavedActor, plan: StagedActor, targets: ReadonlyMap<string, Actor>, rows: ReadonlyMap<string, SavedActor>, problems: string[]): void {
+    const { classRegistry } = this.host.world;
     const release = (label: string, staged: StagedValues, values: Record<string, SaveGameValue>) => {
       for (const entry of staged.values) {
-        // What its Class names, which the actor may no longer be. A Map's keys and a Structure's fields have types of their own.
-        const named = entry[2]?.container === "map" ? undefined : entry[2]?.typeClassId, { classRegistry } = this.host.world;
-        const kept = withoutGone(entry[1], targets, named && entry[2]?.type === "object" && classRegistry.has(named)
-          ? (object) => classRegistry.isA(object.classId, named) : undefined);
+        let kept = withoutGone(entry[1], targets);
+        // An actor may be of another Class now than the variable, or a field of its Structure, names.
+        if (entry[2]) kept = withoutOtherClasses(variableSlot(entry[2]), kept, this.savedValueSchemas().game?.structs ?? {}, (reference, classId) => {
+          const object = reference.$saveReference === "map" ? undefined : referenced(reference, targets);
+          return !object || classRegistry.isA(object.classId, classId);
+        });
         if (kept === entry[1]) continue;
         entry[1] = kept;
         problems.push(`${label}'s ${classVariableNameOf(entry[0]) ?? entry[0]} named an actor or component the Scene no longer has; it is empty there.`);
@@ -389,7 +396,8 @@ export class ActorState {
     for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
     for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
     for (const [id, values] of plan.components) {
-      const component = findComponent(actor, id)!;
+      const component = findComponent(actor, id);
+      if (!component) continue;
       const writes = [...values.values.map(([name, value]) => [name, this.decode(value, targets)] as const),
         ...values.defaults.map(([name, def]) => [name, hydrateClassVariableValue(def)] as const)];
       for (const [name, decoded] of writes) {
@@ -397,6 +405,17 @@ export class ActorState {
         component.setVariable(name, decoded);
       }
     }
+  }
+
+  /**
+   * `write` once more, after scripts ran: a reference to what they destroyed is empty, and without its parent the actor
+   * stays where it is. Returns whether the actor moved by it.
+   */
+  writeAgain(saved: SavedActor, plan: StagedActor, actor: Actor, targets: Map<string, Actor>, changed: Array<readonly [ActorComponent, string]>, reparented: Set<Actor>): boolean {
+    const before = actor.transform, held = !saved.parent || targets.get(saved.parent)?.destroyed === false;
+    const kept = ({ values, defaults }: StagedValues): StagedValues => ({ values: values.map(([name, value, def]) => [name, withoutGone(value, targets), def]), defaults });
+    this.write(held ? saved : { ...saved, transform: undefined, parent: undefined }, { ...kept(plan), components: plan.components.map(([id, values]) => [id, kept(values)]) }, actor, targets, changed, reparented);
+    return !sameTransform(before, actor.transform);
   }
 
   /** What `actor` holds now; the function puts it back. */

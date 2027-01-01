@@ -9,7 +9,7 @@ import {
   SearchDialog,
   type SearchDialogItem,
 } from "./search-dialog";
-import { classSearchItem } from "./class-search-item";
+import { classSearchItems } from "./class-search-item";
 import { useAssetCreate, type ClassCreateOptions } from "./asset-create-context";
 import { usePickerCreate } from "./use-picker-create";
 
@@ -18,10 +18,12 @@ export interface ClassPickerEntry {
   name: string;
   description?: string;
   group?: string;
-  /** The class id, for a class shown by another name (`2D Text`): its second line, which the search also finds. */
+  /** The class id, for a class shown by another name (`2D Text`): in the tooltip, and found by the search. */
   classId?: string;
-  /** Extra text the search finds but never shows, such as an id's words (`2D Text Actor`). */
-  keywords?: string;
+  /** Shows `classId` as the second line too: a component. */
+  idLine?: boolean;
+  /** A project Class's file as the editor shows it (`Content/Enemies/Enemy.class.hasset`): its folder follows the name where another entry of the list has the same one. */
+  path?: string;
   /** Most-specific first; project classes resolve their engine-base glyph from it. */
   ancestry?: readonly string[];
 }
@@ -76,10 +78,10 @@ export function ClassPicker({
     onPicked: api?.openCreated,
   });
   const items = useMemo<SearchDialogItem[]>(() => {
-    const rows: SearchDialogItem[] = classes.map((entry) => ({
+    const rows: SearchDialogItem[] = classSearchItems(classes).map((item, index) => ({
       description: "Class",
-      ...classSearchItem(entry),
-      group: [entry.group, entry.description].filter(Boolean).join(" "),
+      ...item,
+      group: [classes[index]!.group, classes[index]!.description].filter(Boolean).join(" "),
     }));
     const baseName = classes.find((entry) => entry.id === base)?.name ?? base;
     const createRows: SearchDialogItem[] = createClass

@@ -62,6 +62,7 @@ export {
   CODE_COMPONENT_CLASSES,
   CODE_ENGINE_CLASSES,
   codeEngineClassName,
+  codeBaseBeginsOnLoad,
   codeBaseTicksOnPause,
   codeMemberBasesOf,
   codeReferenceBasesOf,

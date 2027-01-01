@@ -13,7 +13,7 @@ export interface EngineSessionOptions {
   /** A graphics context requires a fresh constructor canvas. */
   createCanvas(): HTMLCanvasElement;
   releaseCanvas(canvas: HTMLCanvasElement): void;
-  decoders?: Pick<CreateEngineOptions, "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath">;
+  decoders?: Pick<CreateEngineOptions, "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath" | "areaLightsBasePath">;
   /** Views of this Engine may show its canvas directly while one is on screen (the editor's project Engine, the player's); absent: they copy. */
   presentViewsDirectly?: boolean;
   /** The project's Large World Rendering (`largeWorldEngineOptions`), fixed for the Engine's life; absent: off. */

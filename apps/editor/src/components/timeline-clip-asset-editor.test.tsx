@@ -28,6 +28,8 @@ const assets = [
   { path: "assets/Story.timeline.hasset", header: { type: "Timeline", guid: "story", name: "Story" } },
   { path: "assets/Hall.timeline.hasset", header: { type: "Timeline", guid: "hall", name: "Hall" } },
   { path: "assets/Door.class.hasset", header: { type: "Class", guid: "door", name: "Door", parentClass: "Actor" } },
+  { path: "assets/Enemy.class.hasset", header: { type: "Class", guid: "enemy", name: "Enemy", parentClass: "Actor" } },
+  { path: "assets/Forest/Enemy_2.class.hasset", header: { type: "Class", guid: "enemy-2", name: "Enemy", parentClass: "Actor" } },
   { path: "assets/Door.model.hasset", header: { type: "Model", guid: "door-model", name: "Door Model" } },
 ];
 const DOC = "timeline-clip-3d:assets/Swing.timelineclip3d.hasset";
@@ -169,6 +171,19 @@ describe("Timeline Clip asset proxies", () => {
     choose("Model");
     expect(last().editorPreview!.proxies[proxyId]).toMatchObject({ representation: "model", assets: { model: "door-model" } });
     expect(within(screen.getByTestId("timeline-clip-inspector-preview")).getByTestId("property-timeline-proxy-asset").textContent).toContain("Door Model");
+  }, 30_000);
+
+  it("tells Classes of one name apart by their folders, and names a new proxy by the Class's name alone", () => {
+    renderBoth();
+    fireEvent.click(screen.getByTestId("timeline-proxies-add"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Actor Proxy…" }));
+    const row = (classId: string) => within(screen.getByTestId("timeline-proxy-class-dialog")).getByTestId(`timeline-proxy-class-${classId}`);
+    expect(["Enemy", "Enemy_2", "Door"].map((classId) => [row(classId).textContent, row(classId).title])).toEqual([
+      ["Enemy (Content)", "Enemy (Enemy)"], ["Enemy (Content/Forest)", "Enemy (Enemy_2)"], ["Door", ""],
+    ]);
+    fireEvent.click(row("Enemy_2"));
+    fireEvent.click(screen.getByTestId("timeline-proxy-class-dialog-confirm"));
+    expect(last().proxies).toEqual([expect.objectContaining({ name: "Enemy", classId: "Enemy_2" })]);
   }, 30_000);
 
   it("names a new proxy from the dialog's Name field, numbered when another proxy has it", () => {

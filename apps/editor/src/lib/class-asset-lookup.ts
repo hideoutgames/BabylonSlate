@@ -113,6 +113,22 @@ export function codeClassNameFromAsset(asset: ClassAssetRef): string {
   return typeof saved === "string" && saved ? saved : codeClassNameOfId(classIdFromClassAsset(asset));
 }
 
+/** Each Class or Code asset's name by its class id (the first file of a shared id wins), or undefined for an engine class. Gathered at the first one asked for. */
+export function classAssetLabels(assets: ReadonlyArray<ClassAssetRef>): (classId: string) => string | undefined {
+  let names: Map<string, string> | undefined;
+  return (classId) => {
+    if (!names) {
+      names = new Map();
+      for (const asset of assets) {
+        if (!isClassAssetType(asset.header.type)) continue;
+        const id = classIdFromClassAsset(asset);
+        if (!names.has(id)) names.set(id, asset.header.name);
+      }
+    }
+    return names.get(classId);
+  };
+}
+
 /** Each Class or Code asset's guid by its class id (the first file of a shared id wins), for rows that open the Class. */
 export function classAssetGuidLookup(assets: ReadonlyArray<ClassAssetRef>): (classId: string) => string | undefined {
   const byId = new Map<string, string>();

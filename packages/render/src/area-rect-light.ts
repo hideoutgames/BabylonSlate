@@ -6,6 +6,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import { type AreaRectLightBinding } from "@haptic/core";
 import { retainAreaLightLookup } from "./area-light-resources";
+import { requestAreaLightTable } from "./area-light-table";
 import { setAuthoredLightEnabled } from "./light-policy";
 import type { MeshAssetContext } from "./mesh-assets";
 import { areaEmissionResourceKey } from "./area-emission-resource";
@@ -13,6 +14,11 @@ import { setRectLightEmission } from "./area-emission-array";
 
 /** 9.40 adds this key without rebuilding when an existing light slot changes type. */
 export class OwnedRectAreaLight extends RectAreaLight {
+  constructor(...args: ConstructorParameters<typeof RectAreaLight>) {
+    super(...args);
+    requestAreaLightTable();
+  }
+
   override prepareLightSpecificDefines(defines: MaterialDefines, index: number): void {
     const added = !Object.hasOwn(defines, `RECTAREALIGHTEMISSIONTEXTURE${index}`);
     super.prepareLightSpecificDefines(defines, index);

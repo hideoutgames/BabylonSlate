@@ -18,7 +18,7 @@ import {
   type SceneActorHooks,
   type World,
 } from "@haptic/object-model";
-import { parseColliderProperties, type PhysicsWorldKind } from "@haptic/physics";
+import { otherWorldShape, parseColliderProperties, type PhysicsWorldKind } from "@haptic/physics";
 import { actorDisplayName, actorLabel, breakParentCycles } from "./actor-world-transform";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
@@ -349,6 +349,7 @@ export class ActorRealization {
     actor.tickEnabled = resolved.eventTick;
     actor.tickInterval = resolved.tickInterval;
     actor.tickOnPause = resolved.tickOnPause;
+    actor.beginPlayOnLoad = resolved.beginPlayOnLoad;
   }
 
   /**
@@ -387,8 +388,11 @@ export class ActorRealization {
       const shape = component.getVariable("shape");
       const kind = shape && typeof shape === "object" ? (shape as { kind?: unknown }).kind : undefined;
       if (kind === "convex" || kind === "mesh" || kind === "polygon" || kind === "chain") continue;
+      const world = actor.sceneLayerId ? "2d" : this.host.physicsKind();
+      // Physics leaves one of the other world out and says so (`PhysicsColliderSets`).
+      if (otherWorldShape(shape, world)) continue;
       try {
-        parseColliderProperties({ shape }, actor.sceneLayerId ? "2d" : this.host.physicsKind());
+        parseColliderProperties({ shape }, world);
       } catch (error) {
         throw new Error(`${componentLabel(component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }

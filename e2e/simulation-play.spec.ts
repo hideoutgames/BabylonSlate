@@ -50,7 +50,7 @@ async function savedSceneBytes(page: Page) {
 }
 
 /** Only launch uses the temporary test entry. Every subsequent action uses editor chrome. */
-async function startSimulation(page: Page) {
+async function startSimulation(page: Page, { keeps = false } = {}) {
   const previous = await state(page);
   await page.evaluate(() => (globalThis as TestHost).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
@@ -66,7 +66,7 @@ async function startSimulation(page: Page) {
   expect(gameCanvas!.y).toBeGreaterThanOrEqual(viewport!.y - 1);
   expect(gameCanvas!.x + gameCanvas!.width).toBeLessThanOrEqual(viewport!.x + viewport!.width + 1);
   expect(gameCanvas!.y + gameCanvas!.height).toBeLessThanOrEqual(viewport!.y + viewport!.height + 1);
-  await expect(page.getByTestId("simulation-session-stop")).toHaveAccessibleName("Stop Simulation and Discard Changes");
+  await expect(page.getByTestId("simulation-session-stop")).toHaveAccessibleName(`Stop Simulation and ${keeps ? "Keep" : "Discard"} Changes`);
   await expect.poll(() => state(page)).toMatchObject({ generation: previous.generation + 1, mode: "simulate", lifecycle: "running", quarantined: false });
   await expect.poll(() => tick(page), { timeout: 30_000 }).toBeGreaterThan(2);
   // A Simulation runs inside the editor, which keeps working.
@@ -191,6 +191,32 @@ test("Simulation discard preserves unsaved authoring content and the existing Un
   await expect.poll(() => content(page)).toEqual(before);
   expect((await readSaveAllDiagnostics(page)).dirty).toEqual(dirtyBefore);
   await evidence(page, testInfo, { dirtyBefore, savedSceneUnchanged: true, priorUndoRedoPreserved: true });
+});
+
+test("Keep Simulation Changes brings what the game did back into the Scene as one Undo step", async ({ page }) => {
+  test.setTimeout(150_000);
+  await openTestProject(page);
+  await openMainScene(page);
+  await setPreviewScene(page, previewPhysicsScene());
+  await page.getByTestId("settings-menu").click();
+  await page.getByTestId("engine-settings").click();
+  await page.getByTestId("engine-settings-modal-category-debugger").click();
+  await page.getByRole("switch", { name: "Keep Simulation Changes" }).click();
+  await page.keyboard.press("Escape");
+  const before = await content(page);
+  await startSimulation(page, { keeps: true });
+  await expect.poll(() => tick(page), { timeout: 30_000 }).toBeGreaterThan(30);
+  // The capture comes from the editor's own game worker, which a game does not have.
+  expect(await page.evaluate(() => (globalThis as TestHost).__hapticPlayTest.runtimeMode())).toBe("worker");
+  await stopSimulation(page);
+  const kept = await content(page);
+  const moved = kept!.actors.filter((actor) => {
+    const authored = before!.actors.find((entry) => entry.id === actor.id)!;
+    return Math.abs(actor.transform.position[1] - authored.transform.position[1]) > 1;
+  });
+  expect(moved.length).toBeGreaterThan(0);
+  await page.getByTestId("undo-document").click();
+  await expect.poll(() => content(page)).toEqual(before);
 });
 
 test("Simulation keeps the editor's viewport, paused, and Stop shows it again without reloading it", async ({ page }) => {

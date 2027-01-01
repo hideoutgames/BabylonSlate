@@ -411,6 +411,8 @@ export class Actor extends EngineObject {
   tickEnabled = true;
   /** Keeps the actor and its components ticking while the game is paused (`World.gamePaused`). */
   tickOnPause = false;
+  /** Begin Play on Load of its Class: whether it runs Event Begin Play when Load Game makes it. */
+  beginPlayOnLoad = true;
   /**
    * Seconds of game time between Event Ticks, from Actor Defaults at spawn (the Simulation Inspector may change it
    * live); 0 runs Event Tick every frame. Input events and components ignore it.

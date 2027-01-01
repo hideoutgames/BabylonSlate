@@ -11,6 +11,8 @@ Each scene simulates one physics world. Select nothing in the scene to show **Sc
 | Physics World | **3D (Havok)** or **2D (Rapier)**. New scenes follow their 3D or 2D viewport. |
 | Gravity | World gravity in units per second squared. Default 0, -981, 0 (9.81 m/s² down). |
 
+A script can change the scene's **Gravity** while the game runs. Every Dynamic body wakes then, also one that lay still, except with a **Gravity Scale** of 0; setting the value it already has wakes nothing.
+
 A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide with bodies in the scene.
 
 ## Physics steps and frames

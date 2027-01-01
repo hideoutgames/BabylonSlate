@@ -1,5 +1,5 @@
 import { multiplyQuatsRaw, rotateVectorByUnitRawInto } from "@haptic/core";
-import type { ColliderShape, Quat, Vec3 } from "./types";
+import type { BodyColliderShape, ColliderShape, Quat, Vec3 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 
 export type ColliderLocalTransform = {
@@ -58,7 +58,7 @@ export class ColliderShearError extends Error {
   }
 }
 
-const PLANAR_KINDS: ReadonlySet<ColliderShape["kind"]> = new Set(["box2d", "circle", "capsule2d", "polygon", "chain"]);
+const PLANAR_KINDS: ReadonlySet<BodyColliderShape["kind"]> = new Set(["box2d", "circle", "capsule2d", "polygon", "chain", "inside"]);
 /** The rotated axes `checkColliderLocal` writes, scaled by the parent: x, y, z of each in turn. */
 const axesScratch = new Float64Array(9);
 
@@ -72,7 +72,7 @@ export function isFlatScale(scale: number): boolean {
 }
 
 /** Whether a collider of `kind` keeps a volume under `scale`: flat on an axis it uses it has none, and is left out. */
-export function colliderHasVolume(kind: ColliderShape["kind"], scale: Vec3): boolean {
+export function colliderHasVolume(kind: BodyColliderShape["kind"], scale: Vec3): boolean {
   return !isFlatScale(scale.x) && !isFlatScale(scale.y) && (!isFlatScale(scale.z) || PLANAR_KINDS.has(kind));
 }
 
@@ -84,7 +84,7 @@ export function colliderHasVolume(kind: ColliderShape["kind"], scale: Vec3): boo
  * Allocation-free: physics validates every parented actor each step.
  */
 function checkColliderLocal(
-  kind: ColliderShape["kind"],
+  kind: BodyColliderShape["kind"],
   local: ColliderLocalTransform,
   actorScale: Vec3,
   axes: Float64Array,
@@ -145,7 +145,7 @@ function checkColliderLocal(
  * pose like any other, whose colliders are left out (`colliderHasVolume`).
  */
 export function assertColliderLocalPose(
-  kind: ColliderShape["kind"],
+  kind: BodyColliderShape["kind"],
   local: ColliderLocalTransform,
   actorScale: Vec3,
 ): void {
@@ -154,7 +154,7 @@ export function assertColliderLocalPose(
 
 /** Fixed-size TRS decomposition, independent of collision vertex data. */
 export function colliderLocalPose(
-  kind: ColliderShape["kind"],
+  kind: BodyColliderShape["kind"],
   local: ColliderLocalTransform,
   actorScale: Vec3,
 ): { scale: Vec3; translation: Vec3; rotation: Quat } {
@@ -257,10 +257,12 @@ function quaternionFromBasis(x: Vec3, y: Vec3, z: Vec3): Quat {
     .rotation;
 }
 
+export function scaleColliderShape(shape: ColliderShape, scale: Vec3): ColliderShape;
+export function scaleColliderShape(shape: BodyColliderShape, scale: Vec3): BodyColliderShape;
 export function scaleColliderShape(
-  shape: ColliderShape,
+  shape: BodyColliderShape,
   scale: Vec3,
-): ColliderShape {
+): BodyColliderShape {
   const sx = Math.abs(scale.x);
   const sy = Math.abs(scale.y);
   const sz = Math.abs(scale.z);
@@ -323,6 +325,16 @@ export function scaleColliderShape(
         })),
         loop: shape.loop,
       };
+    case "inside": {
+      const { x, y } = scale;
+      return {
+        kind: "inside",
+        // A mirrored rectangle swaps its sides.
+        rects: shape.rects.map((_, at, rects) => at % 2 === 0
+          ? rects[x < 0 ? at ^ 2 : at]! * x
+          : rects[y < 0 ? at ^ 2 : at]! * y),
+      };
+    }
     case "convex":
       return {
         kind: "convex",

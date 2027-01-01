@@ -282,6 +282,7 @@ describe("project schema", () => {
     expect(resolveActorDefaults([]).tickOnPause).toBe(false);
     expect(resolveActorDefaults([{ generateHitEvents: false }, { tickOnPause: true }]).tickOnPause).toBe(true);
     expect(resolveActorDefaults([{ tickOnPause: false }, { tickOnPause: true }]).tickOnPause).toBe(false);
+    expect([[], [{ beginPlayOnLoad: false }], [{}, { beginPlayOnLoad: false }], [{ beginPlayOnLoad: true }, { beginPlayOnLoad: false }]].map((chain) => resolveActorDefaults(chain).beginPlayOnLoad)).toEqual([true, false, false, true]);
     expect(resolveGameInstanceDefaults([]).tickOnPause).toBe(false);
     expect(resolveGameInstanceDefaults([undefined, { tickOnPause: true }]).tickOnPause).toBe(true);
     expect(resolveGameInstanceDefaults([{ tickOnPause: false }, { tickOnPause: true }]).tickOnPause).toBe(false);

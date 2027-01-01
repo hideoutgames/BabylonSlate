@@ -625,6 +625,8 @@ export type ActorDefaults = {
   tickInterval?: number;
   /** Keep ticking while a script has paused the game (Set Game Paused). */
   tickOnPause?: boolean;
+  /** Begin Play on Load: run Event Begin Play on an actor that Load Game makes, before its saved values are put back. */
+  beginPlayOnLoad?: boolean;
   /**
    * Root Scale: X/Y/Z multipliers baked into the Class's top-level components in every template (placed and
    * spawned copies), never the actor's own Scale. Omitted when it equals what the Class inherits (the nearest
@@ -668,6 +670,7 @@ export type ResolvedActorDefaults = {
   /** Seconds between Event Ticks; 0 ticks every step. */
   tickInterval: number;
   tickOnPause: boolean;
+  beginPlayOnLoad: boolean;
 };
 
 /** Game Instance class defaults. Omitted flags inherit from the parent Class. */
@@ -701,6 +704,7 @@ export function resolveActorDefaults(
   let eventTick: boolean | undefined;
   let tickInterval: number | undefined;
   let tickOnPause: boolean | undefined;
+  let beginPlayOnLoad: boolean | undefined;
   for (const defaults of chain) {
     if (!defaults) continue;
     if (generateHitEvents === undefined && typeof defaults.generateHitEvents === "boolean") {
@@ -716,6 +720,9 @@ export function resolveActorDefaults(
     if (tickOnPause === undefined && typeof defaults.tickOnPause === "boolean") {
       tickOnPause = defaults.tickOnPause;
     }
+    if (beginPlayOnLoad === undefined && typeof defaults.beginPlayOnLoad === "boolean") {
+      beginPlayOnLoad = defaults.beginPlayOnLoad;
+    }
   }
   return {
     generateHitEvents: generateHitEvents ?? true,
@@ -723,6 +730,7 @@ export function resolveActorDefaults(
     eventTick: eventTick ?? true,
     tickInterval: tickInterval ?? 0,
     tickOnPause: tickOnPause ?? false,
+    beginPlayOnLoad: beginPlayOnLoad ?? true,
   };
 }
 

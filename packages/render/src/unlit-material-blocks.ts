@@ -27,6 +27,7 @@ import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
 import { TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE as MSDF_DEFAULT_RANGE } from "@haptic/core";
 import { whiteTexelView } from "./engine-shared-textures";
+import { ObjectTable } from "./object-table";
 
 /**
  * What one mesh draws with the unlit Material (`unlit-material.ts`). Bound per draw, so meshes with different textures,
@@ -52,7 +53,7 @@ export type UnlitBinding = Readonly<{
   msdf?: Readonly<{ strokeColor: readonly [number, number, number]; strokeWidth: number; distanceRange: number; weight: number }>;
 }>;
 
-const bindings = new WeakMap<AbstractMesh, UnlitBinding>();
+const bindings = new ObjectTable<AbstractMesh, UnlitBinding>();
 const DEFAULT_BINDING: UnlitBinding = {
   texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true,
 };

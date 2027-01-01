@@ -15,7 +15,7 @@ import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { animGraphDocumentEvents } from "../lib/anim-graph-events";
 import { asRecord } from "../lib/as-record";
 import { assetGraphDiagnostics } from "../lib/asset-graph-rows";
-import { classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { classAssetLabels, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { logicGraphHostClass } from "../lib/embedded-script";
 import { findExtensionAssetType } from "../lib/extension-asset-types";
@@ -40,7 +40,6 @@ import { MODEL_DOCUMENT_KINDS } from "../lib/physics-pairing-diagnostics";
 import { loadProjectSaveGameDefinition } from "../lib/save-game-catalog";
 import { createSceneLayerScriptGraphsSelector } from "../lib/scene-layer-script-graphs";
 import {
-  classAssetLabels,
   scriptGraphDiagnostics,
   scriptKnownClassIds,
   scriptMemberSymbols,

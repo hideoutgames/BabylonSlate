@@ -47,7 +47,6 @@ import {
   isAssetDocumentKind,
   isExtensionAssetType,
   LAYOUT_FILE,
-  MAIN_CLASS_FILE,
   MAIN_SCENE_FILE,
   PROJECT_FILE,
   type ProjectDocument,
@@ -176,6 +175,7 @@ import { ProjectPlugins, type PluginImportOptions, type PluginImportResult } fro
 import { resetAreaEmissionPreparations } from "../lib/area-emission-preparation";
 import {
   assertEmptyProjectFolder,
+  BASIC_2D_CLASS_FILE,
   createInputAssets,
   openOwnedDocumentsProject,
   projectFolderIsEmpty,
@@ -1853,7 +1853,8 @@ export class ProjectService {
     await this.storage.mkdir("plugins", true);
     await this.saveDocument("scene", MAIN_SCENE_FILE, scene);
     if (kind === "2d") {
-      await this.saveDocument("graph", MAIN_CLASS_FILE, graph);
+      await this.saveDocument("graph", BASIC_2D_CLASS_FILE, graph);
+      document.graphs = [BASIC_2D_CLASS_FILE];
     } else {
       document.graphs = [];
     }
@@ -2465,12 +2466,13 @@ export class ProjectService {
       content = {
         ...settings,
         engineVersion: authorVersionChanged ? ENGINE_VERSION : ownerPlugin.settings.engineVersion,
-        pluginDependencies: settings.pluginDependencies.map((dependency) => ({
-          ...dependency,
-          version: authorVersionChanged
-            ? this.projectPlugins.descriptors.find((entry) => entry.pluginGuid === dependency.guid)?.settings.version ?? dependency.version
-            : ownerPlugin.settings.pluginDependencies.find((entry) => entry.guid === dependency.guid)?.version ?? dependency.version,
-        })),
+        pluginDependencies: settings.pluginDependencies.map((dependency) => {
+          const installed = this.projectPlugins.descriptors.find((entry) => entry.pluginGuid === dependency.guid)?.settings.version;
+          const recorded = ownerPlugin.settings.pluginDependencies.find((entry) => entry.guid === dependency.guid)?.version;
+          // One removed and added again records the version installed now.
+          const current = authorVersionChanged || dependency.version === installed;
+          return { ...dependency, version: (current ? installed : recorded) ?? dependency.version };
+        }),
       };
     }
     if (isInputAssetType(type)) content = normalizeInputAssetPayload(type, content) as unknown as Record<string, unknown>;

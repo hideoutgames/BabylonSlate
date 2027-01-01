@@ -79,6 +79,7 @@ For actor classes, **Actor Defaults** in the **Inspector** controls which events
 | Event Tick | Whether the actor's **Event Tick** runs. Off stops it; the actor's components keep ticking. |
 | Tick Interval | Seconds of game time between the actor's **Event Ticks**; 0 ticks every frame. Input events still run every frame. See [Tick Interval](class/event-tick.md#tick-interval). |
 | Tick on Pause | Off by default. Keeps the actor's **Event Tick**, input events, Delays, tweens and animations running while the game is paused by [Set Game Paused](class/set-game-paused.md). |
+| Begin Play on Load | On by default. Runs **Event Begin Play** when [Load Game](class/load-game.md) makes this actor, before its saved values are put back. Off, the actor comes back with its saved values alone. Not shown for Scene Layer Actor classes, which no save holds. |
 
 ## Notes
 

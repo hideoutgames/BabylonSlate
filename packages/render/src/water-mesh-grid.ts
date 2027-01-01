@@ -3,7 +3,7 @@
  * how Global Water follows the camera (`updateLayout`): its dense cells by whole cells, so near water keeps its vertices
  * where they are, and its outer lines with the camera itself (`gridFollowShift`), so the water beyond does not step with them.
  */
-import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import type { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
@@ -177,6 +177,9 @@ function riverRows(body: WaterBodyProperties, sx: number, sz: number, step: numb
 }
 
 const eye = new Vector3(), focus = new Vector3();
+
+/** The editor's viewport camera, by its class name: a game holds no orbit camera, so its class is not loaded for this. */
+const isOrbitCamera = (camera: Camera | null): camera is ArcRotateCamera => camera?.getClassName() === "ArcRotateCamera";
 /** A camera point (its position or orbit target) in world space, including a parent, without waiting for Scene.render's camera update. */
 function cameraWorld(camera: Camera, local: Vector3, out: Vector3): Vector3 {
   if (camera.parent) return Vector3.TransformCoordinatesToRef(local, camera.parent.getWorldMatrix(), out);
@@ -224,7 +227,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     // The dense cells follow the camera (or an orbit camera's target), snapped to a fraction of their width so moving
     // within it never rebuilds the grid.
     const camera = mesh.getScene().activeCamera;
-    const point = camera ? cameraWorld(camera, camera instanceof ArcRotateCamera ? camera.target : camera.position, eye) : eye.setAll(0);
+    const point = camera ? cameraWorld(camera, isOrbitCamera(camera) ? camera.target : camera.position, eye) : eye.setAll(0);
     const local = Vector3.TransformCoordinatesToRef(point, inverse, eye);
     const snap = denseCells(budget) * step * OCEAN_RECENTRE_SHARE;
     // Past an edge the centre stays at the last dense cells the Ocean holds, so the grid does too.
@@ -237,7 +240,7 @@ export function updateLayout(s: Surface, world: Matrix, inverse: Matrix): Layout
     const local = Vector3.TransformCoordinatesToRef(camera ? cameraWorld(camera, camera.position, eye) : eye.setAll(0), inverse, eye);
     // An orbiting camera looks at its target: shift the dense cells toward it (up to most of their half width), so
     // the wave geometry, and the waterline contacts that follow it, cover both the near water and what is in focus.
-    if (camera instanceof ArcRotateCamera) {
+    if (isOrbitCamera(camera)) {
       Vector3.TransformCoordinatesToRef(cameraWorld(camera, camera.target, focus), inverse, focus);
       const dx = (focus.x - local.x) * sx, dz = (focus.z - local.z) * sz, reach = Math.hypot(dx, dz);
       const half = denseCells(budget) * step / 2;

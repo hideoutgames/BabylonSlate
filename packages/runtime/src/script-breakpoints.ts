@@ -3,7 +3,7 @@ import type { EngineObject } from "@haptic/object-model";
 
 /**
  * Node breakpoints for the editor's Simulation and Play. A breakpoint-instrumented script looks up its graph's
- * breakpoints once per run (`ctx.breakpoints.graph`) and checks each exec node it reaches against them,
+ * breakpoints as a run starts, and again at each node of a run that can wait (`ctx.breakpoints.graph`), and checks each exec node it reaches against them,
  * for every instance. With no breakpoint set, `ctx.breakpoints` is null and a check is one null check.
  * In a graph with breakpoints, the values nodes read through wires and produce pass through `read` and
  * `write`, where a node's condition is checked. Behaviour Trees and State Machines look up theirs once per
@@ -66,7 +66,7 @@ export function meetsBreakpointCondition({ op, value: operand }: BreakpointCondi
   }
 }
 
-/** The breakpoints of one graph. */
+/** The breakpoints of one graph, as they are now: a run that holds them sees every change, also while one of its nodes waits. */
 class GraphBreakpoints {
   private readonly nodes = new Map<string, NodeBreakpoint>();
   private readonly assetGuid: string;
@@ -105,21 +105,16 @@ class GraphBreakpoints {
     this.check(nodeId, pinId, "out", value);
   }
 
-  /** @internal */
-  add(breakpoint: Breakpoint, previous: NodeBreakpoint | undefined): void {
-    const settings = settingsOf(breakpoint);
-    this.nodes.set(breakpoint.nodeId, {
-      condition: breakpoint.condition ?? null,
-      hitCount: breakpoint.hitCount ?? null,
-      settings,
-      hits: previous?.settings === settings ? previous.hits : 0,
-      run: null,
-    });
-  }
-
-  /** @internal */
-  node(nodeId: string): NodeBreakpoint | undefined {
-    return this.nodes.get(nodeId);
+  /** @internal Replaces them all. One sent again unchanged keeps its count, and a run of its node that is under way. */
+  replace(breakpoints: readonly Breakpoint[]): void {
+    const previous = new Map(this.nodes);
+    this.nodes.clear();
+    for (const breakpoint of breakpoints) {
+      const settings = settingsOf(breakpoint), kept = previous.get(breakpoint.nodeId);
+      this.nodes.set(breakpoint.nodeId, kept?.settings === settings ? kept : {
+        condition: breakpoint.condition ?? null, hitCount: breakpoint.hitCount ?? null, settings, hits: 0, run: null,
+      });
+    }
   }
 
   private check(nodeId: string, pinId: string, direction: "in" | "out", value: unknown): void {
@@ -141,7 +136,10 @@ class GraphBreakpoints {
 
 /** `ctx.breakpoints`: the session's breakpoints, by asset and graph. */
 export class ScriptBreakpoints {
+  /** The graphs that have a breakpoint now, by asset. */
   private graphs = new Map<string, Map<string, GraphBreakpoints>>();
+  /** Every graph that ever had one this session, since a run can hold it. */
+  private readonly known = new Map<string, GraphBreakpoints>();
   private readonly onHit: (hit: BreakpointHit) => void;
 
   constructor(onHit: (hit: BreakpointHit) => void) {
@@ -152,20 +150,21 @@ export class ScriptBreakpoints {
     return this.graphs.size === 0;
   }
 
-  /**
-   * Replaces every breakpoint. One sent again unchanged keeps its count. A run already under way keeps the
-   * graph's breakpoints it looked up.
-   */
+  /** Replaces every breakpoint, also for the runs under way. One sent again unchanged keeps its count. */
   set(breakpoints: readonly Breakpoint[]): void {
-    const graphs = new Map<string, Map<string, GraphBreakpoints>>();
+    const graphs = new Map<string, Map<string, GraphBreakpoints>>(), sent = new Map<GraphBreakpoints, Breakpoint[]>();
     for (const breakpoint of breakpoints) {
-      const { assetGuid, graphId, nodeId } = breakpoint;
+      const { assetGuid, graphId } = breakpoint, key = JSON.stringify([assetGuid, graphId]);
+      let graph = this.known.get(key);
+      if (!graph) this.known.set(key, graph = new GraphBreakpoints(assetGuid, graphId, this.onHit));
       let byGraph = graphs.get(assetGuid);
       if (!byGraph) graphs.set(assetGuid, byGraph = new Map());
-      let graph = byGraph.get(graphId);
-      if (!graph) byGraph.set(graphId, graph = new GraphBreakpoints(assetGuid, graphId, this.onHit));
-      graph.add(breakpoint, this.graph(assetGuid, graphId)?.node(nodeId));
+      byGraph.set(graphId, graph);
+      const own = sent.get(graph);
+      if (own) own.push(breakpoint);
+      else sent.set(graph, [breakpoint]);
     }
+    for (const graph of this.known.values()) graph.replace(sent.get(graph) ?? []);
     this.graphs = graphs;
   }
 

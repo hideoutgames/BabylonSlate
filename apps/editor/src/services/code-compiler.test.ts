@@ -321,10 +321,38 @@ export default class Pulse extends Actor {
     } finally {
       runtime.stop();
     }
-    const component = await compile([{ name: "Part", parent: "ActorComponent", source: "export default class Part extends ActorComponent {\n  constructor() { super(); this.tickOnPause = true; }\n}" }]);
+    const component = await compile([{ name: "Part", parent: "ActorComponent", source: "export default class Part extends ActorComponent {\n  constructor() { super(); this.tickOnPause = true; this.beginPlayOnLoad = false; }\n}" }]);
     expect(component.diagnostics.map((entry) => [entry.severity, entry.code, entry.message])).toEqual([
       ["warning", "code.tick_setting", "Line 2: tickOnPause does nothing here: only actors and the Game Instance have Tick on Pause."],
+      ["warning", "code.tick_setting", "Line 2: beginPlayOnLoad does nothing here: only actors that a save can hold have Begin Play on Load."],
     ]);
+  });
+
+  it("runs beginPlay on an actor that Load Game makes, unless its constructor turns beginPlayOnLoad off", async () => {
+    const saver = { id: "save", classId: "SaveGameComponent", properties: {} };
+    const begins = (name: string, set: string) => ({ name, parent: "Actor", source: `export default class ${name} extends Actor {
+  constructor() { super(); ${set} }
+  override beginPlay() { this.log("${name}", this.beginPlayOnLoad, Engine.SaveGame.isLoading()); }
+}` });
+    const { bundles, diagnostics } = await compile([begins("Guard", ""), begins("Statue", "this.beginPlayOnLoad = false;")]);
+    expect(diagnostics).toEqual([]);
+    const { runtime, logs } = await session(bundles.map((bundle) => ({ ...bundle, components: [saver] })));
+    const files = new Map<string, string>();
+    const service = runtime.configureSaveGame({ projectId: "project", definition: { id: "progress", schemaVersion: 1, fields: [] }, storage: {
+      read: async (key) => files.get(key) ?? null, write: async (key, text) => { files.set(key, text); }, remove: async (key) => { files.delete(key); },
+      list: async (prefix) => [...files.keys()].filter((key) => key.startsWith(prefix)), withLock: async (_key, operation) => operation(),
+    } });
+    try {
+      const made = ["Guard", "Statue"].map((classId) => runtime.spawnScriptedActor({ classId })!);
+      expect(logs()).toEqual(["Guard true false", "Statue false false"]);
+      expect(await service.saveGame()).toMatchObject({ ok: true });
+      for (const actor of made) runtime.getWorld().destroyActor(actor.guid);
+      runtime.tick();
+      expect(await service.loadGame()).toMatchObject({ ok: true });
+      expect(logs().slice(2)).toEqual(["Guard true true"]);
+    } finally {
+      runtime.stop();
+    }
   });
 
   it("refuses this.ctx in the constructor, where no call runs", async () => {

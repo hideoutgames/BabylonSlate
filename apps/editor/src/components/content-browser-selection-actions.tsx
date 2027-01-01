@@ -27,6 +27,7 @@ export function ContentBrowserSelectionActions({
   onOpen,
   onDeselectAll,
   onRequestDelete,
+  readOnly = false,
   selectAll,
   compact = false,
 }: {
@@ -36,6 +37,8 @@ export function ContentBrowserSelectionActions({
   onOpen?: () => void;
   onDeselectAll: () => void;
   onRequestDelete: () => void;
+  /** Part of the selection is in a read-only root, so Delete is off. */
+  readOnly?: boolean;
   /** Set in Select mode, which shows Select All instead of Deselect and keeps Delete with nothing selected. */
   selectAll?: ContentBrowserSelectAll;
   compact?: boolean;
@@ -90,7 +93,7 @@ export function ContentBrowserSelectionActions({
         variant="outline"
         size={touch ? "touch" : "sm"}
         data-testid="content-browser-delete-selected"
-        disabled={busy || selectionCount <= 0}
+        disabled={busy || readOnly || selectionCount <= 0}
         onClick={onRequestDelete}
       >
         <Trash2Icon data-icon="inline-start" />
