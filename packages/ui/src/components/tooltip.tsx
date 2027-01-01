@@ -16,10 +16,12 @@ function TooltipProvider({
   )
 }
 
+/** Local change: the mouse goes through an open tooltip, which closes as the mouse leaves its trigger. */
 function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
   return (
     <TooltipPrimitive.Root
       data-slot="tooltip"
+      disableHoverablePopup
       onOpenChange={(open, details) => {
         // The press goes on up the page, marked so listeners can tell the tooltip took nothing.
         if (!open && details.reason === "escape-key") {
