@@ -74,7 +74,8 @@ test("a click on Create behind Choose Location closes the picker alone, and the 
   await expect(page.getByTestId("new-asset-name")).toHaveValue("Kinds");
   await page.mouse.click(...at);
   await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
-  await expect(page.locator('[data-asset-path="assets/Kinds.hasset"]').first()).toBeAttached();
+  // The new asset opens.
+  await expect(page.getByTestId("document-tab").filter({ hasText: "Kinds" })).toBeVisible();
 });
 
 test("the tooltip of New Asset takes no click meant for the tab under it", async ({ page }) => {
