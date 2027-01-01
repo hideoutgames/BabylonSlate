@@ -81,7 +81,7 @@ class KinematicMove {
   bodyId = "";
   /** Where the coming share starts. */
   readonly from = new KeptPose();
-  /** The place the actor was last given by the move, and where it holds now unless something else wrote it. */
+  /** Where the last step left the actor, and where it is now unless a script wrote it. */
   readonly at = new KeptPose();
   readonly goal = new KeptPose();
 }
@@ -2010,6 +2010,8 @@ export class PhysicsWorldSync {
     this.backend.step(dt);
     try {
       this.readback.readBack(recompose);
+      // A write before the next step is told from what physics, in single precision and in a 2D world without a yaw, made of it.
+      for (const actor of this.kinematicGoals) this.kinematicGoals.get(actor)!.at.copy(actor.transform);
     } finally {
       if (this.forcedReadback.size) this.forcedReadback.clear();
     }

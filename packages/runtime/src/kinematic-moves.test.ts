@@ -251,9 +251,10 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
   // of each frame, Event Physics Tick writes another part of its place: what the frame has left of the rest goes on.
   it.each([20, 60, 144].flatMap((fps) => [
     ["moves it sideways", fps, "ctx.setActorLocation(ctx.self, { x: p.x + 1.5, y: p.y, z: p.z });", 0.3, 3, 180],
-    ["moves it up and down by turns", fps, "ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + (step % 2 ? 2 : -2), z: p.z });", 0, null, 180],
+    // On the axis it writes, the frame's way ends where the write says: a third of it is done by then.
+    ["moves it up and down by turns", fps, "ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + (step % 2 ? 2 : -2), z: p.z });", 0, fps === 20 ? 1 : 3, 180],
     ["holds its turn", fps, "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll: 0 });", 0, 3, null],
-  ] as [string, number, string, number, number | null, number | null][]))("keeps the rest of its speed when a script %s between the steps of a frame, at %i frames a second", async (_what, fps, write, aside, up, turned) => {
+  ] as [string, number, string, number, number, number | null][]))("keeps the rest of its speed when a script %s between the steps of a frame, at %i frames a second", async (_what, fps, write, aside, up, turned) => {
     const script: CompiledScript = { ...moving(""), entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
       source: `let roll = 0, step = 0;
 export function onTick(ctx) { const p = ctx.self.transform.position; roll += 180 * ctx.deltaSeconds; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${3 * M} * ctx.deltaSeconds, z: p.z }); ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll }); }
@@ -263,8 +264,26 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
       game.run(1);
       const { position, rotation } = game.runtime.getWorld().findActor("lift")!.transform;
       expect(position.x / M).toBeCloseTo(aside, 1);
-      if (up !== null) expect(position.y / M).toBeCloseTo(up, 1);
+      expect(position.y / M).toBeCloseTo(up, 1);
       if (turned !== null) expect(2 * Math.acos(Math.min(1, Math.abs(rotation.w))) * 180 / Math.PI).toBeCloseTo(turned, -1);
+    } finally { game.runtime.stop(); }
+  });
+
+  // Physics holds places in single precision, so what it writes back after a step is not quite the share it was sent: that
+  // must not look like a script's write. The lift does not turn, and its ways are no whole numbers of a step.
+  it.each([20, 60, 144].flatMap((fps) => [[0, 15], [500, 15], [0, 10], [500, 14.7], [20_000, 14.7]].flatMap(([from, way]) => [
+    ["moves it sideways", "ctx.setActorLocation(ctx.self, { x: p.x + 1.5, y: p.y, z: p.z });"], ["turns it", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll: step });"], ["makes it larger", "ctx.setActorScale(ctx.self, { x: 1 + step / 100, y: 1, z: 1 });"],
+  ].map(([what, write]) => [what, fps, way, from, write] as [string, number, number, number, string]))))("goes all its way when a script %s between the steps of a frame, at %i frames a second, %f units in a twentieth of a second, from %i", async (what, fps, way, from, write) => {
+    const script: CompiledScript = { ...moving(""), entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
+      source: `let step = 0;
+export function onTick(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${way * 20} * ctx.deltaSeconds, z: p.z }); }
+export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (step++ % 3 === 1) { ${write} } }` };
+    const game = await play(kind, [block("lift", kind, [from / M, from / M], "kinematic", [1, 0.1], { classId: "Mover" })], script, fps);
+    try {
+      game.run(1);
+      const { x, y } = game.runtime.getWorld().findActor("lift")!.transform.position;
+      expect(y - from).toBeCloseTo(way * 20, 0);
+      expect(x - from).toBeCloseTo(what === "moves it sideways" ? 30 : 0, 0);
     } finally { game.runtime.stop(); }
   });
 
@@ -515,6 +534,23 @@ describe.each([
       game.run(1.5, () => gaps.push(game.place("crate").x - game.place("door").x - 0.35 * M));
       expect(Math.min(...gaps)).toBeGreaterThan(-0.12 * M);
       expect(game.place("crate").x).toBeGreaterThan(2 * M);
+    } finally { game.runtime.stop(); }
+  });
+
+  it.each([20, 60, 144])("turns as far as a frame says when a script moves it between the steps, at %i frames a second", async (fps) => {
+    const asked: number[][] = [];
+    (globalThis as { __asked?: number[][] }).__asked = asked;
+    const script: CompiledScript = { ...moving(""), entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
+      source: `let roll = 0, step = 0;
+export function onTick(ctx) { roll += 180 * ctx.deltaSeconds; ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ${yaw}, roll }); const { x, y, z, w } = ctx.self.transform.rotation; globalThis.__asked.push([1 - 2 * (y * y + z * z), 2 * (x * y + w * z)]); }
+export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (step++ % 3 === 1) ctx.setActorLocation(ctx.self, { x: p.x + 1.5, y: p.y, z: p.z }); }` };
+    const game = await play("2d", [placed("lift", [0, 0], "kinematic", [1, 0.1], { classId: "Mover" })], script, fps);
+    try {
+      game.run(1);
+      const { position, rotation } = game.runtime.getWorld().findActor("lift")!.transform, [x, y] = asked.at(-1)!;
+      expect(facing(rotation)[0]).toBeCloseTo(x!, 3);
+      expect(facing(rotation)[1]).toBeCloseTo(y!, 3);
+      expect([position.x, position.z]).toEqual([expect.closeTo(30, 0), depth]);
     } finally { game.runtime.stop(); }
   });
 
