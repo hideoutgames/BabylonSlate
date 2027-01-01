@@ -47,9 +47,42 @@ test("Scene Color at a UV reads there", async ({ page }) => {
 
 test("Scene Color holds what is solid: a see-through sheet behind the pane is not in it", async ({ page }) => {
   test.setTimeout(120_000);
-  const open = await draw(page, { quality: "medium" }), sheet = await draw(page, { quality: "medium", sheet: true });
+  const open = await draw(page, { quality: "medium" }), sheet = await draw(page, { quality: "medium", sheet: "green" });
   expect(apart(sheet, open, { by: 20 })).toBeGreaterThan(1000);
-  expect(apart(await draw(page, { quality: "medium", sheet: true, pane: "clear" }), open, { by: 4 })).toBe(0);
+  expect(apart(await draw(page, { quality: "medium", sheet: "green", pane: "clear" }), open, { by: 4 })).toBe(0);
+  // Nor is another that reads the scene: both have the one picture, whichever draws first.
+  expect(apart(await draw(page, { quality: "medium", sheet: "reads" }), open, { by: 20 })).toBeGreaterThan(1000);
+  expect(apart(await draw(page, { quality: "medium", sheet: "reads", pane: "clear" }), open, { by: 4 })).toBe(0);
+});
+
+test("an Additive pane adds what it reads to the scene, and a Multiply one takes the scene times it", async ({ page }) => {
+  test.setTimeout(120_000);
+  const open = await draw(page, { quality: "low" });
+  const through = (blend: (value: number) => number): Picture => ({ ...open, pixels: open.pixels.map((value, index) => index % 4 === 3 ? value : blend(value)) });
+  for (const [blendMode, blend] of [["additive", (value: number) => Math.min(255, 2 * value)], ["multiply", (value: number) => value * value / 255]] as const) {
+    const expected = through(blend);
+    expect(apart(expected, open, { by: 20 }), blendMode).toBeGreaterThan(10_000);
+    expect(apart(await draw(page, { quality: "low", pane: "clear", blendMode }), expected, { by: 3 }), blendMode).toBe(0);
+  }
+});
+
+for (const through of ["highQuality", "fullQuality", "portal"] as const) {
+  test(`a pane that shows Scene Color is as if it were not there, in the view of ${through === "portal" ? "a Portal" : `a ${through} capture`}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    for (const linear of [false, true]) {
+      const open = await draw(page, { quality: "medium", linear, through });
+      expect(new Set(open.pixels).size).toBeGreaterThan(50);
+      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(10_000);
+      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "clear" }), open, { by: 4 })).toBe(0);
+    }
+  });
+}
+
+test("Scene Color is black in a Fast capture, which has no copy of its scene", async ({ page }) => {
+  test.setTimeout(120_000);
+  const pane = await draw(page, { quality: "medium", through: "fast", pane: "clear" }), plain = await draw(page, { quality: "medium", through: "fast", pane: "plain" });
+  expect(apart(pane, plain, { by: 0 })).toBe(0);
+  expect(apart(pane, await draw(page, { quality: "medium", through: "fast" }), { by: 20 })).toBeGreaterThan(10_000);
 });
 
 test("water at Low stays the water of Low beside a pane that has the scene copied", async ({ page }) => {

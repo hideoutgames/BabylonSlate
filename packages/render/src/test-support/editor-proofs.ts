@@ -41,6 +41,7 @@ export {
   type PixelArtTextureLevelStats,
 } from "../nearest-textures";
 export { setPixelArtResolveTuning, type PixelArtResolveTuning } from "../pixel-art-tasks";
+export { createPortalSurfaceMesh } from "../portals";
 export { describeShortfalls, sceneRenderTargetShortfalls } from "../render-target-shortfall";
 export { loadModelContainer } from "../model-container";
 export { attachModelLods, generateModelLods, peekAutoLodLevel, provideTemplateLods } from "../model-lod";
