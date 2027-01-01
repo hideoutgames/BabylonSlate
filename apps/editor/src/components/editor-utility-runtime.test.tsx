@@ -63,9 +63,12 @@ vi.mock("@haptic/runtime", async (importOriginal) => ({
   },
 }));
 
+const { session } = vi.hoisted(() => ({ session: { playing: false, preparing: false, locked: false } }));
 vi.mock("../context/play-context", () => ({
+  usePlay: () => session,
   usePlayDiagnosticsActions: () => ({ appendLog: trust.appendLog }),
 }));
+vi.mock("../lib/use-authoring-lock", () => ({ useAuthoringLock: () => ({ readOnly: session.locked, reason: null, revision: 0 }) }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => docs));
 
@@ -85,6 +88,7 @@ vi.mock("../context/app-settings-context", async () => {
 afterEach(() => {
   cleanup();
   trust.trusted = true;
+  Object.assign(session, { playing: false, preparing: false, locked: false });
   trust.appendLog.mockClear();
   invokeEvent.mockReset();
   load.mockClear();
@@ -401,6 +405,25 @@ describe("EditorUtilityRuntime", () => {
       await settle(600);
       expect(looks()).toBe(started + 1);
       expect(button()).toBeTruthy();
+    });
+
+    it.each(["playing", "preparing", "locked"] as const)("is neither offered nor looked for while the editor is %s, and comes back after", async (state) => {
+      const { view, edit } = await start();
+      await edit(TOOLS, "print(2)");
+      expect(button()).toBeTruthy();
+      // Play starts with the offer standing: a tool restarted now could not edit the project.
+      session[state] = true;
+      view.rerender(editor());
+      expect(button()).toBeNull();
+      expect(await edit(TOOLS, "print(3)")).toBe(0);
+      expect(button()).toBeNull();
+      session[state] = false;
+      view.rerender(editor());
+      expect(button()).toBeTruthy();
+      // The edit made meanwhile is looked at now.
+      const before = looks();
+      await settle(600);
+      expect(looks()).toBe(before + 1);
     });
 
     it("goes away when the change is undone", async () => {
