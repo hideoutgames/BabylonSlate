@@ -2660,10 +2660,13 @@ export class ForwardSceneFrameGraph {
   }
 
   /**
-   * Whether a steady frame's probe limited to no mesh has nothing left to ask: its marks say that a particle effect began
-   * or ended its preparation, or that the Scene's readiness checks changed. Such a frame passes over particle systems, so
-   * only a check its owner did not mark as tolerated can hold it. A swap that waits, or changed outlines, still run the
-   * round, and so does verification, which compares it with a probe of every mesh.
+   * Whether a steady frame leaves out the round of a probe limited to no mesh: its marks say that a particle effect began
+   * or ended its preparation, or that the Scene's readiness checks changed. It passes over particle systems, so it asks
+   * only the checks their owners did not mark as tolerated. The round also waited for what made no mark of its own: a
+   * Model file still being read into the Scene (`getWaitingItemsCount`), a texture uploaded again in place, a pass's lost
+   * program. Every frame was then held until that was done, though only because an effect had started: without a mark no
+   * frame asks. Such a frame is drawn now. A swap that waits, or changed outlines, still run the round, and so does
+   * verification, which compares it with a probe of every mesh. So do a load and a preparation: neither is a steady frame.
    */
   private asksNothing(): boolean {
     if (!variantSwapsTolerated() || this.variantSwaps || this.outlineDirtyFlag || verifiesScopedReadinessProbes()) return false;
