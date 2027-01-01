@@ -57,7 +57,8 @@ These calls read and set variables by the names you see in the **Class** window:
 | `ctx.createObject("Item", { Count: 3 })` | Creates an object whose variables start at these values. |
 
 - They reach the variables a Class or its parent declares, whatever they are called. A name that is none of them reads `undefined` and sets nothing, and the **Output Log** warns once.
-- The engine's own values, such as whether an actor is visible, are no variables: use the functions for them, such as `ctx.setActorHidden(actor, true)`.
+- On a component they also reach its properties, by the names their **Get** nodes show: with a Fog Volume component on the input `fog`, `ctx.setVariableOn(fog, "Density", 0.4)` sets its Density as the **Set** node does.
+- The engine's own values of an actor, such as whether it is visible, are no variables: use the functions for them, such as `ctx.setActorHidden(actor, true)`.
 - An object has a `getVariable` of its own, which is the engine's and does not take these names. Use `ctx.getVariableFrom`.
 
 ## Extension libraries

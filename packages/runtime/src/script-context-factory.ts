@@ -817,7 +817,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (key === null) return undefined;
           const held = this.$getVariable(key), own = scriptValue(held);
           // The variable holds the copy from now on, so what the script changes in it is the variable's.
-          if (own !== held) this.$setVariable(key, own);
+          if (own !== held && classVariableNameOf(key) !== null) this.$setVariable(key, own);
           return own;
         },
         setVariable(name, value) {
@@ -828,7 +828,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const key = object ? host.variableKeyNamed(object, name) : null;
           if (!object || key === null) return undefined;
           const held = this.$getVariableFrom(object, key), own = scriptValue(held);
-          if (own !== held) object.setVariable(key, own);
+          if (own !== held && classVariableNameOf(key) !== null) object.setVariable(key, own);
           return own;
         },
         setVariableOn(object, name, value) {

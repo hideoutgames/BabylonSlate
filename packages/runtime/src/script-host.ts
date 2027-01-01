@@ -259,7 +259,7 @@ export class ScriptHost {
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
   /** The names of the variables each Class, its parents included, declares, kept as scripts ask for them by name. */
-  private readonly variableNames = new Map<string, ReadonlySet<string>>();
+  private readonly keysByName = new Map<string, ReadonlyMap<string, string>>();
   /** Names scripts asked for that are no variable of the object's Class, reported once for each Class and place. */
   private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
@@ -513,7 +513,7 @@ export class ScriptHost {
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
-    this.variableNames.clear();
+    this.keysByName.clear();
     this.objectCallables = new WeakMap();
     this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
@@ -1357,41 +1357,56 @@ export class ScriptHost {
     }
   }
 
-  /** The names of the variables Class `classId` and its parents declare, a Code class's public fields by the names graphs show them. */
-  private declaredVariableNames(classId: string): ReadonlySet<string> {
-    let names = this.variableNames.get(classId);
-    if (!names) this.variableNames.set(classId, names = new Set(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map((variable) => variable.name))));
-    return names;
+  /**
+   * What scripts reach on an object of Class `classId` by name, and the key each is kept under: a component's properties,
+   * by the names their Get nodes show and by their keys, and the variables the Class and its parents declare, a Code
+   * class's public fields by the names graphs show them. A variable of the Class comes before a property of that name.
+   */
+  private variableKeys(classId: string): ReadonlyMap<string, string> {
+    const known = this.keysByName.get(classId);
+    if (known) return known;
+    const keys = new Map<string, string>(), ancestry = this.services.classRegistry?.ancestry(classId) ?? [classId];
+    if (ancestry.includes("ActorComponent")) {
+      const properties = ancestry.flatMap((ancestor) => engineScriptApiFor(ancestor)?.variables ?? []).reverse();
+      for (const { propertyKey } of properties) keys.set(propertyKey, propertyKey);
+      for (const { name, propertyKey } of properties) keys.set(name, propertyKey);
+    }
+    for (const { script } of this.scriptLineage(classId).flat()) for (const { name } of script.variables ?? []) keys.set(name, classVariableKey(name));
+    this.keysByName.set(classId, keys);
+    return keys;
   }
 
   private variableKeyNamed(object: VariableStore, name: string): string | null {
-    const key = classVariableKey(String(name));
     // The Animation Graph preview keeps its variables in a store of its own, by these keys.
-    if (!(object instanceof EngineObject)) return key;
+    if (!(object instanceof EngineObject)) return classVariableKey(String(name));
     const codeClassId = this.code.codeClassIdOf(object);
-    if (this.declaredVariableNames(object.classId).has(name) || (codeClassId !== null && this.declaredVariableNames(codeClassId).has(name)) ||
-      (object instanceof ActorComponent && this.services.animGraphs?.variableNames?.(object)?.names.includes(name))) return key;
-    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name);
+    const key = (codeClassId === null ? undefined : this.variableKeys(codeClassId).get(name)) ?? this.variableKeys(object.classId).get(name);
+    if (key !== undefined) return key;
+    if (object instanceof ActorComponent && this.services.animGraphs?.variableNames?.(object)?.names.includes(name)) return classVariableKey(name);
+    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name, object instanceof ActorComponent);
     return null;
   }
 
   private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown> {
     // A Class that is not loaded yet keeps every name: the spawn loads it, and a stray value reaches nothing.
-    const names = this.byClassId.has(classId) ? this.declaredVariableNames(classId) : null;
+    const keys = this.byClassId.has(classId) ? this.variableKeys(classId) : null;
     const byKey: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(values)) {
-      if (names === null || names.has(name)) byKey[classVariableKey(name)] = value;
+      const key = keys === null ? classVariableKey(name) : keys.get(name);
+      if (key !== undefined) byKey[key] = value;
       else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name);
     }
     return byKey;
   }
 
-  private reportUnknownVariable(className: string, classId: string, name: string): void {
+  private reportUnknownVariable(className: string, classId: string, name: string, component = false): void {
     const location = this.services.locateScriptNode?.() ?? null;
     const key = [classId, name, location?.assetGuid, location?.graphId, location?.nodeId, location?.bodyLine].join("|");
     if (this.unknownVariables.has(key)) return;
     this.unknownVariables.add(key);
-    const message = `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values have functions of their own.`;
+    const message = component
+      ? `${className} has no variable or property called "${name}", so the call read or set nothing. A script reaches a component's properties by the names their Get nodes show.`
+      : `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values of an object have functions of their own.`;
     if (this.services.reportScriptDiagnostic) this.services.reportScriptDiagnostic({ severity: "warning", code: "script.unknown_variable", category: "Script", message, location });
     else this.services.log("warning", "Script", message);
   }
