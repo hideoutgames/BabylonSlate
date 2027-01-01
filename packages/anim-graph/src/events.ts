@@ -110,12 +110,14 @@ export function animStateEventNames(events: AnimStateEvents | undefined): string
 /**
  * One tick of a player's motion through its clip: from `from` to `to`, both as a position in the first pass (0 to 1)
  * plus the passes completed since. `inclusive` counts an event exactly at `from` (a player that starts there).
+ * Backwards (a Play Rate below 0) `to` lies before `from`, each completed pass one further down.
  */
 export interface AnimClipSweep {
   from: number;
   to: number;
   inclusive: boolean;
   loop: boolean;
+  backwards?: true;
 }
 
 /**
@@ -127,11 +129,36 @@ export function animClipSweep(
   next: { normalised: number; loopCount: number },
   loop: boolean,
   inclusive: boolean,
+  backwards = false,
 ): AnimClipSweep {
+  if (backwards) {
+    if (!loop) return { from: previous.normalised, to: next.normalised, inclusive, loop, backwards };
+    let passes = Math.max(0, next.loopCount - previous.loopCount);
+    if (passes === 0 && next.normalised > previous.normalised + 1e-9) passes = 1;
+    // A pass counted as it lands on the clip's start has the next one begin there, at the end.
+    const at = passes > 0 && next.normalised <= 1e-9 ? 1 : next.normalised;
+    return { from: previous.normalised, to: at - Math.min(passes, MAX_PASSES_PER_TICK), inclusive, loop, backwards };
+  }
   if (!loop) return { from: previous.normalised, to: next.normalised, inclusive, loop };
   let passes = Math.max(0, next.loopCount - previous.loopCount);
   if (passes === 0 && next.normalised + 1e-9 < previous.normalised) passes = 1;
   return { from: previous.normalised, to: Math.min(passes, MAX_PASSES_PER_TICK) + next.normalised, inclusive, loop };
+}
+
+/** `animSweepCrossingsInto` for a clip that plays backwards: from `from` down to `to`. */
+function backwardCrossingsInto(sweep: AnimClipSweep, at: number, out: number[]): number {
+  const maxBound = sweep.inclusive ? sweep.from + 1e-9 : sweep.from - 1e-9;
+  const minBound = sweep.to - 1e-9;
+  const crossed = (position: number) => (sweep.inclusive ? position <= maxBound : position < maxBound) && position >= minBound;
+  if (!sweep.loop) {
+    if (crossed(at)) out.push(at);
+    return out.length;
+  }
+  const base = at >= 1 ? at - 1 : at;
+  for (let pass = Math.ceil(sweep.from - base) + 1; pass >= Math.floor(sweep.to - base); pass -= 1) {
+    if (crossed(pass + base)) out.push(pass + base);
+  }
+  return out.length;
 }
 
 /**
@@ -140,6 +167,7 @@ export function animClipSweep(
  */
 export function animSweepCrossingsInto(sweep: AnimClipSweep, at: number, out: number[]): number {
   out.length = 0;
+  if (sweep.backwards) return backwardCrossingsInto(sweep, at, out);
   const minBound = sweep.inclusive ? sweep.from - 1e-9 : sweep.from + 1e-9;
   const maxBound = sweep.to + 1e-9;
   if (!sweep.loop) {

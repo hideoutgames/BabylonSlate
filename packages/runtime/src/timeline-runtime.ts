@@ -3,6 +3,7 @@ import {
   storedOverlayVisibility,
   TIMELINE_CLIP_ASSET_CLIP_ID,
   advanceTimelinePlayback,
+  timelineTravel,
   type TimelinePlaybackState,
   evaluateTimelineTrack,
   multiplyQuats,
@@ -133,6 +134,8 @@ export class TimelineRuntime {
   /** Live clip asset instances, in creation order. */
   private readonly instances = new Set<TimelineClipInstance>();
   private instanceCount = 0;
+  /** What created each instance: while the game is paused the instance plays on if that ticks on pause. */
+  private readonly creators = new WeakMap<TimelineClipInstance, EngineObject>();
   /** Owners in `owners` with at least one clip: none means a tick has no clip to step. */
   private ownersWithClips = 0;
   /** `advance`'s snapshot of `owners` and `instances`, reused each tick and emptied after it. */
@@ -224,7 +227,7 @@ export class TimelineRuntime {
    * object in `inputs` (by proxy id) bound Relative. None when the asset is
    * not packed or belongs to another Timeline Asset.
    */
-  createInstance(timeline: TimelineObject, assetGuid: string, inputs: Readonly<Record<string, unknown>> = {}): TimelineClipInstance | null {
+  createInstance(timeline: TimelineObject, assetGuid: string, inputs: Readonly<Record<string, unknown>> = {}, creator: EngineObject | null = null): TimelineClipInstance | null {
     if (timeline.destroyed) return null;
     const entry = this.host.clipAsset(assetGuid);
     if (!entry || entry.payload.timelineAsset !== timeline.assetGuid) return null;
@@ -237,6 +240,7 @@ export class TimelineRuntime {
     for (const [proxyId, object] of Object.entries(inputs)) {
       if (object !== null && object !== undefined) this.bind(instance, proxyId, object, false);
     }
+    if (creator) this.creators.set(instance, creator);
     this.instances.add(instance);
     this.host.register(instance);
     return instance;
@@ -300,9 +304,10 @@ export class TimelineRuntime {
 
   /**
    * One tick for the live `owners`: Auto Play starts, playing clips move on and
-   * apply their values. Copies that ended are dropped.
+   * apply their values. Copies that ended are dropped. While the game is paused only the clips of what `ticksOnPause`
+   * do: a Scene or Scene Layer copy's own, and the instances it or one of its actors created.
    */
-  advance(dt: number, owners: Iterable<EngineObject>, canRun: (owner: EngineObject) => boolean): void {
+  advance(dt: number, owners: Iterable<EngineObject>, canRun: (owner: EngineObject) => boolean, ticksOnPause?: (owner: EngineObject | null | undefined) => boolean): void {
     for (const owner of owners) this.ensure(owner);
     if (this.ownersWithClips === 0) {
       // No clip to step, so no script runs: only copies that ended are dropped.
@@ -320,7 +325,7 @@ export class TimelineRuntime {
             this.remove(owner);
             continue;
           }
-          if (!canRun(owner)) continue;
+          if (!canRun(owner) || (ticksOnPause && !ticksOnPause(owner))) continue;
           for (const clip of tickClips[index]!.values()) {
             if (!clip.started && clip.clip.autoPlay) this.play(clip);
             this.step(clip, dt);
@@ -338,7 +343,7 @@ export class TimelineRuntime {
     try {
       for (const instance of tickInstances) {
         if (instance.destroyed) this.instances.delete(instance);
-        else if (canRun(instance.owner)) this.step(instance, dt);
+        else if (canRun(instance.owner) && (!ticksOnPause || ticksOnPause(this.creators.get(instance)))) this.step(instance, dt);
       }
     } finally {
       tickInstances.length = 0;
@@ -353,7 +358,10 @@ export class TimelineRuntime {
     this.fireStep(clip, result.sweeps, result.cycles, result.finished);
   }
 
-  /** Plays forwards, or in reverse, from where the clip is; a Once clip at the end it plays towards starts over. */
+  /**
+   * Plays forwards, or in reverse, from where the clip is; a Once clip at the end it moves towards starts over. One that
+   * has not played since it was made, or stopped, starts at the end it comes from.
+   */
   play(clip: TimelineClipObject, reverse = false): void {
     if (clip.destroyed) return;
     clip.generation += 1;
@@ -363,16 +371,25 @@ export class TimelineRuntime {
     const playback = clip.playback;
     const direction = reverse ? -1 : 1;
     const length = clip.clip.length;
-    const atEnd = reverse ? playback.time <= 0 : playback.time >= length;
-    const time = playback.loopMode === "once" && atEnd ? (reverse ? length : 0) : playback.time;
-    clip.playback = { ...(time === playback.time ? playback : at(playback, time)), direction, playing: true };
+    const backwards = timelineTravel({ direction, rate: playback.rate }) < 0;
+    const atEnd = backwards ? playback.time <= 0 : playback.time >= length;
+    const startsOver = clip.rewound || (playback.loopMode === "once" && atEnd);
+    clip.rewound = false;
+    clip.playback = { ...(startsOver ? at(playback, backwards ? length : 0) : playback), direction, playing: true };
     this.apply(clip);
   }
 
   playFromStart(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
-    clip.playback = at(clip.playback, 0);
+    clip.rewound = true;
     this.play(clip);
+  }
+
+  /** Plays in reverse from the clip's end. */
+  reverseFromEnd(clip: TimelineClipObject): void {
+    if (clip.destroyed) return;
+    clip.rewound = true;
+    this.play(clip, true);
   }
 
   /** Holds the clip where it is; one that waits for its Auto Play stays there. */
@@ -382,16 +399,17 @@ export class TimelineRuntime {
     clip.playback = { ...clip.playback, playing: false };
   }
 
-  /** Stops and returns to the start, or to the end while playing in reverse. */
+  /** Stops and returns to the start, or to the end while playing backwards. */
   stop(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
     // A Stop shows the clip's start even when it was not playing: what was there before is what a later end restores.
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
     clip.started = true;
-    const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
+    const time = clip.playback.playing && timelineTravel(clip.playback) < 0 ? clip.clip.length : 0;
     clip.playback = { ...at(clip.playback, time), playing: false };
     clip.resting = true;
+    clip.rewound = true;
     this.apply(clip);
     this.leaveRestore(clip);
   }
@@ -405,6 +423,7 @@ export class TimelineRuntime {
     if (clip.destroyed || !Number.isFinite(time)) return;
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
+    clip.rewound = false;
     const { time: from, keysFired } = clip.playback;
     const to = Math.min(clip.clip.length, Math.max(0, time));
     const fired = fireEvents || (to === from && keysFired);
@@ -414,9 +433,9 @@ export class TimelineRuntime {
     if (fireEvents && (to !== from || !keysFired)) this.fireStep(clip, [{ from, to, includeFrom: !keysFired, includeTo: true }], 0, false);
   }
 
-  /** Never below 0: Reverse plays backwards. */
+  /** Below 0 a playing clip turns around; Reverse then plays it forwards. */
   setPlayRate(clip: TimelineClipObject, rate: number): void {
-    if (Number.isFinite(rate)) clip.playback = { ...clip.playback, rate: Math.max(0, rate) };
+    if (Number.isFinite(rate)) clip.playback = { ...clip.playback, rate };
   }
 
   setLoopMode(clip: TimelineClipObject, loopMode: TimelineLoopMode): void {
@@ -490,8 +509,8 @@ export class TimelineRuntime {
     }
   }
 
-  /** Drops the copies of owners that ended, without stepping any clip (a game pause steps none). */
-  pruneEnded(): void {
+  /** Drops the copies of owners that ended, without stepping any clip. */
+  private pruneEnded(): void {
     for (const owner of this.owners.keys()) if (owner.destroyed) this.remove(owner);
   }
 
@@ -705,6 +724,7 @@ export function timelineClipControl(
     case "play": timelines.play(clip); return;
     case "playFromStart": timelines.playFromStart(clip); return;
     case "reverse": timelines.play(clip, true); return;
+    case "reverseFromEnd": timelines.reverseFromEnd(clip); return;
     case "pause": timelines.pause(clip); return;
     case "stop": timelines.stop(clip); return;
     case "setPosition": timelines.setPosition(clip, Number(args.time), args.fireEvents === true); return;

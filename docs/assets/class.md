@@ -48,7 +48,7 @@ The **Inspector** shows the class settings while nothing is selected, and when y
 | Generate Overlap Events | Turn off to stop the overlap events for this actor. |
 | Event Tick | Whether the actor's [Event Tick](../scripting/class/event-tick.md) runs. Off stops it; the actor's components keep ticking. |
 | Tick Interval | Seconds between the actor's **Event Ticks**. 0, the default, ticks every frame. Input events still run every frame. Available while **Event Tick** is enabled; see [Tick Interval](../scripting/class/event-tick.md#tick-interval). |
-| Tick on Pause | Off by default. Turn on to keep the actor, its components, Delays, tweens and sounds running while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md). |
+| Tick on Pause | Off by default. Turn on to keep the actor, its components, Delays, tweens, animations and sounds running while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md). |
 | Tags | The [Tags](../scripting/tags.md#actor-tags) every actor of this class starts with. A child class inherits them until it sets its own, and a placed actor can change its own in the **Inspector**. |
 
 Parent Class, the **Transform** with **Scale**, and Actor Defaults appear for actor classes. Some parents add their own fields, such as the Scene Layer Actor Switcher.

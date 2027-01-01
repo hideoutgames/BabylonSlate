@@ -77,6 +77,8 @@ const ENDED_SLOT_PLAY_TICKS = 600;
 /** A Play Slot Animation's handle while scripts may wait on it. */
 interface SlotPlay {
   component: string;
+  /** The component's actor. */
+  actor: Actor;
   /** Its clip is still loading: it has not started, so ending it now runs neither output. */
   loading?: boolean;
   blendedOut: boolean;
@@ -176,6 +178,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly documents = new Map<string, RegisteredGraph>();
   /** The game time ticked so far, one for every graph. */
   private timeSeconds = 0;
+  /** How long the game was paused, which the graphs of what ticks on pause ran on for. */
+  private pausedSeconds = 0;
+  /** In a tick of a paused game: which actors' graphs run. */
+  private ticksOnPause: ((actor: Actor) => boolean) | undefined;
   private readonly evalByComponent = new Map<string, AnimEvalState>();
   /** The graph guid each component last ran `onInitializeAnimation` for. */
   private readonly initializedGraphByComponent = new Map<string, string>();
@@ -563,14 +569,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       playRate: request.playRate, loopCount: request.loopCount, startSeconds: request.startSeconds,
     });
     const asset = request.animation.trim();
-    if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(component, guid, slot, asset, clips, queue);
+    if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(resolved.owner, component, guid, slot, asset, clips, queue);
     const clip = this.slotClip(asset, document);
     if (!clip) return 0;
     this.bindGraph(evalKey, guid);
     // The latest request on a slot wins: one still waiting for its clip never starts.
     this.endLoadingSlotPlay(evalKey, slot);
     const id = this.nextSlotPlayId++;
-    this.slotPlays.set(id, { component: evalKey, blendedOut: false, waits: [] });
+    this.slotPlays.set(id, { component: evalKey, actor: resolved.owner, blendedOut: false, waits: [] });
     queue(id, clip);
     return id;
   }
@@ -632,14 +638,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
    * load ends it unstarted, so its waits answer false.
    */
   private loadSlotPlay(
-    component: ActorComponent, graphGuid: string, slot: string, asset: string, clips: SlotClipLoader,
+    actor: Actor, component: ActorComponent, graphGuid: string, slot: string, asset: string, clips: SlotClipLoader,
     queue: (id: number, clip: AnimSlotClip) => void,
   ): number {
     const evalKey = component.guid;
     this.bindGraph(evalKey, graphGuid);
     this.endLoadingSlotPlay(evalKey, slot);
     const id = this.nextSlotPlayId++;
-    this.slotPlays.set(id, { component: evalKey, loading: true, blendedOut: false, waits: [] });
+    this.slotPlays.set(id, { component: evalKey, actor, loading: true, blendedOut: false, waits: [] });
     let loading = this.loadingSlotPlays.get(evalKey);
     if (!loading) this.loadingSlotPlays.set(evalKey, loading = new Map());
     loading.set(slot, id);
@@ -756,9 +762,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       `Animation Graph "${document.name}": the rule of the transition ${animTransitionLabel(document.stateMachine, transition)} is missing or failed, so the transition stays shut. Open the rule and fix its errors.`);
   }
 
-  /** One tick; `dtSeconds` is the tick's captured step, fixed for the whole tick. */
-  tick(dtSeconds: number): void {
-    this.timeSeconds += dtSeconds;
+  /**
+   * One tick; `dtSeconds` is the tick's captured step, fixed for the whole tick. While the game is paused only the
+   * graphs of the actors that `ticksOnPause` run; the others keep their state, as an actor that may not tick does.
+   */
+  tick(dtSeconds: number, ticksOnPause?: (actor: Actor) => boolean): void {
+    this.ticksOnPause = ticksOnPause;
+    if (ticksOnPause) this.pausedSeconds += dtSeconds;
+    else this.timeSeconds += dtSeconds;
     if (this.documents.size === 0) return;
     const live = this.liveGraphByComponent;
     live.clear();
@@ -787,7 +798,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (this.slotPlays.size > 0) {
       for (const [handle, play] of this.slotPlays) {
         if (!live.has(play.component)) this.dropSlotPlays(play.component);
-        else if (play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
+        // A pause holds the script of an actor it stops, which still asks once the game goes on.
+        else if ((!ticksOnPause || ticksOnPause(play.actor)) && play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
           this.slotPlays.delete(handle);
         }
       }
@@ -929,7 +941,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const slotId = this.host.slot(actor);
     // A graph skipped this tick (owner not admitted, no slot, or a Behaviour
     // Tree Play Animation owns the slot) keeps its state and resumes later.
-    const runs = slotId !== undefined && this.host.canTick(actor) && !this.host.playAnimationOwns(slotId);
+    const runs = slotId !== undefined && (!this.ticksOnPause || this.ticksOnPause(actor)) && this.host.canTick(actor) && !this.host.playAnimationOwns(slotId);
     const shown = this.shownComponent(actor);
     if (shown) this.showGraph(actor, shown);
     for (const component of actor.components) {
@@ -1015,7 +1027,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
           transitionTaken: hit ? (transition) => { taken = transition; } : undefined,
           poseData: callbacks.poseData,
           slotRequests,
-          timeSeconds: this.timeSeconds,
+          timeSeconds: this.pausedSeconds > 0 && this.host.world().ticksWhilePaused(actor) ? this.timeSeconds + this.pausedSeconds : this.timeSeconds,
         },
       );
       this.evalByComponent.set(evalKey, next);

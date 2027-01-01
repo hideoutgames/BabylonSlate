@@ -231,6 +231,7 @@ export function retirePlaySlot(
   binding.cameras.delete(slotId);
   if (binding.possessedCameraSlotId === slotId) {
     binding.possessedCameraSlotId = null;
+    binding.possessedCameraComponentId = undefined;
   }
   binding.onVisualChanged?.(slotId);
 }
@@ -281,6 +282,7 @@ export function retirePlayWorldSlots(binding: SnapshotSceneBinding): void {
     if (!binding.isOverlaySlot?.(slotId)) binding.seenSlots.delete(slotId);
   }
   binding.possessedCameraSlotId = null;
+  binding.possessedCameraComponentId = undefined;
 }
 
 function snapshotSlotWantsOverlay(
@@ -647,6 +649,7 @@ export function disposeSnapshotBinding(binding: SnapshotSceneBinding): void {
   binding.tilemapCopies.clear();
   forgetVisualAssignments(binding);
   binding.possessedCameraSlotId = null;
+  binding.possessedCameraComponentId = undefined;
 }
 
 function composeSlotPartTransform(

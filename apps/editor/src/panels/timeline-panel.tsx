@@ -8,6 +8,7 @@ import {
   type SerializedTimelineClip,
   type TimelineFrameRate,
   type TimelineKey,
+  previewTimelineTime,
 } from "@haptic/core";
 import {
   ChecklistDialog,
@@ -278,25 +279,22 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     [assetName, rowStructure, time],
   );
 
-  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. Behind
+  // Playback previews the clip at its Play Rate, backwards below 0; it stops at the end it reaches unless Loop is on. Behind
   // another document or a game it only waits, and goes on from the same time once shown.
   useEffect(() => {
     if (!playing || !shown) return;
     let frame = 0;
     let last = performance.now();
-    if (playhead.get() >= clipRef.current.length) playhead.set(0);
+    const { length, playRate } = clipRef.current;
+    if (playRate < 0 ? playhead.get() <= 0 : playhead.get() >= length) playhead.set(playRate < 0 ? length : 0);
     const step = (now: number) => {
-      const current = clipRef.current;
-      const next = playhead.get() + ((now - last) / 1000) * current.playRate;
+      const next = previewTimelineTime(playhead.get(), (now - last) / 1000, clipRef.current, looping);
       last = now;
-      if (next >= current.length) {
-        if (looping && current.length > 0) playhead.set(next % current.length);
-        else {
-          playhead.set(current.length);
-          setPlaying(false);
-          return;
-        }
-      } else playhead.set(next);
+      playhead.set(next.time);
+      if (next.ended) {
+        setPlaying(false);
+        return;
+      }
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);

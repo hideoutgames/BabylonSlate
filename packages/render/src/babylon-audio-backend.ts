@@ -6,6 +6,7 @@ import {
   CreateStreamingSoundAsync,
   SoundState,
   type AudioBus,
+  type AudioParameterRampShape,
   type AudioEngineV2,
   type StaticSound,
   type StaticSoundBuffer,
@@ -375,6 +376,8 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     }
     this.heldStarts.delete(voiceId);
     const streamed = this.streamedElements.has(voiceId);
+    // A level given to it while it was held was a ramp over a silent node, which is lost.
+    this.applyVoiceLevel(voiceId, true);
     sound.play();
     if (streamed) {
       // A media element whose play() the browser refuses leaves its instance failed, with no event on the sound.
@@ -581,11 +584,13 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
    * reverb bus), as the panner's distance model did. AudioV2 ramps each volume
    * write over its parameter ramp (10 ms), so per-snapshot changes do not click.
    */
-  private applyVoiceLevel(voiceId: string): void {
+  private applyVoiceLevel(voiceId: string, atOnce = false): void {
     const sound = this.voices.get(voiceId);
     const level = this.voiceLevels.get(voiceId);
     if (!sound || !level) return;
-    sound.volume = level.gain * level.attenuation * (1 - level.muffle);
+    const volume = level.gain * level.attenuation * (1 - level.muffle);
+    if (atOnce) sound.setVolume(volume, { shape: "none" as AudioParameterRampShape });
+    else sound.volume = volume;
     const send = this.muffleSends.get(voiceId);
     if (send) send.gain.value = level.muffle / (1 - level.muffle);
   }
@@ -755,6 +760,8 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     try {
       const at = newestInstance(sound)?.state === SoundState.Paused ? this.pausedPosition(voiceId, sound) : null;
       if (at !== null) sound.currentTime = at;
+      // Chromium drops a ramp whose time passes while nothing plays through the node: what was set meanwhile is set again.
+      this.applyVoiceLevel(voiceId, true);
       this.movePosition(voiceId, true);
       sound.resume();
       // A streamed instance paused before its element began playing is left failed, which resume() skips.
