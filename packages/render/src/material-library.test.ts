@@ -19,7 +19,7 @@ import {
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import { isMaterialFallback } from "./material-fallback";
-import { MaterialLibrary } from "./material-library";
+import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { acquireAuthoredMaterialVariant, MaterialCompileStalled, waterVariantBase } from "./material-compiler";
 import { createWaterMesh } from "./water-mesh";
 import { createDefaultWaterDefinition, normalizeWaterBody } from "@haptic/core";
@@ -1601,6 +1601,26 @@ describe("a Material with a Quality Switch", () => {
     own[1]!.dispose();
     library.releaseInstance("second");
     // The Material, and the one checkerboard an asset keeps.
+    await vi.waitFor(() => expect(scene.materials).toHaveLength(before + 1));
+  });
+
+  it("gives an object back a Material that was edited live and failed afterwards, once the level is one that compiles", async () => {
+    const { scene, library, level } = world({ onTextureError: vi.fn() });
+    const mesh = MeshBuilder.CreateBox("edited", {}, scene), component = { instanceKey: "slot|component" };
+    const before = [scene.defaultMaterial, ...scene.materials.filter((material) => material !== scene.defaultMaterial)].length;
+    const staged = library.resolve(scene, "a", switched(), { instanceKey: "runtime-edit:1", parameters: new Map([["Tint", tinted]]) })!;
+    await ownedMaterialPreparation(staged);
+    mesh.material = staged;
+    library.adoptPreparedInstance(scene, "a", "runtime-edit:1", component.instanceKey, staged).commit();
+    await cannotLink(mesh);
+    level("low");
+    while (library.refreshQuality());
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect(mesh.material).toBe(library.materialFor(scene, "a", component));
+    expect(library.getParameter(scene, "a", "Tint", component)).toEqual(tinted);
+    mesh.dispose();
+    library.releaseInstance(component.instanceKey);
+    // The one checkerboard an asset keeps.
     await vi.waitFor(() => expect(scene.materials).toHaveLength(before + 1));
   });
 

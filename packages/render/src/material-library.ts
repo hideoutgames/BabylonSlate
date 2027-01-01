@@ -870,7 +870,7 @@ export class MaterialLibrary {
       if (!current || unlinkable || scene.isDisposed) return;
       unlinkable = true;
       noteMaterialProgramFailure(lowered.plan, diagnostics);
-      if (!this.fail(scene, assetGuid, doc.domain, heldKey, failureKey, hash, diagnostics, options)) returnToExisting(heldKey);
+      if (!this.fail(scene, assetGuid, doc.domain, heldKey, failureKey, hash, diagnostics, { ...options, instanceKey: candidate.instanceKey })) returnToExisting(heldKey);
       else failAtLevel(candidate.quality?.written, heldKey, candidate.instanceKey);
       if (!this.options.onMaterialFailure && !this.options.onTextureError)
         console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
