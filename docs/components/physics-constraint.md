@@ -37,7 +37,7 @@ Each type adds its own settings:
 - A hinge's reference axis sets zero angle and must not be parallel to its hinge axis.
 - In a Class or Prefab, set the target after you place it in a scene, or use the component's **Set Connected Actor** function.
 - Duplicating a connected selection reconnects the copies to each other.
-- In Play, a constraint that joins nothing is reported once in the **Output Log** and the **Preview Session Report**: one whose **Target Actor** is its own actor, is not in the scene, or has no physics body, or whose own actor has no physics body. The rest of the game keeps running. A target destroyed during Play just releases the joint.
+- In Play, a constraint that joins nothing is reported once in the **Output Log** and the **Preview Session Report**: one whose **Target Actor** is its own actor, is not in the scene, is in another physics world (the scene and each Scene Layer have their own) or has no physics body, whose own actor has no physics body, or whose values make no joint, such as a **Minimum Angle** above the **Maximum Angle**. The rest of the game keeps running, and a joint it had before such values stays. A script can set values one after another in any order: they count together, at the next physics step. A target destroyed during Play just releases the joint.
 
 ## Related
 

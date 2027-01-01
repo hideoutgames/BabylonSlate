@@ -34,6 +34,7 @@ export type {
   AxisLocks,
 } from "./types";
 export { NO_AXIS_LOCKS, sameAxisLocks } from "./types";
+export { ConstraintValueError } from "./constraint-validation";
 export type {
   DebugColliderPrimitive,
   DebugColliderShape,

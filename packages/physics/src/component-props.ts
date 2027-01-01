@@ -1,5 +1,6 @@
 import { humanizePropertyLabel, packCollisionTriangleMesh, parseCollision2DBlocks, UNITS_PER_METRE, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
+import { ConstraintValueError } from "./constraint-validation";
 import { parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "./navigation-colliders";
 import { NO_AXIS_LOCKS, sameAxisLocks, type AuthoredColliderShape, type AxisLocks, type ConstraintDesc, type MotionType, type Quat, type Vec3 } from "./types";
 
@@ -33,13 +34,13 @@ export function parseConstraintProperties(
     throw new Error("Unsupported constraint kind");
   const vector = (value: unknown, fallback: Vec3): Vec3 => {
     if (value !== undefined && (value === null || typeof value !== "object" || Array.isArray(value)))
-      throw new Error("Constraint vectors must be objects with finite coordinates");
+      throw new ConstraintValueError("its values must be finite numbers.");
     const v = (value ?? {}) as Partial<Vec3>;
     return { x: constraintNumber(v.x, fallback.x), y: constraintNumber(v.y, fallback.y), z: constraintNumber(v.z, fallback.z) };
   };
   const frame = (value: unknown): Quat => {
     if (value !== undefined && (value === null || typeof value !== "object" || Array.isArray(value)))
-      throw new Error("Constraint frames must be quaternion objects");
+      throw new ConstraintValueError("its values must be finite numbers.");
     const q = (value ?? {}) as Partial<Quat>;
     return { ...vector(q, { x: 0, y: 0, z: 0 }), w: constraintNumber(q.w, 1) };
   };
@@ -61,7 +62,7 @@ export function parseConstraintProperties(
 function constraintNumber(value: unknown, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isFinite(value))
-    throw new Error("Constraint values must be finite numbers");
+    throw new ConstraintValueError("its values must be finite numbers.");
   return value;
 }
 

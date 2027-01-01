@@ -187,8 +187,8 @@ it("rejects unsupported or nonplanar native constraints instead of approximating
   const backend = await Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: 0, z: 0 } });
   try {
     body(backend, "anchor", "static"); body(backend, "arm", "dynamic", pose(1));
-    expect(() => backend.createConstraint({ ...base, kind: "distance", distance: 1 })).toThrow("not supported in 2D");
-    expect(() => backend.createConstraint({ ...base, kind: "ballSocket", anchorA: { x: 0, y: 0, z: 1 } })).toThrow("XY plane");
+    expect(() => backend.createConstraint({ ...base, kind: "distance", distance: 1 })).toThrow("only in 3D");
+    expect(() => backend.createConstraint({ ...base, kind: "ballSocket", anchorA: { x: 0, y: 0, z: 1 } })).toThrow("a Z of 0");
     expect(() => backend.createConstraint({ ...base, kind: "hinge", axisA: { x: 1, y: 0, z: 0 }, axisB: { x: 1, y: 0, z: 0 } })).toThrow("along Z");
   } finally { backend.dispose(); }
   const software: PhysicsBackend = new SoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 });
