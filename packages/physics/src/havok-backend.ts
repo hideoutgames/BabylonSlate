@@ -947,10 +947,17 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       );
     });
 
+    // A body asleep on a slope must feel its new grip.
+    const changedFriction = upsert.some((desc) => {
+      const friction = record.colliders.get(desc.id)?.desc.friction;
+      return friction !== undefined && friction !== desc.friction;
+    });
+    const reenters = changedContactPolicy || (changedFriction && record.desc.motionType !== "dynamic");
+
     try {
       // Havok never filters a pair it already holds again, so the body leaves the world under the old policy, which
       // also wakes what rests on it, and enters it under the new one.
-      if (changedContactPolicy) this.removeWorldMembership(record);
+      if (reenters) this.removeWorldMembership(record);
       if (topologyChanged) this.attachShape(record, attachment);
       for (const child of next.values()) this.applyColliderTuning(child);
       this.restoreWorldMembership(record);
@@ -958,6 +965,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         this.applyBodyTuning(record, next);
       checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, linear), "restore linear velocity");
       checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, angular), "restore angular velocity");
+      if (changedFriction && !reenters) checked(this.havok, this.havok.HP_Body_SetActivationState(record.hpBodyId, this.havok.ActivationState.ACTIVE), "friction wake");
     } catch (error) {
       try {
         if (topologyChanged) this.attachShape(record, oldAttachment);
@@ -998,7 +1006,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       next.size === oldColliders.size && [...next.keys()].every((id) => oldColliders.has(id));
     if (changedContactPolicy || (topologyChanged && !sameColliderIds)) {
       this.contacts.retireTriggerPairs(record);
-    } else if (topologyChanged) {
+    } else if (topologyChanged || reenters) {
       this.contacts.refreshTriggerPairs([record]);
     }
     if (topologyChanged && oldContainer) {
