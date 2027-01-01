@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor } from "@haptic/core";
+import type { NavigationBackend } from "@haptic/navigation";
 import { createInProcessRuntime } from "./driver";
 import type { NavigationGround } from "./navigation-ground";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -40,6 +41,7 @@ async function play(actors: SerializedActor[], physicsWorld: "2d" | "3d" = "3d")
     tick: (count: number) => { for (let n = 0; n < count; n++) runtime.tick(); },
     /** Ticks until every tile is built, and how many that took. */
     settle: () => { let ticks = 0; for (; ground().mesh.waiting > 0 && ticks < 5000; ticks++) runtime.tick(); return ticks; },
+    messages: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []),
     warnings: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.code] : []),
   };
 }
@@ -164,6 +166,57 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     await settled();
     expect(ends).toEqual(["Failed", "Failed"]);
     game.runtime.stop();
+  });
+
+  it("ends a move that waits for a tile that fails, with a message, and goes on ticking", async () => {
+    const game = await play([navMesh(), floor("floor", 0, 0, 1000, 1000), floor("far", 9000, 0, 300, 300), agent("walker", [0, 0, 0])]);
+    const { mesh } = game.ground(), ends: string[] = [];
+    void Promise.resolve(game.navigation.waitMove(game.navigation.beginMove("walker", { x: 9000, y: 0, z: 0 }, true))).then((result) => { ends.push(result); });
+    const builder = (mesh as unknown as { builder: { build(): unknown } }).builder;
+    const build = vi.spyOn(builder, "build").mockImplementation(() => { throw new Error("no memory"); });
+    game.settle();
+    game.tick(3);
+    build.mockRestore();
+    await settled();
+    expect(mesh.waiting).toBe(0);
+    expect(ends).toEqual(["Failed"]);
+    expect(game.warnings().sort()).toEqual(["nav.destination_off_navmesh", "nav.tile_failed"]);
+    // The floor there is tiles 13 and 14.
+    expect(game.messages().find((message) => message.startsWith("The Dynamic"))).toMatch(/^The Dynamic NavMesh could not be built near X, Z (8640|9280), (-320|320), so agents have no ground there\. no memory$/);
+    // The next move on the ground that is there works.
+    expect(game.navigation.setAgentTarget("walker", { x: 300, y: 0, z: 0 })).toBe(true);
+    game.tick(200);
+    expect(game.at("walker").x).toBeGreaterThan(220);
+    game.runtime.stop();
+  });
+
+  it("looks for the routes of a hundred agents that are sent anew each tick in turns, while it builds as well", async () => {
+    const agents = Array.from({ length: 100 }, (_, n) => agent(`a${n}`, [-2800 + (n % 10) * 100, 0, -2800 + Math.floor(n / 10) * 100]));
+    const game = await play([navMesh(), floor("floor", 0, 0, 200 * M, 200 * M), ...agents]);
+    const nav = (game.navigation as unknown as { nav: NavigationBackend }).nav, routes = vi.spyOn(nav, "findPath");
+    const send = (tick: number) => { for (const { id } of agents) game.navigation.setAgentTarget(id, { x: -2000 + tick, y: 0, z: -2000 }); };
+    const ticks = 90;
+    for (let tick = 0; tick < ticks; tick++) { send(tick); game.tick(1); }
+    expect(game.ground().mesh.waiting).toBeGreaterThan(500);
+    // Each once as it sets out, then every 30 ticks.
+    expect(routes.mock.calls.length).toBeLessThanOrEqual(100 + 100 * ticks / 30);
+    expect(routes.mock.calls.length).toBeGreaterThan(200);
+    // One that is sent to the same place again is no exception.
+    routes.mockClear();
+    for (let tick = 0; tick < 30; tick++) { send(0); game.tick(1); }
+    expect(routes.mock.calls.length).toBeLessThanOrEqual(200);
+    game.runtime.stop();
+  }, 30_000);
+
+  it("shows no stored bake in Play's Show Navmesh, which is not the mesh in use", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => { commands.push(command); }, playSceneGuid: "level", sceneNavmeshBytes: { level: new Uint8Array(9) },
+      playScene: { name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [], actors: [navMesh(), floor("floor", 0, 0, 1000, 1000)] } });
+    runtime.start();
+    await runtime.realizePlayWorld();
+    runtime.executeConsoleCommand("shownav");
+    expect(commands.find((command) => command.type === "setShowNav")).toMatchObject({ enabled: true, navmesh: null });
+    runtime.stop();
   });
 
   it("says that no way leads there only once every tile is built", async () => {

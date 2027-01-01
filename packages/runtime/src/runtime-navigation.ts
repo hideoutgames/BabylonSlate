@@ -134,17 +134,21 @@ export type ObstacleFailure =
   | "nav.obstacle_size"
   | "nav.blocker_on_agent";
 
-/** What a Dynamic NavMesh could not hold; each is a Session Report warning code. */
-export type GroundFailure = "nav.too_many_tiles" | "nav.tile_too_detailed";
+/** Why a part of a Dynamic NavMesh has no ground; each is a Session Report warning code. */
+export type GroundFailure = "nav.too_many_tiles" | "nav.tile_too_detailed" | "nav.tile_failed";
 
-const GROUND_FAILURES: Record<"tiles" | "polygons", { code: GroundFailure; message: string }> = {
+const GROUND_FAILURES: Record<"tiles" | "polygons" | "failed", { code: GroundFailure; message: (near: string, reason: string) => string }> = {
   tiles: {
     code: "nav.too_many_tiles",
-    message: "The Dynamic NavMesh is larger than it can be, so the ground farthest from the player has none. Turn on its Bounds, or use a larger Cell Size.",
+    message: () => "The Dynamic NavMesh is larger than it can be, so the ground farthest from the player has none. Turn on its Bounds, or use a larger Cell Size.",
   },
   polygons: {
     code: "nav.tile_too_detailed",
-    message: "A part of the Dynamic NavMesh has too much detail and was left out. Use a larger Cell Size or Min Region Area.",
+    message: (near) => `The Dynamic NavMesh has too much detail near ${near}, so agents have no ground there. Use a larger Cell Size or Min Region Area.`,
+  },
+  failed: {
+    code: "nav.tile_failed",
+    message: (near, reason) => `The Dynamic NavMesh could not be built near ${near}, so agents have no ground there. ${reason}`,
   },
 };
 
@@ -399,9 +403,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.ground = new this.groundCode.NavigationGround(this.nav, properties, {
       world: () => this.host.world(),
       isStreamActor: (actor) => this.host.isStreamActor(actor),
-      fault: (fault) => {
+      fault: (fault, place, reason) => {
         const { code, message } = GROUND_FAILURES[fault];
-        if (this.warnsFirst(`${sceneGuid}:${code}`)) this.host.warnScene(code, message);
+        // On either plane the second number is the one that is not up.
+        const near = place ? `${this.plane === "xy" ? "X, Y" : "X, Z"} ${Math.round(place.x)}, ${Math.round(place.z)}` : "";
+        if (this.warnsFirst(`${sceneGuid}:${code}`)) this.host.warnScene(code, message(near, reason ?? ""));
       },
     });
   }
@@ -442,7 +448,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * A tick's tiles of a Dynamic NavMesh. With none waiting it does nothing at all. Else it names the places that want
-   * ground first: where walks wait for it, under the agents, on the way of agents nobody knows a route for.
+   * ground first: where walks wait for it, under the agents, on the way of agents nobody knows a route for. A walk that
+   * waited goes on or ends with the last tile it needs, whether that could be built or not.
    */
   private tickGround(nav: NavigationBackend, { mesh }: NavigationGround): void {
     if (mesh.waiting === 0) return;
@@ -622,8 +629,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private followedRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean | null {
     const last = this.routeChecks.get(actor.guid);
     const from = this.navTargetByActor.get(actor.guid);
-    if (last && from && last.nav === nav && last.revision === nav.navMeshRevision() &&
-      (last.x !== destination.x || last.y !== destination.y || last.z !== destination.z) &&
+    // A mesh that is being built is another one each tick: the turns hold then too, also for the same destination.
+    const building = this.ground !== null && this.ground.mesh.waiting > 0;
+    if (last && from && last.nav === nav && (building || last.revision === nav.navMeshRevision()) &&
+      (building || last.x !== destination.x || last.y !== destination.y || last.z !== destination.z) &&
       Math.hypot(destination.x - from.x, destination.y - from.y, destination.z - from.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) {
       const round = (tick: number) => Math.floor((tick + last.turn) / ROUTE_CHECK_TICKS);
       if (round(this.host.tickIndex()) === round(last.tick)) return null;
@@ -1590,7 +1599,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */
   setShowNav(enabled: boolean): void {
-    const navmesh = enabled && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
+    // A Dynamic NavMesh has no bytes, and a bake the Scene still holds is not the mesh in use.
+    const navmesh = enabled && !this.ground && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
     this.host.emit({ type: "setShowNav", enabled, navmesh: navmesh ?? null });
     this.showNav = enabled;
     this.shownNavBlockers = "";

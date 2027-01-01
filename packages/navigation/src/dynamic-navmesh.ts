@@ -6,8 +6,14 @@ import { NavTileDemand, NavTileGrid, type NavTile, type NavTileLimits } from "./
 import { NavTileInput, type NavTileSource } from "./tile-input";
 import type { NavigationBackend } from "./types";
 
-/** What a Dynamic NavMesh cannot hold, told once each: more tiles than it has places for, or too many polygons in one. */
-export type DynamicNavMeshFault = "tiles" | "polygons";
+/**
+ * Why a part of a Dynamic NavMesh has no ground, told once each: the level has more tiles than the mesh has places for,
+ * a tile has too many polygons, or Recast failed to build one.
+ */
+export type DynamicNavMeshFault = "tiles" | "polygons" | "failed";
+
+/** Hears of a fault and, where one tile has it, of that tile's middle in Recast's space and of what went wrong. */
+export type DynamicNavMeshFaultListener = (fault: DynamicNavMeshFault, place: { x: number; z: number } | null, reason?: string) => void;
 
 /**
  * A navmesh of Type Dynamic: its tiles are built from sources while the game runs and put into the backend's mesh one
@@ -25,11 +31,11 @@ export class DynamicNavMesh {
   /** World units a tile reads beyond its edge. */
   private readonly border: number;
   private readonly backend: NavigationBackend;
-  private readonly fault: (fault: DynamicNavMeshFault) => void;
+  private readonly fault: DynamicNavMeshFaultListener;
   private readonly faults = new Set<DynamicNavMeshFault>();
 
   /** Opens an empty mesh in `backend`, for the settings a NavMesh component stores. */
-  constructor(backend: NavigationBackend, properties: Record<string, unknown>, fault: (fault: DynamicNavMeshFault) => void) {
+  constructor(backend: NavigationBackend, properties: Record<string, unknown>, fault: DynamicNavMeshFaultListener) {
     const { tileCells, maxTiles, maxPolysPerTile } = DYNAMIC_NAVMESH;
     this.backend = backend;
     this.fault = fault;
@@ -55,7 +61,7 @@ export class DynamicNavMesh {
   add(source: NavTileSource): void {
     if (!this.withinHeights(source)) return;
     this.grid.add(source, this.demand.playerX, this.demand.playerZ);
-    if (this.grid.overflowed) this.report("tiles");
+    if (this.grid.overflowed) this.report("tiles", null);
   }
 
   remove(source: NavTileSource): void {
@@ -96,18 +102,25 @@ export class DynamicNavMesh {
       if (source.maxY > high) high = source.maxY;
       source.write(input, tile.x * side - border, tile.z * side - border, (tile.x + 1) * side + border, (tile.z + 1) * side + border);
     }
-    // Out of the queue before anything can fail: one broken tile must not stop the others.
+    // Done whatever comes of it: a broken tile is not tried again until something near it changes, and stops no other.
     this.grid.done(tile);
     this.built++;
-    const data = this.builder.build(input, tile.x, tile.z, low, high);
-    if (data === "polygons") this.report("polygons");
-    this.backend.putTile(tile.x, tile.z, data === "polygons" ? null : data);
+    try {
+      const data = this.builder.build(input, tile.x, tile.z, low, high);
+      if (data === "polygons") this.report("polygons", tile);
+      this.backend.putTile(tile.x, tile.z, data === "polygons" ? null : data);
+    } catch (error) {
+      // The ground it had is no longer the level's.
+      this.backend.putTile(tile.x, tile.z, null);
+      this.report("failed", tile, error instanceof Error ? error.message : String(error));
+    }
   }
 
-  private report(fault: DynamicNavMeshFault): void {
+  private report(fault: DynamicNavMeshFault, tile: NavTile | null, reason?: string): void {
     if (this.faults.has(fault)) return;
     this.faults.add(fault);
-    this.fault(fault);
+    const { side } = this.grid;
+    this.fault(fault, tile && { x: (tile.x + 0.5) * side, z: (tile.z + 0.5) * side }, reason);
   }
 
   dispose(): void {

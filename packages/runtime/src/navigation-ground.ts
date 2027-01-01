@@ -26,7 +26,7 @@ import {
   recastWalkableQuadFromXy,
   solidBlockerMesh,
   xyBoundsFromActors,
-  type DynamicNavMeshFault,
+  type DynamicNavMeshFaultListener,
   type NavColliderShape,
   type NavTileSource,
 } from "@haptic/navigation/dynamic";
@@ -40,7 +40,7 @@ export interface NavigationGroundHost {
   world(): World;
   /** The actor belongs to a streamed Scene instance. */
   isStreamActor(actor: Actor): boolean;
-  fault(fault: DynamicNavMeshFault): void;
+  fault: DynamicNavMeshFaultListener;
 }
 
 /** What an actor can have that agents walk on or around. */
@@ -62,7 +62,7 @@ export class NavigationGround {
 
   constructor(backend: NavigationBackend, properties: Record<string, unknown>, host: NavigationGroundHost) {
     this.host = host;
-    this.mesh = new DynamicNavMesh(backend, properties, (fault) => host.fault(fault));
+    this.mesh = new DynamicNavMesh(backend, properties, host.fault);
   }
 
   /** Counts in every actor of the Scene that is ground. */

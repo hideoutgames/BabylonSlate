@@ -1,8 +1,8 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FloatArray, IntArray, Raw, RecastChunkyTriMesh, recastConfigDefaults } from "@recast-navigation/core";
 import { buildTiledNavMeshRcConfig, generateTileNavMeshData } from "@recast-navigation/generators";
 import { solidBlockerMesh } from "./blockers";
-import { DynamicNavMesh, type DynamicNavMeshFault } from "./dynamic-navmesh";
+import { DynamicNavMesh } from "./dynamic-navmesh";
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
 import { createNavigationBackend, initNavigation } from "./recast-backend";
 import { navMeshRecastConfig } from "./recast-config";
@@ -22,8 +22,8 @@ const at = (x: number, z: number, y = 0): NavPoint => ({ x, y, z });
 
 const open: Array<{ nav: NavigationBackend; mesh: DynamicNavMesh }> = [];
 function dynamic(properties: Record<string, unknown> = {}) {
-  const faults: DynamicNavMeshFault[] = [];
-  const nav = createNavigationBackend(), mesh = new DynamicNavMesh(nav, properties, (fault) => { faults.push(fault); });
+  const faults: string[] = [];
+  const nav = createNavigationBackend(), mesh = new DynamicNavMesh(nav, properties, (fault, place) => { faults.push(place ? `${fault} ${place.x}, ${place.z}` : fault); });
   open.push({ nav, mesh });
   return { nav, mesh, faults };
 }
@@ -177,6 +177,37 @@ describe("DynamicNavMesh", () => {
     mesh.build(Infinity);
     expect(nav.closestPoint(at(300, 300, 900))).toBeNull();
     expect(nav.closestPoint(at(300, 300))).not.toBeNull();
+  });
+
+  it("leaves a tile that cannot be built empty, says where once, and goes on with the others", () => {
+    const { nav, mesh, faults } = dynamic();
+    mesh.add(floor(0, 0, 3000, 600));
+    const create = vi.spyOn(Raw.Recast, "createHeightfield").mockReturnValueOnce(false).mockReturnValueOnce(false);
+    mesh.demand.near.push(1000, 300);
+    expect(mesh.build(1)).toBe(1);
+    expect([faults, mesh.unknownNear(1000, 300, 0), nav.closestPoint(at(1000, 300))]).toEqual([["failed 960, 320"], false, null]);
+    mesh.build(Infinity);
+    create.mockRestore();
+    expect([mesh.waiting, faults.length]).toEqual([0, 1]);
+    expect(nav.closestPoint(at(2600, 300))).not.toBeNull();
+    const built = mesh.built;
+    mesh.build();
+    expect(mesh.built).toBe(built);
+    // What comes near it has it built again.
+    mesh.add(floor(900, 200, 1100, 400));
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(1000, 300))).not.toBeNull();
+  });
+
+  it("takes away the ground of a tile that Detour takes no more", () => {
+    const { nav, mesh, faults } = dynamic(), crate = box(300, 300, 100, 100);
+    mesh.add(floor(130, 130, 500, 500));
+    mesh.build(Infinity);
+    const put = vi.spyOn(nav, "putTile").mockImplementationOnce(() => { throw new Error("full"); });
+    mesh.add(crate);
+    expect(() => mesh.build(Infinity)).not.toThrow();
+    put.mockRestore();
+    expect([mesh.waiting, faults, nav.closestPoint(at(450, 450))]).toEqual([0, ["failed 320, 320"], null]);
   });
 
   it("says once when the level has more tiles than the mesh holds", () => {
