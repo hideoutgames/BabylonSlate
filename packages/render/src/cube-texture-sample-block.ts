@@ -7,7 +7,7 @@ import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBl
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import type { Effect } from "@babylonjs/core/Materials/effect";
-import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
+import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { materialTextureLodBias } from "./texture-quality";
@@ -17,7 +17,8 @@ import { materialTextureLodBias } from "./texture-quality";
  * Scene's with the same axes, at the mip level the GPU picks, or the one wired in. A direction of no length reads along +Z.
  */
 export class CubeTextureSampleBlock extends NodeMaterialBlock {
-  texture: BaseTexture | null = null;
+  /** A cube, which a Material's texture leases pass on as the `Texture` every other node has (`acquireMaterialTexture`). */
+  texture: Texture | null = null;
   private sampler = "";
   /** Whether it stores RGBD, whether its colors are encoded for display, and which way its Z goes. */
   private storage = "";
@@ -37,7 +38,7 @@ export class CubeTextureSampleBlock extends NodeMaterialBlock {
     const texture = this.texture;
     if (!texture) return;
     effect.setTexture(this.sampler, texture);
-    const turnedZ = (texture as { invertZ?: boolean }).invertZ === true;
+    const turnedZ = (texture as unknown as { invertZ?: boolean }).invertZ === true;
     effect.setFloat3(this.storage, texture.isRGBD ? 1 : 0, texture.gammaSpace ? 1 : 0, turnedZ !== material.getScene().useRightHandedSystem ? -1 : 1);
     effect.setFloat("hapticTextureLodBias", materialTextureLodBias(material));
   }

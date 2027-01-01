@@ -1321,7 +1321,7 @@ const WRAP_MODES = { clamp: Texture.CLAMP_ADDRESSMODE, mirror: Texture.MIRROR_AD
  * none of these settings.
  */
 export function assetTextureSampling(engine: AbstractEngine, guid: string, sampling?: TextureSamplingOptions): TextureSamplingOptions {
-  if (sampling?.isCube) return sampling;
+  if (sampling?.isCube) return CUBE_TEXTURE_SAMPLING;
   const taken: TextureSamplingOptions = { ...MATERIAL_TEXTURE_SAMPLING, ...sampling };
   const asset = textureSamplerOf(engine, guid);
   if (!asset) return taken;

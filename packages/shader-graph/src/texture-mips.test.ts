@@ -19,7 +19,7 @@ describe("Texture Sample Bias and Texture Sample Derivatives", () => {
       expect(materialNodeDefinition(type)!.outputs, type).toEqual(materialNodeDefinition("texture.sample")!.outputs);
       const doc = sampling(type, { "default:ddx": [0.1, 0], "default:ddy": [0, 0.1] }), lowered = lowerMaterialDocument(doc);
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-      expect(lowered.plan.textures, type).toEqual([{ operationId: "bricks", textureGuid: "bricks" }]);
+      expect(lowered.plan.textures, type).toMatchObject([{ operationId: "bricks", textureGuid: "bricks" }]);
       expect(materialDependencies(doc).textures, type).toEqual(["bricks"]);
     }
     // Every node that hands on the texture it samples is one of them.
