@@ -28,9 +28,9 @@ const UNREAL_NAMES: Record<string, string> = {
   Blend_PinLight: "color.blendPinLight", Blend_Lighten: "math.max", Blend_Darken: "math.min", Blend_Multiply: "math.multiply",
   SceneColor: "input.sceneColor", ParticleColor: "input.particleColor",
   ParticlePositionWS: "input.particlePosition", ParticleDirection: "input.particleDirection", ParticleSpeed: "input.particleSpeed",
-  ParticleRelativeTime: "input.particleRelativeTime", ParticleSize: "input.particleSize",
+  ParticleRelativeTime: "input.particleRelativeTime", ParticleSize: "input.particleSize", DynamicParameter: "input.dynamicParameter",
 };
-const domainOf = (id: string): MaterialDomain => id === "input.sceneColor" ? "postProcess" : id.startsWith("input.particle") ? "particle" : "surface";
+const domainOf = (id: string): MaterialDomain => id === "input.sceneColor" ? "postProcess" : id.startsWith("input.particle") || id === "input.dynamicParameter" ? "particle" : "surface";
 
 it("finds each Material node by the name Unreal Engine gives it", () => {
   const found = Object.fromEntries(Object.entries(UNREAL_NAMES).map(([name, id]) =>

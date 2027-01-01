@@ -226,6 +226,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "input.particleDirection": ["particle velocity"],
   "input.particleSpeed": ["particle velocity"],
   "input.particleRelativeTime": ["particle age","normalized age","particle life","lifetime"],
+  "input.dynamicParameter": ["dynamic material parameter","particle parameter"],
   "input.particleSize": ["particle width","particle height","particle radius"],
   "input.time": ["game time","seconds","elapsed"],
   "shading.fresnel": ["rim","rim light","edge glow"],
@@ -846,6 +847,16 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     cost: 0,
     inputs: [],
     outputs: [{ id: "size", name: "Size", type: VEC2 }],
+  },
+  {
+    type: "input.dynamicParameter",
+    title: "Dynamic Parameter",
+    category: "Input",
+    domains: ["particle"],
+    stages: ["fragment"],
+    cost: 0,
+    inputs: [{ id: "default", name: "Default Value", type: VEC4, defaultValue: [1, 1, 1, 1] }],
+    outputs: [1, 2, 3, 4].map((number) => ({ id: `param${number}`, name: `Param ${number}`, type: FLOAT })),
   },
 ];
 

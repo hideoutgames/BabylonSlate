@@ -7,19 +7,23 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 const launched = [Math.sin(Math.PI / 3), 0.5, 0];
 /** Slower over its life, and dragged: what the particle then really moves by is what Speed has to say. */
 const slowed = { overLife: { velocity: { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1.5 }, { t: 1, value: 0.25 }] } }, drag: { enabled: true, amount: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 0.5 }] } } } };
+/** One number, a random one that stays, one that changes over the particle's life, and another random one. */
+const dynamic = { enabled: true, param1: { mode: "constant", value: 0.5 }, param2: { mode: "range", min: -1, max: 1 },
+  param3: { mode: "curve", keys: [{ t: 0, value: -2 }, { t: 0.2, value: -1 }, { t: 0.5, value: 1.8 }, { t: 1, value: 0 }] }, param4: { mode: "range", min: 0, max: 2 } };
 const CASES: [label: string, options: Omit<ParticleValuesCase, "gpu">][] = [
   ["World Space", { space: "world" }],
   ["Local Space, slower over its life", { space: "local", payload: slowed }],
   ["World Space, slower over its life, a kilometre out", { space: "world", far: [100_000, 0, 100_000], payload: slowed }],
   ["Local Space, a kilometre out, stretched", { space: "local", far: [100_000, 0, 100_000], billboard: "stretched" }],
-  ["World Space, standing up, pulled aside", { space: "world", billboard: "y", payload: { forces: { gravity: { enabled: true, acceleration: [40, 0, 0], local: false } } } }],
+  ["Dynamic Parameters", { space: "world", payload: { overLife: { dynamicParameters: dynamic } } }],
+  ["World Space, standing up, pulled aside", { space: "world", billboard: "y", payload: { forces: { gravity: { enabled: true, acceleration: [30, 0, 0], local: false } } } }],
 ];
 async function read(page: Page, options: ParticleValuesCase) {
   return page.evaluate((wanted) => (window as unknown as { __particleValuesProof: typeof runParticleValuesProof }).__particleValuesProof(wanted), options);
 }
 
 for (const gpu of [true, false]) {
-  test(`a Material reads a particle's position, direction, speed, relative time and size on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
+  test(`a Material reads a particle's position, direction, speed, relative time, size and Dynamic Parameters on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/?test=1&particleValuesProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __particleValuesProof?: unknown }).__particleValuesProof === "function");
@@ -27,7 +31,7 @@ for (const gpu of [true, false]) {
       const { drawn, told, glError } = await read(page, { gpu, ...options });
       expect(glError, label).toBe(0);
       // One step of 256, encoded for the display, is under a hundredth of a value's range.
-      for (const [value, range] of [["position", 400], ["direction", 2], ["speed", 400], ["time", 1], ["size", 200]] as const) {
+      for (const [value, range] of [["position", 400], ["direction", 2], ["speed", 400], ["time", 1], ["size", 200], ["params", 4], ["param4", 4]] as const) {
         told[value].forEach((expected, channel) => expect(Math.abs(drawn[value][channel]! - expected), `${label}: ${value} ${JSON.stringify(drawn[value])} for ${JSON.stringify(told[value])}`).toBeLessThan(range * 0.01));
       }
       // The records themselves: it left along the emitter's own up, and what was asked of it holds.

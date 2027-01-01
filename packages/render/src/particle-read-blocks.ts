@@ -44,7 +44,32 @@ export class ParticleValueBlock extends NodeMaterialBlock {
   }
 }
 
-/** Whether a built particle-domain Material reads a value of its particles. */
-export function readsParticleValues(material: NodeMaterial): boolean {
-  return material.attachedBlocks.some((block) => block instanceof ParticleValueBlock && block.readsParticle);
+/** Set where the system gives its particles Dynamic Parameters. */
+export const PARTICLE_DYNAMIC_DEFINE = "HAPTIC_PARTICLE_DYNAMIC";
+
+/** The four Dynamic Parameters of the particle a pixel belongs to, or `default` where its emitter sets none. */
+export class DynamicParameterBlock extends NodeMaterialBlock {
+  constructor(name: string) {
+    super(name, NodeMaterialBlockTargets.Fragment);
+    this.registerInput("default", Types.Vector4);
+    for (const pin of DYNAMIC_PARAMETER_PINS) this.registerOutput(pin, Types.Float);
+  }
+  get default() { return this._inputs[0]!; }
+  override getClassName(): string { return "DynamicParameterBlock"; }
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    super._buildBlock(state);
+    state._emitVaryingFromString("vHapticParticleDynamic", Types.Vector4, PARTICLE_DYNAMIC_DEFINE);
+    const all = state._getFreeVariableName("dynamicParameters");
+    state.compilationString += `vec4 ${all} = ${this.default.associatedVariableName};\n#ifdef ${PARTICLE_DYNAMIC_DEFINE}\n${all} = vHapticParticleDynamic;\n#endif\n`
+      + this._outputs.map((output, index) => `${state._declareOutput(output)} = ${all}.${"xyzw"[index]};\n`).join("");
+    return this;
+  }
+}
+export const DYNAMIC_PARAMETER_PINS = ["param1", "param2", "param3", "param4"] as const;
+
+/** What a particle-domain Material reads of its particles: anything at all, and their Dynamic Parameters. */
+export interface ParticleReads { particle: boolean; dynamic: boolean }
+export function particleReads(material: NodeMaterial): ParticleReads {
+  const dynamic = material.attachedBlocks.some((block) => block instanceof DynamicParameterBlock);
+  return { dynamic, particle: dynamic || material.attachedBlocks.some((block) => block instanceof ParticleValueBlock && block.readsParticle) };
 }

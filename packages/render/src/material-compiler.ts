@@ -88,7 +88,7 @@ import {
 } from "./shadow-material-policy";
 import { prepareNodeMaterialParticleBindings } from "./node-material-particles";
 import { provideParticleValues } from "./particle-material-values";
-import { readsParticleValues } from "./particle-read-blocks";
+import { particleReads } from "./particle-read-blocks";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { SharedOutlineIdentityBlock, SharedOutlineOutputBlock } from "./shared-outline-output-block";
 import { TextMaterialBlock } from "./text-material-block";
@@ -1219,7 +1219,7 @@ export function compileMaterialPlan(
           material.createEffectForPostProcess(pass);
         } else {
           shaderParticles = new ParticleSystem(`${options.name}_compileProbe`, 1, scene);
-          provideParticleValues(shaderParticles, readsParticleValues(material));
+          provideParticleValues(shaderParticles, particleReads(material));
           material.createEffectForParticles(shaderParticles);
         }
         } catch (error) {

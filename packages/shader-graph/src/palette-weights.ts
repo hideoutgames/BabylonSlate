@@ -26,6 +26,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "input.ui": 8,
   "input.particleColor": 8,
   "input.particleRelativeTime": 6,
+  "input.dynamicParameter": 5,
   "input.particleSpeed": 4,
   "input.particlePosition": 4,
   "input.particleSize": 4,

@@ -33,8 +33,8 @@ import { prewarmMaterial } from "./material-compiler";
 import { applyBasicGravity, turnWorldGravity } from "./particle-world-gravity";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
-import { provideParticleValues } from "./particle-material-values";
-import { readsParticleValues } from "./particle-read-blocks";
+import { provideParticleValues, setParticleDynamics } from "./particle-material-values";
+import { particleReads } from "./particle-read-blocks";
 import { creatingParticleTextures } from "./particle-own-textures";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 import { markSceneReadinessDirty } from "./scene-perf";
@@ -377,6 +377,7 @@ export function applyBasicEmitterPlan(system: IParticleSystem, plan: BasicEmitte
   if (scope === "create") system.isLocal = plan.isLocal;
   // Recreating an emitter of the same class keeps the GPU update-shader defines.
   applyShape(system, plan.shape);
+  if (plan.dynamicParameters) setParticleDynamics(system, { parameters: plan.dynamicParameters });
   const inPlace = scope === "live" && editGradientsInPlace(system, plan.gradients);
   if (!inPlace) replaceGradients(system, plan.gradients);
   if (!(system instanceof OwnedGPUParticleSystem) || scope === "create") return;
@@ -605,7 +606,7 @@ export function bindParticleMaterial(system: IParticleSystem, material: NodeMate
 /** Creates the system's effects from a Material whose build has completed, as a pending bind does once it has. */
 function createParticleEffects(system: IParticleSystem, material: NodeMaterial): void {
   prepareNodeMaterialParticleBindings(material);
-  provideParticleValues(system, readsParticleValues(material));
+  provideParticleValues(system, particleReads(material));
   material.createEffectForParticles(system);
   // Only now: before its Material's effect exists, a ready system would compile Babylon's default particle program.
   adoptLoadedParticleShaders(system);

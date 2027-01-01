@@ -205,6 +205,7 @@ const PARTICLE_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "trigger.spawn": ["sub emitter", "sub-emitter", "trigger", "particle trigger", "on death", "on spawn"],
   "update.basicSprite": ["basic sprite update", "flipbook", "animate sprite"],
   "update.spriteCell": ["cell index", "sprite frame"],
+  "update.dynamicParameters": ["dynamic material parameters", "dynamic parameter", "material parameter"],
   "input.contextual.direction": ["velocity"],
   "input.contextual.normalizedAge": ["age gradient", "life ratio"],
   "input.contextual.angle": ["rotation", "angle", "radians"],
@@ -540,6 +541,13 @@ const UPDATE_NODES: ParticleNodeDefinition[] = [
     "Update Sprite Cell",
     "Update",
     [{ id: "cell", name: "Cell", type: FLOAT, defaultValue: [0] }],
+  ),
+  // What the Material's Dynamic Parameter node reads; 1 is what it reads where nothing sets it.
+  updateNode(
+    "update.dynamicParameters",
+    "Update Dynamic Parameters",
+    "Update",
+    [1, 2, 3, 4].map((number) => ({ id: `param${number}`, name: `Param ${number}`, type: FLOAT, defaultValue: [1] })),
   ),
   {
     type: "trigger.spawn",

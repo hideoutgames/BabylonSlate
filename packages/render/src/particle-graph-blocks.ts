@@ -89,7 +89,9 @@ import { HapticSpriteAnimateBlock, HapticSpriteCellBlock, HapticSpriteSheetBlock
 import { HapticConeShapeBlock, HapticSphereShapeBlock } from "./particle-radial-shape";
 import { HapticSpawnBlock, type ParticleSpawnSink } from "./particle-spawn";
 import { BUILTIN_PARTICLE_NOISE, type ParticleNoiseSource } from "./particle-noise";
+import { HapticDynamicParametersBlock } from "./particle-dynamic-block";
 import { particleOwnValues } from "./particle-own-values";
+import { DYNAMIC_PARAMETER_PINS } from "./particle-read-blocks";
 import { HapticBoundBlock, HapticEmitterSpaceBlock, HapticRandomBlock } from "./particle-value-blocks";
 import { PARTICLE_BILLBOARD_MODES, PARTICLE_BLEND_MODES } from "./particle-render-modes";
 
@@ -707,6 +709,7 @@ export const PARTICLE_BLOCK_ADAPTERS: Readonly<Record<string, ParticleBlockAdapt
   },
   "update.basicSprite": spine((name) => new HapticSpriteAnimateBlock(name)),
   "update.spriteCell": spine((name) => new HapticSpriteCellBlock(name), (block) => ({ cell: block.cell })),
+  "update.dynamicParameters": spine((name) => new HapticDynamicParametersBlock(name), (block) => Object.fromEntries(DYNAMIC_PARAMETER_PINS.map((pin, index) => [pin, block.parameters[index]!]))),
   "trigger.spawn": ({ name, operation, spawn }) => {
     const block = new HapticSpawnBlock(name);
     block.sink = spawn?.(operation.properties) ?? null;

@@ -1253,7 +1253,7 @@ function postDepthEdgesMaterial(name: string): MaterialDocument {
 
 /**
  * Particle domain soft disc for alpha-blended (Normal) emitters: Particle
- * Color × a radial falloff × Intensity, alpha included.
+ * Color × a radial falloff × Intensity × Param 1 of the emitter's Dynamic Parameters, alpha included.
  */
 function particleSoftMaterial(name: string): MaterialDocument {
   // Emitters own blending; Blend Mode here only documents the intent.
@@ -1264,6 +1264,9 @@ function particleSoftMaterial(name: string): MaterialDocument {
   node(doc, "uv", "input.uv", 0, 0);
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [1.2] });
+  // What an emitter's Dynamic Parameters give: 1 where it sets none.
+  node(doc, "density", "input.dynamicParameter", 0, 4);
+  node(doc, "dense", "math.multiply", 3, 3);
   node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
@@ -1280,7 +1283,9 @@ function particleSoftMaterial(name: string): MaterialDocument {
   wire(doc, "distance", "out", "falloff", "value");
   wire(doc, "falloff", "out", "clamp", "value");
   wire(doc, "clamp", "out", "boost", "a");
-  wire(doc, "intensity", "out", "boost", "b");
+  wire(doc, "intensity", "out", "dense", "a");
+  wire(doc, "density", "param1", "dense", "b");
+  wire(doc, "dense", "out", "boost", "b");
   wire(doc, "particleColor", "color", "lit", "a");
   wire(doc, "disc", discPin, "lit", "b");
   wire(doc, "lit", "out", "output", "color");

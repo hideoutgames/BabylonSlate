@@ -7,30 +7,50 @@ import type { FactorGradient } from "@babylonjs/core/Misc/gradients";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import type { Particle } from "@babylonjs/core/Particles/particle";
+import { sampleScalarCurve, type BasicPlanDynamicParameter } from "@haptic/assets";
+import { PARTICLE_CURVE_MAX_KEYS } from "@haptic/core";
 import { checkedShader } from "./checked-shader";
+import { particleOwnValues } from "./particle-own-values";
+import { PARTICLE_DYNAMIC_DEFINE, type ParticleReads } from "./particle-read-blocks";
 
 /**
- * The values of a particle that Material nodes read (Particle Position, Direction, Speed, Relative Time and Size). Babylon
- * 9.40 hands a Material's pixels the particle's color and UV alone, so a system whose Material reads more draws with a
- * vertex program of ours: Babylon's own, which also writes `PARTICLE_VALUE_VARYINGS`. On the GPU everything is in the
- * particle buffer already and only has to be read; a CPU system gets a second vertex buffer for what its own lacks.
- * A system whose Material reads none keeps Babylon's program and buffers.
+ * The values of a particle that Material nodes read (Particle Position, Direction, Speed, Relative Time and Size, and
+ * Dynamic Parameter). Babylon 9.40 hands a Material's pixels the particle's color and UV alone, so a system whose Material
+ * reads more draws with a vertex program of ours: Babylon's own, which also writes `PARTICLE_VALUE_VARYINGS`. On the GPU
+ * a particle's state is in the buffer already and only has to be read; a CPU system gets a second vertex buffer for what
+ * its own lacks. A system whose Material reads none keeps Babylon's program and buffers.
  */
 const CPU_PROGRAM = "hapticParticles", GPU_PROGRAM = "hapticGpuRenderParticles";
-/** A CPU particle's velocity in the world and the share of its life that is over. */
-const MOTION = "hapticParticleMotion";
-/** Floats from the start of a GPU particle to its direction: position, age, size (3), life and seed (4) come first. */
-const GPU_DIRECTION_OFFSET = 12;
+/** A CPU particle's velocity in the world and the share of its life that is over, and its four Dynamic Parameters. */
+const MOTION = "hapticParticleMotion", DYNAMIC = "hapticParticleDynamic";
+/** A GPU particle's four random numbers, whatever else names them. */
+const SEED = "hapticParticleSeed";
+/** Floats from the start of a GPU particle to these: position, age, size (3) and life come first. */
+const GPU_SEED_OFFSET = 8, GPU_DIRECTION_OFFSET = 12;
 
-const VARYINGS = "varying vec4 vHapticParticlePlace;varying vec3 vHapticParticleVelocity;varying vec2 vHapticParticleSize;\n";
+const VARYINGS = `varying vec4 vHapticParticlePlace;varying vec3 vHapticParticleVelocity;varying vec2 vHapticParticleSize;
+#ifdef ${PARTICLE_DYNAMIC_DEFINE}
+varying vec4 vHapticParticleDynamic;
+#endif
+`;
 
 /** `particles.vertex`, which also hands on what a Material may read. */
 export function cpuParticleValuesShader(source: string): string {
-  return checkedShader(source, "particle values on the CPU").replace("void main(void) {", `attribute vec4 ${MOTION};${VARYINGS}void main(void) {
-vHapticParticlePlace=vec4(position,${MOTION}.w);vHapticParticleVelocity=${MOTION}.xyz;vHapticParticleSize=size;`).value;
+  return checkedShader(source, "particle values on the CPU").replace("void main(void) {", `attribute vec4 ${MOTION};
+#ifdef ${PARTICLE_DYNAMIC_DEFINE}
+attribute vec4 ${DYNAMIC};
+#endif
+${VARYINGS}void main(void) {
+vHapticParticlePlace=vec4(position,${MOTION}.w);vHapticParticleVelocity=${MOTION}.xyz;vHapticParticleSize=size;
+#ifdef ${PARTICLE_DYNAMIC_DEFINE}
+vHapticParticleDynamic=${DYNAMIC};
+#endif`).value;
 }
 
-/** `gpuRenderParticles.vertex`, likewise. It moves a particle as `gpuUpdateParticles.vertex` does. */
+/**
+ * `gpuRenderParticles.vertex`, likewise. It moves a particle as `gpuUpdateParticles.vertex` does. A Dynamic Parameter goes
+ * from key to key; each of the four adds its own share of its range, by digits of the seed nothing else looks at.
+ */
 export function gpuParticleValuesShader(source: string): string {
   return checkedShader(source, "particle values on the GPU")
     .replace("#ifdef BILLBOARDSTRETCHED\nattribute vec3 direction;\n", "attribute vec3 direction;\n#ifdef BILLBOARDSTRETCHED\n")
@@ -39,6 +59,9 @@ uniform sampler2D velocityGradientSampler;
 #endif
 #ifdef HAPTIC_DRAG
 uniform sampler2D dragGradientSampler;
+#endif
+#ifdef ${PARTICLE_DYNAMIC_DEFINE}
+attribute vec4 ${SEED};uniform vec4 hapticDynamicTimes[${PARTICLE_CURVE_MAX_KEYS}];uniform vec4 hapticDynamicValues[${PARTICLE_CURVE_MAX_KEYS}];uniform vec4 hapticDynamicSpread;
 #endif
 ${VARYINGS}void main() {
 float hapticLived=life>0.0 ? min(1.0,age/life) : 0.0;vec3 hapticVelocity=direction;
@@ -51,7 +74,15 @@ hapticVelocity*=texture2D(velocityGradientSampler,vec2(hapticLived,0.)).r;
 #ifdef HAPTIC_DRAG
 hapticVelocity*=1.0-texture2D(dragGradientSampler,vec2(hapticLived,0.)).r;
 #endif
-vHapticParticlePlace=vec4(particleBasePosition(),hapticLived);vHapticParticleVelocity=hapticVelocity;vHapticParticleSize=size.yz*size.x;`).value;
+vHapticParticlePlace=vec4(particleBasePosition(),hapticLived);vHapticParticleVelocity=hapticVelocity;vHapticParticleSize=size.yz*size.x;
+#ifdef ${PARTICLE_DYNAMIC_DEFINE}
+vHapticParticleDynamic=hapticDynamicValues[0];
+for (int key=1; key<${PARTICLE_CURVE_MAX_KEYS}; key++) {
+vec4 past=vec4(hapticLived)-hapticDynamicTimes[key-1],gap=hapticDynamicTimes[key]-hapticDynamicTimes[key-1];
+vHapticParticleDynamic=mix(vHapticParticleDynamic,hapticDynamicValues[key],clamp(past/max(gap,vec4(1e-6)),0.0,1.0));
+}
+vHapticParticleDynamic+=fract(${SEED}*127.1)*hapticDynamicSpread;
+#endif`).value;
 }
 
 let registered = false;
@@ -98,65 +129,111 @@ type CpuInternals = SystemInternals & {
   _appendParticleVertex(index: number, particle: Particle, offsetX: number, offsetY: number): void;
 };
 
-/** Switches the values of one system on or off. */
-type Provider = (wanted: boolean) => void;
+/** What gives the four Dynamic Parameters of a system's particles: its emitter's curves, or a graph that wrote them. */
+export type ParticleDynamics = { parameters: readonly BasicPlanDynamicParameter[] } | { of(particle: Particle): ArrayLike<number> };
+type GivenDynamics = { source: ParticleDynamics; times: number[]; values: number[]; spread: [number, number, number, number] };
+const dynamics = new WeakMap<IParticleSystem, GivenDynamics>();
+
+/** Call before the system's Material is bound: whether it gives any is part of the program. Its curves may change later. */
+export function setParticleDynamics(system: IParticleSystem, source: ParticleDynamics): void {
+  const given: GivenDynamics = { source, times: [], values: [], spread: [0, 0, 0, 0] };
+  if ("parameters" in source) {
+    // Key by key, all four at a time; those after a parameter's last key repeat it.
+    for (let key = 0; key < PARTICLE_CURVE_MAX_KEYS; key += 1) {
+      for (const { keys } of source.parameters) {
+        const { t, value } = keys[Math.min(key, keys.length - 1)]!;
+        given.times.push(t);
+        given.values.push(value);
+      }
+    }
+    source.parameters.forEach(({ spread }, index) => { given.spread[index] = spread; });
+  }
+  dynamics.set(system, given);
+}
+
+/** Tells one system what its Material reads. */
+type Provider = (reads: ParticleReads) => void;
 const providers = new WeakMap<IParticleSystem, Provider>();
 
-/** Has `system` draw with or without the values its Material reads. Call before the Material's effect is made for it. */
-export function provideParticleValues(system: IParticleSystem, wanted: boolean): void {
+/** Has `system` draw with the values its Material reads. Call before the Material's effect is made for it. */
+export function provideParticleValues(system: IParticleSystem, reads: ParticleReads): void {
   let provide = providers.get(system);
   if (!provide) {
-    if (!wanted) return;
+    if (!reads.particle) return;
     registerPrograms();
     provide = system instanceof GPUParticleSystem ? gpuProvider(system) : cpuProvider(system);
     providers.set(system, provide);
   }
-  provide(wanted);
+  provide(reads);
 }
 
-/** Has the system name `program`, and what it reads beside Babylon's own, while `wanted()`. */
-function nameProgram(system: SystemInternals, wanted: () => boolean, program: string, attribute: string, samplers: readonly string[] = [], defines: () => string[] = () => []): void {
+/** What a vertex program of ours reads beside Babylon's own. `define` runs in every draw. */
+type Program = { name: string; used(): boolean; names(attributes: string[], uniforms: string[], samplers: string[]): void; define(defines: string[]): void };
+/** Has the system draw with `program` while that is used. */
+function drawWith(system: SystemInternals, program: Program): void {
   const native = system.vertexShaderName, fillNames = system.fillUniformsAttributesAndSamplerNames, fillDefines = system.fillDefines;
-  Object.defineProperty(system, "vertexShaderName", { configurable: true, get: () => wanted() ? program : native });
-  system.fillUniformsAttributesAndSamplerNames = function (uniforms, attributes, names) {
-    fillNames.call(this, uniforms, attributes, names);
-    if (!wanted()) return;
-    if (!attributes.includes(attribute)) attributes.push(attribute);
-    names.push(...samplers);
+  Object.defineProperty(system, "vertexShaderName", { configurable: true, get: () => program.used() ? program.name : native });
+  system.fillUniformsAttributesAndSamplerNames = function (uniforms, attributes, samplers) {
+    fillNames.call(this, uniforms, attributes, samplers);
+    if (program.used()) program.names(attributes, uniforms, samplers);
   };
-  system.fillDefines = function (list, blendMode, fillImageProcessing) {
-    fillDefines.call(this, list, blendMode, fillImageProcessing);
-    if (wanted()) list.push(...defines());
+  system.fillDefines = function (defines, blendMode, fillImageProcessing) {
+    fillDefines.call(this, defines, blendMode, fillImageProcessing);
+    if (program.used()) program.define(defines);
   };
 }
+const DEFINE_DYNAMIC = `#define ${PARTICLE_DYNAMIC_DEFINE}`;
+
+const NO_READS: ParticleReads = { particle: false, dynamic: false };
 
 function gpuProvider(system: GPUParticleSystem): Provider {
   const internals = system as unknown as GpuInternals, platform = internals._platform;
-  let wanted = false;
-  // Babylon names a particle's direction for stretched billboards alone.
-  const nameDirection = (render: Attributes) => {
-    render.direction ??= (render.position!.getWrapperBuffer() as Buffer).createVertexBuffer("direction", GPU_DIRECTION_OFFSET, 3, internals._attributesStrideSize, true);
+  let reads = NO_READS;
+  const given = () => reads.dynamic ? dynamics.get(system) : undefined;
+  // Babylon names a particle's direction for stretched billboards alone, and its seed for a random color.
+  const nameState = (render: Attributes) => {
+    const buffer = render.position!.getWrapperBuffer() as Buffer, stride = internals._attributesStrideSize;
+    render.direction ??= buffer.createVertexBuffer("direction", GPU_DIRECTION_OFFSET, 3, stride, true);
+    render[SEED] ??= buffer.createVertexBuffer(SEED, GPU_SEED_OFFSET, 4, stride, true);
   };
   const layOut = platform.createVertexBuffers;
   platform.createVertexBuffers = (updateBuffer, render) => {
-    if (wanted) nameDirection(render);
+    if (reads.particle) nameState(render);
     layOut.call(platform, updateBuffer, render);
   };
-  nameProgram(internals, () => wanted, GPU_PROGRAM, "direction", ["velocityGradientSampler", "dragGradientSampler"], () => [
-    ...(internals._velocityGradientsTexture ? ["#define HAPTIC_SPEED_OVER_LIFE"] : []), ...(internals._dragGradientsTexture ? ["#define HAPTIC_DRAG"] : []),
-  ]);
+  drawWith(internals, {
+    name: GPU_PROGRAM,
+    used: () => reads.particle,
+    names(attributes, uniforms, samplers) {
+      if (!attributes.includes("direction")) attributes.push("direction");
+      samplers.push("velocityGradientSampler", "dragGradientSampler");
+      if (!given()) return;
+      attributes.push(SEED);
+      uniforms.push("hapticDynamicTimes", "hapticDynamicValues", "hapticDynamicSpread");
+    },
+    define(defines) {
+      if (internals._velocityGradientsTexture) defines.push("#define HAPTIC_SPEED_OVER_LIFE");
+      if (internals._dragGradientsTexture) defines.push("#define HAPTIC_DRAG");
+      if (given()) defines.push(DEFINE_DYNAMIC);
+    },
+  });
   system.onBeforeDrawParticlesObservable.add((effect) => {
-    if (!wanted || !effect) return;
+    if (!reads.particle || !effect) return;
     if (internals._velocityGradientsTexture) effect.setTexture("velocityGradientSampler", internals._velocityGradientsTexture);
     if (internals._dragGradientsTexture) effect.setTexture("dragGradientSampler", internals._dragGradientsTexture);
+    const dynamic = given();
+    if (!dynamic) return;
+    effect.setArray4("hapticDynamicTimes", dynamic.times);
+    effect.setArray4("hapticDynamicValues", dynamic.values);
+    effect.setFloat4("hapticDynamicSpread", ...dynamic.spread);
   });
   return (next) => {
-    wanted = next;
-    if (wanted) internals._renderVertexBuffers.forEach(nameDirection);
+    reads = next;
+    if (reads.particle) internals._renderVertexBuffers.forEach(nameState);
   };
 }
 
-/** A factor's value at `ratio` of a particle's life, as Babylon reads its gradient; 1 without one. */
+/** A factor's value at `ratio` of a particle's life, as Babylon reads its gradient; null without one. */
 function factorAt(gradients: readonly FactorGradient[] | null, ratio: number): number | null {
   if (!gradients?.length) return null;
   let index = 0;
@@ -166,17 +243,36 @@ function factorAt(gradients: readonly FactorGradient[] | null, ratio: number): n
   return last.factor1 + (next.factor1 - last.factor1) * (ratio - last.gradient) / (next.gradient - last.gradient);
 }
 
+/** Four random numbers a CPU particle keeps for its life. */
+function dynamicRandoms(particle: Particle): number[] {
+  const own = particleOwnValues(particle);
+  let randoms = own.get(DYNAMIC) as number[] | undefined;
+  if (!randoms) own.set(DYNAMIC, (randoms = [Math.random(), Math.random(), Math.random(), Math.random()]));
+  return randoms;
+}
+
 function cpuProvider(system: IParticleSystem): Provider {
   const internals = system as unknown as CpuInternals;
-  let wanted = false, stale = false;
-  let data = new Float32Array(0), buffer: Buffer | null = null;
+  let reads = NO_READS, stale = false;
+  let data = new Float32Array(0), stride = 0, buffer: Buffer | null = null;
   const velocity = new Vector3();
+  const given = () => reads.dynamic ? dynamics.get(system) : undefined;
   const write = (index: number, particle: Particle) => {
-    const lived = particle.lifeTime > 0 ? Math.min(1, particle.age / particle.lifeTime) : 0;
+    const lived = particle.lifeTime > 0 ? Math.min(1, particle.age / particle.lifeTime) : 0, at = index * stride;
     if (system.isLocal) Vector3.TransformNormalToRef(particle.direction, internals._emitterWorldMatrix, velocity);
     else velocity.copyFrom(particle.direction);
     velocity.scaleInPlace((factorAt(system.getVelocityGradients(), lived) ?? 1) * (1 - (factorAt(system.getDragGradients(), lived) ?? 0)));
-    data.set([velocity.x, velocity.y, velocity.z, lived], index * 4);
+    data[at] = velocity.x;
+    data[at + 1] = velocity.y;
+    data[at + 2] = velocity.z;
+    data[at + 3] = lived;
+    const source = given()?.source;
+    if (source && "of" in source) data.set(source.of(particle), at + 4);
+    else if (source) {
+      source.parameters.forEach(({ keys, spread }, parameter) => {
+        data[at + 4 + parameter] = sampleScalarCurve(keys, lived) + (spread ? spread * dynamicRandoms(particle)[parameter]! : 0);
+      });
+    }
     stale = true;
   };
   const upload = () => {
@@ -187,13 +283,17 @@ function cpuProvider(system: IParticleSystem): Provider {
     buffer?.dispose();
     buffer = null;
     delete internals._vertexBuffers[MOTION];
+    delete internals._vertexBuffers[DYNAMIC];
   };
   const layOut = () => {
     release();
+    if (!reads.particle) return;
     const corners = internals._useInstancing ? 1 : 4;
-    data = new Float32Array(internals._capacity * corners * 4);
-    buffer = new Buffer(internals._engine, data, true, corners * 4);
-    internals._vertexBuffers[MOTION] = buffer.createVertexBuffer(MOTION, 0, 4, 4, internals._useInstancing);
+    stride = given() ? 8 : 4;
+    data = new Float32Array(internals._capacity * corners * stride);
+    buffer = new Buffer(internals._engine, data, true, corners * stride);
+    internals._vertexBuffers[MOTION] = buffer.createVertexBuffer(MOTION, 0, 4, stride, internals._useInstancing);
+    if (given()) internals._vertexBuffers[DYNAMIC] = buffer.createVertexBuffer(DYNAMIC, 4, 4, stride, internals._useInstancing);
     // Those alive already, which a paused system does not write again.
     internals._particles.forEach((particle, place) => { for (let corner = 0; corner < corners; corner += 1) write(place * corners + corner, particle); });
     upload();
@@ -201,23 +301,30 @@ function cpuProvider(system: IParticleSystem): Provider {
   const createVertexBuffers = internals._createVertexBuffers, append = internals._appendParticleVertex, animate = internals.animate;
   internals._createVertexBuffers = function () {
     createVertexBuffers.call(this);
-    if (wanted) layOut();
+    layOut();
   };
   internals._appendParticleVertex = function (index, particle, offsetX, offsetY) {
     append.call(this, index, particle, offsetX, offsetY);
-    if (wanted) write(index, particle);
+    if (reads.particle) write(index, particle);
   };
   internals.animate = function (preWarm) {
     animate.call(this, preWarm);
     upload();
   };
-  nameProgram(internals, () => wanted, CPU_PROGRAM, MOTION);
+  drawWith(internals, {
+    name: CPU_PROGRAM,
+    used: () => reads.particle,
+    names(attributes) {
+      attributes.push(MOTION);
+      if (given()) attributes.push(DYNAMIC);
+    },
+    define(defines) { if (given()) defines.push(DEFINE_DYNAMIC); },
+  });
   system.onDisposeObservable.addOnce(release);
   return (next) => {
-    if (wanted === next) return;
-    wanted = next;
-    if (wanted) layOut();
-    else release();
+    if (reads.particle === next.particle && reads.dynamic === next.dynamic) return;
+    reads = next;
+    layOut();
     // The one vertex array a CPU system records is laid out for one vertex program.
     if (!internals._vertexArrayObject) return;
     internals._engine.releaseVertexArrayObject(internals._vertexArrayObject);

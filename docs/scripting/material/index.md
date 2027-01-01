@@ -20,6 +20,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | --- | --- |
 | [Camera Position](camera-position.md) | Returns the position of the camera in world space. |
 | [Depth Fade](depth-fade.md) | Returns 0 where the surface touches what is behind it, rising to 1 once that is Distance behind. |
+| [Dynamic Parameter](dynamic-parameter.md) | Returns four numbers the particle emitter gives each particle, for the material to use as you like. |
 | [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
 | [Object Orientation](object-orientation.md) | Returns the direction the mesh's own up axis (Y) points in the world. |

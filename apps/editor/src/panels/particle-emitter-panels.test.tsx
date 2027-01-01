@@ -126,6 +126,20 @@ describe("ParticleEmitterEditor", () => {
     }
   });
 
+  it("gives a Dynamic Parameter a number, a range each particle picks from, or a curve over its life, once the module is on", () => {
+    const history = renderWithHistory(createDefaultParticleEmitterPayload());
+    fireEvent.click(screen.getByRole("switch", { name: "Dynamic Parameters Enabled" }));
+    type("property-param1", "-2.5");
+    fireEvent.click(screen.getByRole("button", { name: "Param 2 Value Mode, Constant" }));
+    expect(screen.getByTestId("value-mode-param2-curve")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("value-mode-param2-range"));
+    type("property-param2-max", "4");
+    expect(history.read().overLife.dynamicParameters).toEqual({
+      enabled: true, param1: { mode: "constant", value: -2.5 }, param2: { mode: "range", min: 1, max: 4 },
+      param3: { mode: "constant", value: 1 }, param4: { mode: "constant", value: 1 },
+    });
+  });
+
   it("scrubs Gravity by a centimetre per second squared per pixel", () => {
     const payload = createDefaultParticleEmitterPayload();
     payload.forces.gravity = { ...payload.forces.gravity, enabled: true, acceleration: [0, -981, 0] };

@@ -10,7 +10,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan } from "@haptic/assets";
+import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan, sampleScalarCurve } from "@haptic/assets";
 import { applyBasicEmitterPlan, bindParticleMaterial, compileMaterialPlan, createBabylonParticleSystem } from "@haptic/render";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, newCustomGlslProperties } from "@haptic/shader-graph";
 import { readParticles, type ParticleBufferInternals } from "./particle-launch-proof";
@@ -31,9 +31,13 @@ export interface ParticleValuesCase {
 const READS = [
   ["input.particlePosition", "position", -200, 200], ["input.particleDirection", "direction", -1, 1], ["input.particleSpeed", "speed", 0, 400],
   ["input.particleRelativeTime", "time", 0, 1], ["input.particleSize", "size", 0, 200],
+  // Param 1 to 3, then Param 4.
+  ["input.dynamicParameter", "params", -2, 2], ["input.dynamicParameter", "param4", -2, 2],
 ] as const;
-export type ParticleValues = { position: number[]; direction: number[]; speed: number[]; time: number[]; size: number[] };
-type Record_ = { position: Vector3; age: number; life: number; size: [number, number] };
+/** What the Material reads of an emitter that sets no Dynamic Parameters. */
+const DEFAULTS = [0.25, -0.5, 1, 1.5];
+export type ParticleValues = Record<(typeof READS)[number][1], number[]>;
+type Record_ = { position: Vector3; age: number; life: number; size: [number, number]; randoms: number[] };
 
 function materialFor(scene: Scene, type: string, pin: string, low: number, high: number, origin: readonly number[]) {
   const doc = createDefaultMaterialDocument("Value", "particle");
@@ -44,7 +48,7 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
     doc.edges.push({ id: `${sourceNodeId}-${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
   if (type) {
     doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
-    add("read", type);
+    add("read", type, type === "input.dynamicParameter" ? { default: DEFAULTS } : {});
     add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
     if (pin === "position") {
       add("origin", "const.vec3", { value: [...origin] });
@@ -57,18 +61,24 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
       doc.nodes.push({ id: "code", type: "custom.glsl", position: { x: 0, y: 0 }, properties: newCustomGlslProperties() });
       wire("read", pin, "code", "a");
       wire("code", "out", "shown", "value");
+    } else if (pin === "params") {
+      add("all", "vector.combine");
+      wire("read", "param1", "all", "x");
+      wire("read", "param2", "all", "y");
+      wire("read", "param3", "all", "z");
+      wire("all", "xyz", "shown", "value");
     } else wire("read", pin, "shown", "value");
     // A Vector3 is an opaque color; a Float would be the opacity too.
     if (pin === "size") {
       add("three", "vector.append", { b: [0] });
       wire("shown", "out", "three", "a");
-    } else if (pin === "speed" || pin === "time") {
+    } else if (pin === "speed" || pin === "time" || pin === "param4") {
       add("white", "const.vec3", { value: [1, 1, 1] });
       add("three", "math.multiply");
       wire("white", "out", "three", "a");
       wire("shown", "out", "three", "b");
     }
-    wire(pin === "position" || pin === "direction" ? "shown" : "three", "out", "output", "color");
+    wire(pin === "position" || pin === "direction" || pin === "params" ? "shown" : "three", "out", "output", "color");
   }
   const lowered = lowerMaterialDocument(doc);
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
@@ -110,13 +120,15 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
     const world = emitter.computeWorldMatrix(true);
     const record = (): Record_ => {
       if (!gpu) {
-        const { position, age, lifeTime, size, scale } = (system as unknown as { particles: Particle[] }).particles[0]!;
-        return { position: position.clone(), age, life: lifeTime, size: [size * scale.x, size * scale.y] };
+        const { position, age, lifeTime, size, scale, metadata } = (system as unknown as { particles: Particle[] }).particles[0]!;
+        return { position: position.clone(), age, life: lifeTime, size: [size * scale.x, size * scale.y],
+          randoms: ((metadata as Map<string, unknown> | null)?.get("hapticParticleDynamic") as number[] | undefined) ?? [] };
       }
       const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
       for (let at = 0; at < data.length; at += stride) {
         const life = data[at + 7]!, position = Vector3.FromArray(data, at);
-        if (life > 0) return { position: space === "local" ? Vector3.TransformCoordinates(position, world) : position, age: data[at + 3]!, life, size: [data[at + 4]! * data[at + 5]!, data[at + 4]! * data[at + 6]!] };
+        if (life > 0) return { position: space === "local" ? Vector3.TransformCoordinates(position, world) : position, age: data[at + 3]!, life, size: [data[at + 4]! * data[at + 5]!, data[at + 4]! * data[at + 6]!],
+          randoms: [8, 9, 10, 11].map((seed) => data[at + seed]! * 127.1 % 1) };
       }
       throw new Error("The emitter has no particle.");
     };
@@ -134,7 +146,7 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
     await plain.ready;
     await bindParticleMaterial(system, plain.material);
     system.start(0);
-    await frames(6);
+    await frames(4);
     const drawn = {} as ParticleValues, told = {} as ParticleValues;
     for (const [type, pin, low, high] of READS) {
       const compiled = materialFor(scene, type, pin, low, high, origin.asArray());
@@ -152,9 +164,9 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
       gl.readPixels(pixel(after.position.x - origin.x), pixel(after.position.y - origin.y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       // A Particle Output writes display color, encoded by a power of 2.2.
       drawn[pin] = Array.from(bytes.subarray(0, pin === "size" ? 2 : 3), (byte) => low + (byte / 255) ** 2.2 * (high - low));
-      const speed = velocity.length();
+      const speed = velocity.length(), parameters = plan.dynamicParameters?.map(({ keys, spread }, index) => sampleScalarCurve(keys, after.age / after.life) + (spread && spread * after.randoms[index]!)) ?? DEFAULTS;
       told[pin] = { position: after.position.subtract(origin).asArray(), direction: velocity.scale(1 / Math.max(speed, 1e-6)).asArray(), speed: [speed, speed, speed],
-        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[] }[pin];
+        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[], params: parameters.slice(0, 3), param4: [3, 3, 3].map((index) => parameters[index]!) }[pin];
     }
     return { drawn, told, glError: engine._gl.getError() };
   } finally {

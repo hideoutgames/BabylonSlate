@@ -74,7 +74,12 @@ export type ParticleScalarPropertyId =
   | "initialize.rotation.speed"
   | "overLife.velocity.multiplier"
   | "overLife.speedLimit.limit"
-  | "overLife.drag.amount";
+  | "overLife.drag.amount"
+  | `overLife.dynamicParameters.${ParticleDynamicParameterId}`;
+
+/** The four numbers a Material's Dynamic Parameter node reads of each particle. */
+export const PARTICLE_DYNAMIC_PARAMETER_IDS = ["param1", "param2", "param3", "param4"] as const;
+export type ParticleDynamicParameterId = (typeof PARTICLE_DYNAMIC_PARAMETER_IDS)[number];
 
 const flat = (value: number): ParticleScalarKey[] => [
   { t: 0, value },
@@ -92,6 +97,10 @@ function scalarSpec(
 ): ParticleScalarSpec {
   return { modes, min, max, unit, curveDomain, fallback, curveFallback };
 }
+
+/** What a Dynamic Parameter means is the Material's to say; 1 is also what the Material reads where no emitter sets any. */
+const dynamicParameterSpec = (): ParticleScalarSpec =>
+  scalarSpec(["constant", "range", "curve"], -10_000, 10_000, "multiplier", "particleAge", { mode: "constant", value: 1 }, flat(1));
 
 /** Angles are stored in radians; the editor may display degrees. */
 export const PARTICLE_VALUE_SPECS: Readonly<
@@ -199,6 +208,10 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     { mode: "constant", value: 0.1 },
     flat(0.1),
   ),
+  "overLife.dynamicParameters.param1": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param2": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param3": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param4": dynamicParameterSpec(),
 };
 
 // Additive (the default blend) ignores alpha, so the fade ends at transparent black.

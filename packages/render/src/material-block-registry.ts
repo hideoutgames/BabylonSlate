@@ -6,7 +6,7 @@ import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { createBumpOffset, createSpaceTransform, type SpaceSources } from "./space-transform-blocks";
-import { PARTICLE_VALUES, ParticleValueBlock, type ParticleValueNode } from "./particle-read-blocks";
+import { DYNAMIC_PARAMETER_PINS, DynamicParameterBlock, PARTICLE_VALUES, ParticleValueBlock, type ParticleValueNode } from "./particle-read-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -1057,6 +1057,10 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     plumbing.worldOrigin!.connectTo(absolute.right);
     return { blocks: [block, absolute], inputs: {}, outputs: { [pin]: absolute.output } };
   }])),
+  "input.dynamicParameter": ({ name }) => {
+    const block = new DynamicParameterBlock(name);
+    return single(block, { default: block.default }, Object.fromEntries(DYNAMIC_PARAMETER_PINS.map((pin, index) => [pin, block.outputs[index]!])));
+  },
   "input.time": ({ name }) => {
     const block = new GameTimeInputBlock(name);
     return single(block, {}, { time: block.output });
