@@ -224,3 +224,28 @@ it("runs a graph Class's custom event through its Call, its override, Call Paren
   // The Call reads by the new label; what it runs is the stored name.
   expect(shown.nodes.find((node) => node.id === "call")!.data).toMatchObject({ title: "Call Shown On Told", name: "On Told" });
 }, 30_000);
+
+it("waits for a Code class's async method and reads its result once names are shown another way", async () => {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("Waits");
+  const { editor, service, scenePath, play, canvas } = await openProject(storage);
+  await service.saveDocument("code", "assets/Loader.code.hasset", { source: `export default class Loader extends Actor {
+  async loadHP(baseHP: number): Promise<number> {
+    await Promise.resolve();
+    return baseHP + 7;
+  }
+}
+` }, { parentClass: "Actor" });
+  const member = editor.collectClassHeaderGraphs({ assets: service.registry!.list(), classIdForPath: editor.classIdForGraphPath }).Loader!.members!.find((entry) => entry.id === "code:loadHP")!;
+  const node = (id: string, type: string) => ({ id, type, position: { x: 0, y: 0 }, data: { __nodeType: type } });
+  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}:${sourceHandle}:${target}`, source, sourceHandle, target, targetHandle });
+  let graph: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay"), node("print", "debug.print")], edges: [], members: [] };
+  graph = editor.addCallFunctionNode(graph, member, { classId: "Loader", idFactory: () => "load" });
+  graph.nodes.find((entry) => entry.id === "load")!.data["default:code:loadHP:baseHP"] = 3;
+  graph = { ...graph, edges: [wire("begin", "execOut", "load", "execIn"), wire("load", "execOut", "print", "execIn"), wire("load", "Return Value", "print", "value")] };
+  await service.saveDocument("graph", "assets/User.class.hasset", canvas(graph, "User"), { parentClass: "Loader" });
+  const scene = await service.loadDocument("scene", scenePath) as SerializedScene;
+  await service.saveDocument("scene", scenePath, { ...scene, actors: [createActor("user", "User", { classId: "User" })] });
+  expect(await play()).toEqual(["10"]);
+  expect(await (await openProject(storage, "Shown")).play()).toEqual(["10"]);
+}, 30_000);
