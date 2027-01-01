@@ -2,8 +2,7 @@ import {
   cloneTweenValue, interpolateTweenValue, parseEasingCurve, sampleEasingCurve,
   type EasingCurveRef, type PortalMap, type TweenValue, type TweenValueType,
 } from "@haptic/core";
-import { ActorComponent, type EngineObject } from "@haptic/object-model";
-import { LatentCallAborted, scriptRuns } from "./simulation-waits";
+import { Actor, ActorComponent, type EngineObject } from "@haptic/object-model";
 import { TickWait } from "./tick-wait";
 
 /** Storage identity is separate from its current value, including for scalar locals. */
@@ -49,9 +48,18 @@ export function tweenOwnerAlive(owner?: EngineObject | null): boolean {
     (!!owner.owner && !owner.owner.destroyed)));
 }
 
+/** An actor, or a component of one, that Destroy Actor has queued: it is gone once the World's step ends. */
+function tweenOwnerLeaves(owner?: EngineObject | null): boolean {
+  const actor = owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner : null;
+  return actor?.destroyQueued === true;
+}
+
 /**
- * Simulation-clock latent actions. Resolving false unwinds a cancelled action without Completed; one that a later action
- * replaces rejects with `LatentCallAborted`, which ends the graph that waits for it.
+ * Simulation-clock latent actions. A wait resolves true once its tween is over, which runs Completed: B is written, or
+ * something ended it before, such as another tween of the same value or the end of its target. It resolves false for a
+ * tween that never started, and when its own graph's object or the session ends. Only a tween that `advance` finishes
+ * settles there and then: one that is interrupted, or has no duration, settles as the next `advance` begins. So graphs that
+ * start tweens of one value from each other's Completed take turns tick by tick and never loop within one.
  */
 export class TweenRuntime {
   private readonly active = new Set<ActiveTween>();
@@ -64,6 +72,8 @@ export class TweenRuntime {
   private readonly byIdentity = new Map<object, Set<ActiveTween>>();
   /** `advance`'s copy of the tweens it steps, reused while it is not already stepping. */
   private readonly stepScratch: ActiveTween[] = [];
+  /** Tweens that are over and settle as the next `advance` begins, in the order they ended. */
+  private over: ActiveTween[] = [];
   private advancing = false;
   private stopped = false;
   private readonly canRun: (owner?: EngineObject | null) => boolean;
@@ -72,7 +82,6 @@ export class TweenRuntime {
     this.canRun = canRun;
   }
 
-  /** Settles when the tween ends, inside the `advance` that ended it. */
   start(request: TweenRequest): TickWait<boolean> {
     const { reference } = request;
     const a = cloneTweenValue(request.type, request.a);
@@ -87,30 +96,27 @@ export class TweenRuntime {
         a, b, curve: parseEasingCurve(request.curve), elapsed: 0, started: false, resolve, reject };
       this.add(tween);
       // After it is added: a graph that goes on as its tween ends can start another on this storage, which then replaces this one.
-      for (const previous of replaced) {
-        if (!this.active.has(previous)) continue;
-        this.remove(previous);
-        previous.reject(new LatentCallAborted("A later tween replaced this one", scriptRuns.current));
-      }
+      for (const previous of replaced) this.end(previous);
       if (this.active.has(tween)) this.advanceOne(tween, 0);
     });
   }
 
   /** `canAdvance`, while the game is paused: whether a tween's owner ticks on pause; the rest hold. */
   advance(deltaSeconds: number, canAdvance?: (owner: EngineObject | null | undefined) => boolean): void {
-    if (this.active.size === 0) return;
+    if (this.active.size === 0 && this.over.length === 0) return;
     const delta = Number.isFinite(deltaSeconds) && deltaSeconds > 0 ? deltaSeconds : 0;
-    // A setter may synchronously start another action; it begins advancing next tick.
+    // A setter, or a graph that goes on here, may synchronously start another action; it begins advancing next tick.
     const nested = this.advancing;
     const current = nested ? [] : this.stepScratch;
     let worldWrites = false;
     for (const tween of this.active) {
-      if (canAdvance && !canAdvance(tween.owner)) continue;
+      if (tweenOwnerLeaves(tween.owner) || (canAdvance && !canAdvance(tween.owner))) continue;
       current.push(tween);
       if (tween.reference.worldTransformDepth) worldWrites = true;
     }
     this.advancing = true;
     try {
+      this.settleOver(canAdvance);
       for (const tween of current) {
         if (!tween.reference.worldTransformDepth && this.active.has(tween)) this.advanceOne(tween, delta);
       }
@@ -135,18 +141,43 @@ export class TweenRuntime {
 
   cancelInvalid(): void {
     for (const tween of this.active) {
-      if (!tweenOwnerAlive(tween.owner) || !tweenOwnerAlive(tween.reference.owner)) this.finish(tween, false);
+      if (!tweenOwnerAlive(tween.owner)) this.finish(tween, false);
+      else if (!tweenOwnerAlive(tween.reference.owner) || tweenOwnerLeaves(tween.reference.owner)) this.end(tween);
     }
   }
 
   stop(): void {
     this.stopped = true;
     for (const tween of this.active) this.finish(tween, false);
+    for (const tween of this.over.splice(0)) tween.resolve(false);
+  }
+
+  /** `tween` is over, whether B was written or not: its Completed runs as the next `advance` begins. */
+  private end(tween: ActiveTween): void {
+    if (!this.active.has(tween)) return;
+    this.remove(tween);
+    this.over.push(tween);
+  }
+
+  private settleOver(canAdvance?: (owner: EngineObject | null | undefined) => boolean): void {
+    if (this.over.length === 0) return;
+    // What ends from here on waits for the next one.
+    const over = this.over;
+    this.over = [];
+    for (const tween of over) {
+      if (!tweenOwnerAlive(tween.owner)) tween.resolve(false);
+      else if (tweenOwnerLeaves(tween.owner) || (canAdvance && !canAdvance(tween.owner)) || !this.canRun(tween.owner)) this.over.push(tween);
+      else tween.resolve(true);
+    }
   }
 
   private advanceOne(tween: ActiveTween, delta: number): void {
-    if (!tweenOwnerAlive(tween.owner) || !tweenOwnerAlive(tween.reference.owner)) {
+    if (!tweenOwnerAlive(tween.owner)) {
       this.finish(tween, false);
+      return;
+    }
+    if (!tweenOwnerAlive(tween.reference.owner)) {
+      this.end(tween);
       return;
     }
     if (!this.canRun(tween.owner) || !this.canRun(tween.reference.owner)) return;
@@ -163,11 +194,14 @@ export class TweenRuntime {
       const finished = tween.duration <= 0 || tween.elapsed >= tween.duration - Number.EPSILON * Math.max(1, tween.duration) * 4;
       if (finished) {
         const written = tween.reference.set(cloneTweenValue(tween.type, tween.b)) !== false;
-        if (this.active.has(tween)) this.finish(tween, written);
+        if (!this.active.has(tween)) return;
+        if (tween.duration > 0 && written) this.finish(tween, true);
+        else if (written || tween.duration > 0) this.end(tween);
+        else this.finish(tween, false);
       } else if (delta > 0) {
         const value = interpolateTweenValue(tween.type, tween.a, tween.b,
           sampleEasingCurve(tween.curve, tween.elapsed / tween.duration));
-        if (tween.reference.set(value) === false) this.finish(tween, false);
+        if (tween.reference.set(value) === false) this.end(tween);
       }
     } catch (error) {
       this.remove(tween);

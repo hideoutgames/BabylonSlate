@@ -76,6 +76,13 @@ export type CodegenContext = {
    * function Output) goes on from here.
    */
   joinOutput?(fork: string): void;
+  /**
+   * A latent node with one output that waits while the other goes on, each as an output of a Sequence does (a Tween's
+   * Completed beside its Out): `expression` is evaluated now and must `yield` something that does not end in this step;
+   * `waited`'s chain runs once it is true. `now`'s chain runs after the node has started. Nothing runs after the node.
+   * Without a subject input only `now` runs.
+   */
+  waitBeside?(expression: string, waited: string, now: string): void;
   /** Ends the function with this object of outputs, from inside a started chain too. */
   returnValue?(expression: string): void;
   /**

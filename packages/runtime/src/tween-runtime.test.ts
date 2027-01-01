@@ -69,8 +69,9 @@ describe("simulation-owned tweens", () => {
     const replacement = floatRequest(x, identity);
     replacement.reference.property = "x";
     const next = runtime.start(replacement);
-    await expect(Promise.resolve(old)).rejects.toThrow("A later tween replaced this one");
     runtime.advance(2);
+    // Over without B: what waited for it goes on all the same.
+    expect(await old).toBe(true);
     expect(await next).toBe(true);
     expect(await independent).toBe(true);
     expect(oldValues).toEqual([2]);
@@ -78,32 +79,54 @@ describe("simulation-owned tweens", () => {
     expect(other).toEqual([2, 10]);
   });
 
-  it("keeps only the latest of several that start as the one before ends", async () => {
-    const runtime = new TweenRuntime(), identity = {}, first: unknown[] = [], again: unknown[] = [], second: unknown[] = [], ended: string[] = [];
-    runtime.start(floatRequest(first, identity)).then(() => ended.push("first"), () => {
-      runtime.start(floatRequest(again, identity)).then(() => ended.push("again"), () => ended.push("again replaced"));
-    });
-    runtime.start(floatRequest(second, identity)).then(() => ended.push("second"), () => ended.push("second replaced"));
-    expect(runtime.size).toBe(1);
-    runtime.advance(2);
-    expect([ended, runtime.size]).toEqual([["second replaced", "again"], 0]);
-    expect(second).toEqual([]);
+  it("ends a replaced tween as the next advance begins, where tweens that start each other again take turns", () => {
+    const runtime = new TweenRuntime(), identity = {}, ended: string[] = [];
+    const values: Record<string, unknown[]> = { first: [], second: [] };
+    const start = (name: string) => void runtime.start(floatRequest(values[name]!, identity)).then(() => { ended.push(name); if (ended.length < 20) start(name); });
+    start("first");
+    start("second");
+    expect([ended, runtime.size]).toEqual([[], 1]);
+    runtime.advance(0.5);
+    // First took over again; it begins to move in the next advance.
+    expect([ended, runtime.size, values]).toEqual([["first"], 1, { first: [2, 2], second: [2] }]);
+    runtime.advance(0.5);
+    runtime.advance(0.5);
+    expect([ended, runtime.size]).toEqual([["first", "second", "first"], 1]);
   });
 
-  it("cancels a component action when its actor is destroyed and unwinds all actions on stop", async () => {
+  it("holds the end of a replaced tween while a game pause holds its owner", () => {
+    const menu = new Actor({ classId: "Actor" }), player = new Actor({ classId: "Actor" }), runtime = new TweenRuntime(), ended: string[] = [];
+    for (const [name, owner] of [["menu", menu], ["player", player]] as const) {
+      const identity = {};
+      void runtime.start({ ...floatRequest([], identity), owner }).then(() => ended.push(name));
+      runtime.start({ ...floatRequest([], identity), owner });
+    }
+    runtime.advance(0.5, (owner) => owner === menu);
+    expect(ended).toEqual(["menu"]);
+    runtime.advance(0.5);
+    expect(ended).toEqual(["menu", "player"]);
+  });
+
+  it("completes a tween whose target is destroyed, in the next advance, and none whose own object or session ends", async () => {
     const runtime = new TweenRuntime(), actor = new Actor({ classId: "Actor" });
     const component = new ActorComponent({ classId: "2DTextComponent" }); actor.attachComponent(component);
     const values: unknown[] = [], request = floatRequest(values);
     request.reference.owner = component;
     const pending = runtime.start(request);
+    const ended: boolean[] = [];
+    void pending.then((completed) => ended.push(completed));
     actor.destroyed = true;
     runtime.cancelInvalid();
-    expect(await pending).toBe(false);
+    expect([ended, runtime.size]).toEqual([[], 0]);
     runtime.advance(10);
-    expect(values).toEqual([2]);
-    const other = runtime.start(floatRequest(values));
+    expect([ended, values]).toEqual([[true], [2]]);
+    const owner = new Actor({ classId: "Actor" }), owned = runtime.start({ ...floatRequest(values), owner });
+    owner.destroyed = true;
+    runtime.cancelInvalid();
+    expect(await owned).toBe(false);
+    const replaced = runtime.start(floatRequest(values, actor)), other = runtime.start(floatRequest(values, actor));
     runtime.stop();
-    expect(await other).toBe(false);
+    expect([await replaced, await other]).toEqual([false, false]);
     expect(await runtime.start(floatRequest(values))).toBe(false);
   });
 
@@ -113,14 +136,23 @@ describe("simulation-owned tweens", () => {
     expect(await runtime.start({ ...request, b: Number.NaN })).toBe(false);
     runtime.advance(2);
     expect(await pending).toBe(true);
-    expect(await runtime.start({ ...request, duration: -1 })).toBe(true);
-    expect(values).toEqual([2, 10, 10]);
+    const jump = runtime.start({ ...request, duration: -1 }), ended: boolean[] = [];
+    void jump.then((completed) => ended.push(completed));
+    expect([values, ended]).toEqual([[2, 10, 10], []]);
+    runtime.advance(0);
+    expect(ended).toEqual([true]);
   });
 
   it("cancels refused writes and rejects setter errors without poisoning other tweens", async () => {
     const runtime = new TweenRuntime(), values: unknown[] = [], request = floatRequest(values);
     const refused = runtime.start({ ...request, reference: { ...request.reference, set: () => false } });
     expect(await refused).toBe(false);
+    // Refused once it runs: it is over, as when its target goes.
+    let takes = true;
+    const stopped = runtime.start({ ...floatRequest([]), reference: { ...request.reference, identity: {}, set: () => takes } });
+    takes = false;
+    runtime.advance(0.5); runtime.advance(0);
+    expect(await stopped).toBe(true);
     const broken = runtime.start({ ...request, reference: { ...request.reference, set: () => { throw new Error("write failed"); } } });
     await expect(broken).rejects.toThrow("write failed");
     const healthy = runtime.start(request);

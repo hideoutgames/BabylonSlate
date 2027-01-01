@@ -52,6 +52,10 @@ export function emitStatementNode(
       endGuard();
       return flow.outputs!.fork(`${condition} && (${expression})`, pinId);
     },
+    waitBeside: (expression: string, waited: string, now: string) => {
+      endGuard();
+      flow.outputs!.waitBeside(`${condition} && (${expression})`, waited, now);
+    },
   } : flow?.outputs;
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
@@ -70,6 +74,11 @@ export function emitStatementNode(
   };
   const closeGuard = () => {
     guarded = false;
+    if (s.body.length === start) {
+      // The node emitted nothing of its own (its work is a continuation or a started chain): no empty block.
+      s.body.pop();
+      return;
+    }
     const resets = node.pins
       .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
       .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
@@ -89,12 +98,6 @@ export function emitStatementNode(
   def.codegen(ctx);
   if (guarded) {
     settleOutputs();
-    if (s.body.length === start) {
-      // The node emitted nothing (its work is a continuation): no empty block.
-      s.body.pop();
-      emitOutputProbe(s, node, ctx);
-      return { ctx, condition };
-    }
     closeGuard();
   } else {
     // An output the node first names after its fork still needs its declaration.

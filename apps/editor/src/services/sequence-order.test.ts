@@ -79,14 +79,15 @@ describe("Sequence", () => {
       ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P gone d3 B"], ["0 O P 7", "3 B"]],
     ])("answers a function's caller when the wait before its Output node is ended %s", async (_when, lines, expected) => {
       const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), MOVE = fnMember("move", "Move");
-      // A Tween of a component ends at once, in the same call, when that component is removed.
-      const mesh = (id: string) => node(id, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true }), at = (from: string, to: string) => wire(from, "out", to, "target");
-      const moveGraph = fnGraph(MOVE), move = flowGraph(["move-in tween move-out"], [moveGraph.input, moveGraph.output, node("tween", "tween.componentPosition", { "default:duration": 9 }), mesh("moved")], [at("moved", "tween")]);
+      // A wait in a component's function ends at once, in the same call, when that component is removed.
+      const find = (id: string) => node(id, "component.getNamed", { componentClassId: "Mover", implicitSelf: true }), at = (from: string, to: string) => wire(from, "out", to, "target");
+      const moveGraph = fnGraph(MOVE), move = flowGraph(["move-in tween:Completed move-out"], [moveGraph.input, moveGraph.output, node("tween", "tween.componentPosition", { "default:duration": 9 }), node("self", "actor.getSelf")], [wire("self", "out", "tween", "target")]);
       const fn = fnGraph(ANSWER), result = (id: string, value: number): KitNode => ({ ...fn.output, id, data: { ...fn.output.data, "default:pin-value": value } });
-      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", MOVE, "Main"), node("gone", "component.remove"), mesh("found")], [at("found", "gone")]);
+      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", MOVE, "Mover", { implicitSelf: false }), node("gone", "component.remove"), find("called"), find("found")], [at("called", "call"), at("found", "gone")]);
       const call = callFn("ask", ANSWER, "Main"), told = node("told", "debug.log", { category: "Kit" });
       const made = flowGraph(["begin ask told"], [beginPlay(), call, told], [link(call, "Value", told, "message")]);
-      const run = await ticks([main(made, [ANSWER, MOVE], { [ANSWER.id]: body, [MOVE.id]: move })], 6, compile, undefined, { actors: [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })] });
+      const mover: ClassDoc = { name: "Mover", parent: "ActorComponent", graph: { nodes: [], edges: [], members: [MOVE], functionGraphs: { [MOVE.id]: move } } };
+      const run = await ticks([main(made, [ANSWER], { [ANSWER.id]: body }), mover], 6, compile, undefined, { actors: [createActor("main", "Main", { classId: "Main", components: [{ id: "mover", classId: "Mover", properties: {} }] })] });
       expect(run.problems).toEqual([]);
       expect(run.lines).toEqual(expected);
       expect(run.held).toBe(0);

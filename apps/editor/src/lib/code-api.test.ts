@@ -239,13 +239,13 @@ describe("tween functions and Tween nodes", () => {
     expect(await tweenOutcome([tweenGraph(typeId, args)], "TweenGraph")).toEqual(expected);
   });
 
-  it("stop the code awaiting a tween that a newer tween of the same value cancels, as its node never runs Completed", async () => {
+  it("let the code awaiting a tween go on in the tick after a newer tween of the same value ended it, as its node runs Completed", async () => {
     const { bundles, diagnostics } = await compile("Retween", `export default class Retween extends Actor {
   _started = false;
   override async beginPlay() {
-    // Left to run, and cancelled by the next one at once: nothing is reported.
+    // Left to run, and ended by the next one at once: nothing is reported.
     void Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, 0.05);
-    // Awaited, and cancelled by the one tick starts.
+    // Awaited, and ended by the one tick starts.
     await Engine.Tween.tweenActorLocation(undefined, { x: 0, y: 0, z: 0 }, { x: 2, y: 0, z: 0 }, 0.05);
     this.log("begin play went on");
   }
@@ -261,7 +261,7 @@ describe("tween functions and Tween nodes", () => {
     try {
       runtime.spawnScriptedActor({ classId: "Retween" });
       await ticks(runtime, 12);
-      expect(logs()).toEqual(["tick's tween done 3"]);
+      expect(logs()).toEqual(["begin play went on", "tick's tween done 3"]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();

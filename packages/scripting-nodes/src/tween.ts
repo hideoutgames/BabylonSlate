@@ -21,6 +21,9 @@ const identityTransform = {
   scale: { x: 1, y: 1, z: 1 },
 };
 
+/** The output that runs at once as the tween starts, and the one that runs as it ends. */
+const STARTED = "started", COMPLETED = "execOut";
+
 /**
  * A property tween's Target. It also takes the default actors whose component has the property (the runtime tweens
  * that component) and, for Scroll Offset, the lists that scroll like a 2D Scroll Box.
@@ -39,11 +42,14 @@ function tweenNode(
   initial: unknown = value.kind === "transform" ? identityTransform : value.kind === "color" ? { x: 1, y: 1, z: 1, w: 1 } : defaultJsValue(value),
 ): NodeDefinition {
   return {
-    id: `tween.${id}`, title: `Tween ${title}`, category: "tween", latent: true,
+    id: `tween.${id}`, title: `Tween ${title}`, category: "tween",
+    // Latent only while Completed is wired. Code calls it for the whole tween.
+    latent: true, latentOutput: COMPLETED, nodeApiOmits: [STARTED],
     ...(target === renderTarget ? { targetClasses: SCENE_LAYER_ELEMENT_CLASSES } : {}),
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
-      pin("execOut", "Completed", "out", EXEC),
+      pin(STARTED, "then", "out", EXEC),
+      pin(COMPLETED, "Completed", "out", EXEC),
       target === actor ? selfActorPin("target", "Target")
         : target === renderTarget ? selfPin("target", "Target", renderTarget)
         : target ? componentTarget(target, property!)
@@ -62,7 +68,10 @@ function tweenNode(
       const call = target
         ? `ctx.tweenProperty(${ctx.input("target")}, ${JSON.stringify(property)}, ${args}${transformSpace ? `, ${ctx.input("space")}` : ""})`
         : `ctx.tweenValue(${ctx.ownedReference?.("target") ?? ctx.reference!("target")}, ${args})`;
-      ctx.continueIf(`(yield ${call})`);
+      // Nothing waits for it then, so what fails while it runs is reported here.
+      if (!ctx.hasOutputConsumer?.(COMPLETED)) ctx.emit(`${call}.then(undefined, (error) => ctx.$chainFailed(error));`);
+      else if (ctx.waitBeside && ctx.hasOutputConsumer(STARTED)) ctx.waitBeside(`(yield ${call})`, COMPLETED, STARTED);
+      else ctx.continueIf(`(yield ${call})`);
     },
   };
 }

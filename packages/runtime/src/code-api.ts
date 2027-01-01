@@ -25,7 +25,7 @@ export interface CodeApiScope {
   wait(thenable: PromiseLike<unknown>): Promise<unknown>;
   /**
    * `wait` for a node function that can end without its node running an exec output (`NodeApiFunction.mayNotComplete`:
-   * a tween that is cancelled): its function settles with `true` when the node ran one. Otherwise the Promise rejects
+   * a tween that cannot start): its function settles with `true` when the node ran one. Otherwise the Promise rejects
    * with `LatentCallAborted`, so the code awaiting it stops there, quietly, as the graph stops at the node.
    */
   waitCompleted(thenable: PromiseLike<unknown>): Promise<void>;

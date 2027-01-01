@@ -167,7 +167,8 @@ describe("Tween script targets", () => {
 
     // Unwired, the Actor Target reads Self.
     graph.edges = graph.edges.filter((entry) => entry.targetPinId !== "target");
-    await run();
+    const moved = run();
+    tweens.advance(0); await moved;
     expect(actor.transform.position).toEqual({ x: 20, y: 0, z: 0 });
   });
 
@@ -176,8 +177,8 @@ describe("Tween script targets", () => {
     const text = component("2DTextComponent", { size: 12 });
     const named = ctx.tweenProperty(text, "text.fontSize", "float", 12, 20, 2, "linear");
     const ref = ctx.tweenValue(ctx.$variableReference(text, "size"), "float", 8, 16, 2, "linear");
-    await expect(Promise.resolve(named)).rejects.toThrow("replaced");
     tweens.advance(1);
+    expect(await named).toBe(true);
     expect(text.getVariable("size")).toBe(12);
     tweens.advance(1); expect(await ref).toBe(true);
   });
@@ -248,8 +249,8 @@ describe("Tween script targets", () => {
     expect(teleport).toHaveBeenCalledWith(actor);
     expect(refresh).toHaveBeenCalledWith(mesh, "transform");
     const replacement = ctx.tweenProperty(actor, "actor.scale", "vec3", { x: 1, y: 1, z: 1 }, { x: 2, y: 2, z: 2 }, 0, "linear");
-    await expect(Promise.resolve(transform)).rejects.toThrow("replaced"); expect(await replacement).toBe(true);
-    tweens.advance(1); expect(await position).toBe(true);
+    tweens.advance(1);
+    expect([await transform, await replacement, await position]).toEqual([true, true, true]);
   });
 
   it("keeps child world endpoints independent of trigger order and live parent changes", async () => {

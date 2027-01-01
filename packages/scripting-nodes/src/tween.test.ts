@@ -29,6 +29,16 @@ function floatGraph(registry: NodeRegistry, properties: Record<string, unknown> 
 }
 
 describe("Tween compilation", () => {
+  it("gives every Tween an Out that runs at once and then Completed", () => {
+    const registry = createDefaultNodeRegistry();
+    expect(tweenNodes).toHaveLength(33);
+    for (const def of tweenNodes) {
+      const outs = def.pins({}).filter((entry) => entry.kind === "exec" && entry.direction === "out");
+      expect([def.id, outs.map((entry) => entry.name)]).toEqual([def.id, ["then", "Completed"]]);
+      expect(registry.get(def.id)?.latentOutput).toBe(outs[1]!.id);
+    }
+  });
+
   it("captures the referenced object once, passes defaults and waits before Completed", async () => {
     const registry = createDefaultNodeRegistry();
     registry.register({ id: "test.target", title: "Target", category: "test", pure: true,

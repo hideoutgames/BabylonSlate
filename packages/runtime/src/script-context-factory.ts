@@ -900,7 +900,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           reportTweenValues(type, a, b, duration);
           if (!services.tween) return Promise.reject(new Error("Tween actions are unavailable in this script host."));
           return services.tween({ reference, type, a, b, duration, curve, owner: contextOwner }).then(completed =>
-            completed && tweenOwnerAlive(contextOwner) && tweenOwnerAlive(reference.owner) && services.isTweenSessionActive?.() !== false);
+            completed && tweenOwnerAlive(contextOwner) && services.isTweenSessionActive?.() !== false);
         },
         tweenProperty(target, property, type, a, b, duration, curve, space) {
           const reference = propertyTweenReference(target, property, type, space, services);

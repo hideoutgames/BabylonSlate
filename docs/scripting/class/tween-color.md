@@ -14,18 +14,20 @@ Animates a Color variable from A to B, blending every color channel.
 | Target | Color | Connect a [**Get Variable**](get-variable.md) node for a writable variable. Constants, computed values and read-only variables cannot be tweened. |
 | A | Color | Default 1, 1, 1, 1. |
 | B | Color | Default 1, 1, 1, 1. |
-| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. A value that is not a number cancels the tween, with a warning. |
+| Duration | Float | Seconds the tween takes, in game time. Defaults to 2; 0 or less writes B immediately. With a value that is not a number the tween does not start, with a warning. |
 | Curve | EasingCurve | Easing shape, Linear by default. Back and Elastic curves can overshoot A and B. |
 
 ## Outputs
 
-| Pin | Type |
-| --- | --- |
-| Completed | Exec |
+| Pin | Type | Description |
+| --- | --- | --- |
+| Out | Exec | Runs at once, when the tween has started. |
+| Completed | Exec | Runs once, when the tween is over: **B** is written, or something ended it before ([Notes](#notes)). |
 
 ## Notes
 
-- Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
-- When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
-- A new tween on the same property cancels the running one, which then never runs **Completed**. The graph that waited for it ends there, with the loop around it and, when it waited in a function, what called that.
-- Latent: the node finishes later without pausing the rest of the game.
+- Writes A when it starts, runs **Out**, interpolates to B, and runs **Completed** once B is written. At a **Duration** of 0 or less it writes B, then runs **Out**, and **Completed** in the next frame.
+- When **A** or **B** holds a value that is not a finite number, the tween does not start, with a warning. Only **Out** runs then.
+- A new tween of the same variable ends the running one where it is, and so does the end of the object that holds the variable. **Completed** of the one that ended still runs, in the next frame. Two graphs that each start such a tween again from **Completed** therefore take turns, one each frame, and neither gets to B.
+- **Completed** never runs once the object that runs this graph is destroyed or its Scene is left, nor after the game ends.
+- Latent: the tween runs on without pausing the rest of the game. What calls a Function waits for a tween in it only when the Function ends after **Completed**; from **Out** it can return at once.
