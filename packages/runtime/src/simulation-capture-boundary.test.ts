@@ -1,9 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, normalizeScene, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
+import "./simulation-capture";
 import { simulationCaptureChunks } from "./simulation-capture-transport";
 
 describe("Simulation final capture boundary", () => {
+  it("refuses a capture in a runtime loaded without it, as a game's is, and says why", async () => {
+    vi.resetModules();
+    const { createInProcessRuntime: createGameRuntime } = await import("./driver");
+    const runtime = createGameRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 6, sessionMode: "simulate",
+      playScene: createDefaultScene(), playSceneGuid: "root", simulationAssetGuids: ["root"] });
+    try {
+      runtime.realizePlayWorld(); runtime.start();
+      const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
+      const result = await runtime.captureSimulationState({ sessionGeneration: 6, requestId: 2, renderRevision: boundary.commandRevision });
+      expect(result).toMatchObject({ ok: false, reason: "This runtime was loaded without the capture of a Simulation." });
+    } finally { runtime.stop(); }
+  });
+
   it("retains known cold asset references without treating their identity as a loaded resource", async () => {
     const baseline = { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero", properties: { lookup: "cold" } })] };
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
