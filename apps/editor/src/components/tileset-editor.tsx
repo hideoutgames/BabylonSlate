@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   BrushIcon,
@@ -21,6 +21,7 @@ import {
   type PropertyRow,
   TablerHandStopIcon,
   TablerPointer2Icon,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -48,6 +49,7 @@ import {
   useDocumentActions,
   useOpenDocument,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { TexturePreviewStatus, useTexturePreview } from "./texture-preview-status";
 import { useOptionalTilesetEditing } from "../context/tileset-editing-context";
@@ -58,6 +60,17 @@ import { useRegistryPickerAssets } from "./use-registry-picker-assets";
 const AUTOTILES_WINDOW = "tileset-autotiles";
 /** An atlas is cut at whole pixels, so a scrub moves by one of them at a time. */
 const WHOLE_PIXELS = { precision: 0, sensitivity: 1 } as const;
+
+/** A 4096 px sheet of 8 px tiles. Each tile is a record, and a sheet of a few million of them stops the editor for seconds. */
+const MAX_SHEET_TILES = 262_144;
+
+/** Why the sheet cannot be cut into tiles of this size. */
+function tileSizeProblem(tileset: TilesetPayload, size: Partial<Pick<TilesetPayload, "tileWidth" | "tileHeight">>): string | undefined {
+  if ((size.tileWidth ?? 1) < 1) return "A tile is at least 1 pixel wide.";
+  if ((size.tileHeight ?? 1) < 1) return "A tile is at least 1 pixel high.";
+  if (tilesetAtlasTileCount({ ...tileset, ...size }) > MAX_SHEET_TILES) return `Tiles this small cut the sheet into more than ${MAX_SHEET_TILES.toLocaleString("en-US")} tiles.`;
+  return undefined;
+}
 
 const TOOL_ITEM = "pointer-coarse:min-h-[var(--touch-control)] pointer-coarse:min-w-[var(--touch-control)]";
 
@@ -106,6 +119,7 @@ export function TilesetPreview({
   /** A collision paint drag passes one merge key so the stroke is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const tileset = useMemo(
     () => ensureTilesetTiles(normalizeTilesetPayload(payload)),
     [payload],
@@ -158,14 +172,14 @@ export function TilesetPreview({
     onSelectRef.current = (id) => {
       if (editing) editing.setSelectedTileId(id);
       else setLocalSelectedIds([id]);
-      if (editing?.paintCollision && selected) {
+      if (editing?.paintCollision && selected && !readOnly) {
         patchTiles([id], { collision: selected.collision }, "tileset:paintCollision");
       }
     };
     onSelectionRef.current = (ids) => {
       if (editing) editing.setSelectedTileIds(ids);
       else setLocalSelectedIds(ids);
-      if (editing?.paintCollision && selected) {
+      if (editing?.paintCollision && selected && !readOnly) {
         // The selection grows on every pointer move of a paint drag.
         patchTiles(ids, { collision: selected.collision }, "tileset:paintCollision");
       }
@@ -228,6 +242,7 @@ export function TilesetPreview({
             if (!next || !selected) return;
             patchTiles(selectedIds, { collision: collisionPreset(next) });
           }}
+          disabled={readOnly}
           aria-label="Tile Collision"
           data-testid="tileset-collision-tools"
         >
@@ -244,7 +259,8 @@ export function TilesetPreview({
           variant="outline"
           size="sm"
           className={TOOL_ITEM}
-          pressed={editing?.paintCollision ?? false}
+          disabled={readOnly}
+          pressed={(editing?.paintCollision ?? false) && !readOnly}
           onPressedChange={(pressed) => editing?.setPaintCollision(pressed)}
           data-testid="tileset-paint-collision"
         >
@@ -271,7 +287,7 @@ export function TilesetPreview({
             ? "The assigned Texture is no longer in the project."
             : undefined}
         emptyAction={preview.status === "empty" || preview.status === "missing" ? (
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             size="sm"
@@ -279,7 +295,7 @@ export function TilesetPreview({
             onClick={() => setPickerOpen(true)}
           >
             Pick Texture
-          </Button>
+          </EditButton>
         ) : undefined}
         data-testid="tileset-preview"
         onSelect={onSheetSelect}
@@ -317,13 +333,6 @@ export function TilesetEditor({
     () => ensureTilesetTiles(normalizeTilesetPayload(payload)),
     [payload],
   );
-  const [tileSize, setTileSize] = useState({
-    width: tileset.tileWidth,
-    height: tileset.tileHeight,
-  });
-  useEffect(() => {
-    setTileSize({ width: tileset.tileWidth, height: tileset.tileHeight });
-  }, [tileset.tileWidth, tileset.tileHeight]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const editing = useOptionalTilesetEditing();
   const selectedIds = currentTileSelection(
@@ -375,9 +384,6 @@ export function TilesetEditor({
   const tileTerrain = selected?.terrain ? tilesetTerrainById(tileset, selected.terrain.id) : null;
 
   const preview = useTexturePreview(tileset.textureGuid);
-  const tileSizeDirty =
-    Math.floor(tileSize.width) !== tileset.tileWidth ||
-    Math.floor(tileSize.height) !== tileset.tileHeight;
   const shapeCount = selected?.collision.length ?? 0;
   const atlasRows: PropertyRow[] = [
     {
@@ -409,27 +415,29 @@ export function TilesetEditor({
       onChange: () => {},
     },
   ];
-  const tileSizeRows: PropertyRow[] = [
+  // Every size, margin and spacing recuts the sheet, and tiles past the last lose what was set on them: a number on the
+  // way to the one meant must not apply, so each applies when its edit ends.
+  const gridRows: PropertyRow[] = [
     {
       id: "tileWidth",
       kind: "number",
       label: "Tile Width",
-      value: tileSize.width,
-      min: 1,
+      value: tileset.tileWidth,
       ...WHOLE_PIXELS,
-      onChange: (width) => setTileSize((current) => ({ ...current, width: Math.floor(width) })),
+      commitOnEnd: true,
+      validate: (width) => tileSizeProblem(tileset, { tileWidth: Math.floor(width) }),
+      onChange: (width) => commit({ ...tileset, tileWidth: Math.floor(width) }),
     },
     {
       id: "tileHeight",
       kind: "number",
       label: "Tile Height",
-      value: tileSize.height,
-      min: 1,
+      value: tileset.tileHeight,
       ...WHOLE_PIXELS,
-      onChange: (height) => setTileSize((current) => ({ ...current, height: Math.floor(height) })),
+      commitOnEnd: true,
+      validate: (height) => tileSizeProblem(tileset, { tileHeight: Math.floor(height) }),
+      onChange: (height) => commit({ ...tileset, tileHeight: Math.floor(height) }),
     },
-  ];
-  const layoutRows: PropertyRow[] = [
     {
       id: "margin",
       kind: "number",
@@ -437,7 +445,6 @@ export function TilesetEditor({
       value: tileset.margin,
       min: 0,
       ...WHOLE_PIXELS,
-      // Fewer tiles fit a wider margin or spacing, and those past the last lose what was set on them.
       commitOnEnd: true,
       onChange: (value) => commit({ ...tileset, margin: Math.floor(value) }, "margin"),
     },
@@ -497,28 +504,7 @@ export function TilesetEditor({
   return (
     <div data-testid="tileset-editor">
       <PropertyGrid title="Atlas" rows={atlasRows} />
-      <PropertyGrid title="Grid" rows={tileSizeRows} />
-      <div className="flex items-center justify-end gap-2 px-2 pb-1.5">
-        {tileSizeDirty ? (
-          <span className="mr-auto text-xs text-muted-foreground">Rebuilds the tile grid.</span>
-        ) : null}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!tileSizeDirty}
-          onClick={() =>
-            commit({
-              ...tileset,
-              tileWidth: tileSize.width,
-              tileHeight: tileSize.height,
-            })
-          }
-          data-testid="tileset-confirm-tile-size"
-        >
-          Confirm Tile Size
-        </Button>
-      </div>
-      <PropertyGrid rows={layoutRows} />
+      <PropertyGrid title="Grid" rows={gridRows} />
       <PropertySectionTitle>Autotiles</PropertySectionTitle>
       <div className="flex items-center gap-2 px-2 py-1.5" data-testid="tileset-autotiles-summary">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums" data-testid="tileset-autotiles-count">

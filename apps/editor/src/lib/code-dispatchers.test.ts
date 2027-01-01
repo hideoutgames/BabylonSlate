@@ -17,7 +17,8 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { compileGraphDocument } from "../services/script-compiler";
 import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "../services/graph-class-symbols";
@@ -184,13 +185,18 @@ async function session(scripts: readonly ScriptBundleEntry[], actors?: Serialize
 
 describe("declaring an Event Dispatcher in Code", () => {
   it("lists it in the header and the bundle exactly as its graph twin's dispatcher, and not as a variable", async () => {
-    const saved = await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy");
+    const saved = await savedCodeHeader({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy");
     const graphHeader = classHeaderMeta(GRAPH_ENEMY);
     expect(saved.meta.dispatchers).toEqual([{
       id: "code:died", name: "Died",
-      pins: [{ name: "Killer", typeId: "object", typeClassId: "Actor", direction: "in" }, { name: "Score", typeId: "float", direction: "in" }],
+      // The ids come from the labels in the source, so a graph's wires never hang on the names shown.
+      pins: [
+        { id: "code:died:killer", name: "Killer", typeId: "object", typeClassId: "Actor", direction: "in" },
+        { id: "code:died:score", name: "Score", typeId: "float", direction: "in" },
+      ],
     }]);
-    const withoutId = (list: ReadonlyArray<{ name: string; pins: unknown }> | undefined) => (list ?? []).map(({ name, pins }) => ({ name, pins }));
+    const withoutId = (list: ReadonlyArray<{ name: string; pins: ReadonlyArray<{ id?: string }> }> | undefined) =>
+      (list ?? []).map(({ name, pins }) => ({ name, pins: pins.map((pin) => ({ ...pin, id: undefined })) }));
     expect(withoutId(saved.meta.dispatchers)).toEqual(withoutId(graphHeader.dispatchers));
     expect(saved.meta.variables).toEqual([]);
     expect(saved.meta.functions.map((fn) => fn.name)).toEqual(["Kill"]);
@@ -205,7 +211,7 @@ describe("declaring an Event Dispatcher in Code", () => {
   });
 
   it("names a dispatcher without values and the unlabelled values of a tuple as graphs name new inputs", async () => {
-    const saved = await codeHeaderForSave({ source: `export default class Bell extends Actor {
+    const saved = await savedCodeHeader({ source: `export default class Bell extends Actor {
   rang = new EventDispatcher();
   tolled = new EventDispatcher<[number, string, boolean[]]>();
   onFire = new EventDispatcher<[target: Bell, damage: number]>();
@@ -214,12 +220,24 @@ describe("declaring an Event Dispatcher in Code", () => {
     expect(saved.meta.dispatchers!.map((entry) => [entry.id, entry.name, entry.pins])).toEqual([
       ["code:rang", "Rang", []],
       ["code:tolled", "Tolled", [
-        { name: "NewInput", typeId: "float", direction: "in" },
-        { name: "NewInput_1", typeId: "string", direction: "in" },
-        { name: "NewInput_2", typeId: "bool", direction: "in", container: "array" },
+        { id: "code:tolled:0", name: "NewInput", typeId: "float", direction: "in" },
+        { id: "code:tolled:1", name: "NewInput_1", typeId: "string", direction: "in" },
+        { id: "code:tolled:2", name: "NewInput_2", typeId: "bool", direction: "in", container: "array" },
       ]],
-      ["code:onFire", "On Fire", [{ name: "Target", typeId: "object", typeClassId: "Bell", direction: "in" }, { name: "Damage", typeId: "float", direction: "in" }]],
+      ["code:onFire", "On Fire", [
+        { id: "code:onFire:target", name: "Target", typeId: "object", typeClassId: "Bell", direction: "in" },
+        { id: "code:onFire:damage", name: "Damage", typeId: "float", direction: "in" },
+      ]],
     ]);
+  });
+
+  it("numbers the values without a label among themselves, so a labelled one put in front moves no wire", async () => {
+    const ids = async (values: string) => (await savedCodeHeader({ source: `export default class Bell extends Actor {
+  rang = new EventDispatcher<[${values}]>();
+}
+` }, "Actor", [], "Bell")).meta.dispatchers![0]!.pins!.map((pin) => pin.id);
+    expect(await ids("hp: number, number, string")).toEqual(["code:rang:hp", "code:rang:0", "code:rang:1"]);
+    expect(await ids("who: Actor, hp: number, number, string")).toEqual(["code:rang:who", "code:rang:hp", "code:rang:0", "code:rang:1"]);
   });
 
   it("reports the forms that declare no dispatcher, and the names it may not take", async () => {
@@ -405,7 +423,7 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
   });
 
   it("reports a graph child that declares the dispatcher its Code parent has, as for a graph parent's", async () => {
-    const parent = classGraphFromHeaderPayload((await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
+    const parent = classGraphFromHeaderPayload((await savedCodeHeader({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
     const child: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [
       { id: "d-again", kind: "dispatcher", name: "Died", pins: DIED },
       { id: "d-own", kind: "dispatcher", name: "Fled", pins: [] },

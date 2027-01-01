@@ -23,7 +23,6 @@ import {
   type SpritePayload,
 } from "@haptic/assets";
 import { FieldLegend, FieldSet } from "@haptic/ui/components/field";
-import { Button } from "@haptic/ui/components/button";
 import { Separator } from "@haptic/ui/components/separator";
 import { Toggle } from "@haptic/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
@@ -33,6 +32,7 @@ import {
   useOpenDocument,
   useRegistryState,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { TexturePreviewStatus, useImageNaturalSize, useTexturePreview } from "./texture-preview-status";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
@@ -154,7 +154,7 @@ export function SpritePreview({
           <SquareDashedIcon />
           Collision
         </Toggle>
-        <Button
+        <EditButton
           type="button"
           variant="ghost"
           size="sm"
@@ -165,7 +165,7 @@ export function SpritePreview({
         >
           <RotateCcwIcon />
           Reset Collision
-        </Button>
+        </EditButton>
         <span className="ml-auto flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
           {framePixels ? (
             <>

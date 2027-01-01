@@ -29,6 +29,13 @@ export function graphConnectionRadius(zoom: number): number {
 }
 
 /**
+ * The pin snap (graph units) where a wire goes onto a whole node, whose side the release point picks
+ * (`GraphEditorProps.connectDraggedToNode`): less than a quarter of a state card's height (88), so a wire released in
+ * its middle does not snap to its top or bottom.
+ */
+export const GRAPH_WHOLE_NODE_PIN_SNAP = 20;
+
+/**
  * Cancel zone (client px at the default zoom, scaled by `graphDistanceScale`): a pin-drag release closer than this to
  * the source pin or a compatible pin breaks the dragged pin's wires instead of opening Add Node, and the live wire
  * hides its Add Node hint.
