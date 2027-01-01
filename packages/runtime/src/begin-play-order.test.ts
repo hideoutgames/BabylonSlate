@@ -157,6 +157,12 @@ describe("the order of Begin Play", () => {
     } finally { runtime.stop(); }
   });
 
+  it("does not come for the rest of an actor that one of its components destroys there", async () => {
+    const ends = script("Head", "ActorComponent", `${say(NAME)} ctx.destroyActor(ctx.self.owner);`);
+    const kinds = await everyWay([ends, ...SCRIPTS.slice(1)], (commands) => commands.flatMap((command) => command.type === "print" ? [command.message.replace(/[^ .]*\./, "")] : []));
+    expect(kinds).toEqual(Array.from({ length: 4 }, () => ["Head", "- Head"]));
+  });
+
   it("lets an actor's components end before the actor's own Event On Actor Destroyed", async () => {
     const { runtime, said, tick } = await play([body("one")]);
     try {

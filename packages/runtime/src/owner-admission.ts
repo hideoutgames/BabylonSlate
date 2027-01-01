@@ -102,8 +102,8 @@ export class OwnerAdmission {
   private readonly created = new WeakSet<EngineObject>();
   /** Actors whose scripts are active, with those of the components they came with. */
   private readonly activated = new WeakSet<Actor>();
-  /** Actors that entered play. */
-  private readonly entered = new WeakSet<Actor>();
+  /** Actors that entered play, and whether each was being destroyed by then. */
+  private readonly entered = new WeakMap<Actor, boolean>();
   private readonly host: OwnerAdmissionHost;
   /** `loadingActors`, bound once: queries run every tick. */
   private readonly isLoading = (actor: Actor): boolean =>
@@ -277,11 +277,13 @@ export class OwnerAdmission {
     this.run(owner, () => {
       // The first of an actor and its components. Spawned before a SceneSubsystem existed: it hears about it now.
       if (actor && !this.entered.has(actor)) {
-        this.entered.add(actor);
+        this.entered.set(actor, actor.destroyQueued);
         this.host.world().notifyActorEnteringPlay(actor);
         if (!actor.destroyed) this.host.prepareActorCreation?.(actor);
         this.drainAhead(actor);
       }
+      // One of its components has destroyed the actor: neither the others nor the actor begin play any more.
+      if (actor && actor.destroyQueued && !this.entered.get(actor)) return;
       this.created.add(owner);
       this.guard(create);
       // After Begin Play: the first Event Physics Tick never runs ahead of it.
