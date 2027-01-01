@@ -59,7 +59,8 @@ test("several selected actors, Class nodes and Material nodes share their Inspec
   await shot(page, "scene-actors-mixed", testInfo);
   // Each actor moves by 4 from its own X.
   await x.click();
-  await x.press("End");
+  // The click selects the whole text; ArrowRight puts the caret at its end on every system, while End moves none on a Mac.
+  await x.press("ArrowRight");
   await x.pressSequentially("+4");
   await x.press("Enter");
   await rowA.click();

@@ -68,6 +68,9 @@ const BB_PATH = "assets/Guard.blackboard.hasset";
 const openDocument = vi.hoisted(() => vi.fn());
 const loadAssetDocument = vi.hoisted(() => vi.fn());
 
+/** Classes of the project beside the ones every test has. */
+const moreClasses = vi.hoisted(() => ({ list: [] as Array<{ path: string; header: { guid: string; name: string; type: string; parentClass: string; payload: object } }> }));
+
 /** The document tab the host reports as active; a panel is on screen only for its own document. */
 const tabs = vi.hoisted(() => ({ active: null as string | null }));
 
@@ -131,6 +134,7 @@ vi.mock("../context/document-context", async () => {
       loadAssetDocument,
       assetRegistry: {
         list: () => [
+          ...moreClasses.list,
           {
             header: {
               guid: "class-1",
@@ -294,6 +298,7 @@ beforeEach(() => {
   graphContext.last = undefined;
   tabs.active = DOC_ID;
   livePlay.playing = false;
+  moreClasses.list = [];
   debug.store = null;
   store.applyAssetDocumentChange.mockClear();
   loadAssetDocument.mockResolvedValue(defaultBlackboard);
@@ -955,6 +960,41 @@ describe("BehaviourTreeEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Node" }));
     fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "custom" } });
     expect(screen.getByTestId("node-palette-item-BTTask_Custom")).toBeTruthy();
+  });
+
+  it("stores the ID of a custom Class and shows its name, with the folder in a list where two share it", async () => {
+    const ofClass = (guid: string, name: string, parentClass: string, path: string) => ({ path, header: { guid, name, type: "Class", parentClass, payload: {} } });
+    moreClasses.list = [
+      ofClass("chase", "Chase Player", "BTTask", "assets/Chase_Player.class.hasset"),
+      ofClass("chase-2", "Chase Player", "BTTask", "assets/boss/Chase_Player_2.class.hasset"),
+      ofClass("gate", "日本 Gate", "BTDecorator", "assets/Gate_c477a4.class.hasset"),
+      ofClass("look", "Look Around", "BTService", "assets/Look_Around.class.hasset"),
+    ];
+    const { container } = renderTree();
+    fireEvent.click(container.querySelector(".react-flow__pane")!);
+    fireEvent.click(screen.getByRole("button", { name: "Add Node" }));
+    fireEvent.change(screen.getByTestId("node-palette-search"), { target: { value: "chase" } });
+    const offered = screen.getAllByTestId(/^node-palette-item-/);
+    expect(offered.map((row) => row.textContent)).toEqual([expect.stringContaining("Chase Player (Content)"), expect.stringContaining("Chase Player (Content/boss)")]);
+    fireEvent.click(offered[1]!);
+    const added = () => lastCommit().nodes.find((node) => !["root", "sequence", "task"].includes(node.id))!;
+    await waitFor(() => expect(added().classId).toBe("Chase_Player_2"));
+    const canvasNode = () => screen.getByTestId(`bt-node-${added().id}`);
+    expect(canvasNode().textContent).toContain("Chase Player");
+    expect(canvasNode().textContent).not.toContain("2");
+
+    for (const [button, id, name] of [["bt-add-decorator", "Gate_c477a4", "日本 Gate"], ["bt-add-service", "Look_Around", "Look Around"]] as const) {
+      fireEvent.click(canvasNode());
+      fireEvent.click(screen.getByTestId(button));
+      const row = screen.getByTestId(`bt-attachment-item-${id}`);
+      expect(row.textContent).toBe(name);
+      fireEvent.click(row);
+      await waitFor(() => expect(container.querySelector(`.react-flow__node[data-id="${added().id}"]`)!.textContent).toContain(name));
+      expect(screen.getByTestId("property-attachmentClass").textContent).toContain(name);
+    }
+    expect([added().decorators[0]!.classId, added().services[0]!.classId]).toEqual(["Gate_c477a4", "Look_Around"]);
+    // The game finds each of them: a class it does not know fails its task, lets its decorator through and never runs its service.
+    expect(vi.mocked(validateBehaviourTree).mock.results.at(-1)!.value.filter((row: { code: string }) => row.code === "bt.missing_class")).toEqual([]);
   });
 
   it("offers no Class for a composite, as composites are built in", async () => {

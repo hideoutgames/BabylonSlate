@@ -269,8 +269,10 @@ function parseKind(value: unknown, classId: string): BtNodeKind {
   return kindForCatalogClassId(classId);
 }
 
+/** `titleOf` names a node's Class: the editor knows the name of a project's Class, a stored tree only its id. */
 export function behaviourTreeToSerialized(
   doc: BehaviourTreeDocument,
+  titleOf: (classId: string) => string = titleForBtClassId,
 ): SerializedGraph {
   const positions = layoutBehaviourTree(doc);
   const sortIndexById = buildSortIndexById(doc);
@@ -280,17 +282,17 @@ export function behaviourTreeToSerialized(
       type: BT_NODE_TYPE,
       position: positions.get(node.id) ?? { x: 0, y: 0 },
       data: {
-        title: titleForBtClassId(node.classId),
+        title: titleOf(node.classId),
         kind: node.kind,
         classId: node.classId,
         sortIndex: sortIndexById.get(node.id) ?? 0,
         decorators: node.decorators.map((row) => ({
           ...row,
-          title: titleForBtClassId(row.classId),
+          title: titleOf(row.classId),
         })),
         services: node.services.map((row) => ({
           ...row,
-          title: titleForBtClassId(row.classId),
+          title: titleOf(row.classId),
         })),
         properties: node.properties,
         __pins: pinsForBtKind(node.kind, { isRoot: node.id === doc.rootId }),

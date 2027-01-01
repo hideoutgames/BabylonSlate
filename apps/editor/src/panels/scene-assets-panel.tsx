@@ -261,7 +261,7 @@ const AssetCard = memo(function AssetCard({
       tabIndex={tabStop ? 0 : -1}
       data-grid-key={entry.id}
       aria-selected={selected}
-      title={entry.title}
+      title={entry.label}
       visual={entry.visual}
       imageUrl={imageUrl}
       selected={selected}
@@ -441,7 +441,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   const dragLabel = useCallback(
     (id: string) => {
       const ids = draggedSceneAssetIds(id, selectedIds, orderedIds);
-      return ids.length === 1 ? (byId.get(ids[0]!)?.title ?? "Asset") : `${ids.length} Assets`;
+      return ids.length === 1 ? (byId.get(ids[0]!)?.label ?? "Asset") : `${ids.length} Assets`;
     },
     [byId, orderedIds, selectedIds],
   );
@@ -583,7 +583,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
     () =>
       visible.map((entry) => ({
         id: entry.id,
-        label: entry.title,
+        label: entry.label,
         depth: 0,
         hasChildren: false,
         expanded: false,

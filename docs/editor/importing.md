@@ -106,18 +106,20 @@ To add an MSDF atlas to an existing Font, hold the Font and choose **Generate MS
 
 ## Textures
 
-Haptic picks a texture's **Usage** from its file name: from whole words anywhere in it, or from the last word for the maps of a surface. The first row that fits counts. Change it in the Texture's **Inspector**.
+Haptic picks a texture's **Usage** from its file name: from whole words anywhere in it, or from the last word for the maps of a surface. A number or a size after that word does not count. The first row that fits counts. Change it in the Texture's **Inspector**.
 
 | File name | Usage |
 | --- | --- |
 | contains pixel, pixels, pixelart, sprite, sprites, spritesheet, tileset or tilesets | Pixel Art |
 | contains lut or colorgrading | Color Grading LUT |
 | contains ui, gui, hud, button or buttons | UI |
-| contains normal, normals or normalmap, or ends in norm, nrm or nor | Normal |
+| contains normal, normals or normalmap, or ends in norm, nrm or nor, with or without `gl` or `dx` after it | Normal |
 | ends in roughness, rough, rgh, metallic, metalness, mtl, ambientocclusion, occlusion or ao | Mask |
 | anything else | Albedo, or Pixel Art when the project has **Nearest Texture Filtering** on |
 
-Words are split at `_`, `-`, `.`, spaces and digits, and where a capital starts one: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `brushed_metal` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) finds the Normal and Mask maps by the same words, but knows nothing of the first three rows: `HUD_Normal` imports as UI and is still wired as a normal map. A name has to end with the word of its map: `Rock_rough_2k` has a size after it and stays Albedo. Only `normal`, `normals` and `normalmap` may stand anywhere: `brick_nor_2k` stays Albedo as well. A map named another way, or an image that packs several maps, needs its Usage set by hand, as do **Skybox** and **Particle** images. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+Words are split at `_`, `-`, `.`, spaces and digits, and where a capital starts one: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `brushed_metal` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) finds the Normal and Mask maps by the same words, but knows nothing of the first three rows: `HUD_Normal` imports as UI and is still wired as a normal map. The word of a map has to end the name, but for a number or a size such as `2k` or `2048`: `Rock_rough_01` and `Rock_rough_2k` import as **Mask**, `rough_wood` stays Albedo. Only normal, normals and normalmap may stand anywhere. A map named another way needs its Usage set by hand, and so do **Skybox** and **Particle** images. An image that packs several maps in its channels, such as `Rock_arm_2k` with occlusion, roughness and metalness, stays Albedo: set it to **Mask**. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+
+Many surfaces come with two normal maps, which differ in where green points. Import the one that ends in `gl`, such as `Rock_nor_gl_2k`: Haptic reads green as up. One that ends in `dx` imports as **Normal** too, but its bumps are lit from the wrong side until you [turn its green around](../scripting/material/normal-map.md#notes) in the Material.
 
 ### Samplers in a glTF file
 
