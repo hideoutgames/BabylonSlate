@@ -904,6 +904,26 @@ describe("ParticleService", () => {
     expect(leases.released).toBe(leases.acquired);
   });
 
+  it("gives emitters that have not started yet another level's Material at once", async () => {
+    let generation = 0;
+    const { scene, service, leases, bound, assign } = host({ generation: () => generation });
+    service.updateLibrary(library({ "fx-graph": graph("mat"), "em-1": basic() }));
+    service.setPaused(true);
+    assign();
+    const systems = [...scene.particleSystems] as ParticleSystem[];
+    await vi.waitFor(() => expect(bound).toHaveLength(2));
+    expect(systems.some(started)).toBe(false);
+    generation = 1;
+    expect(service.refreshMaterials("low")).toBe(false);
+    expect(scene.particleSystems).toEqual(systems);
+    await vi.waitFor(() => expect(bound).toHaveLength(4));
+    await vi.waitFor(() => expect(leases.acquired - leases.released).toBe(2));
+    service.setPaused(false);
+    await vi.waitFor(() => expect(systems.every(started)).toBe(true));
+    service.dispose();
+    expect(leases.released).toBe(leases.acquired);
+  });
+
   it("keeps the drawn Material leased until the rebind that supersedes a pending one binds", async () => {
     const { scene, service, leases, bound, assign } = host();
     service.updateLibrary(library({ "fx-graph": graph("mat") }));

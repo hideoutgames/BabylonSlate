@@ -1764,17 +1764,17 @@ function initializeEngine(
   let appliedSessionOverrides: unknown;
   let appliedRuntimeOverrides: unknown;
   let appliedLocalOverrides: unknown;
-  let appliedMaterialQuality: QualityLevel | undefined;
+  /** From the start, before anything is acquired: a change during the first load counts too. */
+  let appliedMaterialQuality: QualityLevel = sceneMaterialQuality(scene);
   /** The level changed, and Materials that hold a Quality Switch may still be built for the one before. */
   let materialQualityStale = false;
   /** Has one more Material follow the level. A build is JavaScript, which a frame has room for once (`refreshQuality`). */
   const followMaterialQuality = () => {
     const quality = sceneMaterialQuality(scene);
     if (quality !== appliedMaterialQuality) {
-      // The first is the level everything is acquired at.
-      materialQualityStale = appliedMaterialQuality !== undefined;
+      materialQualityStale = true;
       appliedMaterialQuality = quality;
-      if (materialQualityStale && postProcessStack.some(({ materialGuid }) => {
+      if (postProcessStack.some(({ materialGuid }) => {
         const document = materialDocuments.get(materialGuid);
         return document !== undefined && materialLibrary.followsQuality(scene, document);
       })) {
@@ -2929,6 +2929,11 @@ function initializeEngine(
     // A previous load's starting-state draw stops first (its Effects go after the warm-ups below, which may share them).
     if (!owner) startingDraw?.cancel();
     applyRenderingQuality();
+    // What the load built before its level changed is built again now, all at once: no frame waits for it here.
+    if (!owner && materialQualityStale) {
+      await materialLibrary.followQuality();
+      scope.assert();
+    }
     // Water's blend and placement (flat) are otherwise first settled by the first frame's update, after the shader
     // warm-up and the graph's probes compiled every variant without them: each then compiles twice. Copy intent is
     // counted at creation and changes later only for water disabled through an ancestor or `setEnabled`.

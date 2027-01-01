@@ -1107,20 +1107,36 @@ export class MaterialLibrary {
    * stay.
    */
   refreshQuality(): boolean {
-    for (const scene of this.tracked) if (!scene.isDisposed && this.refreshQualityIn(scene)) return true;
-    return false;
+    return this.nextAtQuality() !== null;
   }
 
-  private refreshQualityIn(scene: Scene): boolean {
+  /** As `refreshQuality`, all of them at once and for a load, which no frame waits for: settles once each is ready or has failed. */
+  async followQuality(): Promise<void> {
+    const builds: Promise<unknown>[] = [];
+    for (let build = this.nextAtQuality(); build; build = this.nextAtQuality()) builds.push(build);
+    await Promise.all(builds);
+  }
+
+  /** Builds the next one for `refreshQuality`, and gives when it is ready; null when there is none. */
+  private nextAtQuality(): Promise<unknown> | null {
+    for (const scene of this.tracked) {
+      const build = scene.isDisposed ? null : this.refreshQualityIn(scene);
+      if (build) return build;
+    }
+    return null;
+  }
+
+  private refreshQualityIn(scene: Scene): Promise<unknown> | null {
     // What draws the checkerboard since another level failed: that one is known to fail, and this one may not.
     for (const [key, { assetGuid, instanceKey, quality: { document, options: own } }] of this.failedLevels.get(scene)!) {
       const options = { ...own, instanceKey }, lowered = this.planFor(scene, document, options.unlit);
       if (!lowered.ok || this.failures.get(scene)!.get(cacheKey(assetGuid, options.unlit, undefined, options.logicalSceneBuffers))?.hash === this.generationHash(lowered.plan)) continue;
       // Where it had been built before, those who hold it still do, and the new one takes their count over.
       const held = this.pending.get(scene)!.has(key) || this.scenes.get(scene)!.has(key);
-      if (!materialAvailable(this.acquirePlan(scene, assetGuid, document, lowered, options))) continue;
+      const acquired = this.acquirePlan(scene, assetGuid, document, lowered, options);
+      if (!materialAvailable(acquired)) continue;
       if (held) this.release(scene, assetGuid, options);
-      return true;
+      return acquired.ready;
     }
     for (const entry of [...this.pending.get(scene)?.values() ?? [], ...this.scenes.get(scene)?.values() ?? []]) {
       if (!entry.quality || isRetired(entry, scene)) continue;
@@ -1131,9 +1147,9 @@ export class MaterialLibrary {
       // A level whose graph does not compile draws the checkerboard, as an edit that does not; it is not built again.
       if (!materialAvailable(acquired)) continue;
       this.release(scene, entry.assetGuid, options);
-      return true;
+      return acquired.ready;
     }
-    return false;
+    return null;
   }
 
   /** Recompile changed dependencies while retaining the last usable generation. */

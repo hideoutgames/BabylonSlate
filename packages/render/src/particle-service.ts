@@ -2262,7 +2262,8 @@ export class ParticleService {
    * Gives running systems the Materials their emitters ask for at quality `level` (a Quality Switch), one a call, and
    * returns whether any is left: call it again each frame until none is. A system without its programs draws nothing, so
    * each Particle System's are compiled and first drawn beside it first (`drawWarmSystems`), and until then its particles
-   * keep the Material they have. Particles that spawn from then on lease the new one by themselves.
+   * keep the Material they have. One that has not started yet, as in a load, takes the new one at once. Particles that
+   * spawn from then on lease the new one by themselves.
    */
   refreshMaterials(level: string): boolean {
     let left = false;
@@ -2274,6 +2275,10 @@ export class ParticleService {
         if (!lease) continue;
         const system = entry.command.particleSystemGuid!;
         const same = lease.key === record.lease.key;
+        if (!same && !record.started) {
+          this.bindLease(entry, record, lease);
+          continue;
+        }
         if (!same && !this.holdWarmSystem(system, REFRESH_WARM, true, `${system}:${level}`).entry) {
           this.bindLease(entry, record, lease);
           return true;

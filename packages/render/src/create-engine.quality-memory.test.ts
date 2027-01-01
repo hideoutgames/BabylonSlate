@@ -8,7 +8,7 @@ import type { InternalTexture } from "@babylonjs/core/Materials/Textures/interna
 import { SNAPSHOT_FLAG_VISIBLE, snapshotFloatCount, writeActorSlot, writeSnapshotHeader } from "@haptic/bridge";
 import {
   applyScalabilityPatch, createDefaultScene, DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, normalizeRenderSettings,
-  qualityPresetPatch, QUALITY_GROUPS, ScalabilitySession, type QualityGroup, type RenderSettings, type WorldDebugPart,
+  qualityPresetPatch, QUALITY_GROUPS, ScalabilitySession, type MaterialParameterValue, type QualityGroup, type RenderSettings, type WorldDebugPart,
 } from "@haptic/core";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
@@ -97,8 +97,37 @@ describe("Play quality changes", () => {
   /** An authored Post-Process Material in the stack, as the Feature Test main scene has one. */
   const POST_STACK = [{ id: "grade", materialGuid: "grade", enabled: true }];
 
+  /** A Material whose `pin` is brighter at High than at Low. */
+  const switched = (name: string, domain: "surface" | "postProcess", pin: string) => {
+    const doc = createDefaultMaterialDocument(name, domain);
+    doc.nodes.push({ id: "switch", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: { "default:low": [0.25] } },
+      { id: "high", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [0.75, 0.5, 0.25] } },
+      { id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 1, 1, 1] } });
+    if (domain === "surface") doc.edges = [{ id: "e-tint", sourceNodeId: "tint", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" }];
+    doc.edges = [...doc.edges.filter((edge) => edge.targetPinId !== pin),
+      { id: "e-high", sourceNodeId: "high", sourcePinId: "out", targetNodeId: "switch", targetPinId: "high" },
+      { id: "e-switch", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: pin }];
+    return doc;
+  };
+  const SWITCHED = () => new Map([
+    ["grade", switched("Grade", "postProcess", "color")], ["a", switched("A", "surface", "emissive")], ["b", switched("B", "surface", "emissive")],
+    ["plain", createDefaultMaterialDocument("Plain")],
+  ]);
+  const BOXES = ["a", "b", "plain"];
+  /** A box for each of `BOXES`, drawing its Material. */
+  function spawnBoxes(play: ReturnType<typeof createEngine>) {
+    BOXES.forEach((materialAssetGuid, index) => {
+      const slotId = index + 4;
+      play.applyCommand({ type: "spawn", slotId, actorGuid: `box ${materialAssetGuid}`, classId: "Actor" });
+      play.applyCommand({ type: "assignMesh", slotId, actorGuid: `box ${materialAssetGuid}`, meshAssetGuid: null, meshKind: "box" });
+      play.applyCommand({ type: "assignMaterial", slotId, materialAssetGuid });
+    });
+    return BOXES.map((guid) => play.scene.meshes.find((mesh) => mesh.material?.name === `material:${guid}`)!);
+  }
+
   /** A Play session at High: a lit crate under a shadowed sun, its view prepared and drawing. */
-  async function startPlay(engine = sharedEngine(), postProcess = false, documents?: Map<string, MaterialDocument>) {
+  async function startPlay(engine = sharedEngine(), postProcess = false, documents?: Map<string, MaterialDocument>,
+    duringLoad?: (play: ReturnType<typeof createEngine>, run: (line: string) => void) => Promise<void>) {
     // The session submits to the view and the view acknowledges to the session, as Play wires them.
     const session = new ScalabilitySession(HIGH, FRAME_CAP, {}, (transaction) => play.applyCommand({ type: "setScalability", transaction }));
     const play = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
@@ -111,6 +140,7 @@ describe("Play quality changes", () => {
     setSceneReflectiveMaterials(play.scene);
     const scene = createDefaultScene();
     if (postProcess) scene.settings.postProcessStack = POST_STACK;
+    if (duringLoad) play.applyCommand({ type: "sceneLoading", sceneAssetGuid: "scene", sceneLoadId: 1 });
     play.loadScene(scene, { sceneAssetGuid: "scene" });
     play.applySceneEnvironment(scene);
     const part = (componentId: string, meshKind: string) => ({ componentId, meshKind,
@@ -170,6 +200,7 @@ describe("Play quality changes", () => {
       const diagnostics = play.renderDiagnostics();
       return { graphBuilds: diagnostics.rendererWork!.graphBuilds, drawn: diagnostics.presentation!.drawn };
     };
+    await duringLoad?.(play, run);
     await frames(20);
     return { engine, play, session, frames, run, work };
   }
@@ -236,27 +267,8 @@ describe("Play quality changes", () => {
   }, 30_000);
 
   it("moves every Material with a Quality Switch to the new level, one a frame, its post-process ones too, and holds no frame for it", async () => {
-    /** A Material whose `pin` is brighter at High than at Low. */
-    const switched = (name: string, domain: "surface" | "postProcess", pin: string) => {
-      const doc = createDefaultMaterialDocument(name, domain);
-      doc.nodes.push({ id: "switch", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: { "default:low": [0.25] } },
-        { id: "high", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [0.75, 0.5, 0.25] } });
-      doc.edges = [...doc.edges.filter((edge) => edge.targetPinId !== pin),
-        { id: "e-high", sourceNodeId: "high", sourcePinId: "out", targetNodeId: "switch", targetPinId: "high" },
-        { id: "e-switch", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: pin }];
-      return doc;
-    };
-    const { play, frames, run, work } = await startPlay(undefined, true, new Map([
-      ["grade", switched("Grade", "postProcess", "color")], ["a", switched("A", "surface", "emissive")], ["b", switched("B", "surface", "emissive")],
-      ["plain", createDefaultMaterialDocument("Plain")],
-    ]));
-    const guids = ["a", "b", "plain"];
-    guids.forEach((materialAssetGuid, index) => {
-      const slotId = index + 4;
-      play.applyCommand({ type: "spawn", slotId, actorGuid: `box ${materialAssetGuid}`, classId: "Actor" });
-      play.applyCommand({ type: "assignMesh", slotId, actorGuid: `box ${materialAssetGuid}`, meshAssetGuid: null, meshKind: "box" });
-      play.applyCommand({ type: "assignMaterial", slotId, materialAssetGuid });
-    });
+    const { play, frames, run, work } = await startPlay(undefined, true, SWITCHED());
+    const meshes = spawnBoxes(play);
     const placed = new Float32Array(snapshotFloatCount(8));
     writeSnapshotHeader(placed, { frameId: 2, tickIndex: 2, actorCount: 6, scriptMs: 0, physicsMs: 0 });
     [[0, 1, 0], [5, 8, -5], [0, 3, -10], [-2, 1, 2], [0, 1, 2], [2, 1, 2]].forEach(([x, y, z], index) => writeActorSlot(placed, index, {
@@ -264,7 +276,6 @@ describe("Play quality changes", () => {
       scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE }));
     play.pushSnapshot(placed);
     await frames(20);
-    const meshes = guids.map((guid) => play.scene.meshes.find((mesh) => mesh.material?.name === `material:${guid}`)!);
     const graded = () => play.scene.materials.filter((material) => material.name.startsWith("material:grade"));
     const before = meshes.map((mesh) => mesh.material), grade = graded(), { drawn, graphBuilds } = work();
     expect([before.every(Boolean), grade.length]).toEqual([true, 1]);
@@ -290,6 +301,26 @@ describe("Play quality changes", () => {
     run("quality lighting low");
     await frames(10);
     expect(meshes.map((mesh) => mesh.material)).toEqual(low);
+  }, 30_000);
+
+  it("has every Material at the level in force as a load ends, also those it built before that changed", async () => {
+    const color = { kind: "color", value: [0.5, 0.25, 0.75, 1] } satisfies MaterialParameterValue;
+    let meshes: ReturnType<typeof spawnBoxes> = [], built: unknown[] = [], ended: unknown[] = [];
+    const { frames } = await startPlay(undefined, true, SWITCHED(), async (play) => {
+      meshes = spawnBoxes(play);
+      // The second has its Material to itself: nothing else in the load asks for that again.
+      play.applyCommand({ type: "setMaterialParameter", slotId: 5, materialAssetGuid: "b", parameterName: "Tint", parameter: color });
+      built = meshes.map((mesh) => mesh.material);
+      // Engine Settings of the device change while the load still goes on, before any frame.
+      play.setLocalQualityOverrides(qualityPresetPatch("low", "textures"));
+      await play.prewarmSceneMaterials();
+      ended = meshes.map((mesh) => mesh.material);
+    });
+    expect(built.every(Boolean)).toBe(true);
+    expect(ended.map((material, index) => material !== built[index])).toEqual([true, true, false]);
+    // Nothing is left to change once the game shows.
+    await frames(10);
+    expect(meshes.map((mesh) => mesh.material)).toEqual(ended);
   }, 30_000);
 
   it("applies a change that changes no drawn setting with no texture, no graph build and no held frame", async () => {
