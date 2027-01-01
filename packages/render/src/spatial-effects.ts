@@ -312,10 +312,10 @@ export function customWrapper(
 
 /**
  * Pixels of a picture `height` pixels high that a reflected ray moves in one step: 2 up to 1,080 lines, and more on a
- * sharper picture, so the same Reflection Steps reach as far across it. The trace's own resolution has no part in it: a
+ * sharper picture, unrounded, so the same Reflection Steps reach as far across any. The trace's own resolution has no part in it: a
  * ray marches over the picture's pixels (`textureHeight`) whatever Reflection Resolution Scale its target has.
  */
-export const reflectionStep = (height: number): number => Math.max(2, Math.round(height / 540));
+export const reflectionStep = (height: number): number => Math.max(2, height / 540);
 
 /** Spatial stages and their uniform contracts for the FrameGraph. */
 export function createSpatialStages(
