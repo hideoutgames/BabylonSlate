@@ -67,6 +67,20 @@ describe("an actor whose parent is destroyed", () => {
     } finally { runtime.stop(); }
   });
 
+  it("leaves what is attached to it in place too under an unevenly scaled parent, whose slant it cannot keep", async () => {
+    const { runtime, actor, place, destroy } = await ride();
+    try {
+      // A turned rider on a cart three times as long as wide is slanted, which no location, rotation and scale can say.
+      Object.assign(actor("cart").transform.scale, { x: 3, y: 1, z: 1 });
+      Object.assign(actor("hat").transform.position, { x: 20, y: 30, z: 0 });
+      const rider = place("rider"), hat = place("hat");
+      destroy("cart");
+      expect(place("rider")).toEqual(rider);
+      expect(place("hat").position).toEqual(hat.position);
+      expect([place("hat"), actor("hat").getVariable("parentId")]).toEqual([hat, "rider"]);
+    } finally { runtime.stop(); }
+  });
+
   it("stands where a move of it or of its parent in the same tick took it", async () => {
     const { runtime, actor, place, destroy } = await ride();
     try {
