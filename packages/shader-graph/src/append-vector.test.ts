@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultMaterialDocument, type MaterialDocument } from "./document";
 import { lowerMaterialDocument } from "./lower";
+import { setMaterialPinType } from "./pin-defaults";
 import { createTypeResolver } from "./resolve";
 import { validateMaterialDocument } from "./validate";
 
@@ -34,9 +35,9 @@ describe("Append Vector", () => {
     expect(validateMaterialDocument(chained).filter((entry) => entry.severity === "error")).toEqual([]);
   });
 
-  it("takes an unwired pin at the type chosen for its default", () => {
-    const doc = appending({ a: "two" });
-    doc.nodes.find((node) => node.id === "join0")!.properties = { "pinType:b": "vec2", "default:b": [0.7, 0.8] };
+  it("takes an unwired pin at the type Convert Pin gives it", () => {
+    const doc = setMaterialPinType(appending({ a: "two" }), "join0", "b", "vec2")!;
+    doc.nodes.find((node) => node.id === "join0")!.properties["default:b"] = [0.7, 0.8];
     expect(typesOf(doc, "join0")).toEqual(["vec2", "vec2", "vec4"]);
     const plan = lowerMaterialDocument(doc);
     expect(plan.ok && plan.plan.operations.find((operation) => operation.id === "join0")).toMatchObject({
