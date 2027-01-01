@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneLut, text2DLayoutTexts, timelineClipSummaries,
+  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, sceneLut, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene, type TextFontMode,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -400,7 +400,7 @@ export function requiredProjectAssets(registry: AssetRegistry, project: ProjectD
     parentOf: registryClassParentLookup(registry),
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audio.audioMixerGuid,
-    renderAssetGuids: [...renderEffectsAssetGuids(settings.render.effects), ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    renderAssetGuids: sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack),
   });
   const roots = [...startup.settingAssets];
   if (startup.gameInstance) roots.push(startup.gameInstance);
@@ -621,7 +621,8 @@ async function acquirePlayAssetSourcesAttempt(
   const game: EditorPlayGameSource = {
     manifest: {
       assetCatalogVersion: 1, startupSceneGuid: roots.find((id) => host.registry.getByGuid(id)?.header.type === "Scene") ?? "",
-      bundleDebugger: true, render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
+      bundleDebugger: true, infiniteLoopDetection: project.settings.infiniteLoopDetection, loopCount: project.settings.loopCount,
+      render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
       garbageCollectionIntervalSeconds: project.settings.garbageCollectionIntervalSeconds,
       physicsRate: project.settings.physics.physicsRate, maxPhysicsStepsPerFrame: project.settings.physics.maxPhysicsStepsPerFrame,
       pixelsPerUnit: project.settings.twoD.pixelsPerUnit, sortingLayers: project.settings.twoD.sortingLayers,

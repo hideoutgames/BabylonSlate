@@ -37,7 +37,7 @@ import {
   subsystemBaseClassIdOf,
   type SubsystemClassHierarchy,
 } from "@haptic/object-model";
-import { dataAssetDependencies, dataGraphAssetDependencies } from "@haptic/assets";
+import { collectAssetDependencyMetadata, dataAssetDependencies, dataGraphAssetDependencies } from "@haptic/assets";
 import { MISSING_STARTUP_SCENE_MESSAGE } from "./constants";
 import { editorPreviewModelGuid } from "./export-asset-forms";
 import type {
@@ -428,12 +428,12 @@ export function collectExportReachability(
 
   /** Scans the document and payload of an asset for the references its header omits. */
   const expand: RefExpander = (asset, refs) => {
-    // A LUT the Scene names and does not show is no part of the game.
+    // A LUT the Scene names and does not show is no part of the game, unless the Scene uses that Texture elsewhere.
     const stored = asset.type === "Scene" ? input.sceneByGuid(asset.guid) : null, lut = stored ? sceneLut(stored, input.colorGrading) : null;
     const shownOnly = <T>(document: T): T => lut?.shown === false ? withoutSceneLut(document) : document;
     const sceneDocument = shownOnly(stored);
     if (lut?.shown) refs.add(lut.guid);
-    else if (lut) refs.delete(lut.guid);
+    else if (lut && !collectAssetDependencyMetadata("Scene", sceneDocument as unknown as Record<string, unknown>).dependencies.includes(lut.guid)) refs.delete(lut.guid);
     const collectOverrides = (value: unknown) => {
       const references = actorPropertyReferences(value, classId => {
         const entry = byGuid.get(classId) ?? byClassId.get(classId)?.[0];

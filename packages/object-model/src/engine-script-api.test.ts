@@ -164,7 +164,7 @@ describe("engine script API catalog", () => {
     ]));
     // Scene-scoped subsystems do not receive the session-level scene hooks.
     expect(sceneSubsystem).not.toContain("flow.event.sceneExit");
-    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.portalTraveled"]);
+    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.navigationGenerationFinished", "flow.event.portalTraveled"]);
     expect(typesFor(["Subsystem", "Object"])).toEqual([]);
     // Host-only functions stay off subsystem catalog entries (no stray Call rows).
     expect(engineScriptApiFor("GameSubsystem")?.functions).toBeUndefined();

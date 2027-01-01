@@ -161,7 +161,7 @@ export interface RuntimeDriverOptions {
    * `ctx.drawDebug` is unaffected.
    */
   traceDebugDraw?: boolean;
-  /** Editor Play / bundled debugger: abort scripts that exceed `loopCount`. */
+  /** Ends the session when its scripts exceed `loopCount` loop iterations in one tick. */
   infiniteLoopDetection?: boolean;
   /** Iterations in one tick that count as infinite when detection is on. */
   loopCount?: number;
@@ -443,6 +443,8 @@ export interface RuntimeDriver {
   }): void;
   /** Install host answers to `requestComplexCollision`; they survive later `loadModels` replacements. */
   registerComplexCollisionMeshes(meshes: ReadonlyMap<string, CollisionTriangleMesh>, unavailable?: readonly string[]): void;
+  /** Host answer to `requestModelTriangles`. Takes over the arrays. */
+  receiveModelTriangles(assetGuid: string, mesh: CollisionTriangleMesh | null): void;
   /** Import a baked Scene navmesh chunk. Without `bytes`, the Play scene mesh `load` catalogued. Never generates. */
   loadNavMesh(bytes?: Uint8Array): Promise<void>;
   setNavAgentTarget(actorGuid: string, target: NavPoint): boolean;

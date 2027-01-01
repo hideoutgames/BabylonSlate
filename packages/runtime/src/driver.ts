@@ -555,10 +555,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       this.bindUserCommand({ ...command, name: command.name || command.classId.toLowerCase() });
     }
     this.pauseOnErrors = options.pauseOnErrors === true;
+    // In a release too, where only a loop that lost its wait with a node left out counts on it (`mayLoseItsWait`).
     this.loopGuard = createInfiniteLoopGuard({
-      enabled:
-        (options.includeDebugCommands ?? true) &&
-        options.infiniteLoopDetection !== false,
+      enabled: options.infiniteLoopDetection !== false,
       loopCount: options.loopCount ?? DEFAULT_INFINITE_LOOP_COUNT,
     });
     for (const [guid, document] of Object.entries(options.animGraphs ?? {})) this.animGraphs.register(guid, document);
@@ -1184,6 +1183,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   registerComplexCollisionMeshes(meshes: ReadonlyMap<string, CollisionTriangleMesh>, unavailable: readonly string[] = []): void {
     this.physics.registerComplexCollisionMeshes(meshes, unavailable);
+  }
+
+  receiveModelTriangles(assetGuid: string, mesh: CollisionTriangleMesh | null): void {
+    this.navigation.receiveModelTriangles(assetGuid, mesh);
   }
 
   async loadNavMesh(bytes?: Uint8Array): Promise<void> {

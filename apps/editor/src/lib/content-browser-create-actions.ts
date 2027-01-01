@@ -107,8 +107,8 @@ export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "nam
   return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down, so ${their} bumps look upside down. In the Texture, set Usage to Normal and turn on Flip Green Channel.`;
 }
 
-/** The maps a Material has an input for: one of occlusion only joins its group. */
-type WiredMap = Exclude<TextureMap, "ao">;
+/** The maps whose channels are known: a `mixed` one only joins its group. */
+type WiredMap = Exclude<TextureMap, "mixed">;
 
 const SLOT_LABEL: Record<WiredMap, string> = {
   baseColor: "Base Color",
@@ -116,13 +116,15 @@ const SLOT_LABEL: Record<WiredMap, string> = {
   roughness: "Roughness",
   metallic: "Metallic",
   emissive: "Emissive",
-  orm: "Roughness and Metallic",
+  ao: "Ambient Occlusion",
+  orm: "Occlusion, Roughness and Metallic",
+  rm: "Roughness and Metallic",
 };
 
 /**
  * The sample's outputs each slot wires, and to which inputs of Material Output; Normal goes through a Normal Map node.
- * The occlusion in an `orm`'s red has no input. `data`: the image holds directions or amounts, which are read as stored
- * instead of converted from sRGB as colors are.
+ * An input takes the first slot that has it, so a map of its own wins over one packed with others. `data`: the image holds
+ * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
  */
 const SLOT_WIRING: Record<WiredMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
   baseColor: { wires: [["rgb", "baseColor"]] },
@@ -130,38 +132,50 @@ const SLOT_WIRING: Record<WiredMap, { wires: readonly (readonly [sample: string,
   roughness: { wires: [["r", "roughness"]], data: true },
   metallic: { wires: [["r", "metallic"]], data: true },
   emissive: { wires: [["rgb", "emissive"]] },
-  orm: { wires: [["g", "roughness"], ["b", "metallic"]], data: true },
+  ao: { wires: [["r", "ambientOcclusion"]], data: true },
+  orm: { wires: [["r", "ambientOcclusion"], ["g", "roughness"], ["b", "metallic"]], data: true },
+  rm: { wires: [["g", "roughness"], ["b", "metallic"]], data: true },
 };
+
+/** Graph units from one column to the next and from one Texture Sample to the one below it, which clear a node and its wires. */
+const COLUMN = 420;
+const ROW = 420;
+/** Above the first row: the UV, and the default color. */
+const TOP = -160;
 
 /** A Surface Material sampling each group Texture into its input; without a Base Color map it keeps the default color. */
 export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDocument {
   const base = createDefaultMaterialDocument(group.name);
   const output = base.nodes.find((node) => node.type === "output.surface")!;
-  const nodes: MaterialGraphNode[] = [{ ...output, position: { x: 980, y: 0 } }];
+  const nodes: MaterialGraphNode[] = [{ ...output, position: { x: (group.maps.normal ? 3 : 2) * COLUMN, y: 0 } }];
   const edges: MaterialGraphEdge[] = [];
   if (!group.maps.baseColor) {
-    nodes.push(...base.nodes.filter((node) => node.id !== output.id));
+    nodes.push(...base.nodes.filter((node) => node.id !== output.id).map((node) => ({ ...node, position: { x: COLUMN, y: TOP } })));
     edges.push(...base.edges);
   }
-  // A map of its own for an input wins over the packed one, which is left out with nothing to give.
-  const wiresOf = (slot: WiredMap) => SLOT_WIRING[slot].wires.filter(([, input]) => slot !== "orm" || !group.maps[input as TextureMap]);
-  const slots = (Object.keys(SLOT_WIRING) as WiredMap[]).filter((slot) => group.maps[slot] && wiresOf(slot).length > 0);
-  // Columns wide and rows tall enough that the Texture Sample nodes never overlap.
-  if (slots.length > 0) nodes.push({ id: "uv", type: "input.uv", position: { x: 0, y: -160 }, properties: {} });
-  slots.forEach((slot, index) => {
-    const y = index * 320;
+  const taken = new Set<string>();
+  const wiresOf = (Object.keys(SLOT_WIRING) as WiredMap[]).filter((slot) => group.maps[slot]).map((slot) => {
+    const wires = SLOT_WIRING[slot].wires.filter(([, input]) => !taken.has(input));
+    for (const [, input] of wires) taken.add(input);
+    return { slot, wires };
+  });
+  // A packed image whose every channel has a map of its own gives nothing, and is not sampled.
+  const slots = wiresOf.filter(({ wires }) => wires.length > 0);
+  if (slots.length > 0) nodes.push({ id: "uv", type: "input.uv", position: { x: 0, y: TOP }, properties: {} });
+  slots.forEach(({ slot, wires }, index) => {
+    const y = index * ROW;
     const param = `${slot}-texture`;
     const sample = `${slot}-sample`;
     nodes.push(
       { id: param, type: "param.texture", position: { x: 0, y }, properties: { textureGuid: group.maps[slot], name: SLOT_LABEL[slot] } },
-      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
+      { id: sample, type: "texture.sample", position: { x: COLUMN, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
     );
     edges.push(
       { id: `e-${param}`, sourceNodeId: param, sourcePinId: "out", targetNodeId: sample, targetPinId: "texture" },
       { id: `e-${slot}-uv`, sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: sample, targetPinId: "uv" },
     );
     if (slot === "normal") {
-      nodes.push({ id: "normal-map", type: "shading.normalMap", position: { x: 680, y }, properties: {} });
+      nodes.push({ id: "normal-map", type: "shading.normalMap", position: { x: 2 * COLUMN, y }, properties: {} });
       edges.push(
         { id: "e-normal-packed", sourceNodeId: sample, sourcePinId: "rgb", targetNodeId: "normal-map", targetPinId: "packed" },
         { id: "e-normal-map-uv", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "normal-map", targetPinId: "uv" },
@@ -169,7 +183,7 @@ export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDo
       );
       return;
     }
-    for (const [pin, input] of wiresOf(slot)) edges.push({ id: `e-${slot}-${input}`, sourceNodeId: sample, sourcePinId: pin, targetNodeId: output.id, targetPinId: input });
+    for (const [pin, input] of wires) edges.push({ id: `e-${slot}-${input}`, sourceNodeId: sample, sourcePinId: pin, targetNodeId: output.id, targetPinId: input });
   });
   return { ...base, nodes, edges };
 }

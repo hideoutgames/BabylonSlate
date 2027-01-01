@@ -428,6 +428,7 @@ function handleControl(msg: ControlMessage): void {
     case "loadSprites":
     case "loadModels":
     case "loadComplexCollision":
+    case "loadModelTriangles":
       applyRuntimeContentControl(ensureRuntime(), msg);
       return;
     case "loadNavMesh": {

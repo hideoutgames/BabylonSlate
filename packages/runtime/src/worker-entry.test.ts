@@ -266,7 +266,7 @@ describe("worker entry snapshot transport", () => {
       worker.hear("unhandledrejection", { reason, preventDefault });
       return [worker.emitted.slice(from).flatMap((command) => command.type === "diagnostic" ? [command.message] : []), preventDefault.mock.calls.length];
     };
-    expect(reported(new LatentCallAborted("A later texture replaced this one", null))).toEqual([[], 1]);
+    expect(reported(new LatentCallAborted("The caller was destroyed"))).toEqual([[], 1]);
     expect(reported(new RuntimeContinuationCancelled("retriggered"))).toEqual([[], 1]);
     // A request that the game's own Code aborted is its own affair.
     expect(reported(Object.assign(new Error("aborted"), { name: "AbortError" }))).toEqual([["aborted"], 0]);

@@ -4,13 +4,15 @@ import { UNITS_PER_METRE } from "@haptic/core";
  * uniform split with `lambda`; with a 10 cm near plane its log split puts almost nothing in the first cascade, so a
  * mix that stays usable is close to uniform and spends the near cascade's texels on tens of metres. Haptic anchors a
  * pure log split at `anchor` instead: cascade i ends at anchor · (D / anchor)^((i + 1) / N), which keeps the far end
- * where it was and concentrates texels near the camera.
+ * where it was and concentrates texels near the camera. The first cascade alone ends FIRST_CASCADE_STRETCH times farther
+ * out, which takes its length from the second: its texels and the second's differ by less at the border between them,
+ * and sharp shadows start sooner as the camera comes near.
  *
  * Cascade 0 is drawn for the slice [anchor, end 0], not from the near plane; a stabilized cascade's bounding sphere
  * still covers everything nearer when it contains the camera's eye, which holds when k² · q ≥ 1 (k: the frustum's
- * corner slope, hypot(tanX, tanY); q: end 0 / anchor). Below LOG_SPLIT_MARGIN, for orthographic cameras, and where the
- * anchored first cascade would end later than the mix's (a short shadow range), the split stays Babylon's mix from the
- * near plane.
+ * corner slope, hypot(tanX, tanY); q: the log split's end 0 / anchor, before the stretch, which only adds room). Below
+ * LOG_SPLIT_MARGIN, for orthographic cameras, and where the first cascade, stretched, would end later than the mix's (a
+ * range short for its number of cascades, as Low's 80 m is for three), the split stays Babylon's mix from the near plane.
  */
 
 /**
@@ -18,6 +20,11 @@ import { UNITS_PER_METRE } from "@haptic/core";
  * covers the most pixels, and shortens every cascade.
  */
 export const CASCADE_LOG_ANCHOR = 2 * UNITS_PER_METRE;
+/**
+ * How much farther than the log split the first cascade ends (8.5 m at Medium), at most half way, in the distance's
+ * logarithm, to the end of the second, whose own end stays.
+ */
+export const FIRST_CASCADE_STRETCH = 1.445;
 /** The mix Babylon's split keeps where the log split does not apply. */
 export const CASCADE_UNIFORM_LAMBDA = 0.7;
 /** k² · q above which cascade 0's sphere contains the eye with room to spare (1 is the boundary). */
@@ -44,6 +51,8 @@ interface CascadeSplit {
   /** Babylon's `setMinMaxDistance` minimum, as a fraction of [near, far]. */
   minDistance: number;
   lambda: number;
+  /** Where the first cascade ends instead of where Babylon's split puts it; null keeps Babylon's. */
+  firstEnd: number | null;
   /** Per cascade, its far end in view depth (Babylon's `viewFrustumZ`). */
   ends: number[];
   /** Per cascade, map texels per metre of a stabilized cascade. */
@@ -51,8 +60,9 @@ interface CascadeSplit {
 }
 
 /**
- * The split Babylon 9.40's `_splitFrustum` draws for `input`, with the log split anchored at `input.anchor` where it
- * applies. Ends mirror Babylon's own computation, so they equal its `_viewSpaceFrustumsZ` for the same camera.
+ * The split the sun's map draws for `input`: Babylon 9.40's `_splitFrustum`, with the log split anchored at `input.anchor` where it
+ * applies and the first cascade's end moved to `firstEnd` by `AtlasCascadedShadowGenerator.splitView`. Ends mirror Babylon's own
+ * computation, so they equal its `_viewSpaceFrustumsZ` for the same camera.
  */
 export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {
   const { near, cascades, tile } = input;
@@ -62,25 +72,28 @@ export function cascadeSplit(input: CascadeSplitInput): CascadeSplit {
   const k = Math.hypot(tanY * input.aspect, tanY);
   const anchor = input.anchor;
   const q = anchor === null ? 0 : (end / anchor) ** (1 / cascades);
-  // Over a short range (a near far plane) the anchored first cascade can end later than the mix's: keep the mix there.
+  // Over a short range (a near far plane, Low's 80 m) the first cascade can end later than the mix's, whose nearest shadows are
+  // then the finer: keep the mix there.
+  const first = anchor === null ? 0 : anchor * q * (cascades > 1 ? Math.min(FIRST_CASCADE_STRETCH, Math.sqrt(q)) : 1);
   const mixEnd = CASCADE_UNIFORM_LAMBDA * (near * (end / near) ** (1 / cascades) - near - (end - near) / cascades) + near + (end - near) / cascades;
   const logSplit = input.fov !== null && anchor !== null && anchor > near && anchor < end
-    && k * k * q >= LOG_SPLIT_MARGIN && anchor * q < mixEnd;
+    && k * k * q >= LOG_SPLIT_MARGIN && first < mixEnd;
   const minDistance = logSplit ? (anchor - near) / (far - near) : 0;
   const lambda = logSplit ? 1 : CASCADE_UNIFORM_LAMBDA;
   const start = near + minDistance * (far - near);
+  const firstEnd = logSplit && cascades > 1 ? first : null;
   const ends: number[] = [];
   const texelsPerMetre: number[] = [];
   for (let index = 0; index < cascades; index++) {
     const p = (index + 1) / cascades;
     const log = start * (end / start) ** p;
     const uniform = start + (end - start) * p;
-    const z = lambda * (log - uniform) + uniform;
+    const z = index === 0 && firstEnd !== null ? firstEnd : lambda * (log - uniform) + uniform;
     const from = index === 0 ? start : ends[index - 1]!;
     ends.push(z);
     texelsPerMetre.push(tile / (2 * stabilizedRadius(from, z, k)) * UNITS_PER_METRE);
   }
-  return { minDistance, lambda, ends, texelsPerMetre };
+  return { minDistance, lambda, firstEnd, ends, texelsPerMetre };
 }
 
 /** Babylon's stabilized cascade radius: the bounding sphere of the slice [from, to] about its corners' centroid, up to 1/16 unit. */

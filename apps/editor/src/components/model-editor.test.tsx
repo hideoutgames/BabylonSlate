@@ -2,12 +2,12 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { encodeGlbJsonBin } from "@haptic/assets";
+import { encodeGlbJsonBin, IMPORTED_COLLISION_CHUNK_ID, importedCollisionChunk } from "@haptic/assets";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { encodeTriangleGlb } from "@haptic/render/glb-test-fixtures";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { ModelColliderSessionProvider, useModelColliderSession } from "../context/model-collider-session";
-import { ModelColliders, ModelEditor, ModelPreview, ModelPreviewPanel } from "./model-editor";
+import { ModelColliders, ModelCollidersPanel, ModelEditor, ModelPreview, ModelPreviewPanel } from "./model-editor";
 import { createDefaultSimpleCollider } from "@haptic/assets";
 import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
@@ -18,6 +18,7 @@ const playStub = vi.hoisted(() => ({
 const documents = vi.hoisted(() => ({
   open: [] as { id: string; ref: { path: string }; content: Record<string, unknown> }[],
   readAssetChunk: vi.fn<(path: string, chunkId: string) => Promise<Uint8Array | null>>(async () => null),
+  applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<void>>(async () => {}),
 }));
 
 vi.mock("../context/play-context", () => ({
@@ -52,6 +53,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   collectEditorTexturePixelSizes: () => new Map(),
   openDocuments: documents.open,
   readAssetChunk: documents.readAssetChunk,
+  applyAssetDocumentChange: documents.applyAssetDocumentChange,
 })));
 
 if (typeof window.PointerEvent === "undefined")
@@ -82,6 +84,31 @@ describe("ModelEditor", () => {
       autoLod: false,
       materialSlots: [{ index: 0, name: "Hero Mat", materialGuid: "mat-1" }],
     }));
+  });
+
+  it("changes Import Scale with the collision that is in the Model's size, as one step of Undo while it is dragged", () => {
+    const onChange = vi.fn();
+    function Editor() {
+      const [payload, setPayload] = useState<Record<string, unknown>>({
+        materialSlots: [], importScale: 100, simpleColliders: [{ ...createDefaultSimpleCollider("sphere", { id: "ball" }), position: [0, 80, 0], radius: 20 }],
+      });
+      return <ModelEditor payload={payload} onChange={(next, mergeKey) => { onChange(next, mergeKey); setPayload(next); }} />;
+    }
+    render(<Editor />);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Import Scale" });
+    expect(field.value).toBe("100");
+    const keys = new Set<unknown>();
+    for (const [typed, scale, radius, height] of [["0", 0.0001, 0.00002, 0.00008], ["2.54", 2.54, 0.508, 2.032], ["100", 100, 20, 80]] as const) {
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: typed } });
+      fireEvent.blur(field);
+      const [next, mergeKey] = onChange.mock.lastCall as [{ importScale: number; simpleColliders: { radius: number; position: number[] }[] }, unknown];
+      keys.add(mergeKey);
+      expect(next.importScale).toBe(scale);
+      expect(next.simpleColliders[0]!.radius).toBeCloseTo(radius, 9);
+      expect(next.simpleColliders[0]!.position[1]).toBeCloseTo(height, 9);
+    }
+    expect([...keys]).toEqual(["model-import-scale"]);
   });
 
   it("exposes named Material slot pickers and omits count fields", () => {
@@ -394,6 +421,39 @@ describe("ModelColliders", () => {
     })] });
   });
 
+  it("regenerates the collision an import makes in place of all colliders, in one step, at the Model's Import Scale", async () => {
+    const mine = createDefaultSimpleCollider("sphere", { id: "mine", name: "Mine" });
+    const onChange = vi.fn();
+    let collision: Uint8Array | null = null;
+    documents.open = [{ id: "model", ref: { path: "assets/hero.hasset" }, content: { materialSlots: [], importScale: 50, simpleColliders: [mine, mine] } }];
+    documents.readAssetChunk.mockImplementation(async (_path, chunk) => chunk === "source" ? encodeTriangleGlb() : chunk === IMPORTED_COLLISION_CHUNK_ID ? collision : null);
+    documents.applyAssetDocumentChange.mockImplementation(async (_id, next) => { onChange(next); });
+    render(
+      <DocumentWorkspaceProvider documentId="model"><ModelColliderSessionProvider>
+        <ModelCollidersPanel {...({} as IDockviewPanelProps)} />
+      </ModelColliderSessionProvider></DocumentWorkspaceProvider>,
+    );
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Regenerate" });
+    expect(button.disabled).toBe(true);
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange.mock.lastCall![0]).toMatchObject({ importScale: 50, simpleColliders: [{ name: "Generated Collision" }] });
+    expect(onChange.mock.lastCall![0]).not.toHaveProperty("fileCollision");
+
+    // What the file itself carried, which its mesh no longer tells.
+    collision = importedCollisionChunk({ simpleColliders: [{ ...mine, name: "USP_Hero", radius: 20 }], fileCollision: true }, 100).data;
+    fireEvent.click(button);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect(onChange.mock.lastCall![0]).toMatchObject({ fileCollision: true, simpleColliders: [{ name: "USP_Hero", radius: 10 }] });
+
+    // A file that cannot be read leaves the colliders alone and says so.
+    documents.readAssetChunk.mockRejectedValue(new Error("The file is gone."));
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toBe("The file is gone.");
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
   it("does not add Generated Collision until the Model source chunk is loaded", () => {
     render(<ColliderHarness />);
     fireEvent.click(screen.getByTestId("model-add-collider"));
@@ -407,6 +467,14 @@ describe("ModelColliders", () => {
     expect(screen.getByText("No Colliders")).toBeTruthy();
   });
 });
+
+it("takes no other Import Scale while the editor is read-only, as it is while a game runs", async () => {
+  const onChange = vi.fn();
+  render(<ReadOnlyEditor><ModelEditor payload={{ materialSlots: [], importScale: 100 }} onChange={onChange} /></ReadOnlyEditor>);
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Import Scale" }).value).toBe("100");
+  await tryEveryCommand();
+  expect(onChange).not.toHaveBeenCalled();
+}, 15_000);
 
 it("takes no edit of a read-only Model's colliders, and neither selects nor shows one it did not add", async () => {
   const onChange = vi.fn();
