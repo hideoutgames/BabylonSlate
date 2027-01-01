@@ -10,6 +10,7 @@ import { actorParentGuid, composeTransformChain, copyTransform } from "./actor-w
 import { livePortals, nearOpening, PORTAL_NEAR, portalLinks, type LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ProbeLeg } from "./spring-arm-probe";
+import { componentOwners } from "./world-component-index";
 
 /** Portals one actor goes through in one frame at most: a fall between two that face each other goes on for ever. */
 const MAX_PASSAGES = 4;
@@ -77,7 +78,8 @@ type SentTravelers = Extract<CommandMessage, { type: "portalTravelers" }>["trave
  * frame that spawned an actor or changed its parent; what physics moves it by in that frame is.
  *
  * A streamed actor keeps its parent: its transform is as before relative to the Scene Streaming actor, of whose copy it
- * stays a part. Where that actor alone is moved, put or carried through a portal, its copy goes along and takes no path.
+ * stays a part. A Scene Streaming actor itself never goes through, nor does what carries one: a streamed Scene stands
+ * where it was put, and where a script moves it, its copy goes along and takes no path.
  *
  * An actor with Movement stands upright: out of a portal that turned it over, it rights itself about its middle.
  *
@@ -91,6 +93,8 @@ export class PortalTravel implements RuntimeSubsystem {
   /** Where every actor stood as the last frame ended, while the world has portals: its first movement starts there. */
   private readonly stood = new Map<Actor, Stood>();
   private readonly jumped = new Set<Actor>();
+  /** This frame's Scene Streaming actors and what carries them. */
+  private readonly holdsScene = new Set<Actor>();
   /** Portals as the last frame saw them, by component: a moving one is crossed by a path relative to it. */
   private last = new Map<ActorComponent, LivePortal["frame"]>();
   /** This frame's portals. */
@@ -146,6 +150,9 @@ export class PortalTravel implements RuntimeSubsystem {
       return;
     }
     this.watch(true);
+    this.holdsScene.clear();
+    for (const streaming of componentOwners(this.host.world, "SceneStreamingComponent"))
+      for (let actor: Actor | undefined = streaming; actor && !this.holdsScene.has(actor); actor = this.parentOf(actor)) this.holdsScene.add(actor);
     for (const actor of this.moved) if (!this.travelers.has(actor) && this.follows(actor)) {
       this.travelers.set(actor, { at: this.middleOf(actor, this.worldOf(actor, this.stoodPose)), arrival: null, trail: new Map(), righting: null });
     }
@@ -321,6 +328,7 @@ export class PortalTravel implements RuntimeSubsystem {
     this.moved.clear();
     this.jumped.clear();
     this.last.clear();
+    this.holdsScene.clear();
     this.portals = [];
     this.watch(false);
   }
@@ -330,9 +338,10 @@ export class PortalTravel implements RuntimeSubsystem {
     this.resetForSceneLoad();
   }
 
-  /** Whether an actor goes through portals by itself: what is attached goes with what carries it, and a portal never enters one. */
+  /** Whether an actor goes through portals by itself: what is attached goes with what carries it, and neither a portal nor a streamed Scene enters one. */
   private follows(actor: Actor): boolean {
-    return !actor.destroyed && !actor.sceneLayerId && (!actorParentGuid(actor) || this.isStreamRoot(actor)) && this.host.eligible(actor) && !this.host.heldElsewhere(actor) &&
+    return !actor.destroyed && !actor.sceneLayerId && (!actorParentGuid(actor) || this.isStreamRoot(actor)) &&
+      !this.holdsScene.has(actor) && this.host.eligible(actor) && !this.host.heldElsewhere(actor) &&
       !actor.components.some((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed);
   }
 
@@ -390,9 +399,6 @@ export class PortalTravel implements RuntimeSubsystem {
     const yaw = wrapDegrees((heading - headingOf(before)) * 180 / Math.PI);
     this.host.carry(actor, map, parent, true);
     this.host.steer(actor, map, parent, yaw);
-    // A Scene Streaming actor that goes through takes its copy along: that is no way of its actors.
-    const gone = new Set([actor]);
-    for (const [other, at] of this.travelers) if (this.isUnder(other, gone)) at.at = mapPortalPoint(map, at.at);
     traveler.righting = upright ? rightingFrom(after, heading) : null;
     const slotId = this.host.slot(actor);
     if (slotId !== undefined) {

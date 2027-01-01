@@ -407,18 +407,22 @@ describe("a Scene Streaming actor that is moved", () => {
     });
   });
 
-  it("goes through with its copy as before, each actor once", async () => {
-    await play({ main: [portal("a", 0, "b"), portal("b", 50, "a"), { ...streamer("s", 0), transform: at([0, 1.5 * M, -M]) }], room: [{ ...still, transform: at([0, 0, -M]) }], scripts: [nudge], gravity: [0, 0, 0] }, async (s) => {
-      const self = (await s.load(s.actor("s")))("still");
+  it.each(["", "cart"])("stays on its side of a Portal it is pushed into, with its actors, also on what carries it (%s)", async (cart) => {
+    const placed = { transform: at([0, 1.5 * M, -M]) };
+    const main = [portal("a", 0, "b"), portal("b", 50, "a"), ...(cart ? [createActor("cart", "cart", placed), { ...streamer("s", 0), parentId: "cart" }] : [{ ...streamer("s", 0), ...placed }])];
+    await play({ main, room: [{ ...still, transform: at([0, 0, -M]) }], scripts: [nudge], gravity: [0, 0, 0] }, async (s) => {
+      const self = (await s.load(s.actor("s")))("still"), pushed = s.actor(cart || "s");
       s.run(4);
-      s.actor("s").transform.position.z = 0.1 * M;
-      s.run(1);
-      near(s.actor("s").transform.position, [50 * M, 1.5 * M, -0.1 * M]);
-      near(s.poseOf(self).position, [50 * M, 1.5 * M, 0.9 * M + 1]);
-      self.transform.position.z -= 10;
-      s.run(3);
+      for (let z = -0.9; z < 0.5; z += 0.1) { pushed.transform.position.z = z * M; s.run(1); }
+      expect(s.travels()).toEqual([]);
+      near(s.poseOf(s.actor("s")).position, [0, 1.5 * M, pushed.transform.position.z]);
+      near(self.transform.position, [0, 0, -M - 1]);
+      // Only its actors go through, by their own way.
+      self.transform.position.z = -0.3 * M;
+      s.run(2);
       expect(s.travels()).toHaveLength(1);
-      near(s.poseOf(self).position, [50 * M, 1.5 * M, 0.9 * M + 11]);
+      expect(s.poseOf(self).position.x).toBeCloseTo(50 * M, 0);
+      near(s.poseOf(s.actor("s")).position, [0, 1.5 * M, pushed.transform.position.z]);
     });
   });
 });
