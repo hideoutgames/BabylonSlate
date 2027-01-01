@@ -38,6 +38,7 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
   ["starts a loop again once the others are over when an output leads back to it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A once loop2", "seq:1 B d1 C"], ["0 A B", "1 C A B", "2 C A B", "3 C DONE"]],
   ["leaves a loop by the first output that leaves it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A break", "seq:1 B once loop2"], ["0 A B DONE"]],
   ["runs the outputs after a wire back to a node before the Sequence first", ["begin N seq", "seq:0 A once N", "seq:1 B"], ["0 N A B N A B"]],
+  ["follows a wire back while the last output waits on its own", ["begin A seq", "seq:0 C once A", "seq:1 d2 D"], ["0 A C A C", "2 D D"]],
   ["starts over from a node before it, each output that leads there on its own", ["begin A seq", "seq:0 d2 B", "seq:1 d5 C A"], ["0 A", "2 B", "5 C A", "7 B"]],
   ["runs a wire back inside one output there alone", ["begin seq", "seq:0 X d2 X", "seq:1 C d3 D"], ["0 X C", "2 X", "3 D", "4 X", "6 X"]],
   ["keeps both chains that lead back to the same node", ["begin N seq", "seq:0 d2 A N", "seq:1 d3 B N"], ["0 N", "2 A N", "3 B N", "4 A N", "5 B A N N", "6 B A N N", "7 B A A N N N"]],

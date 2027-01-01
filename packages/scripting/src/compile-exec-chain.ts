@@ -62,7 +62,8 @@ function emitInOrder(s: CodegenState, outputs: ReadonlyArray<{ waits(): boolean;
   const declared = emitBody(s, ""), jumps: ForkFrame["jumps"] = new Map();
   let how = "";
   for (const entry of outputs) {
-    const last = entry === outputs.at(-1), waits: boolean = (!last || started) && entry.waits();
+    // The last needs a chain of its own only where something else goes on: an earlier chain, or one that left.
+    const last = entry === outputs.at(-1), waits: boolean = (!last || started || jumps.size > 0) && entry.waits();
     const block = jumpBlock(s, "out", waits ? "" : "  {");
     // After one that leaves, the last has code after it too.
     const goesOn = !last || jumps.size > 0;
