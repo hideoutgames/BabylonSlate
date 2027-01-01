@@ -1,10 +1,45 @@
 # Assets decisions
 
-Branch `agent/assets-decisions-s12g`, cut from `9df6ad77fa`, with `main` (`c324aa54f6`) merged in at `bab684d09c`. Checked at `85ad061578`; only this file came after it.
+Branch `agent/assets-decisions-s12g`, cut from `9df6ad77fa`, with `main` (`c324aa54f6`) merged in at `bab684d09c`. Checked at `94d3af677d`; only this file came after it.
 
-**All seven review findings and the owner's answers A, C, E and F are in, each with a test that failed first. B and D stay as they were.** Nothing is open from this round, and there is nothing new for the owner to decide. Two steps to look at are marked **Look at** below: the Tileset size field refuses some numbers, and Mask is read from the end of a name, not from anywhere in it.
+**The follow-up round is in: S1 to S7, each in its own commit with a test that failed first.** Everything from the round before it stands. Nothing is open, and there is nothing new for the owner to decide. One step to look at: with the bare word `metal` gone from the one rule, **Create Material** no longer wires `Rock_metal` as Metallic either, which it did before this branch.
 
-## Commits
+## Follow-up round
+
+| Commit | Item | What it does |
+| --- | --- | --- |
+| `c1223dc373` | S2 | An edit of a file the running tools do not come from no longer compiles them |
+| `1f93098d5a` | S1 | Restart Tools is hidden while a game runs or is prepared, or the project takes no edits |
+| `a131279c8f` | S3 | Curve keys and gradient stops can be selected and read in a read-only editor |
+| `b88d138485` | S4 | A read-only Class's component menu keeps its Events list |
+| `7574147005` | S5 | The read-only state of the missing windows has tests, each both ways |
+| `fce7643ba7` | S7 | The bare word `metal` names no map |
+| `94d3af677d` | S6 | Import and Create Material read names by one rule |
+
+**S1, Restart Tools during Play.** While a game plays, is prepared or simulated, or anything else locks editing, the button is hidden and nothing is compiled. When that ends, the offer comes back, and a change made meanwhile is looked at then. In the real editor the button went as Play was pressed, stayed away while the game ran, and was back after stopping.
+
+**S2, what an edit costs.** The tools' compile now also says which files it read: the tools, their parents, the libraries and Code they call, the types those use, and a Class they name with its Animation Graphs. Each edit and each registry change first compares only those by reference. Only a change of one of them compiles, half a second after the last edit. A Class or Code asset that comes, goes or moves counts too, because a tool that could not start may have waited for it.
+
+Measured in the real editor (development build), 12 edits each:
+
+| Project | Edit of an unrelated Class | Edit of a tool's own file |
+| --- | --- | --- |
+| Feature Test (537 assets, 189 Classes and Code) | 0.03 ms, at most 0.07 ms; nothing compiled | 11.5 ms, at most 17.6 ms, once editing pauses |
+| 500 Classes of 13 nodes (544 assets) | 0.02 to 0.11 ms, at most 0.28 ms; nothing compiled | 7.0 to 7.8 ms, at most 16.3 ms, once editing pauses |
+
+The own-file times are with the tools' files open. I did not measure a project with a slow disk. The Restart Tools test uses fake timers now.
+
+**S3, curves and gradients.** The keys and stops stay enabled; the drag, the editing keys and the fields are off. The Inspector turned its own curve and gradient rows off as well, so I fixed that in the property grid too: Reset and Paste on those rows stay off. The old test of these two controls held data in a shape they do not read. They drew no keys, and the test passed on nothing. It has keys now.
+
+**S4, component events.** An implemented event opens its node. The others are off.
+
+**S5, the missing windows.** Water, Skeleton (a bone and a socket selected), Skybox Creator, Particle System, Landscape Outliner and Settings, Foliage Outliner and Groups, post-process passes, spring bones, Sprite, the Tileset preview, a Scene's component cards, and Material Instance. The helper `whatEdits` tries everything twice, read-only and not. Each case names the commands that must edit in the second run, so a window the helper cannot reach fails. It now also types in fields and picks from asset pickers and lists. None of the 16 cases found a fault. As a counter-check I made the helper ignore the read-only state: all 39 read-only cases in the 33 files then failed, the older ones too.
+
+**S6, one rule.** `textureMapName` alone finds normal, roughness, metalness and occlusion maps, for import and for Create Material. `normal`, `normals` and `normalmap` count anywhere in the name, as import had it, and what is left names the surface: `Wall_Normal_01` joins `Wall_01`. The three statements are corrected. They were also wrong in a second way, which stays and is now said: import looks for the words of Pixel Art, Color Grading and UI first, so `HUD_Normal` imports as UI and Create Material still wires it as a normal map.
+
+**S7, `metal`.** It is out of the rule, and out of both pages' lists. `brushed_metal` stays Albedo.
+
+## Commits of the round before
 
 | Commit | Item | What it does |
 | --- | --- | --- |
@@ -60,15 +95,15 @@ I drove this in the real editor with the Feature Test's tool. That run found a f
 
 The first test types exactly those steps. It fails on the button's code and on the code from before the button. Now nothing applies until Enter or leaving the field, the text stays as typed, and one Undo puts back collision and autotiles.
 
-**Look at:** `0` used to be clamped to `1`. On a 2048-pixel sheet that makes 4.2 million tiles, about 5 seconds and 230 MB here. The field now refuses a size below 1, or one that makes more than 262,144 tiles (a 4096-pixel sheet of 8-pixel tiles), says why, and puts back the size from before.
+`0` used to be clamped to `1`. On a 2048-pixel sheet that makes 4.2 million tiles, about 5 seconds and 230 MB here. The field now refuses a size below 1, or one that makes more than 262,144 tiles (a 4096-pixel sheet of 8-pixel tiles), says why, and puts back the size from before.
 
 **Names choose Mask.** One function reads a name for import and for Create Material: `textureMapName`.
 
-- **Mask:** `roughness`, `rough`, `rgh`, `metallic`, `metalness`, `metal`, `mtl`, `ambientocclusion`, `occlusion`, `ao`.
+- **Mask:** `roughness`, `rough`, `rgh`, `metallic`, `metalness`, `mtl`, `ambientocclusion`, `occlusion`, `ao`.
 - **Normal:** also `norm`, `nrm` and `nor`. Create Material already wired those as normal maps, but import made them Albedo.
-- The word follows `_`, `-`, `.` or a space, or starts with a capital (`RockRough`). Create Material did not read capitals before, although import did.
+- Words are split at `_`, `-`, `.`, spaces and digits, and where a capital starts one (`RockRough`). Create Material did not read capitals before, although import did.
 
-**Look at:** the word must **end** the name, as Create Material's rule has it. So `metal_plate` and a file named only `metal` stay Albedo: they are pictures of metal. Read anywhere in the name, those words would turn such pictures into Mask. The importing page lists the words and says this.
+A Mask word must **end** the name, as Create Material's rule has it. Read anywhere in the name, those words would turn pictures such as `rough_wood_01` into Mask. The importing page lists the words and says this.
 
 **The Delete key.** It runs the trash button's own handler, so the question for a member in use is the same. In the Data Tree it works in the **Tree** and in the **Entries** table, and always asks, as **Remove Subtree** does. A text field with the focus keeps the key. The buttons and menus show the shortcut.
 
@@ -89,7 +124,7 @@ I checked them in two ways.
 
 Four things that only the second run found were fixed before the last: the Behaviour Tree's node menu, a Data Tree's **Default Definition**, an emitter's value mode, and a Scene's draw order field and snap switch.
 
-**In tests**, a helper presses every enabled command in the real windows, first read-only, then not. It is used in 23 test files. 29 tests of this item failed on the old source. The viewport's gizmos have a test of their own in the engine.
+**In tests**, a helper presses every enabled command in the real windows, first read-only, then not. It is used in 33 test files since the follow-up round. 29 tests of this item failed on the old source. The viewport's gizmos have a test of their own in the engine.
 
 Search fields, preview playback and sample text stay open, because they edit nothing.
 
@@ -97,18 +132,19 @@ Not covered: an extension's own editor. It has to read the read-only state itsel
 
 ## Checks
 
-At `85ad061578`:
+At `94d3af677d`:
 
 | Check | Result |
 | --- | --- |
-| Unit tests of the changed files and every test that imports one, with the three that always run | 230 files, 5,776 passed, 2 skipped |
-| Docs page tests | 11 files, 116 passed |
+| Unit tests of the changed files and every test that imports one, with the three that always run | 326 files, 6,780 passed, 2 skipped |
+| Docs page tests, with the documentation index and its examples | 13 files, 130 passed |
 | Tooling | 315 passed |
-| Browser specs: Tileset preview and autotiles, data assets, Data Tree entry, type editors, Tilemap, toolbar overflow, search, Code asset, plugins, breakpoints, Timeline Clip proxy, keyboard paths | 13 files, 35 passed |
-| Types: assets, editor-kit, render, edit, the player, and the editor's four programs | Clean |
+| Browser specs: as before (Tileset preview and autotiles, data assets, Data Tree entry, type editors, Tilemap, toolbar overflow, search, Code asset, plugins, breakpoints, Timeline Clip proxy, keyboard paths), and curve keys, curve touch, Simulation, content, particles | 18 files, 62 passed, 3 skipped |
+| Types: assets, editor-kit, render, the player, and the editor's programs | Clean |
 | ESLint on the changed files, public hygiene (tree, range and messages), docs build | Clean |
 
+- The unit count is higher than before because the list now takes every test that imports a changed file by path, mocks included.
 - **Browser version:** the project pins Chromium 1260; this machine has 1243, so the browser specs ran on that.
-- **New tests' times:** 78 cases take 23.4 s together. Three take more than 1.5 s and have a limit of 15 s: the read-only Tilemap (2.8 s), Restart Tools (1.8 s) and the read-only autotiles (1.6 s).
-- **Skills used:** writing-tests, wait-efficiently, editor-ui-components, shadcn, babylonjs.
+- **New tests' times:** this round's 62 cases take 13.2 s together. One takes more than 1.5 s and has a limit of 15 s: the Scene's component cards (2.8 s). Water (1.2 s) has the same limit.
+- **Skills used:** writing-tests, wait-efficiently, editor-ui-components, shadcn.
 - Not run: the unfiltered unit suite, coverage and `pnpm verify`, as asked.
