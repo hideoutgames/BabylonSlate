@@ -58,7 +58,7 @@ test("a streamed Scene with Persistent State comes back as it was, until Clear P
     },
     actors: [createActor("director", "Director", { classId: "Director" }), door],
     files: async (versions) => ({ "assets/Room.scene.hasset": await encodeAssetDocument({ guid: ROOM, type: "Scene", name: "Room", version: versions.currentVersion("Scene"),
-      dependencies: [guid(2), guid(4)], payload: { ...createDefaultScene(), actors: [createActor("gate", "Gate", { classId: "Gate", components: [createMeshComponent("gate-mesh", "box")] }), createActor("crate", "Crate", { classId: "Crate" })] } as unknown as Record<string, unknown> }) }),
+      payload: { ...createDefaultScene(), actors: [createActor("gate", "Gate", { classId: "Gate", components: [createMeshComponent("gate-mesh", "box")] }), createActor("crate", "Crate", { classId: "Crate" })] } as unknown as Record<string, unknown> }, { dependencies: [guid(2), guid(4)] }) }),
   }, async ({ said }) => {
     await expect(said("done")).toBeVisible({ timeout: 60_000 });
     return said("told").innerText();
