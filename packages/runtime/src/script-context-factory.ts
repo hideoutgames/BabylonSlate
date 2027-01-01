@@ -1652,7 +1652,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         moveTo(actor, destination, track) {
           const given = asActor(actor), target = given?.destroyed ? null : given;
-          // An empty or destroyed Target moves nothing; a tracked Move to still finishes, Aborted.
+          // An empty or destroyed Target moves nothing; a tracked Move to still finishes, Failed.
           if (!target && !track) return 0;
           return services.moveTo?.(target, destination, track) ?? 0;
         },

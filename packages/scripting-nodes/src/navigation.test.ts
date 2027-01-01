@@ -201,8 +201,8 @@ describe("navigation nodes", () => {
         expect(logs).toEqual([report, "Then: None"]);
         // The move is the runtime's to refuse: it is over, and says so in the next tick.
         expect(moves.map((args) => [args[0], args[2]])).toEqual([[owner, finished ? true : undefined]]);
-        finish("Aborted");
-        expect(logs).toEqual([report, "Then: None", ...(finished ? ["Done: Aborted"] : [])]);
+        finish("Failed");
+        expect(logs).toEqual([report, "Then: None", ...(finished ? ["Done: Failed"] : [])]);
       }
       const alive = { destroyed: false };
       const { logs, moves, finish } = run(compiled, () => alive);

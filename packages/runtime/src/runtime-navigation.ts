@@ -474,8 +474,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /**
    * A graph Move to: sends the actor as `setAgentTarget` does and, when `track`ed (its On Finished
    * is wired), returns the handle `waitMove` finishes with the outcome; 0 otherwise. A move that
-   * cannot start is Failed, and one without an actor Aborted, reported in the next tick like every other outcome.
-   * `onceSpawned` keeps the start of an actor that has yet to enter the world, and answers whether it did.
+   * cannot start is Failed, one without an actor too, reported in the next tick like every other outcome. `onceSpawned`
+   * keeps the start of an actor that has yet to enter the world, and answers whether it did.
    */
   beginMove(actorGuid: string | null, destination: NavPoint, track: boolean, onceSpawned?: (start: () => void) => boolean): number {
     if (!track && !onceSpawned) {
@@ -488,7 +488,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const started = actorGuid !== null && this.setAgentTarget(actorGuid, to);
       if (!request) return;
       if (started && actorGuid) this.activeMoves.set(actorGuid, request);
-      else request.result = actorGuid === null ? "Aborted" : "Failed";
+      else request.result = "Failed";
     };
     if (!onceSpawned?.(start)) start();
     if (!request) return 0;

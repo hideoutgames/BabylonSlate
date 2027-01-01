@@ -364,9 +364,9 @@ export function onTick(ctx) {
 
   it.each([
     // The commander's own variable, never set.
-    ["an empty Target", [node("unit", "variables.get", { variableName: "Unit", typeId: "object" })], "value"],
-    ["a unit it spawned and destroyed in the same step", [node("unit", "actor.spawn", { "default:classId": "Unit" }), node("gone", "actor.destroy"), node("later", "timers.delay", { "default:duration": 0.01 })], "out"],
-  ] as const)("finishes with Aborted, one frame later each time, in a loop that sends %s", async (_what, nodes, out) => {
+    ["an empty Target", [node("unit", "variables.get", { variableName: "Unit", typeId: "object" })], "value", "Failed"],
+    ["a unit it spawned and destroyed in the same step", [node("unit", "actor.spawn", { "default:classId": "Unit" }), node("gone", "actor.destroy"), node("later", "timers.delay", { "default:duration": 0.01 })], "out", "Aborted"],
+  ] as const)("finishes one frame later each time in a loop that sends %s", async (_what, nodes, out, result) => {
     const spawns = nodes.length > 1, commands: CommandMessage[] = [], ticks: number[] = [];
     let tick = 0;
     const compiled = compileGraph({
@@ -387,7 +387,7 @@ export function onTick(ctx) {
     runtime.realizePlayWorld();
     for (tick = 1; tick <= 12; tick++) runtime.tick();
     runtime.stop();
-    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["Aborted", "Aborted", "Aborted"]);
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual([result, result, result]);
     expect(new Set(ticks).size).toBe(3);
   });
 

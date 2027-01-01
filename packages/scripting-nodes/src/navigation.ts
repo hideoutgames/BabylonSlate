@@ -54,7 +54,7 @@ export const navigationNodes: NodeDefinition[] = [
     title: "Move to",
     category: "navigation",
     // Latent only while On Finished is wired: unwired, it compiles to the plain call and never waits. Without its Target
-    // the move is over at once, and On Finished runs in the next tick with Aborted.
+    // the move is over at once, and On Finished runs in the next tick with Failed.
     latent: true,
     latentOutput: "onFinished",
     runsWithoutSubject: true,

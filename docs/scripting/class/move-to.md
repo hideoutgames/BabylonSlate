@@ -29,7 +29,7 @@ Sends an actor toward a destination along the navigation mesh.
 | **None** | The move has not finished yet. **Out** always sees this. |
 | **Success** | The actor is within 75 units (0.75 m) of the destination, seen from above. Its height does not count ([Notes](#notes)). |
 | **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
-| **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move, the walking actor left the game, or **Target** was empty. |
+| **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move, or the walking actor left the game. |
 
 ## Notes
 
@@ -50,6 +50,6 @@ Sends an actor toward a destination along the navigation mesh.
 - In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.
 - If the walking actor is destroyed, or its scene or navigation mesh is replaced, **On Finished** runs with **Aborted** in the graph of any other object that sent it. The destroyed actor's own graphs end with it.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
-- If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, and **On Finished** runs with **Aborted** in the next frame.
+- If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, and **On Finished** runs with **Failed** in the next frame.
 - When the node is [disabled](../index.md), or Development Only and left out of an exported game, no actor moves: **Out** runs and then **On Finished**, both at once, with **None** as the **Result**.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.
