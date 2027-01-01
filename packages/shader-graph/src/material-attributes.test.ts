@@ -111,7 +111,7 @@ describe("Material Attributes", () => {
   it("is blended channel by channel, with the default of the Material where one side sets nothing", () => {
     const doc = made();
     doc.edges.pop();
-    node(doc, "moss", "attributes.make", { "default:baseColor": [0, 0.4, 0], "default:roughness": [0.9] });
+    node(doc, "moss", "attributes.make", { "default:baseColor": [0, 0.4, 0], "default:roughness": [0.9], "default:ambientOcclusion": [0.4] });
     node(doc, "much", "param.float", { name: "Moss", value: [0.3] });
     node(doc, "blend", "attributes.blend");
     wire(doc, "make", "out", "blend", "a"); wire(doc, "moss", "out", "blend", "b"); wire(doc, "much", "out", "blend", "alpha"); wire(doc, "blend", "out", "output", "attributes");
@@ -120,6 +120,8 @@ describe("Material Attributes", () => {
     const of = (pin: string) => plan.operations.find(({ id }) => id === (plan.outputs[pin] as { operationId: string }).operationId)!;
     expect(of("roughness")).toMatchObject({ nodeType: "math.mix", resolvedType: "float", inputs: { a: { operationId: "shine" }, b: { kind: "constant", value: [0.9], wired: true }, alpha }, source: { nodeId: "blend" } });
     expect(of("metallic").inputs).toMatchObject({ a: { operationId: "rust", pinId: "r" }, b: { kind: "constant", value: [0] } });
+    // No occlusion is open to all light.
+    expect(of("ambientOcclusion").inputs).toMatchObject({ a: { kind: "constant", value: [1] }, b: { kind: "constant", value: [0.4] } });
     const colors = Object.values(of("baseColor").inputs).slice(0, 2).map((operand) => plan.operations.find(({ id }) => id === (operand as { operationId: string }).operationId)!);
     expect(colors.map(({ nodeType, properties }) => [nodeType, properties.value])).toEqual([["const.color", [0.5, 0.25, 0.1]], ["const.color", [0, 0.4, 0]]]);
     // Normals are made length 1 again, and who sets none has the mesh's.
