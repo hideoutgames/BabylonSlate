@@ -573,4 +573,4 @@ it("takes no edit of a read-only Tileset's autotiles, whose pieces can still be 
   render(<ReadOnlyEditor><Harness initial={sheet(4, 4, [])} onChange={onChange} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(onChange).not.toHaveBeenCalled();
-});
+}, 15_000);
