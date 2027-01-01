@@ -3,6 +3,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { Plane } from "@babylonjs/core/Maths/math.plane";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -43,10 +44,12 @@ import {
   unregisterBatchedSpriteHandle,
   worldSpriteBounds,
   type BatchedSpriteHandle as BaseBatchedSpriteHandle,
+  type SpriteBounds,
   type SpriteLayerState as BaseSpriteLayerState,
 } from "./sprite-batch-handle";
 import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
+import { boundsInView, isSorted2DVisual, setSceneCoverPlan, SpriteCoverPlan, type CoverVisual } from "./sprite-cover-order";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
@@ -69,6 +72,8 @@ export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
  *   the picture.
  * - **Crossfades:** a layer whose weight is between 0 and 1 blends in the transparent queue, which sorts by distance:
  *   each such layer draws alone, with the bounds its quad would have, the primary before the overlay.
+ * - **See-through under opaque:** while a see-through visual in view lies under an opaque one of its plane
+ *   (`sprite-cover-order.ts`), the sprites that draw after it leave their batches for batches of their own (a stage).
  * - **Shadows, picking, outlines:** a sprite that casts shadows never batches (the shadow depth pass draws a batch's
  *   raw unit quad); Simulation Edit and `worlddebug spritebatching off` eject every sprite (`setSceneWorldSpriteBatching`);
  *   Material overrides, Deformers and Outlines eject theirs (`ejectBatchedSprite`).
@@ -176,6 +181,8 @@ interface SpriteBatch {
   boundBlend: boolean | null;
   /** Re-partition pass that last claimed it. */
   claim: number;
+  /** The stage of every sprite it draws (`Layer.stage`). */
+  stage: number;
 }
 
 /** Cutout sprite layers of one rendering group and `alphaIndex`, and the other meshes drawing among them. */
@@ -209,6 +216,8 @@ interface Layer extends BaseSpriteLayerState<SpriteBatch> {
   pendingMask: number;
   /** Its texture was not loaded when placed: placed again once it is (texel grid, atlas cell). */
   awaitingTexture: boolean;
+  /** After how many covered see-through visuals it draws (`SpriteCoverPlan.stageOf`); a batch holds sprites of one stage. */
+  stage: number;
 }
 
 /** White and unflipped: a sprite draws as without a look. */
@@ -221,6 +230,7 @@ const scratchGrid = [0, 0];
 const scratchLocalMin = new Vector3();
 const scratchLocalMax = new Vector3();
 const scratchMatrix = new Matrix();
+const scratchBounds = createSpriteBounds();
 /** One instance's row per stride, for single-instance uploads that allocate nothing. */
 const scratchRows: Record<number, Float32Array> = { 16: new Float32Array(16), 4: new Float32Array(4) };
 const NO_SPLITTERS: AbstractMesh[] = [];
@@ -272,6 +282,19 @@ function layerName(layer: Layer): string {
   return layer.isOverlay ? layer.owner.overlayName : layer.owner.root.name;
 }
 
+/** A batch sorts as `layer`, the first sprite it draws, would. */
+function sortBatchAs(batch: SpriteBatch, layer: Layer): void {
+  const metadata = batch.mesh.metadata as { sortingGroupId: string; sortingName: string; sortingUniqueId: number };
+  metadata.sortingGroupId = layer.owner.sortingGroupId;
+  metadata.sortingName = layerName(layer);
+  metadata.sortingUniqueId = layer.owner.root.uniqueId;
+}
+
+/** A bucket's order for its batches: stage by stage, each in the cutout order. */
+function compareStagedLayers(a: Layer, b: Layer): number {
+  return a.stage - b.stage || compareLayers(a, b);
+}
+
 /** The cutout order of two sprite layers of one bucket (`compareAlphaTestDraws` past `alphaIndex`). */
 function compareLayers(a: Layer, b: Layer): number {
   return compareDrawIdentity(
@@ -290,8 +313,34 @@ function compareLayerToMesh(layer: Layer, mesh: AbstractMesh): number {
 }
 
 function sameDraw(a: Layer, b: Layer): boolean {
-  return a.lighting === b.lighting && a.mirrored === b.mirrored && a.receiveShadows === b.receiveShadows &&
+  return a.stage === b.stage && a.lighting === b.lighting && a.mirrored === b.mirrored && a.receiveShadows === b.receiveShadows &&
     a.sampledTexture === b.sampledTexture;
+}
+
+/** Writes the world box of the quad `layer` draws into `out`. */
+function layerBounds(layer: Layer, out: SpriteBounds): void {
+  resetSpriteBounds(out);
+  accumulateSpriteQuad(layer.width, layer.height, layer.pivotX, layer.pivotY, layer.owner.worldMatrix.asArray(), out);
+}
+
+function writeVisual(visual: CoverVisual, layer: Layer, mesh: AbstractMesh | null): void {
+  const { owner } = layer;
+  visual.mesh = mesh;
+  visual.renderingGroupId = owner.renderingGroupId;
+  visual.alphaIndex = owner.alphaIndex;
+  visual.sortGroup = owner.sortingGroupId;
+  visual.sortLayer = 0;
+  visual.ordinal = 0;
+  visual.name = layerName(layer);
+  visual.id = owner.root.uniqueId;
+}
+
+function draws(mesh: AbstractMesh): boolean {
+  return mesh.isVisible && mesh.visibility > 0;
+}
+
+function blends(mesh: AbstractMesh): boolean {
+  return draws(mesh) && mesh.material?.needAlphaBlendingForMesh(mesh) === true;
 }
 
 /**
@@ -306,6 +355,13 @@ export class WorldSpriteBatcher {
   private readonly queuedBatches: SpriteBatch[] = [];
   private readonly freeNormal: SpriteBatch[] = [];
   private readonly freeMirrored: SpriteBatch[] = [];
+  /** See-through layers, each in a batch of its own. */
+  private readonly alone = new Set<Layer>();
+  /** Sorted 2D meshes this batcher does not draw (tilemaps, ejected sprites), as the last scan found them. */
+  private readonly others: AbstractMesh[] = [];
+  private readonly cover = new SpriteCoverPlan();
+  /** Whether layers have stages from an earlier plan. */
+  private staged = false;
   /** Every batch made, drawing or pooled. */
   private readonly allBatches: SpriteBatch[] = [];
   /** Scratch for a bucket's new batch list. */
@@ -337,6 +393,7 @@ export class WorldSpriteBatcher {
   constructor(scene: Scene) {
     ensureBatchedSpriteTextureHooks();
     this.scene = scene;
+    setSceneCoverPlan(scene, this.cover);
     this.last2DLighting = scene2DLighting(scene);
     // Registered normally (after `insertFirst` observers like `LayerImageAtlas.flush()`, and after `animVisibility.flush()`).
     this.beforeRenderObserver = scene.onBeforeRenderObservable.add(() => this.flush());
@@ -430,6 +487,7 @@ export class WorldSpriteBatcher {
       receiveShadows: false,
       pendingMask: 0,
       awaitingTexture: false,
+      stage: 0,
     });
     const primary = layer(false);
     const secondary = layer(true);
@@ -725,9 +783,11 @@ export class WorldSpriteBatcher {
       this.scanSplitters();
     }
 
+    const covers = this.planCover();
     const dirtyBuckets = this.dirtyBuckets;
     for (let index = 0; index < dirtyBuckets.length; index += 1) this.partition(dirtyBuckets[index]!);
     dirtyBuckets.length = 0;
+    if (covers) this.rankCover();
 
     for (let index = 0; index < queued.length; index += 1) {
       const handle = queued[index]!;
@@ -759,6 +819,10 @@ export class WorldSpriteBatcher {
     for (const batch of this.freeNormal) batch.mesh.dispose(false, false);
     for (const batch of this.freeMirrored) batch.mesh.dispose(false, false);
     this.buckets.clear();
+    this.alone.clear();
+    this.others.length = 0;
+    this.cover.clear();
+    setSceneCoverPlan(this.scene, null);
     this.freeNormal.length = 0;
     this.freeMirrored.length = 0;
     this.atlas?.dispose();
@@ -855,6 +919,7 @@ export class WorldSpriteBatcher {
       batch.count = 1;
       layer.batch = batch;
       layer.slot = 0;
+      this.alone.add(layer);
       this.activeBatchCount += 1;
       this.spriteCount += 1;
     }
@@ -870,6 +935,7 @@ export class WorldSpriteBatcher {
     batch.texture = layer.sampledTexture;
     batch.boundsStale = true;
     this.configureBatchMesh(batch, handle.renderingGroupId, handle.alphaIndex);
+    sortBatchAs(batch, layer);
     this.writeInstance(batch, 0, layer, MASK_ALL);
     layer.pendingMask = 0;
   }
@@ -891,6 +957,7 @@ export class WorldSpriteBatcher {
   private releaseAlone(layer: Layer): void {
     const batch = layer.batch;
     if (!batch || batch.bucket) return;
+    this.alone.delete(layer);
     layer.batch = null;
     layer.slot = -1;
     this.activeBatchCount -= 1;
@@ -939,13 +1006,79 @@ export class WorldSpriteBatcher {
     this.dirtyBuckets.push(bucket);
   }
 
+  /**
+   * Plans the order of the see-through visuals in view that an opaque one of their plane covers, and gives every cutout
+   * layer its stage, marking the buckets whose batches that cuts anew; false when nothing is covered.
+   */
+  private planCover(): boolean {
+    const { cover, scene } = this;
+    const camera = scene.activeCamera;
+    let covers = false;
+    if (this.hasSeeThrough() && cover.begin(camera)) {
+      const frustum = { planes: [] as readonly Plane[], isInFrustum(planes: Plane[]) { this.planes = planes; return true; }, isCompletelyInFrustum: () => true };
+      camera!.isInFrustum(frustum);
+      const inView = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isInFrustum(frustum.planes as Plane[]);
+      for (const layer of this.alone) {
+        layerBounds(layer, scratchBounds);
+        if (boundsInView(scratchBounds, frustum.planes)) cover.addBounds(scratchBounds, true, (visual) => writeVisual(visual, layer, layer.batch!.mesh));
+      }
+      for (const mesh of this.others) if (blends(mesh) && inView(mesh)) cover.addMesh(mesh, true);
+      // What lies in none of their planes, or out of view, covers none of them.
+      for (const handle of this.handles) {
+        for (const layer of [handle.primary as Layer, handle.secondary as Layer]) {
+          if (!layer.bucket || !cover.sharesPlane(handle.renderingGroupId, cover.depthOf(handle.worldMatrix.m[14]!))) continue;
+          layerBounds(layer, scratchBounds);
+          if (boundsInView(scratchBounds, frustum.planes)) cover.addBounds(scratchBounds, false, (visual) => writeVisual(visual, layer, null));
+        }
+      }
+      for (const mesh of this.others) if (!blends(mesh) && draws(mesh) && inView(mesh)) cover.addMesh(mesh, false);
+      covers = cover.findCovered();
+    } else cover.clear();
+    if (!covers && !this.staged) return false;
+    this.staged = covers;
+    for (const handle of this.handles) {
+      for (const layer of [handle.primary as Layer, handle.secondary as Layer]) {
+        const stage = covers && layer.bucket ? this.stageOf(layer) : 0;
+        if (layer.stage === stage) continue;
+        layer.stage = stage;
+        if (layer.bucket) this.markBucketDirty(layer.bucket);
+      }
+    }
+    return covers;
+  }
+
+  private hasSeeThrough(): boolean {
+    if (this.alone.size > 0) return true;
+    for (const mesh of this.others) if (blends(mesh)) return true;
+    return false;
+  }
+
+  /** `layer`'s stage: 0 too for a sprite that does not face the view flat, which the depth test alone places. */
+  private stageOf(layer: Layer): number {
+    const { owner } = layer, { m } = owner.worldMatrix, depth = this.cover.depthOf(m[14]!);
+    if (!this.cover.sharesPlane(owner.renderingGroupId, depth)) return 0;
+    layerBounds(layer, scratchBounds);
+    if (this.cover.depthOf(scratchBounds[2]!) !== this.cover.depthOf(scratchBounds[5]!)) return 0;
+    return this.cover.stageOf(owner.renderingGroupId, depth, owner.alphaIndex, owner.sortingGroupId, 0, 0, layerName(layer), owner.root.uniqueId);
+  }
+
+  /** Orders the batches of covering sprites among what they cover. */
+  private rankCover(): void {
+    for (const byAlpha of this.buckets.values()) for (const bucket of byAlpha.values()) for (const batch of bucket.batches) {
+      if (batch.stage === 0) continue;
+      const first = batch.members[0]!, { owner } = first;
+      this.cover.place(batch.mesh, bucket.renderingGroupId, this.cover.depthOf(owner.worldMatrix.m[14]!), bucket.alphaIndex, owner.sortingGroupId, 0, 0, layerName(first), owner.root.uniqueId);
+    }
+    this.cover.rank();
+  }
+
   /** Finds each bucket's other meshes: anything with geometry in its rendering group and `alphaIndex`. */
   private scanSplitters(): void {
     const scene = this.scene;
     this.scannedMeshCount = scene.meshes.length;
     this.scannedSortingRevision = sceneSortingRevision(scene);
     this.meshRemoved = false;
-    if (this.buckets.size === 0) return;
+    this.others.length = 0;
     for (const byAlpha of this.buckets.values()) for (const bucket of byAlpha.values()) {
       bucket.splitters.length = 0;
       this.markBucketDirty(bucket);
@@ -953,9 +1086,10 @@ export class WorldSpriteBatcher {
     const meshes = scene.meshes;
     for (let index = 0; index < meshes.length; index += 1) {
       const mesh = meshes[index]!;
-      const bucket = this.buckets.get(mesh.renderingGroupId)?.get(mesh.alphaIndex);
-      if (!bucket || isWorldSpriteBatchMesh(mesh) || isBatchedSpriteRoot(mesh) || mesh.getTotalVertices() === 0) continue;
-      bucket.splitters.push(mesh);
+      const bucket = this.buckets.get(mesh.renderingGroupId)?.get(mesh.alphaIndex), sorted = isSorted2DVisual(mesh);
+      if ((!bucket && !sorted) || isWorldSpriteBatchMesh(mesh) || isBatchedSpriteRoot(mesh) || mesh.getTotalVertices() === 0) continue;
+      bucket?.splitters.push(mesh);
+      if (sorted) this.others.push(mesh);
     }
   }
 
@@ -973,7 +1107,7 @@ export class WorldSpriteBatcher {
       this.buckets.get(bucket.renderingGroupId)?.delete(bucket.alphaIndex);
       return;
     }
-    members.sort(compareLayers);
+    members.sort(compareStagedLayers);
     for (let index = 0; index < members.length; index += 1) members[index]!.bucketIndex = index;
     const splitters = bucket.splitters.length ? bucket.splitters.sort(compareMeshDrawIdentity) : NO_SPLITTERS;
     const pass = ++this.claimPass;
@@ -983,6 +1117,8 @@ export class WorldSpriteBatcher {
     let start = 0;
     while (start < members.length) {
       const first = members[start]!;
+      // Each stage runs through the bucket's order anew.
+      if (start > 0 && first.stage !== members[start - 1]!.stage) splitter = 0;
       // Other meshes before this run's first sprite draw before it.
       while (splitter < splitters.length && compareLayerToMesh(first, splitters[splitter]!) > 0) splitter += 1;
       const bound = splitter < splitters.length ? splitters[splitter]! : null;
@@ -1026,11 +1162,8 @@ export class WorldSpriteBatcher {
     batch.receiveShadows = first.receiveShadows;
     batch.texture = first.sampledTexture;
     this.configureBatchMesh(batch, bucket.renderingGroupId, bucket.alphaIndex);
-    // The batch sorts as its first sprite would.
-    const metadata = batch.mesh.metadata as { sortingGroupId: string; sortingName: string; sortingUniqueId: number };
-    metadata.sortingGroupId = first.owner.sortingGroupId;
-    metadata.sortingName = layerName(first);
-    metadata.sortingUniqueId = first.owner.root.uniqueId;
+    batch.stage = first.stage;
+    sortBatchAs(batch, first);
     if (count > batch.capacity) this.grow(batch, count);
     if (batch.count !== count) {
       this.spriteCount += count - batch.count;
@@ -1111,6 +1244,7 @@ export class WorldSpriteBatcher {
       boundLighting: -1,
       boundBlend: null,
       claim: 0,
+      stage: 0,
     };
     this.allBatches.push(batch);
     return batch;

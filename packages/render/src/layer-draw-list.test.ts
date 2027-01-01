@@ -1,5 +1,6 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -18,6 +19,8 @@ import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
+import { applyComponentSorting } from "./sorting";
+import { setUnlitMaterial } from "./unlit-material";
 import { tableDrops } from "@haptic/test-kit";
 
 const engines: NullEngine[] = [];
@@ -67,6 +70,17 @@ function quad(scene: Scene, name: string, x: number, z = 0, options: { opaque?: 
   return mesh;
 }
 
+/** A Sprite's quad on a Sorting Layer of the Scene Layer: cut out, or see-through with `alpha` below 1. */
+function sprite(scene: Scene, name: string, order: number, options: { alpha?: number; x?: number; z?: number } = {}): Mesh {
+  const mesh = MeshBuilder.CreatePlane(name, { size: 1 }, scene);
+  const texture = RawTexture.CreateRGBATexture(new Uint8Array(4).fill(255), 1, 1, scene);
+  setUnlitMaterial(mesh, { textured: true, backFaceCulling: true, fog: false, role: "world" }, { texture, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true });
+  mesh.visibility = options.alpha ?? 1;
+  mesh.position.set(options.x ?? 0, 0, options.z ?? 0);
+  applyComponentSorting(mesh, ["Background", "Default", "Foreground"], "Default", order);
+  return mesh;
+}
+
 /** The blended list the last frame handed the batcher, by mesh name. */
 function blended(lists: Array<{ transparent: boolean; names: string[] }>): string[] {
   return lists.filter((list) => list.transparent).flatMap((list) => list.names);
@@ -101,6 +115,26 @@ describe("layer draw list", () => {
       drawLayersFullPath(false);
     }
     expect([work().retainedFrames - before.retainedFrames, work().fullPathFrames - before.fullPathFrames]).toEqual([1, 2]);
+  });
+
+  it("draws a see-through Sprite under the opaque one over it, from the retained lists as on Babylon's full path", async () => {
+    let ghost!: Mesh;
+    const { frames, work } = await layer((scene) => {
+      sprite(scene, "cover", 1);
+      ghost = sprite(scene, "ghost", 0, { alpha: 0.5 });
+      sprite(scene, "under", -1);
+      sprite(scene, "beside", 1, { x: 3 });
+      sprite(scene, "fog", 0, { alpha: 0.5, z: -1 });
+    });
+    verifyLayerDrawLists(true);
+    const before = { ...work() };
+    const seen = new Set<string>();
+    for (let index = 0; index < 8; index += 1) seen.add(frames().flatMap(({ names }) => names).join(" "));
+    expect([...seen]).toEqual(["under ghost beside cover fog"]);
+    // Two of the eight frames took the full path, and its lists were the retained ones.
+    expect([work().checkedFrames - before.checkedFrames, work().retainedFrames - before.retainedFrames, work().mismatches, work().mismatchDetails]).toEqual([2, 6, 0, []]);
+    ghost.position.x = -3;
+    expect(frames().flatMap(({ names }) => names).join(" ")).toBe("under beside cover ghost fog");
   });
 
   it("hands the batcher Babylon's back-to-front order while Babylon reads only the meshes the batcher draws", async () => {

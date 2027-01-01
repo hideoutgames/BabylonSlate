@@ -65,6 +65,27 @@ test("batched Play world sprites draw the same image as each sprite drawn alone,
     .toBeGreaterThan(batched.width * batched.height / 50);
 });
 
+test("a see-through sprite right under an opaque one of its Z-Order does not show", async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?test=1&worldSpriteBatchingProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __worldSpriteBatchingProof?: unknown }).__worldSpriteBatchingProof === "function");
+  const draws: Record<string, number> = {};
+  for (const batching of [true, false]) {
+    const run = (hidden: boolean) => page.evaluate(([batching, hidden]) =>
+      (window as unknown as { __worldSpriteBatchingProof: Proof }).__worldSpriteBatchingProof(batching!, false, hidden), [batching, hidden]);
+    const without = await run(false), hidden = await run(true);
+    for (const name of ["still", "moved"] as const) {
+      draws[`${name}, ${batching ? "batched" : "unbatched"}, without`] = without[name].draws;
+      draws[`${name}, ${batching ? "batched" : "unbatched"}, hidden`] = hidden[name].draws;
+      expect(differences(without[name].pixels, hidden[name].pixels, without.width), `${name}, batching ${batching}`).toEqual({ count: 0, first: [] });
+    }
+  }
+  await testInfo.attach("draws", { body: JSON.stringify(draws, null, 2), contentType: "application/json" });
+  expect(errors).toEqual([]);
+});
+
 test("a restored graphics context draws the batched sprites and the lit wall as before", async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
