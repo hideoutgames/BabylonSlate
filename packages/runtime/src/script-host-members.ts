@@ -206,6 +206,11 @@ export interface HostMembersHost extends ComponentFunctionHost {
  * `HostContextKey`). Built once per host. Their closures must not capture a per-call value, which
  * `createScriptContextClass` owns; they live in their own module so that a reference to one is a compile error.
  */
+/** What a script prints or logs, as text: Code can give any value, and a host draws it and a worker sends it only as text. */
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : formatValue(value);
+}
+
 /** A handle structure's Id when it names one (a whole number from 1), else 0. */
 function handleId(handle: unknown): number {
   const id = handle && typeof handle === "object" ? Number((handle as { Id?: unknown }).Id) : NaN;
@@ -458,7 +463,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     loopGuard: services.loopGuard,
     log: (severity, category, message) =>
-      services.log(severity, category, message),
+      services.log(severity, asText(category), asText(message)),
     nullAccess: (location, message) => reportNullAccess(services, location
       ? { message, location: { assetGuid: location.assetGuid, graphId: location.graphId, nodeId: location.nodeId } }
       : { message }),
@@ -485,7 +490,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       reportAssertion(message, `expected ${formatValue(text(expected), EXACT_NUMBERS)}, got ${formatValue(text(actual), EXACT_NUMBERS)}`);
     },
     print: (message, key, duration, color) =>
-      services.print(message, key, duration, color),
+      services.print(asText(message), asText(key ?? ""), duration, color),
     drawDebug: (payload) => {
       services.drawDebug?.(payload);
     },
