@@ -104,7 +104,7 @@ describe("SceneLayer focus navigation", () => {
     dialogA.component.setVariable("enabled", false);
     dialogB.component.setVariable("enabled", false);
     f.tick();
-    expect(f.navigation.advance()).toBe(mid1.component);
+    expect(f.navigation.setFocus(mid1.component)).toBe(true);
     f.canRunCalls.length = 0;
     f.tick();
     expect(f.canRunCalls).toEqual(["dialog-a", "dialog-b", "mid-1"]);
@@ -176,7 +176,7 @@ describe("SceneLayer focus navigation", () => {
     resume.actor.setVariable("visible", false);
     f.tick();
     expect(f.navigation.getFocused()).toBeNull();
-    expect(f.navigation.hasTargets).toBe(true);
+    expect(f.navigation.hasFocus).toBe(false);
     f.canRunCalls.length = 0;
     f.tick();
     // The menu's one shown control is asked and takes no focus; then the HUD's first settles it.
@@ -190,11 +190,11 @@ describe("SceneLayer focus navigation", () => {
     quit.component.setVariable("focusEnabled", true);
     f.tick();
     expect(quit.component.getVariable("focused")).toBe(false);
-    // The last target gone, the navigation says so.
+    // The last target gone, nothing has the focus.
     for (const id of ["hud-1", "hud-2", "hud-3", "resume", "quit"]) f.world.findActor(id)!.setVariable("visible", false);
     f.tick();
     f.tick();
-    expect(f.navigation.hasTargets).toBe(false);
+    expect(f.navigation.hasFocus).toBe(false);
   });
 
   it("gives a target under the owning layer its first focused value once, when it can first take focus", () => {
@@ -279,6 +279,17 @@ describe("SceneLayer focus navigation", () => {
     expect(f.navigation.getFocused()).toBe(quit.component);
     f.tick(tap("Space"));
     expect(f.events.at(-1)).toBe("quit-focus:onClick");
+  });
+
+  it("gives no focus by Tab while nothing has it, and steps through the elements in order once something does", () => {
+    const f = fixture();
+    const [first, second, third] = ["first", "second", "third"].map((id, index) => f.add(id, index * 3, 0));
+    f.tick();
+    for (const reverse of [false, true]) expect([f.navigation.advance(reverse), f.navigation.hasFocus]).toEqual([null, false]);
+    expect(f.events).toEqual([]);
+    f.navigation.setFocus(second!.actor);
+    expect(f.navigation.hasFocus).toBe(true);
+    expect([f.navigation.advance(), f.navigation.advance(true), f.navigation.advance(true)]).toEqual([third!.component, second!.component, first!.component]);
   });
 
   it("gives no focus by the project's own Navigation Input either, which moves one that is there", () => {
@@ -448,16 +459,20 @@ describe("SceneLayer focus navigation", () => {
     f.add("disabled", 2, 0, { enabled: false }, modal.guid);
     const last = f.add("last", 3, 0, {}, modal.guid);
     f.notReady.add(modal.guid);
+    f.navigation.setFocus(background.component);
     expect(f.navigation.advance()).toBe(background.component);
     f.notReady.delete(modal.guid);
-    expect(f.navigation.advance()).toBe(first.component);
+    // The modal layer owns navigation now, so the one behind it loses the focus, and Tab gives none.
+    expect(f.navigation.advance()).toBeNull();
+    f.navigation.setFocus(first.component);
     expect(f.navigation.advance()).toBe(last.component);
     expect(f.navigation.advance()).toBe(last.component);
     expect(f.navigation.advance(true)).toBe(first.component);
     f.navigation.clearFocus();
-    expect(f.navigation.advance(true)).toBe(last.component);
+    expect(f.navigation.advance(true)).toBeNull();
     const wrapped = fixture({ wrap: true });
     const a = wrapped.add("a", 0, 0), b = wrapped.add("b", 1, 0);
+    wrapped.navigation.setFocus(a.component);
     expect(wrapped.navigation.advance(true)).toBe(b.component);
     expect(wrapped.navigation.advance()).toBe(a.component);
   });

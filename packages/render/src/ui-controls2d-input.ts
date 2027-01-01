@@ -62,8 +62,8 @@ export class UIControls2DInput {
   private synchronizingFocus = false;
   /** Rows the wheel has turned of an open list, less than one. */
   private listWheel = 0;
-  /** Whether focus navigation has anything to move to, as the simulation last said (`sceneLayerFocusTargets`). */
-  focusTargets = false;
+  /** Whether something on a layer has the focus, a 2D Button included, as the simulation last said (`sceneLayerFocusHeld`). */
+  focusHeld = false;
   private readonly layers: () => readonly SceneLayerView[];
   private readonly size: () => { width: number; height: number };
   private readonly emit: (event: SceneLayerControlEvent) => void;
@@ -528,8 +528,8 @@ export class UIControls2DInput {
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation"> & { readonly repeat?: boolean }): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
-      if ((!this.holdsFocus && !this.editor && !this.focusTargets) || this.layers().some(layer => !this.shown(layer.layerId))) {
-        // Nothing takes focus, or the simulation could give it to a control that is not in the picture yet, so Tab is a
+      if ((!this.holdsFocus && !this.editor && !this.focusHeld) || this.layers().some(layer => !this.shown(layer.layerId))) {
+        // Nothing has the focus, or the simulation could give it to a control that is not in the picture yet, so Tab is a
         // key of the game like any other. The page must still not move its focus off the canvas.
         event.preventDefault();
         return false;

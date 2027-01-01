@@ -96,7 +96,7 @@ it("shows a numeric editing draft and cancels it without publishing a value", ()
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
 });
 
-it("leaves Tab to the game, without the page moving its focus, unless something in a layer can take focus", () => {
+it("leaves Tab to the game, without the page moving its focus, unless something in a layer has the focus", () => {
   const requests: boolean[] = [];
   const field = editing("2DTextInputComponent", (reverse) => requests.push(reverse));
   const { canvas, input } = field;
@@ -113,7 +113,7 @@ it("leaves Tab to the game, without the page moving its focus, unless something 
   };
   expect(tab()).toBe(true);
   expect([heard, requests]).toEqual([["Tab"], []]);
-  input.focusTargets = true;
+  input.focusHeld = true;
   expect(tab()).toBe(true);
   expect([heard, requests]).toEqual([["Tab"], [false]]);
 });
@@ -537,7 +537,7 @@ function hiddenField() {
 
 it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
   const { visual, mesh, input, events, navigated, key, native, show } = hiddenField();
-  input.focusTargets = true;
+  input.focusHeld = true;
   input.syncFocus(mesh, true, "caret");
   input.refresh();
   expect(events).toEqual([]);

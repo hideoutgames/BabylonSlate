@@ -205,11 +205,7 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   const shown = await sample(page, tinted.u, tinted.v);
   for (const [channel, picked] of TINT.entries()) expect(Math.abs(shown[channel]! - picked)).toBeLessThanOrEqual(3);
 
-  // Keyboard focus.
-  await canvas.focus();
-  await page.keyboard.press("Tab");
-  await expectState("focused", "p3-button-2-focused");
-  // Hovered wins over Focused; Pressed over both.
+  // Hovered, and Pressed over it.
   const at = css(-600, 90);
   await page.mouse.move(at.x, at.y, { steps: 4 });
   await expectState("hovered", "p3-button-3-hovered");
@@ -220,6 +216,11 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   await expect.poll(() => clicks(page), { timeout: 10_000 }).toBe(1);
   await page.waitForTimeout(500);
   expect(await clicks(page)).toBe(1);
+  // The click left the button the focus: it shows once the pointer is gone, and Hovered wins over it.
+  await page.mouse.move(css(400, -600).x, css(400, -600).y);
+  await expectState("focused", "p3-button-2-focused");
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await expectState("hovered", "p3-button-3-hovered-focused");
 
   // The second press: its On Press Start turns Is Enabled off. The press ends there, the release clicks nothing, and
   // the button draws Disabled and takes no click from then on.

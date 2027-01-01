@@ -94,6 +94,20 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(game.visual("list").expanded).toBe(false);
   });
 
+  it("leaves Tab to the game while nothing has the focus, and moves a focus that is there with it", async () => {
+    const game = await conversation(SCRIPT, [], [], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    window.addEventListener("keydown", listen);
+    try {
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([heard, ...game.focus("field"), ...game.focus("slider")]).toEqual([["Tab"], false, false, false, false]);
+      game.tap(60); game.key("Escape"); game.deliver(); game.tick();
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([...game.focus("field"), ...game.focus("slider")]).toEqual([false, false, true, true]);
+      expect(heard).toEqual(["Tab"]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
   it.each([["Scene Only", "SceneOnly"], ["a script that focuses another control", "FocusSlider"], ["a script that hides the field", "Hide"]])("gives the page's focus back to the game when %s ends an edit", async (_name, event) => {
     const game = await conversation(SCRIPT, [], [], atOnce);
     const canvas = document.querySelector("canvas");

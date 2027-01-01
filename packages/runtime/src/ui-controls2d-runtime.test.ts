@@ -281,9 +281,9 @@ describe("SceneLayer control runtime integration", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       playScene: createDefaultScene(), sceneLayerLibrary: { background, modal }, onCommand: (command) => commands.push(command) });
     try {
-      runtime.realizePlayWorld(); runtime.createSceneLayer("background"); runtime.createSceneLayer("modal", 1);
+      runtime.realizePlayWorld(); runtime.createSceneLayer("background"); const top = runtime.createSceneLayer("modal", 1)!;
       const focused = () => runtime.getWorld().getActors().flatMap((actor) => actor.components).filter((component) => component.getVariable("focused") === true).map((component) => component.sourceId ?? component.guid);
-      runtime.applySceneLayerFocusNavigate(false);
+      runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: top.guid, actorGuid: `${top.guid}:modal`, componentId: "button", event: "onPressStart" });
       expect(focused()).toEqual(["button"]);
       runtime.applySceneLayerFocusNavigate(false);
       expect(focused()).toEqual(["input"]);
@@ -474,8 +474,9 @@ describe("SceneLayer control runtime integration", () => {
       playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
     try {
       await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
-        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }`,
-        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }],
+        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }
+          export function Focus(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setFocusTarget", {}); }`,
+        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }, { name: "Focus", event: "Focus", isAsync: false }],
       }]);
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
       const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
@@ -488,7 +489,8 @@ describe("SceneLayer control runtime integration", () => {
       expect(say({ action: "change", value: 8, serial: 1 }).at(-1)).toEqual([5, undefined, 1]);
       expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
       // The game gives it the focus, of which the view has not heard as the player presses it and leaves it again: that is the focus the player left.
-      runtime.applySceneLayerFocusNavigate(false);
+      runtime.invokeScriptEvent("Form", "Focus", actor);
+      expect(actor.components[0]!.getVariable("focused")).toBe(true);
       say({ action: "focus" });
       expect(say({ action: "blur", serial: 3, focusCount: 1 })).toEqual([[5, false, undefined], [5, undefined, 3]]);
     } finally { runtime.stop(); }

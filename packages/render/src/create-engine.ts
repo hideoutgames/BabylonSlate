@@ -4267,7 +4267,7 @@ function initializeEngine(
         mouseLock?.setInputMode(command.mode);
       }
       if (command.type === "setMouseLock") mouseLock?.setAllowed(command.allowed, command.ask);
-      if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
+      if (command.type === "sceneLayerFocusHeld") uiControls.focusHeld = command.held;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);

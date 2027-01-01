@@ -104,8 +104,6 @@ export class SceneLayerFocusNavigation {
   private direction: FocusDirection | null = null;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
-  /** Whether the last tick that took input found something focus can move to: Tab is the navigation's key then, else the game's. */
-  hasTargets = false;
   private targets: FocusTargets = { byActor: new Map(), byLayer: new Map(), unset: [] };
   private readonly structure: SceneLayerStructureChanges;
   private readonly layerScratch: SceneLayer[] = [];
@@ -363,17 +361,20 @@ export class SceneLayerFocusNavigation {
     return this.focused?.component === candidate.component;
   }
 
-  /** Tab order shares the same live, top-layer candidate set as gamepad focus. */
+  /** Tab: moves the focus that something has to the next in order, among the same live elements of the top layer as a direction. */
   advance(reverse = false): ActorComponent | null {
     const candidates = this.refreshed();
-    if (!candidates.length || this.hidden(this.focused)) return null;
+    if (!this.focused || this.hidden(this.focused)) return null;
     this.initialLayer = candidates[0]!.actor.sceneLayerId;
     const index = candidates.findIndex((entry) => entry.component === this.focused?.component);
-    let next = index < 0 ? reverse ? candidates.length - 1 : 0 : index + (reverse ? -1 : 1);
+    let next = index + (reverse ? -1 : 1);
     if (next < 0 || next >= candidates.length) next = this.settings.wrap ? (next + candidates.length) % candidates.length : index;
     this.transition(candidates[next] ?? null);
     return this.getFocused();
   }
+
+  /** Whether something has the focus, as far as the last call knows: Tab is the navigation's key then, else the game's. */
+  get hasFocus(): boolean { return this.focused !== null; }
 
   clearFocus(target?: unknown): void {
     if (target !== undefined && target !== this.focused?.component && target !== this.focused?.actor) return;
@@ -455,10 +456,8 @@ export class SceneLayerFocusNavigation {
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&
       !activate?.started && !activate?.released;
-    if (idle && this.revalidateFocusedAlone()) { this.hasTargets = true; return; }
-    if (idle && this.unfocusedOwnerHolds()) { this.hasTargets = this.initialLayer !== null; return; }
+    if (idle && (this.revalidateFocusedAlone() || this.unfocusedOwnerHolds())) return;
     const candidates = this.refreshed();
-    this.hasTargets = candidates.length > 0;
     const layer = candidates[0]?.actor.sceneLayerId ?? null;
     if (layer !== this.initialLayer) {
       this.initialLayer = layer;

@@ -93,7 +93,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "setCursorVisible",
   "setInputMode",
   "setMouseLock",
-  "sceneLayerFocusTargets",
+  "sceneLayerFocusHeld",
   "setGamepadRumble",
   "vibrateDevice",
   "copyToClipboard",

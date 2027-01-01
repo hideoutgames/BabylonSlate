@@ -318,7 +318,7 @@ test("a finger put down while the Scene has no input and held as it gets input b
   await session.detach();
 });
 
-test("a direction held as Scene Layer controls get input back moves focus only when pressed again, and nothing gives the focus by a direction or Enter", async ({ page }) => {
+test("a direction held as Scene Layer controls get input back moves focus only when pressed again, and nothing gives the focus by a direction, Enter or Tab", async ({ page }) => {
   test.setTimeout(180_000);
   await play(page);
   const lines = (since: number) => linesSince(page, since, LAYER_LINES);
@@ -334,12 +334,17 @@ test("a direction held as Scene Layer controls get input back moves focus only w
   // Nor does a fresh Up give it. Space, a jump, comes last: with it the game has heard them all, and clicked nothing.
   const heard = (await gameLines(page)).length;
   await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await expect.poll(() => linesSince(page, heard)).toEqual(["SCENE jump started", "SCENE jump released"]);
   expect(await lines(back)).toEqual([]);
-  // Tab gives it at once, to the first button, and only this Enter clicks A.
-  await page.keyboard.press("Tab");
+  // A press on A that slides off it clicks nothing and gives it the focus: only this Enter clicks it.
+  const box = (await page.getByTestId("play-canvas").boundingBox())!, scale = Math.min(box.width / 3200, box.height / 1800);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 600 * scale);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.up();
   await page.keyboard.press("Enter");
   await expect.poll(() => lines(back)).toEqual(["LAYER click A"]);
   // Now Up moves the focus to B above.
