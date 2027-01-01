@@ -14,6 +14,8 @@ import {
   emitBody,
   emitEpoch,
   emitJump,
+  emitLeaving,
+  emitReturnValue,
   loopCheck,
   ownRegion,
   traceProbe,
@@ -24,7 +26,8 @@ import {
   type ForkFrame,
   type JumpBlock,
 } from "./compile-codegen-state";
-import { execInput, execMerges } from "./compile-exec-merges";
+import { startChain } from "./compile-exec-chains";
+import { execInput, execMerges, waitsAlong } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
 import { emitExecProbes, emitStatementNode } from "./compile-statements";
@@ -36,15 +39,24 @@ import {
 import { emitInputEventEntry } from "./compile-input-events";
 
 /**
- * Several successor chains share one function scope, so each gets its own
- * block: a node reached on two of them must not declare a local twice.
+ * Runs the chains of `edges` in order, each up to its first wait: one that waits goes on by itself while the next starts
+ * (`startChain`), but the last needs no chain of its own while none does. Several share one function scope, so each gets
+ * its own block: a node reached on two of them must not declare a local twice.
  */
-function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
+export function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
   const scoped = edges.length > 1;
+  if (scoped) s.hasOutputsInOrder = true;
+  let started = false;
   for (const edge of edges) {
+    const last = edge === edges.at(-1);
     const emit = () => emitExecChain(s, edge.targetNodeId, new Map(visited), edge.targetPinId, traceEdgeIds(edge));
+    if (scoped && (!last || started) && waitsAlong(s, edge, visited)) {
+      startChain(s, emit);
+      started = true;
+      continue;
+    }
     if (scoped) emitBody(s, "  {");
-    if (edge === edges.at(-1)) emit();
+    if (last) emit();
     else ownRegion(s, emit);
     if (scoped) emitBody(s, "  }");
   }
@@ -109,7 +121,8 @@ export function emitExecChain(
     if (s.traceExecution && currentVia !== undefined) {
       for (const edgeId of currentVia) emitBody(s, traceProbe(`__dbg.edge(${JSON.stringify(edgeId)})`));
     }
-    const { key } = execInput(node, currentEntryPin);
+    const input = execInput(node, currentEntryPin);
+    const { key } = input;
     const anchor = {
       column: 1,
       assetGuid: s.options.assetGuid,
@@ -121,7 +134,7 @@ export function emitExecChain(
       previous.repeats = true;
       previous.opening.text = `  ${previous.label}: while (true) {`;
       if (s.instrumentLoops) emitBody(s, `  ${loopCheck(s, anchor.nodeId)}`, anchor);
-      emitJump(s, "continue", previous.label, previous.fork, anchor);
+      emitJump(s, { keyword: "continue", label: previous.label, fork: previous.fork, to: previous }, anchor);
       break;
     }
     const merge = s.region.merges.find((block) => block.key === key);
@@ -136,6 +149,8 @@ export function emitExecChain(
       opening: emitBody(s, "", anchor),
       repeats: false,
       fork: s.forks.length,
+      input,
+      chains: s.chains!,
     };
     visited.set(key, scope);
     closings.push(() => {
@@ -359,14 +374,9 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
     ownRegion(s, () => emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited));
     emitBody(s, "  }", anchor);
   };
-  const returnValue = (expression: string) => {
-    const frame = s.forks.at(-1);
-    if (frame) frame.returns = true;
-    emitBody(s, frame ? `  return { value: ${expression} };` : `  return ${expression};`, anchor);
-  };
   return {
     run,
-    returnValue,
+    returnValue: (expression) => emitReturnValue(s, expression, anchor),
     fork(expression, pinId) {
       // Of its block alone: a chain that runs at the same time can reach this node too, and waits for its own.
       const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
@@ -388,15 +398,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
       // How the chain left, when it did not just end: a jump by name, or a function's outputs.
       const left = `${name}_left`;
       emitBody(s, `  const ${left} = yield ${name};`, anchor);
-      for (const [jump, { keyword, label, fork }] of frame.jumps) {
-        emitBody(s, `  if (${left} === ${JSON.stringify(jump)}) {`, anchor);
-        emitJump(s, keyword, label, fork, anchor);
-        emitBody(s, "  }", anchor);
-      }
-      if (!frame.returns) return;
-      emitBody(s, `  if (typeof ${left} === "object") {`, anchor);
-      returnValue(`${left}.value`);
-      emitBody(s, "  }", anchor);
+      emitLeaving(s, left, frame, anchor);
     },
   };
 }

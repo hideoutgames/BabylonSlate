@@ -30,7 +30,7 @@ const EDITOR_TOOL_HAS = [
   // Values, variables, calls and the log.
   "self", "args", "commandArgs", "deltaSeconds", "tickIndex", "formatValue", "print", "log", "assertFailed", "assertEqual",
   "getVariable", "setVariable", "variableReference", "getVariableFrom", "setVariableOn",
-  "$getVariable", "$keepVariable", "$setVariable", "$variableReference", "$getVariableFrom", "$setVariableOn", "flowState", "holdFrame", "delay",
+  "$getVariable", "$chainFailed", "$keepVariable", "$setVariable", "$variableReference", "$getVariableFrom", "$setVariableOn", "flowState", "holdFrame", "delay",
   "invokeFunction", "invokeParentFunction", "invokeEvent", "invokeCustomEvent", "codeInvoke", "codeTick",
   "eventDelegate", "bindDispatcher", "unbindDispatcher", "unbindAllDispatcher", "callDispatcher",
   "isA", "getObjectClass", "classIsChildOf", "getDisplayName", "nullAccess", "destroyedAccess",

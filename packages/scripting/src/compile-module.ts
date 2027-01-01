@@ -16,7 +16,8 @@ import {
   type CodegenState,
   type HoistChunk,
 } from "./compile-codegen-state";
-import { emitExecChain } from "./compile-exec-chain";
+import { emitAlong, emitExecChain } from "./compile-exec-chain";
+import { CHAIN_GROUP, ENTRY_CHAINS, ENTRY_WAIT, withChains } from "./compile-exec-chains";
 
 /** The module's first lines: its source URL, the probe helpers and the Tag runtime. */
 export function modulePreamble(graph: LogicGraph, options: CompileOptions): string[] {
@@ -41,11 +42,12 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
  * synchronously (the runtime's tick waits) resumes the generator in that same call stack, so a
  * Delay continues inside the tick it ended in; a Promise resumes it in a microtask. A rejected
  * wait is thrown into the generator, which ends the entry through its `finally`. The result is a
- * minimal thenable: `then` calls back at once when the entry has finished, else when it does.
+ * minimal thenable: `then` calls back at once when the entry has finished, else when it does. `end` finishes it with a
+ * value while its generator still waits: a function whose Return another chain of it reached (`CHAIN_GROUP`).
  * One line, declared with `var`, so concatenated modules may repeat it.
  */
 const LATENT_DRIVER = "var __latent = (it) => { let state = 0, value, waiting = []; " +
-  "const settle = (s, v) => { state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
+  "const settle = (s, v) => { if (state !== 0) return; state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
   "const step = (input, thrown) => { for (;;) { let r; " +
   "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { settle(2, error); return; } " +
   "if (r.done) { settle(1, r.value); return; } " +
@@ -56,7 +58,7 @@ const LATENT_DRIVER = "var __latent = (it) => { let state = 0, value, waiting = 
   "(e) => { if (inline) { resumed = true; input = e; thrown = true; } else step(e, true); }); " +
   "inline = false; if (!resumed) return; } }; " +
   "step(undefined, false); " +
-  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; };";
+  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); }, end(v) { settle(1, v); } }; };";
 
 /**
  * The wait of an input event's entry: each run it started this tick waits on its own. A run that fails calls back on
@@ -72,6 +74,8 @@ export type CompiledEntry = {
   bodyLines: BodyLine[];
   /** The lines where each run of an input event that waits becomes a function of its own (`emitInputRun`). */
   runs: ReadonlyMap<BodyLine, "start" | "end">;
+  /** Whether an output of a Sequence in it waits while the outputs after it go on. */
+  chains: boolean;
 };
 
 /** Emits the function for `entry`; `null` is the single export of a graph without one. */
@@ -81,14 +85,18 @@ export function compileEntry(
   exportName: string,
   usedNames: Set<string>,
 ): CompiledEntry {
-  beginEntry(s);
-
-  // Always track epoch boundaries during exec emission; `entryDeclarations` strips them when no memo is used.
-  s.useEpoch = true;
-
   s.entryNodeId = entry?.id ?? "";
-  if (entry) emitExecChain(s, entry.id);
-  else emitBody(s, `  // empty graph`);
+  const emit = () => {
+    beginEntry(s);
+    // Always track epoch boundaries during exec emission; `entryDeclarations` strips them when no memo is used.
+    s.useEpoch = true;
+    if (entry) withChains(s, new Map(), emitAlong, () => emitExecChain(s, entry.id));
+    else emitBody(s, `  // empty graph`);
+  };
+  s.waits.clear();
+  emit();
+  // Which outputs of a Sequence wait is known once every node on them has been compiled.
+  if (s.hasOutputsInOrder && s.waits.size > 0) emit();
 
   const name = uniqueName(
     entry ? entryExportName(entry, exportName) : exportName,
@@ -119,6 +127,7 @@ export function compileEntry(
     ],
     bodyLines: s.body.filter((line) => line.text !== "" || runs.has(line)),
     runs,
+    chains: s.outputDecls.has(ENTRY_CHAINS),
   };
 }
 
@@ -132,6 +141,7 @@ export function assembleModule(
   const finalLines = [...preamble];
   if (compiledEntries.some((compiled) => compiled.entry.isAsync)) finalLines.push(LATENT_DRIVER);
   if (compiledEntries.some((compiled) => compiled.runs.size > 0)) finalLines.push(LATENT_RUNS);
+  if (compiledEntries.some((compiled) => compiled.chains)) finalLines.push(CHAIN_GROUP);
   const anchors: CompileAnchor[] = [];
 
   // Chunks without body anchors (math helpers) go first. A stack frame inside
@@ -161,7 +171,7 @@ export function assembleModule(
     }
   }
 
-  for (const { entry, declLines, bodyLines, runs } of compiledEntries) {
+  for (const { entry, declLines, bodyLines, runs, chains } of compiledEntries) {
     const locals = [...(s.options.localPreamble ?? []), ...declLines];
     // A waiting latent frame holds its locals in a promise the engine cannot
     // see; registering them keeps the objects they hold alive meanwhile.
@@ -172,13 +182,14 @@ export function assembleModule(
       if (held.length > 0) finalLines.push(`  const __haptic_frame = ctx.holdFrame?.(() => [${held.join(", ")}]);`, `  try {`);
     };
     const closeLatent = (after: string) => {
-      if (held.length > 0) finalLines.push(`  } finally { __haptic_frame?.(); }`);
+      // What the chains still waiting hold stays alive until the last of them is over.
+      if (held.length > 0) finalLines.push(chains ? `  } finally { ${ENTRY_CHAINS} ? ${ENTRY_CHAINS}.hold(__haptic_frame) : __haptic_frame?.(); }` : `  } finally { __haptic_frame?.(); }`);
       finalLines.push(`  })())${after}`);
     };
     // The export stays an ordinary function, whose result is the entry's wait.
     const waitsAsOne = entry.isAsync && runs.size === 0;
     finalLines.push(`export function ${entry.name}(ctx) {`);
-    if (waitsAsOne) openLatent("return ");
+    if (waitsAsOne) openLatent(chains ? `const ${ENTRY_WAIT} = ` : "return ");
     else finalLines.push(...locals);
     if (runs.size > 0) finalLines.push("  let __runs;");
     for (const line of bodyLines) {
@@ -191,6 +202,7 @@ export function assembleModule(
       }
     }
     if (waitsAsOne) closeLatent(";");
+    if (waitsAsOne && chains) finalLines.push(`  return ${ENTRY_WAIT};`);
     if (runs.size > 0) finalLines.push("  return __runs && __latentRuns(__runs);");
     finalLines.push(`}`);
   }

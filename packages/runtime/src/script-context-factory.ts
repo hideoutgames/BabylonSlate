@@ -460,7 +460,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             (error) => {
               // A wait that was replaced, or that Stop ended, ends the caller's graph too:
               // continuing would run the nodes after the Call at once, with default outputs.
-              if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed") throw error;
+              if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
               if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
               handleFunctionError(error, receiver, callerExtras);
               return runFunctionChain(
@@ -857,6 +857,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const store = this.#store;
           return store instanceof EngineObject && !store.variables.has(name)
             ? readVariableFrom(store, name) : store?.getVariable(name);
+        },
+        $chainFailed(error) {
+          host.reportLatentError(error, this.self);
+          // A wait that ended quietly (a destroyed owner, a retriggered Delay) ends the rest as it is.
+          return error instanceof Error && error.name === "AbortError" ? error : new RuntimeContinuationCancelled("chainFailed");
         },
         $keepVariable(name) {
           const value = this.$getVariable(name);

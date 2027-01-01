@@ -488,6 +488,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     },
     requestAsync() {
       s.isAsync = true;
+      s.waits.add(node.id);
     },
     isLatentFunction: s.options.isLatentFunction,
     transformScriptBody: s.options.transformScriptBody,

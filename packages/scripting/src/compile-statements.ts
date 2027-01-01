@@ -55,7 +55,7 @@ export function emitStatementNode(
   } : flow?.outputs;
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
-    s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) s.isAsync = true;
+    s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) ctx.requestAsync();
   if (subjects.length === 0) {
     def.codegen(ctx);
     shareFannedOutContainers(s, node, ctx, anchor);

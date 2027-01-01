@@ -190,6 +190,11 @@ export interface ScriptContext {
   $getVariable(key: string): unknown;
   /** `$getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
   $keepVariable(key: string): unknown;
+  /**
+   * An output of a Sequence failed after it waited (`CHAIN_GROUP` in packages/scripting): reports it, and returns what the
+   * code that waits for the Sequence ends with once its other outputs are over.
+   */
+  $chainFailed(error: unknown): unknown;
   $setVariable(key: string, value: unknown): void;
   /**
    * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`

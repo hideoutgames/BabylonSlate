@@ -1093,8 +1093,8 @@ export class ScriptHost {
    */
   private reportLatentError(error: unknown, owner: EngineObject | null): void {
     if (error instanceof RuntimeContinuationCancelled) {
-      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`).
-      if (error.reason === "retriggered" || error.reason === "callFailed") return;
+      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`), a chain's too (`$chainFailed`).
+      if (error.reason === "retriggered" || error.reason === "callFailed" || error.reason === "chainFailed") return;
       if (owner?.destroyed && error.reason === "ownerDestroyed") return;
     } else if (error instanceof Error && error.name === "AbortError") {
       // A latent call that a later one replaced, that was cancelled (an unloaded Scene, a removed
