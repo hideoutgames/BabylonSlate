@@ -205,6 +205,9 @@ export class SessionBoundaries {
     const assertRunning = () => {
       if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
     };
+    // What a script spawned or destroyed after an await, between two ticks, waits for the next tick's end: a save would
+    // hold an actor that is gone, and a load restore one that then goes. Not amid a tick that a blocking load holds.
+    const settleMembership = () => { if (!this.host.stopped() && !this.host.blocks().active) world.flushPending(); };
     const service = new SaveGameService({
       ...options,
       // Save Data's Enum values are member ids in the file and records are keyed by field id; the game has names.
@@ -242,6 +245,7 @@ export class SessionBoundaries {
           if (!this.host.blocks().active) break;
           await this.host.blockingLoadsSettled();
         }
+        settleMembership();
         this.boundaryActive = true;
         try { return await operation(); }
         finally {
@@ -263,10 +267,11 @@ export class SessionBoundaries {
       },
       captureState: (data) => {
         if (!state.hasFinalState) assertRunning();
-        state.validateDataReferences(data, options.definition);
+        state.clearGoneReferences(data, options.definition);
         return state.capture();
       },
       stageState: (saved, data) => {
+        settleMembership();
         const staged = state.stage(saved);
         if (staged.restores) state.validateDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);

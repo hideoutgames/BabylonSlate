@@ -257,11 +257,14 @@ function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   return { x: location.x, y: location.y, z: location.z };
 }
 
+/** What the voice cap ranks a voice by, and the queue a play that waits for the first gesture. */
+type VoiceRank = Pick<LiveVoice, "spatial" | "gain" | "attenuation" | "loop">;
+
 /**
  * Whether the voice cap cuts `newer` before `older` (`newer` started later): spatial before non-spatial, then lower
  * gain × distance gain, then a one-shot before a looping voice. A full tie keeps `older` as the one cut.
  */
-function cutsBefore(newer: LiveVoice, older: LiveVoice): boolean {
+function cutsBefore(newer: VoiceRank, older: VoiceRank): boolean {
   if ((newer.spatial === null) !== (older.spatial === null)) return newer.spatial !== null;
   const newerLevel = newer.gain * newer.attenuation;
   const olderLevel = older.gain * older.attenuation;
@@ -636,16 +639,54 @@ export class AudioService {
       // Only the latest value counts: a fade's would push the play it belongs to out of the queue.
       const superseded = this.queue.findIndex((waiting) => supersedesQueued(command, waiting));
       if (superseded >= 0) this.queue.splice(superseded, 1);
-      if (this.queue.length >= AUDIO_PRE_UNLOCK_QUEUE_CAP) {
-        const discarded = this.queue.shift();
+      this.queue.push(command);
+      if (this.queue.length > AUDIO_PRE_UNLOCK_QUEUE_CAP) {
+        const [discarded] = this.queue.splice(this.leastAudibleQueued(), 1);
         if (discarded?.type === "playSound") this.settlePlay(discarded, this.generation);
       }
-      this.queue.push(command);
       this.publishStats();
       return;
     }
     const generation = this.generation;
     this.work = this.work.catch(() => undefined).then(() => this.dispatch(command, generation));
+  }
+
+  /**
+   * Where the queue's least important play is; its oldest entry without one. A one-shot goes before any loop, however
+   * quiet, as its moment is over by the time the player acts and music's is not, and otherwise as the voice cap cuts.
+   */
+  private leastAudibleQueued(): number {
+    let index = 0, victim: VoiceRank | null = null;
+    this.queue.forEach((command, at) => {
+      if (command.type !== "playSound") return;
+      const rank = this.rankOf(command);
+      if (victim && (rank.loop !== victim.loop ? rank.loop : !cutsBefore(rank, victim))) return;
+      victim = rank;
+      index = at;
+    });
+    return index;
+  }
+
+  /** A waiting play as the voice cap would rank it, but for its distance, which nothing has placed yet. */
+  private rankOf(command: PlaySoundCommand): VoiceRank {
+    const audio = normalizeAudioPayload(this.library.audio.get(command.assetGuid) ?? createDefaultAudioPayload());
+    const attenuation = audio.soundAttenuationGuid ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
+    const placed = finitePose(command.location) !== null || (!!command.emitterActorGuid?.trim() && command.unplaced !== true);
+    return {
+      spatial: attenuation && placed ? spatialPlayOptions(attenuation) : null,
+      gain: this.playbackOf(audio, command.volume).gain, attenuation: 1, loop: command.loop === true || audio.loop === true,
+    };
+  }
+
+  private playbackOf(audio: AudioPayload, volume: number): ReturnType<typeof resolveAudioPlayback> {
+    return resolveAudioPlayback({
+      audio,
+      playCallVolume: volume,
+      mixer: this.library.mixerGuid ? (this.library.mixers.get(this.library.mixerGuid) ?? null) : null,
+      channels: this.library.channels,
+      sessionChannelVolumes: this.sessionChannelVolumes,
+      sessionGlobalVolume: this.sessionGlobalVolume,
+    });
   }
 
   setShowAudioDebug(enabled: boolean): void {
@@ -1095,17 +1136,7 @@ export class AudioService {
     const audio =
       this.library.audio.get(assetGuid) ?? createDefaultAudioPayload();
     const payload = normalizeAudioPayload(audio);
-    const mixer = this.library.mixerGuid
-      ? (this.library.mixers.get(this.library.mixerGuid) ?? null)
-      : null;
-    const resolved = resolveAudioPlayback({
-      audio: payload,
-      playCallVolume: command.volume,
-      mixer,
-      channels: this.library.channels,
-      sessionChannelVolumes: this.sessionChannelVolumes,
-      sessionGlobalVolume: this.sessionGlobalVolume,
-    });
+    const resolved = this.playbackOf(payload, command.volume);
     // The runtime's seeded draws make the choice reproducible.
     const clip = pickWeightedAudioClip(payload.clips, drawOr(command.clipRoll, this.random));
     const assetPitch = resolveAudioPitch(payload, drawOr(command.pitchRoll, this.random));

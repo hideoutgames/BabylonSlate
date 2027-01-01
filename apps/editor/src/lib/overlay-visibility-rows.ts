@@ -20,6 +20,7 @@ export function overlayVisibilityRow(id: string, values: readonly OverlayVisibil
   return {
     kind: "enum", id, label: "Visibility", value: first, mixed: values.some((value) => value !== first), defaultValue: "visible",
     options: OVERLAY_VISIBILITY_OPTIONS,
+    verbatim: true,
     description: "Hidden keeps its place in the layout; Collapsed gives it up.",
     onChange: (value) => write((OVERLAY_VISIBILITY_STATES as readonly string[]).includes(value) ? value as OverlayVisibility : "visible"),
   };

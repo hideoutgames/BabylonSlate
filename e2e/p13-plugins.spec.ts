@@ -132,7 +132,6 @@ test.describe("P13 plugins", () => {
       page.getByTestId("settings-show-plugin-content"),
     ).toHaveAttribute("aria-checked", "true");
 
-    await page.getByTestId(`settings-plugin-enable-${pluginGuid}`).click();
     await expect(
       page.getByTestId(`settings-plugin-enable-${pluginGuid}`),
     ).toHaveAttribute("aria-checked", "true");

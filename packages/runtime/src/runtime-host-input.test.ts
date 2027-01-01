@@ -23,10 +23,13 @@ describe("createWorldInputProvider", () => {
     input.setGamepadRumble?.(1, 0.75, 250);
     input.setGamepadRumble?.(0, 4, -10);
     input.setGamepadRumble?.(0, Number.NaN, Number.POSITIVE_INFINITY);
+    // A browser plays none of an effect past 5 s.
+    input.setGamepadRumble?.(0, 1, 60_000);
     expect(commands).toEqual([
       { type: "setGamepadRumble", gamepadIndex: 1, intensity: 0.75, durationMs: 250, frameId: 7 },
       { type: "setGamepadRumble", gamepadIndex: 0, intensity: 1, durationMs: 0, frameId: 7 },
       { type: "setGamepadRumble", gamepadIndex: 0, intensity: 0, durationMs: 0, frameId: 7 },
+      { type: "setGamepadRumble", gamepadIndex: 0, intensity: 1, durationMs: 5_000, frameId: 7 },
     ]);
   });
 

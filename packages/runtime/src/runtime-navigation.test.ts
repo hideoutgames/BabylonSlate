@@ -1490,6 +1490,27 @@ export function Turn(ctx) { ctx.setActorRotation(ctx.self, ${JSON.stringify(plan
         }
       });
 
+    it("starts and ends a found path on the mesh, wherever within its reach the two points lie", async () => {
+      const runtime = await play([], await generateNavMesh(ground));
+      try {
+        const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+        const up = { x: -4 * M, y: 1.5 * M, z: 0 }, beside = { x: 12 * M, y: -M, z: 0 };
+        const [from, to] = [navigation.closestNavigablePoint(up)!, navigation.closestNavigablePoint(beside)!];
+        // The baked ground lies a little over y = 0, and ends short of the floor's edge at x = 10 m.
+        expect([from.x, from.y < 0.3 * M, to.x < 10 * M, to.y < 0.3 * M]).toEqual([-4 * M, true, true, true]);
+        for (const [a, b, start, end] of [[up, beside, from, to], [beside, up, to, from]] as const) {
+          const path = navigation.findPath(a, b);
+          expect(path[0]).toEqual({ x: expect.closeTo(start.x, 1), y: expect.closeTo(start.y, 1), z: expect.closeTo(start.z, 1) });
+          expect(path.at(-1)).toEqual({ x: expect.closeTo(end.x, 1), y: expect.closeTo(end.y, 1), z: expect.closeTo(end.z, 1) });
+        }
+        // Further than the reach on one axis there is no path.
+        expect(navigation.findPath({ ...up, y: 5 * M }, beside)).toEqual([]);
+        expect(navigation.findPath(up, { ...beside, x: 15 * M })).toEqual([]);
+      } finally {
+        runtime.stop();
+      }
+    });
+
     it("gives scripts points on the 2D plane at the Z they asked from, so placing an actor there keeps its Z-Order", async () => {
       const runtime = await play([], await bake("xy", false), "2d");
       try {

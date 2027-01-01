@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   compileExtensionGraph, decodeAssetDocument, decodeExtensionSettings, normalizeExtensionGraphDocument, readExtensionCodeFiles,
@@ -69,6 +70,19 @@ describe("Bundled Dialogue extension", () => {
     expect(player?.properties.map((property) => [property.id, property.required])).toEqual([["dialogue", true]]);
     expect(player?.events.map((event) => event.id))
       .toEqual(["onDialogueStarted", "onLine", "onChoice", "onEvent", "onDialogueFinished", "onStateChanged"]);
+  });
+
+  // The page's text is the contract: a reader looks for the name the page gives.
+  it("names its asset types, nodes, events, functions and states as its page does", async () => {
+    const { contributes } = (await bundledDialogue()).settings;
+    const page = readFileSync(new URL("../../../../docs/projects/dialogue.md", import.meta.url), "utf8");
+    const player = contributes.classes![0]!;
+    const names = [
+      ...contributes.assetTypes!.map((type) => type.title), ...contributes.graphTypes![0]!.nodes.map((node) => node.displayName),
+      ...player.events!.map((event) => event.displayName), ...player.functions!.map((entry) => entry.displayName), ...contributes.enums![0]!.members.map((member) => member.name),
+    ];
+    expect(names.length).toBeGreaterThan(25);
+    expect(names.filter((name) => !page.includes(`**${name}**`))).toEqual([]);
   });
 
   it("registers the Choices editor and the Say, Choice, Flag and Event bodies from its .tsx file, and no command", async () => {

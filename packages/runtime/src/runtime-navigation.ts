@@ -583,11 +583,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return null;
   }
 
+  /** The corners of the way between the points of the navmesh nearest to `from` and `to`; empty without one or the other. */
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
-    if (!this.nav) return [];
-    return this.nav.findPath(this.toNav(from), this.toNav(to)).map((point) =>
-      this.fromNav(point, from.z),
-    );
+    const { nav } = this;
+    // Detour keeps the height its ends are given.
+    const start = nav?.closestPoint(this.toNav(from)), end = nav?.closestPoint(this.toNav(to));
+    if (!nav || !start || !end) return [];
+    return nav.findPath(start, end).map((point) => this.fromNav(point, from.z));
   }
 
   closestNavigablePoint(point: NavPoint): NavPoint | null {
