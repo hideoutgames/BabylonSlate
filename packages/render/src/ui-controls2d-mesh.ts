@@ -64,27 +64,30 @@ export function uiControl2DMesh(mesh: AbstractMesh): UIControl2DMesh | undefined
 
 /** Authored materials are borrowed. Texture bindings retain and release their own leases. */
 export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContext): void {
-  for (const mesh of [root, ...root.getChildMeshes()]) {
-    const visual = controls.get(mesh);
-    if (!visual) continue;
-    for (const surface of visual.surfaces) {
-      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
-      const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
-      // Only a User Interface Material; any other leaves the part as a missing one does.
-      const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
-      if (textureGuid && !materialGuid) {
-        if (!restoreAlbedoMaterial(surface.mesh)) surface.fallback.apply();
-        applyAlbedoTexture(surface.mesh, mesh.getScene(), textureGuid, assets, { alwaysBlend: true });
-      } else {
-        applyAlbedoTexture(surface.mesh, mesh.getScene(), null, assets);
-        // A part that draws its Material keeps it: every changed value comes through here, and a swap to the fallback and
-        // back would have the layer check all it draws for readiness again.
-        if (material) surface.mesh.material = material;
-        else surface.fallback.apply();
-      }
-      if (surface.role === "background") {
-        for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
-      }
+  refreshControl(root, assets);
+  for (const mesh of root.getChildMeshes()) refreshControl(mesh, assets);
+}
+
+function refreshControl(mesh: AbstractMesh, assets?: MeshAssetContext): void {
+  const visual = controls.get(mesh);
+  if (!visual) return;
+  for (const surface of visual.surfaces) {
+    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
+    const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
+    // Only a User Interface Material; any other leaves the part as a missing one does.
+    const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
+    if (textureGuid && !materialGuid) {
+      if (!restoreAlbedoMaterial(surface.mesh)) surface.fallback.apply();
+      applyAlbedoTexture(surface.mesh, mesh.getScene(), textureGuid, assets, { alwaysBlend: true });
+    } else {
+      applyAlbedoTexture(surface.mesh, mesh.getScene(), null, assets);
+      // A part that draws its Material keeps it: every changed value comes through here, and a swap to the fallback and
+      // back would have the layer check all it draws for readiness again.
+      if (material) surface.mesh.material = material;
+      else surface.fallback.apply();
+    }
+    if (surface.role === "background") {
+      for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
     }
   }
 }

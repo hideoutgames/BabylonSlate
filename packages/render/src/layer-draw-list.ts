@@ -212,7 +212,10 @@ interface List {
 
 const NO_CANDIDATES: AbstractMesh[] = [];
 
-/** One Scene Layer's retained draw list (see the module comment). */
+/**
+ * One Scene Layer's retained draw list (see the module comment). What walks every visual in every frame, here and in the
+ * batcher, counts an index: `for...of` makes an object for each step wherever the JavaScript engine does not see through it.
+ */
 export class LayerDrawList {
   private readonly scene: Scene;
   private readonly reader: RenderChangeReader;
@@ -230,6 +233,8 @@ export class LayerDrawList {
   private camera: () => Camera | undefined = () => undefined;
   private objectsOnly = false;
   private readonly entries = new Map<AbstractMesh, Entry>();
+  /** The same entries, for the walk each frame makes. */
+  private readonly walked: Entry[] = [];
   private readonly lists = new Map<number, List>();
   private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
@@ -320,6 +325,7 @@ export class LayerDrawList {
     this.renderer = null;
     this.graph = null;
     this.entries.clear();
+    this.walked.length = 0;
     this.lists.clear();
     this.notReady.clear();
     this.polled.clear();
@@ -469,7 +475,7 @@ export class LayerDrawList {
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
     if (this.notReady.size) for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
     for (const entry of this.polled) this.reread(renderer, entry, true);
-    for (const entry of this.entries.values()) this.poll(renderer, entry);
+    for (let index = 0; index < this.walked.length; index += 1) this.poll(renderer, this.walked[index]!);
     // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.
     const paint = overlayPaintRevision(scene);
     if (paint !== this.paintRevision) {
@@ -532,6 +538,7 @@ export class LayerDrawList {
     this.polled.clear();
     this.blocked = 0;
     for (const mesh of meshes) this.entries.set(mesh, this.create(renderer, mesh));
+    this.walkEntries();
     this.markAll();
     this.work.fullReads += 1;
   }
@@ -549,7 +556,13 @@ export class LayerDrawList {
       this.forget(entry);
       this.entries.delete(mesh);
     }
+    this.walkEntries();
     this.markAll();
+  }
+
+  private walkEntries(): void {
+    this.walked.length = 0;
+    for (const entry of this.entries.values()) this.walked.push(entry);
   }
 
   private create(renderer: ObjectRenderer, mesh: AbstractMesh): Entry {
@@ -611,7 +624,8 @@ export class LayerDrawList {
   /** Sets blended parts' sort keys anew; one whose keys changed is checked in its place. */
   private rekey(parts: readonly Part[]): void {
     const camera = this.camera();
-    for (const part of parts) {
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index]!;
       if ((part.key & 3) !== BLENDED) continue;
       const subMesh = part.subMesh, alphaIndex = subMesh._alphaIndex, distance = subMesh._distanceToCamera;
       setTransparentBlendKeys(subMesh, camera, this.eye);
@@ -707,7 +721,10 @@ export class LayerDrawList {
     }
     if (!order) return;
     this.keepPolled(entry);
-    for (const part of entry.parts) this.mark(part.key);
+    for (let step = 0; step < entry.parts.length; step += 1) {
+      const part = entry.parts[step]!;
+      this.mark(part.key);
+    }
   }
 
   private mark(key: number): void {
@@ -747,10 +764,12 @@ export class LayerDrawList {
       if (kept) this.work.keptOrders += 1;
       return;
     }
-    for (const mesh of meshes) {
+    for (let step = 0; step < meshes.length; step += 1) {
+      const mesh = meshes[step]!;
       const entry = this.entries.get(mesh);
       if (!entry?.member) continue;
-      for (const part of entry.parts) {
+      for (let index = 0; index < entry.parts.length; index += 1) {
+        const part = entry.parts[index]!;
         const list = this.lists.get(part.key)!;
         if (!list.dirty) continue;
         part.seq = list.parts.length;
@@ -793,7 +812,8 @@ export class LayerDrawList {
       if (list.subMeshes.length === 0) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const array = list.kind === OPAQUE ? group._opaqueSubMeshes : list.kind === ALPHA_TEST ? group._alphaTestSubMeshes : group._transparentSubMeshes;
-      for (const subMesh of list.subMeshes) array.push(subMesh);
+      const { subMeshes } = list;
+      for (let index = 0; index < subMeshes.length; index += 1) array.push(subMeshes[index]!);
       group._empty = false;
       setPresortedPass(array, true);
       this.installed.push(array);
