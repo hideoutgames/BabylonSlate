@@ -394,7 +394,8 @@ export class TickPipeline {
     return undefined;
   }
 
-  finalizeTrace(reason: "requested" | "session-ended" = "requested"): void {
+  /** Ends the trace and sends it; false when none was recording. */
+  finalizeTrace(reason: "requested" | "session-ended" = "requested"): boolean {
     const payload = this.trace.stop(reason);
     if (payload) {
       this._lastTrace = payload;
@@ -410,6 +411,7 @@ export class TickPipeline {
         );
       }
     }
+    return payload !== null && payload !== undefined;
   }
 
   requestDiagnosticOperation(request: DiagnosticOperationRequest): Promise<DiagnosticOperationResult> {

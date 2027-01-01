@@ -109,6 +109,9 @@ export class RuntimeConsole {
   private framePhase: FramePhase | null = null;
   /** `framepacing`: the pacing asked for this session; null: Play's own. */
   private framePacing: FramePacing | null = null;
+  /** `gpuload` and `framesinflight`: what was asked for this session, which starts with no load and the Engine's own limit. */
+  private gpuLoad = 0;
+  private framesInFlight: "off" | 2 | 3 = 2;
   private readonly host: RuntimeConsoleHost;
 
   constructor(options: RuntimeConsoleOptions, host: RuntimeConsoleHost) {
@@ -238,7 +241,11 @@ export class RuntimeConsole {
       resetRendering: (what) => host.emit({ type: "resetRenderingDebug", what }),
       setGpuBusyProbe: (enabled) => host.emit({ type: "setGpuBusyProbeDebug", enabled: Boolean(enabled) }),
       setGpuProbe: (action) => host.emit({ type: "setGpuProbeDebug", action }),
-      setGpuLoad: (units) => host.emit({ type: "setGpuLoadDebug", units }),
+      setGpuLoad: (units) => {
+        this.gpuLoad = units;
+        host.emit({ type: "setGpuLoadDebug", units });
+      },
+      getGpuLoad: () => this.gpuLoad,
       setFramePhase: (phase) => {
         this.framePhase = phase;
         host.emit({ type: "setFramePhaseDebug", phase });
@@ -249,7 +256,11 @@ export class RuntimeConsole {
         host.emit({ type: "setFramePacingDebug", pacing });
       },
       getFramePacing: () => this.framePacing ?? PLAY_FRAME_PACING,
-      setFramesInFlight: (mode) => host.emit({ type: "setFramesInFlightDebug", mode }),
+      setFramesInFlight: (mode) => {
+        this.framesInFlight = mode;
+        host.emit({ type: "setFramesInFlightDebug", mode });
+      },
+      getFramesInFlight: () => this.framesInFlight,
       setPreserveDrawingBuffer: (enabled) => host.emit({ type: "setPreserveDrawingBufferDebug", enabled: Boolean(enabled) }),
       resetFrameCap: () => host.scalability().resetFrameCap(),
       setFrameCap: (fps) => {
@@ -370,9 +381,7 @@ export class RuntimeConsole {
         if (host.sessionMode() === "simulate") return { success: false, output: "Use Play or Preview Build to record diagnostics." };
         return host.ticks().startTrace();
       },
-      stopSnapshot: () => {
-        host.ticks().finalizeTrace();
-      },
+      stopSnapshot: () => host.ticks().finalizeTrace() ? undefined : { success: false, output: "no snapshot is recording" },
     };
   }
 
