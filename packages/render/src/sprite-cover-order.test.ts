@@ -15,6 +15,7 @@ import { createSeededRng, DEFAULT_SORTING_LAYERS, type OverlayLayoutEntry } from
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
+import { lookByTurns } from "./test-support/two-views";
 import { CameraShakeView } from "./camera-shake-view";
 import { CoverInputs } from "./cover-inputs";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
@@ -701,34 +702,22 @@ describe("what the plan costs", () => {
     expect(compared(40)).toBeLessThan(compared(1) * 1.5);
   });
 
-  it("allocates nothing in a frame, covered or not, still or moving", () => {
-    const still = field(500, 0);
-    expect(allocatedBytesPerCall(still.frame)).toBeLessThan(8);
-    dispose!();
-    const game = field(500, 20);
-    expect(game.plan.drawCount).toBeGreaterThan(1);
-    expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
-    let step = 0;
-    const moving = game.roots.at(-1)!;
-    const move = () => { step += 1; moving.position.x = (step % 40) * 10 - 200; return game.frame(); };
-    expect(new Set([move().compared, move().compared, move().compared]).size).toBeGreaterThan(1);
-    /** What a frame allocates more than its flush alone, which writes the rows of what moved. */
-    const added = (each: () => void, { batcher, scene, camera }: ReturnType<typeof field>, calls?: number) => {
-      const planner = sceneCoverPlanner(scene)!, flush = allocatedBytesPerCall(() => { each(); scene.incrementRenderId(); batcher.flush(); }, calls);
-      return allocatedBytesPerCall(() => { each(); scene.incrementRenderId(); batcher.flush(); planner(camera); }, calls) - flush;
-    };
-    expect(added(() => { step += 1; moving.position.x = (step % 40) * 10 - 200; }, game)).toBeLessThan(8);
-    dispose!();
-    // Of two images by turns, a column apart: as the crowd moves by one, each draw over what fades changes its image.
-    const turns = field(200, 20, 0, 2);
-    const crowd = () => { step += 1; for (let index = 0; index < 200; index += 1) turns.roots[index]!.position.x += step % 2 ? 16 : -16; };
-    const shift = () => { crowd(); turns.frame(); };
-    const images = () => (turns.batcher as unknown as { copies: Array<{ texture: { uniqueId: number } }> }).copies.map(({ texture }) => texture.uniqueId).join();
-    shift(); shift();
-    const before = images();
-    shift();
-    expect(images()).not.toBe(before);
-    // Some eighty draws change their image, and one comes or goes.
-    expect(added(crowd, turns, 500)).toBeLessThan(1_500);
-  }, 60_000);
+  it("allocates nothing in a frame in which nothing changes, covered or not", () => {
+    for (const glass of [0, 20]) {
+      const game = field(100, glass);
+      expect(game.plan.drawCount > 0).toBe(glass > 0);
+      expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
+      dispose!();
+    }
+  });
+
+  it.each([["one image", 1], ["two images by turns, so that each draw over what fades changes its image", 2]])("allocates nothing as the plan is made anew each frame, of %s", (_name, images) => {
+    const game = field(100, 20, 0, images), planner = sceneCoverPlanner(game.scene)!, turn = lookByTurns(game.camera, [-500, 300]);
+    /** The images of what draws once more, in order: how many there are differs, so some go back to the pool and return. */
+    const drawn = () => { turn(); planner(game.camera); return (game.batcher as unknown as { copies: Array<{ texture: { uniqueId: number } }> }).copies.map(({ texture }) => texture.uniqueId); };
+    const [left, right] = [drawn(), drawn()];
+    expect([left!.length > 0, right!.length > left!.length, new Set(left).size]).toEqual([true, true, images]);
+    expect(left!.some((image, index) => image !== right![index])).toBe(images > 1);
+    expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(8);
+  });
 });

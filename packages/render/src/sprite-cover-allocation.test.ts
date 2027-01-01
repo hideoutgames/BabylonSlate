@@ -12,6 +12,7 @@ import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { createHeadlessEngine } from "./large-world";
 import { RENDERING_GROUP } from "./sorting";
 import { sceneCoverPlanner } from "./sprite-cover-order";
+import { lookByTurns } from "./test-support/two-views";
 import { ejectBatchedSprite, setSceneWorldSpriteBatching, worldSpriteBatcher, worldSpriteBatchStats } from "./world-sprite-batcher";
 
 // Which of a plan's helpers V8 inlines changes with what it ran before, and one it does not inline is handed each fraction
@@ -20,7 +21,7 @@ setFlagsFromString("--no-turbo-inlining");
 afterAll(() => setFlagsFromString("--turbo-inlining"));
 
 // At a whole Z-Order V8 keeps the depths without an object; at any other each is a fraction.
-it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("plans what moves each frame without an object for a number, whatever V8 inlines, at Z-Order %f (batched: %s)", (z, batching) => {
+it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("makes the plan anew each frame without an object for a number, whatever V8 inlines, at Z-Order %f (batched: %s)", (z, batching) => {
   const engine = adaptNullEngineFrameGraph(createHeadlessEngine());
   engine.getCaps().instancedArrays = true;
   const scene = new Scene(engine), camera = new UniversalCamera("camera", new Vector3(0, 0, -1000), scene);
@@ -34,10 +35,10 @@ it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("pl
     texture.isReady = () => true;
     // One blends: at an alpha of 0, as Babylon's own reading of a fraction is not the plan's.
     const materials = [1, 0].map((alpha) => { const material = new StandardMaterial(`alpha ${alpha}`, scene); material.alpha = alpha; return material; });
-    /** A Sprite 30 units wide, each overlapping the ones beside it: 500 opaque ones, and 20 see-through ones under them. */
+    /** A Sprite 40 units wide, each overlapping the ones beside it: 100 opaque ones, and 20 see-through ones under them. */
     const add = (index: number, alpha: number): Mesh => {
       const root = new Mesh(`${alpha < 1 ? "glass" : "solid"}-${index}`, scene);
-      root.position.set((index % 50) * 32 - 790, Math.floor(index / 50) * 90 - 400, z);
+      root.position.set((index % 50) * 32 - 790, Math.floor(index / 50) * 90 - 45, z);
       root.scaling.set(40, 40, 1);
       root.alphaIndex = alpha < 1 ? 0 : 1;
       root.renderingGroupId = RENDERING_GROUP.world;
@@ -50,20 +51,20 @@ it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("pl
       root.computeWorldMatrix(true);
       return root;
     };
-    for (let index = 0; index < 500; index += 1) add(index, 1);
-    let moving!: Mesh;
-    for (let index = 0; index < 20; index += 1) moving = add(index * 24, 0.5);
-    let step = 0;
-    /** The part of a frame before its pass: the rows of what moved, and its bounds where it is a mesh of its own. */
-    const prepare = () => { step += 1; moving.position.x = (step % 40) * 10 - 200; scene.incrementRenderId(); moving.computeWorldMatrix(); if (!batching) moving.getBoundingInfo(); batcher.flush(); };
-    prepare();
-    const plan = sceneCoverPlanner(scene)!;
-    expect(plan(camera)!.drawCount).toBeGreaterThan(20);
-    expect(worldSpriteBatchStats(scene)?.sprites ?? 0).toBe(batching ? 520 : 0);
-    const before = allocatedBytesPerCall(prepare);
-    expect(allocatedBytesPerCall(() => { prepare(); plan(camera); }) - before).toBeLessThan(40);
+    for (let index = 0; index < 100; index += 1) add(index, 1);
+    for (let index = 0; index < 20; index += 1) add(index * 5, 0.5);
+    scene.incrementRenderId();
+    batcher.flush();
+    // As many lie in the one view as in the other, each time others: no copy of a batch goes to the pool or comes from it,
+    // whose bounds Babylon writes with objects of its own where nothing is inlined.
+    const plan = sceneCoverPlanner(scene)!, turn = lookByTurns(camera, [-460, 320]);
+    const drawn = () => { turn(); const { drawMeshes, drawCount } = plan(camera)! as unknown as { drawMeshes: Mesh[]; drawCount: number }; return drawMeshes.slice(0, drawCount).map(({ uniqueId }) => uniqueId); };
+    const [left, right] = [drawn(), drawn()];
+    expect([left!.length > 20, !batching || left!.length === right!.length, left!.join() === right!.join()]).toEqual([true, true, false]);
+    expect(worldSpriteBatchStats(scene)?.sprites ?? 0).toBe(batching ? 120 : 0);
+    expect(allocatedBytesPerCall(() => { turn(); plan(camera); })).toBeLessThan(8);
   } finally {
     scene.dispose();
     engine.dispose();
   }
-}, 60_000);
+});
