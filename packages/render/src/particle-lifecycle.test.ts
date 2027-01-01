@@ -7,6 +7,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { normalizeParticleEmitterPayload, type ParticleLibrary, type ParticleLibraryEmitter } from "@haptic/assets";
 import { createDefaultParticleGraphDocument, withParticleSpawnPreset, type ParticleGraphDocument } from "@haptic/particle-graph";
 import { PARTICLE_UPDATE_SPEED } from "@haptic/core";
@@ -751,6 +752,32 @@ describe("a hidden effect", () => {
       f.frame();
       expect(again).not.toHaveBeenCalled();
     });
+
+  it("starts from being shown, asked for by no frame before, when its Pre Warm waits for that", async () => {
+    let hidden = true;
+    const f = fixture(false, undefined, undefined, "global", () => hidden);
+    f.service.setLibrary(libraryOf({ campfire: { emitter: { prewarm: 1 }, spawn: { rate: { mode: "constant", value: 30 } }, initialize: { lifetime: { mode: "constant", value: 1 } } } }));
+    f.service.handleCommand(assign);
+    await new Promise((settled) => setTimeout(settled, 0));
+    f.frame();
+    const service = f.service as unknown as { startWaitingSystems(): void };
+    expect(allocatedBytesPerCall(() => service.startWaitingSystems())).toBeLessThan(8);
+    hidden = false;
+    f.frame();
+    expect(f.scene.particleSystems[0]!.isStarted()).toBe(true);
+  });
+
+  it("starts an effect that is shown again before a frame found it hidden", async () => {
+    let hidden = true;
+    const f = fixture(false, undefined, undefined, "global", () => hidden);
+    f.service.setLibrary(libraryOf({ campfire: { emitter: { prewarm: 1 } } }));
+    f.service.handleCommand(assign);
+    await new Promise((settled) => setTimeout(settled, 0));
+    expect(f.state()).toBe("playing");
+    hidden = false;
+    f.frame();
+    expect(f.scene.particleSystems[0]!.isStarted()).toBe(true);
+  });
 
   it("ends and reports a one-shot that runs out unseen", async () => {
     const f = await hideable({ emitter: { loop: "once", duration: 0.25 }, initialize: { lifetime: { mode: "constant", value: 0.5 } } });

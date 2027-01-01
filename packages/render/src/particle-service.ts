@@ -732,7 +732,10 @@ export class ParticleService {
     entry.hidden = hidden;
     const nodes = [entry.node, ...entry.ghosts.map((ghost) => ghost.node), ...entry.spawned.map((spawned) => spawned.node)];
     for (const node of nodes) if (node) node.isVisible = !hidden;
-    if (!hidden) visitRecords(entry, undefined, showRecord);
+    if (hidden) return;
+    visitRecords(entry, undefined, showRecord);
+    // What waited for it to show starts with this frame's others (`startSystems`).
+    if (entry.state === "playing") this.waitingToStart.add(entry);
   }
 
   /** Paused, or time scale 0: systems hold still and wait to start. */
@@ -1842,7 +1845,8 @@ export class ParticleService {
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;
       if (record.started || record.pending) continue;
       if (waitsToShow(record)) {
-        this.waitingToStart.add(entry);
+        // Showing it starts it (`setHidden`): no frame asks for it until then.
+        if (!entry.hidden) this.setHidden(entry, true);
         continue;
       }
       // A system starts once it can draw. Until its programs and textures are ready Babylon draws nothing for it (a
