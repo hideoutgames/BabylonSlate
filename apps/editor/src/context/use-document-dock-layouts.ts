@@ -297,7 +297,10 @@ export function useDocumentDockLayouts({
     dockSubscriptionsRef.current.set(key, [
       api.onDidAddPanel(() => bumpDockWindows()),
       api.onDidRemovePanel(() => bumpDockWindows()),
-      api.onDidLayoutChange(rememberPlacements),
+      api.onDidLayoutChange(() => {
+        rememberPlacements();
+        documentService.noteLayoutActivity("changed");
+      }),
     ]);
     rememberPlacements();
     bumpDockWindows();

@@ -27,6 +27,7 @@ import { forgetMaterialPreparation } from "./snapshot-materials";
 import { reapplyPlayVisualVisibility } from "./snapshot-visibility";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import { setRenderBasePivotMatrix } from "./render-transform";
+import { ObjectTable } from "./object-table";
 
 /** Scratch math objects — never allocate per component pose. */
 const scratchPos = new Vector3();
@@ -42,9 +43,9 @@ type ComponentPose = ComponentTransformCommand["parts"][number];
 // Pose samples must not change the assignment's topology: an optimized singleton
 // stays a singleton when its initially identity component starts moving.
 const assignmentComponentPoses = new WeakMap<AssignMeshCommand, Map<string, ComponentPose>>();
-const playVisualAncestors = new WeakMap<Mesh, Map<string, TransformNode[]>>();
+const playVisualAncestors = new ObjectTable<Mesh, Map<string, TransformNode[]>>();
 /** Exact component roots belong to one visual generation, including prepared successors. */
-const playVisualComponents = new WeakMap<Mesh, ReadonlyMap<string, Mesh>>();
+const playVisualComponents = new ObjectTable<Mesh, ReadonlyMap<string, Mesh>>();
 
 /** The latest assignMesh per slot; a rebuilt visual restores its retained component poses. */
 export function recordVisualAssignment(binding: SnapshotSceneBinding, command: AssignMeshCommand): void {

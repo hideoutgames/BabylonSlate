@@ -6,6 +6,7 @@ import {
   unusedGroupId,
   type DockGrid,
 } from "./dock-grid-placement";
+import { withDockGaps } from "./dock-host-size";
 import {
   dockLayoutHostWidth,
   resolveDockInitialWidth,
@@ -173,6 +174,8 @@ function pickAdjacentPlacement(
  * window or split that takes its space when it closes (`gridPanelPlacement`).
  * A window outside the docked grid (floating) is placed by its neighbours on
  * screen. `grid` lets a caller placing every window read the layout once.
+ * Sizes hold each window's share of the gaps, as the dock reckons when it
+ * gives a closed window's space away: so showing it again undoes that exactly.
  */
 export function capturePanelPlacement(
   api: DockWindowApi,
@@ -185,7 +188,7 @@ export function capturePanelPlacement(
   if (grid) {
     const preferred = [def?.defaultPosition?.referencePanelId, ...PRIMARY_SURFACES]
       .filter((entry): entry is string => Boolean(entry) && entry !== id);
-    const placed = gridPanelPlacement(grid, id, preferred);
+    const placed = gridPanelPlacement(withDockGaps({ grid }).grid, id, preferred);
     if (placed) return placed;
   }
 
@@ -249,7 +252,7 @@ function insertDockWindow(
   placement: PanelPlacement,
 ): boolean {
   if (!api.toJSON || !api.fromJSON) return false;
-  const layout = api.toJSON();
+  const layout = withDockGaps(api.toJSON());
   const groupId = unusedGroupId(layout.grid, def.id);
   const grid = insertPanelIntoGrid(layout.grid, placement, def.id, groupId);
   if (!grid) return false;

@@ -79,6 +79,7 @@ vi.mock("../context/document-context", async () => {
       applyPluginOverrides: project.applyPluginOverrides,
       importPlugin: project.importPlugin,
       reloadEnginePlugins: project.reloadEnginePlugins,
+      getOpenDocuments: () => [],
       updateProjectSettings: (patch: { pluginOverrides?: Record<string, PluginEnableOverride> }) => {
         project.settingsPatches.push(patch);
         if (patch.pluginOverrides) project.overrides = patch.pluginOverrides;
@@ -147,10 +148,12 @@ describe("EnginePluginsSettings", () => {
       ),
     );
     expect(library.setEnabledByDefault).toHaveBeenCalledWith("bundled", true);
+    download.mockResolvedValue("saved");
     fireEvent.click(within(row).getByRole("button", { name: "Export" }));
     await waitFor(() =>
       expect(download).toHaveBeenCalledWith(bytes, "Starter Content"),
     );
+    expect(await screen.findByText("Starter Content saved.")).toBeTruthy();
     expect(library.export).toHaveBeenCalledWith("bundled");
     expect(screen.queryByRole("dialog")).toBeNull();
   });

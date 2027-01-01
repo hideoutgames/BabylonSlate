@@ -419,6 +419,7 @@ export async function exportGame(
       physicsWorlds: exportedPhysicsWorlds(options.physicsWorld ?? "3d", options.assets, parse),
       platform: options.platform,
       includePreviewDiagnostics: options.includePreviewDiagnostics === true && options.bundleDebugger,
+      bundleDebugger: options.bundleDebugger,
     })) {
       files.set(path, bytes);
     }

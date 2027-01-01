@@ -57,7 +57,14 @@ describe("PluginExportDialog", () => {
     );
     expect(exportPlugin).toHaveBeenCalledWith("plugin-a");
     expect(install).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose.mock.calls).toEqual([["My Plugin downloaded. Check your downloads."]]);
+  });
+
+  it("offers only a file for a plugin that comes with Haptic, which Engine Plugins already holds", () => {
+    render(<PluginExportDialog plugin={{ ...plugin, source: "engine", readOnly: true }} exportPlugin={async () => bytes} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Export to File" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export to Engine Plugins" })).toBeNull();
+    expect(screen.getByText("Save My Plugin as a file.")).toBeTruthy();
   });
 
   it("stays open when the share sheet or save dialog is cancelled", async () => {
@@ -111,7 +118,7 @@ describe("PluginExportDialog", () => {
         replaceGuid: "existing-plugin",
       }),
     );
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClose.mock.calls).toEqual([["My Plugin added to Engine Plugins."]]));
     expect(download).not.toHaveBeenCalled();
   });
 

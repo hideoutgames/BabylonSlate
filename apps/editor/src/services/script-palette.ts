@@ -3,7 +3,7 @@
  * injector cache and the rows built from project type schemas.
  * `graph-validation.ts` re-exports the public names.
  */
-import { isEditorGraphHost, type SerializedGraph } from "@haptic/core";
+import { assetListLabels, isEditorGraphHost, type SerializedGraph } from "@haptic/core";
 import { engineParentOf, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import { isInjectedScriptNode, isOwnedGetNode, isPureAnimGraphHost, offersActorNodesFromActorsOnly } from "../lib/class-event-catalog";
 import {
@@ -38,7 +38,6 @@ import { newCustomEventName } from "../lib/custom-event-names";
 import { extensionNodesFingerprint } from "./extension-nodes";
 import { DATA_GRAPH_NODES, dataGraphMetadata, dataGraphNodeTitle } from "../lib/data-graph";
 import { nodeWorksInEditorTool } from "../lib/editor-tool-nodes";
-import { inputAssetLabels } from "../lib/input-asset-catalog";
 import { saveFieldNodeProperties, saveFieldNodeTitle } from "../lib/save-game-field-nodes";
 import { customEventRows, knownClassIdSet } from "./graph-class-symbols";
 import { defaultNodeRegistry } from "./graph-hydration";
@@ -629,7 +628,7 @@ function inputEventPaletteNodes(nodeRegistry: NodeRegistry, options?: ScriptPale
   if (options?.activeFunctionId || options?.animationGraphHost || !nativeEventStubs(options).some((node) => node.eventType === "flow.event.tick")) return [];
   const assets = options?.inputAssets ?? [];
   // Same-named Inputs' rows show their folder; each adds the plain `Event <Name>` node.
-  const rowTitles = inputAssetLabels(assets.map((asset) => ({ label: `Event ${asset.name}`, path: asset.path })));
+  const rowTitles = assetListLabels(assets.map((asset) => ({ label: `Event ${asset.name}`, path: asset.path })));
   return assets.flatMap((asset, index) => {
     const nodeType = asset.type === "InputAction" ? "input.actionEvent" : "input.axisEvent";
     const def = nodeRegistry.get(nodeType);

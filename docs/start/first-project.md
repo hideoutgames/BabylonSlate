@@ -22,7 +22,7 @@ While Haptic creates and opens the project, the loading screen names the step it
 | --- | --- |
 | Blank | An empty project with one empty scene. |
 | Basic 3D | A 3D scene with a daylight sky, a sun, a floor, a camera and an animated Mannequin character, plus ready-made Input Actions and Axes (Jump, Confirm, Move, Look). |
-| Basic 2D | A 2D scene with a camera and a robot character: a starter Class whose Sprite shows the robot, placed where the camera looks. The robot's Texture and Sprite are in **Robot** in the Content Browser (Kenney's toon robot, CC0). |
+| Basic 2D | A 2D scene with a camera and a robot character: a starter Class, **Robot**, whose Sprite shows the robot, placed just below the middle of the view. The robot's Texture and Sprite are in **Robot** in the Content Browser (Kenney's toon robot, CC0). |
 | Feature Test | A large showcase of every engine feature. Listed only when **Debug Mode** is on (see below). |
 
 Use **Search Templates…** to find one by name, and the sort menu beside it to list them by **Most Used** (the default) or **Name A-Z**. Installed templates appear under **Installed**. To add one, choose **Add Template** in the template list and pick a project ZIP made with **Export Project**. **Engine Settings > Templates** lists the templates you have. A template keeps no Git repository data, and a project made from one starts with Source Control **Off**.
@@ -37,6 +37,8 @@ Use **Search Templates…** to find one by name, and the sort menu beside it to 
 | Pixel Art Optimized | Off by default. Sets the project up for pixel art: **Pixel-Perfect Mode** with **Nearest Texture Filtering**, **Upscaling** set to **Pixelated**, full resolution, and no anti-aliasing. It also makes the built-in [Ark Pixel](../assets/font.md#ark-pixel) 12px Proportional font the **Default Font**, so text is pixel perfect; other new projects use the built-in Onest. **Pixel Art Size** picks a design size of 640 × 360 or 320 × 180. The starter scene's camera and Layer Camera frame that design size at one design pixel per texture pixel (at the default 1 Pixels per Unit, 640 × 360 units for 640 × 360, 320 × 180 for 320 × 180), and so do scenes you create later. With **Black Bars** off, the view extends to fill the screen instead of showing bars. You can change every one of these settings later. |
 | Native Resolution Scene Layers | Shown with Pixel Art Optimized. Off by default. Draws [Scene Layers](../scenes/scene-layers.md) at the screen's full resolution, so menus and text stay sharp while the world keeps its game pixels ([Sharp Scene Layers over pixel art](../graphics/index.md#sharp-scene-layers-over-pixel-art)). |
 | Pixel Art Rendering | Off by default. Shown for the Blank and Basic 3D templates. Turns on [Pixel Art](../graphics/pixel-art.md), which draws the 3D world as few, large, hard pixels. It is separate from Pixel Art Optimized, which does not change how the world is drawn. With both on, the picture is as tall as the design size, so each game pixel is one design pixel (for a design height from 48 to 1,080; a taller one gets a picture 1,080 tall). |
+
+An installed template brings its own resolution, bars and pixel art settings, so **Options** offers only **Location** for it.
 
 Change the resolution later in **Project Settings > Rendering**. See [Where Projects Live](../projects/storage.md) for more on storage.
 
@@ -72,7 +74,7 @@ Feature Test is a developer starter that places every engine feature in a few sc
 1. Turn on **Engine Settings > Debugger > Debug Mode**.
 2. Create a project from the **Feature Test** starter.
 3. Choose **Debug > Run Feature Test Check…** (on phones, **More Tools** first).
-4. Pick **Quick (Current Scene)**, **Full (All Scenes)**, **Benchmark**, **Breakdown** or **Profile**, then choose **Start**.
+4. Pick **Quick (Current Scene)**, **Full (All Scenes)**, **Benchmark**, **Breakdown**, **Profile** or **Soak**, then choose **Start**.
 5. When it finishes, choose **Copy Report** to copy the plain-text results.
 
 A scene fails when it does not load, a console command fails, Play reports an error, the game view stays black, or the graphics context is lost. The report also shows how many frames each scene drew, held and skipped while it was measured, and why it held them (for example, the scene was not ready to draw).
@@ -82,6 +84,8 @@ If the graphics context is lost while Play loads a scene, the check starts Play 
 If the app crashes or reloads during a check, choose **Run Feature Test Check…** again: it shows the report up to where the app stopped, with what the editor held at the end, so you can still copy it. This works even when Haptic was updated in the meantime: the report then starts with a line saying another version of the editor wrote it, and if this version cannot read it, you get the report exactly as it was saved. The report also lists the last steps the app reached before it stopped; during a Benchmark, Breakdown or Profile these include each command the check ran, with how much memory the app had left and how much its textures used at that moment. The report then lists what Haptic recorded before it stopped, such as an error, a part of the editor that failed to download, a reload of its own, an error message it showed, or a lost graphics context, and its **Did not finish** line names the most likely cause. When nothing was recorded, the device or browser stopped the page from outside, for example because it ran out of memory.
 
 Benchmark plays every scene at each quality level and takes about ten minutes; keep the device awake and plugged in.
+
+Soak plays one scene for as many minutes as you choose, at your own quality settings, and writes a row every 30 seconds: the frame rate, what a frame costs, how fast a fixed test load runs, and how hot the device says it is. It shows what heat costs over time. Keep Haptic in front.
 
 Breakdown shows what each feature costs your device's GPU. It plays two scenes, measures each feature on its own between unchanged baselines, and also measures occlusion culling seen from two cameras. It needs no console commands. Choose how it measures:
 

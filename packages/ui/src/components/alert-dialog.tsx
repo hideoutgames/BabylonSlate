@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "#lib/utils"
 import { Button } from "#components/button"
+import { DialogNesting, DialogShield } from "#components/dialog-nesting"
 
 const alertDialogContentVariants = cva(
   "editor-dialog group/alert-dialog-content [--alert-dialog-title-column:auto] has-data-[slot=alert-dialog-media]:[--alert-dialog-title-column:2] fixed top-1/2 left-1/2 z-50 grid w-full grid-cols-[minmax(0,1fr)] wrap-break-word -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 shadow-xl text-popover-foreground ring-1 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none",
@@ -22,7 +23,11 @@ const alertDialogContentVariants = cva(
 )
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+  return (
+    <DialogNesting>
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+    </DialogNesting>
+  )
 }
 
 function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
@@ -64,7 +69,9 @@ function AlertDialogContent({
   }) {
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay />
+      <DialogShield>
+        <AlertDialogOverlay />
+      </DialogShield>
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
         data-size={size}

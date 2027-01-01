@@ -60,9 +60,15 @@ describe("forwardsDocumentationKey", () => {
     expect(forwardsDocumentationKey(key({ key: "c", metaKey: true }))).toBe(false);
     expect(forwardsDocumentationKey(key({ key: "a", ctrlKey: true }))).toBe(false);
     expect(forwardsDocumentationKey(key({ key: "j" }))).toBe(false);
-    const prevented = key({ key: "k", ctrlKey: true, cancelable: true });
+    const prevented = key({ key: "j", ctrlKey: true, cancelable: true });
     prevented.preventDefault();
     expect(forwardsDocumentationKey(prevented)).toBe(false);
+  });
+
+  it("leaves the site its search key, also when the site has not handled it yet", () => {
+    expect(forwardsDocumentationKey(key({ key: "k", ctrlKey: true, cancelable: true }))).toBe(false);
+    expect(forwardsDocumentationKey(key({ key: "K", metaKey: true, cancelable: true }))).toBe(false);
+    expect(forwardsDocumentationKey(key({ key: "k", altKey: true }))).toBe(true);
   });
 });
 

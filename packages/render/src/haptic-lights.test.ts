@@ -25,6 +25,7 @@ import { normalizeRenderingQuality, normalizeShadowSettings, qualityPresetPatch 
 import { createDefaultMaterialDocument, createWaterMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import { areaEmissionTexture, setRectLightEmission, syncAreaEmissionLayers } from "./area-emission-array";
 import { retainAreaLightLookup } from "./area-light-resources";
+import { areaLightTable, provideAreaLightTable } from "./area-light-table";
 import { environmentPlaceholderCube, HapticLightingBlock } from "./haptic-lighting-block";
 import {
   HAPTIC_LIGHT_MAXIMUM, HAPTIC_SHADOW_VIEW_VEC4S, bindHapticClusters, bindHapticLights, forceClusterRebuilds, hapticLightBuffer, lightClusterDiagnostics,
@@ -502,6 +503,15 @@ describe("HapticLightingBlock and the HapticLights block", () => {
     // No emission: layer -1, its flat colour.
     expect(read("hapticRect", 16)).toEqual([1, 2, 3, 0, 2, 0, 0, 0, 0, 1, 0, 0, scaled, scaled, scaled, -1]);
     expect(scene._ltcTextures).toBeDefined();
+    // Not before its tables are loaded: it would light wrongly.
+    const table = areaLightTable();
+    provideAreaLightTable(null);
+    try {
+      syncSceneLighting(scene);
+      expect(read("hapticCounts", 4)).toEqual([1, 1, 1, 0]);
+    } finally { provideAreaLightTable(table); }
+    syncSceneLighting(scene);
+    expect(read("hapticCounts", 4)).toEqual([1, 1, 1, 1]);
     expect(HAPTIC_LIGHT_MAXIMUM.point).toBeGreaterThan(0);
     // The Unlit viewport: Babylon's materials light with no light, and so does the block.
     scene.lightsEnabled = false;

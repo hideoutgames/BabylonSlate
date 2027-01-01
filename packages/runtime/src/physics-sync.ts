@@ -469,7 +469,7 @@ export class PhysicsWorldSync {
        * Told once per collision component that its parent components skew (turned parents on an actor whose scale is
        * not uniform), so that its shapes take the nearest pose (`PhysicsColliderSets.bakePlaced`).
        */
-      onColliderSkewed?: (owner: Actor, component: ActorComponent) => void;
+      onColliderFault?: (owner: Actor, component: ActorComponent, otherWorld?: string) => void;
       /**
        * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
        * a Movement character to its actor. Omitted: poses show as each step leaves them.
@@ -485,7 +485,7 @@ export class PhysicsWorldSync {
     this.eligibilityRevision = options?.eligibilityRevision;
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
-    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderSkewed);
+    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderFault);
     this.collidersPublished = options?.onCollidersPublished;
     this.interpolation = options?.interpolation;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);
@@ -648,7 +648,7 @@ export class PhysicsWorldSync {
     if (!colliders || !pose) return;
     const shapes: StandingShape[] = [];
     for (const collider of colliders.values()) {
-      if (collider.isTrigger) continue;
+      if (collider.isTrigger || collider.shape.kind === "inside") continue;
       shapes.push({
         shape: collider.shape,
         offset: collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : { x: 0, y: 0, z: 0 },
@@ -1795,8 +1795,9 @@ export class PhysicsWorldSync {
     if (this.bodyByActor.has(actor.guid)) this.refreshContactReporting(actor);
   };
 
-  private syncConstraints(worldScale: (actor: Actor) => Vec3): void {
+  private syncConstraints(worldScale: (actor: Actor) => Vec3, settled = true): void {
     this.constraints.sync({
+      settled,
       world: this.world,
       findActor: this.findLiveActor,
       worldScale,
@@ -1830,7 +1831,7 @@ export class PhysicsWorldSync {
         transform = resolved.get(actor.guid)!;
       }
       return transform.scale;
-    });
+    }, false);
   }
 
   private applyBodyPolicy(
@@ -2461,7 +2462,7 @@ export class PhysicsWorldSync {
     let ignore: string[] | undefined;
     for (const collider of colliders.values()) {
       if (collider.isTrigger || (collider.actorId ?? actor.guid) !== actor.guid ||
-        collider.shape.kind === "mesh" || collider.shape.kind === "chain") continue;
+        collider.shape.kind === "mesh" || collider.shape.kind === "chain" || collider.shape.kind === "inside") continue;
       const offset = collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : undefined;
       const rotation = collider.rotation ? multiplyQuatsRaw(pose.rotation, collider.rotation) : pose.rotation;
       const x = pose.position.x + (offset?.x ?? 0), y = pose.position.y + (offset?.y ?? 0), z = pose.position.z + (offset?.z ?? 0);
@@ -2471,7 +2472,7 @@ export class PhysicsWorldSync {
         const hit = this.backend.shapeSweep(collider.shape,
           { position: { x: x + dx, y: y + GROUND_PROBE_LIFT, z: z + dz }, rotation },
           { position: { x: x + dx, y: y - props.groundSnapDistance - GROUND_PROBE_MARGIN, z: z + dz }, rotation },
-          { ignoreActorIds: ignore, includeTriggers: false });
+          { ignoreActorIds: ignore, includeTriggers: false, outlinesOnly: true });
         if (!hit.hit || !hit.normal) break;
         if (hit.normal.y >= walkable) return { ...hit.normal };
         // A wall the body presses into stops the sweep before it is under the body, and hides the floor: look again from beside it.

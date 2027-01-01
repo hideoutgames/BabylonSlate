@@ -176,7 +176,6 @@ export function GraphPinHint({
   return (
     <Tooltip
       open={Boolean(content)}
-      disableHoverablePopup
       onOpenChange={(next) => {
         if (next || !targetRef.current) return;
         targetRef.current = null;

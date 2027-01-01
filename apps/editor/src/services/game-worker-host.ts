@@ -73,7 +73,7 @@ export function createGameWorkerHost(): GameWorkerHost {
 function spawnGameWorkerHost(): SharedGameWorkerHost {
   const worker = new Worker(
     new URL(
-      "@haptic/runtime/worker-entry",
+      "@haptic/runtime/editor/worker-entry",
       import.meta.url,
     ),
     { type: "module" },

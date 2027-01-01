@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import {
   CatalogMenu,
+  classListLabels,
   TypeVisualIcon,
   resolveTypeVisual,
 } from "@haptic/editor-kit";
@@ -99,9 +100,12 @@ export function AddComponentMenu({
     [overlay, physicsWorld, projectItems],
   );
   const items = useMemo(() => {
+    const classes = offered.filter((source) => source.path);
+    const classLabels = classListLabels(classes.map(({ label, path }) => ({ name: label, path })));
+    const labels = new Map(classes.map((source, index) => [source.id, classLabels[index]!]));
     const menuItem = (source: AddComponentItem, overrides: Partial<AddComponentMenuItem> = {}): AddComponentMenuItem => ({
       id: source.id,
-      title: source.label,
+      title: labels.get(source.id) ?? source.label,
       category: source.category,
       description: source.description,
       tier: 1,

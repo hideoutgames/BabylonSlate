@@ -30,6 +30,8 @@ export function documentationRouteUrl(href: string, siteRoot: string): string {
 export function forwardsDocumentationKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.isComposing || keepsNativeEditing(event.target)) return false;
   const mod = event.ctrlKey || event.metaKey;
+  // The site opens its search with this key, but its listener can come after the tab's, so the event does not tell yet.
+  if (mod && event.key.toLowerCase() === "k") return false;
   if (mod && !event.altKey && PAGE_KEYS.has(event.key.toLowerCase())) return false;
   return mod || event.altKey || /^F\d{1,2}$/.test(event.key);
 }

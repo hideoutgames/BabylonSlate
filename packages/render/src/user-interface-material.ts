@@ -1,5 +1,6 @@
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { ObjectTable } from "./object-table";
 
 /**
  * Whether a Scene Layer 2D component (2D Material, 2D Panel, 2D Joystick, the 2D controls) may draw `material`: only
@@ -11,7 +12,7 @@ export function acceptsUserInterfaceMaterial(material: Material | null | undefin
 }
 
 /** The look a 2D component's surface draws with when it draws no User Interface Material (`applyOverlayUnlitMaterial`). */
-const fallbacks = new WeakMap<AbstractMesh, () => void>();
+const fallbacks = new ObjectTable<AbstractMesh, () => void>();
 
 export function setUserInterfaceFallback(mesh: AbstractMesh, restore: () => void): void {
   fallbacks.set(mesh, restore);

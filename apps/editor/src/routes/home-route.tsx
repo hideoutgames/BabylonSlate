@@ -23,13 +23,10 @@ export default function HomeRoute() {
     updateListedProject,
     removeListedProject,
     reconnectProject,
-    keepRecovery,
-    dismissRecovery,
   } = useDocumentActions();
   const {
     listedProjects,
     needsReconnect,
-    recoveryAvailable,
     templates,
     homepageReady,
   } = useEditorShellState();
@@ -43,7 +40,6 @@ export default function HomeRoute() {
           name: template.name,
         }))}
         needsReconnect={needsReconnect}
-        recoveryAvailable={recoveryAvailable}
         onCreateEmpty={createEmptyProject}
         onCreateFromTemplate={createFromTemplate}
         onOpenExternal={openProject}
@@ -54,11 +50,6 @@ export default function HomeRoute() {
         onUpdateProject={updateListedProject}
         onRemoveFromList={removeListedProject}
         onReconnect={reconnectProject}
-        onRecover={keepRecovery}
-        onDismissRecovery={() => {
-          // A failed clear keeps the journal, so the banner stays for a retry.
-          dismissRecovery().catch((error: unknown) => console.error("[editor] could not discard the recovery journal", error));
-        }}
         onSettingsChanged={refreshTemplates}
       />
       <FeatureTestCheckResume />

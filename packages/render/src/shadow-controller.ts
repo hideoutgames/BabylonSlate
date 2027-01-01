@@ -95,11 +95,14 @@ import { ShadowCasterVariants } from "./shadow-caster-variants";
 import { shadowMapChanges } from "./shadow-change-journal";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
 import { withSceneReadinessState } from "./scene-readiness-signal";
+import { ObjectTable } from "./object-table";
 
 export type { EffectiveShadowBias, ShadowLightStatus } from "./shadow-entry";
 export type { ViewShadows } from "./shadow-view-maps";
 
 const controllers = new WeakMap<Scene, SceneShadowController>();
+/** The controller that has queued each mesh once (`SceneShadowController.knows`): a mesh has one Scene, and that one controller. */
+const queuedBy = new ObjectTable<AbstractMesh, SceneShadowController>();
 
 /** A failed caster draw propagates as-is unless restoration also fails. */
 const VIEW_MAP_DRAW: BorrowedDrawPolicy = {
@@ -158,8 +161,6 @@ export class SceneShadowController {
   private readonly drawing = new Set<AbstractMesh>();
   private readonly classes: ShadowCasterClasses;
   private readonly pending = new Set<AbstractMesh>();
-  /** Scene meshes already queued once; a removal forgets the mesh so a re-add is queued again. */
-  private readonly known = new WeakSet<AbstractMesh>();
   /**
    * Meshes the Scene has announced as removed since they were last seen listed.
    * Removal notifies synchronously, so any other mesh we have heard of since
@@ -269,20 +270,20 @@ export class SceneShadowController {
       // sync() may already have queued the mesh through the count check.
       if (
         !mesh.isDisposed() &&
-        !this.known.has(mesh) &&
+        !this.knows(mesh) &&
         // Until the notices queued before construction have run, only the list
         // can tell a mesh that left before this controller listened.
         (this.earlierAddsNotified ? this.listed(mesh) : scene.meshes.includes(mesh))
       ) {
         this.departed.delete(mesh);
-        this.known.add(mesh);
+        queuedBy.set(mesh, this);
         this.pending.add(mesh);
       }
     });
     scene.onMeshRemovedObservable.add((mesh) => {
       this.removedSinceScan++;
       this.departed.add(mesh);
-      this.known.delete(mesh);
+      if (this.knows(mesh)) queuedBy.delete(mesh);
       this.pending.delete(mesh);
       noteShadowReceiver(scene, mesh, false);
       // Only casters own a spatial leaf or generator render-list membership.
@@ -661,11 +662,15 @@ export class SceneShadowController {
   private listed(mesh: AbstractMesh): boolean {
     return !this.departed.has(mesh) || this.scene.meshes.includes(mesh);
   }
+  /** Whether the Scene's mesh was already queued once; a removal forgets it, so one added again is queued again. */
+  private knows(mesh: AbstractMesh): boolean {
+    return queuedBy.get(mesh) === this;
+  }
   private queueUnknownMeshes(): void {
     for (const mesh of this.scene.meshes) {
-      if (this.known.has(mesh)) continue;
+      if (this.knows(mesh)) continue;
       this.departed.delete(mesh);
-      this.known.add(mesh);
+      queuedBy.set(mesh, this);
       this.pending.add(mesh);
     }
     this.knownMeshCount = this.scene.meshes.length;

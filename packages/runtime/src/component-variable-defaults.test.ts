@@ -50,7 +50,8 @@ describe("a component a script adds", () => {
       const read = new Map(adder.getVariable("read") as Array<[string, unknown]>);
       expect([...read].filter(([, value]) => value === undefined).map(([name]) => name)).toEqual([]);
       const editor = defaultComponentAuthoringProperties(classId, overlay ? "2d" : "3d", overlay ? "2d" : "3d");
-      for (const name of names) if (editor[name] !== undefined) expect([name, read.get(name)]).toEqual([name, editor[name]]);
+      // Every layer: stored as an unsigned number, and read as the bitwise nodes give it.
+      for (const name of names) if (editor[name] !== undefined) expect([name, read.get(name)]).toEqual([name, name === "mask" ? -1 : editor[name]]);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally {
       runtime.stop();

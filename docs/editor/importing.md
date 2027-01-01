@@ -10,7 +10,7 @@ Bring images, models, sounds and fonts into your project. Each file becomes one 
 
 The **Importing** window shows each file and how far along it is. Slow conversions, such as HDR panoramas and large models, run in the background so the editor stays responsive. **Cancel** stops the import and removes the assets it already made, so the folder is left as it was.
 
-If some files fail, **Import Partially Completed** lists the errors; the rest are imported. A file that fails leaves none of its assets behind.
+If some files fail, **Import Partially Completed** lists the errors; the rest are imported. When none could be imported, the window is called **Import Failed**. A file that fails leaves none of its assets behind.
 
 ## Assets with scripts
 
