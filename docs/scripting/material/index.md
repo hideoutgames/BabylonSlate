@@ -37,8 +37,8 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Two Sided Sign](two-sided-sign.md) | Returns 1 on the outside of the mesh and -1 on its inside. |
 | [UV](uv.md) | Returns the texture coordinates of the surface, particle quad, text glyph or 2D element being drawn. |
 | [Vertex Color](vertex-color.md) | Returns the vertex color painted on the mesh, including alpha. |
-| [Vertex Normal (Local)](vertex-normal-local.md) | Returns the vertex normal in the mesh's local space, including morph target changes. |
-| [Vertex Position (Local)](vertex-position-local.md) | Returns the vertex position in the mesh's local space, including morph target changes. |
+| [Vertex Normal (Local)](vertex-normal-local.md) | Returns the vertex normal in the component's own space, including morph target changes. |
+| [Vertex Position (Local)](vertex-position-local.md) | Returns the vertex position in the component's own space, in centimetres, including morph target changes. |
 | [View Direction](view-direction.md) | Returns the direction from the surface point toward the camera, scaled to a length of 1. |
 | [Water Surface](water-surface.md) | Returns water data for the current point: wave height, bank distance, depth, time and flow. |
 | [Water Colors](water-colors.md) | Returns the Water asset's colors and opacity, so a Custom Material follows the asset's **Inspector**, and how strongly the scene lights them. |
