@@ -77,6 +77,12 @@ export function stripExecSuccessors(index: GraphIndex, node: GraphNode) {
   return [];
 }
 
+/** Whether a skipped `node` passes execution on through its output `pinId` (`stripExecSuccessors`). */
+export function skippedPassesOn(node: GraphNode, pinId: string): boolean {
+  const outs = node.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out"), passing = outs.filter(isPassthroughExecOut);
+  return (passing.length > 0 ? passing : outs.length === 1 ? outs : []).some((pin) => pin.id === pinId);
+}
+
 /**
  * Exec outputs named by pin id, or by display name when no pin has that id
  * (generic `then`, `ctx.branch` arms). Ids keep a case such as "Default" or a

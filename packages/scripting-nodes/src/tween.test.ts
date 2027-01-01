@@ -36,6 +36,20 @@ describe("Tween compilation", () => {
     expect([cycles(atOnce), cycles(waits)]).toEqual([1, 0]);
   });
 
+  it("warns of a loop that waits only at a node that is skipped: a disabled one, and a Development Only one an export leaves out", () => {
+    const registry = createDefaultNodeRegistry();
+    const warned = (typeId: string, output: string, enabledState: string, more: { nodes?: GraphNode[]; edges?: LogicGraph["edges"] } = {}) => validateGraphs([{ id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "wait", typeId, { enabledState }), node(registry, "log", "debug.log"), ...more.nodes ?? []],
+      edges: more.edges ?? [edge("begin", "execOut", "wait", "execIn"), edge("wait", output, "log", "execIn"), edge("log", "execOut", "wait", "execIn")] }], { assetGuid: "a" }, { registry })
+      .filter((row) => row.code === "exec.cycle").map((row) => row.message.includes("Development Only") ? "in an export" : "everywhere");
+    for (const [typeId, output] of [["tween.actorPosition", "execOut"], ["navigation.moveTo", "onFinished"], ["timers.delay", "execOut"]] as const) {
+      expect([typeId, warned(typeId, output, "enabled"), warned(typeId, output, "disabled"), warned(typeId, output, "developmentOnly")]).toEqual([typeId, [], ["everywhere"], ["in an export"]]);
+    }
+    // A wait that stays, and a Branch, are enough.
+    for (const [typeId, out] of [["timers.delay", "execOut"], ["flow.branch", "true"]] as const) expect(warned("tween.actorPosition", "execOut", "developmentOnly", { nodes: [node(registry, "stays", typeId)], edges: [
+      edge("begin", "execOut", "wait", "execIn"), edge("wait", "execOut", "stays", "execIn"), edge("stays", out, "wait", "execIn")] })).toEqual([]);
+  });
+
   it("gives every Tween an Out that runs at once and then Completed", () => {
     const registry = createDefaultNodeRegistry();
     expect(tweenNodes).toHaveLength(33);
