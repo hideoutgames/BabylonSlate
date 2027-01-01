@@ -4,7 +4,7 @@
  * Material whose Texture loads while the switch is on. Linear filtering blends the checker's cells into greys;
  * nearest leaves only its two colours. Last, a black and white checker as Color and as Data, magnified, where the filter
  * blends its texels, and far finer than the view's pixels, where mip levels do: half the light every way. Finer than
- * the pixels it is drawn as Pixel Art too, from the levels hard texels are given then.
+ * the pixels it is drawn as Pixel Art too, from the levels hard texels are given then, also after a lost context.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -21,6 +21,7 @@ import {
 import { setPixelArtTextures } from "@haptic/render/editor-proofs";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { allowSceneScreenShadows } from "@haptic/render/render-settings";
+import { loseAndRestoreContext } from "./context-restore-proof";
 import { createDefaultMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 
 const WIDTH = 160;
@@ -149,10 +150,22 @@ export async function runNearestTexturesProof(ktx2: number[]) {
       setNearestTextures(engine, filter === "linear");
       textures.set(name, await checkerPng(0, 255));
       const hard = await material(name, colorSpace, 400, filter);
+      const picture = hard.getActiveTextures()[0]!;
       for (const strip of strips) strip.material = hard;
       const drawn = await capture();
       light[name] = drawn.light;
       spread[name] = drawn.high - drawn.low;
+      if (filter === "linear" || colorSpace === "data") continue;
+      // The same after the browser took the graphics context and gave it back.
+      const internal = picture.getInternalTexture()!;
+      await loseAndRestoreContext(engine);
+      for (const deadline = performance.now() + 30_000; !internal.isReady;) {
+        if (performance.now() > deadline) throw new Error("The image did not load again");
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+      const restored = await capture();
+      light[`${name}, restored`] = restored.light;
+      spread[`${name}, restored`] = restored.high - restored.low;
     }
     setPixelArtTextures(engine, scene, false);
     return { off, on, restored, loadedWhileOn, light, spread };

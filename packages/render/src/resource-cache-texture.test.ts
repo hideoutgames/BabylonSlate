@@ -179,6 +179,66 @@ describe("the mip levels Pixel Art gives a texture with hard texels", () => {
       engine.dispose();
     }
   });
+
+  it("come back as they were after a lost context, once the image has: a rebuilt image's are the Engine's means of its numbers", async () => {
+    const engine = textureEngine(), cache = new ResourceCache();
+    completeRawUploads(engine);
+    const checker = new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
+    // A cut-out: one texel of four is there, which the mean of its alpha, 64, would clip.
+    const leaves = new Uint8Array([40, 160, 60, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let read: Uint8Array = checker;
+    const levels: number[][] = [];
+    (engine as unknown as { _gl: object })._gl = {
+      FRAMEBUFFER_COMPLETE: 1, createFramebuffer: () => ({}), deleteFramebuffer() {}, bindFramebuffer() {}, framebufferTexture2D() {}, pixelStorei() {},
+      checkFramebufferStatus: () => 1, readPixels: (...args: unknown[]) => { (args[6] as Uint8Array).set(read); },
+      texImage2D: (_target: number, level: number, ...rest: unknown[]) => { if (level === 1) levels.push([...(rest.at(-1) as Uint8Array)]); },
+    };
+    vi.spyOn(engine, "generateMipmaps").mockImplementation(() => {});
+    const view = {}, other = {};
+    try {
+      const take = async (guid: string, texels: Uint8Array, how: Parameters<typeof materialTextureSampling>[0]) => {
+        const lease = acquireMaterialTexture(cache, guid, engine, packRawRgbaTexture(2, 2, texels), materialTextureSampling(how))!;
+        lease.resource.getInternalTexture()!._hardwareTexture = { underlyingResource: {} } as never;
+        read = texels;
+        await lease.ready;
+        await Promise.resolve();
+        return lease.resource.getInternalTexture()!;
+      };
+      const restore = () => engine.onContextRestoredObservable.notifyObservers(engine);
+      const frame = () => engine.onBeginFrameObservable.notifyObservers(engine);
+      setPixelArtTextures(engine, view, true);
+      const picture = await take("picture", checker, "nearestColor");
+      expect(levels.splice(0)).toEqual([[188, 188, 188, 255]]);
+      // An image is decoded again first, over as many frames as that takes.
+      picture.isReady = false;
+      restore();
+      frame();
+      frame();
+      expect(levels).toEqual([]);
+      picture.isReady = true;
+      frame();
+      expect(levels.splice(0)).toEqual([[188, 188, 188, 255]]);
+      frame();
+      expect(levels).toEqual([]);
+
+      // Raw texels are back at once, and a loss while no view draws Pixel Art is made good when one does again.
+      setPixelArtTextures(engine, view, false);
+      restore();
+      expect(levels).toEqual([]);
+      setPixelArtTextures(engine, other, true);
+      expect(levels.splice(0)).toEqual([[188, 188, 188, 255]]);
+      const cut = await take("leaves", leaves, "nearest");
+      const kept = levels.splice(0);
+      expect(kept).toHaveLength(1);
+      picture.isReady = false;
+      restore();
+      expect([cut.isReady, levels.splice(0)]).toEqual([true, kept]);
+    } finally {
+      setPixelArtTextures(engine, other, false);
+      cache.dispose();
+      engine.dispose();
+    }
+  });
 });
 
 describe("bounded texture preparation ownership", () => {
