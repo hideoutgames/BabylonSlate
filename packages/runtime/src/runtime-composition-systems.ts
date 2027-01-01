@@ -94,6 +94,8 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
     viewActor: () => rt.camera.cameraActor(),
     startViewActor: () => rt.camera.startViewActor(),
+    streamOf: (actor) => rt.streams.actorInstance(actor) ?? null,
+    solidShapes2D: (actor, component) => rt.physics.main.solidShapes2D(actor, component),
   }, nowMs);
 }
 

@@ -1,3 +1,4 @@
+import type { Collision2DGeometry } from "@haptic/assets";
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
 import { multiplyQuatsRaw, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
@@ -569,6 +570,11 @@ export class PhysicsWorldSync {
     if ((this.contactReporting.get(actor.guid) ?? true) === wants) return;
     this.contactReporting.set(actor.guid, wants);
     this.backend.setContactReporting(actor.guid, wants);
+  }
+
+  /** What a Tilemap or a Sprite Collision Collider blocks, in the component's own frame (`SpriteTileColliders.solidShapes`). */
+  solidShapes2D(actor: Actor, component: ActorComponent): Collision2DGeometry[] {
+    return this.colliders.tiles.solidShapes(actor, component);
   }
 
   /**

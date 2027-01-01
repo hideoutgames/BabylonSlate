@@ -1,5 +1,5 @@
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
-import { navMeshRecastConfig } from "./recast-config";
+import { navMeshRecastConfig, type NavMeshRecastConfig } from "./recast-config";
 import { parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings";
 import { NavTileBuilder, tileBorderCells, type BuiltTile } from "./tile-builder";
 import { NavTileDemand, NavTileGrid, type NavTile, type NavTileLimits } from "./tile-grid";
@@ -22,12 +22,14 @@ export type DynamicNavMeshFaultListener = (fault: DynamicNavMeshFault, place: { 
  */
 export class DynamicNavMesh {
   readonly settings: NavMeshActorSettings;
+  readonly config: NavMeshRecastConfig;
   readonly demand = new NavTileDemand();
   /** Tiles built so far. */
   built = 0;
   private readonly grid: NavTileGrid;
   private readonly builder: NavTileBuilder;
   private readonly input = new NavTileInput();
+  private readonly tops: number[] = [];
   /** World units a tile reads beyond its edge. */
   private readonly border: number;
   private readonly backend: NavigationBackend;
@@ -36,32 +38,37 @@ export class DynamicNavMesh {
 
   /** Opens an empty mesh in `backend`, for the settings a NavMesh component stores. */
   constructor(backend: NavigationBackend, properties: Record<string, unknown>, fault: DynamicNavMeshFaultListener) {
-    const { tileCells, maxTiles, maxPolysPerTile } = DYNAMIC_NAVMESH;
+    const { tileCells, firstCell, maxTiles, maxPolysPerTile } = DYNAMIC_NAVMESH;
     this.backend = backend;
     this.fault = fault;
     this.settings = parseNavMeshActorSettings(properties);
-    const config = navMeshRecastConfig(this.settings);
-    const side = tileCells * config.cs;
-    backend.openTiles({ plane: this.settings.plane, side, maxTiles, maxPolys: maxPolysPerTile, walkableHeight: config.walkableHeight * config.ch });
-    this.builder = new NavTileBuilder(config, tileCells, maxPolysPerTile);
+    const config = this.config = navMeshRecastConfig(this.settings);
+    const side = tileCells * config.cs, start = firstCell * config.cs;
+    backend.openTiles({ plane: this.settings.plane, start, side, maxTiles, maxPolys: maxPolysPerTile, walkableHeight: config.walkableHeight * config.ch });
+    this.builder = new NavTileBuilder(config, start, tileCells, maxPolysPerTile);
     this.border = tileBorderCells(config) * config.cs;
-    this.grid = new NavTileGrid(side, this.border, maxTiles, tileLimits(this.settings));
+    this.grid = new NavTileGrid(start, side, this.border, maxTiles, tileLimits(this.settings), (tile) => backend.putTile(tile.x, tile.z, null));
   }
 
-  /** Tiles that wait to be built; at 0 a tick has nothing to do. */
+  /** Tiles that wait to be built. */
   get waiting(): number { return this.grid.waiting; }
-  /** Tiles that were never built. */
-  get unbuilt(): number { return this.grid.unbuilt; }
+  /** Each tick has a tile to build; else one is only wanted as someone moves, in a level larger than the mesh. */
+  get building(): boolean { return this.grid.building; }
+  /** All of the level's ground is built: a tick has nothing to do, wherever anyone goes. */
+  get settled(): boolean { return this.grid.settled; }
 
   /** Whether ground may still appear within `reach` of a place (Recast's space), because a tile there was never built. */
   unknownNear(x: number, z: number, reach: number): boolean {
     return this.grid.unknownNear(x, z, reach);
   }
 
+  /** Whether a route between two places may still appear, because a tile near the straight way was never built. */
+  routeUnknown(from: { x: number; z: number }, to: { x: number; z: number }): boolean {
+    return this.grid.unknownAlong(from.x, from.z, to.x, to.z, DYNAMIC_NAVMESH.routeRings);
+  }
+
   add(source: NavTileSource): void {
-    if (!this.withinHeights(source)) return;
-    this.grid.add(source, this.demand.playerX, this.demand.playerZ);
-    if (this.grid.overflowed) this.report("tiles", null);
+    if (this.withinHeights(source)) this.grid.add(source);
   }
 
   remove(source: NavTileSource): void {
@@ -78,16 +85,17 @@ export class DynamicNavMesh {
   build(count: number = DYNAMIC_NAVMESH.tilesPerTick): number {
     let done = 0;
     for (; done < count; done++) {
-      const tile = this.grid.next(this.demand, DYNAMIC_NAVMESH.startRings);
+      const tile = this.grid.next(this.demand, DYNAMIC_NAVMESH.startRings, DYNAMIC_NAVMESH.routeRings);
       if (!tile) break;
       this.buildTile(tile);
     }
+    if (this.grid.full) this.report("tiles", null);
     return done;
   }
 
   /** Builds one waiting tile under or around the places of `demand.near`; false when all of those are built. */
   buildNear(): boolean {
-    const tile = this.grid.waiting > 0 ? this.grid.nearest(this.demand.near, DYNAMIC_NAVMESH.startRings) : null;
+    const tile = this.grid.settled ? null : this.grid.nearest(this.demand, DYNAMIC_NAVMESH.startRings);
     if (tile) this.buildTile(tile);
     return tile !== null;
   }
@@ -108,14 +116,26 @@ export class DynamicNavMesh {
   }
 
   private dataOf(tile: NavTile): BuiltTile {
-    const { input, border } = this, { side } = this.grid;
+    const { input, border } = this, { start, side } = this.grid;
+    const minX = start + tile.x * side - border, minZ = start + tile.z * side - border, maxX = minX + side + 2 * border, maxZ = minZ + side + 2 * border;
     input.clear();
     let low = Infinity, high = -Infinity;
-    for (let index = 0; index < tile.sources.length; index++) {
-      const source = tile.sources[index]!;
+    const tops = this.tops;
+    tops.length = 0;
+    this.grid.eachSource(tile, (source) => {
+      source.write(input, minX, minZ, maxX, maxZ);
+      if (source.volume) return;
       if (source.minY < low) low = source.minY;
       if (source.maxY > high) high = source.maxY;
-      source.write(input, tile.x * side - border, tile.z * side - border, (tile.x + 1) * side + border, (tile.z + 1) * side + border);
+      tops.push(source.maxY);
+    });
+    // Recast counts heights in 13 bits. Of a taller tile (a floor that is a kilometres deep block) it gets the part
+    // around the middle one of its tops.
+    const most = MAX_HEIGHT_CELLS * this.config.ch;
+    if (high - low > most) {
+      const middle = tops.sort((a, b) => a - b)[(tops.length - 1) >> 1]!;
+      low = Math.max(low, middle - most / 2);
+      high = low + most;
     }
     return this.builder.build(input, tile.x, tile.z, low, high);
   }
@@ -123,14 +143,17 @@ export class DynamicNavMesh {
   private report(fault: DynamicNavMeshFault, tile: NavTile | null, reason?: string): void {
     if (this.faults.has(fault)) return;
     this.faults.add(fault);
-    const { side } = this.grid;
-    this.fault(fault, tile && { x: (tile.x + 0.5) * side, z: (tile.z + 0.5) * side }, reason);
+    const { start, side } = this.grid;
+    this.fault(fault, tile && { x: start + (tile.x + 0.5) * side, z: start + (tile.z + 0.5) * side }, reason);
   }
 
   dispose(): void {
     this.builder.dispose();
   }
 }
+
+/** Cell heights a tile spans at most, a little under Recast's limit of 8191. */
+const MAX_HEIGHT_CELLS = 8000;
 
 /** Bounds on the ground plane, in Recast's space; null without them. */
 function tileLimits({ plane, bakeBoundsEnabled, bakeBoundsMin: a, bakeBoundsMax: b }: NavMeshActorSettings): NavTileLimits | null {

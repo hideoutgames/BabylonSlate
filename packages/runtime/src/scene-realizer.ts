@@ -310,7 +310,7 @@ export class SceneRealizer implements RuntimeSubsystem {
           this.host.physics().installScene(backend, () => this.checkRealization(work));
         }
         if (initializeNavigation) {
-          await waitForSceneWork(this.host.navigation().initialize(work.guid), work.controller.signal);
+          await waitForSceneWork(this.host.navigation().initialize(work.guid, work.scene, (expire) => this.host.loadingDeadline(expire)), work.controller.signal);
         }
         this.prepareSceneBackends(work);
         await runSceneRealizationWork(steps, work.controller.signal, this.host.cooperativeLoading() ?? {});

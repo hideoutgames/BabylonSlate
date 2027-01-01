@@ -8,7 +8,8 @@ import { createNavigationBackend, initNavigation } from "./recast-backend";
 import { navMeshRecastConfig } from "./recast-config";
 import { NavTileBuilder, tileBorderCells } from "./tile-builder";
 import { NavTileInput, type NavTileSource } from "./tile-input";
-import { NavHeightSource, NavTriangleSource } from "./tile-sources";
+import { NavMeshSource, NavTriangleIndex } from "./tile-model";
+import { NavHeightSource, NavTriangleSource, NavVolumeSource } from "./tile-sources";
 import { DEFAULT_NAV_MESH_SETTINGS, type NavigationBackend, type NavPoint } from "./types";
 
 /** A flat floor in centimetres, facing up. */
@@ -27,7 +28,8 @@ function dynamic(properties: Record<string, unknown> = {}) {
   open.push({ nav, mesh });
   return { nav, mesh, faults };
 }
-beforeAll(() => initNavigation());
+// The places below count tiles from the origin.
+beforeAll(() => { (DYNAMIC_NAVMESH as { firstCell: number }).firstCell = 0; return initNavigation(); });
 afterEach(async () => {
   for (const { nav, mesh } of open.splice(0)) { mesh.dispose(); nav.dispose(); }
   // The last backend that lets go unloads Recast.
@@ -63,7 +65,7 @@ describe("a tile", () => {
   }
 
   it("is byte for byte the one Recast's own generator makes, one after the other from the same buffers", () => {
-    const builder = new NavTileBuilder(config, 32, 512), input = new NavTileInput(), border = tileBorderCells(config) * 20;
+    const builder = new NavTileBuilder(config, 0, 32, 512), input = new NavTileInput(), border = tileBorderCells(config) * 20;
     const sources = parts.map(({ positions, indices }) => new NavTriangleSource(positions, indices));
     let walkable = 0;
     for (let z = -2; z <= 1; z++) for (let x = -2; x <= 1; x++) {
@@ -221,11 +223,26 @@ describe("DynamicNavMesh", () => {
     expect([mesh.waiting, faults, nav.closestPoint(at(450, 450))]).toEqual([0, ["failed 320, 320"], null]);
   });
 
-  it("says once when the level has more tiles than the mesh holds", () => {
-    const { mesh, faults } = dynamic();
-    mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
-    mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
-    expect([mesh.waiting, faults]).toEqual([DYNAMIC_NAVMESH.maxTiles, ["tiles"]]);
+  it("says once when the level has more tiles than the mesh holds, and keeps the ground near the player", () => {
+    (DYNAMIC_NAVMESH as { maxTiles: number }).maxTiles = 64;
+    try {
+      const { nav, mesh, faults } = dynamic();
+      mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
+      mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
+      mesh.demand.playerX = 30_000;
+      mesh.build(200);
+      expect([faults, nav.closestPoint(at(30_000, 0)) === null, nav.closestPoint(at(0, 0))]).toEqual([["tiles"], false, null]);
+      mesh.demand.playerX = 0;
+      mesh.build(200);
+      expect([faults, nav.closestPoint(at(30_000, 0)), nav.closestPoint(at(0, 0)) === null]).toEqual([["tiles"], null, false]);
+    } finally { (DYNAMIC_NAVMESH as { maxTiles: number }).maxTiles = 8192; }
+  });
+
+  it("finds the ground on top of a floor that is kilometres deep, past what Recast can count", () => {
+    const { nav, mesh } = dynamic(), { positions, indices } = solidBlockerMesh({ kind: "box", pose: at(0, 0, -500_000), size: { x: 2000, y: 1_000_000, z: 2000 } });
+    mesh.add(new NavTriangleSource(positions, indices));
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(300, 300))).toMatchObject({ x: 300, z: 300 });
   });
 
   it("asks each source once for each of its tiles, whatever the level's size", () => {
@@ -279,5 +296,93 @@ describe("NavHeightSource", () => {
       expect(Math.abs(ground!.y - y!), name).toBeLessThan(40);
       expect(nav.findPath(at(-1500, -2500, 300), at(3500, 1500, 300)).length, name).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("NavMeshSource", () => {
+  /** A bumpy plate of 2 x 60 x 60 triangles, 30 m wide, in its own space. */
+  const SIDE = 61, plate = () => {
+    const positions = new Float32Array(SIDE * SIDE * 3), indices: number[] = [];
+    for (let z = 0; z < SIDE; z++) for (let x = 0; x < SIDE; x++) positions.set([x * 50 - 1500, 30 * Math.sin(x / 4) * Math.cos(z / 5), z * 50 - 1500], (z * SIDE + x) * 3);
+    for (let z = 0; z + 1 < SIDE; z++) for (let x = 0; x + 1 < SIDE; x++) { const a = z * SIDE + x; indices.push(a, a + SIDE, a + 1, a + 1, a + SIDE, a + SIDE + 1); }
+    return { positions, indices: new Uint16Array(indices) };
+  };
+  const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)];
+  /** Turned about Y, mirrored in X, and moved. */
+  const world = [-cos, 0, sin, 0, 1, 0, sin, 0, cos, 700, 100, -400];
+  const local = (() => {
+    // A turn with a mirror is its own transpose's inverse.
+    const t = [world[0]!, world[3]!, world[6]!, world[1]!, world[4]!, world[7]!, world[2]!, world[5]!, world[8]!];
+    return [...t, ...[0, 1, 2].map((axis) => -(700 * t[axis]! + 100 * t[3 + axis]! - 400 * t[6 + axis]!))];
+  })();
+
+  it("keeps every triangle once, in cells whose boxes hold them", () => {
+    const { positions, indices } = plate(), index = new NavTriangleIndex(positions, indices);
+    const triples = (list: ArrayLike<number>) => Array.from({ length: list.length / 3 }, (_, n) => `${list[n * 3]},${list[n * 3 + 1]},${list[n * 3 + 2]}`).sort();
+    expect(triples(index.indices)).toEqual(triples(indices));
+    expect(index.starts.length).toBeGreaterThan(50);
+    for (let cell = 0; cell + 1 < index.starts.length; cell++) for (let corner = index.starts[cell]! * 3; corner < index.starts[cell + 1]! * 3; corner++) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = positions[index.indices[corner]! * 3 + axis]!;
+        expect(value >= index.bounds[cell * 6 + axis]! && value <= index.bounds[cell * 6 + 3 + axis]!).toBe(true);
+      }
+    }
+  });
+
+  it("gives a tile its own triangles, whatever the mesh's size, and the ground all of them would give", () => {
+    const { positions, indices } = plate(), index = new NavTriangleIndex(positions, indices), source = new NavMeshSource(index, world, local);
+    const input = new NavTileInput();
+    source.write(input, 580, -760, 1460, 120);
+    // 8.8 m squared of 50 cm cells is 620 triangles, and some over the edge.
+    expect(input.triangleCount).toBeGreaterThan(600);
+    expect(input.triangleCount).toBeLessThan(800);
+    const placed = new Float32Array(positions.length), turned: number[] = [];
+    for (let i = 0; i < positions.length; i += 3) for (let axis = 0; axis < 3; axis++) placed[i + axis] = positions[i]! * world[axis]! + positions[i + 1]! * world[3 + axis]! + positions[i + 2]! * world[6 + axis]! + world[9 + axis]!;
+    for (let i = 0; i < indices.length; i += 3) turned.push(indices[i]!, indices[i + 2]!, indices[i + 1]!);
+    const a = dynamic(), b = dynamic();
+    a.mesh.add(source);
+    b.mesh.add(new NavTriangleSource(placed, turned));
+    a.mesh.build(Infinity);
+    b.mesh.build(Infinity);
+    for (const [x, z] of [[700, -400], [-300, 300], [1500, 400], [200, -1500]] as const) expect(a.nav.closestPoint(at(x, z, 100)), `${x}, ${z}`).toEqual(b.nav.closestPoint(at(x, z, 100)));
+  });
+});
+
+describe("NavVolumeSource", () => {
+  const config = navMeshRecastConfig(DEFAULT_NAV_MESH_SETTINGS);
+  const wall = (area: number, cost: number, z: number, length: number) =>
+    new NavVolumeSource(solidBlockerMesh({ kind: "box", pose: at(1000, z, 50), size: { x: 200, y: 100, z: length } }).positions, config, area, cost);
+
+  it("closes the ground inside it, agents' radius clear, and opens it again", () => {
+    const { nav, mesh } = dynamic(), closed = wall(0, 0, 500, 600);
+    mesh.add(floor(0, 0, 2000, 1000));
+    mesh.add(closed);
+    mesh.build(Infinity);
+    // No top to walk on either.
+    expect(Math.abs(nav.closestPoint(at(1000, 500))!.x - 1000)).toBeGreaterThanOrEqual(140);
+    expect(Math.max(...nav.findPath(at(200, 500), at(1800, 500)).map((point) => Math.abs(point.z - 500)))).toBeGreaterThan(300);
+    mesh.remove(closed);
+    mesh.build(Infinity);
+    expect(nav.findPath(at(200, 500), at(1800, 500))).toHaveLength(2);
+  });
+
+  it("has agents go round dear ground, and through it where a wall leaves no other way", () => {
+    const { nav, mesh } = dynamic();
+    mesh.add(floor(0, 0, 2000, 1000));
+    mesh.add(wall(nav.tileCostArea(20), 20, 400, 700));
+    mesh.build(Infinity);
+    const aside = () => Math.max(...nav.findPath(at(200, 400), at(1800, 400)).map((point) => point.z));
+    expect(aside()).toBeGreaterThan(740);
+    mesh.add(wall(0, 0, 900, 400));
+    mesh.build(Infinity);
+    expect(nav.findPath(at(200, 400), at(1800, 400)).length).toBeGreaterThan(1);
+    expect(aside()).toBeLessThan(740);
+  });
+
+  it("gives a price the same area each time, and the nearest one once Detour has no more", () => {
+    const { nav } = dynamic();
+    const areas = Array.from({ length: 62 }, (_, n) => nav.tileCostArea(n + 2));
+    expect(new Set(areas).size).toBe(62);
+    expect([nav.tileCostArea(5), nav.tileCostArea(5.2), nav.tileCostArea(900)]).toEqual([areas[3], areas[3], areas[61]]);
   });
 });

@@ -4,12 +4,15 @@
 export { DynamicNavMesh, type DynamicNavMeshFaultListener } from "./dynamic-navmesh";
 export { DYNAMIC_NAVMESH } from "./dynamic-tuning";
 export {
+  blockerSolid,
   colliderLocalSolid,
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
+  recastWallsFromXyChains,
   solidBlockerMesh,
   xyBoundsFromActors,
   type NavColliderShape,
 } from "./blockers";
-export { NavHeightSource, NavTriangleSource, type NavHeightGrid } from "./tile-sources";
+export { NavHeightSource, NavTriangleSource, NavVolumeSource, type NavHeightGrid } from "./tile-sources";
+export { mirrors, NavMeshSource, NavTriangleIndex } from "./tile-model";
 export type { NavTileSource } from "./tile-input";

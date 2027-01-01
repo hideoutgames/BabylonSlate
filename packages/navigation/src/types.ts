@@ -30,9 +30,11 @@ export type NavMeshType = "static" | "dynamicObstacles" | "dynamic";
 /** One built tile in Recast's memory, which `NavigationBackend.putTile` takes over. */
 export type NavTileData = UnsignedCharArray["raw"];
 
-/** An empty mesh whose square tiles come one by one, counted from the world's origin in Recast's space. */
+/** An empty mesh whose square tiles come one by one, in Recast's space. */
 export type NavTileLayout = {
   plane: NavMeshPlane;
+  /** Where tile 0 starts on both axes. */
+  start: number;
   /** A tile's side in world units. */
   side: number;
   maxTiles: number;
@@ -85,6 +87,11 @@ export type NavigationBackend = {
   openTiles(layout: NavTileLayout): void;
   /** Puts a built tile in the place of the one at `x`, `z`, or takes that away; agents on it walk on. Takes over `data`. */
   putTile(x: number, z: number, data: NavTileData | null): void;
+  /**
+   * The area whose ground costs `cost` to cross, for the tiles of a Dynamic NavMesh. Detour has 62 of them: further
+   * prices take the nearest one there is.
+   */
+  tileCostArea(cost: number): number;
   /** Straight path from start to goal; empty when the goal cannot be reached. */
   findPath(from: NavPoint, to: NavPoint): NavPoint[];
   closestPoint(point: NavPoint): NavPoint | null;

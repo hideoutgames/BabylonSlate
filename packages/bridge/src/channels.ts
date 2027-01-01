@@ -492,6 +492,15 @@ export type ControlMessage =
       unavailable?: string[];
     }
   | {
+      /**
+       * Host answer to `requestModelTriangles`: the Model's rest-pose triangles, which the host transfers, so they must be a
+       * private copy. Null when it has none it can read.
+       */
+      type: "loadModelTriangles";
+      assetGuid: string;
+      mesh: CollisionTriangleMesh | null;
+    }
+  | {
       type: "loadNavMesh";
       /**
        * The Play scene's baked navmesh. A host may transfer it, so it must be a private
@@ -1165,6 +1174,8 @@ export type CommandMessage =
   | { type: "requestText2DGlyphs"; requests: import("@haptic/core").Text2DGlyphRequest[] }
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
+  /** A Dynamic NavMesh counts the Model as ground; the host answers with `loadModelTriangles`. Asked once while it is in use. */
+  | { type: "requestModelTriangles"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
   | {
       /** The streamed Scene's first tick after its Begin Play ended, behind that tick's pose and commands: its actors may show. */

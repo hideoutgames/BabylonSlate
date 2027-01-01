@@ -312,6 +312,19 @@ export class SpriteTileColliders {
   }
 
   /**
+   * The shapes that block physics of a Tilemap, or of a Sprite Collision Collider's Sprite, in the component's own frame:
+   * a 2D Dynamic NavMesh walks around them.
+   */
+  solidShapes(actor: Actor, component: ActorComponent): Collision2DGeometry[] {
+    if (component.classId === "TilemapComponent") {
+      const tilemap = componentTilemap(component, componentAssetGuid(component), this.tilemaps), ppu = this.unitPixels();
+      return tilemap ? tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu).map(({ geometry }) => geometry) : [];
+    }
+    const sprite = ownComponent(actor, "SpriteComponent"), shown = sprite ? this.shownSprite(actor, sprite) : null;
+    return shown ? collision2DPhysicsGeometry(shown.collision, shown.frame) : [];
+  }
+
+  /**
    * The actor's 2D light shadow casters, in its own frame before its world scale (the renderer applies its world
    * pose): each solid Collider's outline that blocks light, the light shapes of its Sprite's current frame and of
    * its Tilemaps' Blocks Light layers. A Sprite's Light Only shapes cast on their own; its Physics and Light shapes

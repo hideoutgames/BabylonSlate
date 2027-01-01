@@ -348,9 +348,9 @@ class RecastNavigationBackend implements NavigationBackend {
     this.headroom = this.plane === "xz" ? bakedWalkableHeight(this.navMesh!) : 0;
   }
 
-  openTiles({ plane, side, maxTiles, maxPolys, walkableHeight }: NavTileLayout): void {
+  openTiles({ plane, start, side, maxTiles, maxPolys, walkableHeight }: NavTileLayout): void {
     const navMesh = new NavMesh();
-    const params = NavMeshParams.create({ orig: { x: 0, y: 0, z: 0 }, tileWidth: side, tileHeight: side, maxTiles, maxPolys });
+    const params = NavMeshParams.create({ orig: { x: start, y: 0, z: start }, tileWidth: side, tileHeight: side, maxTiles, maxPolys });
     const opened = navMesh.initTiled(params);
     Raw.destroy(params.raw);
     if (!opened) {
@@ -379,6 +379,21 @@ class RecastNavigationBackend implements NavigationBackend {
       if (!added) throw new Error("Recast could not add a tile to the navmesh.");
     }
     this.meshRevision += 1;
+  }
+
+  tileCostArea(cost: number): number {
+    const known = this.costAreas.get(cost);
+    if (known) return known;
+    if (this.costAreas.size >= MAX_COST_AREAS) {
+      let nearest = 1, distance = Infinity;
+      for (const [price, area] of this.costAreas) if (Math.abs(price - cost) < distance) [nearest, distance] = [area, Math.abs(price - cost)];
+      return nearest;
+    }
+    const area = this.costAreas.size + 1;
+    this.costAreas.set(cost, area);
+    this.query?.defaultFilter.setAreaCost(area, cost);
+    this.crowd?.getFilter(0)?.setAreaCost(area, cost);
+    return area;
   }
 
   /** Makes `loaded` the live navmesh, with a query and an empty crowd of its own. */

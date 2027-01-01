@@ -1,3 +1,6 @@
+/** An upright piece of a volume that closes ground, or prices it: `outline` (flat x, y, z) from `bottom` to `top`. */
+export interface NavTileMark { outline: Float32Array; bottom: number; top: number; area: number; rank: number }
+
 /**
  * The triangles of the tile that is being built, in Recast's space and winding (counter-clockwise from above is
  * ground). One is kept and written over for every tile: it grows to the largest tile and then allocates nothing.
@@ -7,8 +10,11 @@ export class NavTileInput {
   indices = new Int32Array(3 * 256);
   vertexCount = 0;
   triangleCount = 0;
+  /** Volumes in the tile, in no order: the one with the highest `rank` keeps ground that two share. */
+  readonly marks: NavTileMark[] = [];
 
   clear(): void {
+    this.marks.length = 0;
     this.vertexCount = 0;
     this.triangleCount = 0;
   }
@@ -39,4 +45,8 @@ export interface NavTileSource {
   readonly maxZ: number;
   /** Writes at least the triangles that reach into the given rectangle; a few beside it do no harm. */
   write(input: NavTileInput, minX: number, minZ: number, maxX: number, maxZ: number): void;
+  /** Whether `other` gives every tile the same, so that it may stand in this one's place with nothing built again. */
+  same(other: NavTileSource): boolean;
+  /** It marks ground and is none, so its height is not the level's. */
+  readonly volume?: true;
 }
