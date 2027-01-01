@@ -28,7 +28,7 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
   "enter() { open++; around?.enter(); }, " +
   "exit() { open--; try { settled(); } finally { around?.exit(); } }, " +
   "fail(error) { if (ctx.$chainEndsAlone?.(error, run)) return; failed ??= { error }; around?.fail(error); }, " +
-  "leave(how) { const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } left ??= how; if (typeof how !== \"object\") return; if (around) around.leave(how); else answer?.(how.value); }, " +
+  "leave(how) { const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } if (typeof how === \"object\") { if (around) around.leave(how); else answer?.(how.value); } left ??= how; }, " +
   "start(it) { group.enter(); let now = true, ended; " +
   "__latent(ctx, it, undefined, run).then((how) => { if (now) ended = { how }; else over(() => end(how)); }, " +
   "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
