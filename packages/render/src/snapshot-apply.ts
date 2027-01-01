@@ -197,6 +197,7 @@ export function retirePlaySlot(
   binding.meshAssetGuids.delete(slotId);
   binding.meshParts.delete(slotId);
   binding.meshSorting.delete(slotId);
+  binding.staticPoses?.delete(slotId);
   binding.primaryComponentIds.delete(slotId);
   binding.overlayStyles.delete(slotId);
   binding.spriteLooks.delete(slotId);
@@ -441,6 +442,7 @@ export function applySnapshotToScene(
     const mesh = binding.snapshotMeshes[i];
     if (!mesh) continue;
     writeActorTransform(mesh, actor);
+    if (binding.staticActors) noteStaticPose(binding, binding.staticActors, actor);
     const visible = (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE;
     const fogVolumes = hasFogVolumes ? binding.fogVolumes.get(actor.slotId) : undefined;
     if (fogVolumes) setFogVolumesVisible(scene, fogVolumes.actorId, visible);
@@ -608,6 +610,7 @@ export function disposeSnapshotBinding(binding: SnapshotSceneBinding): void {
   binding.occluders2D.clear();
   for (const camera of binding.cameras.values()) camera.dispose();
   binding.meshes.clear();
+  binding.staticPoses?.clear();
   binding.liveSlots.clear();
   binding.liveSlotPasses?.clear();
   binding.overlaySlots?.clear();
@@ -679,6 +682,26 @@ function holdsActorTransform(mesh: Mesh, actor: ActorSlot): boolean {
     && rotation.w === actor.rotation.w
     && mesh.isSynchronized()
     && mesh.isWorldMatrixFrozen === shouldFreezeStaticWorldMatrix(mesh);
+}
+
+/**
+ * Keeps where a static actor's first row placed it, and that a later row moved it: a Mirror that draws only the actors
+ * that move draws it from then on, whenever it is first looked at.
+ */
+function noteStaticPose(binding: SnapshotSceneBinding, statics: ReadonlySet<string>, actor: ActorSlot): void {
+  const poses = binding.staticPoses ??= new Map();
+  const rest = poses.get(actor.slotId);
+  if (rest === null) return;
+  const { position, rotation, scale } = actor;
+  if (rest) {
+    if (rest[0] !== position.x || rest[1] !== position.y || rest[2] !== position.z || rest[3] !== rotation.x || rest[4] !== rotation.y ||
+      rest[5] !== rotation.z || rest[6] !== rotation.w || rest[7] !== scale.x || rest[8] !== scale.y || rest[9] !== scale.z) poses.set(actor.slotId, null);
+    return;
+  }
+  const guid = binding.meshSorting.get(actor.slotId)?.actorGuid;
+  if (!guid) return;
+  poses.set(actor.slotId, statics.has(guid)
+    ? Float32Array.of(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z) : null);
 }
 
 function writeActorTransform(mesh: Mesh, actor: ActorSlot): void {
