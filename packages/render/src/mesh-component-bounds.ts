@@ -15,6 +15,13 @@ const ofModel = new WeakMap<readonly ModelPart[], MeasuredBounds>();
 /** With the revision of the vertices they were measured at. */
 const ofShape = new WeakMap<Geometry, { revision: number; bounds: MeasuredBounds }>();
 
+/** Of a geometry whose last vertices only hide something, how many of its first make up the object. */
+const ownVertices = new WeakMap<Geometry, number>();
+/** Leaves every vertex of `geometry` from `count` on out of what a Material reads of the object: a Landscape's skirts. */
+export function setOwnVertexCount(geometry: Geometry, count: number): void {
+  ownVertices.set(geometry, count);
+}
+
 /**
  * The bounds of the component `mesh` belongs to: of its whole model, with every mesh of its file as it rests, or of the
  * shape it is. Measured from the vertices the first time a Material asks. A shape is measured again once its vertices are
@@ -75,8 +82,8 @@ class MeasuredBounds implements ComponentBounds {
 const lowest = new Vector3(), highest = new Vector3(), place = new Vector3();
 function eachVertex(parts: readonly ModelPart[], visit: (place: Vector3) => void): void {
   for (const { geometry, file } of parts) {
-    const positions = geometry.getVerticesData("position");
-    for (let at = 0; positions && at + 2 < positions.length; at += 3) {
+    const positions = geometry.getVerticesData("position"), end = Math.min(positions?.length ?? 0, (ownVertices.get(geometry) ?? Infinity) * 3);
+    for (let at = 0; positions && at + 2 < end; at += 3) {
       Vector3.TransformCoordinatesFromFloatsToRef(positions[at]!, positions[at + 1]!, positions[at + 2]!, file, place);
       visit(place);
     }
