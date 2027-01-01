@@ -44,9 +44,11 @@ describe("Tween", () => {
       ["holds Completed back for nothing that Out waits for, and the other way round", ["begin first:started d1 A d4 C", "first:Completed B d2b D"], ["1 A", "3 B", "4 D", "5 C"]],
       ["ends a loop's pass once both outputs are over", ["begin loop2", "loop2:loopBody first:started A", "loop2:completed DONE", "first:Completed B"], ["0 A", "3 B A", "6 B DONE"]],
       ["leaves the loop for a Break after Out once Completed has run", ["begin loop2", "loop2:loopBody first:started A break", "loop2:completed DONE", "first:Completed B"], ["0 A", "3 B DONE"]],
+      // N is on the way to the Sequence by Out alone: its output 0 goes back there once output 1 has run. By Completed N comes after it.
+      ["keeps its two ways apart where they lead to one node", ["begin first:started N once A seq", "first:Completed A", "seq:0 N", "seq:1 B"], ["0 N A B N", "3 A N B"]],
       ["starts again from a wire back to it", ["begin first:started A", "first:Completed B first"], ["0 A", "3 B A", "6 B A"]],
     ] as const)("%s", async (_title, lines, expected) => {
-      const run = await ticks([main(lines, [tween("first", 3)])], 7, compile);
+      const run = await ticks([main(lines, [tween("first", 3)], [node("once", "flow.doOnce")])], 7, compile);
       expect([run.lines, run.problems]).toEqual([expected, []]);
     });
 
