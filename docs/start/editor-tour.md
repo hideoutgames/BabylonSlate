@@ -38,6 +38,7 @@ A scene opens with these windows:
 | --- | --- |
 | Viewport | The 3D or 2D view of the scene. Select, move and frame actors here. |
 | Outliner | Every actor in the scene, in folders and parent–child order. |
+| Assets | The Models, Actor Classes and Prefabs you can drag into the scene, below the **Outliner** ([Actors](../scenes/actors.md)). |
 | Inspector | Settings for the selected actor and its components. |
 | Output Log | Messages from the editor and from Play. **Clear** empties it. |
 | Compiler Results | Errors and warnings from [compiling](../scripting/index.md#compile-and-play) graphs. While there are none it shows only its tab; new ones open it, in front of a window that covers it, after you finish a drag that is under way. When the last one is fixed it closes again, unless you have used the window in the meantime. |
