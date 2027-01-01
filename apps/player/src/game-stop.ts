@@ -1,3 +1,5 @@
+import { PREVIEW_CONSOLE_REQUEST_MESSAGE } from "@haptic/exporter";
+
 /** The stop of the page's game: what a Preview host's Stop and Quit Game call, and what tells them when the game is over. */
 export interface GameStop {
   /** A game runs, which `stop` ends. */
@@ -27,4 +29,21 @@ export function createGameStop(report: (error: unknown) => void): GameStop {
       await gameEnded;
     },
   };
+}
+
+/**
+ * Hears the editor of a Preview Build for as long as the page stays. Once the game has `ended`, only what the editor's
+ * console asks is received, which answers that the game stopped: the editor's Stop waits for an answer. Everything else
+ * is for a game that runs.
+ */
+export function hearPreviewHost(
+  page: Pick<EventTarget, "addEventListener">,
+  host: { isHost: (event: MessageEvent) => boolean; ended: () => boolean; receive: (event: MessageEvent) => void },
+): void {
+  page.addEventListener("message", (event) => {
+    const message = event as MessageEvent<{ type?: unknown } | null>;
+    if (!host.isHost(message)) return;
+    if (host.ended() && message.data?.type !== PREVIEW_CONSOLE_REQUEST_MESSAGE) return;
+    host.receive(message);
+  });
 }

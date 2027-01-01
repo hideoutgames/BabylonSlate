@@ -34,7 +34,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 - Choosing the Input Action renames the node to **Event** and the asset's name. With no Input Action chosen and nothing wired into **Input Binding**, the event never runs, and **Compiler Results** shows a warning.
 - Each output runs on its own: a [Delay](delay.md) after **Started** never holds back **Held** or **Released**.
 - Only in event graphs of classes that support [**Event Tick**](event-tick.md), not in functions or Animation Graphs.
-- None of the outputs run while [**Set Game Paused**](set-game-paused.md) pauses the game for this object. An action let go during the pause runs no **Released** afterwards, and one pressed during it and still held afterwards runs **Held** without **Started**. If something you start in **Started** must stop, read [Is Input Action Held](is-input-action-held.md) each tick instead.
+- An action held as [**Set Game Paused**](set-game-paused.md) pauses the game for this object runs **Released** then, and none of the outputs run during the pause. One still held when the game resumes, pressed before the pause or during it, runs nothing until it is let go and pressed again.
 - A tap that starts and ends between two ticks runs both **Started** and **Released**.
 - To read whether the action is held from another event or a function, use [Is Input Action Held](is-input-action-held.md).
 - In a [Code](../code.md) class, `Engine.Input.bindAction` runs handlers at the same moments ([Input in code](../code.md#input-in-code)).

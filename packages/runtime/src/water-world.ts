@@ -135,11 +135,11 @@ class WaterState {
       const sample = this.blend.neighbours(index).length
         ? sampleWaterBlend(this.blend, index, position, this.time, !actorId, this.candidate)
         : sampleWaterSurface(water.definition, water.body, position, this.time, water.transform, water.frame ??= waterSurfaceFrame(water.transform), this.candidate);
-      // Removal volumes and terrain above the surface take the water away, for queries and buoyancy alike.
+      // Removal volumes round the position and terrain above the surface take the water away, for queries and buoyancy alike.
       if (sample.found) {
         const surface = this.surfacePoint;
         surface.x = position.x; surface.y = sample.height; surface.z = position.z;
-        if (waterCutAt(this.cutters, surface)) continue;
+        if (waterCutAt(this.cutters, surface, position)) continue;
       }
       if (sample.found && (!result.found || sample.height > result.height)) {
         const { normal, velocity } = sample;

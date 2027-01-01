@@ -37,7 +37,7 @@ For a partial ragdoll, add the exact names of bones that form one connected chai
 - One enabled Ragdoll per actor. Actor scale must be positive.
 - An enabled ragdoll starts once its Model has loaded; until then the actor keeps its ordinary collision.
 - **Status** reads `disabled`, `pending` until the pose is captured, `active` while the bones simulate, or `failed`. Read it with **Get Variable**.
-- While active, the bones replace the actor's ordinary collision. The actor follows the root bone, so its camera and attached actors stay with the body.
+- While active, the bones replace the actor's ordinary collision, and [Set Actor Enable Collision](../scripting/class/set-actor-enable-collision.md) turns theirs off and on: without it the limp body falls through the floor. The actor follows the root bone, so its camera and attached actors stay with the body.
 - Turning the actor while it is limp leaves the body as it lies. Moving it, as with Set Actor Location, ends the ragdoll there; while Enabled is on it starts again from the pose at the new place.
 - Root motion does not move the actor while the ragdoll is active.
 - There is no get-up animation and no blend between animation and physics: the character shows its Animation Graph's current pose in the next frame.

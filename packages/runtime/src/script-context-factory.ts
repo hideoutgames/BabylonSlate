@@ -84,6 +84,7 @@ import {
   saveGameUnavailable,
   resolveLiveActor,
   resolveLiveActors,
+  moveBody,
   transformTarget,
   writeParentId,
   saveFieldReference,
@@ -917,12 +918,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const target = asActor(actor);
           if (target) services.destroyActor(target);
         },
-        setActorLocation(actor, location) {
+        setActorLocation(actor, location, teleport) {
           const target = transformTarget(actor);
           const position = finiteVector(location, 0);
           if (!target || !position) return;
           writeObservedPosition(target.transform, position.x, position.y, position.z);
-          services.teleportActor?.(target);
+          moveBody(services, target, teleport);
         },
         getActorZOrder(actor) {
           const target = asActor(actor);
@@ -936,18 +937,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (!writeObservedPosition(target.transform, position.x, position.y, depthFromZOrder(order))) return;
           services.teleportActor?.(target);
         },
-        setActorLocationXYZ(actor, x, y, z) {
+        setActorLocationXYZ(actor, x, y, z, teleport) {
           const target = transformTarget(actor);
           if (!target || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
           writeObservedPosition(target.transform, x, y, z);
-          services.teleportActor?.(target);
+          moveBody(services, target, teleport);
         },
-        addActorWorldOffset(actor, offset) {
+        addActorWorldOffset(actor, offset, teleport) {
           const delta = finiteVector(offset, 0);
-          if (delta) this.addActorWorldOffsetXYZ(actor, delta.x, delta.y, delta.z);
+          if (delta) this.addActorWorldOffsetXYZ(actor, delta.x, delta.y, delta.z, teleport);
         },
         // In world space: an attached actor moves along the world's axes, written back in its parent's space.
-        addActorWorldOffsetXYZ(actor, dx, dy, dz) {
+        addActorWorldOffsetXYZ(actor, dx, dy, dz, teleport) {
           const target = transformTarget(actor);
           if (!target || !Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return;
           let { x, y, z } = target.transform.position;
@@ -966,22 +967,22 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           }
           if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
           writeObservedPosition(target.transform, x, y, z);
-          services.teleportActor?.(target);
+          moveBody(services, target, teleport);
         },
-        setActorRotation(actor, rotation) {
+        setActorRotation(actor, rotation, teleport) {
           const target = transformTarget(actor);
           const rotator = finiteRotator(rotation);
           if (!target || !rotator) return;
           eulerToQuatScratch(rotator.pitch, rotator.yaw, rotator.roll);
           writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
-          services.teleportActor?.(target);
+          moveBody(services, target, teleport);
         },
-        setActorRotationPYR(actor, pitch, yaw, roll) {
+        setActorRotationPYR(actor, pitch, yaw, roll, teleport) {
           const target = transformTarget(actor);
           if (!target || !Number.isFinite(pitch) || !Number.isFinite(yaw) || !Number.isFinite(roll)) return;
           eulerToQuatScratch(pitch, yaw, roll);
           writeObservedRotation(target.transform, EULER_SCRATCH.x, EULER_SCRATCH.y, EULER_SCRATCH.z, EULER_SCRATCH.w);
-          services.teleportActor?.(target);
+          moveBody(services, target, teleport);
         },
         setActorScale(actor, scale) {
           const target = transformTarget(actor);
@@ -996,7 +997,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           writeObservedScale(target.transform, x, y, z);
           services.teleportActor?.(target);
         },
-        setActorTransform(actor, transform, options) {
+        setActorTransform(actor, transform, teleport) {
           const target = transformTarget(actor);
           if (!target || !transform) return;
           // Every supplied part is checked first, so a non-finite part changes nothing.
@@ -1019,7 +1020,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             if (rotation) writeObservedRotation(target.transform, rotation.x, rotation.y, rotation.z, rotation.w);
             if (scale) writeObservedScale(target.transform, scale.x, scale.y, scale.z);
           }
-          services.teleportActor?.(target, options);
+          moveBody(services, target, teleport);
         },
         attachToBone(actor, target, boneName) {
           const child = asActor(actor);
@@ -1379,9 +1380,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         sampleWater(position, waterActor) {
           const contextOwner = this.#owner;
-          if (waterActor?.destroyed) return { ...emptyWaterSample(), actor: null };
+          if (waterActor?.destroyed) return { ...emptyWaterSample(), waterDepth: 0, actor: null };
           const sample = services.sampleWater?.(position, waterActor?.guid ?? null, contextOwner);
-          return sample ? { ...sample, actor: resolveLiveActor(services, sample.actorId) } : { ...emptyWaterSample(), actor: null };
+          return sample ? { ...sample, actor: resolveLiveActor(services, sample.actorId) } : { ...emptyWaterSample(), waterDepth: 0, actor: null };
         },
         lineTrace(start, end, channel, options) {
           const contextOwner = this.#owner;
@@ -1513,7 +1514,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const push = () => services.addImpulse?.(target, given, strength, "Add Impulse");
           if (!services.runOnceSpawned?.(target, push)) push();
         },
-        moveCharacter(actor, translation, offset) {
+        moveCharacter(actor, translation, offset, collider) {
           const { deltaSeconds } = this;
           const target = asActor(actor);
           if (!target) return;
@@ -1522,6 +1523,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             translation,
             deltaSeconds,
             offset,
+            asActorComponent(collider),
           );
         },
         playSound(asset, volume, pitch) {

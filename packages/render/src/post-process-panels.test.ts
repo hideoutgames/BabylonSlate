@@ -17,6 +17,7 @@ import {
   postProcessPanelTargetSize,
   ScenePostProcessPanels,
 } from "./post-process-panels";
+import { blend } from "./test-support/blended-write";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { renderLayoutWorldMatrix, setNodeRenderTransform } from "./render-transform";
 
@@ -124,6 +125,10 @@ describe("ScenePostProcessPanels", () => {
     expect(quad.isEnabled()).toBe(true);
     expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([100, 50, 400, 200]);
     expect(quad.isPickable).toBe(false);
+    // Its image holds premultiplied colour, here half-opaque orange, over half-opaque blue in the layer's own target: the
+    // orange is not weakened by its alpha again, and what shows through the two is a quarter.
+    const covered = blend(quad.material!.alphaMode, [0.5, 0.25, 0, 0.5], [0, 0, 0.5, 0.5]);
+    for (const [channel, value] of [0.5, 0.25, 0.25, 0.75].entries()) expect(covered[channel]).toBeCloseTo(value, 6);
   });
 
   it("clamps a partly off-screen panel's target and clips content of a panel wholly off screen", () => {

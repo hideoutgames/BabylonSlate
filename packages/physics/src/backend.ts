@@ -49,6 +49,14 @@ export interface PhysicsBackend {
    * backend implements it where doing them together costs less; without it, callers make those two calls.
    */
   placeBodies?(placements: readonly BodyPlacement[]): void;
+  /**
+   * Optional, for a backend whose bodies lose their contacts, and what stands on them its grip, when `placeBodies` puts
+   * them elsewhere. Kinematic bodies stand at a pose for queries and reads only, until `standBack` puts them at the one
+   * the step starts from. Anything else that places such a body ends that.
+   */
+  standAhead?(placements: readonly BodyPlacement[]): void;
+  /** Before the step: each body at its pose, those that stood ahead with the contacts they had. */
+  standBack?(placements: readonly BodyPlacement[]): void;
   /** Copies `transform`, so per-step callers reuse one pose for every kinematic body. */
   setBodyTargetTransform(bodyId: string, transform: PhysicsTransform): void;
   getBodyTransform(bodyId: string): PhysicsTransform | null;
@@ -64,6 +72,11 @@ export interface PhysicsBackend {
    * when no ancestor moved. Backends that omit it are treated as always moved.
    */
   didBodyMoveLastStep?(bodyId: string): boolean;
+  /**
+   * Optional. How far the body's shapes reach from its origin, however it is turned (0 without any). Kept until they
+   * change, so a step may ask for every body it moves. Without it a body counts as near everything.
+   */
+  bodyReach?(bodyId: string): number;
   getBodyVelocity(bodyId: string): BodyVelocity | null;
   /** Optional zero-allocation linear velocity read (avoids angular/COM WASM reads when only linear velocity is needed). */
   readBodyLinearVelocity?(bodyId: string, out: Vec3): boolean;

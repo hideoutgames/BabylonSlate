@@ -18,7 +18,7 @@ import {
 import { exportGame, packedContentFromGame, GAME_MANIFEST_FILE, AREA_EMISSION_EXPORT_TYPE, areaEmissionExportGuid, FONT_FACETYPE_EXPORT_TYPE, FONT_MSDF_EXPORT_TYPE, FONT_MSDF_ATLAS_EXPORT_TYPE, fontFacetypeExportGuid, fontMsdfExportGuid, fontMsdfAtlasExportGuid } from "@haptic/exporter";
 import { AREA_EMISSION_EDGE, encodeAreaEmission, installedAssetIdentity } from "@haptic/assets";
 import { createInProcessRuntime } from "@haptic/runtime";
-import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { loadGameFromFiles, loadGameFromHttp, onSecurePage } from "./artifact";
 
 // Counts the passes over Scene and Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -179,6 +179,18 @@ describe("loadGameFromFiles", () => {
     expect(game.fontFacetypeBytes.size).toBe(0);
     game.dispose!();
   });
+  it("says that it needs HTTPS before it starts anything, where the browser keeps what checks its files from a plain HTTP page", () => {
+    const start = vi.fn(() => "started");
+    expect(onSecurePage(start)).toBe("started");
+    vi.stubGlobal("crypto", {});
+    try {
+      expect(() => onSecurePage(start)).toThrow(
+        "Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it.",
+      );
+      expect(start).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("overlaps asset HTTP requests with a bounded pool", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
       assets: Array.from({ length: 15 }, (_, index) => ({ guid: `texture-${index}`, type: "Texture", startupRequired: true, sceneGuid: "scene", bytes: new Uint8Array([index]) })) });
