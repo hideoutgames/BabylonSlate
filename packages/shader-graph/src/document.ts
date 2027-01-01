@@ -8,6 +8,7 @@ import {
   parseMaterialDomain,
   terminalNodeTypeFor,
 } from "./catalog";
+import { OUTPUT_ATTRIBUTES_PIN } from "./material-attributes";
 import type { MaterialValueType } from "./types";
 import { materialPinTypePropertyKey, storedMaterialPinType } from "./pin-type";
 
@@ -128,7 +129,8 @@ function asValueType(value: unknown): MaterialValueType {
     value === "vec3" ||
     value === "vec4" ||
     value === "texture" ||
-    value === "textureCube"
+    value === "textureCube" ||
+    value === "attributes"
     ? value
     : "float";
 }
@@ -460,7 +462,7 @@ export function setMaterialDomain(
         const targetPinId = edge.targetPinId === "baseColor" ? "color" : edge.targetPinId;
         return terminalPins.has(targetPinId) ? [{ ...edge, targetPinId }] : [];
       }
-      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) ? [edge] : [];
+      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) || edge.targetPinId === OUTPUT_ATTRIBUTES_PIN ? [edge] : [];
     }),
   });
   return domain === "particle" ? withParticleColorWired(switched) : switched;

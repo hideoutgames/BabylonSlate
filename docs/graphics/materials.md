@@ -35,6 +35,7 @@ Changing the domain removes nodes the new domain does not support.
 | **Alpha Cutoff** | Masked only. Pixels with lower opacity are cut out. |
 | **Two Sided** | Draws back faces too. Surface and Landscape only. |
 | **Default Normals** | **Model Normals** or **Flat Normals** when the Normal input is unconnected. Flat Normals shade each triangle as a flat face. Surface and Landscape only. |
+| **Use Material Attributes** | The output node takes one wire with the whole surface, so a Material Function can return it and two can be blended. See [**Make Material Attributes**](../scripting/material/make-material-attributes.md). Surface, Landscape and Decal only. |
 | **Bounds Padding (Local)** | Enlarges culling bounds for Materials that move vertices, so displaced meshes do not vanish at screen edges. Surface and Landscape only. |
 
 In CEL projects, lit Surface Materials switch to CEL lighting automatically. Unlit and post-process Materials keep their own shading.

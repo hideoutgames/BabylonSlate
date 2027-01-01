@@ -54,6 +54,8 @@ import { isSpaceTransformType, spaceTransformDefinition, spaceTransformError } f
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
+import { attributeBlend, BLEND_ATTRIBUTES_TYPE, BREAK_ATTRIBUTES_TYPE, MAKE_ATTRIBUTES_TYPE, OUTPUT_ATTRIBUTES_PIN, outputDefinition, outputUsesAttributes, SET_ATTRIBUTES_TYPE, VERTEX_ATTRIBUTE } from "./material-attributes";
+import { isCompileTimeSwitch } from "./static-switch";
 import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
@@ -173,6 +175,7 @@ function definitionForNode(
     return functionPlumbingDefinition(node.type, options.functionInterface);
   }
   const definition = materialNodeDefinition(node.type);
+  if (definition && outputUsesAttributes(node)) return outputDefinition(node, definition);
   if (definition && node.type === "vector.mask") return vectorMaskDefinition(node, definition);
   if (definition && node.type === "vector.swizzle") return swizzleDefinition(node, definition);
   if (definition && isSpaceTransformType(node.type)) return spaceTransformDefinition(node, definition);
@@ -429,11 +432,11 @@ function validateGraph(
     });
 
     for (const nodeId of resolver.conflicts()) {
+      const definition = definitions.get(nodeId), title = definition?.title ?? "A node";
       diagnostics.push({
         code: "material.genericConflict",
-        message: `"${
-          definitions.get(nodeId)?.title ?? "A node"
-        }" requires numeric inputs. Connect numbers or vectors to it.`,
+        message: definition && isCompileTimeSwitch(definition.type) ? `"${title}" takes Material Attributes on all of its inputs, or numbers and vectors on all of them. Connect one kind.`
+          : `"${title}" requires numeric inputs. Connect numbers or vectors to it.`,
         severity: "error",
         nodeId,
       });
@@ -639,7 +642,8 @@ function sceneColorReaders(doc: MaterialDocument, functions: Record<string, Mate
  */
 function validateIgnoredOutputPins(doc: MaterialDocument, terminal: MaterialGraphNode): MaterialDiagnostic[] {
   const definition = materialNodeDefinition(terminal.type);
-  if (!definition) return [];
+  // Material Attributes carry every channel, whichever the Material reads.
+  if (!definition || outputUsesAttributes(terminal)) return [];
   const wired = new Set(doc.edges.filter((edge) => edge.targetNodeId === terminal.id).map((edge) => edge.targetPinId));
   const typed = (pinId: string) => readMaterialPinDefault(terminal.properties, pinId);
   const ignored = ignoredMaterialOutputPins(doc, wired.has("alphaClip") || typed("alphaClip") !== undefined);
@@ -703,35 +707,65 @@ function validateWorldPositionOffsetStage(
     functions,
     prefix: "",
   };
-  walkWorldPositionOffsetPin(
-    root,
-    terminal.id,
-    "worldPositionOffset",
-    seen,
-    diagnostics,
-  );
+  if (outputUsesAttributes(terminal)) walkWorldPositionOffsetPin(root, terminal.id, OUTPUT_ATTRIBUTES_PIN, seen, diagnostics, VERTEX_ATTRIBUTE);
+  else walkWorldPositionOffsetPin(root, terminal.id, "worldPositionOffset", seen, diagnostics);
   return diagnostics;
 }
 
+/**
+ * Whether anything on the way to `pinId`, which takes Material Attributes, sets `channel`: if nothing does on either side
+ * of a Blend Material Attributes, its Alpha is not read for that channel.
+ */
+function setsAttribute(frame: WorldPositionOffsetWalkFrame, nodeId: string, pinId: string, channel: string, seen = new Set<string>()): boolean {
+  const key = `${frame.prefix}${nodeId}:${pinId}`;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const { nodes, incoming } = frameIndex(frame);
+  const edge = incoming.get(nodeId)?.find((entry) => entry.targetPinId === pinId), node = edge && nodes.get(edge.sourceNodeId);
+  if (!edge || !node) return false;
+  const sets = (pin: string) => setsAttribute(frame, node.id, pin, channel, seen);
+  if (node.type === "function.input") return frame.parent !== undefined && setsAttribute(frame.parent.frame, frame.parent.callNodeId, edge.sourcePinId, channel, seen);
+  if (node.type === "function.call") {
+    const body = calledFrame(frame, node);
+    return body !== null && setsAttribute(body.frame, body.output.id, edge.sourcePinId, channel, seen);
+  }
+  if (isNamedRerouteUsageType(node.type)) return setsAttribute(frame, namedRerouteDeclarationId(node), "in", channel, seen);
+  if (node.type === MAKE_ATTRIBUTES_TYPE || node.type === SET_ATTRIBUTES_TYPE)
+    return setsItself(frame, node, channel) || (node.type === SET_ATTRIBUTES_TYPE && sets("in"));
+  if (node.type === BLEND_ATTRIBUTES_TYPE) {
+    const blend = attributeBlend(node.properties, channel);
+    return (blend !== "useB" && sets("a")) || (blend !== "useA" && sets("b"));
+  }
+  return isCompileTimeSwitch(node.type) && (materialNodeDefinition(node.type)?.inputs ?? []).some((pin) => pin.type.kind === "generic" && sets(pin.id));
+}
+
+/** Whether a Make or Set Material Attributes has `channel` wired or typed in. */
+function setsItself(frame: WorldPositionOffsetWalkFrame, node: MaterialGraphNode, channel: string): boolean {
+  return readMaterialPinDefault(node.properties, channel) !== undefined || (frameIndex(frame).incoming.get(node.id) ?? []).some((edge) => edge.targetPinId === channel);
+}
+
+/** The body of the function `node` calls, and its output node. */
+function calledFrame(frame: WorldPositionOffsetWalkFrame, node: MaterialGraphNode): { frame: WorldPositionOffsetWalkFrame; output: MaterialGraphNode } | null {
+  const guid = node.properties.functionGuid;
+  const fn = typeof guid === "string" ? frame.functions[guid] : undefined, output = fn?.nodes.find((entry) => entry.type === "function.output");
+  return fn && output ? { frame: { graph: fn, functions: frame.functions, prefix: `${frame.prefix}${node.id}/`, parent: { frame, callNodeId: node.id } }, output } : null;
+}
+
+/** `channel`: the pin takes Material Attributes, of which the offset reads that one. */
 function walkWorldPositionOffsetPin(
   frame: WorldPositionOffsetWalkFrame,
   targetNodeId: string,
   targetPinId: string,
   seen: Set<string>,
   diagnostics: MaterialDiagnostic[],
+  channel?: string,
 ): void {
-  const pinKey = `pin:${frame.prefix}${targetNodeId}:${targetPinId}`;
+  const pinKey = `pin:${frame.prefix}${targetNodeId}:${targetPinId}:${channel ?? ""}`;
   if (seen.has(pinKey)) return;
   seen.add(pinKey);
   for (const edge of frameIndex(frame).incoming.get(targetNodeId) ?? []) {
     if (edge.targetPinId !== targetPinId) continue;
-    walkWorldPositionOffsetNode(
-      frame,
-      edge.sourceNodeId,
-      edge.sourcePinId,
-      seen,
-      diagnostics,
-    );
+    walkWorldPositionOffsetNode(frame, edge.sourceNodeId, edge.sourcePinId, seen, diagnostics, channel);
   }
 }
 
@@ -741,55 +775,46 @@ function walkWorldPositionOffsetNode(
   sourcePinId: string,
   seen: Set<string>,
   diagnostics: MaterialDiagnostic[],
+  channel?: string,
 ): void {
-  const nodeKey = `node:${frame.prefix}${nodeId}:${sourcePinId}`;
+  const nodeKey = `node:${frame.prefix}${nodeId}:${sourcePinId}:${channel ?? ""}`;
   if (seen.has(nodeKey)) return;
   seen.add(nodeKey);
   const { nodes, incoming } = frameIndex(frame);
   const node = nodes.get(nodeId);
   if (!node) return;
+  const walk = (pinId: string, of?: string) => walkWorldPositionOffsetPin(frame, node.id, pinId, seen, diagnostics, of);
 
   if (node.type === "function.call") {
-    const guid = node.properties.functionGuid;
-    const fn = typeof guid === "string" ? frame.functions[guid] : undefined;
-    const outputNode = fn?.nodes.find(
-      (entry) => entry.type === "function.output",
-    );
-    if (fn && outputNode) {
-      walkWorldPositionOffsetPin(
-        {
-          graph: fn,
-          functions: frame.functions,
-          prefix: `${frame.prefix}${node.id}/`,
-          parent: { frame, callNodeId: node.id },
-        },
-        outputNode.id,
-        sourcePinId,
-        seen,
-        diagnostics,
-      );
-    }
+    const body = calledFrame(frame, node);
+    if (body) walkWorldPositionOffsetPin(body.frame, body.output.id, sourcePinId, seen, diagnostics, channel);
     return;
   }
 
   if (isNamedRerouteUsageType(node.type)) {
     // A usage carries its declaration's input; the declaration is in the same graph.
     const declarationId = namedRerouteDeclarationId(node);
-    if (nodes.get(declarationId)?.type === NAMED_REROUTE_DECLARATION_TYPE) walkWorldPositionOffsetPin(frame, declarationId, "in", seen, diagnostics);
+    if (nodes.get(declarationId)?.type === NAMED_REROUTE_DECLARATION_TYPE) walkWorldPositionOffsetPin(frame, declarationId, "in", seen, diagnostics, channel);
     return;
   }
 
   if (node.type === "function.input") {
-    if (frame.parent) {
-      walkWorldPositionOffsetPin(
-        frame.parent.frame,
-        frame.parent.callNodeId,
-        sourcePinId,
-        seen,
-        diagnostics,
-      );
-    }
+    if (frame.parent) walkWorldPositionOffsetPin(frame.parent.frame, frame.parent.callNodeId, sourcePinId, seen, diagnostics, channel);
     return;
+  }
+
+  // Of a surface on one wire only what sets the channel runs there, however far from here that is.
+  if (node.type === BREAK_ATTRIBUTES_TYPE) return walk("in", sourcePinId);
+  if (channel !== undefined) {
+    if (node.type === MAKE_ATTRIBUTES_TYPE || (node.type === SET_ATTRIBUTES_TYPE && setsItself(frame, node, channel))) return walk(channel);
+    if (node.type === SET_ATTRIBUTES_TYPE) return walk("in", channel);
+    if (node.type === BLEND_ATTRIBUTES_TYPE) {
+      const blend = attributeBlend(node.properties, channel);
+      if (blend !== "useB") walk("a", channel);
+      if (blend !== "useA") walk("b", channel);
+      if (blend === "blend" && (setsAttribute(frame, node.id, "a", channel) || setsAttribute(frame, node.id, "b", channel))) walk("alpha");
+      return;
+    }
   }
 
   const definition = definitionForNode(node, { functions: frame.functions });
@@ -808,15 +833,9 @@ function walkWorldPositionOffsetNode(
     });
   }
 
-  for (const edge of incoming.get(node.id) ?? []) {
-    walkWorldPositionOffsetPin(
-      frame,
-      node.id,
-      edge.targetPinId,
-      seen,
-      diagnostics,
-    );
-  }
+  // A switch hands the channel on from each of its inputs.
+  for (const edge of incoming.get(node.id) ?? [])
+    walk(edge.targetPinId, channel !== undefined && definition && findPin(definition.inputs, edge.targetPinId)?.type.kind === "generic" ? channel : undefined);
 }
 
 export function validateMaterialFunctionDocument(

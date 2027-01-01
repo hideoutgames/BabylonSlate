@@ -1,4 +1,5 @@
 import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
+import { MATERIAL_ATTRIBUTE_NODES, MATERIAL_ATTRIBUTES } from "./material-attributes";
 import { QUALITY_SWITCH_PINS, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE } from "./static-switch";
 import { isNumericType, type MaterialValueType } from "./types";
 
@@ -39,7 +40,8 @@ export type MaterialCapability =
  */
 export type MaterialPinType =
   | { kind: MaterialValueType }
-  | { kind: "generic"; group?: string }
+  /** `attributes`: it carries Material Attributes too, in place of numbers (a switch's). */
+  | { kind: "generic"; group?: string; attributes?: true }
   | { kind: "wildcard" };
 
 export interface MaterialPinDefinition {
@@ -81,6 +83,7 @@ export interface MaterialNodeDefinition {
 }
 
 const GENERIC: MaterialPinType = { kind: "generic" };
+const SWITCHED: MaterialPinType = { kind: "generic", attributes: true };
 const FLOAT: MaterialPinType = { kind: "float" };
 const VEC2: MaterialPinType = { kind: "vec2" };
 const VEC3: MaterialPinType = { kind: "vec3" };
@@ -162,6 +165,10 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "math.smoothstep": ["smoothstep","smoothstep(a,b,x)"],
   "vector.normalize": ["normalize(x)","x/length(x)"],
   "vector.reflect": ["reflect(i,n)"],
+  "attributes.make": ["material layer","surface","bundle","pack material"],
+  "attributes.break": ["get material attributes","split material attributes","unpack material"],
+  "attributes.set": ["override material attributes","change surface"],
+  "attributes.blend": ["lerp material","mix materials","matlayerblend","material layer blend","layered material"],
   // Names from other engines and shading languages.
   "math.oneMinus": ["1-x","1 - x","one minus","invert","complement","oneminus"],
   "math.remap": ["remap(x,a,b,c,d)","map range","remap range","fit","remap value range"],
@@ -367,10 +374,10 @@ const CONSTANT_NODES: MaterialNodeDefinition[] = [
     category: "Parameter",
     cost: 0,
     inputs: [
-      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
-      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+      { id: "whenTrue", name: "True", type: SWITCHED, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: SWITCHED, defaultValue: [0] },
     ],
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: "param.float",
@@ -1261,11 +1268,11 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
     category: "Logic",
     cost: 0,
     inputs: [
-      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
-      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+      { id: "whenTrue", name: "True", type: SWITCHED, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: SWITCHED, defaultValue: [0] },
       { id: "value", name: "Value", type: FLOAT, defaultValue: [0] },
     ],
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: QUALITY_SWITCH_TYPE,
@@ -1273,8 +1280,8 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
     category: "Logic",
     cost: 0,
     // No default but Default's: a level without a wire or a value of its own takes that one.
-    inputs: QUALITY_SWITCH_PINS.map(({ id, name }) => ({ id, name, type: GENERIC, ...(id === "default" ? { defaultValue: [0] } : {}) })),
-    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+    inputs: QUALITY_SWITCH_PINS.map(({ id, name }) => ({ id, name, type: SWITCHED, ...(id === "default" ? { defaultValue: [0] } : {}) })),
+    outputs: [{ id: "out", name: "Out", type: SWITCHED }],
   },
   {
     type: "logic.if",
@@ -1768,35 +1775,7 @@ const OUTPUT_NODES: MaterialNodeDefinition[] = [
     domains: ["surface"],
     terminal: "surface",
     cost: 0,
-    inputs: [
-      {
-        id: "baseColor",
-        name: "Base Color",
-        type: VEC3,
-        colorHint: true,
-        defaultValue: [0.8, 0.8, 0.8],
-      },
-      { id: "metallic", name: "Metallic", type: FLOAT, defaultValue: [0] },
-      { id: "specular", name: "Specular", type: FLOAT, defaultValue: [0.5] },
-      { id: "roughness", name: "Roughness", type: FLOAT, defaultValue: [0.5] },
-      { id: "environmentInfluence", name: "Environment Influence", type: FLOAT, defaultValue: [1] },
-      { id: "normal", name: "Normal", type: VEC3 },
-      {
-        id: "emissive",
-        name: "Emissive",
-        type: VEC3,
-        colorHint: true,
-        defaultValue: [0, 0, 0],
-      },
-      { id: "opacity", name: "Opacity", type: FLOAT, defaultValue: [1] },
-      { id: "alphaClip", name: "Alpha Clip", type: FLOAT },
-      {
-        id: "worldPositionOffset",
-        name: "World Position Offset",
-        type: VEC3,
-        defaultValue: [0, 0, 0],
-      },
-    ],
+    inputs: MATERIAL_ATTRIBUTES,
     outputs: [],
   },
   {
@@ -2091,6 +2070,7 @@ export const MATERIAL_CATALOG: readonly MaterialNodeDefinition[] = [
   ...LOGIC_NODES,
   ...DERIVATIVE_NODES,
   ...TEXTURE_NODES,
+  ...MATERIAL_ATTRIBUTE_NODES,
   ...SHADING_NODES,
   ...CUSTOM_NODES,
   ...FUNCTION_NODES,

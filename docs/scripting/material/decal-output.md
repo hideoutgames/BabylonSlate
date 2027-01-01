@@ -20,6 +20,7 @@ Receives what a Decal Material draws on the surfaces inside a decal's box.
 ## Notes
 
 - Every Decal material needs exactly one.
+- With **Use Material Attributes** on, it has one input in place of these, for a whole surface from [**Make Material Attributes**](make-material-attributes.md). It leaves out what a decal does not have.
 - [**UV**](uv.md) gives the decal's projected coordinates: 0 to 1 across the box's local X and Z. Texture Sample uses them when its UV is unconnected.
 - Blend Mode decides how the decal meets the surface: **Opaque** and **Masked** replace it (Masked where Opacity is above Alpha Cutoff), **Translucent** blends over it, **Additive** adds light to it, and **Multiply** darkens it by the color.
 - An input the Blend Mode or Shading Model does not use shows a warning in **Compiler Results** when it is connected or holds a value other than its default: Opacity on an Opaque decal, and Metallic, Roughness and Normal on an Unlit one.

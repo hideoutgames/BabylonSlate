@@ -23,7 +23,8 @@ import { noiseCost } from "./noise-settings";
 import { isMaterialTextureParameter, materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
 import { isCompileTimeSwitch, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
-import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
+import { attributeBlend, BLEND_ATTRIBUTES_TYPE, BREAK_ATTRIBUTES_TYPE, MAKE_ATTRIBUTES_TYPE, materialAttribute, OUTPUT_ATTRIBUTES_PIN, outputUsesAttributes, SET_ATTRIBUTES_TYPE } from "./material-attributes";
+import { materialDefaultComponents, readMaterialPinDefault, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
 import { conversionFor, convertMaterialValue, isNumericType, type MaterialConversion, type MaterialValueType } from "./types";
 import {
   checkMaterialDocument,
@@ -581,6 +582,80 @@ function lowerWithinBudget(
     return { ...operand, conversions: [...(operand.conversions ?? []), conversion] };
   }
 
+  /** What a channel of Material Attributes was followed to, by frame, output pin and channel; null where nothing sets it. */
+  const followed = new Map<string, MaterialOperand | null>();
+
+  /** What sets `channel` in the attributes that `pinId` of `node` takes, or null where nothing on the way does. */
+  function attributeInput(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition): MaterialOperand | null {
+    const edge = lookupOf(frame).incoming(node.id, pinId);
+    if (!edge) return null;
+    const key = `${frame.prefix}${edge.sourceNodeId}:${edge.sourcePinId}:${channel.id}`;
+    let operand = followed.get(key);
+    if (operand === undefined) {
+      // Validation rejects a wire that leads back to itself; this keeps lowering finite should one ever get past it.
+      followed.set(key, null);
+      const source = lookupOf(frame).node(edge.sourceNodeId);
+      operand = source ? attributeOutput(frame, source, edge.sourcePinId, channel) : null;
+      followed.set(key, operand);
+    }
+    return operand;
+  }
+
+  /** The same for the attributes an output pin gives. */
+  function attributeOutput(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition): MaterialOperand | null {
+    if (node.type === "function.input") return frame.caller ? attributeInput(frame.caller.frame, frame.caller.node, pinId, channel) : null;
+    if (node.type === "function.call") {
+      const child = frameForCall(frame, node), output = child?.graph.nodes.find((entry) => entry.type === "function.output");
+      return child && output ? attributeInput(child, output, pinId, channel) : null;
+    }
+    if (isNamedRerouteUsageType(node.type)) {
+      const declaration = lookupOf(frame).node(namedRerouteDeclarationId(node));
+      return declaration ? attributeInput(frame, declaration, "in", channel) : null;
+    }
+    if (isCompileTimeSwitch(node.type)) return attributeInput(frame, node, takenPin(frame, node), channel);
+    if (node.type === BLEND_ATTRIBUTES_TYPE) return blendedAttribute(frame, node, channel);
+    if (node.type !== MAKE_ATTRIBUTES_TYPE && node.type !== SET_ATTRIBUTES_TYPE) return null;
+    // Typed in, or by wire. An input's own default sets nothing: it is the Material's.
+    if (lookupOf(frame).incoming(node.id, channel.id) || readMaterialPinDefault(node.properties, channel.id) !== undefined) return operandForInput(frame, node, channel.id);
+    return node.type === SET_ATTRIBUTES_TYPE ? attributeInput(frame, node, "in", channel) : null;
+  }
+
+  function blendedAttribute(frame: Frame, node: MaterialGraphNode, channel: MaterialPinDefinition): MaterialOperand | null {
+    const blend = attributeBlend(node.properties, channel.id);
+    const a = blend === "useB" ? null : attributeInput(frame, node, "a", channel), b = blend === "useA" ? null : attributeInput(frame, node, "b", channel);
+    if (blend !== "blend" || (!a && !b)) return a ?? b;
+    const mixed = emitFor(frame, node, channel.id, "math.mix", channel, { a: attributeValue(frame, node, channel, a, "a"), b: attributeValue(frame, node, channel, b, "b"), alpha: operandForInput(frame, node, "alpha") });
+    return channel.id === "normal" ? emitFor(frame, node, "length", "vector.normalize", channel, { value: mixed }) : mixed;
+  }
+
+  /** A channel as a value to compute with: a color that was picked is linear, and one nobody set has the Material's default. */
+  function attributeValue(frame: Frame, node: MaterialGraphNode, channel: MaterialPinDefinition, set: MaterialOperand | null, side = ""): MaterialOperand {
+    const type = channel.type.kind as MaterialValueType;
+    if (!set && !channel.defaultValue) {
+      // The mesh's normal, and an Alpha Clip that cuts nothing.
+      return channel.id === "normal" ? { ...emitFor(frame, node, "meshNormal", "input.worldNormal", channel, {}), pinId: "normal" } : { kind: "constant", type, value: [1], wired: true };
+    }
+    const operand = set ?? constantOperand(type, channel.defaultValue);
+    if (operand.kind !== "constant") return operand;
+    return channel.colorHint && !operand.wired ? emitFor(frame, node, `${channel.id}${side}`, "const.color", channel, {}, { value: operand.value }) : { ...operand, wired: true };
+  }
+
+  /** An operation that no node stands for, made for a channel of `node`. */
+  function emitFor(frame: Frame, node: MaterialGraphNode, name: string, nodeType: string, channel: MaterialPinDefinition, inputs: Record<string, MaterialOperand>, properties: Record<string, unknown> = {}) {
+    const id = `${frame.prefix}${node.id}#${name}`;
+    if (!emitted.has(id)) {
+      if (operations.length >= MATERIAL_MAX_OPERATIONS) throw new PlanTooLarge();
+      const operation: MaterialOperation = { id, nodeType, resolvedType: channel.type.kind as MaterialValueType, inputs, properties, source: sourceOf(frame, node) };
+      emitted.set(id, operation);
+      operations.push(operation);
+    }
+    return { kind: "operation" as const, operationId: id, pinId: "out" };
+  }
+
+  function sourceOf(frame: Frame, node: MaterialGraphNode): MaterialOperation["source"] {
+    return { nodeId: node.id, callPath: frame.callPath, ...(frame.functionGuid ? { functionGuid: frame.functionGuid } : {}) };
+  }
+
   /** Resolve a producing pin into an operand, inlining calls and plumbing. */
   function operandForOutput(
     frame: Frame,
@@ -631,18 +706,29 @@ function lowerWithinBudget(
     }
 
     if (isCompileTimeSwitch(node.type)) {
-      const chosen = chosenPin(frame, node);
-      if (node.type === STATIC_SWITCH_PARAMETER_TYPE && !frame.callPath.length) {
-        staticSwitches.set(materialParameterName(node), staticSwitchValue(node.properties));
-      }
+      const chosen = takenPin(frame, node);
       // At the type every input shares, so the choice never changes what the wires behind it carry.
       const operand = operandForInput(frame, node, chosen);
       return operand.kind === "constant" ? { ...operand, wired: true } : operand;
     }
 
+    if (node.type === BREAK_ATTRIBUTES_TYPE) {
+      const channel = materialAttribute(pinId);
+      return channel ? attributeValue(frame, node, channel, attributeInput(frame, node, "in", channel)) : null;
+    }
+
     const operation = emitOperation(frame, node);
     if (!operation) return null;
     return { kind: "operation", operationId: operation.id, pinId };
+  }
+
+  /** `chosenPin`, and the choice noted for an Instance to change. */
+  function takenPin(frame: Frame, node: MaterialGraphNode): string {
+    const chosen = chosenPin(frame, node);
+    if (node.type === STATIC_SWITCH_PARAMETER_TYPE && !frame.callPath.length) {
+      staticSwitches.set(materialParameterName(node), staticSwitchValue(node.properties));
+    }
+    return chosen;
   }
 
   /** A choice that cannot be made is an error in a branch nothing takes now, too: an Instance or another level may. */
@@ -756,11 +842,7 @@ function lowerWithinBudget(
       resolvedType,
       inputs,
       properties,
-      source: {
-        nodeId: node.id,
-        callPath: frame.callPath,
-        ...(frame.functionGuid ? { functionGuid: frame.functionGuid } : {}),
-      },
+      source: sourceOf(frame, node),
     };
     if (operations.length >= MATERIAL_MAX_OPERATIONS) throw new PlanTooLarge();
     emitted.set(id, operation);
@@ -786,8 +868,12 @@ function lowerWithinBudget(
   if (terminal && terminalDefinition) {
     const graphs = [doc, ...[...functionResolvers.keys()].map((guid) => functions[guid])];
     if (graphs.some((graph) => graph?.nodes.some((node) => node.type === STATIC_SWITCH_TYPE))) checkStaticValues(rootFrame, terminal, new Set());
-    const lookup = lookupOf(rootFrame);
+    const lookup = lookupOf(rootFrame), attributes = outputUsesAttributes(terminal);
     for (const pin of terminalDefinition.inputs) {
+      if (attributes) {
+        outputs[pin.id] = attributeInput(rootFrame, terminal, OUTPUT_ATTRIBUTES_PIN, pin) ?? (pin.defaultValue ? constantOperand(pin.type.kind as MaterialValueType, pin.defaultValue) : null);
+        continue;
+      }
       const wired = lookup.incoming(terminal.id, pin.id) !== undefined;
       if (!wired && resolveMaterialPinDefault(terminal, pin) === undefined) {
         outputs[pin.id] = null;

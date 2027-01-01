@@ -85,6 +85,7 @@ export {
 export {
   componentCount,
   isMaterialTextureType,
+  isNumericType,
   materialTypeLabel,
   type MaterialConversion,
   type MaterialNumericType,
@@ -149,6 +150,7 @@ export * from "./noise-settings";
 export * from "./global-parameter";
 
 export { ignoredMaterialOutputPins } from "./output-pin-use";
+export { ATTRIBUTE_BLENDS, attributeBlend, BLEND_ATTRIBUTES_TYPE, MATERIAL_ATTRIBUTES, setUseMaterialAttributes, takesMaterialAttributes, usesMaterialAttributes, type AttributeBlend } from "./material-attributes";
 export { buildMaterialParameterCatalog, materialParameterDefaults, materialGraphParameters } from "./material-parameter-catalog";
 export { convertGlslToMaterial, type GlslToMaterialOptions, type GlslToMaterialResult } from "./glsl-to-material";
 export {

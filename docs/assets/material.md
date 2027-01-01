@@ -41,7 +41,7 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 ## Pin types
 
-Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4**, **Texture**, **Cube Texture** or **Material Attributes** (a whole surface on one wire). Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
 - Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees to Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
 - Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
@@ -80,6 +80,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
 | Two Sided | Draws back faces too. Surface and Landscape. |
 | Default Normals | **Model Normals** or **Flat Normals**, used when the Normal input is unconnected. Surface and Landscape. |
+| Use Material Attributes | The output node takes one wire with the whole surface in place of an input for each value. See [**Make Material Attributes**](../scripting/material/make-material-attributes.md). What was connected moves to one, and comes back when you turn it off. Surface, Landscape and Decal. |
 | Bounds Padding (Local) | Enlarges culling bounds for Materials that move vertices, so displaced meshes do not vanish at screen edges. Surface and Landscape. |
 
 Each domain has its own output node: [Material Output](../scripting/material/material-output.md) for Surface and Landscape, [Post-Process Output](../scripting/material/post-process-output.md), [Particle Output](../scripting/material/particle-output.md), [Text Output](../scripting/material/text-output.md), [Decal Output](../scripting/material/decal-output.md) and [User Interface Output](../scripting/material/user-interface-output.md).

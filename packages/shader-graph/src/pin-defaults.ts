@@ -9,7 +9,9 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { fitVectorComponents } from "@haptic/core";
-import { componentCount, isMaterialTextureType, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
+import { outputDefinition, outputUsesAttributes } from "./material-attributes";
+import { isCompileTimeSwitch } from "./static-switch";
+import { componentCount, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { createTypeResolver } from "./resolve";
 import { APPEND_VECTOR_TYPE } from "./append-vector";
@@ -50,7 +52,7 @@ export function materialDefaultComponents(
 
 function zeroComponents(type: MaterialValueType): number[] {
   if (type === "float") return [0];
-  if (isMaterialTextureType(type)) return [];
+  if (!isNumericType(type)) return [];
   return Array.from({ length: componentCount(type) }, () => 0);
 }
 
@@ -91,6 +93,7 @@ function inputPins(
     }));
   }
   const definition = materialNodeDefinition(node.type);
+  if (definition && outputUsesAttributes(node)) return [...outputDefinition(node, definition).inputs];
   return [...(definition && node.type === "custom.glsl" ? customGlslDefinition(node, definition).inputs : definition?.inputs ?? [])];
 }
 
@@ -106,11 +109,14 @@ export function listUnconnectedMaterialPinDefaults(
       .filter((edge) => edge.targetNodeId === nodeId)
       .map((edge) => edge.targetPinId),
   );
+  // A switch of Material Attributes takes no number on its other inputs.
+  const attributes = isCompileTimeSwitch(node.type) && createTypeResolver(graph, context).genericOf(nodeId) === "attributes";
   const listed: MaterialPinDefault[] = [];
   for (const pin of inputPins(node, context)) {
     if (connected.has(pin.id)) continue;
     const kind = pin.type.kind;
     if (kind !== "generic" && !isNumericType(kind)) continue;
+    if (kind === "generic" && attributes) continue;
     const authored = readMaterialPinDefault(node.properties, pin.id);
     const blankWhenUnset = materialInputIsBlankWhenUnset(node.type, pin.id);
     if (authored === undefined && pin.defaultValue === undefined && !blankWhenUnset) continue;
@@ -146,9 +152,11 @@ export function isMaterialGenericInput(
   context: MaterialPinDefaultContext = {},
 ): boolean {
   // Append Vector resolves to what is on its pins (`appendVectorDefinition`); each has a type of its own all the same.
-  const definition = graph.nodes.some((node) => node.id === nodeId && node.type === APPEND_VECTOR_TYPE)
-    ? materialNodeDefinition(APPEND_VECTOR_TYPE)
-    : createTypeResolver(graph, context).definitionOf(nodeId);
+  const appends = graph.nodes.some((node) => node.id === nodeId && node.type === APPEND_VECTOR_TYPE);
+  const resolver = appends ? null : createTypeResolver(graph, context);
+  // A switch of Material Attributes takes no number.
+  if (resolver?.genericOf(nodeId) === "attributes") return false;
+  const definition = resolver ? resolver.definitionOf(nodeId) : materialNodeDefinition(APPEND_VECTOR_TYPE);
   return definition?.inputs.some((pin) => pin.id === pinId && pin.type.kind === "generic") ?? false;
 }
 

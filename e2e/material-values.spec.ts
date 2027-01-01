@@ -405,6 +405,33 @@ const NOISES: Row[] = [
   ...["cell", "perlin", "gradient", "curl"].map((kind): Row => [`Vector Noise, ${kind}, a tile further on`, repeated("noise.vector", "xyz", { function: kind, tiling: true }, [6, 3, -3], { tileSize: 3 }), nowhere]),
 ];
 
+/** Two surfaces of Make Material Attributes, blended and taken apart. */
+const blended = (a: Record<string, number[]>, b: Record<string, number[]>, alpha: number, pin: string, range: [number, number] = [0, 1], blend: Record<string, string> = {}): MaterialValueCase => ({
+  nodes: [["one", "attributes.make", a], ["other", "attributes.make", b], ["mixed", "attributes.blend", { alpha: [alpha], ...blend }], ["node", "attributes.break"]],
+  wires: [["one", "out", "mixed", "a"], ["other", "out", "mixed", "b"], ["mixed", "out", "node", "in"]], read: ["node", pin], range,
+});
+/** What a picked color on a Make is less the Color constant of the same pick. */
+const pickedAgain = (make: Record<string, number[]>, value: number[]): MaterialValueCase => ({
+  nodes: [["make", "attributes.make", make], ["parts", "attributes.break"], ["color", "const.color", { value }], ["node", "math.subtract"]],
+  wires: [["make", "out", "parts", "in"], ["parts", "baseColor", "node", "a"], ["color", "out", "node", "b"]], read: ["node", "out"], range: [-1, 1],
+});
+const ATTRIBUTES: Row[] = [
+  ["Roughness of two surfaces at a quarter", blended({ roughness: [0.2] }, { roughness: [0.8] }, 0.25, "roughness"), [0.35, 0.35, 0.35]],
+  ["Roughness where one sets none", blended({ roughness: [0.1] }, { metallic: [1] }, 0.5, "roughness"), [0.3, 0.3, 0.3]],
+  ["Use B", blended({ roughness: [0.2] }, { roughness: [0.8] }, 0.25, "roughness", [0, 1], { pixelBlend: "useB" }), [0.8, 0.8, 0.8]],
+  ["A picked color", pickedAgain({ baseColor: [0.5, 0.25, 0.9] }, [0.5, 0.25, 0.9]), [0, 0, 0]],
+  ["The color of who sets none", pickedAgain({}, [0.8, 0.8, 0.8]), [0, 0, 0]],
+  // Half of +X and of the plane's own -Z, at length 1 again.
+  ["A normal and the mesh's own", blended({ normal: [1, 0, 0] }, {}, 0.5, "normal", [-1, 1]), [Math.SQRT1_2, 0, -Math.SQRT1_2]],
+  ["A value set, on a surface that has others", { nodes: [["one", "attributes.make", { roughness: [0.2], emissive: [0.1, 0.6, 0.3] }], ["set", "attributes.set", { roughness: [0.9] }], ["node", "attributes.break"]],
+    wires: [["one", "out", "set", "in"], ["set", "out", "node", "in"]], read: ["node", "roughness"], range: [0, 1] }, [0.9, 0.9, 0.9]],
+  // The whole Material by one wire: its color, and the offset that moves the surface.
+  ...[...MOVES, ...CUBES.slice(0, 2), ...TRANSFORMS.filter(([label]) => label.includes("Decal")), ...TRANSFORMS.filter(([label]) => label.includes("moves the surface"))].map(([label, graph, expected]): Row => [`${label}, by Material Attributes`, { ...graph, attributes: true }, expected]),
+  // A quarter of the way to an offset of 4 along X: the pixel read shows what stands 1 to its left.
+  ["A surface moved by a blend", { nodes: [["still", "attributes.make"], ["moved", "attributes.make", { worldPositionOffset: [4, 0, 0] }], ["mixed", "attributes.blend", { alpha: [0.25] }], ["parts", "attributes.break"], ["node", "input.vertexPosition"]],
+    wires: [["still", "out", "mixed", "a"], ["moved", "out", "mixed", "b"], ["mixed", "out", "parts", "in"]], read: ["node", "position"], range: [-2, 2], moves: ["parts", "worldPositionOffset"], attributes: true }, [PIXEL - 1, PIXEL, 0]],
+];
+
 /** Draws each row's value and holds it to what is expected. */
 async function check(page: Page, rows: readonly Row[], at?: [number, number, number]): Promise<void> {
   test.setTimeout(180_000);
@@ -426,6 +453,7 @@ test("Object Position, Pivot, Bounds and Radius tell of the whole component, on 
 test("Texture Size gives the size of the texture wired into it in every kind of Material, and the way to the next texel", ({ page }) => check(page, SIZES));
 test("Texture Sample Bias and Texture Sample Derivatives sample the mip level they say, in every kind of Material", ({ page }) => check(page, LEVELS));
 test("Cube Texture Sample gives the face a direction points at and the mip level it asks for, in every kind of Material", ({ page }) => check(page, CUBES));
+test("Material Attributes carry, set, blend and take apart a surface, and hold World Position Offset to the vertices", ({ page }) => check(page, ATTRIBUTES));
 test("Noise and Vector Noise give the values their pages say, and tile without a seam", ({ page }) => check(page, NOISES));
 test("a Static Switch and a Quality Switch draw the one input they take", ({ page }) => check(page, SWITCHES));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

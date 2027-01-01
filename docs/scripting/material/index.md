@@ -213,6 +213,15 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Transform UV](transform-uv.md) | Scales, rotates and offsets UV coordinates, for tiling, turning and scrolling textures. |
 | [Triplanar](triplanar.md) | Samples a texture along the three world axes and blends the results by the surface normal. |
 
+## Material Attributes
+
+| Node | Description |
+| --- | --- |
+| [Blend Material Attributes](blend-material-attributes.md) | Mixes two surfaces by a number: every value of A with the same value of B. |
+| [Break Material Attributes](break-material-attributes.md) | Takes a surface on one wire apart into its color, roughness, normal and other values. |
+| [Make Material Attributes](make-material-attributes.md) | Builds a whole surface, such as its color, roughness and normal, and gives it on one wire. |
+| [Set Material Attributes](set-material-attributes.md) | Changes single values of a surface that comes on one wire, and passes the others on as they are. |
+
 ## Shading
 
 | Node | Description |

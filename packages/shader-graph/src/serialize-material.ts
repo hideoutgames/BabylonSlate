@@ -29,8 +29,9 @@ import {
   type MaterialGraphEdge,
   type MaterialGraphNode,
 } from "./document";
-import { isMaterialTextureType, isNumericType, typesAreAssignable, type MaterialValueType } from "./types";
+import { isNumericType, typesAreAssignable, type MaterialValueType } from "./types";
 import { readMaterialPinType } from "./pin-type";
+import { outputDefinition } from "./material-attributes";
 import { isMaterialParameterNode, materialParameterName } from "./parameters";
 import { customGlslDefinition, newCustomGlslProperties } from "./custom-glsl";
 import { callDefinition, createTypeResolver, namedRerouteDefinition, plumbingDefinition } from "./resolve";
@@ -48,9 +49,10 @@ export interface MaterialGraphPin {
   direction: "in" | "out";
   /**
    * `wildcard: true` marks a wired Named Reroute declaration's input: it shows the type wired in and
-   * still accepts any other (`materialPinsAreCompatible`).
+   * still accepts any other (`materialPinsAreCompatible`). `attributes: true` marks a switch's, which takes Material
+   * Attributes as well as numbers.
    */
-  type: { kind: string; wildcard?: true };
+  type: { kind: string; wildcard?: true; attributes?: true };
   defaultValue?: number[];
   /** `materialInputIsBlankWhenUnset`. */
   blankWhenUnset?: true;
@@ -82,7 +84,7 @@ function toPin(
     name: pin.name,
     kind: "data",
     direction,
-    type: { kind: pin.type.kind },
+    type: { kind: pin.type.kind, ...(pin.type.kind === "generic" && pin.type.attributes ? { attributes: true } : {}) },
     ...(pin.defaultValue ? { defaultValue: pin.defaultValue } : {}),
     ...(direction === "in" && materialInputIsBlankWhenUnset(nodeType, pin.id) ? { blankWhenUnset: true } : {}),
     ...(pin.colorHint ? { colorHint: true } : {}),
@@ -117,6 +119,7 @@ export function pinsForMaterialNode(
     definition = namedRerouteDefinition(definition, rerouteType);
   }
   if (!definition) return [];
+  definition = outputDefinition({ type, properties: context.properties ?? {} }, definition);
   const pins = [
     ...definition.inputs.map((pin) => toPin(type, pin, "in")),
     ...definition.outputs.map((pin) => toPin(type, pin, "out")),
@@ -302,7 +305,7 @@ export function materialNodeTitle(
 
 /** Inject catalog pins and titles so the canvas can draw and connect nodes. */
 function pinTypeLabel(kind: string): string {
-  return kind === "float" ? "Float" : kind === "texture" ? "Texture" : kind === "textureCube" ? "Cube" : /^vec[234]$/.test(kind) ? `V${kind.slice(-1)}` : "Numeric";
+  return kind === "float" ? "Float" : kind === "texture" ? "Texture" : kind === "textureCube" ? "Cube" : kind === "attributes" ? "Attributes" : /^vec[234]$/.test(kind) ? `V${kind.slice(-1)}` : "Numeric";
 }
 
 /**
@@ -346,8 +349,8 @@ export function hydrateMaterialGraphForEditor(
           // An unwired generic input shows its own type (what its default holds); every other generic pin its
           // group's. Only a group that does not resolve leaves a pin generic.
           const unwired = pin.direction === "in" && !resolver.incoming(node.id, pin.id);
-          const shown = unwired ? readMaterialPinType(data, pin.id) : resolved;
-          if (shown) pin.type = { kind: shown };
+          const shown = unwired && resolved !== "attributes" ? readMaterialPinType(data, pin.id) : resolved;
+          if (shown) pin.type = { kind: shown, ...(pin.type.attributes ? { attributes: true } : {}) };
         }
         pin.typeLabel = pinTypeLabel(pin.type.kind);
       }
@@ -423,11 +426,12 @@ export function namedReroutePaletteNodes(
   ];
 }
 
-type CanvasPin = { direction: "in" | "out"; type: { kind: string; wildcard?: unknown } };
+type CanvasPin = { direction: "in" | "out"; type: { kind: string; wildcard?: unknown; attributes?: unknown } };
 
 /**
  * Material numeric pins accept every numeric width, including generic pins.
- * Textures only meet textures, and cubes meet cubes. A Named Reroute declaration's input takes any output; a usage
+ * Textures only meet textures, cubes cubes, and attributes attributes, but for the switches, which take either numbers
+ * or attributes. A Named Reroute declaration's input takes any output; a usage
  * connects as its carried type, or to numeric inputs while it carries none.
  */
 export function materialPinsAreCompatible(
@@ -437,11 +441,13 @@ export function materialPinsAreCompatible(
   const from = outgoing.type.kind;
   const to = incoming.type.kind;
   if (to === "wildcard" || incoming.type.wildcard === true) return true;
+  // A switch takes and gives attributes as well as numbers, whichever it shows now.
+  if ((from === "attributes" && incoming.type.attributes === true) || (to === "attributes" && outgoing.type.attributes === true)) return true;
   if (from === "wildcard") return to === "generic" || isNumericType(to);
   if (from === "generic" && to === "generic") return true;
   if (from === "generic") return isNumericType(to);
   if (to === "generic") return isNumericType(from);
-  if (isMaterialTextureType(from) || isMaterialTextureType(to)) return from === to;
+  if (!isNumericType(from) || !isNumericType(to)) return from === to;
   return typesAreAssignable(
     from as MaterialValueType,
     to as MaterialValueType,

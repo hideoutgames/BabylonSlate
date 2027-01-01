@@ -349,6 +349,7 @@ const PIN_TYPE_LETTER: Record<string, string> = {
   assetRef: "A",
   texture: "Tx",
   textureCube: "Cu",
+  attributes: "M",
   structRef: "St",
   enumRef: "E",
   resolvingWildcard: "?",

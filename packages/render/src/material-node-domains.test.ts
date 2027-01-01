@@ -15,7 +15,7 @@ import {
   type MaterialDocument,
   type MaterialDomain,
   type MaterialFunctionDocument,
-  type MaterialNodeDefinition, isMaterialTextureType, type MaterialValueType } from "@haptic/shader-graph";
+  type MaterialNodeDefinition, isNumericType, type MaterialValueType } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
 
 const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui", "portal"] as const satisfies readonly MaterialDomain[];
@@ -54,9 +54,12 @@ function outputs(definition: Definition): { id: string; type: MaterialValueType 
 /** The node with its inputs unwired, but for a Texture it cannot pick itself. What it needs is typed in, and a cube picked. */
 function place(graph: Graph, definition: Definition, added: Record<string, unknown> = {}): void {
   const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
-  const typed = definition.inputs.filter(({ required, type }) => required && type.kind !== "texture").map(({ id, type }) => [`default:${id}`, Array(type.kind === "vec3" ? 3 : 2).fill(0.5)]);
+  const typed = definition.inputs.filter(({ required, type }) => required && isNumericType(type.kind)).map(({ id, type }) => [`default:${id}`, Array(type.kind === "vec3" ? 3 : 2).fill(0.5)]);
   added = { ...added, ...Object.fromEntries(typed), ...(materialNodeTakesCubeTexture(definition.type) ? { textureGuid: "cube" } : {}) };
   node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe", ...added });
+  const surfaces = definition.inputs.filter((pin) => pin.type.kind === "attributes");
+  if (surfaces.length) node(graph, "surface", "attributes.make", { "default:baseColor": [0.2, 0.4, 0.6], "default:roughness": [0.3] });
+  for (const { id } of surfaces) wire(graph, "surface", "out", "probe", id);
   if (!texture) return;
   node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
   wire(graph, "image", "out", "probe", texture.id);
@@ -79,6 +82,10 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
       node(doc, `sample${index}`, "texture.sample");
       wire(doc, source, pin, `sample${index}`, "texture");
       value = [`sample${index}`, "rgb"];
+    } else if (type === "attributes") {
+      node(doc, `channels${index}`, "attributes.break");
+      wire(doc, source, pin, `channels${index}`, "in");
+      value = [`channels${index}`, "baseColor"];
     } else if (type === "textureCube") {
       node(doc, `sample${index}`, "texture.sampleCube", { "default:direction": [0, 1, 0] });
       wire(doc, source, pin, `sample${index}`, "texture");
@@ -145,7 +152,7 @@ describe("every Material node", () => {
   it("compiles to the same shader inside a Material Function and through a Named Reroute", async () => {
     expect(await failures(once.map(({ definition }) => definition), async (definition) => {
       const domain = domainOf.get(definition.type)!;
-      const pins = outputs(definition).filter(({ type }) => !isMaterialTextureType(type));
+      const pins = outputs(definition).filter(({ type }) => isNumericType(type));
       if (!pins.length) return null;
       const direct = empty(domain, definition);
       place(direct, definition);
@@ -190,7 +197,7 @@ describe("every Material node", () => {
   it.each(["surface", "landscape"] as const)("runs per pixel for a %s input when World Position Offset reads it too", async (domain) => {
     let both = 0;
     expect(await failures(offered(domain), async (definition) => {
-      const pin = outputs(definition).find(({ type }) => !isMaterialTextureType(type));
+      const pin = outputs(definition).find(({ type }) => isNumericType(type));
       if (!pin) return null;
       const alone = empty(domain, definition);
       place(alone, definition);
