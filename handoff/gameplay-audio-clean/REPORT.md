@@ -1,6 +1,6 @@
 # One clean branch: the five answers, the audio, camera and input audit, and the review's fixes
 
-**State: every point is done and pushed at `62e9cef726`. The complete checks are running, and their counts follow here.**
+**State: finished. The complete checks passed at the head `62e9cef726`.**
 
 Branch: `agent/gameplay-audio-clean-s15b`. It starts at `4847161212` (the five answers), merges the reviewed scripting commit `896d70b58f`, and has the audit's ten commits and the fixes below. It can be merged whole. No report is on it. It replaces `agent/gameplay-decisions-2-s14a`.
 
@@ -35,3 +35,16 @@ The ledger of the audit is corrected for Doppler, Max Concurrent Voices, the wor
 
 - The Timeline nodes **Reverse** and **Play** start a Loop or Ping Pong clip that lies at its start after a Stop from the end it comes from. Before, they did this for Once clips only.
 - F4 stays open, as you said: a deleted Class of a spawned actor, and a placed actor of another Class, still refuse the whole save.
+
+## Checks at `62e9cef726`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 276 files, 4,063 passed, 31 skipped |
+| Animation graph, core, nodes, compiler, object model, bridge, input, physics, and the renderer's audio and animation | 342 files, 5,322 passed, 8 skipped |
+| Editor (timelines, code, scripts, animation, input), the Feature Test with its gate, docs, player | 146 files, 2,161 passed, 1 skipped |
+| Tooling | 315 of 315 |
+| Browser: the two changed specs, audio, saves, navigation, Behaviour Tree, animation, Timeline Clips, input | 31 of 31 |
+| Types of nine packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+Skills used: writing-tests, babylonjs, wait-efficiently, editor-ui-components for the Inspector's Speed.
