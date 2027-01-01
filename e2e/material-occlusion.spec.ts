@@ -57,6 +57,23 @@ test("Ambient Occlusion leaves a bright color more light in a crease than a dark
   }
 });
 
+test("Ambient Occlusion never adds light, also on a color above 1, which keeps as much as white does", async ({ page }) => {
+  test.setTimeout(120_000);
+  // Typed 1.353: twice as bright as white in linear light.
+  const bright = [1.353, 1.353, 1.353];
+  expect(linear(bright[0]!)).toBeCloseTo(2, 2);
+  for (const [light, inputs] of [["fill", { ...MATTE, baseColor: bright }], ["environment", { ...MATTE, baseColor: bright }], ["environment", { ...METAL, baseColor: bright }]] as const) {
+    const [open, ...occluded] = await draw(page, [1, 0.7, 0.5, 0.3].map((value) => ({ light, dim: 0.4, inputs: { ...inputs, ambientOcclusion: [value] } })));
+    const at = `${light}, metallic ${inputs.metallic[0]}`;
+    expect(Math.max(...open!), at).toBeLessThan(0.95);
+    for (const [index, value] of [0.7, 0.5, 0.3].entries()) {
+      const kept = occluded[index]![0]! / open![0]!;
+      expect(kept, `${at}, ${value}`).toBeLessThanOrEqual(1);
+      if (!inputs.metallic[0]) expect(Math.abs(kept - bounces(1, value)), `${at}, ${value}`).toBeLessThan(0.03);
+    }
+  }
+});
+
 test("Emissive shows whole where nothing else does, and the project's own Ambient Occlusion multiplies the Material's once", async ({ page }) => {
   test.setTimeout(120_000);
   const [glow, lit] = await draw(page, [{ light: "environment", inputs: { ...MATTE, emissive: [0.5, 0.2, 0.1], ambientOcclusion: [0] } }, { light: "environment", inputs: { ...MATTE, emissive: [0.5, 0.2, 0.1], baseColor: [0, 0, 0], environmentInfluence: [0] } }]);
