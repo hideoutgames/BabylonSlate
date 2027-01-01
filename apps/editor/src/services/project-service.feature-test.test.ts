@@ -1169,6 +1169,28 @@ describe("FeatureTest starter", () => {
     expect(loaded.has(twoD)).toBe(false);
   });
 
+  it("spawns the crowd of ft_sprites over the view of FT_Sprites, with see-through Sprites right under as many as asked for", async () => {
+    const path = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_Sprites")!.path, problems: string[] = [];
+    let answer: { success: boolean; output: string } | null = null, crowd: Array<{ classId: string; place: string }> = [];
+    await runProjectScene({ project: reopened, document, scenePath: path, ticks: 12, observe: {
+      command: (command) => { if (command.type === "diagnostic") problems.push(command.message); },
+      ticked: (tick, _ms, runtime) => {
+        // The second takes the place of the first.
+        if (tick === 2) void runtime.executeConsoleCommandAsync("ft_sprites 120 20");
+        if (tick === 5) void runtime.executeConsoleCommandAsync("ft_sprites 90 7").then((result) => { answer = result; });
+        crowd = runtime.getWorld().getActors().filter((entry) => !entry.destroyed && (entry.classId === "FT_SpritesSolid" || entry.classId === "FT_SpritesShade"))
+          .map((entry) => ({ classId: entry.classId, place: `${entry.transform.position.x},${entry.transform.position.y}` }));
+      },
+    } });
+    expect([problems, answer]).toEqual([[], { success: true, output: "The crowd stands" }]);
+    const places = (classId: string) => crowd.filter((entry) => entry.classId === classId).map(({ place }) => place);
+    const solid = places("FT_SpritesSolid");
+    expect([solid.length, new Set(solid).size]).toEqual([90, 90]);
+    expect(places("FT_SpritesShade")).toEqual(solid.slice(0, 7));
+    // All of it in the view of 1,600 by 900.
+    expect(solid.every((place) => { const [x, y] = place.split(",").map(Number) as [number, number]; return Math.abs(x) < 780 && Math.abs(y) < 430; })).toBe(true);
+  });
+
   it("authors physics without pairing problems", async () => {
     const modelSimpleColliderCount = modelSimpleColliderCounter(reopened.registry);
     for (const scene of await sceneDocuments()) {
