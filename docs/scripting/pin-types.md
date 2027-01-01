@@ -70,7 +70,7 @@ Other pairs are refused, for example a Float on a Bool input, a String on a numb
 
 ## Numbers as text
 
-To String, [Format String](class/format-string.md), [Print](class/print.md) and [Log](class/log.md) round numbers for display: whole numbers show in full, other numbers show at most 6 significant digits without trailing zeros, and anything closer to 0 than 0.000000001 shows as 0. So 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90. The value itself is not rounded, and [Assert Equal](class/assert-equal.md) still compares exactly; when it fails, its message shows both numbers with every digit.
+To String, [Format String](class/format-string.md), [Print](class/print.md) and [Log](class/log.md) round numbers for display: whole numbers show in full, other numbers show at most 6 significant digits without trailing zeros, or round to a whole number when they have more whole digits than that (1234567.8 shows as 1234568), and anything closer to 0 than 0.000000001 shows as 0. So 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90. The value itself is not rounded, and [Assert Equal](class/assert-equal.md) still compares exactly; when it fails, its message shows both numbers with every digit.
 
 ## Wildcards
 
