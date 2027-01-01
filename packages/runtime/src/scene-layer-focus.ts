@@ -104,8 +104,8 @@ export class SceneLayerFocusNavigation {
   /** The direction held at the last tick, whether or not something had the focus. */
   private direction: FocusDirection | null = null;
   /**
-   * A direction held as something gets the focus from nothing is the game's: the player walks as a menu opens. It moves
-   * nothing until it is let go and pushed again.
+   * A direction held as something gets the focus from nothing, or from another layer, is the game's: the player walks as a
+   * menu opens. It moves nothing until it is let go and pushed again.
    */
   private awaitsRelease = false;
   private repeatRemaining = 0;
@@ -334,7 +334,7 @@ export class SceneLayerFocusNavigation {
     const live = this.candidates(this.hidden(target)).find((entry) => entry.component === target.component);
     if (!live) return;
     this.focused = live;
-    if (!previous) this.awaitsRelease = this.direction !== null;
+    if (previous?.actor.sceneLayerId !== live.actor.sceneLayerId) this.awaitsRelease = this.direction !== null;
     live.component.setVariable("focused", true);
     this.host.onFocusChange?.(live.actor, live.component);
     this.emit(live, "onFocusEnter");
