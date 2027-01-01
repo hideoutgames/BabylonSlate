@@ -108,6 +108,24 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     } finally { window.removeEventListener("keydown", listen); }
   });
 
+  it("gives a held Tab's repeats to whoever had its press: the game that opened a menu with it, or the layer whose focus it moved", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); call(ctx, "number", "clearFocusTarget"); }`, [], [NUMBER], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    const held = () => { for (let repeat = 0; repeat < 3; repeat++) { game.key("Tab", true); game.deliver(); game.tick(); } };
+    window.addEventListener("keydown", listen);
+    try {
+      game.key("Tab"); game.run("FocusSlider"); game.tick();
+      held();
+      expect(game.focus("slider")).toEqual([true, true]);
+      heard.length = 0;
+      game.key("Tab"); game.deliver(); game.tick();
+      expect(game.focus("number")).toEqual([true, true]);
+      game.run("Clear"); game.tick();
+      held();
+      expect([heard, ...game.focus("number")]).toEqual([[], false, false]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
   it("steps on with a second Tab that comes before the game has answered the first, and leaves it Tab again once the focus is gone", async () => {
     const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [NUMBER], atOnce);
     const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
