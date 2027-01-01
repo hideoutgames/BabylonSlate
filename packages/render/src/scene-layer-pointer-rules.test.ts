@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { createActor, type SerializedActor } from "@haptic/core";
 import { layerGame, layerPart } from "./test-support/layer-game";
 
 /** Notes which button was clicked. */
@@ -98,6 +99,55 @@ it("gives a tap on a control in a button to the one that takes it as a script tu
   expect(tap()).toEqual([1, true]);
   game.run("Off"); game.tick();
   expect(tap()).toEqual([2, true]);
+});
+
+describe("what a tap on something disabled on a child actor in a button reaches", () => {
+  const actor = (id: string, parentId: string | undefined, components: ReturnType<typeof layerPart>[]): SerializedActor => createActor(id, id, { classId: "SceneLayerActor", parentId, components });
+  const sized = (size: number) => ({ layoutSize: { minWidth: size, maxWidth: size, minHeight: size, maxHeight: size } });
+  /** The button, 200 across, with the actors `held` in it. */
+  const held = async (...others: SerializedActor[]) => {
+    const source = `${CLICKED}
+      const card = (ctx) => ctx.getAllActorsOfClass("SceneLayerActor").find((actor) => actor.guid.endsWith(":card"));
+      export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", true); }
+      export function Off(ctx) { ctx.setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", false); }
+      export function ButtonOn(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", true); }
+      export function ButtonOff(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }
+      export function Leave(ctx) { ctx.detachActor(card(ctx)); }
+      export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }`;
+    const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) })], source, { handlers: clicks.slice(0, 1), others });
+    const part = (actorId: string, id: string) => game.runtime.getWorld().findActor(game.actor.guid.replace("form", actorId))!.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
+    /** What a tap in the middle did: how many clicks the button got, and whether the Checkbox is checked now. */
+    const tap = () => {
+      game.tap(0); game.deliver(); game.tick();
+      const clicked = (game.actor.getVariable("clicked") as string[] | undefined)?.length ?? 0;
+      game.actor.setVariable("clicked", undefined);
+      return [clicked, part("card", "check").getVariable("checked") === true];
+    };
+    const run = (event: string) => { game.run(event); game.tick(); };
+    return { tap, run };
+  };
+  const check = layerPart("check", "2DCheckboxComponent", { width: 20, height: 20, enabled: false });
+
+  it("gives it to the button, as long as the control is disabled, the button is not and holds it", async () => {
+    const { tap, run } = await held(actor("card", "form", [check]));
+    expect(tap()).toEqual([1, false]);
+    run("On"); expect(tap()).toEqual([0, true]);
+    run("Off"); expect(tap()).toEqual([1, true]);
+    run("ButtonOff"); expect(tap()).toEqual([0, true]);
+    run("ButtonOn"); expect(tap()).toEqual([1, true]);
+    run("Leave"); expect(tap()).toEqual([0, true]);
+    run("Join"); expect(tap()).toEqual([1, true]);
+  });
+
+  it("gives it to the button past the panel that holds the control in it", async () => {
+    const { tap } = await held(actor("panel", "form", [layerPart("back", "2DPanelComponent", { hitTest: "block", ...sized(120) })]), actor("card", "panel", [check]));
+    expect(tap()).toEqual([1, false]);
+  });
+
+  it("gives it to the button from a 2D Button of the child actor too, and what that one holds", async () => {
+    const { tap } = await held(actor("card", "form", [layerPart("second", "2DButtonComponent", { hitTest: "block", enabled: false, ...sized(60) }), { ...check, parentId: "second" }]));
+    expect(tap()).toEqual([1, false]);
+  });
 });
 
 describe("what the wheel scrolls on a Scene Layer", () => {

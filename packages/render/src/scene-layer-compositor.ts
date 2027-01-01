@@ -1533,7 +1533,7 @@ export class SceneLayerCompositor {
         const own = overlayMetadataOf(mesh);
         // The nearest stamp says what the mesh clicks: a part may click another button than its actor's other parts.
         if (own?.overlayHitTest) metadata ??= own;
-        stampedGuid ??= own?.overlayActorGuid;
+        stampedGuid ??= own?.overlayButtonActorGuid ?? own?.overlayActorGuid;
         const match = /^actor-(\d+)$/.exec(mesh.name);
         if (match) {
           slotId = Number(match[1]);
@@ -1573,7 +1573,7 @@ export class SceneLayerCompositor {
       if (hitTest === "ignore") continue;
       const slotMatch = /^actor-(\d+)$/.exec(mesh.name);
       const actorGuid =
-        metadata.overlayActorGuid ??
+        metadata.overlayButtonActorGuid ?? metadata.overlayActorGuid ??
         (slotMatch ? this.slotActor.get(Number(slotMatch[1])) : undefined) ??
         "";
       if (!actorGuid) continue;
@@ -1989,6 +1989,7 @@ type OverlayMeshMetadata = {
   overlayActorGuid?: string;
   overlayHasButton?: boolean;
   overlayButtonComponentId?: string;
+  overlayButtonActorGuid?: string;
 };
 
 /**
