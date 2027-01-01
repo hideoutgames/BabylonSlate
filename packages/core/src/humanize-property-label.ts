@@ -144,8 +144,18 @@ function eventBodyName(raw: string): string {
 /**
  * Class-member event name without the leading "Event" prefix. A trailing copy
  * index keeps its underscore (`Open Door_2`), the suffix a duplicate name gets.
+ *
+ * An event stores the formatted name and runs under it, and what refers to it formats that name again, so
+ * formatting repeats until the name stays (`p1HP` → `P1HP` → `P1hp`): a name that changed once more would leave
+ * the event's Calls naming an event that is not there.
  */
 export function formatEventMemberName(raw: string): string {
+  let name = formatEventNameOnce(raw);
+  for (let next = formatEventNameOnce(name); next !== name; next = formatEventNameOnce(name)) name = next;
+  return name;
+}
+
+function formatEventNameOnce(raw: string): string {
   const trimmed = raw.trim();
   const index = /_(\d+)$/.exec(trimmed);
   const body = index ? eventBodyName(trimmed.slice(0, index.index)) : "";

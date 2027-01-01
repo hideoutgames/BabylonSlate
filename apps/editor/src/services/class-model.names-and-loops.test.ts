@@ -4,6 +4,7 @@ import {
   beginPlay, callEvent, callFn, chain, customEvent, dispatcherNode, errors, exec, FLOAT, fnGraph, fnMember, getVar, link, node, runLogs, say,
   sayIn, validateDoc, wire, type ClassDoc, type KitNode,
 } from "../testing/class-model-kit";
+import { renameCustomEvent } from "../lib/class-members";
 
 const event = (id: string, name: string, pins: GraphClassMemberPin[] = []) => ({ id, kind: "event", name, pins }) as unknown as GraphClassMember;
 
@@ -48,6 +49,14 @@ describe("function and event names", () => {
   it("runs a parent's function named run on a child that has no events", async () => {
     const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [], edges: [], components: [{ id: "light", classId: "LightComponent", properties: {} }] } };
     expect(await runLogs([hero("run"), child], ["Child"])).toEqual(["run"]);
+  });
+
+  it.each(["x2UI", "p1HP", "connect p2P", "Take Damage"])("runs an event renamed to %s from its Call", async (typed) => {
+    const open = customEvent("ev", "Open"), heard = say("heard", "opened"), begin = beginPlay(), call = callEvent("raise", "ev", "Open", "Hero");
+    const graph = renameCustomEvent({ nodes: [begin, call, open, heard], edges: [...chain(begin, call), ...chain(open, heard)], members: [event("ev", "Open")] }, "ev", typed);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph };
+    expect(errors(validateDoc(doc, [doc]))).toEqual([]);
+    expect(await runLogs([doc], ["Hero"])).toEqual(["opened"]);
   });
 
   it("refuses two functions whose names give one identifier", () => {

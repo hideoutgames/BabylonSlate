@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatEventTitle, formatMemberName, humanizePropertyLabel, lowercaseShortPrepositions } from "./humanize-property-label";
+import { formatEventMemberName, formatEventTitle, formatMemberName, humanizePropertyLabel, lowercaseShortPrepositions } from "./humanize-property-label";
 
 describe("lowercaseShortPrepositions", () => {
   it("lowercases to, by, of, at, for, per, via and as after the first word, the last word included", () => {
@@ -56,6 +56,14 @@ describe("humanizePropertyLabel", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
   });
+});
+
+describe("formatEventMemberName", () => {
+  it.each(["x2UI", "p1HP", "connect p2P", "send a0ID", "On p1UI", "x64OS", "on2FA", "HPÄsZ", "Event event to door", "Open Door_2", "Player 1HP"])(
+    "gives a name it has formatted back as it is, so an event and its Calls keep one name: %s", (typed) => {
+      const name = formatEventMemberName(typed);
+      expect(formatEventMemberName(name)).toBe(name);
+    });
 });
 
 describe("formatMemberName", () => {
