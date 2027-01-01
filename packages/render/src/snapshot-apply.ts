@@ -686,7 +686,8 @@ function holdsActorTransform(mesh: Mesh, actor: ActorSlot): boolean {
 
 /**
  * Keeps where a static actor's first row placed it, and that a later row moved it: a Mirror that draws only the actors
- * that move draws it from then on, whenever it is first looked at.
+ * that move draws it from then on, whenever it is first looked at. A row's position carries more than 32 bits
+ * (`readActorSlotInto`), and a still actor's rows are the same numbers each time.
  */
 function noteStaticPose(binding: SnapshotSceneBinding, statics: ReadonlySet<string>, actor: ActorSlot): void {
   const poses = binding.staticPoses ??= new Map();
@@ -701,7 +702,7 @@ function noteStaticPose(binding: SnapshotSceneBinding, statics: ReadonlySet<stri
   const guid = binding.meshSorting.get(actor.slotId)?.actorGuid;
   if (!guid) return;
   poses.set(actor.slotId, statics.has(guid)
-    ? Float32Array.of(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z) : null);
+    ? Float64Array.of(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z) : null);
 }
 
 function writeActorTransform(mesh: Mesh, actor: ActorSlot): void {

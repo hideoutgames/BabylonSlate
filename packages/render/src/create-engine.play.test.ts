@@ -42,6 +42,7 @@ import {
   markSnapshotDirtyRow,
   snapshotFloatCount,
   writeActorSlot,
+  type ActorSlot,
   writeSnapshotDirtyMeta,
   writeSnapshotHeader,
   type CommandMessage,
@@ -8218,7 +8219,7 @@ describe("Play createEngine view", () => {
   });
 
   /** Play with two static actors: a door in slot 4 and a wall in slot 5. */
-  const doorAndWall = () => {
+  const doorAndWall = (wall: Pick<ActorSlot, "position" | "rotation" | "scale"> = { position: { x: 200, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }) => {
     const engine = sharedEngine(), { handle } = playHandle(engine);
     const scene = () => handle.applySceneEnvironment({ ...createDefaultScene(), actors: ["door", "wall"].map((id) =>
       createActor(id, id, { classId: "MeshActor", components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: {} }] })) });
@@ -8233,8 +8234,8 @@ describe("Play createEngine view", () => {
       const snapshot = new Float32Array(snapshotFloatCount(8));
       frameId += 1;
       writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 2, scriptMs: 0, physicsMs: 0 });
-      for (const [row, slotId, at] of [[0, 4, x], [1, 5, 200]] as const) writeActorSlot(snapshot, row, { slotId, flags: SNAPSHOT_FLAG_VISIBLE,
-        position: { x: at, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      writeActorSlot(snapshot, 0, { slotId: 4, flags: SNAPSHOT_FLAG_VISIBLE, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      writeActorSlot(snapshot, 1, { slotId: 5, flags: SNAPSHOT_FLAG_VISIBLE, ...wall });
       handle.pushSnapshot(snapshot);
       engine._renderFrame();
       handle.scene.incrementRenderId();
@@ -8260,6 +8261,14 @@ describe("Play createEngine view", () => {
     show(0);
     show(80);
     expect(still(80)).toEqual([[false, true]]);
+  });
+
+  it.each([["near the world's origin", 0], ["20 km from it", 2_000_000]])("leaves a static actor that stands where no 32-bit number falls out of a Moving Actors Mirror, %s", (_where, far) => {
+    const turn = Math.PI / 7;
+    const { still } = doorAndWall({ position: { x: far + 12.3, y: 0.1, z: -far - 7.7 }, rotation: { x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) }, scale: { x: 1.1, y: 0.7, z: 1 / 3 } });
+    expect(still(12.3, 12.3, 12.3)).toEqual([[true, true], [true, true], [true, true]]);
+    // A tenth of a millimetre is a move.
+    expect(still(12.31)).toEqual([[false, true]]);
   });
 
   it("asks anew which actors are static when the Scene changes", () => {

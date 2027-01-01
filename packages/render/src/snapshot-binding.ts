@@ -108,7 +108,7 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
    * Per posed slot, the pose of its first row (position, rotation, scale) where a static actor has not left it yet;
    * null for one that did and for an actor that is not static (`noteStaticPose`).
    */
-  staticPoses?: Map<number, Float32Array | null>;
+  staticPoses?: Map<number, Float64Array | null>;
   /** Second sprite mesh used for two-layer clip crossfades. */
   spriteOverlays?: Map<number, Mesh>;
   /** Per-slot 3D clips, bound from the slot's own model instance once it loads (never another actor's). */
