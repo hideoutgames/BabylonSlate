@@ -128,6 +128,8 @@ const OBJECTS: Row[] = [
   // The file turns a quarter and scales: its (0.04, -0.08, 0) is the component's (2, 2, 0).
   ["Object Position of a Model", object("Position", "position", [-12, 12], { mesh: stands, model: true, middle: [0.04, -0.08, 0] }), [-2, 9, 0]],
   ["Object Position that moves the surface too", object("Position", "position", [0, 12], { mesh: stands, offset: true }), [10, 9, 0]],
+  // (2, -2, 0) further in its own space, as a cable that swung after it was first drawn.
+  ["Object Position of a mesh that changed since it first drew", object("Position", "position", [0, 12], { mesh: { ...stands, position: [2, 3, 0] }, swung: [2, -2, 0], middle: [0, 0, 0] }), [8, 7, 0]],
   ["Object Position of a Decal", object("Position", "position", [0, 12], { decal: true, mesh: { position: [4, 5, 0] } }), [4, 5, 0]],
   ["Object Pivot", object("Pivot", "position", [0, 12], { mesh: stands }), [4, 5, 0]],
   ["Object Pivot of an instance", object("Pivot", "position", [0, 12], { mesh: stands, instance: true }), [4, 5, 0]],

@@ -1,6 +1,7 @@
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Geometry } from "@babylonjs/core/Meshes/geometry";
+import { geometryRevision, watchGeometry } from "./geometry-revision";
 import { meshGeometry, meshModelParts, type ModelPart } from "./mesh-file-axes";
 
 /**
@@ -10,43 +11,69 @@ import { meshGeometry, meshModelParts, type ModelPart } from "./mesh-file-axes";
 export interface ComponentBounds { readonly center: Vector3; readonly extent: Vector3; readonly radius: number }
 const NOTHING: ComponentBounds = { center: Vector3.Zero(), extent: Vector3.Zero(), radius: 0 };
 
-const ofModel = new WeakMap<readonly ModelPart[], ComponentBounds>();
-/** With the extents they were measured under, which Babylon replaces as a mesh's vertices change. */
-const ofShape = new WeakMap<Geometry, { extend: Geometry["extend"]; bounds: ComponentBounds }>();
+const ofModel = new WeakMap<readonly ModelPart[], MeasuredBounds>();
+/** With the revision of the vertices they were measured at. */
+const ofShape = new WeakMap<Geometry, { revision: number; bounds: MeasuredBounds }>();
 
 /**
  * The bounds of the component `mesh` belongs to: of its whole model, with every mesh of its file as it rests, or of the
- * shape it is. Measured from the vertices the first time a Material asks, and for a shape again once they change. What
- * moves vertices later (bones, morph targets, a Deformer, World Position Offset) has no part in it.
+ * shape it is. Measured from the vertices the first time a Material asks. A shape is measured again once its vertices are
+ * written (a cable that swings, a mesh that a script changes), which every writer tells of (`watchGeometry`), and never
+ * while they stay. What moves vertices later (bones, morph targets, a Deformer, World Position Offset) has no part in it.
  */
 export function meshComponentBounds(mesh: AbstractMesh): ComponentBounds {
   const model = meshModelParts(mesh);
   if (model) {
     let bounds = ofModel.get(model);
-    if (!bounds) ofModel.set(model, (bounds = measure(model)));
+    if (!bounds) ofModel.set(model, (bounds = new MeasuredBounds(model)));
     return bounds;
   }
   const geometry = meshGeometry(mesh);
   if (!geometry) return NOTHING;
-  const known = ofShape.get(geometry);
-  if (known?.extend === geometry.extend) return known!.bounds;
-  const bounds = measure([{ geometry, file: Matrix.IdentityReadOnly as Matrix }]);
-  ofShape.set(geometry, { extend: geometry.extend, bounds });
-  return bounds;
+  let known = ofShape.get(geometry);
+  // For good: the count goes with the geometry.
+  if (!known) watchGeometry(geometry);
+  // Uncountable where another owner replaced the count: then it is measured at every draw.
+  const revision = geometryRevision(geometry)?.positions ?? NaN;
+  if (!known) ofShape.set(geometry, (known = { revision, bounds: new MeasuredBounds([{ geometry, file: Matrix.IdentityReadOnly as Matrix }]) }));
+  else if (known.revision !== revision) {
+    known.bounds.measure();
+    known.revision = revision;
+  }
+  return known.bounds;
 }
 
-function measure(parts: readonly ModelPart[]): ComponentBounds {
-  const min = new Vector3(Infinity, Infinity, Infinity), max = min.negate();
-  eachVertex(parts, (place) => { min.minimizeInPlace(place); max.maximizeInPlace(place); });
-  if (!(min.x <= max.x)) return NOTHING;
-  const center = min.add(max).scaleInPlace(0.5);
-  let furthest = 0;
-  eachVertex(parts, (place) => { furthest = Math.max(furthest, Vector3.DistanceSquared(place, center)); });
-  return { center, extent: max.subtract(min).scaleInPlace(0.5), radius: Math.sqrt(furthest) };
+class MeasuredBounds implements ComponentBounds {
+  readonly center = new Vector3();
+  readonly extent = new Vector3();
+  private readonly parts: readonly ModelPart[];
+  /** Below 0 until a Material reads the radius, which takes a second walk over the vertices. */
+  private reach = -1;
+  constructor(parts: readonly ModelPart[]) {
+    this.parts = parts;
+    this.measure();
+  }
+  get radius(): number {
+    if (this.reach < 0) {
+      let furthest = 0;
+      eachVertex(this.parts, (place) => { furthest = Math.max(furthest, Vector3.DistanceSquared(place, this.center)); });
+      this.reach = Math.sqrt(furthest);
+    }
+    return this.reach;
+  }
+  measure(): void {
+    const min = lowest.setAll(Infinity), max = highest.setAll(-Infinity);
+    eachVertex(this.parts, (place) => { min.minimizeInPlace(place); max.maximizeInPlace(place); });
+    this.reach = -1;
+    // Without a vertex there is nothing around nothing.
+    if (!(min.x <= max.x)) { this.center.setAll(0); this.extent.setAll(0); return; }
+    min.addToRef(max, this.center).scaleInPlace(0.5);
+    max.subtractToRef(min, this.extent).scaleInPlace(0.5);
+  }
 }
 
+const lowest = new Vector3(), highest = new Vector3(), place = new Vector3();
 function eachVertex(parts: readonly ModelPart[], visit: (place: Vector3) => void): void {
-  const place = new Vector3();
   for (const { geometry, file } of parts) {
     const positions = geometry.getVerticesData("position");
     for (let at = 0; positions && at + 2 < positions.length; at += 3) {

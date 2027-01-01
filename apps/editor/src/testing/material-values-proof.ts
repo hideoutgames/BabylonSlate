@@ -38,6 +38,8 @@ export interface MaterialValueCase {
   tangents?: boolean;
   /** The middle of the plane's vertices, away from its origin. */
   middle?: [number, number, number];
+  /** How far the plane's vertices move once it has drawn, written into the buffer they have as a cable's are. */
+  swung?: [number, number, number];
   /** The plane is an instance of one that stands elsewhere, five times as large. */
   instance?: boolean;
   /** The level the Material is compiled for. */
@@ -72,7 +74,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, instance, quality, roll = 0, decal, slope = 0, offset, moves } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
@@ -101,7 +103,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
       const problems = await compiled.ready;
       if (problems.length) throw new Error(JSON.stringify(problems));
-      const made = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
+      const made = MeshBuilder.CreatePlane("plane", { size: 90, updatable: !!swung }, scene);
       // Babylon's plane has U along +X.
       if (middle) made.bakeTransformIntoVertices(Matrix.Translation(...middle));
       if (tangents) made.setVerticesData("tangent", [0, 1, 2, 3].flatMap(() => [1, 0, 0, 1]));
@@ -141,18 +143,25 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       }
       made.material = decal ? ground : compiled.material;
       const deadline = performance.now() + 30_000;
-      for (let settled = 0; settled < 2;) {
-        engine.beginFrame();
-        const result = view.render();
-        engine.endFrame();
-        // A decal shows once its program has compiled, which the frame does not wait for.
-        const decals = sceneDecalStats(scene), shown = !decal || (decals.draws > 0 && decals.pending === 0);
-        settled = result.rendered && result.readyForPresentation && shown ? settled + 1 : 0;
-        if (performance.now() > deadline) {
-          const effects = Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects);
-          throw new Error(`${nodes.at(-1)![1]} did not draw: ${JSON.stringify(effects.map((effect) => effect.getCompilationError()).filter(Boolean))}`);
+      const settle = async () => {
+        for (let settled = 0; settled < 2;) {
+          engine.beginFrame();
+          const result = view.render();
+          engine.endFrame();
+          // A decal shows once its program has compiled, which the frame does not wait for.
+          const decals = sceneDecalStats(scene), shown = !decal || (decals.draws > 0 && decals.pending === 0);
+          settled = result.rendered && result.readyForPresentation && shown ? settled + 1 : 0;
+          if (performance.now() > deadline) {
+            const effects = Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects);
+            throw new Error(`${nodes.at(-1)![1]} did not draw: ${JSON.stringify(effects.map((effect) => effect.getCompilationError()).filter(Boolean))}`);
+          }
+          if (settled < 2) await new Promise<void>((resolve) => setTimeout(resolve, 4));
         }
-        if (settled < 2) await new Promise<void>((resolve) => setTimeout(resolve, 4));
+      };
+      await settle();
+      if (swung) {
+        made.updateVerticesData("position", made.getVerticesData("position")!.map((value, index) => value + swung[index % 3]!), false);
+        await settle();
       }
       const pixels = await engine.readPixels(SIZE / 2, SIZE / 2, 1, 1), bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, 3);
       read.push(Array.from(bytes, (byte) => {

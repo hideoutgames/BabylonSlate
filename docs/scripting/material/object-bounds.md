@@ -21,6 +21,6 @@ To let a color run from the bottom to the top of any object, take the Y of [**Wo
 - The box is along the world's axes and holds the object as it is turned, so it changes as the object turns. A 100 cm cube gives 50 on each axis, and about 71 on two of them when turned by 45 degrees.
 - Includes the scale of the actor, its parents and the component.
 - An imported Model counts as one object, with all its meshes. On a Landscape, the object is the section being drawn. Each plant of a [Foliage](../../components/foliage.md) has its own.
-- The box is that of the Model at rest. Animations, morph targets, a Deformer and **World Position Offset** do not change it.
+- The box is that of the Model at rest. Animations, morph targets, a Deformer and **World Position Offset** do not change it. A [Cable](../../components/cable.md) and a [Dynamic Runtime Mesh](../../components/dynamic-runtime-mesh.md) count as they are now.
 - The same for every pixel of one mesh, and separate for each instance.
 - Only in Surface and Landscape materials.

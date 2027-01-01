@@ -77,8 +77,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
     if (this.fileUniform) effect.setMatrix(this.fileUniform, mesh ? meshFileMatrix(mesh) : Matrix.IdentityReadOnly);
     if (!mesh || !(this.sphereUniform || this.extentUniform)) return;
-    const { center, extent, radius } = meshComponentBounds(mesh);
-    if (this.sphereUniform) effect.setFloat4(this.sphereUniform, center.x, center.y, center.z, radius);
+    const bounds = meshComponentBounds(mesh), { center, extent } = bounds;
+    if (this.sphereUniform) effect.setFloat4(this.sphereUniform, center.x, center.y, center.z, this.radius.hasEndpoints ? bounds.radius : 0);
     if (this.extentUniform) effect.setFloat3(this.extentUniform, extent.x, extent.y, extent.z);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {

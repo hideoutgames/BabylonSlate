@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { DynamicRuntimeMeshGeometry } from "@haptic/core";
+import { applyCableFrame, createCableMesh } from "./cable-mesh";
+import { applyDynamicRuntimeMeshUpdate, createDynamicRuntimeMesh, flushDynamicRuntimeMeshes } from "./dynamic-runtime-mesh";
 import { meshComponentBounds } from "./mesh-component-bounds";
 import { noteModelFile, setMeshFileMatrix } from "./mesh-file-axes";
 import { createTestEngine } from "./test-support/test-engine";
@@ -73,6 +77,53 @@ it("holds a shape by its own vertices, and again once they change", () => {
   ball.updateVerticesData("position", ball.getVerticesData("position")!.map((value, index) => index % 3 === 1 ? value * 3 + 15 : value), true);
   expectBounds(ball, [0, 15, 0], [5, 15, 5], 15);
   expectBounds(new TransformNode("nothing", host) as unknown as AbstractMesh, [0, 0, 0], [0, 0, 0], 0);
+});
+
+/** What `mesh` holds now: the box of its vertices, and the farthest of them from its middle. */
+function expectOwnVertices(mesh: Mesh): void {
+  const positions = mesh.getVerticesData("position")!, min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  positions.forEach((value, index) => { const axis = index % 3; min[axis] = Math.min(min[axis]!, value); max[axis] = Math.max(max[axis]!, value); });
+  const center = min.map((value, axis) => (value + max[axis]!) / 2);
+  let furthest = 0;
+  for (let at = 0; at < positions.length; at += 3) furthest = Math.max(furthest, Math.hypot(...center.map((value, axis) => positions[at + axis]! - value)));
+  expectBounds(mesh, center, min.map((value, axis) => (max[axis]! - value) / 2), furthest);
+}
+
+it("follows a cable as it swings, and measures it again only when it does", () => {
+  const host = scene(), cable = createCableMesh(host, "cable", { numSegments: 2, numSides: 4, cableWidth: 2 }, 7);
+  const swing = (x: number, y: number, frame: number) => {
+    applyCableFrame(host, new Float32Array([7, 3, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, x / 2, y / 2, 0, x, y, 0]), frame);
+    host.onBeforeRenderObservable.notifyObservers(host);
+  };
+  swing(0, -300, 1);
+  expect(meshComponentBounds(cable).center.y).toBeCloseTo(-150, 0);
+  expectOwnVertices(cable);
+  swing(300, 0, 2);
+  expect(meshComponentBounds(cable).center.x).toBeCloseTo(150, 0);
+  expect(meshComponentBounds(cable).center.y).toBeCloseTo(0, 0);
+  expectOwnVertices(cable);
+  const read = vi.spyOn(cable.geometry!, "getVerticesData");
+  for (let frame = 3; frame < 6; frame++) { host.onBeforeRenderObservable.notifyObservers(host); void meshComponentBounds(cable).radius; }
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("follows a mesh that a script changes, also where its box stays and only a vertex inside it moves", () => {
+  const host = scene(), data = new DynamicRuntimeMeshGeometry();
+  data.setGeometry([-10, 0, 0, 10, 0, 0, 0, 10, 0, 0, 5, 0], [0, 1, 2, 0, 1, 3]);
+  const mesh = createDynamicRuntimeMesh(host, "mesh", { meshId: 1, update: data.takeUpdate() });
+  const change = (edit: () => void) => { edit(); applyDynamicRuntimeMeshUpdate(host, 1, data.takeUpdate()); flushDynamicRuntimeMeshes(host); };
+  expectBounds(mesh, [0, 5, 0], [10, 5, 0], Math.hypot(10, 5));
+  change(() => data.updateVertices(1, [30, 0, 0]));
+  expectBounds(mesh, [10, 5, 0], [20, 5, 0], Math.hypot(20, 5));
+  // The apex goes to a corner of the box: the box is what it was, the farthest vertex another.
+  change(() => data.setGeometry([-10, 5, 0, 30, 5, 0, 10, 10, 0, 10, 0, 0], [0, 1, 2, 0, 1, 3]));
+  expectBounds(mesh, [10, 5, 0], [20, 5, 0], 20);
+  change(() => data.updateVertices(3, [-10, 0, 0]));
+  expectBounds(mesh, [10, 5, 0], [20, 5, 0], Math.hypot(20, 5));
+  const read = vi.spyOn(mesh.geometry!, "getVerticesData");
+  flushDynamicRuntimeMeshes(host);
+  void meshComponentBounds(mesh).radius;
+  expect(read).not.toHaveBeenCalled();
 });
 
 it("holds a plant of foliage with all the meshes of its Model", () => {
