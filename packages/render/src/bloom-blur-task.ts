@@ -18,6 +18,7 @@ import { FrameGraphExtractHighlightsTask } from "@babylonjs/core/FrameGraph/Task
 import { ThinBlurPostProcess } from "@babylonjs/core/PostProcesses/thinBlurPostProcess";
 import { ThinExtractHighlightsPostProcess } from "@babylonjs/core/PostProcesses/thinExtractHighlightsPostProcess";
 import { postProcessCover, type FullTargetTask } from "./full-target-clear";
+import { readSceneColorGlsl } from "./scene-color-limit";
 
 export interface BloomBlurSettings {
   /** Only a pixel brighter than this linear luminance adds bloom: white, at 1, adds none at a threshold of 1. */
@@ -37,6 +38,24 @@ export interface BloomBlurSettings {
   fog?: { texture: FrameGraphTextureHandle; runs: () => boolean };
 }
 
+/** The highlight extract's source: infinity of either sign, or what is no number, would fill the whole blur. */
+const READ_SOURCE = `gl_FragColor.rgb = ${readSceneColorGlsl("gl_FragColor.rgb")};`;
+/** What is brighter than the threshold, chosen rather than multiplied by 0 or 1. */
+const TAKE_HIGHLIGHT = "gl_FragColor.rgb = luma > threshold ? gl_FragColor.rgb : vec3(0.0);";
+// Babylon's `extractHighlights.fragment`, strict at the threshold as the pinned patch makes it, over what `READ_SOURCE`
+// lets through. Babylon stores its own only where the name is free.
+ShaderStore.ShadersStore["extractHighlightsPixelShader"] = `#include<helperFunctions>
+varying vec2 vUV;
+uniform sampler2D textureSampler;
+uniform float threshold;
+uniform float exposure;
+void main(void) {
+  gl_FragColor = texture2D(textureSampler, vUV);
+  ${READ_SOURCE}
+  float luma = dot(LuminanceEncodeApprox, gl_FragColor.rgb * exposure);
+  ${TAKE_HIGHLIGHT}
+}
+`;
 const FOGGED_HIGHLIGHTS_SHADER = "hapticFoggedHighlights";
 // Babylon's `extractHighlights.fragment` over the fogged colour, strict at the threshold as the pinned patch makes it. A
 // plain filtered read of the fog, where the picture's own takes four depth-weighted taps: this is a reduced-size source
@@ -53,8 +72,9 @@ void main(void) {
     vec4 fog = textureLod(fogSampler, vUV, 0.0);
     gl_FragColor.rgb = gl_FragColor.rgb * fog.a + fog.rgb;
   }
+  ${READ_SOURCE}
   float luma = dot(LuminanceEncodeApprox, gl_FragColor.rgb);
-  gl_FragColor.rgb = float(luma > threshold) * gl_FragColor.rgb;
+  ${TAKE_HIGHLIGHT}
 }
 `;
 

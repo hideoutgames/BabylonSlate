@@ -3,6 +3,8 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
+import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
+import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -532,6 +534,36 @@ const blendOverlayAdapter = componentwise(({ name }) => {
   };
 });
 
+/** A node that is one formula over `pins`, each of the type given for it. */
+function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helper?: FormulaHelper): BlockRealization {
+  const types = Object.fromEntries(Object.entries(pins).map(([pin, type]) => [pin, babylonTypeFor(type)]));
+  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helper);
+  return single(block, Object.fromEntries(Object.keys(pins).map((pin) => [pin, block.getInputByName(pin)!])), { out: block.output });
+}
+
+/** The nodes that are one formula per channel, each operand at the node's resolved width. */
+const CHANNEL_FORMULA_ADAPTERS = Object.fromEntries(Object.entries(CHANNEL_FORMULAS).map(([type, { pins, formula }]): [string, BlockAdapter] => [
+  type,
+  ({ name, operation }) => formulaBlock(name, Object.fromEntries(pins.map((pin) => [pin, operation.resolvedType])), operation.resolvedType, formula),
+]));
+
+/**
+ * Divides as `DIVIDE_FORMULA` does, whatever B is: a literal B is a value of the Material's record, so Materials that
+ * differ in it share one program.
+ */
+const divideAdapter: BlockAdapter = ({ name, operation: { resolvedType } }) =>
+  formulaBlock(name, { a: resolvedType, b: resolvedType }, resolvedType, DIVIDE_FORMULA);
+
+/** The turn of a color about the grey line, which is a turn of its hue. */
+const hueShiftAdapter: BlockAdapter = ({ name }) => formulaBlock(name, { color: "vec3", shift: "float" }, "vec3",
+  (color, shift) => `${color} + hapticRotateAboutAxis(vec3(1.0), ${shift} * 360.0, vec3(0.0), ${color})`, ROTATE_ABOUT_AXIS);
+
+/** If leaves its A = B pin out where nothing sets it: A counts as the greater then. */
+const ifAdapter: BlockAdapter = ({ name, operation }) => {
+  const type = operation.resolvedType, equal = operation.inputs.equal !== undefined;
+  return formulaBlock(name, { a: "float", b: "float", greater: type, ...(equal ? { equal: type } : {}), less: type }, type, ifFormula(equal));
+};
+
 const dotAdapter: BlockAdapter = (context) =>
   binary(context.operation.resolvedType === "float" ? MultiplyBlock : DotBlock)(context);
 
@@ -784,7 +816,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.add": binary(AddBlock),
   "math.subtract": binary(SubtractBlock),
   "math.multiply": binary(MultiplyBlock),
-  "math.divide": binary(DivideBlock),
+  "math.divide": divideAdapter,
   "math.min": binary(MinBlock),
   "math.max": binary(MaxBlock),
   "math.mod": moduloAdapter,
@@ -834,6 +866,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "math.exp2": trigonometry(TrigonometryBlockOperations.Exp2),
   "math.log": trigonometry(TrigonometryBlockOperations.Log),
   "math.log2": log2Adapter,
+  ...CHANNEL_FORMULA_ADAPTERS,
   "math.sqrt": trigonometry(TrigonometryBlockOperations.Sqrt),
   "math.inverseSqrt": inverseSqrtAdapter,
   "math.abs": trigonometry(TrigonometryBlockOperations.Abs),
@@ -893,6 +926,13 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     difference.outputs.out!.connectTo(absolute.inputs.value!);
     return { blocks: [...difference.blocks, ...absolute.blocks], inputs: difference.inputs, outputs: absolute.outputs };
   },
+  "vector.append": ({ name, operation }) => {
+    const [a, b] = operation.properties.widths as [MaterialValueType, MaterialValueType];
+    return formulaBlock(name, { a, b }, operation.resolvedType, (first, second) => `${operation.resolvedType}(${first}, ${second})`);
+  },
+  "vector.deriveNormalZ": ({ name }) => formulaBlock(name, { xy: "vec2" }, "vec3", (xy) => `vec3(${xy}, sqrt(max(1.0 - dot(${xy}, ${xy}), 0.0)))`),
+  "vector.rotateAboutAxis": ({ name }) => formulaBlock(name, { axis: "vec3", angle: "float", pivot: "vec3", position: "vec3" }, "vec3",
+    (axis, angle, pivot, position) => `hapticRotateAboutAxis(${axis}, ${angle}, ${pivot}, ${position})`, ROTATE_ABOUT_AXIS),
   "vector.length": (context) => {
     if (context.operation.resolvedType === "float") return trigonometry(TrigonometryBlockOperations.Abs)(context);
     const { name } = context;
@@ -901,9 +941,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   },
   "vector.normalize": (context) => {
     if (context.operation.resolvedType === "float") return trigonometry(TrigonometryBlockOperations.Sign)(context);
-    const { name } = context;
-    const block = new NormalizeBlock(name);
-    return single(block, { value: block.input }, { out: block.output });
+    const { name, operation: { resolvedType } } = context;
+    return formulaBlock(name, { value: resolvedType }, resolvedType, UNIT_FORMULA);
   },
   "vector.reflect": reflectAdapter,
   "vector.refract": ({ name }) => {
@@ -964,6 +1003,7 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     return { blocks: test.blocks, inputs: { value: test.input }, outputs: { out: test.output } };
   }),
   "logic.select": selectAdapter,
+  "logic.if": ifAdapter,
   "derivative.ddx": ({ name }) => {
     const block = new DerivativeBlock(name);
     return single(block, { value: block.input }, { out: block.dx });
@@ -1220,6 +1260,8 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     };
   },
   "color.blendOverlay": blendOverlayAdapter,
+  "color.hueShift": hueShiftAdapter,
+  "color.blackBody": ({ name }) => formulaBlock(name, { temperature: "float" }, "vec3", (kelvin) => `hapticBlackBody(${kelvin})`, BLACK_BODY),
   "color.rgbToHsl": ({ name }) => {
     const block = new ColorConverterBlock(name);
     return single(block, { color: block.rgbIn }, { out: block.hslOut });
@@ -1614,6 +1656,30 @@ ADAPTERS["input.worldTangent"] = ({ name, plumbing }) => {
   blocks.push(split, direction, world, unit);
   return { blocks, inputs: {}, outputs: { tangent: unit.output } };
 };
+
+/** The view direction turned round and mirrored by Normal, or by the surface's own normal where nothing sets it. */
+ADAPTERS["input.reflectionVector"] = ({ name, plumbing, operation }) => {
+  if (!plumbing.viewDirection || !plumbing.worldNormal) throw new Error("Reflection Vector requires surface plumbing");
+  const mirrored = formulaBlock(name, { view: "vec3", normal: "vec3" }, "vec3",
+    (view, normal) => `reflect(-${view}, ${normal} / max(length(${normal}), 1e-9))`);
+  plumbing.viewDirection.connectTo(mirrored.inputs.view!);
+  if (!operation.inputs.normal) plumbing.worldNormal.connectTo(mirrored.inputs.normal!);
+  return { ...mirrored, inputs: { normal: mirrored.inputs.normal! }, outputs: { direction: mirrored.outputs.out! } };
+};
+
+ADAPTERS["input.twoSidedSign"] = ({ name }) => {
+  const block = new TwoSidedSignBlock(name);
+  return single(block, {}, { sign: block.sign });
+};
+
+for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
+  ADAPTERS[type] = ({ name, plumbing }) => {
+    if (!plumbing.meshWorld) throw new Error(`${type} is only available in a Surface material`);
+    const block = new MeshAxesBlock(name);
+    plumbing.meshWorld.connectTo(block.world);
+    return single(block, {}, { [output]: block[output] });
+  };
+}
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
   if (!plumbing.viewDirection) {

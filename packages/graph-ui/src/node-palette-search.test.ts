@@ -15,6 +15,11 @@ const NODES: PaletteNode[] = [
   node("print", "Print String", ["log", "printf", "console"], "debug"),
   node("log", "Log", undefined, "debug"),
   node("gift", "Gift Box", undefined, "items"),
+  // A member named with an underscore, which its nodes show as it was typed.
+  node("door", "Call Open Door_2", undefined, "calls"),
+  node("gate", "Set Gate2 Speed", undefined, "calls"),
+  node("burn", "Blend Color Burn", ["burn"], "color"),
+  node("reflect", "Reflection Vector", ["reflection vector ws"], "input"),
 ];
 const ids = (query: string) => searchPaletteNodes(NODES, query).map((entry) => entry.id);
 
@@ -36,6 +41,17 @@ describe("searchPaletteNodes", () => {
     // Case never matters: a title's lowercase "to" is found typed either way.
     ["Interp To Float", ["interp"]],
     ["interp to float", ["interp"]],
+    // An underscore is part of a name or stands between two words.
+    ["door_2", ["door"]],
+    ["call door_2", ["door"]],
+    ["door_2 open", ["door"]],
+    ["open_door_2", ["door"]],
+    ["CallOpenDoor_2", ["door"]],
+    ["oor_2", ["door"]],
+    ["Blend_ColorBurn", ["burn"]],
+    ["blend_burn", ["burn"]],
+    ["ReflectionVectorWS", ["reflect"]],
+    ["_", []],
   ])("ranks %s as %j", (query, expected) => {
     expect(ids(query)).toEqual(expected);
   });
