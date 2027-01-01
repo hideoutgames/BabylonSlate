@@ -132,6 +132,8 @@ interface ModelUse {
 export class GroundModels {
   private readonly models = new Map<string, GroundModel>();
   private readonly making: Array<{ model: GroundModel; copy: GroundCopy; steps: Generator<void, NavTriangleIndex, unknown> | null }> = [];
+  /** `making` got new ones since it was put in order. */
+  private unordered = false;
   private asked = 0;
   /** A Scene loads: what comes is kept although no actor uses it yet. */
   private loading = false;
@@ -248,6 +250,7 @@ export class GroundModels {
 
   private make(model: GroundModel, copy: GroundCopy): void {
     this.making.push({ model, copy, steps: null });
+    this.unordered = true;
   }
 
   /**
@@ -255,16 +258,13 @@ export class GroundModels {
    * nearest (`distance`) first, and of the next ones as long as there is some left.
    */
   step(items: number, distance?: (users: ReadonlySet<Actor>) => number): void {
+    if (distance && this.unordered && this.making.length > 1) {
+      // Once for all that came together: nobody gets far while they are made. One that is begun stays first.
+      const away = new Map(this.making.map((job) => [job, job.steps ? -1 : distance(job.copy.users)]));
+      this.making.sort((a, b) => away.get(a)! - away.get(b)!);
+    }
+    this.unordered = false;
     for (let left = items; left > 0 && this.making.length > 0;) {
-      const first = this.making[0]!;
-      if (distance && !first.steps && this.making.length > 1) {
-        let nearest = 0, least = Infinity;
-        for (const [index, { copy }] of this.making.entries()) {
-          const away = distance(copy.users);
-          if (away < least) [nearest, least] = [index, away];
-        }
-        this.making.unshift(...this.making.splice(nearest, 1));
-      }
       const job = this.making[0]!, { model, copy } = job, { assetGuid, scale, reach } = copy.use;
       if (model.copies.get(scale) === copy) {
         // A small Model is done in one step, and costs what it has: each triangle is looked at some ten times in all.

@@ -43,7 +43,7 @@ export class GroundWalks {
   /** The corners of the routes that are walked, x and z each: a full mesh keeps the ground along them. */
   private readonly routes = new Map<string, number[]>();
   private readonly point: NavPoint = { x: 0, y: 0, z: 0 };
-  /** Ground was being built, or is still to be counted, in the last tick. */
+  /** Ground was being built, or is still to be counted or told of, in the last tick. */
   private busy = true;
   /** What tiles may still cost, as of tick `creditAt`: the next one is built when it is more than 0 (`DYNAMIC_NAVMESH.costPerTick`). */
   private credit: number = DYNAMIC_NAVMESH.costPerTick;
@@ -94,17 +94,19 @@ export class GroundWalks {
     // A level larger than the mesh has always more to build; who needs which part of it is asked now and then.
     const turn = now % lookEveryTicks === 0, wanted = mesh.building || mesh.ways.active || this.waits.size > 0 || (turn && !mesh.settled);
     const cost = mesh.cost, built = wanted && this.credit > 0 ? this.build() : 0;
+    // Looking for a way has a limit of its own, and goes on while a dear tile is paid off.
+    if (wanted && built === 0 && mesh.ways.active) mesh.ways.work();
     this.credit -= mesh.cost - cost;
     // In its turn too: a walk may have lost its patience with nothing built.
     if (this.waits.size > 0 && (turn || built > 0 || !ground.gathering)) this.resume();
-    const { building } = this;
-    if (this.busy && !building) {
-      // What was looked at and found as it was is no news.
-      this.finished = mesh.built !== this.restedBuilt;
-      this.restedBuilt = mesh.built;
-      this.restedAt = mesh.changes;
-    }
-    this.busy = building;
+    // A change that one tile holds is built in the tick that counts it. What was looked at and found as it was is no news,
+    // and while more is being counted there is more to come.
+    const { building } = this, news = mesh.built !== this.restedBuilt && mesh.changes !== this.restedAt;
+    this.busy = building || (news && ground.gathering);
+    if (this.busy || !news) return;
+    this.finished = true;
+    this.restedBuilt = mesh.built;
+    this.restedAt = mesh.changes;
   }
 
   /** Builds the tick's share of tiles, for the places that want ground first. */
