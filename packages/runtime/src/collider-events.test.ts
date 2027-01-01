@@ -116,6 +116,25 @@ describe.each(WORLDS)("overlap events of an actor with several Colliders (%s)", 
     } finally { lab.stop(); }
   });
 
+  it("end for the trigger when an actor passes to its next Collider and is gone within the same step", async () => {
+    const shot = apart(body("shot", [-60, 0], [ball(kind, 5), ball(kind, 5)], { motionType: "kinematic" }), 55, -55);
+    const lab = await physicsLab(kind, [body("zone", [0, 0], box(kind, 20), { motionType: "static" }, { isTrigger: true }), shot]);
+    try {
+      lab.run(0.1);
+      lab.events();
+      // It leaves the world between two events of one step. The 2D engine has yet to tell of its second Collider then,
+      // and the 3D one already has.
+      lab.onEvent((event) => {
+        if (event !== "End shot.collider0 zone") return;
+        lab.runtime.getWorld().destroyActorInstance(lab.actor("shot"));
+        lab.runtime.getWorld().flushPending();
+      });
+      lab.script((ctx) => ctx.setActorLocation(lab.actor("shot"), { x: 55, y: 0, z: 0 }));
+      lab.run(0.1);
+      expect(lab.events()).toEqual({ "End shot.collider0 zone": 1, ...(kind === "3d" && { "Begin shot.collider1 zone": 1 }), "End zone.collider0 shot": 1 });
+    } finally { lab.stop(); }
+  });
+
   it("go on as a body passes from one shape of an actor to the next in a step, and end with the last", async () => {
     const beside = (x: number) => ({ id: x < 0 ? "left" : "right", classId: "ActorComponent", properties: {}, transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
     const zone = body("zone", [0, 0], [box(kind, 100), box(kind, 100)], { motionType: "static" }, { isTrigger: true });
