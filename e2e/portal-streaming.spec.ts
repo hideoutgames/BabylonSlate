@@ -128,3 +128,31 @@ for (const host of HOSTS) test(`a door that a script linked into a streamed Scen
   await expectThrough(canvas, "Red", "last-image");
   expect(errors).toEqual([]);
 });
+
+test("a Portal is linked in the Inspector with one of a streamed Scene, which Play brings and leads into", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = collectErrors(page);
+  const files = await projectWith((camera) => {
+    camera.transform = placed([0, 200, -500]);
+    return [camera, portal("door", "Door", [0, 200, 0], [0, 0, 0], null), { ...stream("room", ROOM, "Room", 9000), name: "Room Stream" }];
+  });
+  await addScene(files, ROOM, "Room", [portal("inner", "Inner Door", [0, 200, 0], [0, 0, 0], null), cube("red", "Red Wall", [0, 200, -700], [1200, 1200, 20], "Red")]);
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await page.getByTestId("tree-row-actor:door").click();
+  const row = page.getByRole("button", { name: /^Link to/ }).or(page.getByTestId("property-component-door-surface-linkTo")).first();
+  await row.click();
+  const picker = page.getByTestId("details-portal-link-picker");
+  await picker.getByRole("option", { name: /^Room Stream: Inner Door/ }).click();
+  await expect(picker).toBeHidden();
+  const details = page.getByTestId("scene-details-panel");
+  await expect(details).toContainText("Room Stream: Inner Door");
+  await expect(details).toContainText("Link Back");
+  await details.screenshot({ path: test.info().outputPath("inspector.png") });
+  await page.getByTestId("undo-document").click();
+  await expect(details).not.toContainText("Link Back");
+  await page.getByTestId("redo-document").click();
+  await expect(details).toContainText("Room Stream: Inner Door");
+  await expectThrough(await start(page, "Play"), "Red", "linked");
+  expect(errors).toEqual([]);
+});

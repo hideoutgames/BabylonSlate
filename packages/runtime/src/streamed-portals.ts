@@ -1,11 +1,11 @@
 import { PORTAL_CLASS_ID, streamedCopyId, streamedCopyIds, type Vec3 } from "@haptic/core";
-import { ActorComponent, type Actor, type World } from "@haptic/object-model";
+import { ActorComponent, forgetStreamedPortalLink, streamedPortalLinkOf, type Actor, type StreamedPortalLink, type World } from "@haptic/object-model";
 import { isLivePortal, type PortalRooms, type PortalTarget } from "./portal-links";
 import type { SceneStreams } from "./scene-streams";
 import { componentOwners } from "./world-component-index";
 
 /** One Scene Streaming actor on the way to a Portal, and the ids of what is meant in its Scene, as that Scene has them. */
-type Level = { streaming: Actor; assetGuid: string; ids: readonly string[] };
+type Level = { streaming: Actor; /** Null for whichever Scene it streams. */ assetGuid: string | null; ids: readonly string[] };
 /** Where a Portal of a streamed copy stands, outermost first: what is left to find it by once its copy is gone. */
 type Place = readonly Level[];
 
@@ -24,6 +24,9 @@ const NOWHERE: PortalTarget = { exit: null, awaited: null };
  * the link stays all the same. It remembers the Scene Streaming actor and the Portal's ids as its Scene has them, waits
  * while the Scene is away, and leads to the new copy's Portal once that is there. It is forgotten when a script links the
  * Portal anew, when the Scene Streaming actor is gone, or while that one streams another Scene.
+ *
+ * A link chosen in the Inspector names them from the start (`StreamedPortalLink`). Its Link Back makes the other Portal
+ * lead back, as the streamed Scene cannot name a Portal of the one around it.
  *
  * A link that a script gave a Portal **of** a copy, out of it, is remembered for the next copy in the same way.
  */
@@ -56,6 +59,7 @@ export class StreamedPortals {
   /** A script wrote the Portal's Link to. */
   linked(component: ActorComponent): void {
     this.written.add(component);
+    forgetStreamedPortalLink(component);
     this.warned.delete(component);
     const target = component.getVariable("linkTo"), place = this.placeOf(component);
     if (isLivePortal(target)) this.placeOf(target);
@@ -80,6 +84,7 @@ export class StreamedPortals {
         const portal = this.find(place);
         if (!(portal instanceof ActorComponent) || !portal.owner || streams.actorInstance(portal.owner)?.actor !== streaming || this.written.has(portal)) continue;
         portal.setVariable("linkTo", target);
+        forgetStreamedPortalLink(portal);
         this.written.add(portal);
       }
     }
@@ -93,12 +98,13 @@ export class StreamedPortals {
       this.placeOf(link);
       return { exit: link, awaited: null };
     }
-    const place = link instanceof ActorComponent ? this.places.get(link) : null;
+    const authored = streamedPortalLinkOf(component);
+    const place = link instanceof ActorComponent ? this.places.get(link) : authored && placeOfAuthored(authored);
     if (!place) return NOWHERE;
     const found = this.find(place);
     if (found === "gone" || found === null) {
       // One that its Scene no longer has; a script that destroyed it knows.
-      if (found === "gone" && !this.warned.has(component) && (link as ActorComponent).guid !== this.liveId(place)) {
+      if (found === "gone" && !this.warned.has(component) && !(link instanceof ActorComponent && link.guid === this.liveId(place))) {
         this.warned.add(component);
         this.host.warn(component);
       }
@@ -107,6 +113,8 @@ export class StreamedPortals {
     if (!(found instanceof ActorComponent)) return { exit: null, awaited: found };
     component.setVariable("linkTo", found);
     this.placeOf(found);
+    if (authored && component.getVariable("linkBack") !== false && !this.written.has(found) && !streamedPortalLinkOf(found) && found.getVariable("linkTo") == null)
+      found.setVariable("linkTo", component);
     return { exit: found, awaited: null };
   }
 
@@ -123,7 +131,7 @@ export class StreamedPortals {
     if (index < 0) return null;
     for (let streaming = place[index]!.streaming; ; index++) {
       const { assetGuid, ids } = place[index]!, copy = streams.copyOf(streaming);
-      if ((copy?.assetGuid ?? streams.targetGuid(streaming)) !== assetGuid) return null;
+      if (assetGuid !== null && (copy?.assetGuid ?? streams.targetGuid(streaming)) !== assetGuid) return null;
       if (!copy || !this.ready(streaming)) return streaming;
       const actor = world.findActor(streamedCopyId(copy.scene.guid, ids[0]!));
       if (!actor || actor.destroyed) return "gone";
@@ -154,4 +162,8 @@ export class StreamedPortals {
     this.places.set(component, place);
     return place;
   }
+}
+
+function placeOfAuthored({ streaming, actorId, componentId }: StreamedPortalLink): Place {
+  return [{ streaming, assetGuid: null, ids: [actorId, componentId] }];
 }

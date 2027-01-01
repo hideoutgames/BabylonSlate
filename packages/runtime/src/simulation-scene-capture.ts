@@ -1,6 +1,6 @@
-import { classVariableNameOf, humanizePropertyLabel, normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
+import { portalLinkValue, classVariableNameOf, humanizePropertyLabel, normalizeScene, variableOverrideKey, parseFoliageProperties, parseLandscapeProperties, serializeFoliageProperties, serializeLandscapeProperties } from "@haptic/core";
 import type { MaterialParameterValue, SceneSettings, SerializedActor, SerializedComponent, SerializedScene, SerializedTransform, Transform } from "@haptic/core";
-import { Actor, ActorComponent, EngineObject, classVariableValuesByKey, engineScriptApiFor, sceneActorProvenance, sceneComponentProvenance, type VariableDef, type World, variableKey } from "@haptic/object-model";
+import { Actor, ActorComponent, EngineObject, classVariableValuesByKey, engineScriptApiFor, sceneActorProvenance, streamedPortalLinkOf, sceneComponentProvenance, type VariableDef, type World, variableKey } from "@haptic/object-model";
 import { defaultComponentAuthoringProperties } from "./component-authoring";
 import { isCustomEasingCurveEnumValue } from "@haptic/scripting";
 
@@ -411,6 +411,10 @@ export function captureSimulationScene(input: SimulationSceneCaptureInput): Simu
           : component.classId === "FoliageComponent"
           ? { properties: { ...serializeFoliageProperties(parseFoliageProperties(Object.fromEntries(component.variables))) }, variables: {} }
           : splitValues(properties(component, componentValues.base, defaultComponentAuthoringProperties(component.classId, input.baseline.settings.physicsWorld, input.baseline.viewportMode), `${id}.${componentId}`), componentValues.defs, previous?.variables);
+        // A link into a streamed Scene is none while that is away, and stays authored.
+        const streamedLink = streamedPortalLinkOf(component), streaming = streamedLink && references.get(streamedLink.streaming);
+        if (streaming) captured.properties = { ...captured.properties,
+          linkTo: portalLinkValue({ streamingActorId: streaming.actorId, actorId: streamedLink.actorId, componentId: streamedLink.componentId }) };
         const row: SerializedComponent = {
           ...authoredOnlyFields(previous ?? template),
           id: componentId, classId: component.classId,

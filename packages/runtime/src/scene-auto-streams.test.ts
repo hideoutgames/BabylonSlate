@@ -637,4 +637,64 @@ describe("a Portal that a script links into a streamed copy", () => {
       expect([session.state("a"), session.state("b")]).toEqual(["Loaded", "Unloaded"]);
     }, { room: sceneOf([portal("inner", 50)]) });
   });
+
+  describe("that is chosen in the Inspector", () => {
+    const into = (actorId: string, streamingActorId = "a") => ({ $sceneValue: "streamedReference", streamingActorId, streamedActor: actorId, streamedComponent: `${actorId}-surface` });
+    const linkedPortal = (id: string, x: number, linkTo: unknown, properties = {}): SerializedActor => {
+      const made = portal(id, x);
+      Object.assign(made.components[0]!.properties, { linkTo, ...properties });
+      return made;
+    };
+    const back = (session: Session, id = "inner") => surface(inCopy(session, session.actor("a"), id)).getVariable("linkTo");
+
+    it("brings a Scene that was never there, leads into it, and back out of it", async () => {
+      await play([player(-5000), linkedPortal("door", 0, into("inner")), stream("a", 90_000)], async (session) => {
+        const { actor, run, state } = session;
+        expect(told(session, "door")).toEqual([null, false]);
+        expect(surface(actor("door")).getVariable("linkTo")).toBeNull();
+        for (let visit = 0; visit < 2; visit++) {
+          sees(session, "door"); await run(2);
+          expect(told(session, "door")).toEqual([keyOf(inCopy(session, actor("a"), "inner")), true]);
+          expect(back(session)).toBe(surface(actor("door")));
+          sees(session); await run(13);
+          expect(state("a")).toBe("Unloaded");
+        }
+      }, { room: room() });
+    });
+
+    it("leads back only with Link Back on, and not from a Portal that leads elsewhere by itself", async () => {
+      await play([player(-5000), linkedPortal("door", 0, into("inner"), { linkBack: false }), linkedPortal("gate", 1000, into("busy")), stream("a", 90_000)], async (session) => {
+        sees(session, "door"); await session.run(2);
+        expect(back(session)).toBeNull();
+        expect(back(session, "busy")).toBe(surface(inCopy(session, session.actor("a"), "inner")));
+      }, { room: sceneOf([portal("inner", 0), portal("busy", 500, "inner")]) });
+    });
+
+    it("gives way to a script's Link Portal for good", async () => {
+      await play([player(-5000), linkedPortal("door", 0, into("inner")), portal("home", 3000), stream("a", 90_000)], async (session) => {
+        link(session, session.actor("door"), session.actor("home"));
+        link(session, session.actor("door"), null);
+        sees(session, "door"); await session.run(3);
+        expect(session.loads()).toEqual([]);
+        expect(told(session, "door")).toEqual([null, undefined]);
+      }, { room: room() });
+    });
+
+    it("works from inside a streamed Scene into one that this streams", async () => {
+      await play([player(-5000), linkedPortal("door", 0, into("way")), stream("a", 90_000, { sceneGuid: "hall" })], async (session) => {
+        sees(session, "door"); await session.run(2);
+        const way = inCopy(session, session.actor("a"), "deep"), nested = inCopy(session, session.actor("a"), "nested");
+        session.runtime.applyPortalsInView([["door/door-surface", 1], [keyOf(way), 1]]); await session.run(3);
+        expect(surface(way).getVariable("linkTo")).toBe(surface(inCopy(session, nested, "inner")));
+      }, { room: room(), hall: sceneOf([portal("way", 0), linkedPortal("deep", 500, into("inner", "nested")), stream("nested", 40_000)]) });
+    });
+
+    it("stays closed and warns once for a Portal that its Scene does not have", async () => {
+      await play([player(-5000), linkedPortal("door", 0, into("gone")), stream("a", 90_000)], async (session) => {
+        sees(session, "door"); await session.run(4);
+        expect(told(session, "door")).toEqual([null, undefined]);
+        expect(session.commands.filter((command) => command.type === "log" && command.category === "Portal")).toHaveLength(1);
+      }, { room: room() });
+    });
+  });
 });

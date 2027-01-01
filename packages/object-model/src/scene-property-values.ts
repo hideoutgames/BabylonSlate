@@ -1,5 +1,24 @@
-import { PORTAL_CLASS_ID } from "@haptic/core";
+import { PORTAL_CLASS_ID, portalLinkOf } from "@haptic/core";
 import { Actor, ActorComponent } from "./objects";
+
+/** A Portal's authored link into the Scene that `streaming` streams, by the ids the other Portal has there. */
+export interface StreamedPortalLink {
+  readonly streaming: Actor;
+  readonly actorId: string;
+  readonly componentId: string;
+}
+
+const streamedLinks = new WeakMap<ActorComponent, StreamedPortalLink>();
+
+/** The link into a streamed Scene a Portal was authored with: its Link to is null until that Scene is there. */
+export function streamedPortalLinkOf(component: ActorComponent): StreamedPortalLink | undefined {
+  return streamedLinks.get(component);
+}
+
+/** A script linked the Portal: what was authored no longer counts. */
+export function forgetStreamedPortalLink(component: ActorComponent): void {
+  streamedLinks.delete(component);
+}
 
 /**
  * Resolve the scene-value tags emitted by canonical runtime capture only after
@@ -71,13 +90,22 @@ export function hydrateScenePropertyReferences(actors: readonly Actor[]): void {
     return !byId.get(String(row.actorId))?.components.some((entry) => entry.guid === row.componentId && !entry.destroyed);
   };
   // Stage all values before changing any object; malformed references fail atomically.
-  const staged: Array<[Actor | ActorComponent, string, unknown]> = [];
+  const staged: Array<[Actor | ActorComponent, string, unknown]> = [], links: Array<[ActorComponent, StreamedPortalLink]> = [];
   for (const actor of actors) for (const object of [actor, ...actor.components]) {
     for (const [name, value] of object.variables) {
+      if (object instanceof ActorComponent && object.classId === PORTAL_CLASS_ID && name === "linkTo") {
+        const link = value instanceof ActorComponent ? null : portalLinkOf(value), streaming = link?.streamingActorId ? byId.get(link.streamingActorId) : undefined;
+        if (link?.streamingActorId) {
+          if (streaming) links.push([object, { streaming, actorId: link.actorId, componentId: link.componentId }]);
+          staged.push([object, name, null]);
+          continue;
+        }
+      }
       // A Portal whose other end is gone leads nowhere; any other object asked for one that must be there.
       const decoded = object.classId === PORTAL_CLASS_ID && name === "linkTo" && missing(value) ? null : decode(value);
       if (decoded !== value) staged.push([object, name, decoded]);
     }
   }
   for (const [object, name, value] of staged) object.setVariable(name, value);
+  for (const [component, link] of links) streamedLinks.set(component, link);
 }

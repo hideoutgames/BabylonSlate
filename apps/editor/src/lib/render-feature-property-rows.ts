@@ -234,7 +234,7 @@ export function portalPropertyRows(
   const properties = parsePortalProperties(component.properties);
   const defaults = parsePortalProperties({});
   const link = portalLinkOf(properties.linkTo);
-  const itself = link?.actorId === actorId && link.componentId === component.id;
+  const itself = link?.actorId === actorId && link.componentId === component.id && !link.streamingActorId;
   return [
     { kind: "boolean", id: rowId(actorId, component.id, "enabled"), label: "Enabled",
       value: properties.enabled, defaultValue: defaults.enabled,
@@ -251,6 +251,10 @@ export function portalPropertyRows(
         : "Choose the Portal in the scene's Inspector after placing this Class in a scene.",
       onPick: () => context.onPickActor?.(component.id),
       onChange: (next) => update("linkTo", portalLinkValue(portalLinkFromId(next))) },
+    ...(link?.streamingActorId ? [{ kind: "boolean", id: rowId(actorId, component.id, "linkBack"), label: "Link Back",
+      value: properties.linkBack, defaultValue: defaults.linkBack,
+      description: "The Portal in the streamed Scene leads back here while its own Link to is None.",
+      onChange: (next) => update("linkBack", next) } satisfies PropertyRow] : []),
     { kind: "boolean", id: rowId(actorId, component.id, "teleportEnabled"), label: "Teleport Enabled",
       value: properties.teleportEnabled, defaultValue: defaults.teleportEnabled,
       description: "Off, the Portal still shows its view and nothing goes through.",
