@@ -188,4 +188,34 @@ Seven in the runtime, one for the pins, three for the search, one in code. The b
    - *Recommended:* yes, and the saved values are put back after it, just as for a kept room. Then both ways of restoring follow one rule, and the node does in Begin Play what its name promises. It changes what existing graphs do on a load.
    - No, leave it. On Game Loaded and an Event Dispatcher do the same by hand.
 
+# 5. Persistent State for streamed Scenes
+
+**P1, sharing Save Game's code: done and can be reviewed. P2 waits for your word on Auto Load's step A2.**
+
+Branch `agent/persistent-state-p1-s15ah`, head `51fcd43ffe`, one commit. **Its base is the head of `agent/is-loading-game-s15ag`, `197247277f`**, and not `main`: P1 moves code that the saves branch changed, so from `main` the two would conflict. The order to take them is saves, Is Loading, P1.
+
+- **New module:** `packages/runtime/src/actor-state.ts`, class `ActorState`. It has the values by member id, references by id, Enum and Structure ids, places and parents, tolerant staging with its warnings, writing into an actor, and putting back what the actor held.
+- **What stays in `SaveGameWorld`:** which actors a save follows, the choices in the Save Game component, spawned actors and their Classes, the rollback of a failed load, and New Game.
+- **Behaviour:** the same. I moved the code by script and compared the lines: only the seams differ. All save tests pass, and none of them changed.
+- **One new test** uses the module without a Save Game, as a kept room will.
+
+| Check at `51fcd43ffe` | Result |
+| --- | --- |
+| Tests of every changed file and its packages | 100 files, 3,468 passed |
+| All tests of the runtime | 285 files, 4,223 passed, 31 skipped |
+| Eleven more packages, or the parts of them that concern games | 380 files, 6,088 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 160 files, 2,538 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: saves, Is Loading | 7 of 7 |
+| Types, eslint, public hygiene, import cycles | Clean |
+
+# 6. The Change Scene cases that had no test
+
+**State: done and can be reviewed.** Branch `agent/change-scene-pause-tests-s15ai`, head `c97e40078c`, cut from `main` at `f74ba1c960`. One commit, tests only.
+
+- A Scene Layer that stays over the change ticks again and does not begin again. Its sound, and one of the Game Instance, were held by the pause and play on. Neither is stopped.
+- With a time dilation of 0 the pause ends, Event Tick runs again with no time in it, and the game stays frozen until the speed is set.
+
+No fault found. Both fail when Change Scene no longer ends the pause.
+
 Skills used: writing-tests, wait-efficiently.
