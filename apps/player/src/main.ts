@@ -4,7 +4,7 @@ import {
   type HostMemoryStats,
 } from "@haptic/vfs/device-memory";
 import { audioStats, installDirectViewReadSync, particleStats, setHostedFileVersion } from "@haptic/render";
-import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { loadGameFromFiles, loadGameFromHttp, onSecurePage } from "./artifact";
 import { withNames } from "./asset-names";
 import { pageBuildId, pageIsOutdated } from "./build-id";
 import { createDecoderPrefetch } from "./decoder-prefetch";
@@ -169,7 +169,7 @@ async function launchFromPreview(files: Map<string, Uint8Array>, traceByteBudget
 }
 
 async function launchFromHttp(): Promise<void> {
-  const launch = startLaunch();
+  const launch = onSecurePage(startLaunch);
   try {
     const game = await loadGameFromHttp(document.baseURI, fetch, startupAbort.signal, launch.loading);
     try { await launchLoaded(game, launch.worker); } catch (error) { game.dispose?.(); throw error; }

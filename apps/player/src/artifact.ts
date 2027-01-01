@@ -618,16 +618,23 @@ export function createGameAudioSourceLoader(
   };
 }
 
+/**
+ * What `start` begins for the launch, on a page that can run the game; any other asks the host for nothing more. Browsers
+ * give `crypto.subtle`, which checks every file (`sha256Hex`), to secure pages only.
+ */
+export function onSecurePage<T>(start: () => T): T {
+  if (!(globalThis.crypto as Crypto | undefined)?.subtle) {
+    throw new Error("Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it.");
+  }
+  return start();
+}
+
 export async function loadGameFromHttp(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
   options: Pick<NonNullable<Parameters<typeof loadGameFromFiles>[1]>, "prefetchDecoders" | "onManifest"> = {},
 ): Promise<LoadedGame> {
-  // Browsers give `crypto.subtle`, which checks every file (`sha256Hex`), to secure pages only.
-  if (!(globalThis.crypto as Crypto | undefined)?.subtle) {
-    throw new Error("Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it.");
-  }
   const manifestUrl = pageFileUrl(GAME_MANIFEST_FILE, baseUrl);
   // Asked of the host at every start: the catalog names each data file by revision, so a current one finds current data.
   const manifestRes = await fetchImpl(manifestUrl, { signal, cache: "no-cache" });

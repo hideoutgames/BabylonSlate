@@ -18,7 +18,7 @@ import {
 import { exportGame, packedContentFromGame, GAME_MANIFEST_FILE, AREA_EMISSION_EXPORT_TYPE, areaEmissionExportGuid, FONT_FACETYPE_EXPORT_TYPE, FONT_MSDF_EXPORT_TYPE, FONT_MSDF_ATLAS_EXPORT_TYPE, fontFacetypeExportGuid, fontMsdfExportGuid, fontMsdfAtlasExportGuid } from "@haptic/exporter";
 import { AREA_EMISSION_EDGE, encodeAreaEmission, installedAssetIdentity } from "@haptic/assets";
 import { createInProcessRuntime } from "@haptic/runtime";
-import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { loadGameFromFiles, loadGameFromHttp, onSecurePage } from "./artifact";
 
 // Counts the passes over Scene and Scene Layer documents; the real normalization still runs.
 vi.mock("@haptic/core", async (importOriginal) => {
@@ -179,14 +179,15 @@ describe("loadGameFromFiles", () => {
     expect(game.fontFacetypeBytes.size).toBe(0);
     game.dispose!();
   });
-  it("says that it needs HTTPS where the browser keeps what checks its files from a plain HTTP page", async () => {
+  it("says that it needs HTTPS before it starts anything, where the browser keeps what checks its files from a plain HTTP page", () => {
+    const start = vi.fn(() => "started");
+    expect(onSecurePage(start)).toBe("started");
     vi.stubGlobal("crypto", {});
-    const asked = vi.fn();
     try {
-      await expect(loadGameFromHttp("http://games.example/space-game/", asked)).rejects.toThrow(
+      expect(() => onSecurePage(start)).toThrow(
         "Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it.",
       );
-      expect(asked).not.toHaveBeenCalled();
+      expect(start).toHaveBeenCalledOnce();
     } finally { vi.unstubAllGlobals(); }
   });
 
