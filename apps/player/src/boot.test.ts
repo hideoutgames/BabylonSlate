@@ -341,6 +341,9 @@ describe("player startup and Stop ownership", () => {
     const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
     expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
     expect(errors).toEqual(["broken"]);
+    // Stop ends every wait, which the browser tells of once the session's own listener is gone.
+    sessions.at(-1)!.stop();
+    expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
   });
 
   it("logs frames the game answered late once in ten seconds, as a warning, and reports no session problem for it", async () => {

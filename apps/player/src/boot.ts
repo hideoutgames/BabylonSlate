@@ -23,6 +23,7 @@ import {
   diagnosticSourceKey,
   readinessToRuntime,
   runtimePort,
+  keepEndedWaitsQuiet,
   tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
@@ -481,6 +482,8 @@ function initializePlayer(
       native: true,
     });
   };
+  // Stop ends every wait, after the two below are gone.
+  keepEndedWaitsQuiet(window);
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   const releaseConsole = () => {
