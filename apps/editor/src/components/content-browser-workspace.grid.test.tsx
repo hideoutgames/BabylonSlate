@@ -1692,6 +1692,7 @@ describe("ContentBrowserWorkspace grid window", () => {
     }) } });
     pick("Weather.hplugin");
     expect(await screen.findByText("Import Failed")).toBeTruthy();
+    expect(screen.getByTestId("import-result-summary").textContent!.trim()).toBe("1 issue needs attention.");
     expect(screen.getByText(/^Weather\.hplugin: .*Project Settings > Plugins/)).toBeTruthy();
     fireEvent.click(screen.getByTestId("import-errors-dismiss"));
     await waitFor(() => expect(screen.queryByText("Import Failed")).toBeNull());
