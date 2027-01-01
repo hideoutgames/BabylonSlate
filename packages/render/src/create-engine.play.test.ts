@@ -1622,9 +1622,11 @@ describe("Play createEngine view", () => {
   }
 
   it("draws the light of glowing Materials from the Scene load that brings one, and warns once of one a script brings later", async () => {
-    const lamp: MaterialDocument = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "custom", color: [1, 0.5, 0], intensity: 2, range: 500 } };
+    const lamp: MaterialDocument = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "emissive", color: [1, 0.5, 0], intensity: 2, range: 500 } };
+    lamp.nodes.push({ id: "glow", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Glow", value: [1, 0.5, 0, 1] } });
+    lamp.edges.push({ id: "glow", sourceNodeId: "glow", sourcePinId: "rgb", targetNodeId: lamp.nodes.find(({ type }) => type === "output.surface")!.id, targetPinId: "emissive" });
     const diagnostics: string[] = [];
-    const { engine, handle, load, pose, frame } = loadedPlayView({ onMaterialDiagnostic: ({ code }) => diagnostics.push(code) });
+    const { clock, engine, handle, load, pose, frame, begin } = loadedPlayView({ onMaterialDiagnostic: ({ code }) => diagnostics.push(code) });
     engine.createRawTexture3D = (data, width, height, _depth, ...rest) => engine.createRawTexture(data, width, height, rest[0], rest[1], rest[2], rest[3]);
     const light = () => handle.renderDiagnostics().rendererWork?.emissiveLight;
     const wear = () => handle.applyCommand({ type: "assignMaterial", slotId: 1, materialAssetGuid: "lamp" });
@@ -1640,10 +1642,26 @@ describe("Play createEngine view", () => {
     expect(light()).toBeUndefined();
     await load(2, wear);
     pose(100, 2);
+    begin(2);
     await frame();
     await frame();
     expect(light()).toMatchObject({ lights: 1, waiting: 0 });
     expect(diagnostics).toEqual(["material.emitLight.late"]);
+    (handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera).position.set(0, 0, -500);
+    // A parameter a script sets gives the object a Material of its own, and changes its light; a second write does in place.
+    for (const value of [[1, 0, 0, 1], [0, 0, 1, 1]]) {
+      const { work } = light()!;
+      handle.applyCommand({ type: "setMaterialParameter", slotId: 1, materialAssetGuid: "lamp", parameterName: "Glow", parameter: { kind: "color", value } } as CommandMessage);
+      // The object keeps its picture until the Material of its own has its program.
+      for (let drawn = 0, turns = 0; drawn < 2; turns++) {
+        expect(turns).toBeLessThan(50);
+        await new Promise((resolve) => setImmediate(resolve));
+        clock.advance(20);
+        if ((await frame()).drew) drawn++;
+      }
+      expect(light()!.lights).toBe(1);
+      expect(light()!.work).toBeGreaterThan(work);
+    }
     release();
   });
 
