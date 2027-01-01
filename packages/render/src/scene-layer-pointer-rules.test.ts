@@ -130,7 +130,8 @@ describe("what a tap on something disabled on a child actor in a button reaches"
   const actor = (id: string, parentId: string | undefined, components: ReturnType<typeof layerPart>[]): SerializedActor => createActor(id, id, { classId: "SceneLayerActor", parentId, components });
   const sized = (size: number) => ({ layoutSize: { minWidth: size, maxWidth: size, minHeight: size, maxHeight: size } });
   /** The button, 200 across, with the actors `held` in it. */
-  const held = async (...others: SerializedActor[]) => {
+  const held = async (...others: SerializedActor[]) => hold([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) })], others);
+  const hold = async (button: ReturnType<typeof layerPart>[], others: SerializedActor[]) => {
     const source = `${CLICKED}
       const card = (ctx) => ctx.getAllActorsOfClass("SceneLayerActor").find((actor) => actor.guid.endsWith(":card"));
       export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", true); }
@@ -140,7 +141,7 @@ describe("what a tap on something disabled on a child actor in a button reaches"
       export function Leave(ctx) { ctx.detachActor(card(ctx)); }
       export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }
       export function JoinAndWrite(ctx) { Join(ctx); ButtonOff(ctx); ButtonOn(ctx); }`;
-    const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) })], source, { handlers: clicks.slice(0, 1), others });
+    const game = await layerGame(button, source, { handlers: clicks.slice(0, 1), others });
     const part = (actorId: string, id: string) => game.runtime.getWorld().findActor(game.actor.guid.replace("form", actorId))!.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
     /** What a tap in the middle, or `y` above it, did: how many clicks the button got, and whether the Checkbox is checked now. */
     const tap = (y = 0) => {
@@ -169,6 +170,11 @@ describe("what a tap on something disabled on a child actor in a button reaches"
     const { tap, run } = await held(actor("card", undefined, [check]));
     expect(tap()).toEqual([0, false]);
     run("JoinAndWrite"); expect(tap()).toEqual([1, false]);
+  });
+
+  it("gives it to the button that makes a panel clickable, which the actor only joins", async () => {
+    const { tap, run } = await hold([layerPart("back", "2DPanelComponent", { ...sized(200) }, { scale: [2, 2] }), layerPart("first", "2DButtonComponent", { hitTest: "block" })], [actor("card", undefined, [check])]);
+    run("Join"); expect(tap()).toEqual([1, false]);
   });
 
   it("gives it to the button past the panel that holds the control in it", async () => {
