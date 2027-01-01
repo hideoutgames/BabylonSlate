@@ -100,7 +100,7 @@ A script moves a Kinematic body with a node such as [Set Actor Location](../scri
 
 - A slow frame runs several physics steps, and they share the way. Between them, in [Event Physics Tick](../scripting/class/event-physics-tick.md) and in hit and overlap events, the actor is where the last step took it. A move made there goes the whole way in the next step. It replaces only what it changes: the rest of the frame's way along the other axes, and of its turn, goes on.
 - What is attached to the body goes along with it, triggers too.
-- A character that [Movement](movement.md) moves stands on a lift that rises or sinks. A platform that moves sideways does not reliably carry it.
+- A character that [Movement](movement.md) moves stands on a lift that rises or sinks. One that sinks by more than its **Ground Snap Distance** in a physics step, which is 600 units a second at the default settings, leaves it in the air, and it falls after the lift. A platform that moves sideways does not reliably carry it.
 - A script that moves the body and turns it Dynamic in the same event, such as one that lets a held object go, lets it fall from its new place.
 
 - A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, turn on **Teleport** on the node, or use the [Teleport](../scripting/class/teleport.md) node: the body, and each Kinematic one attached to it, pushes nothing and leaves what stood on it behind.
