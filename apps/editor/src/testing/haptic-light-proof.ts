@@ -45,7 +45,7 @@ import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene"
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import type { AreaEmissionPixels } from "@haptic/assets";
 import { setRectLightEmission } from "@haptic/render/editor-proofs";
-import { retainAreaLightLookup } from "@haptic/render/editor-proofs";
+import { retainAreaLightLookup, whenAreaLightTableSettled } from "@haptic/render/editor-proofs";
 import { OwnedRectAreaLight } from "@haptic/render/editor-proofs";
 import { retainFilteredEnvironment } from "@haptic/render/editor-proofs";
 import { setSceneBindsPreviousEffects } from "@haptic/render/editor-proofs";
@@ -320,6 +320,7 @@ export async function runHapticLightProof() {
     const panel = new OwnedRectAreaLight("panel", Vector3.Zero(), 400, 250, scene);
     panel.parent = mount;
     authored(panel, [1, 1, 1], 1);
+    await whenAreaLightTableSettled();
     const gradient = emissionPixels("gradient", emissionTexel);
     const white = emissionPixels("white", () => [255, 255, 255]);
     const panelOnly = (intensity = 1) => {

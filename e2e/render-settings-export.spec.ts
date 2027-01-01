@@ -282,6 +282,19 @@ for (const [device, userAgent, touchPoints] of [
     expect(opened.shadows).toEqual(render.shadows);
     // The package leaves Play Frame Cap on Automatic, which follows the display on every device.
     expect(await command(page, "framecap")).toMatchObject({ success: true, output: "framecap 0 (display refresh rate, Automatic)" });
+    if (device !== "desktop") return;
+    // The free camera flies by Haptic's own code: a game holds none of Babylon's camera inputs.
+    const still = async () => {
+      let last = "", next = await pixels(page);
+      await expect.poll(async () => { last = next; next = await pixels(page); return next === last; }).toBe(true);
+      return next;
+    };
+    expect(await command(page, "freecam on")).toMatchObject({ success: true });
+    const shown = await still();
+    await page.getByTestId("player-canvas").click();
+    await page.keyboard.down("w");
+    await expect.poll(async () => await pixels(page) !== shown).toBe(true);
+    await page.keyboard.up("w");
   } finally {
     await context.close();
     await server.close();

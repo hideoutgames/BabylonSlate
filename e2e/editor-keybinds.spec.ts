@@ -106,7 +106,8 @@ test("Undo and Redo with nothing left never reach the browser's own text history
 
   // A focused text field keeps the browser's own undo for its typing.
   await name.click();
-  await name.press("End");
+  // The click selects the whole name; ArrowRight puts the caret at its end on every system, while End moves none on a Mac.
+  await name.press("ArrowRight");
   await page.keyboard.type("ling");
   await expect(name).toHaveValue("Earthling");
   await page.keyboard.press("ControlOrMeta+z");

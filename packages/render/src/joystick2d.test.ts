@@ -63,7 +63,7 @@ describe("SceneLayer joystick", () => {
     expect(visual.thumb.position.asArray()).toEqual([0, 0, 0]);
   });
 
-  it("uses component-local travel after actor rotation and scale and cancels hidden or retired visuals", () => {
+  it("uses component-local travel after actor rotation and scale and cancels hidden or retired visuals", async () => {
     const { input, hits, root, visual, value } = setup({ deadZone: 0 });
     root.scaling.set(2, 2, 1);
     root.rotation.z = Math.PI / 2;
@@ -79,7 +79,32 @@ describe("SceneLayer joystick", () => {
     input.move(2, 400, 175);
     expect(value()?.x).toBeCloseTo(1);
     root.dispose();
+    // Before anything that waits for a task of its own runs, as the game's next tick does.
+    await Promise.resolve();
     expect(value()).toEqual({ x: 0, y: 0 });
+  });
+
+  it("stays held when its actor's visuals are built again, at the same place and for the same finger", async () => {
+    const { layer, binding, command, visual, input, hits, value } = setup({ deadZone: 0 });
+    input.down(1, hits(), 400, 225);
+    input.move(1, 412.5, 225);
+    // Another component of the actor changes: all it draws is made anew.
+    const label = { componentId: "label", meshKind: "2dpanel" as const, meshAssetGuid: null, parentId: null, position: [9, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [0.01, 0.01, 1] as [number, number, number] };
+    const rebuild = (parts: NonNullable<AssignMeshCommand["parts"]>) => { applyAssignMesh(layer.scene, binding, { ...command, parts }); return binding.meshes.get(1)!.getChildMeshes().map((mesh) => joystick2DMesh(mesh)).find((entry) => entry); };
+    const again = rebuild([...command.parts!, label])!;
+    expect([visual.mesh.isDisposed(), value()]).toEqual([true, { x: 0.5, y: 0 }]);
+    // A second finger does not take the stick over.
+    expect(input.down(2, hits(), 400, 225)).toBe(true);
+    input.move(2, 400, 200);
+    expect([again.thumb.position.x, value()]).toEqual([0.5, { x: 0.5, y: 0 }]);
+    input.move(1, 400, 212.5);
+    expect(value().y).toBeCloseTo(0.5);
+    await Promise.resolve();
+    expect(value().y).toBeCloseTo(0.5);
+    // Built again without the stick: it lets go.
+    expect(rebuild([label])).toBeUndefined();
+    await Promise.resolve();
+    expect([value(), input.owns(1)]).toEqual([{ x: 0, y: 0 }, false]);
   });
 
   it("measures travel through a moved, turned and zoomed layer camera", () => {

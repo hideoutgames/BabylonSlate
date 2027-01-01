@@ -6,7 +6,7 @@ import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -121,6 +121,16 @@ function samplesTexture(material: Material, texture: CaptureTexture): boolean {
   const children = material.subMaterials;
   for (let index = 0; index < children.length; index++) if (children[index]?.hasTexture(texture)) return true;
   return false;
+}
+/**
+ * Whether `material` holds no capture's output at all, by one look at its textures: `hasTexture` looks at them all again
+ * for each output it is asked for. Only for Babylon's own answer, which a plugin adds to; any other Material is asked.
+ */
+function holdsNoCapture(material: Material): boolean {
+  if (!(material instanceof NodeMaterial) || material.pluginManager || material.hasTexture !== NodeMaterial.prototype.hasTexture) return false;
+  const blocks = (material as unknown as { _sharedData?: { textureBlocks: readonly { texture?: unknown }[] } })._sharedData?.textureBlocks;
+  if (blocks) for (let index = 0; index < blocks.length; index++) if (blocks[index]!.texture instanceof CaptureTexture) return false;
+  return true;
 }
 /** Above 512 × 512 a High or Full Quality capture warns once: it costs about a second camera at its size. */
 const VIEW_GUIDANCE_PIXELS = 512 * 512;
@@ -821,7 +831,7 @@ export class RenderTargetCaptures {
     let found: string[] | null = null;
     const textures = this.frameTextures;
     const targets = this.frameTargets;
-    for (let index = 0; index < textures.length; index++) {
+    if (!holdsNoCapture(material)) for (let index = 0; index < textures.length; index++) {
       const target = targets[index];
       if (!target || found?.includes(target)) continue;
       if (samplesTexture(material, textures[index]!)) (found ??= this.sampleList()).push(target);

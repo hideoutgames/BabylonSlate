@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedActor } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
@@ -56,6 +56,57 @@ describe("Scene Layer Visibility in Play", () => {
       runtime.tick();
       expect([actor("parent").getVariable("visible"), actor("child").getVariable("visible")]).toEqual([true, true]);
     } finally { runtime.stop(); }
+  });
+
+  it("takes a tap on each visual of an actor without a button by that visual's own Hit Test", async () => {
+    const document = createDefaultSceneLayer(), commands: CommandMessage[] = [];
+    document.actors = [createActor("card", "Card", { classId: "Card", components: [
+      { id: "back", classId: "2DPanelComponent", properties: {} },
+      { id: "photo", classId: "2DTextureComponent", properties: { hitTest: "block" } },
+      { id: "label", classId: "2DTextComponent", properties: { text: "Hi", hitTest: "passThrough" } },
+      { id: "volume", classId: "2DSliderComponent", properties: {} },
+    ] })];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "card-class", classId: "Card", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "Pass", event: "Pass", isAsync: false }],
+        source: 'export function Pass(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "photo"), "hitTest", "ignore"); }' }]);
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("hud")!, card = () => runtime.getWorld().findActor(`${live.guid}:card`)!;
+      runtime.start(); runtime.tick();
+      const picks = () => {
+        const sent = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === card().guid).at(-1)!;
+        return sent.parts!.map((part) => `${part.componentId} ${part.pick?.hitTest ?? sent.hitTest}`);
+      };
+      expect(picks()).toEqual(["back ignore", "photo block", "label passThrough", "volume block"]);
+      // From a script too, for one that is not the first.
+      runtime.invokeScriptEvent("Card", "Pass", card());
+      runtime.tick();
+      expect(picks()).toEqual(["back ignore", "photo ignore", "label passThrough", "volume block"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("asks for an actor's children no oftener for each visual it draws", async () => {
+    const reads: number[] = [];
+    for (const visuals of [2, 12]) {
+      const document = createDefaultSceneLayer();
+      document.actors = [createActor("card", "Card", { classId: "Card", components: Array.from({ length: visuals }, (_, index) => ({ id: `text-${index}`, classId: "2DTextComponent", properties: { text: "Hi" } })) }),
+        createActor("row", "Row", { classId: "SceneLayerActor", parentId: "card", components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Row" } }] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document } });
+      try {
+        await runtime.loadScripts([{ assetGuid: "card-class", classId: "Card", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "Block", event: "Block", isAsync: false }],
+          source: 'export function Block(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "text-1"), "hitTest", "block"); }' }]);
+        runtime.realizePlayWorld();
+        const live = runtime.createSceneLayer("hud")!, world = runtime.getWorld(), card = world.findActor(`${live.guid}:card`)!;
+        runtime.start(); runtime.tick();
+        const children = vi.spyOn(world, "getChildren");
+        runtime.invokeScriptEvent("Card", "Block", card);
+        runtime.tick();
+        reads.push(children.mock.calls.filter(([guid]) => guid === card.guid).length);
+        children.mockRestore();
+      } finally { runtime.stop(); }
+    }
+    expect(reads[0]).toBeGreaterThan(0);
+    expect(reads[1]).toBe(reads[0]);
   });
 
   it("lets a Not Hit-Testable actor's picks fall through as Ignore: with its children, or its own visuals only", () => {

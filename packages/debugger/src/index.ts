@@ -43,15 +43,16 @@ export {
   nextStatGroups,
   shouldEmitStatsCommand,
   STATS_GRAPH,
-  STATS_GRAPH_INTERVAL_MS,
   STATS_GRAPH_WIDTH,
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
+  nextGraphHistory,
   withGraphSample,
   type GameStats,
   type GameStatsCommand,
   type StatGroup,
+  type StatsGraphHistory,
   type StatsGraphSample,
   type StatsHudInput,
   type StatsHudMetric,
@@ -86,6 +87,7 @@ export {
   type TraceRecorderOptions,
 } from "./trace-recorder";
 export { CollectionCounter, formatCollections, nudgeCollector, type CollectionCounts } from "./collection-counter";
+export { createPageMemoryCounters, type PageMemoryCounters } from "./page-memory";
 export { ALLOCATION_REPORT_MS, AllocationAccount, formatAllocationReport, type AllocationReport } from "./allocation-account";
 export * from "./performance-recorder";
 export * from "./long-tasks";

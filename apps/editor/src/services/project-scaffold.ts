@@ -180,6 +180,9 @@ export async function scaffoldKenneyMannequinEmpty(
   await host.saveProject(document, createEmptyLayouts());
 }
 
+/** The Class that Basic 2D starts with, named like its Sprite. */
+export const BASIC_2D_CLASS_FILE = "assets/Robot.class.hasset";
+
 /**
  * Basic 2D starter content: the robot Texture and Sprite, the starter Class's Sprite component and the placed robot.
  * Loaded on first use, like the Basic 3D scaffold, so it stays out of startup.
@@ -194,12 +197,12 @@ export async function scaffoldBasic2D(host: StarterScaffoldHost, document: Proje
   const next = await applyBasic2DStarterScaffold({
     registry,
     scene: (await host.loadDocument("scene", MAIN_SCENE_FILE)) as SerializedScene,
-    classGraph: (await host.loadDocument("graph", MAIN_CLASS_FILE)) as SerializedGraph,
-    classId: classIdForAssetPath(MAIN_CLASS_FILE),
+    classGraph: (await host.loadDocument("graph", BASIC_2D_CLASS_FILE)) as SerializedGraph,
+    classId: classIdForAssetPath(BASIC_2D_CLASS_FILE),
     robotBytes: await loadEngineContentBytes(BASIC_2D_ROBOT_PATH),
     pixelsPerUnit: resolvePixelsPerUnit(document.settings.twoD.pixelsPerUnit),
   });
-  await host.saveDocument("graph", MAIN_CLASS_FILE, next.classGraph);
+  await host.saveDocument("graph", BASIC_2D_CLASS_FILE, next.classGraph);
   await host.saveDocument("scene", MAIN_SCENE_FILE, next.scene);
 }
 

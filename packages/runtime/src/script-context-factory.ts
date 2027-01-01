@@ -598,7 +598,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     self: ScriptContext["self"] = null;
     deltaSeconds = 0;
     tickIndex = 0;
-    debugTrace: ScriptContext["debugTrace"] = null;
     commandArgs: ScriptContext["commandArgs"] = NO_ARGS;
     /** The instance whose variables the call reads: `self`, or an Animation Graph's component. */
     #store: NonNullable<ScriptExtras["variableStore"]> | EngineObject | null = null;
@@ -635,9 +634,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.self = self;
       this.deltaSeconds = deltaSeconds;
       this.tickIndex = tickIndex;
-      // The instance is `self`, except for an Animation Graph's scripts, which run on the actor
-      // while the graph's instance is its component (the variable store).
-      this.debugTrace = host.debugTraceFor(store);
       this.commandArgs = commandArgs;
       this.#store = store;
       if (store instanceof EngineObject) {
@@ -652,11 +648,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.#flowNamespace = flowNamespace;
     }
 
+    /**
+     * Read anew by a run that waited. The instance is `self`, except for an Animation Graph's scripts, which run on the
+     * actor while the graph's instance is its component (the variable store).
+     */
+    get debugTrace(): ScriptContext["debugTrace"] {
+      return this.#store === null ? null : host.debugTraceFor(this.#store);
+    }
+
     release(): void {
       this.self = null;
       this.deltaSeconds = 0;
       this.tickIndex = 0;
-      this.debugTrace = null;
       this.commandArgs = NO_ARGS;
       this.#store = null;
       this.#directGetVars = null;
@@ -726,9 +729,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (object instanceof ActorComponent) {
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
-          const value = object.getVariable(name);
+          // A collider on a preset keeps what the preset had when it was set to it; physics takes what it has now.
+          const layers = name === "layer" || name === "mask" || name === "overlapMask";
+          const value = (layers ? services.collisionPresetOf?.(object)?.[name] : undefined) ?? object.getVariable(name);
           // Never set, it reads its class default; what a script wrote reads back as written.
-          return value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          const held = value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
+          // Layer bits read as the bitwise nodes give them: every layer is -1, not the unsigned number that is stored.
+          return layers && typeof held === "number" ? held | 0 : held;
         }
         return object?.getVariable(name);
       };

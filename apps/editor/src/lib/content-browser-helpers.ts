@@ -10,6 +10,7 @@ import {
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
   FALLBACK_FOLDER_NAME,
+  caseOnlyNameMessage,
   foldNameCase,
   holdsSearchWords,
   isExtensionAssetType,
@@ -18,6 +19,7 @@ import {
   uniqueAssetFileStem,
 } from "@haptic/core";
 import {
+  classTooltip,
   engineParentOf,
   resolveTypeVisual,
   walkAncestry,
@@ -25,9 +27,11 @@ import {
 } from "@haptic/editor-kit";
 import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import {
+  classAssetLabels,
   classIdFromClassAsset,
   classParentLookup,
 } from "./class-asset-lookup";
+import { classLabelsAmong } from "./class-picker-entries";
 import { engineClassDisplayName } from "./code-members";
 import { joinAssetFolderPath } from "./content-browser-tree";
 import { extensionAssetTypeVisual, findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
@@ -129,8 +133,10 @@ const TEXTURE_COMPRESSION_STATES: TextureCompressionState[] = [
 
 type ParentClassTreeRow = {
   id: string;
-  /** An engine base by its display name, a project class by its id; the search matches both. */
+  /** An engine base by its display name, a project class by its asset's name, with its folder where another row has the same one; the search matches the id too. */
   label: string;
+  /** The id, where the label is another text. */
+  tooltip?: string;
   parentClassId: string | null;
   depth: number;
   group: "Engine" | "Project";
@@ -161,6 +167,8 @@ export function buildParentClassTreeRows(
   const engineBases = options?.engineBases ?? ENGINE_BASE_CLASSES;
   const parentOf = classParentLookup(assets);
   const projectIds: string[] = [];
+  const nameOf = classAssetLabels(assets);
+  const labelOf = (id: string) => engineBases.includes(id) ? engineClassDisplayName(id) : nameOf(id) ?? id;
   const seenProject = new Set<string>();
   for (const asset of assets) {
     if (!projectTypes.includes(asset.header.type)) continue;
@@ -169,7 +177,7 @@ export function buildParentClassTreeRows(
     seenProject.add(id);
     projectIds.push(id);
   }
-  projectIds.sort((a, b) => a.localeCompare(b));
+  projectIds.sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || a.localeCompare(b));
 
   const children = new Map<string | null, string[]>();
   const addChild = (parent: string | null, id: string) => {
@@ -192,7 +200,7 @@ export function buildParentClassTreeRows(
   // By name, the default actor classes (about sixty, under Actor and Scene Layer Actor) after their siblings, so the
   // project's Classes under a base come first.
   for (const [, list] of children) {
-    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || a.localeCompare(b));
+    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || labelOf(a).localeCompare(labelOf(b)) || a.localeCompare(b));
   }
 
   const rows: ParentClassTreeRow[] = [];
@@ -207,7 +215,7 @@ export function buildParentClassTreeRows(
       : "Project";
     rows.push({
       id,
-      label: group === "Engine" ? engineClassDisplayName(id) : id,
+      label: labelOf(id),
       parentClassId: parentOf(id),
       depth,
       group,
@@ -223,6 +231,12 @@ export function buildParentClassTreeRows(
   // Orphans (parent not in tree) still appear.
   for (const id of [...engineBases, ...projectIds]) {
     if (!visited.has(id)) walk(id, 0);
+  }
+
+  const labels = classLabelsAmong(rows.map((row) => row.id), assets);
+  for (const row of rows) {
+    row.label = labels(row.id);
+    row.tooltip = classTooltip(labelOf(row.id), row.id, row.label);
   }
 
   const words = searchWords(options?.search ?? "");
@@ -602,15 +616,15 @@ export function visualForIndexedAsset(
  * (letter case ignored). The file name is never the reason: the file-name rule numbers
  * a file that would collide (`Cafe` beside `Café`).
  */
-export function isNewAssetNameTaken(
+export function takenNewAssetName(
   assets: Iterable<{ path: string; header: { name: string; type: string } }>,
   folderPath: string,
   type: CreatableAssetType | (string & {}),
   name: string,
-): boolean {
+): string | null {
   const wanted = foldNameCase(name.trim());
-  if (!wanted) return false;
-  return shownInFolder(assets, folderPath, type, wanted) !== null;
+  if (!wanted) return null;
+  return shownInFolder(assets, folderPath, type, wanted);
 }
 
 /** The name another asset of `type` in `folderPath` shows as `wanted` (case folded), or null. */
@@ -732,6 +746,11 @@ export function isRenameNameTaken(
   newName: string,
 ): boolean {
   return takenRenameName(assets, current, newName) !== null;
+}
+
+/** Why the name `typed` is refused where an entry shows `existing`: it is used, or differs from that only by letter case. */
+export function takenNameMessage(kind: "asset" | "folder", typed: string, existing: string): string {
+  return existing === typed ? "That name is already used in this folder." : caseOnlyNameMessage(kind, existing);
 }
 
 /** The name of the asset `isRenameNameTaken` finds, as it shows it, or null. */

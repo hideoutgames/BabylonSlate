@@ -29,7 +29,7 @@ Every page groups its settings into sub-categories, such as **Environment Lighti
 
 - Sub-categories start open. Select a sub-category's header to collapse or expand it.
 - Haptic remembers the sub-categories you collapse, separately for each page, on this device.
-- **Collapse All** and **Expand All**, beside the page title, fold or unfold every sub-category on the page.
+- **Collapse All** and **Expand All**, beside the title of a page with more than one sub-category, fold or unfold them all.
 - A setting that depends on the one above it is indented under it and is unavailable while that setting is off.
 
 ## Reset a setting

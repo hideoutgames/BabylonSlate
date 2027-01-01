@@ -1,5 +1,5 @@
 import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId, MassProperties } from "@babylonjs/havok";
-import type { ColliderDesc, ColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
+import type { ColliderDesc, BodyColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
 import {
   checked,
@@ -98,7 +98,7 @@ export function canOverlap(record: BodyRecord): boolean {
   return false;
 }
 
-export function isShape3D(shape: ColliderShape): boolean {
+export function isShape3D(shape: BodyColliderShape): boolean {
   return (
     shape.kind === "box" ||
     shape.kind === "sphere" ||
@@ -111,7 +111,7 @@ export function isShape3D(shape: ColliderShape): boolean {
 }
 
 /** Whether `createHavokShape` makes a triangle mesh of it. */
-export function isTriangleShape(shape: ColliderShape): boolean {
+export function isTriangleShape(shape: BodyColliderShape): boolean {
   return shape.kind === "mesh" || shape.kind === "heightfield";
 }
 
@@ -144,7 +144,7 @@ export function setShapeFilterMasks(
  */
 export function createHavokShape(
   havok: HavokPhysicsWithBindings,
-  shape: ColliderShape,
+  shape: BodyColliderShape,
 ): HP_ShapeId {
   validateColliderShape(shape);
   switch (shape.kind) {

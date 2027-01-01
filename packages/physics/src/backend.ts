@@ -38,6 +38,7 @@ export interface PhysicsBackend {
 
   dispose(): void;
 
+  /** A gravity other than the current one wakes every dynamic body it pulls (Gravity Scale not 0); the same one wakes none. */
   setGravity(gravity: Vec3): void;
 
   createBody(desc: RigidBodyDesc): void;

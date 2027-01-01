@@ -466,7 +466,7 @@ function missingParentDiagnostics(options: ValidateSerializedGraphOptions, graph
 }
 
 function joinClassIds(classIds: readonly string[]): string {
-  const labels = classIds.map(classLabel);
+  const labels = classIds.map((classId) => classLabel(classId));
   if (labels.length <= 1) return labels[0] ?? "";
   return `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}`;
 }
@@ -602,7 +602,7 @@ function hostLineageDiagnostics(
       } else if (leaves.length > 1) {
         report(
           "subsystem.ambiguous",
-          `${title} is ambiguous because more than one subsystem is created for it (${leaves.map(classLabel).join(", ")}). Get one of those Classes instead`,
+          `${title} is ambiguous because more than one subsystem is created for it (${leaves.map((leaf) => classLabel(leaf)).join(", ")}). Get one of those Classes instead`,
           node.id,
         );
       }

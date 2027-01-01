@@ -8,6 +8,7 @@ import {
   classIdFromClassAsset,
   classParentLookup,
 } from "../lib/class-asset-lookup";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import { fittedColliderShape } from "../lib/fitted-collider";
 import { UI_ELEMENTS, uiGroupLabel } from "../lib/ui-palette";
 
@@ -16,6 +17,8 @@ export type AddComponentItem = {
   classId: string;
   ancestry?: string[];
   label: string;
+  /** A project Class's file as the editor shows it: its folder follows the label where another Class of the menu has the same one. */
+  path?: string;
   description: string;
   category: string;
   properties?: Record<string, unknown>;
@@ -323,6 +326,7 @@ export function projectAddComponentItems(
       classId,
       ancestry,
       label: asset.header.name,
+      ...(asset.path ? { path: folderPathLabel(asset.path) } : {}),
       description: "Actor Component",
       category: "Project",
       properties: {},

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { STAT_GROUPS } from "@haptic/debugger";
 import type { RenderDiagnostics } from "@haptic/render";
 import { mountPlayerHud } from "player/hud";
@@ -53,27 +53,6 @@ describe("StatsHud", () => {
     expect(element.textContent).toBe("60 FPS16.7 ms");
   });
 
-  it("samples the budget graph only while Stats is visible, behind the plain frame rate too", () => {
-    const hud = (visible: boolean, expanded = true) => <StatsHud fps={60} scriptMs={1} physicsMs={2} visible={visible} expanded={expanded} />;
-    const view = render(hud(false));
-    act(() => { vi.advanceTimersByTime(1000); });
-    expect(graph(view.container).dataset.samples).toBe("1");
-
-    view.rerender(hud(true));
-    act(() => { vi.advanceTimersByTime(1000); });
-    expect(graph(view.container).dataset.samples).toBe("6");
-
-    view.rerender(hud(false));
-    act(() => { vi.advanceTimersByTime(1000); });
-    expect(graph(view.container).dataset.samples).toBe("6");
-
-    // The opened panel shows what just happened.
-    view.rerender(hud(true, false));
-    act(() => { vi.advanceTimersByTime(1000); });
-    view.rerender(hud(true));
-    expect(graph(view.container).dataset.samples).toBe("11");
-  });
-
   it("shows and hides every section from Details, which leaves the panel open, and has no buttons where only the console adds sections", () => {
     const onDetailsToggle = vi.fn();
     const onExpandedChange = vi.fn();
@@ -106,7 +85,7 @@ describe("StatsHud", () => {
     };
     const hostMemory = { jsHeapBytes: 3 * 1024 * 1024, appAvailableBytes: 900 * 1024 * 1024 };
     const editor = render(
-      <StatsHud {...stats} hostMemory={hostMemory} rendering={rendering as unknown as RenderDiagnostics} groups={STAT_GROUPS} />,
+      <StatsHud {...stats} graph={{ samples: [{ scriptMs: 5, physicsMs: 4 }] }} hostMemory={hostMemory} rendering={rendering as unknown as RenderDiagnostics} groups={STAT_GROUPS} />,
     );
     const element = document.createElement("div");
     const player = mountPlayerHud(element, { bundleDebugger: true });
@@ -133,7 +112,7 @@ describe("StatsHud", () => {
 
   it("marks ticks past the budget of the interval the game is paced at", () => {
     const hud = (frameIntervalMs: number) => (
-      <StatsHud fps={1000 / frameIntervalMs} scriptMs={6} physicsMs={3} frameIntervalMs={frameIntervalMs} expanded />
+      <StatsHud fps={1000 / frameIntervalMs} scriptMs={6} physicsMs={3} graph={{ samples: [{ scriptMs: 6, physicsMs: 3 }] }} frameIntervalMs={frameIntervalMs} expanded />
     );
     const over = (container: HTMLElement) => graph(container).querySelector("[data-over]") !== null;
     const scriptWarns = () => view.getByTestId("play-script-ms").hasAttribute("data-warn");

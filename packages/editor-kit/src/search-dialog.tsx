@@ -50,6 +50,8 @@ export interface SearchDialogItem {
   group?: string;
   /** Extra text the filter matches but never shows, such as an id (`InputAction`). */
   keywords?: string;
+  /** The row's tooltip, in place of its label and group. */
+  tooltip?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
   /**
@@ -417,7 +419,7 @@ export function SearchDialog({
                       role="option"
                       tabIndex={-1}
                       aria-selected={index === activeIndex}
-                      title={item.group ? `${item.label} (${item.group})` : undefined}
+                      title={item.tooltip ?? (item.group ? `${item.label} (${item.group})` : undefined)}
                       data-pinned={item.pinned ? "true" : undefined}
                       className={cn(
                         buttonVariants({ variant: "ghost", size: "touch" }),
