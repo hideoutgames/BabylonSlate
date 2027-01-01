@@ -9,6 +9,7 @@ import {
 } from "@haptic/scripting";
 import { hoistedCall } from "./hoisted-helper";
 import { selfActorPin } from "./self-pin";
+import { teleportArgument, teleportPin } from "./teleport-pin";
 import { readEulerScratch } from "./unboxed-helpers";
 
 type Ctx = Parameters<NodeDefinition["codegen"]>[0];
@@ -85,17 +86,18 @@ function emitActorVec3Setter(
   pinName: string,
   boxedMethod: "setActorLocation" | "addActorWorldOffset" | "setActorScale",
   xyzMethod: "setActorLocationXYZ" | "addActorWorldOffsetXYZ" | "setActorScaleXYZ",
+  teleport = "",
 ): void {
   const target = ctx.input("target");
   if (ctx.isWired(pinName)) {
     const u = ctx.inputUnboxed?.(pinName);
     if (u && u.kind === "vec3") {
       if (u.setup) ctx.emit(`${u.setup};`);
-      ctx.emit(`ctx.${xyzMethod}(${target}, ${u.x}, ${u.y}, ${u.z});`);
+      ctx.emit(`ctx.${xyzMethod}(${target}, ${u.x}, ${u.y}, ${u.z}${teleport});`);
       return;
     }
   }
-  ctx.emit(`ctx.${boxedMethod}(${target}, ${ctx.input(pinName)});`);
+  ctx.emit(`ctx.${boxedMethod}(${target}, ${ctx.input(pinName)}${teleport});`);
 }
 
 export const transformNodes: NodeDefinition[] = [
@@ -120,9 +122,10 @@ export const transformNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       selfActorPin("target", "Target"),
       pin("location", "Location", "in", VEC3),
+      teleportPin(),
     ],
     codegen: (ctx) => {
-      emitActorVec3Setter(ctx, "location", "setActorLocation", "setActorLocationXYZ");
+      emitActorVec3Setter(ctx, "location", "setActorLocation", "setActorLocationXYZ", teleportArgument(ctx));
     },
   },
   {
@@ -159,6 +162,7 @@ export const transformNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       selfActorPin("target", "Target"),
       pin("rotation", "Rotation", "in", ROTATOR),
+      teleportPin(),
     ],
     codegen: (ctx) => {
       const target = ctx.input("target");
@@ -166,11 +170,11 @@ export const transformNodes: NodeDefinition[] = [
         const u = ctx.inputUnboxed?.("rotation");
         if (u && u.kind === "rotator") {
           if (u.setup) ctx.emit(`${u.setup};`);
-          ctx.emit(`ctx.setActorRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll});`);
+          ctx.emit(`ctx.setActorRotationPYR(${target}, ${u.pitch}, ${u.yaw}, ${u.roll}${teleportArgument(ctx)});`);
           return;
         }
       }
-      ctx.emit(`ctx.setActorRotation(${target}, ${ctx.input("rotation")});`);
+      ctx.emit(`ctx.setActorRotation(${target}, ${ctx.input("rotation")}${teleportArgument(ctx)});`);
     },
   },
   {
@@ -220,10 +224,11 @@ export const transformNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       selfActorPin("target", "Target"),
       pin("transform", "Transform", "in", TRANSFORM),
+      teleportPin(),
     ],
     codegen: (ctx) => {
       ctx.emit(
-        `ctx.setActorTransform(${ctx.input("target")}, ${ctx.input("transform")});`,
+        `ctx.setActorTransform(${ctx.input("target")}, ${ctx.input("transform")}${teleportArgument(ctx)});`,
       );
     },
   },
@@ -278,9 +283,10 @@ export const transformNodes: NodeDefinition[] = [
       pin("execOut", "then", "out", EXEC),
       selfActorPin("target", "Target"),
       pin("offset", "Offset", "in", VEC3),
+      teleportPin(),
     ],
     codegen: (ctx) => {
-      emitActorVec3Setter(ctx, "offset", "addActorWorldOffset", "addActorWorldOffsetXYZ");
+      emitActorVec3Setter(ctx, "offset", "addActorWorldOffset", "addActorWorldOffsetXYZ", teleportArgument(ctx));
     },
   },
   ...worldTransformNodes(),
@@ -315,9 +321,10 @@ function worldTransformNodes(): NodeDefinition[] {
         pin("execOut", "then", "out", EXEC),
         selfActorPin("target", "Target"),
         pin(channel.pinId, channel.id, "in", channel.type, "data", false, "start" in channel ? channel.start : undefined),
+        ...(channel.id === "Scale" ? [] : [teleportPin()]),
       ],
       codegen: (ctx) => {
-        ctx.emit(`ctx.setActorWorld${channel.id}(${ctx.input("target")}, ${ctx.input(channel.pinId)});`);
+        ctx.emit(`ctx.setActorWorld${channel.id}(${ctx.input("target")}, ${ctx.input(channel.pinId)}${channel.id === "Scale" ? "" : teleportArgument(ctx)});`);
       },
     },
   ]);

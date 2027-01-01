@@ -6,6 +6,7 @@ import type {
   HP_ShapeId,
   HP_WorldId,
   PointProximityInput,
+  ShapeProximityInput,
 } from "@babylonjs/havok";
 import type { SphereSweepQuery } from "./backend";
 import type {
@@ -38,6 +39,7 @@ import {
   fromHavokLength,
   toHavokLength,
   toHavokPoint,
+  toHavokPointInto,
   toHavokQuat,
   ZERO_HAVOK_VEC3,
 } from "./havok-wasm-memory";
@@ -175,6 +177,8 @@ export class HavokQueries {
   private readonly touchCollector: HP_CollectorId;
   /** Collects the shapes a `sphereOverlap` query finds, up to `OVERLAP_HITS` at a time. */
   private readonly overlapCollector: HP_CollectorId;
+  /** What `kinematicTouches` asks, written over for each body. */
+  private readonly touchQuery: ShapeProximityInput = [[0n], [0, 0, 0], [0, 0, 0, 1], 0, false, [0n]];
   private readonly touchPoint: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly touchNormal: Vec3 = { x: 0, y: 0, z: 0 };
   /** Shapes a running query filter masked and their cached `[membership, collide]` masks; empty between queries. */
@@ -242,17 +246,14 @@ export class HavokQueries {
   kinematicTouches(record: BodyRecord, touch: (otherHpBodyId: number, point: Vec3, normal: Vec3) => void): void {
     const shape = record.attachedShape;
     if (!shape || !record.inWorld) return;
-    const havok = this.host.havok;
+    const { havok } = this.host, { touchQuery } = this, { position, rotation } = record.pose, turn = touchQuery[2];
+    touchQuery[0] = shape;
+    toHavokPointInto(position, touchQuery[1]);
+    turn[0] = rotation.x; turn[1] = rotation.y; turn[2] = rotation.z; turn[3] = rotation.w;
+    touchQuery[5] = record.hpBodyId;
     checked(
       havok,
-      havok.HP_World_ShapeProximityWithCollector(this.host.worldId, this.touchCollector, [
-        shape,
-        toHavokPoint(record.pose.position),
-        toHavokQuat(record.pose.rotation),
-        0,
-        false,
-        record.hpBodyId,
-      ]),
+      havok.HP_World_ShapeProximityWithCollector(this.host.worldId, this.touchCollector, touchQuery),
       "kinematic touch proximity",
     );
     const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.touchCollector), "kinematic touch count");

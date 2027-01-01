@@ -59,7 +59,7 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Height | 180 | Total capsule height in world units. |
 | Max Slope Angle | 50° | Steepest surface that counts as ground. The actor keeps its horizontal speed up to it ([slopes](#slopes)). |
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
-| Coyote Time | 0.1 s | A jump still works this long after walking off an edge. |
+| Coyote Time | 0.1 s | A jump still works this long after walking off an edge, but not after a [Teleport](../scripting/class/teleport.md). |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
 
 ## Slopes

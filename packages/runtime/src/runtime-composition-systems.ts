@@ -407,7 +407,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       const stepSeconds = rt.physicsStepSeconds;
       const interpolation = rt.physicsInterpolation;
       // The steps, their syncs and their contact scripts see true poses, never the last frame's blend.
-      if (steps > 0) interpolation.beginSteps();
+      if (steps > 0) {
+        interpolation.beginSteps();
+        rt.physics.beginSteps(steps, stepSeconds);
+      }
       for (let step = 0; step < steps && !rt.stopped; step++) {
         // Before the step reads the World: the event's forces, impulses and velocity writes act in this step, its
         // transform writes are synced into it, and Movement steers after it.
