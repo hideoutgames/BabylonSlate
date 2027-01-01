@@ -389,6 +389,8 @@ export interface NodeOutputs {
   fork(expression: string, pinId: string): string;
   join(fork: string): void;
   returnValue(expression: string): void;
+  select(expression: string, outputs: readonly { literal: string; pinId: string }[], otherwise: string): void;
+  enteredBy: string | undefined;
 }
 
 /**
@@ -464,6 +466,8 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       forkOutputIf(expression: string, pinId: string) { return outputs.fork(expression, pinId); },
       joinOutput(fork: string) { outputs.join(fork); },
       returnValue(expression: string) { outputs.returnValue(expression); },
+      selectOutput(expression: string, cases: readonly { literal: string; pinId: string }[], otherwise: string) { outputs.select(expression, cases, otherwise); },
+      enteredBy: outputs.enteredBy,
     } : {}),
     inputType(pinName) {
       const p = pinForCodegen(node, pinName, "in");

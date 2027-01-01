@@ -314,18 +314,29 @@ export function emitExecChain(
 
     let continuation: string | undefined;
     let runs: string | undefined;
-    const flow: { branch?: { expression: string; truePin: string; falsePin: string }; ranOutputs?: boolean } = {};
+    const flow: { branch?: { expression: string; truePin: string; falsePin: string }; ranOutputs?: boolean; select?: Parameters<NodeOutputs["select"]> } = {};
     if (isPureNode(def, node)) {
       ensurePure(s, node);
     } else {
       runs = emitStatementNode(s, node, def, {
         continuation: (expression) => { continuation = expression; },
         branch: (expression, truePin, falsePin) => { flow.branch = { expression, truePin, falsePin }; },
-        outputs: nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
+        outputs: {
+          ...nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
+          select: (...choice) => { flow.select = choice; },
+          enteredBy: input.pinId,
+        },
       }).condition;
     }
     // The node ran its outputs itself.
     if (flow.ranOutputs) break;
+
+    if (flow.select) {
+      const [expression, outputs, otherwise] = flow.select;
+      if (execSuccessorEdges(s.index, node.id).length === 0) break;
+      emitSwitchCases(s, node, runs ? `${runs} ? ${expression} : undefined` : expression, outputs, execSuccessorEdges(s.index, node.id, otherwise), visited, emitAlong);
+      break;
+    }
 
     if (flow.branch) {
       const branch = flow.branch;
@@ -364,7 +375,7 @@ export function emitExecChain(
 }
 
 /** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`) and ends a function (`returnValue`). */
-function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): NodeOutputs {
+function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): Omit<NodeOutputs, "select" | "enteredBy"> {
   const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
   const frames = new Map<string, ForkFrame>();
   // Between the node's statements, as it reaches the output (a latent node's later ones).

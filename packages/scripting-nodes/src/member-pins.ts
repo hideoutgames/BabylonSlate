@@ -1,4 +1,5 @@
 import {
+  REACHED_OUTPUT_KEY,
   pin,
   defaultValueLiteral,
   localVariableIdent,
@@ -110,10 +111,13 @@ export function assignResultFields(
   ctx: Pick<CodegenContext, "defaultLiteral" | "hoist">,
   outputs: ReadonlyArray<{ key: string; slot: string; type: PinType }>,
   call: string,
+  /** The variable that takes the execution output the call reached (`REACHED_OUTPUT_KEY`). */
+  reached?: string,
 ): string {
-  const fields = outputs
-    .map((output) => `${objectLiteralKey(output.key)}: ${output.slot} = ${missingValue(ctx, output.type)}`)
-    .join(", ");
+  const fields = [
+    ...outputs.map((output) => `${objectLiteralKey(output.key)}: ${output.slot} = ${missingValue(ctx, output.type)}`),
+    ...(reached ? [`${REACHED_OUTPUT_KEY}: ${reached}`] : []),
+  ].join(", ");
   // An output named like something every object inherits (`constructor`) is read only where the result holds it itself.
   const inherited = outputs.some((output) => output.key in Object.prototype);
   const result = inherited ? hoistedCall(ctx, "__ownMembers", "v", "Object.assign(Object.create(null), v)", [call]) : `${call} ?? {}`;

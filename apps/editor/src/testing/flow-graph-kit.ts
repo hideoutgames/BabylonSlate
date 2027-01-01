@@ -15,7 +15,8 @@ export const TICK = 0.1;
 /**
  * A graph from its wires: one line is a path of node names, each made by its name the first time it is used. `seq…` is a
  * Sequence, `d<n>…` a Delay that ends in the n-th tick after it started, `loop<n>…` a For Loop of n passes, `break…` a
- * Break and a name in capitals a Log of that name; `a:pin` leaves `a` by that output. Others are given in `nodes`.
+ * Break and a name in capitals a Log of that name; `a:pin` leaves `a` by that output, `b@pin` enters `b` by that
+ * input. Others are given in `nodes`.
  */
 export function flowGraph(lines: readonly string[], nodes: readonly KitNode[] = [], more: readonly KitEdge[] = []): { nodes: KitNode[]; edges: KitEdge[] } {
   const made = new Map(nodes.map((entry) => [entry.id, entry]));
@@ -35,8 +36,8 @@ export function flowGraph(lines: readonly string[], nodes: readonly KitNode[] = 
   for (const line of lines) {
     const steps = line.split(" ");
     for (let index = 1; index < steps.length; index++) {
-      const [from, pin] = steps[index - 1]!.split(":"), to = steps[index]!.split(":")[0]!;
-      edges.push(exec(named(from!), named(to), pin === undefined ? undefined : /^\d$/.test(pin) ? `then${pin}` : pin));
+      const [from, pin] = steps[index - 1]!.split("@")[0]!.split(":"), [to, entry] = steps[index]!.split(":")[0]!.split("@");
+      edges.push(exec(named(from!), named(to!), pin === undefined ? undefined : /^\d$/.test(pin) ? `then${pin}` : pin, entry));
     }
   }
   return { nodes: [...made.values()], edges };

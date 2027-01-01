@@ -36,6 +36,7 @@ You can also add a pin from the graph. Drag a wire from an output pin onto the b
 - Drag the function from the **Class** window onto the graph, or choose its name in **Add Node**. Both place a [Call Function](class/call-function.md) node titled with the function's name. Select several entries to drop a node for each; see [Select, copy and paste members](classes.md#select-copy-and-paste-members).
 - To call a function on another object, drag from a pin that holds that object and choose the function's entry. The node gets a **Target** pin. A Call for a function of this class has a **Target** pin that shows **Self** and calls the running object while it is unconnected; connect another object of the class to call that one.
 - The caller continues once the function reaches its **Output** node. If the function contains a latent node such as [Delay](class/delay.md), its Call node becomes latent too and waits for it.
+- A function can have several execution outputs: add a pin of type **Exec** to its **Outputs**. Its Call node then goes on from the one the function reached on the **Output** node, and from no other, after the latent nodes on the way to that one. A run that ends without reaching any goes on from the first.
 - An output the function never sets returns its type's default value: an Enum's first member, or a new value of a Structure.
 
 ## Pure functions

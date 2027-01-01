@@ -55,6 +55,10 @@ export type CodegenContext = {
   continueIf?(expression: string): void;
   /** Choose exactly one outgoing execution pin after this node completes. */
   branch?(expression: string, truePin: string, falsePin: string): void;
+  /** As `branch` among several: the output whose `literal` the expression's value is, else `otherwise`. */
+  selectOutput?(expression: string, outputs: readonly { literal: string; pinId: string }[], otherwise: string): void;
+  /** The execution input this code runs the node from. */
+  enteredBy?: string;
   /**
    * A latent node whose outputs run at different times: run output pin `pinId`'s execution chain here, between the
    * node's own statements, when `expression` is true. Once a node runs an output this way, nothing runs after it.
