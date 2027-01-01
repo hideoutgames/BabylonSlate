@@ -244,12 +244,17 @@ export class SceneRestore {
     return actors.filter((actor) => !destroyed.has(actor.id));
   }
 
-  /** The actors that scripts had spawned, to be made beside the placed ones. */
-  createSpawned(): Actor[] {
-    return this.kept.actors.flatMap((kept) => {
-      const actor = kept.spawned ? this.host.createSpawned(kept.classId, kept.id.slice("spawned:".length)) : null;
+  /** The actors that scripts had spawned, to be made beside the placed ones of the Scene `name`. `failed` are the Class assets that did not load. */
+  createSpawned(name: string, failed: ReadonlySet<string>): Actor[] {
+    const lost = new Set<string>();
+    const actors = this.kept.actors.flatMap((kept) => {
+      if (!kept.spawned) return [];
+      const actor = kept.classAssetGuid && failed.has(kept.classAssetGuid) ? null : this.host.createSpawned(kept.classId, kept.id.slice("spawned:".length));
+      if (!actor) lost.add(kept.classId);
       return actor ? [actor] : [];
     });
+    for (const classId of lost) this.host.reportWarning("scene_streaming.actor_not_restored", `Persistent State of ${name} cannot make an actor of Class ${classId} again: its Class could not load.`);
+    return actors;
   }
 
   /** Gives every actor its state while none is in the game yet, so that they enter it as they left it. */

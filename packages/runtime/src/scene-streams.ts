@@ -376,8 +376,8 @@ export class SceneStreams implements RuntimeSubsystem {
         throw new Error("Streamed scenes must use the parent scene's Physics World.");
       stream.scene.setVariable("sceneName", prepared.name);
       const classes = restore?.classAssets();
-      if (classes?.length) await waitForSceneWork(this.host.loadClasses(classes, scene.guid), stream.controller.signal);
-      await runSceneRealizationWork(this.realize(stream, prepared, component!), stream.controller.signal,
+      const failed = classes?.length ? await waitForSceneWork(this.host.loadClasses(classes, scene.guid), stream.controller.signal) : undefined;
+      await runSceneRealizationWork(this.realize(stream, prepared, component!, new Set(failed?.keys())), stream.controller.signal,
         this.host.cooperativeLoading());
     }).catch((error: unknown) => {
       if (this.streams.get(actor.guid) !== stream || stream.state === "Unloading") return;
@@ -549,7 +549,7 @@ export class SceneStreams implements RuntimeSubsystem {
     return blocking ? this.host.blocks().hold(operation) : operation;
   }
 
-  private *realize(stream: SceneStream, document: SerializedScene, component: ActorComponent): Generator<void, void, unknown> {
+  private *realize(stream: SceneStream, document: SerializedScene, component: ActorComponent, failedClasses: ReadonlySet<string>): Generator<void, void, unknown> {
     const world = this.host.world();
     const checkpoint = () => {
       stream.controller.signal.throwIfAborted();
@@ -579,7 +579,7 @@ export class SceneStreams implements RuntimeSubsystem {
     }
     hydrateScenePropertyReferences([...stream.actors]);
     if (restore) {
-      for (const actor of restore.createSpawned()) {
+      for (const actor of restore.createSpawned(document.name, failedClasses)) {
         stream.actors.add(actor);
         this.actorStream.set(actor, stream);
       }

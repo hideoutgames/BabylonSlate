@@ -280,6 +280,27 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
     } finally { game.runtime.stop(); }
   });
 
+  it("loads the Class of a spawned actor first, and says so when it cannot make the actor again", async () => {
+    for (const success of [true, false]) {
+      const game = await play({ scenes: { room: room(at("crate", 1)) }, options: { classAssetGuids: { Rat: "Rat.class", Player: "Player.class" } } });
+      try {
+        const answer = (from: number, result: boolean) => game.commands.slice(from).forEach((command) => { if (command.type === "assetPreload") game.runtime.notifyAssetPreloadResult({ preloadId: command.preloadId, success: result }); });
+        await game.load();
+        const rat = (game.runtime as unknown as { spawnScriptedActor(options: object): Actor }).spawnScriptedActor({ classId: "Rat", streamOwner: game.find("crate") });
+        rat.setVariable("$age", 3);
+        await game.unload();
+        const from = game.commands.length, loading = game.runtime.loadSceneStream(game.target());
+        await vi.waitFor(() => expect(game.commands.slice(from).some((command) => command.type === "assetPreload" && command.assetGuids.includes("Rat.class"))).toBe(true));
+        expect(game.runtime.getSceneState(game.target())).toBe("Loading");
+        answer(from, success);
+        await loading;
+        await game.tick();
+        expect(game.find("Rat")?.getVariable("$age")).toBe(success ? 3 : undefined);
+        expect(game.warnings()).toEqual(success ? [] : ["Persistent State of Room cannot make an actor of Class Rat again: its Class could not load."]);
+      } finally { game.runtime.stop(); }
+    }
+  });
+
   it("does nothing with a late message of the load before", async () => {
     const game = await play({ options: { deferSceneModelsReady: true } });
     try {
