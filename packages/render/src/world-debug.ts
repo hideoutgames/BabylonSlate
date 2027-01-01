@@ -18,9 +18,10 @@ const NONE: ReadonlySet<WorldDebugPart> = new Set();
 
 /**
  * The parts that change no Material's defines: those of the view's graph (`liveSceneEffectsKey`) and `spritebatching`,
- * which the Play view applies itself (`syncWorldSpriteBatching` in `create-engine.ts`).
+ * which the Play view applies itself (`syncWorldSpriteBatching` in `create-engine.ts`), and `spriteorder`, which the
+ * pass asks as it draws (`covered-draws.ts`).
  */
-const PROGRAM_FREE_PARTS: ReadonlySet<WorldDebugPart> = new Set(["geometryonce", "geometryoncescissor", "spritebatching"]);
+const PROGRAM_FREE_PARTS: ReadonlySet<WorldDebugPart> = new Set(["geometryonce", "geometryoncescissor", "spritebatching", "spriteorder"]);
 
 /** Whether `part` of the world is switched off for `scene`. */
 export function worldDebugOff(scene: Scene, part: WorldDebugPart): boolean {

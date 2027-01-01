@@ -15,6 +15,7 @@ import { endSortedPass, forgetWholePass, isPresortedPass, isRetiredQueueEntry, n
 import { FrameMap } from "@haptic/core";
 import { isSorted2DVisual, planeDepth, sceneCoverPlanner, SpriteCoverPlan, type DrawnCoverPlan } from "./sprite-cover-order";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
+import { worldDebugOff } from "./world-debug";
 
 /**
  * Draws the see-through Sprites and Tilemaps an opaque one covers (`sprite-cover-order.ts`) right after the cut-out
@@ -190,7 +191,7 @@ class CoveredDraws {
       if (ending) ending.armed = false;
     }
     if (!renderer.renderAlphaTestMeshes || !renderer.renderTransparentMeshes || customRenderFunction || manager.maintainStateBetweenFrames ||
-      scene._activeMeshesFrozen || scene.useOrderIndependentTransparency) return;
+      scene._activeMeshesFrozen || scene.useOrderIndependentTransparency || worldDebugOff(scene, "spriteorder")) return;
     const camera = scene.activeCamera, planner = sceneCoverPlanner(scene), plan = camera && planner ? planner(camera) : this.plan(groups, camera);
     if (!plan || plan.drawCount === 0) return;
     for (let index = 0; index < groups.length; index += 1) {

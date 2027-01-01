@@ -31,6 +31,7 @@ import { applyComponentSorting, configureCutoutSorting, RENDERING_GROUP } from "
 import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
 import { sceneCoverPlanner, setSceneCoverPlanner, SpriteCoverPlan } from "./sprite-cover-order";
 import { markWaterSurfaceMesh } from "./water-mesh-surface";
+import { setSceneWorldDebug } from "./world-debug";
 import { batchedSpriteOf, ejectBatchedSprite, findWorldSpriteBatcher, setSceneWorldSpriteBatching, worldSpriteBatcher, worldSpriteBatchStats } from "./world-sprite-batcher";
 
 /** What lies on what after `draws`: each visual where it was drawn last, as one that covers may draw once more over what it covers. */
@@ -450,6 +451,20 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
       expect([step, edit, frame().picture]).toEqual([step, edit, picture]);
     }
     expect([kept > 20, covered > 50]).toEqual([true, true]);
+  });
+
+  it("keeps its place while the console switches the order off", async () => {
+    const { scene, draws } = world(batching, [{ name: "ghost", alpha: 0.5 }, { name: "cover", order: 1 }, { name: "apart", order: 1, x: 600 }]);
+    const batches = () => worldSpriteBatchStats(scene)?.batches ?? 0;
+    expect((await draws()).flat()).toEqual(["apart", "cover", "ghost", "cover"]);
+    const drawn = batches();
+    setSceneWorldDebug(scene, "spriteorder", false);
+    expect((await draws()).flat()).toEqual(["apart", "cover", "ghost"]);
+    await draws();
+    // The batch that drew the cover once more is given back.
+    expect(drawn - batches()).toBe(batching ? 1 : 0);
+    setSceneWorldDebug(scene, "spriteorder", true);
+    expect((await draws()).flat()).toEqual(["apart", "cover", "ghost", "cover"]);
   });
 
   it("draws as before once it is opaque again", async () => {
