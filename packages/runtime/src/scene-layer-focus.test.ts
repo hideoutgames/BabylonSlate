@@ -326,6 +326,35 @@ describe("SceneLayer focus navigation", () => {
     }
   });
 
+  it("gives the Initial Focus only as its layer comes to own navigation, and only to an element that can take it then", () => {
+    const f = fixture();
+    const focused = () => f.navigation.getFocused()?.guid ?? null;
+    // A menu that used Set Focus has none once the dialog over it is gone; one with Initial Focus gets it again.
+    const play = f.add("play", 0, 0);
+    f.tick();
+    f.navigation.setFocus(play.actor);
+    const dialog = f.world.createSceneLayer({ assetGuid: "dialog", zOrder: 5 }), ok = f.add("ok", 0, 0, { focusInitial: true }, dialog.guid);
+    f.tick();
+    expect(focused()).toBe("ok-focus");
+    ok.actor.setVariable("visible", false);
+    f.tick();
+    expect(focused()).toBeNull();
+    // Shown in a layer that owns navigation already.
+    const panel = f.add("panel", 3, 0, { focusInitial: true });
+    f.tick();
+    expect(focused()).toBeNull();
+    ok.actor.setVariable("visible", true); f.tick(); ok.actor.setVariable("visible", false); f.tick();
+    expect(focused()).toBe("panel-focus");
+    // Off as its layer becomes active, and on later.
+    const title = f.world.createSceneLayer({ assetGuid: "title", zOrder: 9 }), resume = f.add("continue", 0, 0, { focusInitial: true, enabled: false }, title.guid);
+    f.add("new-game", 3, 0, {}, title.guid);
+    f.tick();
+    expect(focused()).toBeNull();
+    resume.component.setVariable("enabled", true);
+    f.tick();
+    expect([focused(), panel.component.getVariable("focused")]).toEqual([null, false]);
+  });
+
   it("gives no focus by Tab while nothing has it, and steps through the elements in order once something does", () => {
     const f = fixture();
     const [first, second, third] = ["first", "second", "third"].map((id, index) => f.add(id, index * 3, 0));
