@@ -17,17 +17,25 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 | Setting | Description |
 | --- | --- |
 | Target Scene | The Scene to stream. Pick a Scene asset. |
+| Auto Load | Loads the Scene while the player is near its bounds, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
+| Bounds Center | The middle of the space the streamed Scene takes up, in centimetres from its origin. Default 0, 0, 0. |
+| Bounds Size | The size of that space, in centimetres. The Transform and the actor's scale apply to it. Default 1000, 1000, 1000. |
+| Load Distance | How near the bounds the player is when the Scene loads, in centimetres. Default 2000. |
+| Unload Distance | How far from the bounds a loaded Scene is kept, in centimetres; never less than Load Distance. Default 3000. |
+| Unload Delay | Seconds of game time the Scene stays once the player is farther than that. Default 10. |
 | Transform | Position, rotation and scale of the streamed Scene's origin, relative to the actor. |
+
+The bounds and distances show only with **Auto Load** on, and the viewport then draws the bounds of the selected actor. You set the bounds by hand: they don't follow the Scene's content.
 
 ## Notes
 
 - World scenes only.
 - One Scene Streaming per actor: only the first loads its Scene.
-- Nothing loads by itself. Use [Load Scene (Async)](../scripting/class/load-scene-async.md) or [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) with the streaming actor as the target, and the matching unload nodes to remove it.
+- Without **Auto Load**, nothing loads by itself. Use [Load Scene (Async)](../scripting/class/load-scene-async.md) or [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) with the streaming actor as the target, and the matching unload nodes to remove it.
 - The streamed Scene must use the same Physics World (3D or 2D) as the Scene that loads it.
 - The editor never shows the streamed Scene's actors. They appear only in Play.
 - Renaming the target Scene updates the label. Deleting it sets **Target Scene** to None, and the label shows **Unassigned Scene**.
-- Scripts can read and set **Target Scene**. A Scene that is loading or loaded stays: unload it with [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md) first, then load again to stream the new one.
+- Scripts can read and set every setting but the Transform. A new **Target Scene** counts from the next load. A Scene that is loading or loaded stays: unload it with [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md) first, then load again to stream the new one.
 
 ## Related
 

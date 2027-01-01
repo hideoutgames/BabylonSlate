@@ -21,6 +21,7 @@ import { componentActorTransform } from "./component-actor-transform";
 import type { OwnerAdmission } from "./owner-admission";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
+import type { SceneAutoStreams } from "./scene-auto-streams";
 import { SCENE_ACTORS_PROGRESS, sceneActorsProgress, sceneFilesProgress, sceneResourcesProgress } from "./scene-load-progress";
 import { runSceneRealizationWork, sceneRealizationCancelled, waitForSceneWork, type CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { AcquireRuntimeScene, RuntimeSceneSource } from "./scene-source";
@@ -247,6 +248,11 @@ export class SceneStreams implements RuntimeSubsystem {
     return actor ? this.streams.get(actor.guid)?.progress ?? 0 : 0;
   }
 
+  /** The running load of this streaming actor's Scene: another number after each Unload. */
+  loadIdOf(actor: Actor): number | undefined {
+    return this.streams.get(actor.guid)?.loadId;
+  }
+
   load(target: unknown, blocking = false): Promise<void> {
     const actor = this.streamingActor(target);
     if (this.host.stopped() || !actor) return Promise.reject(new Error("Scene streaming requires a live SceneStreamingActor Target."));
@@ -444,7 +450,8 @@ export class SceneStreams implements RuntimeSubsystem {
       world.classRegistry.isA(target.classId, "SceneStreamingActor") ? target : null;
   }
 
-  private streamingComponent(actor: Actor): ActorComponent | undefined {
+  /** The component whose Scene this actor streams: its first. */
+  streamingComponent(actor: Actor): ActorComponent | undefined {
     return actor.components.find((component) => !component.destroyed && component.classId === "SceneStreamingComponent");
   }
 
@@ -570,6 +577,8 @@ export class SceneStreams implements RuntimeSubsystem {
 
 interface SceneStreamHostDeps {
   streams: SceneStreams;
+  /** Scripts load and unload through it, so that Auto Load leaves their Scenes alone. */
+  autoStreams: Pick<SceneAutoStreams, "load" | "unload">;
   world(): World;
 }
 
@@ -577,7 +586,7 @@ interface SceneStreamHostDeps {
 export function createSceneStreamHostBindings(deps: SceneStreamHostDeps): Pick<ScriptHostServices,
   "getSceneReference" | "getTargetSceneName" | "loadScene" | "unloadScene" | "isSceneLoaded" |
   "getSceneLoadProgress" | "getSceneState" | "resolveInstanceId"> {
-  const { streams } = deps;
+  const { streams, autoStreams } = deps;
   return {
     getSceneReference: (owner) => {
       // Subsystems have no stream, so they read the main Scene.
@@ -585,8 +594,8 @@ export function createSceneStreamHostBindings(deps: SceneStreamHostDeps): Pick<S
       return scene && !scene.destroyed ? scene : null;
     },
     getTargetSceneName: (target) => streams.targetSceneName(target),
-    loadScene: (target, blocking) => streams.load(target, blocking),
-    unloadScene: (target, blocking) => streams.unload(target, blocking),
+    loadScene: (target, blocking) => autoStreams.load(target, blocking),
+    unloadScene: (target, blocking) => autoStreams.unload(target, blocking),
     isSceneLoaded: (target) => streams.state(target) === "Loaded",
     getSceneLoadProgress: (target) => streams.progress(target),
     getSceneState: (target) => streams.state(target),

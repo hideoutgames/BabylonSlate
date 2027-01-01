@@ -258,7 +258,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         return pending ? pending.then(() => result) : result;
       });
     },
-    ...createSceneStreamHostBindings({ streams: rt.streams, world: () => rt.world }),
+    ...createSceneStreamHostBindings({ streams: rt.streams, autoStreams: rt.autoStreams, world: () => rt.world }),
     animGraphs: rt.animGraphs,
     behaviourTrees: rt.behaviourTrees,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createActor, normalizeScene } from "./scene";
-import { cloneSceneStreamingActorsSteps, remapSceneStreamingReferences } from "./scene-streaming";
+import { cloneSceneStreamingActorsSteps, remapSceneStreamingReferences, sceneStreamingDistance } from "./scene-streaming";
 import { createDefaultRenderTargetCaptureProperties } from "./render-target";
 
 /** Run the runtime's stepwise clone to completion. */
@@ -84,9 +84,24 @@ describe("scene streaming instances", () => {
 
   it("normalizes a saved streaming component before it reaches asset resolution", () => {
     const scene = normalizeScene({ actors: [{ id: "stream", classId: "SceneStreamingActor", components: [
-      { id: "stream-component", classId: "SceneStreamingComponent", properties: { sceneGuid: "  scene-a  ", sceneName: 42 } },
+      { id: "stream-component", classId: "SceneStreamingComponent", properties: { sceneGuid: "  scene-a  ", sceneName: 42, autoLoad: "yes", boundsSize: [-1, 300], loadDistance: 4000, unloadDistance: 100, unloadDelay: -2 } },
     ] }] });
-    expect(scene.actors[0]?.components[0]?.properties).toEqual({ sceneGuid: "scene-a", sceneName: "" });
+    expect(scene.actors[0]?.components[0]?.properties).toEqual({
+      sceneGuid: "scene-a", sceneName: "", autoLoad: false, boundsCenter: [0, 0, 0], boundsSize: [0, 300, 1000],
+      loadDistance: 4000, unloadDistance: 4000, unloadDelay: 0,
+    });
+  });
+
+  it("measures how far a point is from a streamed Scene's box where its streaming actor puts it", () => {
+    const bounds = { boundsCenter: [0, 0, 50] as [number, number, number], boundsSize: [20, 40, 100] as [number, number, number] };
+    // Turned a quarter to the right and twice as large: 200 along the world's +X from 1000, 40 wide, 80 high.
+    const origin = { position: { x: 1000, y: 0, z: 0 }, rotation: { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, scale: { x: 2, y: 2, z: 2 } };
+    const from = (x: number, y: number, z: number, flat = false) => sceneStreamingDistance(origin, bounds, { x, y, z }, flat);
+    expect(from(1100, 0, 0)).toBe(0);
+    expect(from(1250, 0, 0)).toBeCloseTo(50, 6);
+    expect(from(970, 80, 0)).toBeCloseTo(50, 6);
+    expect(from(1100, 0, 50)).toBeCloseTo(30, 6);
+    expect(sceneStreamingDistance({ ...origin, rotation: { x: 0, y: 0, z: 0, w: 1 } }, bounds, { x: 1030, y: 0, z: 9999 }, true)).toBeCloseTo(10, 6);
   });
 
   it("keeps capture filters local to each streamed instance without remapping the render target asset", () => {

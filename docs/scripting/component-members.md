@@ -1394,6 +1394,12 @@ Class: `SceneStreamingComponent`. See [Scene Streaming](../components/scene-stre
 | In graphs | In code | Type |
 | --- | --- | --- |
 | Target Scene | `targetScene` | `Asset<Scene>` |
+| Auto Load | `autoLoad` | `Bool` |
+| Bounds Center | `boundsCenter` | `Vector3` |
+| Bounds Size | `boundsSize` | `Vector3` |
+| Load Distance | `loadDistance` | `Float` |
+| Unload Distance | `unloadDistance` | `Float` |
+| Unload Delay | `unloadDelay` | `Float` |
 
 ## Skybox
 

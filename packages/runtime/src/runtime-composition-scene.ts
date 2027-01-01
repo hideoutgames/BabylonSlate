@@ -10,6 +10,8 @@ import { SceneLayerOverlay } from "./scene-layer-overlay";
 import { SceneLayers } from "./scene-layers";
 import { SceneRealizer } from "./scene-realizer";
 import type { AcquireRuntimeScene } from "./scene-source";
+import { actorChainWorldTransform } from "./actor-world-transform";
+import { SceneAutoStreams } from "./scene-auto-streams";
 import { SceneStreams } from "./scene-streams";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
@@ -73,6 +75,26 @@ export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDrive
   });
 }
 
+export function createAutoStreams(rt: RuntimeComposition): SceneAutoStreams {
+  return new SceneAutoStreams({
+    world: () => rt.world,
+    stopped: () => rt.stopped,
+    streams: () => rt.streams,
+    playerActors: () => {
+      const camera = rt.camera.cameraActor(), root = camera && rt.portalTravel.rootOf(camera);
+      return camera ? (root === camera ? [camera] : [camera, root!]) : [];
+    },
+    worldPosition: (actor) => actorChainWorldTransform(actor, (guid) => rt.world.findActor(guid))?.position ?? null,
+    viewPoint: () => {
+      // A 2D Scene is seen through its Layer Camera until a camera actor is possessed.
+      const camera = rt.physics.kind === "2d" ? rt.world.currentScene?.camera.state : undefined;
+      return camera ? { x: camera.x, y: camera.y, z: 0 } : null;
+    },
+    flat: () => rt.physics.kind === "2d",
+    reportError: (error) => { rt.reportError(error); },
+  });
+}
+
 export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
   return new SceneRealizer(rt.admission, {
     world: () => rt.world,
@@ -115,6 +137,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     breakParentCycles: (actors) => rt.actors.breakLoadedParentCycles(actors),
     possessStartCamera: () => rt.camera.possessStartCamera(),
     announcePortals: () => rt.portalTravel.announce(),
+    loadNearScenes: (active) => rt.autoStreams.loadForStart(active),
     publishSnapshot: () => rt.snapshots.publish(),
     heldByUser: () => rt.heldByUser,
     removeActor: (actor) => rt.actors.remove(actor),
