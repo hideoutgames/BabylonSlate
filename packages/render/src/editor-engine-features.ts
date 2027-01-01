@@ -6,15 +6,17 @@ import { EditorSceneSync, type EditorSceneSyncOptions } from "./editor-scene-syn
 import { createEditorViewportTools, type EditorViewportToolsContext } from "./editor-viewport-tools";
 import { pickActorMeshName } from "./picking";
 import type { RenderScheduler } from "./render-scheduler";
+import { applySceneToBabylonScene } from "./scene-loader";
 import { createRuntimeTransformTools } from "./runtime-transform-tools";
 import { ViewportShadingOverlay } from "./viewport-shading-mode";
 
 /**
- * The editor-only subsystems a scene view constructs: document sync, viewport shading, the viewport's camera, gizmos
+ * The editor-only subsystems a scene view constructs: document sync, a document's meshes outside Play, viewport shading, the viewport's camera, gizmos
  * and gestures, and Play's runtime transform tools with their GPU pick. `createSceneEngine` reaches them only through this object, so the
  * exported game (`createGameEngine`, which passes none) never bundles them.
  */
 export interface EditorEngineFeatures {
+  applySceneDocument: typeof applySceneToBabylonScene;
   createSceneSync(scene: Scene, scheduler: Pick<RenderScheduler, "invalidate">, options: EditorSceneSyncOptions): EditorSceneSync;
   createViewportShading(scene: Scene): ViewportShadingOverlay;
   createViewportTools(context: EditorViewportToolsContext): ReturnType<typeof createEditorViewportTools>;
@@ -24,6 +26,7 @@ export interface EditorEngineFeatures {
 }
 
 export const editorEngineFeatures: EditorEngineFeatures = {
+  applySceneDocument: applySceneToBabylonScene,
   createSceneSync: (scene, scheduler, options) => new EditorSceneSync(scene, scheduler, options),
   createViewportShading: (scene) => new ViewportShadingOverlay(scene),
   createViewportTools: createEditorViewportTools,

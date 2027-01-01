@@ -57,7 +57,7 @@ export {
   type ScriptAssetRegistry,
 } from "./asset-catalog";
 export { defaultComponentAuthoringProperties } from "./component-authoring";
-export { captureSimulationScene, type SimulationSceneCaptureInput, type SimulationSceneCaptureResult, type SimulationCaptureIdentity } from "./simulation-scene-capture";
+export type { SimulationSceneCaptureInput, SimulationSceneCaptureResult, SimulationCaptureIdentity } from "./simulation-scene-capture";
 export { ReliantLoads } from "./reliant-loads";
 export { createSceneSourceHost, type AcquireRuntimeScene, type RuntimeSceneSource } from "./scene-source";
 

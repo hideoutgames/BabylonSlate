@@ -1,4 +1,4 @@
-import { simulationCaptureChunks } from "./simulation-capture-transport";
+import { simulationCaptureSupport } from "./simulation-capture-support";
 import { createSaveStorageClient } from "@haptic/core";
 /**
  * Game worker entry. Hosts create a Worker from this module URL and post
@@ -296,7 +296,7 @@ function handleControl(msg: ControlMessage): void {
         if (superseded()) { refuseSuperseded(); return; }
         if (!result.ok) { onCommand({ type: "simulationCaptureResult", sessionGeneration: msg.sessionGeneration, requestId: msg.requestId, result }); return; }
         let sequence = 0;
-        for (const bytes of simulationCaptureChunks(result.scene)) {
+        for (const bytes of simulationCaptureSupport()!.chunks(result.scene)) {
           if (superseded()) { refuseSuperseded(); return; }
           const chunk: CommandMessage = { type: "simulationCaptureChunk", sessionGeneration: msg.sessionGeneration, requestId: msg.requestId, sequence: sequence++, bytes };
           post({ channel: "command", payload: chunk }, [bytes.buffer as ArrayBuffer]);

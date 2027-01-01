@@ -11,6 +11,8 @@ import {
   workerCodeSplitting,
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
+import { inertCameraInputs } from "./vite-inert-camera-inputs";
+import { nothingOfTheEditor } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
 import { isolatedEntry } from "./vite-isolated-entry";
 
@@ -43,7 +45,7 @@ function copyRequired(name: string, dest: string): void {
 function copyRuntimePublic(): Plugin {
   const dest = path.join(rootDir, "public");
   const copy = () => {
-    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "legal"]) {
+    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "area-lights", "legal"]) {
       copyRequired(name, dest);
     }
     copyEngineDefaultSkyboxFaces(repoRoot, dest);
@@ -113,7 +115,9 @@ export default defineConfig({
     bundledPackages.main,
     writePlayerFileList(),
     leaveOutUnusedBabylonModules({ game: true }),
+    inertCameraInputs(),
     nothingImportsPlayerBack(),
+    nothingOfTheEditor(),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -149,6 +153,7 @@ export default defineConfig({
     plugins: () => [
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
+      nothingOfTheEditor(),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

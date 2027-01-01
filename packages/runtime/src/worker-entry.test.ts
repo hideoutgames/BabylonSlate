@@ -11,6 +11,8 @@ import {
   type ControlMessage,
   type RuntimeInspectorAction,
 } from "@haptic/bridge";
+// For this file's own driver; the worker module, loaded after a reset, takes its own.
+import "./simulation-capture";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import { createRuntimeFromLoad, runtimeOptionsFromLoadControl } from "./play-load";
 import {
@@ -640,7 +642,7 @@ describe("worker entry snapshot transport", () => {
 
   it("ends a final capture with a failed result when stop supersedes it between chunks", async () => {
     const { deliver, posts, runFrames, kinds } = await bootWorker({ type: "load", sceneAssetGuid: "main", sessionGeneration: 4, sessionMode: "simulate",
-      scene: { ...createDefaultScene(), actors: Array.from({ length: 120 }, (_, index) => createActor(`prop-${index}`, "Prop")) } });
+      scene: { ...createDefaultScene(), actors: Array.from({ length: 120 }, (_, index) => createActor(`prop-${index}`, "Prop")) } }, [], async () => { await import("./simulation-capture"); });
     for (let i = 0; i < 100 && !kinds().includes("sceneRealized"); i++) {
       runFrames(1);
       await new Promise((resolve) => setTimeout(resolve, 0));

@@ -17,6 +17,7 @@ import {
   type RuntimeDriver,
   type SessionReportEntry,
 } from "@haptic/runtime";
+import "@haptic/runtime/simulation-capture";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import {
   createEngine,
