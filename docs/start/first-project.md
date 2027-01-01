@@ -38,6 +38,8 @@ Use **Search Templates…** to find one by name, and the sort menu beside it to 
 | Native Resolution Scene Layers | Shown with Pixel Art Optimized. Off by default. Draws [Scene Layers](../scenes/scene-layers.md) at the screen's full resolution, so menus and text stay sharp while the world keeps its game pixels ([Sharp Scene Layers over pixel art](../graphics/index.md#sharp-scene-layers-over-pixel-art)). |
 | Pixel Art Rendering | Off by default. Shown for the Blank and Basic 3D templates. Turns on [Pixel Art](../graphics/pixel-art.md), which draws the 3D world as few, large, hard pixels. It is separate from Pixel Art Optimized, which does not change how the world is drawn. With both on, the picture is as tall as the design size, so each game pixel is one design pixel (for a design height from 48 to 1,080; a taller one gets a picture 1,080 tall). |
 
+An installed template brings its own resolution, bars and pixel art settings, so **Options** offers only **Location** for it.
+
 Change the resolution later in **Project Settings > Rendering**. See [Where Projects Live](../projects/storage.md) for more on storage.
 
 ## Open a project

@@ -19,6 +19,7 @@ import type { EditorExtensionCommandDescriptor, ExtensionMenuContext } from "../
 import type { EditorExtensionService } from "../services/editor-extension-service";
 import { ensureEngineExtensionLibrary, type EngineExtensionEntry } from "../lib/engine-extension-library";
 import { saveExtensionArchive } from "../lib/extension-download";
+import { savedFileNotice } from "../lib/file-export";
 import { PLUGIN_ICON_OPTIONS } from "../lib/plugin-icons";
 import { ExtensionFieldList } from "./extension-fields";
 import { LazyCodeBodyEditor } from "./lazy-code-editors";
@@ -239,21 +240,24 @@ export function ExtensionEditorDialog({ entry, entries, initialFiles, service, o
   </Dialog>;
 }
 
-export function ExtensionExportDialog({ entry, service, onClose }: { entry: ExtensionDescriptor; service: EditorExtensionService; onClose(): void }) {
+/** `onClose` gets a notice of what the export did, or none when the dialog closes without one. */
+export function ExtensionExportDialog({ entry, service, onClose }: { entry: ExtensionDescriptor; service: EditorExtensionService; onClose(notice?: string): void }) {
   const { busy, error, run } = useExtensionAction();
+  // Engine Extensions holds those that come with Haptic, and replaces none of them.
+  const bundled = entry.source === "engine";
   const [conflict, setConflict] = useState<{ existing: EngineExtensionEntry; bytes: Uint8Array } | null>(null);
   const install = async (bytes: Uint8Array, replaceGuid?: string) => {
     const result = await (await ensureEngineExtensionLibrary()).import(bytes, { replaceGuid });
     if (result.status === "conflict") { setConflict({ existing: result.existing, bytes }); return; }
-    onClose();
+    onClose(`${entry.settings.displayName} added to Engine Extensions.`);
   };
   return <>
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent>
-      <DialogHeader><DialogTitle>Export Extension</DialogTitle><DialogDescription>Save {entry.settings.displayName} as a file or add it to Engine Extensions for new projects.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Export Extension</DialogTitle><DialogDescription>{bundled ? `Save ${entry.settings.displayName} as a file.` : `Save ${entry.settings.displayName} as a file or add it to Engine Extensions for new projects.`}</DialogDescription></DialogHeader>
       <ActionError message={error} />
       <DialogFooter>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { if ((await saveExtensionArchive(await service.export(entry.extensionGuid), entry.settings.displayName)) !== "cancelled") onClose(); })}>Export to File</Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => install(await service.export(entry.extensionGuid)))}>Export to Engine Extensions</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { const notice = savedFileNotice(entry.settings.displayName, await saveExtensionArchive(await service.export(entry.extensionGuid), entry.settings.displayName)); if (notice) onClose(notice); })}>Export to File</Button>
+        {bundled ? null : <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => install(await service.export(entry.extensionGuid)))}>Export to Engine Extensions</Button>}
       </DialogFooter>
     </DialogContent></Dialog>
     <AlertDialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open && !busy) setConflict(null); }}><AlertDialogContent>

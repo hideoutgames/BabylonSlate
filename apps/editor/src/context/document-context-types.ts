@@ -464,6 +464,8 @@ export interface DocumentContextValue {
    * Simulation that stops for the close and keeps its changes) stays open instead, and `onUnsaved` is called.
    */
   closeDocument: (id: string, options?: { onUnsaved?: () => void }) => void;
+  /** Why closing the tab would be refused now (a session's authoring lock), or null: also for one whose close ends that session. */
+  documentCloseRefusal: (id: string) => string | null;
   closeDocumentsForPaths: (paths: Iterable<string>) => void;
   /**
    * Deletes an Enum member or a Structure field from its open tab together with every stored value and wire that uses

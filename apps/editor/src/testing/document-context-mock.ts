@@ -238,6 +238,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     cancelExclusiveSceneOpen: noop,
     openTransientDocument: (ref) => `${ref.kind}:${ref.path}`,
     closeDocument: noop,
+    documentCloseRefusal: () => null,
     closeDocumentsForPaths: noop,
     replaceClassReferencesBeforeDelete: resolved,
     deleteTypeMember: async () => ({ assets: 0, keptMapKeys: 0 }),

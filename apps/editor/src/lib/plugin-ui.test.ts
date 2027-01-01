@@ -6,7 +6,6 @@ import {
   contentBrowserRoots,
   contentRootMoveWarnings,
   createProjectPluginAndRevealContent,
-  filterHpluginFiles,
   assetsUsingExtension,
   inboundRefsFromOtherRoots,
   isHpluginFile,
@@ -132,15 +131,9 @@ describe("content browser plugin roots", () => {
     ).toBe(true);
   });
 
-  it("never treats .hplugin files as Content Browser items", () => {
+  it("knows a .hplugin file by its name", () => {
     expect(isHpluginFile("Starter.hplugin")).toBe(true);
     expect(isHpluginFile("hero.class.hasset")).toBe(false);
-    expect(
-      filterHpluginFiles([
-        { name: "Hero.class.hasset" },
-        { name: "Pack.hplugin" },
-      ]).map((file) => file.name),
-    ).toEqual(["Hero.class.hasset"]);
   });
 });
 
@@ -180,26 +173,15 @@ describe("plugin enablement UI", () => {
   });
 
   it("lists inbound refs from other roots when disabling a plugin", () => {
-    const refs = inboundRefsFromOtherRoots(
-      [
-        {
-          rootId: "plugin:pack",
-          header: { guid: "actor-class", name: "PackActor" },
-        },
-        {
-          rootId: "project",
-          header: { guid: "scene-1", name: "Main" },
-        },
-        {
-          rootId: "plugin:pack",
-          header: { guid: "pack-tex", name: "PackTex" },
-        },
-      ],
-      (guid) =>
-        guid === "actor-class" ? { inbound: ["scene-1"] } : { inbound: [] },
-      "plugin:pack",
-    );
-    expect(refs).toEqual([{ guid: "scene-1", name: "Main" }]);
+    const asset = (rootId: string, guid: string, name: string, type = "Scene") => ({ rootId, path: `${guid}.hasset`, header: { guid, name, type, dependencies: [] } });
+    const registry = {
+      list: () => [asset("plugin:pack", "actor-class", "PackActor", "Class"), asset("project", "scene-1", "Main"), asset("project", "sprite", "Hero", "Sprite"), asset("plugin:pack", "pack-tex", "PackTex", "Texture")],
+      showReferences: (guid: string) => ({ inbound: guid === "actor-class" ? ["scene-1"] : [], outbound: [] }),
+    } as unknown as Parameters<typeof inboundRefsFromOtherRoots>[0];
+    expect(inboundRefsFromOtherRoots(registry, [], "plugin:pack")).toEqual([{ guid: "scene-1", name: "Main" }]);
+    // A use that is not saved yet counts too.
+    const edited = [{ ref: { path: "sprite.hasset" }, content: { textureGuid: "pack-tex" } }];
+    expect(inboundRefsFromOtherRoots(registry, edited, "plugin:pack")).toEqual([{ guid: "scene-1", name: "Main" }, { guid: "sprite", name: "Hero" }]);
   });
 
   it("lists the assets that use an extension's content, its generated Classes, or its asset types", () => {
@@ -215,8 +197,8 @@ describe("plugin enablement UI", () => {
       ],
       showReferences: (guid: string) => ({ inbound: inbound[guid] ?? [], outbound: [] }),
     } as unknown as Parameters<typeof assetsUsingExtension>[0];
-    expect(assetsUsingExtension(registry, "dialogue")).toEqual(["Intro Talk", "Main", "TutorLayer"]);
-    expect(assetsUsingExtension(registry, "unused")).toEqual([]);
+    expect(assetsUsingExtension(registry, [], "dialogue")).toEqual(["Intro Talk", "Main", "TutorLayer"]);
+    expect(assetsUsingExtension(registry, [], "unused")).toEqual([]);
   });
 
   describe("content root move warnings", () => {

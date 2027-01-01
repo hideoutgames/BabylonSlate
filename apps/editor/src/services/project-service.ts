@@ -2466,12 +2466,13 @@ export class ProjectService {
       content = {
         ...settings,
         engineVersion: authorVersionChanged ? ENGINE_VERSION : ownerPlugin.settings.engineVersion,
-        pluginDependencies: settings.pluginDependencies.map((dependency) => ({
-          ...dependency,
-          version: authorVersionChanged
-            ? this.projectPlugins.descriptors.find((entry) => entry.pluginGuid === dependency.guid)?.settings.version ?? dependency.version
-            : ownerPlugin.settings.pluginDependencies.find((entry) => entry.guid === dependency.guid)?.version ?? dependency.version,
-        })),
+        pluginDependencies: settings.pluginDependencies.map((dependency) => {
+          const installed = this.projectPlugins.descriptors.find((entry) => entry.pluginGuid === dependency.guid)?.settings.version;
+          const recorded = ownerPlugin.settings.pluginDependencies.find((entry) => entry.guid === dependency.guid)?.version;
+          // One removed and added again records the version installed now.
+          const current = authorVersionChanged || dependency.version === installed;
+          return { ...dependency, version: (current ? installed : recorded) ?? dependency.version };
+        }),
       };
     }
     if (isInputAssetType(type)) content = normalizeInputAssetPayload(type, content) as unknown as Record<string, unknown>;

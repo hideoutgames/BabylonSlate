@@ -179,7 +179,7 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
   const settingsStore = useMemo(() => createAppSettingsStore(), []);
   const documentServiceRef = useRef(new DocumentService());
   const documentTransitions = useRef(new DocumentTransitionGate()).current;
-  const registerBeforeTransition = useCallback<DocumentTransitionGate["register"]>(handler => documentTransitions.register(handler), [documentTransitions]);
+  const registerBeforeTransition = useCallback<DocumentTransitionGate["register"]>((handler, ends) => documentTransitions.register(handler, ends), [documentTransitions]);
   const sceneDocumentLoadRef = useRef<AbortController | null>(null);
   const [sceneDocumentLoad, setSceneDocumentLoad] = useState<{ ref: DocumentRef; failed: boolean; error?: unknown } | null>(null);
   // Kept while its dialog fades out: a closed failure stays the card that was pressed, not a smaller Loading Scene one.

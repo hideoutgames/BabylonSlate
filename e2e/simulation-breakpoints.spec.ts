@@ -75,7 +75,7 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
   expect(await tickIndex(page)).toBe(stoppedAt);
   // The toolbar names the stop as the canvas titles its node, and Debug Instance follows the object that reached it.
   await expect(printNode(page)).toContainText("Print");
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at main › Event Tick › Print on Hero");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at Main › Event Tick › Print on Hero");
   await expect(page.getByTestId("graph-debug-instance-select")).toContainText("Hero");
   // The frame the object stopped in is lit at once and stays lit while paused; Next Frame stops at the node
   // again and keeps the stop named.
@@ -83,7 +83,7 @@ test("a breakpoint set from a node's menu stops a Simulation, opens the node and
   await page.getByTestId("simulation-step").click();
   await expect.poll(() => tickIndex(page), { timeout: 15_000 }).toBeGreaterThan(stoppedAt);
   await expect.poll(() => heldNodes(page), { timeout: 15_000 }).toEqual(["print", "tick"]);
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveText("main");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveText("Main");
 
   // Switched off while the Simulation runs, it no longer stops it.
   await printNode(page).locator("[data-node-title]").click({ button: "right" });
@@ -198,7 +198,7 @@ test("a breakpoint's condition and hit count decide which run stops a Simulation
   await page.evaluate(() => (globalThis as TestHost).__hapticSimulationTest.start());
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-mode", "simulate", { timeout: 60_000 });
   await expect(page.getByTestId("simulation-step")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at main › Event Tick › Do N on Hero");
+  await expect(page.getByTestId("simulation-breakpoint-stop")).toHaveAttribute("aria-label", "Stopped at Main › Event Tick › Do N on Hero");
   const stoppedAt = await tickIndex(page);
   expect(stoppedAt).toBeGreaterThanOrEqual(3);
   await page.waitForTimeout(300);

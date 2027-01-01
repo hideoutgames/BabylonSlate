@@ -27,4 +27,14 @@ describe("document transition ownership", () => {
     expect(await accepted).toBe(true);
     expect(later).toHaveBeenCalledWith({ kind: "replace-document", documentId: "scene" });
   });
+
+  it("says whether a transition would end a session, without ending it", () => {
+    const gate = new DocumentTransitionGate();
+    const stop = vi.fn(() => true);
+    const unregister = gate.register(stop, (transition) => transition.documentId === "scene:main");
+    expect([gate.endsSession({ kind: "close-document", documentId: "scene:main" }), gate.endsSession({ kind: "close-document", documentId: "graph:hero" })]).toEqual([true, false]);
+    expect(stop).not.toHaveBeenCalled();
+    unregister();
+    expect(gate.endsSession({ kind: "close-document", documentId: "scene:main" })).toBe(false);
+  });
 });

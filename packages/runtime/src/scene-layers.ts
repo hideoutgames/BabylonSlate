@@ -527,7 +527,7 @@ export class SceneLayers implements RuntimeSubsystem {
         type: "log",
         severity: "warning",
         category: "scene-layer",
-        message: `createSceneLayer: no SceneLayer asset loaded for ${guid}`,
+        message: `createSceneLayer: no Scene Layer asset loaded for ${guid}`,
         frameId: this.host.frameId(),
       });
       return null;

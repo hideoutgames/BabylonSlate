@@ -16,7 +16,7 @@ export function FocusNavigationFields({ value, onChange, assets }: {
   const patch = (next: Partial<FocusNavigationSettings>) => onChange({ ...settings, ...next });
   const inputRows: PropertyRow[] = [
     { kind: "boolean", id: "settings-focus-enabled", label: "Focus Navigation", value: settings.enabled, defaultValue: DEFAULTS.enabled,
-      onChange: (enabled) => patch({ enabled }), description: "Keyboard and gamepad focus for SceneLayer elements." },
+      onChange: (enabled) => patch({ enabled }), description: "Keyboard and gamepad focus for Scene Layer elements." },
     ...([ ["navigationInputGuid", "Navigation Input", "InputAxis"], ["activateInputGuid", "Activate Input", "InputAction"] ] as const).map(([key, label, type]): PropertyRow => ({
       kind: "asset", id: `settings-focus-${key}`, label, value: settings[key], defaultValue: DEFAULTS[key], disabled: !settings.enabled,
       displayLabel: assets.find((asset) => asset.guid === settings[key])?.name, displayType: type,

@@ -258,10 +258,10 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
       label: "Create Sheet Animation",
       icon: <TablerMovieIcon />,
       onSelect: () => run(async (registry) => {
-        // One Sheet animation per Texture, each beside its Texture, cutting a frame from each of its cells.
+        // One Sheet animation per Texture, each beside its Texture and named as it, cutting a frame from each of its cells.
         const created: IndexedAsset[] = [];
         for (const texture of targets("Texture")) {
-          created.push(await writeBeside(registry, texture, "SpriteAnimation", spriteAnimationNameFor(texture.header.name), (guid, name) =>
+          created.push(await writeBeside(registry, texture, "SpriteAnimation", texture.header.name, (guid, name) =>
             buildSheetSpriteAnimationAssetResult({ guid: texture.header.guid, payload: texture.header.payload }, guid, name)));
         }
         return created;

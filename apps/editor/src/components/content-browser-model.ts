@@ -207,6 +207,12 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     };
   }, [classParentOf, extensionAssetTypes]);
 
+  /** The type as the asset's tile shows it, which sorting and searching go by. */
+  const typeNameFor = useCallback(
+    (asset: IndexedAsset) => typeVisualFor(asset).classKind ?? assetTypeLabel(asset.header.type),
+    [typeVisualFor],
+  );
+
   // Typing updates the field at once; the grid follows at low priority.
   // Clearing the search (Clear Filters, revealing an asset) applies in the same
   // render as the folder and type filters that change with it.
@@ -225,8 +231,8 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
   // Sort once per list and mode. Filtering keeps that order, and the sort is a
   // total order, so each keystroke only filters.
   const sortedAssets = useMemo(
-    () => sortAssets(allAssets, sortMode),
-    [allAssets, sortMode],
+    () => sortAssets(allAssets, sortMode, typeNameFor),
+    [allAssets, sortMode, typeNameFor],
   );
 
   const visibleAssets = useMemo(
@@ -235,8 +241,9 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
         folderGuids,
         typeFilters,
         search: gridSearch,
+        typeName: typeNameFor,
       }),
-    [gridSearch, folderGuids, sortedAssets, typeFilters],
+    [gridSearch, folderGuids, sortedAssets, typeFilters, typeNameFor],
   );
 
   // The tree follows the Filter menu's types and the grid's order but not the search; folders always show.
@@ -325,6 +332,7 @@ export function useContentBrowserModel(deps: ContentBrowserModelDeps) {
     referenceAssets,
     assetsByGuid,
     classParentOf,
+    typeNameFor,
     typeVisualFor,
     gridSearch,
     searchPending,

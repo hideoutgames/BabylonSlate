@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NamePromptDialog } from "./name-prompt-dialog";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
@@ -24,6 +24,13 @@ describe("NamePromptDialog", () => {
     rerender(<NamePromptDialog {...props} open={false} />);
     rerender(<NamePromptDialog {...props} initialValue="On Damage" open />);
     expect((screen.getByLabelText("Event Name") as HTMLInputElement).value).toBe("On Damage");
+  });
+
+  it("selects the existing name as it opens, so typing replaces it", async () => {
+    render(<NamePromptDialog open onOpenChange={vi.fn()} onSubmit={vi.fn()} title="Rename Color" label="Name" initialValue="Accent" />);
+    const input = screen.getByLabelText<HTMLInputElement>("Name");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0)).toBe("Accent");
   });
 
   it("keeps the prompt open with an accessible error when the host rejects the name", () => {

@@ -1,14 +1,12 @@
-import { isClassAssetType } from "@haptic/core";
 import { createContext, useCallback, useContext, useMemo } from "react";
 import type { SerializedScene, SerializedTimelineClip } from "@haptic/core";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "./document-context";
 import { useDocumentWorkspace } from "./document-workspace-context";
 import { useSceneTools } from "./scene-tools-context";
-import { registryClassParentLookup } from "../lib/class-asset-lookup";
+import { classAssetLabels, registryClassParentLookup } from "../lib/class-asset-lookup";
 import { useClassGraphs } from "../lib/use-class-graphs";
 import type { TimelinePropertyContext } from "../lib/timeline-property-catalog";
 import { withTimelineClip } from "../lib/timeline-track-edits";
-import { classIdForGraphPath } from "../services/script-compiler";
 
 /**
  * What the Timeline windows edit when it is not a Scene's or Scene Layer's own
@@ -56,12 +54,10 @@ export function useTimelinePropertyContext(): Omit<TimelinePropertyContext, "cla
   return useMemo(() => {
     void registryEpoch;
     const assets = assetRegistry?.list() ?? [];
-    const names = new Map<string, string>();
-    for (const asset of assets) if (isClassAssetType(asset.header.type) && asset.path) names.set(classIdForGraphPath(asset.path), asset.header.name);
     return {
       graphs,
       parentOf: registryClassParentLookup(assetRegistry),
-      classLabel: (classId: string) => names.get(classId),
+      classLabel: classAssetLabels(assets),
     };
   }, [assetRegistry, graphs, registryEpoch]);
 }

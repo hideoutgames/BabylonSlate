@@ -31,7 +31,7 @@ import { startChain } from "./compile-exec-chains";
 import { execInput, execMerges, waitsAlong } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
-import { emitExecProbes, emitStatementNode } from "./compile-statements";
+import { emitEntryOutputProbe, emitExecProbes, emitStatementNode } from "./compile-statements";
 import {
   emitFlowSwitch,
   emitStructuredFlow,
@@ -187,7 +187,10 @@ export function emitExecChain(
       break;
     }
     // Event entries that gate their chain on live input report inside the gate.
-    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) emitExecProbes(s, node.id);
+    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) {
+      emitExecProbes(s, node.id);
+      emitEntryOutputProbe(s, node);
+    }
     emitEpoch(s);
 
     if (node.typeId === "flow.branch") {
