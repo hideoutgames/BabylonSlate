@@ -87,6 +87,8 @@ function needsOverlapProxy(desc: ColliderDesc): boolean {
 
 /** The longest native step: a longer `dt` (a hitch, or a large time dilation) simulates only this much, as Babylon's physics engine did. */
 const MAX_STEP_SECONDS = 0.1;
+/** Where a body waits while its stand-in is in the world (`standAhead`), in metres: out of reach of every query. */
+const AWAY: [HavokVec3, HavokQuat] = [[0, -1e6, 0], [0, 0, 0, 1]];
 /** The cosine of half a turn of 0.05 rad (2.9°), below which Havok falls short by less than 0.0003° (`turningBodies`). */
 const SMALL_TURN = Math.cos(0.025);
 /** The ideal step time a new world starts with. */
@@ -158,6 +160,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
    * for an angle θ of up to about 40° a step: 0.8° short of 40°, and for good, as readback takes its pose for the actor's.
    */
   private readonly turningBodies = new FrameSet<BodyRecord>();
+  /** Kinematic bodies whose `standIn` is in the world instead of them. */
+  private readonly aheadBodies = new FrameSet<BodyRecord>();
   /** Colliders that block nothing (collide mask 0), opened to every query by `HavokQueries`. */
   private readonly queryHiddenColliders = new Set<ColliderRecord>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; jointId: HP_ConstraintId }>();
@@ -280,6 +284,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.overlapBodies.clear();
     this.enteredBodies.clear();
     this.turningBodies.clear();
+    this.aheadBodies.clear();
     this.queryHiddenColliders.clear();
     this.failedBodies.clear();
     this.bodyIdByHpId.clear();
@@ -336,6 +341,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         attachedShape: null,
         reach: null,
         turn: null,
+        standIn: null,
+        standsAhead: false,
         massProps: {
           mass: desc.motionType === "static" ? 0 : Math.max(desc.mass, 1e-6),
           lockRotation: desc.lockRotation === true && desc.motionType === "dynamic",
@@ -531,6 +538,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.havok.HP_Body_SetTargetQTransform(record.hpBodyId, this.targetQTransform),
       "kinematic target transform",
     );
+    if (record.standsAhead) this.comeBack(record);
     const from = record.pose.rotation;
     if (Math.abs(rotation.x * from.x + rotation.y * from.y + rotation.z * from.z + rotation.w * from.w) < SMALL_TURN) {
       normalizePhysicsPoseInto(this.targetPose, (record.turn ??= { position: new KeptVector(), rotation: new KeptRotation() }));
@@ -1080,6 +1088,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       checked(this.havok, this.havok.HP_World_SetIdealStepTime(this.worldId, stepTime), "world ideal step time");
       this.idealStepTime = stepTime;
     }
+    for (const record of this.aheadBodies) this.comeBack(record);
     // No caller code runs until `step` returns, so no mutation interleaves with the native step.
     try {
       if (this.turnLocks.size > 0) this.holdLockedTurns();
@@ -1228,6 +1237,62 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   /**
+   * Havok keeps where bodies are for its queries only as they enter the world or are stepped, and one that leaves it loses
+   * its contacts: what it carries slides off. So the body stays in the world, natively far away, and its stand-in enters
+   * at the new pose.
+   */
+  standAhead(placements: readonly BodyPlacement[]): void {
+    for (const placement of placements) {
+      const record = this.bodies.get(placement.bodyId);
+      if (!record) continue;
+      this.assertHealthy(record);
+      if (record.desc.motionType !== "kinematic" || !record.attachedShape || !record.inWorld) { this.placeBodies([placement]); continue; }
+      const standIn = (record.standIn ??= this.createStandIn(record.desc.id, record.attachedShape));
+      normalizePhysicsPoseInto(placement.transform, record.pose);
+      if (record.standsAhead) checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, standIn), "stand-in removal");
+      checked(this.havok, this.havok.HP_Body_SetQTransform(standIn, this.toNativePose(record.pose)), "stand-in pose");
+      checked(this.havok, this.havok.HP_World_AddBody(this.worldId, standIn, false), "stand-in insertion");
+      if (record.standsAhead) continue;
+      checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, AWAY), "stand-in exchange");
+      record.standsAhead = true;
+      this.aheadBodies.add(record);
+    }
+  }
+
+  standBack(placements: readonly BodyPlacement[]): void {
+    for (const placement of placements) {
+      const record = this.bodies.get(placement.bodyId);
+      if (!record?.standsAhead) { this.placeBodies([placement]); continue; }
+      normalizePhysicsPoseInto(placement.transform, record.pose);
+      this.comeBack(record);
+    }
+  }
+
+  /** The body itself is at its pose again, and its stand-in gone. */
+  private comeBack(record: BodyRecord): void {
+    record.standsAhead = false;
+    this.aheadBodies.delete(record);
+    checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, record.standIn!), "stand-in removal");
+    this.setBodyPoseBeforeStep(record);
+  }
+
+  private createStandIn(bodyId: string, shape: HP_ShapeId): HP_BodyId {
+    const standIn = checkedValue(this.havok, this.havok.HP_Body_Create(), "stand-in creation");
+    checked(this.havok, this.havok.HP_Body_SetMotionType(standIn, havokMotionType(this.havok, "static")), "stand-in motion type");
+    checked(this.havok, this.havok.HP_Body_SetShape(standIn, shape), "stand-in shape");
+    this.bodyIdByHpId.set(Number(standIn[0]), bodyId);
+    return standIn;
+  }
+
+  private releaseStandIn(record: BodyRecord): void {
+    if (!record.standIn) return;
+    if (record.standsAhead) this.comeBack(record);
+    this.bodyIdByHpId.delete(Number(record.standIn[0]));
+    this.havok.HP_Body_Release(record.standIn);
+    record.standIn = null;
+  }
+
+  /**
    * A kinematic or static body at `transform`, at rest: a target at the pose it stands at replaces whatever velocity a
    * kinematic one had, and its return to the world wakes it, so neither is read, restored or asked for. The caller
    * refreshes its trigger pairs.
@@ -1324,6 +1389,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   private removeWorldMembership(record: BodyRecord): void {
+    if (record.standsAhead) this.comeBack(record);
     if (!record.inWorld) return;
     checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, record.hpBodyId), "query membership removal");
     record.inWorld = false;
@@ -1354,13 +1420,20 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     );
     record.attachedShape = shape;
     record.reach = null;
+    this.releaseStandIn(record);
     this.updateMassProperties(record);
     this.restoreWorldMembership(record);
   }
 
   /** Write `record.pose` into Havok without removing world membership (preserves active contacts). */
   private setBodyPoseBeforeStep(record: BodyRecord): void {
-    const { position, rotation } = record.pose, [at, turn] = this.nativePose;
+    checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, this.toNativePose(record.pose)), "native body teleport");
+    this.markBodyAwake(record);
+  }
+
+  /** `nativePose`, written over. */
+  private toNativePose({ position, rotation }: PhysicsTransform): [HavokVec3, HavokQuat] {
+    const [at, turn] = this.nativePose;
     at[0] = toHavokLength(position.x);
     at[1] = toHavokLength(position.y);
     at[2] = toHavokLength(position.z);
@@ -1368,8 +1441,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     turn[1] = rotation.y;
     turn[2] = rotation.z;
     turn[3] = rotation.w;
-    checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, this.nativePose), "native body teleport");
-    this.markBodyAwake(record);
+    return this.nativePose;
   }
 
   /** Update `record.pose` and refresh Havok's query broadphase immediately via remove/re-add. */
@@ -1439,6 +1511,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   private disposeBodyRecord(record: BodyRecord): void {
+    this.releaseStandIn(record);
     this.bodyIdByHpId.delete(Number(record.hpBodyId[0]));
     if (record.inWorld) {
       this.havok.HP_World_RemoveBody(this.worldId, record.hpBodyId);

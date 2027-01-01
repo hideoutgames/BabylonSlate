@@ -286,6 +286,7 @@ export class PhysicsWorldSync {
   private stepsLeft = 0;
   private stepSeconds = 1 / 60;
   private readonly placementBatch: PendingPlacement[] = [];
+  private readonly aheadBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
   private readonly placed = new FrameMap<Actor, number>();
   private readonly placementCheck: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
@@ -923,7 +924,7 @@ export class PhysicsWorldSync {
       this.dirtyTransforms.add(actor);
     }
     this.kinematicOrigins.clear();
-    this.placeAll(back);
+    this.standBack(back);
     this.keptPlacements.release();
   }
 
@@ -932,6 +933,19 @@ export class PhysicsWorldSync {
     if (placements.length === 0) return;
     if (this.backend.placeBodies) this.backend.placeBodies(placements);
     else for (const { bodyId, transform } of placements) this.backend.teleportBody(bodyId, transform);
+  }
+
+  /** Puts bodies of `kinematicOrigins` where queries and reads are to find them until the next step sets out from there. */
+  private standAhead(placements: readonly BodyPlacement[]): void {
+    if (placements.length === 0) return;
+    if (this.backend.standAhead) this.backend.standAhead(placements);
+    else this.placeAll(placements);
+  }
+
+  private standBack(placements: readonly BodyPlacement[]): void {
+    if (placements.length === 0) return;
+    if (this.backend.standBack) this.backend.standBack(placements);
+    else this.placeAll(placements);
   }
 
   /** Before `lookAhead`: `movement` walks its `actor` in this step, at most `way` by itself. */
@@ -988,7 +1002,7 @@ export class PhysicsWorldSync {
       ahead.push(placement);
     }
     this.sentCount = 0;
-    this.placeAll(ahead);
+    this.standAhead(ahead);
   }
 
   /** Whether `actor`'s body has a shape that stops a character. */
@@ -1010,7 +1024,8 @@ export class PhysicsWorldSync {
         if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
         const to = this.keptPlacements.take();
         to.bodyId = bodyId;
-        if (!this.backend.readBodyTransform(bodyId, to.transform) || this.outrunsStep(origin.transform, to.transform)) continue;
+        if (!this.backend.readBodyTransform(bodyId, to.transform)) continue;
+        if (this.outrunsStep(origin.transform, to.transform)) { this.placeKinematic(bodyId, to.transform); continue; }
         back.push(origin);
         on.push(to);
         // The flush that put it there left the next pass nothing to do, but now it arrives with a speed to be stopped.
@@ -1018,7 +1033,7 @@ export class PhysicsWorldSync {
         if (target) target.settleTicks = 1;
       }
       this.kinematicOrigins.clear();
-      this.placeAll(back);
+      this.standBack(back);
       for (const { bodyId, transform } of on) this.backend.setBodyTargetTransform(bodyId, transform);
     }
     this.keptPlacements.release();
@@ -1062,14 +1077,14 @@ export class PhysicsWorldSync {
   /** Place every queued move's native body (`placements`), leaving each as `teleportActor` would have. */
   private flushPlacements(): void {
     if (this.placements.size === 0) return;
-    const { backend, placementBatch: batch } = this;
-    batch.length = 0;
+    const { backend, placementBatch: batch, aheadBatch: ahead } = this;
+    batch.length = ahead.length = 0;
     for (const [actor, placement] of this.placements) {
-      batch.push(placement);
       const { actorId } = placement;
       if (placement.moved && this.bodyByActor.get(actorId) === placement.bodyId) this.noteKinematicOrigin(actor, placement.bodyId, placement.jump);
       // A static body written where it stood would only refresh native membership and trigger pairs.
-      if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { placement.bodyId = ""; continue; }
+      if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { this.placementPool.push(placement); continue; }
+      (backend.standAhead && !placement.jump && this.kinematicOrigins.has(actor) ? ahead : batch).push(placement);
       if (this.isStaticBody(actorId)) this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform));
       else this.recordKinematicTargetWritten(actorId, placement.transform);
       // Together with the placement comes what the next pass does for a move: nothing is left for it here.
@@ -1079,10 +1094,10 @@ export class PhysicsWorldSync {
       if (target) target.settleTicks = 0;
     }
     try {
+      this.standAhead(ahead);
       if (backend.placeBodies) backend.placeBodies(batch);
       else {
         for (const { actorId, bodyId, transform } of batch) {
-          if (!bodyId) continue;
           backend.teleportBody(bodyId, transform);
           if (!this.isStaticBody(actorId)) backend.setBodyTargetTransform(bodyId, transform);
         }
@@ -1097,8 +1112,10 @@ export class PhysicsWorldSync {
       throw error;
     } finally {
       this.placements.clear();
-      for (const placement of batch) this.placementPool.push(placement);
-      batch.length = 0;
+      for (const placed of [ahead, batch]) {
+        for (const placement of placed) this.placementPool.push(placement);
+        placed.length = 0;
+      }
     }
   }
 
@@ -2159,6 +2176,12 @@ export class PhysicsWorldSync {
     const elsewhere = !this.backend.readBodyTransform(bodyId, this.standingScratch) ||
       Math.hypot(p.x - from.x, p.y - from.y, this.backend.kind === "2d" ? 0 : p.z - from.z) > TELEPORT_EPS;
     this.noteKinematicOrigin(actor, bodyId, jump);
+    if (this.backend.standAhead && this.kinematicOrigins.has(actor)) {
+      const transform = physicsPose(pose);
+      this.backend.standAhead([{ bodyId, transform }]);
+      this.recordKinematicTargetWritten(actor.guid, transform);
+      return elsewhere;
+    }
     this.backend.teleportBody(bodyId, physicsPose(pose), options);
     // A kinematic body (including Movement) may hold this tick's pre-step
     // target, which the next step would otherwise move it back to.
