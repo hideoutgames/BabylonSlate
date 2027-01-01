@@ -280,6 +280,28 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
     } finally { game.runtime.stop(); }
   });
 
+  it("keeps a Scene that Auto Load unloads as the player goes, and brings it back as the player returns", async () => {
+    for (const persistentState of [true, false]) {
+      const near = door("door", "room", persistentState, 0);
+      Object.assign(near.components[0]!.properties, { autoLoad: true, boundsSize: [100, 100, 100], loadDistance: 200, unloadDistance: 300, unloadDelay: 0.1 });
+      const player = createActor("walker", "walker", { components: [{ id: "camera", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] });
+      const game = await play({ doors: [near, player] });
+      try {
+        const walk = async (to: number, state: string) => {
+          game.world.findActor("walker")!.transform.position.x = to;
+          await vi.waitFor(async () => { await game.tick(); expect(game.runtime.getSceneState(game.target())).toBe(state); });
+        };
+        await walk(0, "Loaded");
+        game.find("Chest").setVariable("$gold", 40);
+        await walk(5000, "Unloaded");
+        expect(game.inside()).toEqual([]);
+        await walk(0, "Loaded");
+        await game.tick();
+        expect(game.find("Chest").getVariable("$gold")).toBe(persistentState ? 40 : 100);
+      } finally { game.runtime.stop(); }
+    }
+  });
+
   it("loads the Class of a spawned actor first, and says so when it cannot make the actor again", async () => {
     for (const success of [true, false]) {
       const game = await play({ scenes: { room: room(at("crate", 1)) }, options: { classAssetGuids: { Rat: "Rat.class", Player: "Player.class" } } });
