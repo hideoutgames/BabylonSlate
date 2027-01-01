@@ -99,7 +99,7 @@ The command field is ready to type in when the console opens. On touch devices i
 | `inspect` | actor name or GUID | Prints an actor's position and variables. The name must match exactly and belong to one actor; otherwise the command fails. With no argument it uses the actor selected in the Play Inspector, and fails when none is selected. | Yes |
 | `destroyactor` | actor name or GUID | Destroys an actor for this session. | Yes |
 | `dumplog` |  | Prints the session log. | Yes |
-| `snapshot start` |  | Starts a trace, like **Record** in the Profiler's [Traces](profiler.md#trace-recording). Of no use in an exported game, which has no Profiler to show it. | Yes |
+| `snapshot start` |  | Starts a trace, like **Record** in the Profiler's [Traces](profiler.md#trace-recording). Not in a Simulation. Of no use in an exported game, which has no Profiler to show it. | Yes |
 | `snapshot stop` |  | Stops the trace and keeps it. | Yes |
 | `profile start` |  | Starts a performance recording, like **Record** in the [Profiler](profiler.md#record-performance). Console window only. |  |
 | `profile stop` |  | Stops the performance recording and opens its **Summary**. Console window only. |  |
