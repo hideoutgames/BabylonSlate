@@ -114,6 +114,15 @@ it.each([{}, undefined])("gives a tap on something disabled in a button to that 
   at(-40); at(30); expect(said()).toEqual([["first", "first"], true]);
 });
 
+it.each(["block", "passThrough"])("runs each event of a %s button once for a tap on a control in it that is off", async (hitTest) => {
+  const events = ["onMouseEnter", "onPressStart", "onPressEnd", "onClick"];
+  const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest, layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }],
+    events.map((event) => `export function ${event}(ctx) { ctx.self.setVariable("ran", [...(ctx.self.getVariable("ran") || []), "${event}"]); }`).join("\n"),
+    { handlers: events.map((event) => ({ event, name: event, componentId: "first" })) });
+  game.tap(0); game.deliver();
+  expect(game.actor.getVariable("ran")).toEqual(events);
+});
+
 it("gives a tap on a control in a button to the one that takes it as a script turns the control on and off", async () => {
   const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }], `${CLICKED}
     export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }
