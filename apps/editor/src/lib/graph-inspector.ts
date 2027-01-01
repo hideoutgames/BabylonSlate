@@ -1,5 +1,5 @@
 import {
-  ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
+  assetListLabels, ENGINE_CURVE_INTERPOLATION_ENUM_ID, INPUT_KEYS, declaredValueUnit, isCustomEasingCurveRef, normalizeTag, normalizeTagContainer, normalizePaletteColorValue, EMPTY_PALETTE_COLOR,
   ENGINE_DATA_TREE_ENTRY_STRUCT_ID, dataTreeEntryRefWithEntry, dataTreeEntryRefWithTree, currentDataTreeEntryRef, type DataTreeEntryRef,
 } from "@haptic/core";
 import { createElement } from "react";
@@ -10,7 +10,6 @@ import { danglingEnumValueMessage } from "./enum-member-messages";
 import type { ExtensionAssetTypeDescriptor } from "./extension-asset-types";
 import { isPreloadingNodeType, NODE_PRELOAD_SETTINGS, nodePreloadsPick, type PreloadingNodeType } from "@haptic/assets";
 import { dataGraphMetadata, dataGraphNodeTitle, isDataGraphNode, type DataGraphAssetEntry } from "./data-graph";
-import { inputAssetLabels } from "./input-asset-catalog";
 import { projectCustomEasingCurves } from "./custom-easing-curves";
 import type {
   ParameterRow,
@@ -253,7 +252,7 @@ function inputTypeRow(
   const available = (assets ?? []).filter((asset) => assetTypes.includes(asset.type));
   const current = input.Asset ?? "";
   // Names as typed; same-named Inputs show their folder.
-  const labels = inputAssetLabels(available.map((asset) => ({ label: `${asset.name} ${asset.type === "InputAction" ? "Action" : "Axis"}`, path: asset.path })));
+  const labels = assetListLabels(available.map((asset) => ({ label: `${asset.name} ${asset.type === "InputAction" ? "Action" : "Axis"}`, path: asset.path })));
   // None clears the choice, so a picked Input can be unset again on the pin and in the Inspector.
   return { id: `${label}:input`, kind: "enum", label: label || "Input", value: current, verbatim: true,
     options: [{ value: "", label: "None" }, ...available.map((asset, index) => ({ value: asset.id, label: labels[index]! })), ...(current && !available.some((asset) => asset.id === current) ? [{ value: current, label: "Missing Input Asset" }] : [])],

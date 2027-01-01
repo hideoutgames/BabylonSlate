@@ -1605,13 +1605,13 @@ describe("subclassClassEntries", () => {
     expect(entry("ActorComponent", "2DTextFx")).toEqual({ id: "2DTextFx", name: "2DTextFx", group: "Project", ancestry: ["2DTextFx", "ActorComponent", "Object"] });
   });
 
-  it("names a project Class as its tile does, also as the base of the list, and tells Classes of one name apart by their ids", () => {
+  it("names a project Class as its tile does, also as the base of the list, with the file that tells Classes of one name apart", () => {
     const file = (path: string, name: string, parentClass: string) => ({ path: `assets/${path}.class.hasset`, header: { type: "Class", name, parentClass } });
-    const assets = [file("Level_c477a4", "日本 Level", "Actor"), file("Enemy", "Enemy", "Level_c477a4"), file("Enemy_2", "Enemy", "Level_c477a4")];
-    expect(subclassClassEntries("Level_c477a4", assets).map(({ id, name, classId, idLine, group }) => [id, name, classId, idLine, group])).toEqual([
-      ["Level_c477a4", "日本 Level", "Level_c477a4", undefined, "Project"],
-      ["Enemy", "Enemy", "Enemy", true, "Project"],
-      ["Enemy_2", "Enemy", "Enemy_2", true, "Project"],
+    const assets = [file("Level_c477a4", "日本 Level", "Actor"), file("Enemy", "Enemy", "Level_c477a4"), file("Forest/Enemy_2", "Enemy", "Level_c477a4")];
+    expect(subclassClassEntries("Level_c477a4", assets).map(({ id, name, classId, path, group }) => [id, name, classId, path, group])).toEqual([
+      ["Level_c477a4", "日本 Level", "Level_c477a4", "Content/Level_c477a4.class.hasset", "Project"],
+      ["Enemy", "Enemy", undefined, "Content/Enemy.class.hasset", "Project"],
+      ["Enemy_2", "Enemy", "Enemy_2", "Content/Forest/Enemy_2.class.hasset", "Project"],
     ]);
     expect(gameInstanceClassEntries([file("My_Game", "My Game", "GameInstance")]).map(({ name, classId }) => [name, classId]))
       .toEqual([["Game Instance", "GameInstance"], ["My Game", "My_Game"]]);

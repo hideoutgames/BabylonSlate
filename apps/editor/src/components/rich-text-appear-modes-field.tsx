@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ArrayProperty } from "@haptic/editor-kit";
+import { ArrayProperty, classListLabels } from "@haptic/editor-kit";
 import {
   TEXT2D_APPEAR_MODES, TEXT2D_APPEAR_MODE_LABELS, text2DCustomAppearMode, text2DCustomAppearModeClassId,
   type Text2DAppearModeEntry,
@@ -14,14 +14,15 @@ type AppearModesFieldProps = {
   inheritedValue?: readonly Text2DAppearModeEntry[];
   onChange: (modes: Text2DAppearModeEntry[]) => void;
   /** The project's Rich Text 2D Appear Mode Classes. */
-  customClasses?: readonly { id: string; name: string }[];
+  customClasses?: readonly { id: string; name: string; path?: string }[];
   "data-testid"?: string;
 };
 
 /** Shared Scene/Prefab constraint on the reusable array property. */
 export function RichTextAppearModesField({ value, onChange, inheritedValue, customClasses = [], "data-testid": testId }: AppearModesFieldProps) {
   // A chosen Class that no longer exists keeps its entry, so the list still shows what is stored.
-  const names = new Map(customClasses.map(({ id, name }) => [id, name]));
+  const labels = classListLabels(customClasses);
+  const names = new Map(customClasses.map(({ id }, index) => [id, labels[index]!]));
   const classIds = [...new Set([...names.keys(), ...value.flatMap((mode) => text2DCustomAppearModeClassId(mode) ?? [])])];
   return <div className="p-2">
     <ArrayProperty<Text2DAppearModeEntry>

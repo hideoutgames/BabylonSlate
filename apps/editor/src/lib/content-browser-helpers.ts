@@ -19,6 +19,7 @@ import {
   uniqueAssetFileStem,
 } from "@haptic/core";
 import {
+  classTooltip,
   engineParentOf,
   resolveTypeVisual,
   walkAncestry,
@@ -30,6 +31,7 @@ import {
   classIdFromClassAsset,
   classParentLookup,
 } from "./class-asset-lookup";
+import { classLabelsAmong } from "./class-picker-entries";
 import { engineClassDisplayName } from "./code-members";
 import { joinAssetFolderPath } from "./content-browser-tree";
 import { extensionAssetTypeVisual, findExtensionAssetType, type ExtensionAssetTypeDescriptor } from "./extension-asset-types";
@@ -131,8 +133,10 @@ const TEXTURE_COMPRESSION_STATES: TextureCompressionState[] = [
 
 type ParentClassTreeRow = {
   id: string;
-  /** An engine base by its display name, a project class by its asset's name; the search matches the id too. */
+  /** An engine base by its display name, a project class by its asset's name, with its folder where another row has the same one; the search matches the id too. */
   label: string;
+  /** The id, where the label is another text. */
+  tooltip?: string;
   parentClassId: string | null;
   depth: number;
   group: "Engine" | "Project";
@@ -227,6 +231,12 @@ export function buildParentClassTreeRows(
   // Orphans (parent not in tree) still appear.
   for (const id of [...engineBases, ...projectIds]) {
     if (!visited.has(id)) walk(id, 0);
+  }
+
+  const labels = classLabelsAmong(rows.map((row) => row.id), assets);
+  for (const row of rows) {
+    row.label = labels(row.id);
+    row.tooltip = classTooltip(labelOf(row.id), row.id, row.label);
   }
 
   const words = searchWords(options?.search ?? "");

@@ -533,6 +533,24 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
     expect(screen.getByTestId(`content-item-${actorClass.path}`)).toBeTruthy();
   });
 
+  it("tells replacement Classes of one name apart by their folders, up to the confirmation", async () => {
+    const { actorClass, scene } = classAndScene();
+    const named = (path: string, guid: string) => ({ ...actorClass, path, header: { ...actorClass.header, guid, name: "Enemy" } });
+    docs.openDocuments = [{ ref: { path: scene.path }, content: { actors: [{ id: "one", classId: "Hero", components: [] }] } }];
+    installRegistry([actorClass, named("assets/Enemy.class.hasset", "enemy"), named("assets/Forest/Enemy_2.class.hasset", "enemy-2"), scene]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId(`content-item-${actorClass.path}`));
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace Hero" }));
+    const row = await screen.findByTestId("search-item-enemy-2");
+    expect([row.textContent, row.title]).toEqual(["Enemy (Content/Forest)Class", "Enemy (Enemy_2)"]);
+    expect(screen.getByTestId("search-item-enemy").textContent).toBe("Enemy (Content)Class");
+    fireEvent.click(row);
+    expect(screen.getByRole("button", { name: "Replace Hero" }).textContent).toContain("Enemy (Content/Forest)");
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    expect(screen.getByTestId("content-browser-delete-references-confirmation").textContent).toContain("Hero → Enemy (Content/Forest)");
+  });
+
   it("deletes the project startup scene after one confirmation that lists Project Settings", async () => {
     const { scene } = classAndScene();
     docs.projectDocument.settings.startupSceneGuid = scene.header.guid;

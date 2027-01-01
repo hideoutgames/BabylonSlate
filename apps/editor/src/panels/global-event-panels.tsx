@@ -14,7 +14,6 @@ import {
   useRegistryState,
 } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { classAssetLabels } from "../lib/class-asset-lookup";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { delegateSignatureEntries } from "../lib/delegate-signatures";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -80,7 +79,7 @@ export function GlobalEventDetailsPanel(_props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const delegateSignatures = useMemo(() => {
     void registryEpoch;
-    return delegateSignatureEntries(classGraphs, undefined, classAssetLabels(assetRegistry?.list() ?? []));
+    return delegateSignatureEntries(classGraphs, undefined, assetRegistry?.list() ?? []);
   }, [assetRegistry, classGraphs, registryEpoch]);
   const commit = (next: GlobalEventPayload) => {
     void applyAssetDocumentChange(documentId, next as unknown as Record<string, unknown>);

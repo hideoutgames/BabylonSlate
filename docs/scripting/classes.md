@@ -13,6 +13,8 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 The **Parent Class** list shows engine classes by their display names, such as **Scene Layer Actor**. The search finds them by every word you type, in any order, and also by their class names, such as `SceneLayerActor`.
 
+Lists of Classes show your own classes by their names. Where two classes of a list share a name, each also shows its folder, such as **Enemy (Content/Forest)**.
+
 | Parent Class | Use it for |
 | --- | --- |
 | **Object** | The root of every class. A class parented directly to it has no transform and is not placed in scenes; make one with [Create Object](class/create-object.md). See [Objects and lifetime](object-lifetime.md). |

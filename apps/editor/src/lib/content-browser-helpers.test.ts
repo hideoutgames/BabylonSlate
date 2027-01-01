@@ -1269,6 +1269,13 @@ describe("content-browser-helpers", () => {
     expect([project(), project("level_c4"), project("日本")]).toEqual([["Alpha", "BigDoor", "日本 Level"], ["日本 Level"], ["日本 Level"]]);
   });
 
+  it("shows the folder of each parent Class whose name another one has, also where a search leaves one of them", () => {
+    const assets = [["Enemy", "Enemy"], ["Forest/Enemy_2", "Enemy"], ["Hero", "Hero"]].map(([stem, name]) => ({ path: `assets/${stem}.class.hasset`, header: { type: "Class", name: name!, parentClass: "Actor" } }));
+    const project = (search?: string) => buildParentClassTreeRows(assets, { search }).filter((row) => row.group === "Project").map((row) => [row.label, row.tooltip]);
+    expect(project()).toEqual([["Enemy (Content)", "Enemy (Enemy)"], ["Enemy (Content/Forest)", "Enemy (Enemy_2)"], ["Hero", undefined]]);
+    expect(project("enemy_2")).toEqual([["Enemy (Content/Forest)", "Enemy (Enemy_2)"]]);
+  });
+
   it.each(["GameSubsystem", "Subsystem", "SceneSubsystem", "Actor"])(
     "refuses a new Class named after the engine class %s",
     (name) => {

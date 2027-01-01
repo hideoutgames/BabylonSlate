@@ -42,7 +42,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
-import { classIdFromClassAsset, type DeleteTarget } from "../lib/content-browser-helpers";
+import { classIdFromClassAsset, folderPathLabel, type DeleteTarget } from "../lib/content-browser-helpers";
 
 export interface DeleteListItem {
   key: string;
@@ -80,7 +80,8 @@ interface ContentBrowserDeleteDialogsProps {
   deletedClasses: readonly IndexedAsset[];
   pickerCandidates: readonly IndexedAsset[];
   classReplacements: ReadonlyArray<{ guid: string; replacement: { guid: string } | null }>;
-  resolveAssetName: (guid: string) => string;
+  /** A Class by its name, with its folder where the project has another of that name. */
+  classLabelOf: (guid: string) => string;
   busy: boolean;
   confirmDelete: () => Promise<void>;
   deleteProgress: { done: number; total: number; currentName: string } | null;
@@ -108,7 +109,7 @@ export function ContentBrowserDeleteDialogs({
   deletedClasses,
   pickerCandidates,
   classReplacements,
-  resolveAssetName,
+  classLabelOf,
   busy,
   confirmDelete,
   deleteProgress,
@@ -197,17 +198,17 @@ export function ContentBrowserDeleteDialogs({
                           <div className="flex min-w-0 flex-1 items-center gap-2">
                             <TypeVisualIcon visual={resolveTypeVisual({ family: "class" })} />
                             <FieldLabel htmlFor={`replace-class-${asset.header.guid}`} className="min-w-0 truncate">
-                              {resolveAssetName(asset.header.guid)}
+                              {classLabelOf(asset.header.guid)}
                             </FieldLabel>
                             <Badge variant="secondary" className="tabular-nums">{usages === 1 ? "1 Usage" : `${usages} Usages`}</Badge>
                             <ArrowRightIcon className="ml-auto hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
                           </div>
                           {/* Named outright: a name built from the label's hidden word loses its space where the word is a separate inline run. */}
-                          <Button id={`replace-class-${asset.header.guid}`} aria-label={`Replace ${resolveAssetName(asset.header.guid)}`} variant="outline" size="sm"
+                          <Button id={`replace-class-${asset.header.guid}`} aria-label={`Replace ${classLabelOf(asset.header.guid)}`} variant="outline" size="sm"
                             className="min-h-[var(--touch-control)] w-full shrink-0 justify-between sm:w-48"
                             onClick={() => setReplacementPicker(asset.header.guid)}>
                             {classReplacementChoices[asset.header.guid]
-                              ? <PickerIdentity label={resolveAssetName(classReplacementChoices[asset.header.guid]!)} visual={{ family: "class" }} />
+                              ? <PickerIdentity label={classLabelOf(classReplacementChoices[asset.header.guid]!)} visual={{ family: "class" }} />
                               : <span className="text-muted-foreground">None</span>}
                             <ChevronsUpDownIcon data-icon="inline-end" className="text-muted-foreground" />
                           </Button>
@@ -272,7 +273,7 @@ export function ContentBrowserDeleteDialogs({
 
       <ClassPicker open={replacementPicker !== null} onOpenChange={(open) => { if (!open) setReplacementPicker(null); }}
         title="Replacement Class" classes={pickerCandidates.map((asset) => ({ id: asset.header.guid,
-          name: asset.header.name, classId: classIdFromClassAsset(asset), description: asset.path }))}
+          name: asset.header.name, classId: classIdFromClassAsset(asset), description: asset.path, path: folderPathLabel(asset.path) }))}
         onPick={(guid) => {
           if (replacementPicker) setClassReplacementChoices((current) => ({ ...current, [replacementPicker]: guid }));
           setReplacementPicker(null);
@@ -292,7 +293,7 @@ export function ContentBrowserDeleteDialogs({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <ul className="max-h-60 divide-y overflow-y-auto overscroll-y-contain rounded-md border bg-muted/30 text-sm">
-            {classReplacements.map((entry) => <li key={entry.guid} className="px-3 py-1.5">{resolveAssetName(entry.guid)} → {entry.replacement ? resolveAssetName(entry.replacement.guid) : "None"}</li>)}
+            {classReplacements.map((entry) => <li key={entry.guid} className="px-3 py-1.5">{classLabelOf(entry.guid)} → {entry.replacement ? classLabelOf(entry.replacement.guid) : "None"}</li>)}
           </ul>
           <AlertDialogFooter>
             <AlertDialogCancel>Back</AlertDialogCancel>

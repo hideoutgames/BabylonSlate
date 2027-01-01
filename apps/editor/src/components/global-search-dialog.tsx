@@ -25,8 +25,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
+import { SearchInput, classListLabels, classTooltip, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import { useProjectSearch } from "../context/project-search-context";
 import { DocumentOpenErrorDialog } from "./document-open-error-dialog";
 import {
@@ -90,6 +91,15 @@ export function GlobalSearchDialog({
     () => grouped.flatMap((group) => group.entries),
     [grouped],
   );
+  /** The label and tooltip of each Class that shares its name with another result: its folder follows the name. */
+  const sharedNames = useMemo(() => {
+    const classes = entries.flatMap(({ id, label: name, target }) => target.kind === "class" && target.path ? [{ id, name, classId: target.classId, path: folderPathLabel(target.path) }] : []);
+    const labels = classListLabels(classes);
+    return new Map(classes.flatMap(({ id, name, classId }, index) => {
+      const label = labels[index]!;
+      return label === name ? [] : [[id, { label, tooltip: classTooltip(name, classId, label) }] as const];
+    }));
+  }, [entries]);
   const activeIn = (list: readonly SearchEntry[], text: string) =>
     pending || !text.trim()
       ? undefined
@@ -265,13 +275,13 @@ export function GlobalSearchDialog({
                       onClick={() => {
                         openResult(entry);
                       }}
-                      title={entry.tooltip}
+                      title={entry.tooltip ?? sharedNames.get(entry.id)?.tooltip}
                       data-testid={`global-search-item-${entry.id}`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <TypeVisualIcon visual={visualForSearchEntry(entry)} />
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate">{entry.label}</span>
+                          <span className="truncate">{sharedNames.get(entry.id)?.label ?? entry.label}</span>
                           {entry.description ? (
                             <span className="truncate text-xs text-muted-foreground">
                               {entry.description}

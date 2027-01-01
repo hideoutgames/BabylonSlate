@@ -126,7 +126,7 @@ function ReparentClassPicker({ open, classId, classAssets, classNameOf, parentOf
     name: classNameOf(id),
     group,
     ancestry: walkAncestry(id, parentOf),
-  }))) : null, NO_CLASSES);
+  })), classAssets) : null, NO_CLASSES);
   return <ClassPicker {...picker} open={open} title="Parent Class" allowNone={false} classes={classes} />;
 }
 
@@ -385,8 +385,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     // The shared record is copied before the open graph joins it.
     const graphs = { ...classGraphs };
     if (graph && graphClassId) graphs[graphClassId] = graph;
-    return delegateSignatureEntries(graphs, graphClassId, classAssetName);
-  }, [classAssetName, classGraphs, graph, graphClassId]);
+    return delegateSignatureEntries(graphs, graphClassId, classAssets);
+  }, [classAssets, classGraphs, graph, graphClassId]);
   const selectedNode = hydratedInspectGraph
     ? hydratedInspectGraph.nodes.find(
         (node) => node.id === selectedSerializedNode?.id,
