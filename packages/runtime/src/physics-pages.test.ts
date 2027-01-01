@@ -92,15 +92,18 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
     } finally { lab.stop(); }
   });
 
-  it.each([2000, 19_000])("a small body at %s units a second stops at a thin wall, and begins and ends once on a trigger before it", async (speed) => {
-    // A 3D body meets a thin trigger on its way; a 2D one only those it is in after a step, of 317 units at the most here.
-    const lab = await physicsLab(kind, [body("wall", [1000, 0], box(kind, 1, 200), fixed), body("gate", [500, 0], box(kind, kind === "3d" ? 1 : 170, 200), fixed, { isTrigger: true }), body("shot", [0, 0], ball(kind, 5), still)]);
-    try {
-      lab.script((ctx) => ctx.setPhysicsVelocity(lab.actor("shot"), false, { x: speed, y: 0, z: 0 }, false));
-      lab.run(1);
-      expect(lab.at("shot").x).toBeLessThan(1000);
-      expect(lab.at("shot").x).toBeGreaterThan(900);
-      expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
-    } finally { lab.stop(); }
+  it.each([30, 60, 144])("a small body stops at a thin wall at any speed, and meets a trigger before it once, at %s frames a second", async (fps) => {
+    // Its steps of 33, 117 and 317 units fall differently on the wall from each start.
+    for (const speed of [2000, 7000, 19_000]) for (const start of [0, 37, 151]) {
+      // A 3D body meets a thin trigger on its way; a 2D one only those it is in after a step.
+      const lab = await physicsLab(kind, [body("wall", [1000, 0], box(kind, 1, 200), fixed), body("gate", [500, 0], box(kind, kind === "3d" ? 1 : 170, 200), fixed, { isTrigger: true }), body("shot", [start, 0], ball(kind, 5), still)], { fps });
+      try {
+        lab.script((ctx) => ctx.setPhysicsVelocity(lab.actor("shot"), false, { x: speed, y: 0, z: 0 }, false));
+        let furthest = 0;
+        for (let frame = 0; frame < fps; frame++) { lab.run(1 / fps); furthest = Math.max(furthest, lab.at("shot").x); }
+        expect([speed, start, furthest < 1000, lab.at("shot").x > 900]).toEqual([speed, start, true, true]);
+        expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
+      } finally { lab.stop(); }
+    }
   });
 });

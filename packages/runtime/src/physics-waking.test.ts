@@ -37,8 +37,7 @@ describe.each(WORLDS)("a body asleep at rest (%s)", (kind) => {
     try {
       lab.run(3);
       const { y } = lab.at("crate");
-      lab.run(0.5);
-      expect(lab.at("crate").y).toBe(y);
+      expect(lab.asleep("crate")).toBe(true);
       lab.script((ctx) => change(ctx, lab.actor));
       lab.run(0.5);
       expect(lab.at("crate").y).toBeLessThan(y - 10);

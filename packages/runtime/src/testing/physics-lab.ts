@@ -34,6 +34,16 @@ export function body(
 interface LabHooks { event(event: string, self: string, collider: string, other: string): void; run(ctx: ScriptContext): void }
 const hooks = globalThis as unknown as { __physicsLab: LabHooks };
 
+/** Whether the engine itself has put the body to sleep, which the backends tell nobody. */
+function bodyAsleep(backend: unknown, bodyId: string): boolean {
+  const { havok, bodies } = backend as {
+    havok?: { HP_Body_GetActivationState(body: unknown): [unknown, unknown]; ActivationState: { INACTIVE: unknown } };
+    bodies: ReadonlyMap<string, { hpBodyId?: unknown; body?: { isSleeping(): boolean } }>;
+  };
+  const record = bodies.get(bodyId)!;
+  return havok ? havok.HP_Body_GetActivationState(record.hpBodyId)[1] === havok.ActivationState.INACTIVE : record.body!.isSleeping();
+}
+
 const EVENTS = { Begin: "onBeginOverlap", End: "onEndOverlap", Hit: "onHit" } as const;
 const COLLIDERS = [0, 1, 2];
 
@@ -41,9 +51,13 @@ const COLLIDERS = [0, 1, 2];
 export async function physicsLab(kind: PhysicsWorldKind, actors: readonly SerializedActor[], options: { fps?: number; gravity?: [number, number, number]; maxSteps?: number } = {}) {
   const fps = options.fps ?? 60, diagnostics: string[] = [];
   const calls: ((ctx: ScriptContext) => void)[] = [];
-  let seen: string[] = [];
+  let seen: string[] = [], heard: ((event: string) => void) | undefined;
   hooks.__physicsLab = {
-    event: (event, self, collider, other) => { seen.push(`${event} ${self}.${collider} ${other}`); },
+    event: (event, self, collider, other) => {
+      const text = `${event} ${self}.${collider} ${other}`;
+      seen.push(text);
+      heard?.(text);
+    },
     run: (ctx) => { for (const call of calls.splice(0)) call(ctx); },
   };
   const runtime = createInProcessRuntime({
@@ -54,10 +68,10 @@ export async function physicsLab(kind: PhysicsWorldKind, actors: readonly Serial
       settings: { ...createDefaultSceneSettings(kind), physicsWorld: kind, ...(options.gravity ? { gravity: options.gravity } : {}) },
     },
   });
-  const heard = Object.entries(EVENTS).flatMap(([name, event]) => COLLIDERS.map((index) => ({ name: `${name}${index}`, event, componentId: `collider${index}`, title: name })));
+  const handlers = Object.entries(EVENTS).flatMap(([name, event]) => COLLIDERS.map((index) => ({ name: `${name}${index}`, event, componentId: `collider${index}`, title: name })));
   const scripts: CompiledScript[] = [
-    { assetGuid: "body-asset", classId: "Body", parentClassId: "Actor", anchors: [], entryPoints: heard.map(({ name, event, componentId }) => ({ name, event, componentId, isAsync: false })),
-      source: heard.map(({ name, componentId, title }) => `export function ${name}(ctx) { globalThis.__physicsLab.event("${title}", ctx.self.guid, "${componentId}", (ctx.args.otherActor ?? ctx.args.instigator).guid); }`).join("\n") },
+    { assetGuid: "body-asset", classId: "Body", parentClassId: "Actor", anchors: [], entryPoints: handlers.map(({ name, event, componentId }) => ({ name, event, componentId, isAsync: false })),
+      source: handlers.map(({ name, componentId, title }) => `export function ${name}(ctx) { globalThis.__physicsLab.event("${title}", ctx.self.guid, "${componentId}", (ctx.args.otherActor ?? ctx.args.instigator).guid); }`).join("\n") },
     { assetGuid: "lab-asset", classId: "Lab", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }], source: "export function onTick(ctx) { globalThis.__physicsLab.run(ctx); }" },
   ];
   await runtime.loadScripts(scripts);
@@ -77,7 +91,10 @@ export async function physicsLab(kind: PhysicsWorldKind, actors: readonly Serial
     },
     /** Where the last physics step left the body. */
     at: (id: string): Vec3 => runtime.getPhysicsSync()!.getBackend().getBodyTransform(`body:${id}`)!.position,
+    asleep: (id: string) => bodyAsleep(runtime.getPhysicsSync()!.getBackend(), `body:${id}`),
     velocity: (id: string) => runtime.getPhysicsSync()!.actorBodyVelocity(id)!,
+    /** Calls `listener` from within each event, as its script would act there. */
+    onEvent(listener: (event: string) => void): void { heard = listener; },
     events(): Record<string, number> {
       const counts: Record<string, number> = {};
       for (const event of seen) counts[event] = (counts[event] ?? 0) + 1;
