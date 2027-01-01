@@ -2,6 +2,7 @@ import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { FrameMap } from "@haptic/core";
+import { writeWorldBox } from "./cover-inputs";
 import { drawsInOverlayPaintOrder, quantizeOverlayDepth, writeOverlayDepth } from "./overlay-paint-order";
 import { compareDrawIdentity, type SpriteBounds } from "./sprite-batch-handle";
 
@@ -373,10 +374,8 @@ export class SpriteCoverPlan<Sprite = never> {
   }
 
   private boxOf(mesh: AbstractMesh): SpriteBounds {
-    const { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox, { corners } = this;
-    corners[0] = min.x; corners[1] = min.y; corners[2] = min.z;
-    corners[3] = max.x; corners[4] = max.y; corners[5] = max.z;
-    return corners;
+    writeWorldBox(mesh, this.corners);
+    return this.corners;
   }
 
   /** Writes the depth of a flat box to `key`; false for one that is not. */

@@ -5,6 +5,16 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 const FIELDS = 9;
 
 /**
+ * Writes the world box of `mesh` to `box`, least corner first. Babylon writes each corner itself: read one by one, each
+ * number comes out of a getter, and V8 makes an object of a fraction that a call it does not inline returns.
+ */
+export function writeWorldBox(mesh: AbstractMesh, box: Float64Array): void {
+  const { minimumWorld, maximumWorld } = mesh.getBoundingInfo().boundingBox;
+  minimumWorld.toArray(box as unknown as Float32Array, 0);
+  maximumWorld.toArray(box as unknown as Float32Array, 3);
+}
+
+/**
  * What a plan (`sprite-cover-order.ts`) was last made of, asked once a frame: the view and, of each visual given, what
  * names it in the order, where it is and whether it draws, blends or neither. The plan holds while none of it changes.
  * A frame allocates nothing.
@@ -12,6 +22,7 @@ const FIELDS = 9;
 export class CoverInputs {
   private camera: Camera | null = null;
   private readonly view = new Float64Array(16);
+  private readonly box = new Float64Array(6);
   private readonly meshes: (AbstractMesh | null)[] = [];
   private readonly names: string[] = [];
   private readonly metadata: unknown[] = [];
@@ -35,18 +46,19 @@ export class CoverInputs {
 
   /** The next visual, in the order of the frame before, and what it does: a number the caller chooses. */
   add(mesh: AbstractMesh, does: number): void {
-    const index = this.at++, at = index * FIELDS, { minimumWorld: min, maximumWorld: max } = mesh.getBoundingInfo().boundingBox;
+    const index = this.at++, at = index * FIELDS, { box } = this;
+    writeWorldBox(mesh, box);
     if (at === this.numbers.length) {
       const numbers = new Float64Array(at * 2);
       numbers.set(this.numbers);
       this.numbers = numbers;
     }
     const n = this.numbers;
-    if (this.meshes[index] === mesh && this.names[index] === mesh.name && this.metadata[index] === mesh.metadata && n[at] === min.x && n[at + 1] === min.y && n[at + 2] === min.z &&
-      n[at + 3] === max.x && n[at + 4] === max.y && n[at + 5] === max.z && n[at + 6] === mesh.renderingGroupId && n[at + 7] === mesh.alphaIndex && n[at + 8] === does) return;
+    if (this.meshes[index] === mesh && this.names[index] === mesh.name && this.metadata[index] === mesh.metadata && n[at] === box[0] && n[at + 1] === box[1] && n[at + 2] === box[2] &&
+      n[at + 3] === box[3] && n[at + 4] === box[4] && n[at + 5] === box[5] && n[at + 6] === mesh.renderingGroupId && n[at + 7] === mesh.alphaIndex && n[at + 8] === does) return;
     this.same = false;
     this.meshes[index] = mesh; this.names[index] = mesh.name; this.metadata[index] = mesh.metadata;
-    n[at] = min.x; n[at + 1] = min.y; n[at + 2] = min.z; n[at + 3] = max.x; n[at + 4] = max.y; n[at + 5] = max.z;
+    n.set(box, at);
     n[at + 6] = mesh.renderingGroupId; n[at + 7] = mesh.alphaIndex; n[at + 8] = does;
   }
 
