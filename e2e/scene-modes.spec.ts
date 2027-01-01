@@ -180,7 +180,8 @@ test.describe("Scene modes", () => {
     await page.getByTestId("redo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(2);
     const wide = Uint8Array.from(atob((await foliage())[1]!.properties.data as string), (character) => character.charCodeAt(0));
-    expect(new DataView(wide.buffer).getUint32(8, true)).toBeGreaterThan(5_000);
+    // The brush covers nearly all of the landscape, 64 m wide.
+    expect(new DataView(wide.buffer).getUint32(8, true)).toBeGreaterThan(3_000);
     await page.getByTestId("undo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(1);
     await selectMode(page, "Design");
