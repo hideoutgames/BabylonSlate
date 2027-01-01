@@ -71,6 +71,8 @@ What does not:
 
 When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. [Is Loading](../scripting/class/is-loading.md) runs **True** in them. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
 
+**Begin Play on Load** in a class's [Actor Defaults](../scripting/events.md#actor-defaults) is for save games: in a streamed scene every actor begins play each time.
+
 Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
 
 The state lives in memory while the game runs, and [Stats](../debugging/index.md#memory) shows how much it takes under **Kept Scenes**. [Save games](../scripting/save-games.md) do not hold it. It is forgotten by [Change Scene](../scripting/class/change-scene.md), by [New Game](../scripting/class/new-game.md), when the Scene Streaming actor is destroyed, when you turn **Persistent State** off, and by [Clear Persistent State](../scripting/class/clear-persistent-state.md).
