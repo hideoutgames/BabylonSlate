@@ -12,6 +12,7 @@ import {
   createGameSnapshots,
   runtimePort,
   SessionDiagnosticAggregator,
+  tellsRejection,
   viewToRuntimeCallbacks,
   type RuntimeDriver,
   type SessionReportEntry,
@@ -391,13 +392,14 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   );
   const onWindowError = (event: ErrorEvent) =>
     options.onLog?.(event.error?.stack ?? event.message, "error");
-  const onRejection = (event: PromiseRejectionEvent) =>
-    options.onLog?.(
+  const onRejection = (event: PromiseRejectionEvent) => {
+    if (tellsRejection(event)) options.onLog?.(
       event.reason instanceof Error
         ? (event.reason.stack ?? event.reason.message)
         : String(event.reason),
       "error",
     );
+  };
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   liveBefore.meshes = handle.liveObjectCounts().meshes;

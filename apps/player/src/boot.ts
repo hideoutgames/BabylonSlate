@@ -23,6 +23,7 @@ import {
   diagnosticSourceKey,
   readinessToRuntime,
   runtimePort,
+  tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
   type RuntimeDriver,
@@ -469,8 +470,8 @@ function initializePlayer(
       severity: "error",
       native: true,
     });
-  const onRejection = (event: PromiseRejectionEvent) =>
-    options.onConsoleEvent?.({
+  const onRejection = (event: PromiseRejectionEvent) => {
+    if (tellsRejection(event)) options.onConsoleEvent?.({
       type: "log",
       message:
         event.reason instanceof Error
@@ -479,6 +480,7 @@ function initializePlayer(
       severity: "error",
       native: true,
     });
+  };
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   const releaseConsole = () => {
