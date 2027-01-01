@@ -79,6 +79,66 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(game.focus("field")).toEqual([false, false]);
   });
 
+  it("opens no list of a Dropdown that the focus left again before the finger lifts, which a tap elsewhere would not close", async () => {
+    const game = await conversation(SCRIPT, [], [LIST], atOnce);
+    game.tap(60); game.key("Escape"); game.deliver();
+    game.runtime.pause();
+    // The game answers while the finger is down: the field keeps the focus.
+    game.press(0); game.deliver(); game.lift(0); game.deliver();
+    expect(game.visual("list").expanded).toBe(false);
+    // Back in play the same tap gives the Dropdown the focus and opens its list, and one elsewhere closes it.
+    game.runtime.resume(); game.tick(); game.deliver();
+    game.press(0); game.deliver(); game.lift(0); game.deliver();
+    expect([...game.focus("list"), game.visual("list").expanded]).toEqual([true, true, true]);
+    game.tap(-60); game.deliver();
+    expect(game.visual("list").expanded).toBe(false);
+  });
+
+  it("leaves Tab to the game while nothing has the focus, and moves a focus that is there with it", async () => {
+    const game = await conversation(SCRIPT, [], [], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    window.addEventListener("keydown", listen);
+    try {
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([heard, ...game.focus("field"), ...game.focus("slider")]).toEqual([["Tab"], false, false, false, false]);
+      game.tap(60); game.key("Escape"); game.deliver(); game.tick();
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([...game.focus("field"), ...game.focus("slider")]).toEqual([false, false, true, true]);
+      expect(heard).toEqual(["Tab"]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
+  it("steps on with a second Tab that comes before the game has answered the first, and leaves it Tab again once the focus is gone", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [NUMBER], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    window.addEventListener("keydown", listen);
+    try {
+      // All three at once, right after the press that gave the field the focus. The number is the last in order.
+      game.tap(60); game.key("Escape"); game.key("Tab"); game.key("Tab");
+      game.deliver(); game.tick();
+      expect([heard, ...game.focus("number")]).toEqual([[], true, true]);
+      game.run("FocusSlider"); game.tick(); game.run("Clear"); game.tick();
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([heard, ...game.focus("field"), ...game.focus("slider"), ...game.focus("number")]).toEqual([["Tab"], false, false, false, false, false, false]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
+  it.each([["Scene Only", "SceneOnly"], ["a script that focuses another control", "FocusSlider"], ["a script that hides the field", "Hide"]])("gives the page's focus back to the game when %s ends an edit", async (_name, event) => {
+    const game = await conversation(SCRIPT, [], [], atOnce);
+    const canvas = document.querySelector("canvas");
+    game.tap(60); game.deliver();
+    expect(document.activeElement).toBe(game.editor());
+    game.run(event); game.tick(); game.deliver(); game.tick();
+    expect([game.editor(), document.activeElement === canvas]).toEqual([null, true]);
+    // Not from another part of the page, which has it meanwhile.
+    game.run("Both"); game.run("Show"); game.tick(); game.deliver();
+    game.tap(60); game.deliver();
+    const search = document.body.appendChild(document.createElement("input"));
+    search.focus();
+    game.run(event); game.tick(); game.deliver(); game.tick();
+    expect([game.editor(), document.activeElement === search]).toEqual([null, true]);
+  });
+
   it("goes on in a field whose submit begins the next edit", async () => {
     const game = await conversation(`${SCRIPT}\nexport function again(ctx) { count(ctx); call(ctx, "field", "beginTextEditing"); }`,
       [{ name: "again", event: "onUITextSubmitted", componentId: "field" }], [], atOnce);

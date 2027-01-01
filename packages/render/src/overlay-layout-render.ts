@@ -6,7 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
-import { overlayClipContains, overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { overlayClipContains, overlayLayoutKey, overlayRectContains, sameOverlayClip, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
@@ -91,10 +91,6 @@ const scratchProjected = new Vector3();
 const clipHooked = new WeakSet<AbstractMesh>();
 /** The clip each hooked mesh's last refresh found, to tell the render change journal of a change. */
 const drawnClips = new WeakMap<AbstractMesh, OverlayLayoutRect>();
-
-function sameRect(a: OverlayLayoutRect | undefined, b: OverlayLayoutRect): boolean {
-  return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.turned?.angle === b.turned?.angle;
-}
 
 /** Ends a clip's scissor. */
 export function disableOverlayClipScissor(engine: AbstractEngine): void {
@@ -208,7 +204,7 @@ function setSceneClipOwner(scene: Scene, owner: object, enabled: boolean): void 
     for (const [mesh, detach] of meshes) {
       const clip = mesh.isDisposed() ? null : watchedInheritedClip(mesh, resolved, watched);
       if (clip) {
-        if (!sameRect(drawnClips.get(mesh), clip)) { drawnClips.set(mesh, clip); noteRenderChange(mesh); }
+        if (!sameOverlayClip(drawnClips.get(mesh), clip)) { drawnClips.set(mesh, clip); noteRenderChange(mesh); }
         continue;
       }
       detach();
@@ -303,9 +299,6 @@ const drawsOver = (mesh: AbstractMesh, other: AbstractMesh): boolean => {
   return depth(mesh) < depth(other) || depth(mesh) === depth(other) && overlaySortKey(mesh) > overlaySortKey(other);
 };
 
-/** Whether two entries' clips cut the same: both none, or equal rectangles. */
-const sameClip = (a: OverlayLayoutRect | null | undefined, b: OverlayLayoutRect | null): boolean => a === b || !!a && !!b && sameRect(a, b);
-
 /**
  * Retains layout independently from asynchronous visual replacement: each layer's entries by `overlayLayoutKey`, which
  * a command replaces one by one, so an element that moves costs its own entries and not the layer's.
@@ -333,7 +326,7 @@ export class OverlayLayoutRenderer {
     }
     for (const entry of entries) {
       const key = overlayLayoutKey(entry.actorId, entry.componentId), before = kept.get(key);
-      if (!before || before.slotId !== entry.slotId || !sameClip(before.clip, entry.clip)) clipsChanged = true;
+      if (!before || before.slotId !== entry.slotId || !sameOverlayClip(before.clip, entry.clip)) clipsChanged = true;
       // The latest on a slot comes last, and so holds its mesh wherever two entries still name it (`sync`).
       if (before && before.slotId !== entry.slotId) kept.delete(key);
       kept.set(key, entry);

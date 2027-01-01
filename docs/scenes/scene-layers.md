@@ -391,7 +391,7 @@ The members work as for the scene's own camera; see [Script the camera](../graph
 
 An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. A button that holds a label or other content takes them on its own rectangle; an empty one uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area. A button can also draw a User Interface Material of its own for each state (Normal, Hovered, Pressed, Disabled, Focused), and **Is Enabled** turns it off ([2D Button](../components/2d-button.md#states)).
 
-A finger reaches buttons and form controls on at least 44 points of the screen across, so a smaller one reacts a little outside its rectangle, also where it stands on a panel that blocks taps. A mouse or pen has to be on it. With a mouse, only the left button presses them; the others are left to the game.
+A finger reaches buttons and form controls on at least 44 points of the screen across, so a smaller one reacts a little outside its rectangle, also where it stands on a panel that blocks taps. A tap on a button or form control always goes to that one, and a tap between two goes to the nearer. A mouse or pen has to be on it. With a mouse, only the left button presses them; the others are left to the game.
 
 To keep taps and keys away from the game while a menu is open, or away from the layers during play, use [Set Input Mode](../scripting/class/set-input-mode.md): **Layers Only** gives input to Scene Layers alone, **Scene Only** silences Scene Layer controls (buttons, form controls, scroll boxes, joysticks and focus) while every script keeps its input, and **Scene & Layers** (the start of every Play session) gives it to everything.
 
@@ -401,9 +401,19 @@ To keep taps and keys away from the game while a menu is open, or away from the 
 
 **Project Settings > Focus Navigation** turns the system on or off and sets **Navigation Input** (an Input Axis), **Activate Input** (an Input Action), **Repeat Delay** (0.4 s), **Repeat Interval** (0.1 s) and **Wrap Navigation**. The two repeat times are real seconds, whatever the game's Time Dilation. Without inputs, the arrow keys, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, the D-pad and the left stick move focus, and <kbd>Enter</kbd>, <kbd>Space</kbd> or the bottom face button activates.
 
-While nothing has the focus, <kbd>Enter</kbd>, <kbd>Space</kbd> and the bottom face button do nothing on a layer, so a jump with <kbd>Space</kbd> never clicks a button of the HUD. The first arrow key, D-pad press or stick movement gives the focus: to the element with **Initial Focus**, else to the topmost one. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> only move a focus that is there. To open a menu ready for the keyboard and gamepad, turn **Initial Focus** on for its first element, or call **Set Focus** as you open it. With a **Navigation Input** of your own, its first movement gives the focus.
+While nothing has the focus, none of these keys and buttons does anything on a layer, nor does <kbd>Tab</kbd>: a direction only moves a focus that is there, also with a **Navigation Input** of your own. So a player who walks and jumps under a HUD never clicks a button of it. A direction that is held as a menu opens moves nothing in it until the player lets go and pushes again. An element gets the focus in one of these ways:
 
-<kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through the elements in order, so the game does not receive <kbd>Tab</kbd> while a layer shows an element that can take focus. At any other time you can bind it like any other key.
+- **Initial Focus**, as its layer becomes active, or the **Set Focus** function. Use one of the two for every menu: without it, a keyboard or gamepad cannot reach the menu.
+- A click or tap on the element. It keeps the focus afterwards, so the next <kbd>Space</kbd> or <kbd>Enter</kbd> clicks a HUD button again. To prevent that, turn off **Focus Enabled** on the button, or call **Clear Focus** in its [Event On Click](../scripting/class/event-on-click.md).
+
+In these cases nothing has the focus, so a keyboard or gamepad cannot reach the menu. Call **Set Focus** in each:
+
+- The element with the focus is turned off, hidden or destroyed while its menu stays open. Set the focus on another element.
+- A dialog on a layer above closes. The menu under it gets its focus back only through **Initial Focus**. If you opened the menu with **Set Focus**, call it again as the dialog closes.
+- You show a menu in a layer that already shows something that can take focus, such as a panel in the HUD's layer. **Initial Focus** works only as a layer becomes active. Call **Set Focus** as you show the menu.
+- The element with **Initial Focus** is turned off as its layer becomes active, such as a Continue button without a saved game. No other element gets the focus, and neither does this one when you turn it on later. Set the focus on an element that is on.
+
+<kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move the focus to the next and the previous element in order, so the game does not receive <kbd>Tab</kbd> while something has the focus. At any other time you can bind it like any other key.
 
 Focus stays where it is while the player is in another app or window, or in the Debug Tools: a drag lets go, an open Dropdown list closes and a text edit is confirmed, and the next key goes on from the same element. An element that is hidden or destroyed meanwhile loses the focus.
 

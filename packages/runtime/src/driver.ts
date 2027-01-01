@@ -771,8 +771,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerFocusNavigate(reverse: boolean): void {
-    if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.focusNavigate(reverse);
+    if (this.inputMode.layersTakeInput()) this.overlay.focusNavigate(reverse);
+    else this.overlay.tellFocusHeld();
   }
 
   applyGameView(view: DrawnCameraView): void {

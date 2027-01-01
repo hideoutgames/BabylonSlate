@@ -282,7 +282,7 @@ function sameButText(previous: AssignMeshCommand, next: AssignMeshCommand): bool
 }
 
 /** How an assignment's visual takes pointers (`stampOverlayPick`), which Visibility changes with what it hides. */
-const pickFields = ["hitTest", "hasButton", "buttonComponentId", "notHitTestable", "disabledInButton"] as const;
+const pickFields = ["hitTest", "hasButton", "buttonComponentId", "buttonActorGuid", "notHitTestable", "disabledInButton"] as const;
 const visibilityCarriers: ReadonlySet<string> = new Set(["hidden", "parts", ...pickFields]);
 const partVisibility: ReadonlySet<string> = new Set(["hidden", "pick"]);
 
@@ -863,7 +863,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
     return command;
   };
   const apply = (target: AbstractMesh) => {
-    const { hitTest, hasButton, buttonComponentId, notHitTestable, disabledInButton } = pickOf(target);
+    const { hitTest, hasButton, buttonComponentId, buttonActorGuid, notHitTestable, disabledInButton } = pickOf(target);
     target.metadata = {
       ...(typeof target.metadata === "object" && target.metadata
         ? target.metadata
@@ -872,6 +872,7 @@ export function stampOverlayPick(mesh: Mesh, command: AssignMeshCommand): void {
       overlayActorGuid: command.actorGuid,
       overlayHasButton: hasButton === true,
       overlayButtonComponentId: buttonComponentId,
+      overlayButtonActorGuid: buttonActorGuid,
     };
     const control = uiControl2DMesh(target);
     if (control) {

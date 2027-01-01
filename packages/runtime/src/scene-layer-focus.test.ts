@@ -104,7 +104,7 @@ describe("SceneLayer focus navigation", () => {
     dialogA.component.setVariable("enabled", false);
     dialogB.component.setVariable("enabled", false);
     f.tick();
-    expect(f.navigation.advance()).toBe(mid1.component);
+    expect(f.navigation.setFocus(mid1.component)).toBe(true);
     f.canRunCalls.length = 0;
     f.tick();
     expect(f.canRunCalls).toEqual(["dialog-a", "dialog-b", "mid-1"]);
@@ -176,7 +176,7 @@ describe("SceneLayer focus navigation", () => {
     resume.actor.setVariable("visible", false);
     f.tick();
     expect(f.navigation.getFocused()).toBeNull();
-    expect(f.navigation.hasTargets).toBe(true);
+    expect(f.navigation.hasFocus).toBe(false);
     f.canRunCalls.length = 0;
     f.tick();
     // The menu's one shown control is asked and takes no focus; then the HUD's first settles it.
@@ -190,11 +190,11 @@ describe("SceneLayer focus navigation", () => {
     quit.component.setVariable("focusEnabled", true);
     f.tick();
     expect(quit.component.getVariable("focused")).toBe(false);
-    // The last target gone, the navigation says so.
+    // The last target gone, nothing has the focus.
     for (const id of ["hud-1", "hud-2", "hud-3", "resume", "quit"]) f.world.findActor(id)!.setVariable("visible", false);
     f.tick();
     f.tick();
-    expect(f.navigation.hasTargets).toBe(false);
+    expect(f.navigation.hasFocus).toBe(false);
   });
 
   it("gives a target under the owning layer its first focused value once, when it can first take focus", () => {
@@ -254,24 +254,20 @@ describe("SceneLayer focus navigation", () => {
     expect(f.navigation.getFocused()).toBeNull();
   });
 
-  it("leaves Space, Enter and a gamepad's A to the game while nothing has the focus, and gives it at the first arrow key or stick movement, not at W, A, S or D", () => {
-    const pad = (x: number, button: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: [button] });
-    const reached = (first: RawInputEvent[], rest: RawInputEvent[] = []) => {
-      const f = fixture();
-      const pause = f.add("pause", 0, 0);
-      f.add("map", 3, 0);
-      f.tick();
-      f.tick(first); f.tick(rest);
-      const focused = f.navigation.getFocused();
-      expect(focused === null || focused === pause.component).toBe(true);
-      return [focused !== null, f.events.filter((event) => !event.endsWith("onFocusEnter"))];
-    };
-    for (const press of [tap("Space"), tap("Enter")]) expect(reached(press)).toEqual([false, []]);
-    expect(reached([pad(0, 1)], [pad(0, 0)])).toEqual([false, []]);
-    // The player walks under a HUD, and jumps.
-    expect(reached([key("KeyD", "down")], tap("Space"))).toEqual([false, []]);
-    expect(reached(tap("ArrowRight"))).toEqual([true, []]);
-    expect(reached([pad(1, 0)], [pad(0, 0)])).toEqual([true, []]);
+  it("gives no focus by a direction or Activate while nothing has it: arrow keys, W, A, S, D, D-pad, stick, Space, Enter and A", () => {
+    const pad = (x: number, ...buttons: number[]): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: Array.from({ length: 16 }, (_, index) => buttons.includes(index) ? 1 : 0) });
+    const f = fixture();
+    const pause = f.add("pause", 0, 0);
+    f.add("map", 3, 0);
+    f.tick();
+    for (const code of ["ArrowRight", "ArrowDown", "KeyD", "KeyS", "Space", "Enter"]) { f.tick(tap(code)); f.tick(tap(code)); }
+    // The player walks with the stick under a HUD, and jumps with A.
+    for (const held of [pad(1), pad(1, 0), pad(0, 15), pad(0, 0)]) { f.tick([held]); f.tick([], 5); f.tick([pad(0)]); }
+    expect([f.navigation.getFocused(), f.events]).toEqual([null, []]);
+    // A script gives it: a direction moves it from there.
+    f.navigation.setFocus(pause.actor);
+    f.tick([pad(1)]);
+    expect(f.events).toEqual(["pause-focus:onFocusEnter", "pause-focus:onFocusLeave", "map-focus:onFocusEnter"]);
   });
 
   it("moves a focus that something has with W, A, S and D as with the arrow keys, and activates it", () => {
@@ -285,12 +281,106 @@ describe("SceneLayer focus navigation", () => {
     expect(f.events.at(-1)).toBe("quit-focus:onClick");
   });
 
-  it("gives the first focus at the project's own Navigation Input, whatever moves it", () => {
+  it.each([["a script", false], ["the Initial Focus of a menu that opens", true]])("keeps the focus %s gives while the player walks where it is, until the direction is let go and pushed again", (_name, opens) => {
+    const stick = (x: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: [] });
+    const f = fixture();
+    const first = f.add("first", 0, 0), second = f.add("second", 3, 0);
+    f.tick();
+    f.tick([stick(1)]);
+    for (let step = 0; step < 10; step++) f.tick();
+    let here = first, beside = second;
+    if (opens) {
+      const menu = f.world.createSceneLayer({ assetGuid: "menu", zOrder: 5 });
+      here = f.add("resume", 0, 0, { focusInitial: true }, menu.guid); beside = f.add("quit", 3, 0, {}, menu.guid);
+    } else f.navigation.setFocus(first.actor);
+    for (let step = 0; step < 10; step++) { f.tick(); expect(f.navigation.getFocused()).toBe(here.component); }
+    // The stick turns without coming to rest: still the walk.
+    f.tick([{ ...stick(0), axes: [0, 1] } as RawInputEvent]); f.tick([stick(1)]);
+    expect(f.navigation.getFocused()).toBe(here.component);
+    f.tick([stick(0)]); f.tick([stick(1)]);
+    expect(f.navigation.getFocused()).toBe(beside.component);
+  });
+
+  it("moves at once with a direction pushed after something got the focus, also in the next tick", () => {
+    const f = fixture();
+    const first = f.add("first", 0, 0), second = f.add("second", 3, 0);
+    f.tick();
+    f.navigation.setFocus(first.actor);
+    f.tick([key("ArrowRight", "down")]);
+    expect(f.navigation.getFocused()).toBe(second.component);
+    f.navigation.clearFocus(); f.navigation.setFocus(first.actor);
+    // Held since before: cleared and given anew, the focus stays.
+    for (let step = 0; step < 10; step++) f.tick();
+    expect(f.navigation.getFocused()).toBe(first.component);
+  });
+
+  it("reads no more of a HUD while the player walks or jumps under it than on an idle tick", () => {
+    const f = fixture();
+    f.add("one", 0, 0); f.add("two", 3, 0); f.add("three", 6, 0);
+    f.tick(); f.tick();
+    f.canRunCalls.length = 0; f.tick();
+    const idle = f.canRunCalls.length;
+    for (const events of [[key("KeyD", "down")], [], tap("Space")]) {
+      f.canRunCalls.length = 0; f.tick(events);
+      expect(f.canRunCalls.length).toBe(idle);
+    }
+  });
+
+  it("gives the Initial Focus only as its layer comes to own navigation, and only to an element that can take it then", () => {
+    const f = fixture();
+    const focused = () => f.navigation.getFocused()?.guid ?? null;
+    // A menu that used Set Focus has none once the dialog over it is gone; one with Initial Focus gets it again.
+    const play = f.add("play", 0, 0);
+    f.tick();
+    f.navigation.setFocus(play.actor);
+    const dialog = f.world.createSceneLayer({ assetGuid: "dialog", zOrder: 5 }), ok = f.add("ok", 0, 0, { focusInitial: true }, dialog.guid);
+    f.tick();
+    expect(focused()).toBe("ok-focus");
+    ok.actor.setVariable("visible", false);
+    f.tick();
+    expect(focused()).toBeNull();
+    // Shown in a layer that owns navigation already.
+    const panel = f.add("panel", 3, 0, { focusInitial: true });
+    f.tick();
+    expect(focused()).toBeNull();
+    ok.actor.setVariable("visible", true); f.tick(); ok.actor.setVariable("visible", false); f.tick();
+    expect(focused()).toBe("panel-focus");
+    // Off as its layer becomes active, and on later.
+    const title = f.world.createSceneLayer({ assetGuid: "title", zOrder: 9 }), resume = f.add("continue", 0, 0, { focusInitial: true, enabled: false }, title.guid);
+    f.add("new-game", 3, 0, {}, title.guid);
+    f.tick();
+    expect(focused()).toBeNull();
+    resume.component.setVariable("enabled", true);
+    f.tick();
+    expect([focused(), panel.component.getVariable("focused")]).toEqual([null, false]);
+  });
+
+  it("gives no focus by Tab while nothing has it, and steps through the elements in order once something does", () => {
+    const f = fixture();
+    const [first, second, third] = ["first", "second", "third"].map((id, index) => f.add(id, index * 3, 0));
+    f.tick();
+    for (const reverse of [false, true]) expect([f.navigation.advance(reverse), f.navigation.hasFocus]).toEqual([null, false]);
+    expect(f.events).toEqual([]);
+    // Nor does a Tab before a menu's first tick take its Initial Focus from it.
+    const menu = f.world.createSceneLayer({ assetGuid: "menu", zOrder: 5 }), resume = f.add("resume", 0, 0, { focusInitial: true }, menu.guid);
+    expect(f.navigation.advance()).toBeNull();
+    f.tick();
+    expect(f.navigation.getFocused()).toBe(resume.component);
+    resume.actor.setVariable("visible", false);
+    f.navigation.setFocus(second!.actor);
+    expect(f.navigation.hasFocus).toBe(true);
+    expect([f.navigation.advance(), f.navigation.advance(true), f.navigation.advance(true)]).toEqual([third!.component, second!.component, first!.component]);
+  });
+
+  it("gives no focus by the project's own Navigation Input either, which moves one that is there", () => {
     const f = fixture({ navigationInputGuid: "nav" }, { actions: [], axes: [{ name: "nav", kind: "2d", bindings: [{ device: "key", code: "KeyD", component: "x", digitalValue: 1 }] }] });
-    const pause = f.add("pause", 0, 0);
+    const pause = f.add("pause", 0, 0), map = f.add("map", 3, 0);
     f.tick();
     f.tick(tap("KeyD"));
-    expect(f.navigation.getFocused()).toBe(pause.component);
+    expect(f.navigation.getFocused()).toBeNull();
+    f.navigation.setFocus(pause.actor);
+    f.tick(tap("KeyD"));
+    expect(f.navigation.getFocused()).toBe(map.component);
   });
 
   it("keeps the focus where an On Press End handler asks for it, over the move that ended the press", () => {
@@ -449,16 +539,20 @@ describe("SceneLayer focus navigation", () => {
     f.add("disabled", 2, 0, { enabled: false }, modal.guid);
     const last = f.add("last", 3, 0, {}, modal.guid);
     f.notReady.add(modal.guid);
+    f.navigation.setFocus(background.component);
     expect(f.navigation.advance()).toBe(background.component);
     f.notReady.delete(modal.guid);
-    expect(f.navigation.advance()).toBe(first.component);
+    // The modal layer owns navigation now, so the one behind it loses the focus, and Tab gives none.
+    expect(f.navigation.advance()).toBeNull();
+    f.navigation.setFocus(first.component);
     expect(f.navigation.advance()).toBe(last.component);
     expect(f.navigation.advance()).toBe(last.component);
     expect(f.navigation.advance(true)).toBe(first.component);
     f.navigation.clearFocus();
-    expect(f.navigation.advance(true)).toBe(last.component);
+    expect(f.navigation.advance(true)).toBeNull();
     const wrapped = fixture({ wrap: true });
     const a = wrapped.add("a", 0, 0), b = wrapped.add("b", 1, 0);
+    wrapped.navigation.setFocus(a.component);
     expect(wrapped.navigation.advance(true)).toBe(b.component);
     expect(wrapped.navigation.advance()).toBe(a.component);
   });

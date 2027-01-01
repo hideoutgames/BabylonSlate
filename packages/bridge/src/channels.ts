@@ -951,6 +951,8 @@ export type CommandMessage =
       hasButton?: boolean;
       /** Prefab / live guid of the sole `2DButtonComponent` when there is one. */
       buttonComponentId?: string;
+      /** The actor that button is clicked on, where it is not this one: a parent whose button holds this actor, which is off. */
+      buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
       /** It is a form control or joystick with Enabled off in a 2D Button, which takes the pointer in its place. */
@@ -1013,7 +1015,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; notHitTestable?: true; disabledInButton?: true };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
@@ -1311,8 +1313,8 @@ export type CommandMessage =
    * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
    */
   | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
-  /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
-  | { type: "sceneLayerFocusTargets"; available: boolean }
+  /** Whether something on a Scene Layer has the focus, so the host knows whose Tab is: on a change, and as the answer to each `sceneLayerFocusNavigate`; false until then. */
+  | { type: "sceneLayerFocusHeld"; held: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */

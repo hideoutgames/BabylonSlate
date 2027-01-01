@@ -660,6 +660,20 @@ describe("SceneLayer clip draw hooks", () => {
     expect([overlayClipAllowsPoint(glyph, 2.5, 2.5), overlayClipAllowsPoint(glyph, 2.5, 2.5, true), overlayClipAllowsPoint(glyph, 1, 1, true)]).toEqual([true, false, true]);
   });
 
+  it.each(modes)("notes a turned clip's change where the upright rectangle around it stays (%s)", (mode) => {
+    const { scene, glyph, apply, frame } = clippedPanel(mode);
+    const side = 6 * Math.SQRT1_2, turned = (width: number, height: number) => ({ x: 0, y: 0, width: side, height: side, turned: { x: 0, y: 0, width, height, angle: Math.PI / 4 } });
+    apply(turned(4, 2)); frame();
+    const reader = openRenderChangeReader(scene), noted = () => { const names: string[] = []; reader.drain((node) => { names.push(node.name); }); return names.includes(glyph.name); };
+    noted();
+    apply(turned(4, 2)); frame();
+    expect(noted()).toBe(false);
+    apply(turned(2, 4)); frame();
+    expect(noted()).toBe(true);
+    expect(overlayDrawClip(glyph)?.turned).toMatchObject({ width: 2, height: 4 });
+    reader.dispose();
+  });
+
   it.each(modes)("does not walk the scene's meshes on frames where nothing changed (%s)", async (mode) => {
     const { scene, apply, frame, drawn, glyph } = clippedPanel(mode);
     apply(rect);

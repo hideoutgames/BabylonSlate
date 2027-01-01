@@ -1,7 +1,7 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { afterEach, expect, vi } from "vitest";
 import { isPlayEngineCommandType, snapshotFloatCount, type CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime, runtimePort, viewToRuntimeCallbacks, type RuntimeDriver, type ViewControl } from "@haptic/runtime";
 import { createEngine } from "../editor-engine";
 import { adaptNullEngineFrameGraph } from "../framegraph-test-fixtures";
@@ -26,11 +26,11 @@ export function layerPart(id: string, classId: string, properties: Record<string
 
 /**
  * A game and its Play view as a worker joins them: what the view tells the game waits until `deliver`, and what the game
- * says in return reaches the view then. The layer holds one actor of `components`; `source` is its Class's script, whose
+ * says in return reaches the view then. The layer holds one actor of `components`, "form", and `others`; `source` is its Class's script, whose
  * functions `run` calls and `handlers` bind to events. With `atOnce` the game runs in the page, as where no worker can,
  * and answers within the view's own call.
  */
-export async function layerGame(components: SerializedComponent[], source: string, { handlers = [], atOnce = false }: { handlers?: readonly LayerGameHandler[]; atOnce?: boolean } = {}) {
+export async function layerGame(components: SerializedComponent[], source: string, { handlers = [], atOnce = false, others = [] }: { handlers?: readonly LayerGameHandler[]; atOnce?: boolean; others?: readonly SerializedActor[] } = {}) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: SIZE, renderHeight: SIZE, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 4 }));
   mockCubeTextureIO(engine);
@@ -50,7 +50,7 @@ export async function layerGame(components: SerializedComponent[], source: strin
   const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send }) });
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: SIZE, height: SIZE } };
-  layer.actors = [createActor("form", "Form", { classId: "Form", components })];
+  layer.actors = [createActor("form", "Form", { classId: "Form", components }), ...others];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { form: layer },
     onCommand: (command: CommandMessage) => {
       // No loading screen: the layer is in the picture as soon as it exists.
@@ -97,6 +97,8 @@ export async function layerGame(components: SerializedComponent[], source: strin
   return {
     actor: form, runtime, handle, frame, tick, deliver, component, visual, pointer, editor, type,
     tap: (y: number) => { pointer("pointerdown", 0, y); pointer("pointerup", 0, y); },
+    press: (y: number) => pointer("pointerdown", 0, y),
+    lift: (y: number) => pointer("pointerup", 0, y),
     wheel: (x: number, y: number, deltaY: number) => canvas.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true, bubbles: true }),
       { clientX: SIZE / 2 + x, clientY: SIZE / 2 - y, deltaX: 0, deltaY, deltaMode: 0 })),
     /** A key goes down, or repeats while it is held, on what has the page's focus; a text field takes the character it types. */

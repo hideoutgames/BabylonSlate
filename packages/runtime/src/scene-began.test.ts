@@ -131,11 +131,16 @@ describe("focus navigation before a Scene's game has begun", () => {
     const focused = () => runtime.getWorld().getActors().flatMap((actor) => actor.components).find((component) => component.getVariable("focused") === true)?.owner?.guid.split(":").pop();
     const began = () => commands.some((command) => command.type === "sceneBegan");
     const present = () => { const realized = commands.find((command) => command.type === "sceneRealized")!; runtime.notifySceneModelsReady(realized.sceneAssetGuid, realized.sceneLoadId); };
-    return { runtime, run, focused, clicks, began, present };
+    /** A press on a button, slid off it before it is over: it clicks nothing and leaves the focus there. */
+    const press = (id: string) => {
+      const actor = runtime.getWorld().getActors().find((entry) => entry.guid.endsWith(`:${id}`))!;
+      for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: actor.sceneLayerId!, actorGuid: actor.guid, componentId: `${id}-button`, event });
+    };
+    return { runtime, run, press, focused, clicks, began, present };
   }
 
   it.each([["the keyboard", key("Enter"), key("ArrowRight")], ["a gamepad", pad(0), pad(15)]] as const)("leaves the Scene's own buttons to nobody until then, with %s", async (_name, activate, right) => {
-    const { runtime, run, focused, clicks, began, present } = await hud();
+    const { runtime, run, press, focused, clicks, began, present } = await hud();
     try {
       // The HUD has loaded and the world has not; then the game's first tick, which the frame that shows both follows.
       for (const events of [activate, right]) { run([...events]); expect(focused()).toBeUndefined(); }
@@ -145,8 +150,8 @@ describe("focus navigation before a Scene's game has begun", () => {
       expect(began()).toBe(false);
       run([...activate]);
       expect({ clicks: [...clicks], focused: focused(), began: began() }).toEqual({ clicks: [], focused: undefined, began: true });
-      // From here a direction gives the first button the focus, and Activate clicks the one that has it.
-      run([...right]);
+      // From here a press gives a button the focus, Activate clicks the one that has it, and a direction moves it.
+      press("left");
       run([...activate]);
       expect({ clicks: [...clicks], focused: focused() }).toEqual({ clicks: ["left"], focused: "left" });
       run([...right]);
@@ -155,9 +160,9 @@ describe("focus navigation before a Scene's game has begun", () => {
   });
 
   it("goes to a loading screen's button meanwhile", async () => {
-    const { runtime, run, focused, clicks } = await hud({ loadingScreen: true });
+    const { runtime, run, press, focused, clicks } = await hud({ loadingScreen: true });
     try {
-      run(key("ArrowRight"));
+      press("skip");
       run(key("Enter"));
       expect({ clicks, focused: focused() }).toEqual({ clicks: ["skip"], focused: "skip" });
     } finally { runtime.stop(); }

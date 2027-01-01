@@ -62,8 +62,8 @@ export class UIControls2DInput {
   private synchronizingFocus = false;
   /** Rows the wheel has turned of an open list, less than one. */
   private listWheel = 0;
-  /** Whether focus navigation has anything to move to, as the simulation last said (`sceneLayerFocusTargets`). */
-  focusTargets = false;
+  /** Whether something on a layer has the focus, a 2D Button included, as the simulation last said (`sceneLayerFocusHeld`). */
+  focusHeld = false;
   private readonly layers: () => readonly SceneLayerView[];
   private readonly size: () => { width: number; height: number };
   private readonly emit: (event: SceneLayerControlEvent) => void;
@@ -365,8 +365,10 @@ export class UIControls2DInput {
     if (option !== null) { this.expand(capture, false); this.change(capture, option); this.commit(capture); } else if (inside) {
       if (visual.classId === "2DCheckboxComponent" || visual.classId === "2DToggleComponent" || visual.classId === "2DRadioButtonComponent") {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
-      } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
-      else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
+      } else if (visual.classId === "2DDropdownComponent") {
+        // The focus may have left it since the finger went down (`refuseFocus`): only the focused control's list closes again.
+        this.expand(capture, !visual.expanded && this.focused?.visual === visual);
+      } else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
         this.change(capture, stepUIControl2DValue(p.value, local.y >= 0 ? 1 : -1, p, p.step || 1)); this.commit(capture);
       }
     }
@@ -462,8 +464,7 @@ export class UIControls2DInput {
   endEditing(mesh: Mesh): void {
     if (this.focused?.visual.mesh !== mesh) return;
     this.pendingEdit = null;
-    if (!this.editor) return;
-    this.closeEditor("commit"); this.focusCanvas();
+    this.closeEditor("commit");
   }
 
   /** The keys go to the canvas after an edit, but for one that a game in the page began anew within the call. */
@@ -527,8 +528,8 @@ export class UIControls2DInput {
   keyDown(event: Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault" | "stopPropagation"> & { readonly repeat?: boolean }): boolean {
     if (event.key === "Tab") {
       if (!this.navigate) return false;
-      if ((!this.holdsFocus && !this.editor && !this.focusTargets) || this.layers().some(layer => !this.shown(layer.layerId))) {
-        // Nothing takes focus, or the simulation could give it to a control that is not in the picture yet, so Tab is a
+      if ((!this.holdsFocus && !this.editor && !this.focusHeld) || this.layers().some(layer => !this.shown(layer.layerId))) {
+        // Nothing has the focus, or the simulation could give it to a control that is not in the picture yet, so Tab is a
         // key of the game like any other. The page must still not move its focus off the canvas.
         event.preventDefault();
         return false;
@@ -541,6 +542,8 @@ export class UIControls2DInput {
       // withholding local edits until its authoritative focus response arrives.
       this.focused = null; this.holdsFocus = false;
       this.canvas?.focus({ preventScroll: true });
+      // Until the answer says otherwise (`sceneLayerFocusHeld`): a second Tab on its heels steps on.
+      this.focusHeld = true;
       this.navigate(event.shiftKey);
     } else {
       const target = this.focused;
@@ -625,8 +628,8 @@ export class UIControls2DInput {
       // Held since before, as the key that opened the field or a composition it confirmed: it types and submits nothing
       // until it is pressed again. A held Tab still goes from field to field.
       else if (!pressed.has(key) && event.key !== "Tab") { event.preventDefault(); return; }
-      if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); this.focusCanvas(); }
-      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); this.focusCanvas(); }
+      if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); }
+      else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); }
       else if (event.key === "Tab") this.keyDown(event);
     });
     input.addEventListener("blur", (event) => {
@@ -662,10 +665,14 @@ export class UIControls2DInput {
   /** Whether the player typed a number, also one an input method still composes. */
   private typedNumber(editor: HTMLInputElement): boolean { return this.numberTyped || editor.value !== this.editorText; }
 
-  /** Ends the edit: `commit` gives the simulation what was typed, `restore` what the field held before; `keep` says nothing more. */
+  /**
+   * Ends the edit: `commit` gives the simulation what was typed, `restore` what the field held before; `keep` says nothing
+   * more. Where the field had the page's focus, the keys go to the canvas again.
+   */
   private closeEditor(end: "commit" | "restore" | "keep"): void {
     const input = this.editor; const target = this.focused;
     if (!input) return;
+    const typing = input.ownerDocument.activeElement === input;
     const overruled = this.overruled;
     this.editor = null; this.composing = this.overruled = false;
     this.removeSelectionListener?.(); this.removeSelectionListener = null;
@@ -685,6 +692,7 @@ export class UIControls2DInput {
         if (end === "commit") this.commit(target);
       }
     }
+    if (typing) this.focusCanvas();
   }
 
   /** Confirms the edit as the player goes elsewhere, and ends one that a game in the page began again as it heard the text. */
@@ -695,7 +703,7 @@ export class UIControls2DInput {
     for (const [id, target] of this.captures) if (!this.usable(target)) this.release(id, true);
     if (this.focused && !this.live(this.focused)) this.focus(null);
     // A Read Only field has no editor. What was typed since the simulation made it one is not taken.
-    if (this.editor && this.focused?.visual.properties.readOnly) { this.closeEditor("keep"); this.focusCanvas(); }
+    if (this.editor && this.focused?.visual.properties.readOnly) this.closeEditor("keep");
     if (this.focused && this.pendingEdit && this.shown(this.focused.layer.layerId)) this.syncEditing(this.focused, this.pendingEdit);
   }
 

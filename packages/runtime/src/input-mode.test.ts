@@ -159,7 +159,11 @@ async function play() {
     runtime.invokeScriptEvent("Probe", "Axes", runtime.getWorld().findActor("player-probe")!);
     runtime.invokeScriptEvent("Probe", "Axes", menuActor);
   };
-  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, probe, axes };
+  /** A press on the menu's button that slides off it: it clicks nothing and leaves the focus there. */
+  const press = () => {
+    for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: menuActor.guid, componentId: "button", event });
+  };
+  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, press, probe, axes };
 }
 
 const space = (phase: "down" | "up") => ({ kind: "key", code: "Space", phase });
@@ -255,8 +259,7 @@ describe("Set Input Mode", () => {
     const run = await play();
     try {
       run.step();
-      // Focus navigation's first direction gives the button focus; a pointer press and hover hold it down.
-      run.step({ kind: "key", code: "ArrowDown", phase: "down" }, { kind: "key", code: "ArrowDown", phase: "up" });
+      // The button has the Initial Focus; a pointer press and hover hold it down.
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onMouseEnter" });
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onPressStart" });
       run.step();
@@ -268,8 +271,10 @@ describe("Set Input Mode", () => {
       // The button loses its focus, press and hover; the layer's script still holds Jump.
       expect(run.lines()).toEqual([]);
       expect([run.button.getVariable("focused"), run.button.getVariable("hovered"), run.button.getVariable("pressed")]).toEqual([false, false, false]);
-      // Nothing gives the controls input back while Scene Only lasts: navigation or pointer events.
-      run.step({ kind: "key", code: "ArrowDown", phase: "down" }, { kind: "key", code: "ArrowDown", phase: "up" });
+      // Nothing gives the controls input back while Scene Only lasts: navigation or pointer events. A Tab is still answered.
+      const heard = run.commands.length;
+      run.runtime.applySceneLayerFocusNavigate(false);
+      expect(run.commands.slice(heard)).toEqual([{ type: "sceneLayerFocusHeld", held: false }]);
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onPressStart" });
       run.step(space("up"));
       run.step(space("down"));
@@ -277,19 +282,16 @@ describe("Set Input Mode", () => {
       expect(run.lines()).toEqual(["scene:released", "layer:released", "scene:started", "layer:started"]);
       run.poll();
       expect(run.lines()).toEqual(["scene-poll:true", "layer-poll:true"]);
-      // A direction held when Scene Only ends does not navigate until it is pressed again.
-      const arrow = (phase: "down" | "up") => ({ kind: "key", code: "ArrowDown", phase });
-      run.step(arrow("down"));
+      // Space, Activate's default, is held as Scene Only ends: it presses nothing until it is pressed again.
       run.call("Both");
       run.step();
+      expect(run.button.getVariable("focused")).toBe(false);
+      run.press();
       run.step();
-      expect(run.button.getVariable("focused")).toBe(false);
-      // Space, Activate's default, is still held too: both must be released.
-      run.step(arrow("up"));
-      expect(run.button.getVariable("focused")).toBe(false);
+      expect([run.button.getVariable("focused"), run.button.getVariable("pressed")]).toEqual([true, false]);
       run.step(space("up"));
-      run.step(arrow("down"), arrow("up"));
-      expect(run.button.getVariable("focused")).toBe(true);
+      run.step(space("down"));
+      expect(run.button.getVariable("pressed")).toBe(true);
     } finally {
       run.runtime.stop();
     }
@@ -513,8 +515,8 @@ describe("Set Input Mode", () => {
       run.step(enter("down"));
       expect(state()).toEqual([false, false, false]);
       run.step(enter("up"));
-      // Tab gives it: a fresh Enter presses the first button at once, though Up is still held.
-      run.runtime.applySceneLayerFocusNavigate(false);
+      // A press gives it: a fresh Enter presses that button at once, though Up is still held.
+      run.press();
       run.step(enter("down"));
       expect(state()).toEqual([true, true, false]);
       run.step(enter("up"));
