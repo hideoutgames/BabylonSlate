@@ -9,6 +9,7 @@ import { CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, type Formula
 import { compileMaterialPlan } from "./material-compiler";
 import { setMeshFileMatrix } from "./mesh-file-axes";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
+import { createBumpOffset, createSpaceTransform } from "./space-transform-blocks";
 
 const dispose: Array<() => void> = [];
 afterEach(() => { while (dispose.length) dispose.pop()!(); });
@@ -137,6 +138,13 @@ describe("nodes of one formula", () => {
         expect([vertex.includes("componentAxes"), fragment.includes("componentAxes")], `${source} to ${destination}`).toEqual([local, false]);
       }
     });
+
+  it("says which of the surface and the camera a Material lacks for a change of space", () => {
+    const build = (source: string, destination: string) => () => createSpaceTransform("turn", { type: "space.transformVector", properties: { source, destination } }, {}, () => ({ rows: [], blocks: [] }));
+    expect(build("world", "view")).toThrow("no camera");
+    expect(build("tangent", "world")).toThrow("no surface");
+    expect(() => createBumpOffset("bump", {}, () => ({ rows: [] }))).toThrow("no surface");
+  });
 
   it("reads the drawn mesh once, however many nodes of a Material ask for its own space", async () => {
     const material = await compile("space.transformPosition", "surface", "out", "value", true, {}, { source: "world", destination: "local" });

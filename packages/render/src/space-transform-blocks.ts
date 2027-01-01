@@ -98,7 +98,7 @@ export function createSpaceTransform(
     blocks.push(...component.blocks);
     component.rows.forEach((row, index) => wired.push([`row${index}`, Types.Vector4, row]));
   }
-  if (used.has("view")) wired.push(["view", Types.Matrix, need(sources.view)]);
+  if (used.has("view")) wired.push(["view", Types.Matrix, need(sources.view, "camera")]);
   if (places && used.has("world") && sources.worldOrigin) wired.push(["origin", Types.Vector3, sources.worldOrigin]);
 
   const pins = ["value", ...wired.map(([pin]) => pin)];
@@ -122,7 +122,7 @@ export function createBumpOffset(
   const block = new FormulaBlock(name, { uv: Types.Vector2, height: Types.Float, heightRatio: Types.Float, referencePlane: Types.Float, view: Types.Vector3, u: Types.Vector3, top: Types.Vector3 }, Types.Vector2,
     // V grows away from the image's top.
     (uv, height, ratio, plane, view, along, up) => `${uv} + vec2(dot(${view}, ${along}), -dot(${view}, ${up})) * (${ratio} * (${height} - ${plane}))`);
-  need(sources.viewDirection).connectTo(block.getInputByName("view")!);
+  need(sources.viewDirection, "camera").connectTo(block.getInputByName("view")!);
   u!.connectTo(block.getInputByName("u")!);
   top!.connectTo(block.getInputByName("top")!);
   return { block, blocks: [...blocks, block] };
@@ -158,8 +158,8 @@ const placeTo: Record<MaterialSpace, (v: string, at: Names) => string> = {
   view: (v, at) => `(${at.view} * vec4(${v}, 1.0)).xyz`,
 };
 
-function need(point: NodeMaterialConnectionPoint | undefined): NodeMaterialConnectionPoint {
-  if (!point) throw new Error("This Material has no surface or camera to go by");
+function need(point: NodeMaterialConnectionPoint | undefined, what: "surface" | "camera" = "surface"): NodeMaterialConnectionPoint {
+  if (!point) throw new Error(`This Material has no ${what} to go by`);
   return point;
 }
 
