@@ -220,7 +220,7 @@ export function ensureCallParentForEvent(
             eventType: options.eventType,
             eventName:
               options.eventType === "flow.event.custom"
-                ? formatEventMemberName(options.eventName ?? "Event")
+                ? options.eventName ?? "Event"
                 : formatEventMemberName(
                     NATIVE_EVENT_TITLES[options.eventType] ?? options.eventType,
                   ),
