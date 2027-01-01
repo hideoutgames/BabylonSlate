@@ -9,10 +9,11 @@ import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import type { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { Scene } from "@babylonjs/core/scene";
-import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
+import { availableManagedRenderBytes, beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { readsSceneColor, sceneHasColorMaterials } from "./material-scene-color";
 import type { TargetArea } from "./draw-area";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
+import { describeShortfalls } from "./render-target-shortfall";
 import { registerTargetSceneColor, type TargetSceneColorEntry } from "./water-scene-copy";
 
 /*
@@ -50,8 +51,8 @@ class TargetSceneColor {
   private readonly renderer: ObjectRenderer;
   private readonly entry: TargetSceneColorEntry;
   private copy: Copy | null = null;
-  /** The ledger refused a copy of this many bytes: asked again only for another size. */
-  private refused = 0;
+  /** The ledger has refused the copy since it was last had, which the console was told. */
+  private refused = false;
   private taken = false;
 
   constructor(target: RenderTargetTexture, picture: TargetPicture) {
@@ -77,7 +78,6 @@ class TargetSceneColor {
   /** Frees the copy's storage; the next pass that shows a reader makes it again. */
   release(): void {
     const copy = this.copy;
-    this.refused = 0;
     if (!copy) return;
     this.copy = null;
     this.entry.texture._texture = null;
@@ -106,29 +106,30 @@ class TargetSceneColor {
     entry.own.encoded = !this.scene.imageProcessingConfiguration.applyByPostProcess;
     entry.own.openAlpha = this.picture.openAlpha;
     // Only what the pass draws is a picture of the scene: a bent read past it repeats its edge, as past a screen's.
-    const x = part?.x ?? 0, y = part?.y ?? 0;
+    const x = part?.x ?? 0, y = part?.y ?? 0, across = part?.width ?? width, up = part?.height ?? height;
     entry.own.within[0] = (x + 0.5) / width;
     entry.own.within[1] = (y + 0.5) / height;
-    entry.own.within[2] = (x + (part?.width ?? width) - 0.5) / width;
-    entry.own.within[3] = (y + (part?.height ?? height) - 0.5) / height;
+    entry.own.within[2] = (x + across - 0.5) / width;
+    entry.own.within[3] = (y + up - 0.5) / height;
     const gl = engine._gl;
-    if (!gl) return;
+    if (!gl || across <= 0 || up <= 0) return;
     engine._bindTextureDirectly(gl.TEXTURE_2D, this.copy!.target.texture, true);
-    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, x, y, x, y, across, up);
   }
 
-  /** Whether the copy has storage like the target's, made now when it has not. */
+  /** Whether the copy has storage like the target's, made now when it has not. Every draw that needs it asks: memory frees up. */
   private fits(width: number, height: number, type: number, format: number): boolean {
     const held = this.copy;
     if (held && held.width === width && held.height === height && held.type === type && held.format === format) return true;
     const bytes = renderTargetAllocationBytes({ width, height, format, type });
-    if (!held && this.refused === bytes) return false;
     this.release();
     const engine = this.scene.getEngine(), lease = beginManagedRenderAllocation(engine, bytes);
     if (!lease) {
-      this.refused = bytes;
+      if (!this.refused) console.warn(`[render] ${describeShortfalls([{ features: ["sceneColor"], bytes, free: availableManagedRenderBytes(engine) }], this.target.name)}`);
+      this.refused = true;
       return false;
     }
+    this.refused = false;
     let target: RenderTargetWrapper | undefined;
     try {
       target = engine.createRenderTargetTexture({ width, height }, {
