@@ -54,3 +54,25 @@ test("Rename refuses a folder name that differs from another folder's only by le
   await expect(page.getByTestId("content-folder-assets/Stones")).toBeVisible();
   await expect(page.getByTestId("content-folder-assets/Textures")).toBeVisible();
 });
+
+test("a click on Create behind Choose Location closes the picker alone, and the next one creates the asset", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openMinimalTestProject(page);
+  await openContentBrowser(page);
+  await page.getByTestId("content-browser-new-asset").click();
+  await page.getByTestId("new-asset-type-menu-query").fill("Enum");
+  await page.getByTestId("search-item-Enum").first().click();
+  await page.getByTestId("new-asset-name").fill("Kinds");
+  const create = (await page.getByTestId("content-browser-new-asset-create").boundingBox())!, at = [create.x + create.width / 2, create.y + create.height / 2] as const;
+  await page.getByTestId("new-asset-location").click();
+  const picker = page.getByTestId("new-asset-location-picker");
+  await expect(picker).toBeVisible();
+  await page.mouse.click(...at);
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByTestId("content-browser-new-asset-dialog")).toBeVisible();
+  await expect(page.getByTestId("new-asset-name")).toHaveValue("Kinds");
+  await page.mouse.click(...at);
+  await expect(page.getByTestId("content-browser-new-asset-dialog")).toHaveCount(0);
+  await expect(page.locator('[data-asset-path="assets/Kinds.hasset"]').first()).toBeAttached();
+});
