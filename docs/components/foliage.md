@@ -46,6 +46,7 @@ In **Foliage Settings**:
 
 - World scenes only.
 - A Foliage component holds up to 20,000 instances. Paint more strokes for more.
+- Foliage has no collision: characters and physics bodies pass through it. For a tree that stops them, place a [Mesh](mesh.md).
 - In Play, foliage fades out and stops drawing past **Cull Distance**, and stops casting shadows past **Shadow Distance**. This device's **LOD Distance Scale** (**Engine Settings > Scalability**) multiplies all three distances. Distances count from the area of foliage nearest the camera, so nearby instances share one decision.
 - The editor viewport always shows all foliage, however far the camera, so you can select and erase every stroke.
 - Foliage switches to the Model's simpler levels as it gets smaller on screen when this device's **Auto LOD** and the Model's own are on, whatever its **Cull Distance**. Nearby instances switch together, when the largest of them is small enough ([Automatic LOD](../graphics/models.md#automatic-lod)).
