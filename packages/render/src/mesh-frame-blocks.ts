@@ -6,6 +6,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { drawBatchMember, type DrawBatchShared } from "./draw-batch-world-block";
 import { meshComponentBounds } from "./mesh-component-bounds";
 import { meshFileAxes, meshFileMatrix } from "./mesh-file-axes";
 import { surfaceFrontFacing } from "./surface-facing";
@@ -73,7 +74,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
   get extent() { return this._outputs[9]!; }
   get radius() { return this._outputs[10]!; }
   override getClassName(): string { return "MeshAxesBlock"; }
-  override bind(effect: Effect, _material: NodeMaterial, mesh?: AbstractMesh): void {
+  override bind(effect: Effect, _material: NodeMaterial, drawn?: AbstractMesh): void {
+    const mesh = drawn && drawBatchMember(drawn);
     if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
     if (this.fileUniform) effect.setMatrix(this.fileUniform, mesh ? meshFileMatrix(mesh) : Matrix.IdentityReadOnly);
     if (!mesh || !(this.sphereUniform || this.extentUniform)) return;
@@ -81,6 +83,15 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     if (this.sphereUniform) effect.setFloat4(this.sphereUniform, center.x, center.y, center.z, this.radius.hasEndpoints ? bounds.radius : 0);
     if (this.extentUniform) effect.setFloat3(this.extentUniform, extent.x, extent.y, extent.z);
   }
+  /** Every number `bind` sets of `mesh`: meshes that have the same may share a draw (`markDrawBatchMaterial`). */
+  readonly shared: DrawBatchShared = (mesh, put) => {
+    if (this.axesUniform) for (const value of meshFileAxes(mesh).asArray()) put(value);
+    if (this.fileUniform) for (const value of meshFileMatrix(mesh).asArray()) put(value);
+    if (!(this.sphereUniform || this.extentUniform)) return;
+    const bounds = meshComponentBounds(mesh), { center, extent } = bounds;
+    if (this.sphereUniform) { put(center.x); put(center.y); put(center.z); if (this.radius.hasEndpoints) put(bounds.radius); }
+    if (this.extentUniform) { put(extent.x); put(extent.y); put(extent.z); }
+  };
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     const uniform = (name: string, type = Types.Matrix) => {

@@ -415,7 +415,7 @@ function operationBlockName(id: string): string {
  * Blocks whose bound values a draw batch reproduces (`overlay-draw-batcher.ts`): the Scene's or the Material's own
  * (textures, image processing, fog, the environment), per-mesh ones a batch carries with its vertices (the overlay
  * style, a text glyph's rectangles, colour and visibility) or requires its members to share (the lighting's Receive
- * Shadows, a text's atlas, mode and outline), and per-mesh ones of meshes that never
+ * Shadows, a text's atlas, mode and outline, what its file and size say of the object drawn), and per-mesh ones of meshes that never
  * batch (bones, morphs, a lattice) or of a pass that draws no batch (a fragment output's geometry terms; its
  * logarithmic depth is the Scene's). The screen size (Screen Size, Screen UV, User Interface Input) is the render
  * target's, which every member of a batch draws into, and a Scene Layer Multiply's layer kind is the Scene's, which every
@@ -429,7 +429,7 @@ function bindsAsABatchDoes(block: NodeMaterialBlock): boolean {
   batchBindings ??= [
     BonesBlock, MorphTargetsBlock, LatticeDeformerBlock, OverlayStyleBlock, FragmentOutputBlock, HapticLightingBlock,
     ImageProcessingBlock, TextureBlock, ImageSourceBlock, SceneFogBlock, EnvironmentSampleBlock, TextMaterialBlock,
-    ScreenSizeBlock, LayerMultiplyBlock, MaterialRecordReadBlock,
+    ScreenSizeBlock, LayerMultiplyBlock, MaterialRecordReadBlock, MeshAxesBlock,
   ];
   return block.bind === NodeMaterialBlock.prototype.bind || batchBindings.some((known) => block instanceof known);
 }
@@ -1309,12 +1309,12 @@ export function compileMaterialPlan(
     plan.outputFlags.identityWorldPositionOffset;
   const batches = bounded && (options.overlay || plan.domain === "text" || plan.domain === "ui") && created.every(bindsAsABatchDoes);
   // A Scene Layer Material with the stock vertex stage draws every mesh the same but for its world matrix, its overlay
-  // style and Receive Shadows, so its draws may batch, provided nothing else it binds can depend on the mesh. A text's
+  // style, Receive Shadows and what it reads of the object (`MeshAxesBlock`), so its draws may batch, provided nothing else it binds can depend on the mesh. A text's
   // Material binds each glyph's own rectangles, colour and visibility, which a batch of glyphs carries with them. A
   // User Interface Material is a Scene Layer's whether or not it compiles with `overlay`.
   const markDraws = (material: NodeMaterial) => {
     if (bounded) markBoundedMaterial(material);
-    if (batches) markDrawBatchMaterial(material, plan.domain === "text");
+    if (batches) markDrawBatchMaterial(material, plan.domain === "text", plumbing.meshAxes?.shared);
   };
   markDraws(material);
   // The light block rebinds only its receiver terms.
