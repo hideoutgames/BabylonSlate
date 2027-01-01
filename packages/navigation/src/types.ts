@@ -1,3 +1,5 @@
+import type { UnsignedCharArray } from "@recast-navigation/core";
+
 export type NavPoint = { x: number; y: number; z: number };
 
 export type NavObstacleKind = "box" | "cylinder";
@@ -20,9 +22,24 @@ export type NavMeshPlane = "xz" | "xy";
 
 /**
  * A NavMesh's Type: `static` is baked in the editor and never changes in play, `dynamicObstacles` is baked with a tile
- * cache, which NavMesh Blockers and Add Obstacle cut holes in while the game runs.
+ * cache, which NavMesh Blockers and Add Obstacle cut holes in while the game runs. `dynamic` has no bake: its tiles are
+ * built while the game runs (`DynamicNavMesh`). The Inspector does not offer it yet.
  */
-export type NavMeshType = "static" | "dynamicObstacles";
+export type NavMeshType = "static" | "dynamicObstacles" | "dynamic";
+
+/** One built tile in Recast's memory, which `NavigationBackend.putTile` takes over. */
+export type NavTileData = UnsignedCharArray["raw"];
+
+/** An empty mesh whose square tiles come one by one, counted from the world's origin in Recast's space. */
+export type NavTileLayout = {
+  plane: NavMeshPlane;
+  /** A tile's side in world units. */
+  side: number;
+  maxTiles: number;
+  maxPolys: number;
+  /** The Walkable Height its tiles are built with, in world units. */
+  walkableHeight: number;
+};
 
 /** `pose` is the volume center; `size` is its full extent (a cylinder's X/Z are diameters). */
 export type NavCostVolume = {
@@ -64,6 +81,10 @@ export type NavigationBackend = {
   /** Release native query, crowd, tile cache and imported allocation resources. Idempotent. */
   dispose(): void;
   importNavMesh(bytes: Uint8Array): void;
+  /** Replaces the navmesh with an empty one for the tiles of a Dynamic NavMesh (`putTile`). */
+  openTiles(layout: NavTileLayout): void;
+  /** Puts a built tile in the place of the one at `x`, `z`, or takes that away; agents on it walk on. Takes over `data`. */
+  putTile(x: number, z: number, data: NavTileData | null): void;
   /** Straight path from start to goal; empty when the goal cannot be reached. */
   findPath(from: NavPoint, to: NavPoint): NavPoint[];
   closestPoint(point: NavPoint): NavPoint | null;

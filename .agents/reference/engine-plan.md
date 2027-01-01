@@ -372,7 +372,7 @@ Header types come from [document.ts](../../packages/core/src/document.ts); New A
 - Tree structure is data interpreted by a deterministic explicit-stack evaluator in the worker; node logic is compiled JS. Abort semantics get a table-driven test matrix.
 - Blackboard keys use the pin type system; trees and blackboards are separate assets. `BehaviourTreeComponent` attaches to any Actor (no AI controller concept).
 - **Navigation** uses `recast-navigation-js` for both bake (`@recast-navigation/generators`) and query (`@recast-navigation/core`) so the serialised navmesh is one library's own round trip. Babylon's `RecastJSPlugin` (Scene-coupled, main-thread-only) and `@recast-navigation/babylon` are not used.
-- The editor bakes in a worker and stores bytes as a Scene chunk; the game worker imports and queries with no Babylon. Never generate a navmesh at game start.
+- The editor bakes in a worker and stores bytes as a Scene chunk; the game worker imports and queries with no Babylon. Only a NavMesh whose Type is Dynamic is generated in play, tile by tile in the game worker, before the Scene is shown as far as its agents and the player need and then as the game runs; Static and Dynamic Obstacles never are.
 - Geometry collection is main-thread work, so Bake opens a blocking modal before collecting (painted first, input captured, cancellable only while the worker generates). Auto-bake on save is opt-in and off by default.
 - Crowd facing derives from velocity with a minimum-length guard. Dynamic rigid bodies keep physics and gravity while NavAgent steers.
 - One navmesh system for 2D and 3D through a single pure XY ↔ Recast XZ conversion pair with round-trip property tests; nothing else touches Recast coordinates.
