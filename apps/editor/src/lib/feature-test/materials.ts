@@ -758,7 +758,10 @@ function foamPoolMaterial(name: string, blendMode: "translucent" | "opaque"): Ma
   return doc;
 }
 
-/** Unlit, masked (alpha clip) Voronoi cells that drift over time; two-sided. */
+/**
+ * Unlit, masked (alpha clip) Voronoi cells that drift over time; two-sided. A Quality Switch gives them one color at Low
+ * in place of the gradient (Scalability's Materials group, `quality materials low`).
+ */
 function noiseMaskedMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "surface", {
     shadingModel: "unlit",
@@ -777,11 +780,15 @@ function noiseMaskedMaterial(name: string): MaterialDocument {
       { position: 1, color: [1, 1, 0.8] },
     ],
   });
-  node(doc, "output", "output.surface", 3, 0);
+  node(doc, "plain", "const.vec3", 2, 1, { value: [0.2, 0.9, 0.6] });
+  node(doc, "quality", "logic.qualitySwitch", 3, 0);
+  node(doc, "output", "output.surface", 4, 0);
   wire(doc, "time", "time", "cells", "offset");
   wire(doc, "density", "out", "cells", "density");
   wire(doc, "cells", "cells", "ramp", "value");
-  wire(doc, "ramp", "out", "output", "baseColor");
+  wire(doc, "ramp", "out", "quality", "default");
+  wire(doc, "plain", "out", "quality", "low");
+  wire(doc, "quality", "out", "output", "baseColor");
   wire(doc, "cells", "out", "output", "alphaClip");
   return doc;
 }
