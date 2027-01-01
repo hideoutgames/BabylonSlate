@@ -64,6 +64,21 @@ export const audioNodes: NodeDefinition[] = [
     },
   },
   {
+    id: "audio.play2D",
+    title: "Play Sound 2D",
+    category: "audio",
+    pins: () => [
+      ...execPins(),
+      { ...pin("asset", "Sound", "in", assetRef("Audio")), whenEmpty: "plays nothing" },
+      volumePin(),
+      pitchPin(),
+      pin("handle", "Handle", "out", SOUND_HANDLE),
+    ],
+    codegen: (ctx) => {
+      ctx.emit(`${ctx.output("handle")} = ctx.playSound2D(${ctx.input("asset")}, ${volumeExpr(ctx)}, ${ctx.input("pitch")});`);
+    },
+  },
+  {
     id: "audio.playAtLocation",
     title: "Play Sound at Location",
     category: "audio",

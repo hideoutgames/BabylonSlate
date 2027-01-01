@@ -1578,6 +1578,8 @@ export type CommandMessage =
       emitterActorGuid?: string | null;
       /** The emitter has no place in the world (a Game Instance, a Scene, a Scene Layer): a spatial sound cannot come from it. */
       unplaced?: true;
+      /** Play Sound 2D: played with no place and no attenuation, whatever Sound Attenuation the Audio asset has. */
+      nonSpatial?: true;
       loop?: boolean;
       voiceId?: string;
       /**

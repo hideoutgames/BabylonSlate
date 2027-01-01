@@ -101,6 +101,30 @@ describe("Sound Handle nodes", () => {
     expect(commands).toEqual([]);
   });
 
+  it("plays Play Sound 2D with no place, from any owner, and drives it through its handle as any sound", () => {
+    const { ctx, host, commands, voices } = soundContext();
+    const click = ctx.playSound2D("click", 0.5, 2);
+    expect(commands).toEqual([expect.objectContaining({ type: "playSound", assetGuid: "click", volume: 0.5, pitch: 2, voiceId: "script:1", nonSpatial: true,
+      // Its owner still decides when the game pause holds it and a Scene change ends it.
+      emitterActorGuid: "hero" })]);
+    // Whether it loops is the asset's own setting.
+    expect(commands[0]).toMatchObject({ loop: undefined });
+    host.createContext(new GameInstance({ classId: "GameInstance", guid: "game" }), 0, 0).playSound2D("click");
+    expect(commands.at(-1)).toMatchObject({ emitterActorGuid: "game", nonSpatial: true, volume: 1 });
+    expect(ctx.playSound2D("")).toEqual({ Id: 0 });
+
+    commands.length = 0;
+    ctx.pauseSound(click);
+    expect([ctx.isSoundPaused(click), ctx.isSoundPlaying(click), ctx.getSoundPitch(click)]).toEqual([true, true, 2]);
+    ctx.resumeSound(click);
+    ctx.setSoundVolume(click, 0.25);
+    ctx.setSoundPitch(click, 1);
+    ctx.fadeInSound(click, 1, 1);
+    ctx.fadeOutSound(click, 0);
+    expect(commands.map((command) => command.type)).toEqual(["setVoicePaused", "setVoicePaused", "setVoiceGain", "setVoicePitch", "setVoiceGain", "setVoiceGain", "stopSound"]);
+    expect(voices.isLive("script:1")).toBe(false);
+  });
+
   it("plays from the actor when a component's script or a Function Library it calls plays the sound", () => {
     const { host, hero, commands } = soundContext();
     const gun = new ActorComponent({ classId: "Gun", guid: "gun" });

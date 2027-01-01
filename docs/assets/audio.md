@@ -36,3 +36,4 @@ Double-tap the asset to open it. The window has **Preview**, **Inspector** and *
 - [Audio](../audio/index.md)
 - [Audio component](../components/audio.md)
 - [Play Sound](../scripting/class/play-sound.md)
+- [Play Sound 2D](../scripting/class/play-sound-2d.md)

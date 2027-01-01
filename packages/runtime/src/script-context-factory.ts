@@ -570,8 +570,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     }
     return actor;
   };
+  const pitchMultiplier = (pitch: unknown) => {
+    const multiplier = Number(pitch ?? 1);
+    return Number.isFinite(multiplier) ? multiplier : 1;
+  };
   /** Plays at the actor that runs the graph: the renderer places actors, so a component's sound comes from its actor. */
-  const playScriptSound = (owner: EngineObject | null, asset: unknown, volume: unknown, extra: { location?: { x: number; y: number; z: number }; pitch?: number }) => {
+  const playScriptSound = (owner: EngineObject | null, asset: unknown, volume: unknown, extra: { location?: { x: number; y: number; z: number }; nonSpatial?: true; pitch: number }) => {
     const sound = String(asset ?? "").trim();
     // No Sound plays nothing: the audio host never sees it, and the Handle (Id 0) names no voice.
     if (!sound) return { Id: 0 };
@@ -1592,16 +1596,14 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           );
         },
         playSound(asset, volume, pitch) {
-          const multiplier = Number(pitch ?? 1);
-          return playScriptSound(this.#owner, asset, volume, { pitch: Number.isFinite(multiplier) ? multiplier : 1 });
+          return playScriptSound(this.#owner, asset, volume, { pitch: pitchMultiplier(pitch) });
+        },
+        playSound2D(asset, volume, pitch) {
+          return playScriptSound(this.#owner, asset, volume, { nonSpatial: true, pitch: pitchMultiplier(pitch) });
         },
         playSoundAtLocation(asset, location, volume, pitch) {
           const position = finiteVector(location as never, 0);
-          const multiplier = Number(pitch ?? 1);
-          return playScriptSound(this.#owner, asset, volume, {
-            ...(position ? { location: position } : {}),
-            pitch: Number.isFinite(multiplier) ? multiplier : 1,
-          });
+          return playScriptSound(this.#owner, asset, volume, { ...(position ? { location: position } : {}), pitch: pitchMultiplier(pitch) });
         },
         createTimelineClip(target, assetGuid, inputs) {
           return target instanceof TimelineObject && !target.destroyed

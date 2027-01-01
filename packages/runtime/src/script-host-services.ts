@@ -556,6 +556,8 @@ export interface ScriptHostServices {
       emitterActorGuid?: string | null;
       /** The emitter has no place in the world: a Game Instance, a Scene, a Scene Layer. */
       unplaced?: boolean;
+      /** Play Sound 2D: no place and no attenuation. */
+      nonSpatial?: boolean;
       loop?: boolean;
       voiceId?: string;
       /** Play Sound at Location's fixed spatial position. */

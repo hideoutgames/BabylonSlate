@@ -36,6 +36,7 @@ Open **Place Actors** and choose your Audio asset on the **Project** page. Hapti
 ## Play sounds from scripts
 
 - [Play Sound](../scripting/class/play-sound.md) plays an Audio asset from the actor running the graph.
+- [Play Sound 2D](../scripting/class/play-sound-2d.md) plays one with no place, at the same level everywhere: menus, buttons, music.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays one at a fixed point in the world.
 - Both return a **Handle**: pass it to [Stop Sound](../scripting/class/stop-sound.md), [Set Sound Volume](../scripting/class/set-sound-volume.md), [Set Sound Pitch](../scripting/class/set-sound-pitch.md), [Fade In Sound](../scripting/class/fade-in-sound.md), [Fade Out Sound](../scripting/class/fade-out-sound.md) or [Is Sound Playing](../scripting/class/is-sound-playing.md).
 - An Audio component has **Play** and **Stop** functions and **Volume**, **Loop** and **Audio** variables. Setting **Volume** changes a sound that is already playing; **Loop** and **Audio** count from the next **Play**. **Play** on a component that is already playing starts its sound over.
@@ -60,7 +61,7 @@ If a sound cannot start within 10 seconds, for example a **Streamed** file that 
 
 | What plays it | Owner | On Change Scene |
 | --- | --- | --- |
-| **Play Sound**, **Play Sound at Location** in the Game Instance or a Game Subsystem | That object | Plays on |
+| **Play Sound**, **Play Sound 2D**, **Play Sound at Location** in the Game Instance or a Game Subsystem | That object | Plays on |
 | The same nodes in an actor or one of its components, an **Audio** component, an Animation Event, a Behaviour Tree or a Timeline | The actor | Stops with an actor of the Scene. Plays on with an actor of a Scene Layer that stays: one made with [**Create Scene Layer**](../scripting/class/create-scene-layer.md) |
 | The same nodes in a Scene Layer Script | The Scene Layer | Plays on if the layer stays |
 | The same nodes in a Scene Script or a Scene Subsystem | That object | Stops |

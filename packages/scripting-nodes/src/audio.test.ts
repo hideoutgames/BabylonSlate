@@ -63,6 +63,23 @@ describe("audio nodes", () => {
     expect(plays).toEqual([["jump.wav", 0.5]]);
   });
 
+  it("compiles Play Sound 2D into a play with no place", () => {
+    const registry = createDefaultNodeRegistry();
+    const def = registry.get("audio.play2D")!;
+    expect([def.title, def.pins({}).map((pin) => `${pin.direction} ${pin.name}`)]).toEqual(["Play Sound 2D",
+      ["in exec", "out then", "in Sound", "in Volume", "in Pitch Multiplier", "out Handle"]]);
+    const compiled = compileGraph({
+      id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "play", "audio.play2D", { "default:asset": "click", "default:volume": 7, "default:pitch": 2 })],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "play", targetPinId: "execIn" }],
+    }, { assetGuid: "a", registry });
+    const mod = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn { onBeginPlay };`)() as { onBeginPlay(ctx: unknown): void };
+    const plays: unknown[][] = [];
+    mod.onBeginPlay({ playSound2D: (...args: unknown[]) => { plays.push(args); } });
+    // As the other play nodes, a volume is held to 0..1.
+    expect(plays).toEqual([["click", 1, 2]]);
+  });
+
   it("Play Sound uses an Audio assetRef pin and defaults volume to 1", () => {
     const registry = createDefaultNodeRegistry();
     const def = registry.get("audio.play");

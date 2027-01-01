@@ -841,6 +841,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Is Sound Playing](is-sound-playing.md) | Returns whether a sound is still playing. |
 | [Pause Sound](pause-sound.md) | Holds a playing sound where it is, until Resume Sound plays it on. |
 | [Play Sound](play-sound.md) | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
+| [Play Sound 2D](play-sound-2d.md) | Plays an Audio asset with no place in the world, at the same level wherever the listener is. |
 | [Play Sound at Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
 | [Resume Sound](resume-sound.md) | Plays on a sound that Pause Sound holds, from where it stopped. |
 | [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel until the game ends. |

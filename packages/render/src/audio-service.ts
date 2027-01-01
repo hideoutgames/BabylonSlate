@@ -734,7 +734,7 @@ export class AudioService {
   /** A waiting play as the voice cap would rank it, but for its distance, which nothing has placed yet. */
   private rankOf(command: PlaySoundCommand): VoiceRank {
     const audio = normalizeAudioPayload(this.library.audio.get(command.assetGuid) ?? createDefaultAudioPayload());
-    const attenuation = audio.soundAttenuationGuid ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
+    const attenuation = audio.soundAttenuationGuid && command.nonSpatial !== true ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
     const placed = finitePose(command.location) !== null || (!!command.emitterActorGuid?.trim() && command.unplaced !== true);
     return {
       spatial: attenuation && placed ? spatialPlayOptions(attenuation) : null,
@@ -1284,7 +1284,7 @@ export class AudioService {
 
     const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
     this.stopVoice(voiceId);
-    const attenuation = payload.soundAttenuationGuid
+    const attenuation = payload.soundAttenuationGuid && command.nonSpatial !== true
       ? (this.attenuations.get(payload.soundAttenuationGuid) ?? null)
       : null;
     const emitter = command.emitterActorGuid?.trim() || null;

@@ -178,6 +178,7 @@ const BUILTIN_ASSET_PINS: Readonly<Record<string, string>> = {
     [`globalParameters.${action}${kind}Parameter`, "collection"]))),
   "timeline.fromAsset": "timelineAsset",
   "audio.play": "asset",
+  "audio.play2D": "asset",
   "audio.playAtLocation": "asset",
   "camera.playShake": "shake",
   "camera.playShakeOnSceneLayer": "shake",

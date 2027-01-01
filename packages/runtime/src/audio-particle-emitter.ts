@@ -174,6 +174,7 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
         loop: options?.loop,
         voiceId: options?.voiceId ?? deps.scriptVoiceId(),
         ...(options?.unplaced ? { unplaced: true } : {}),
+        ...(options?.nonSpatial ? { nonSpatial: true } : {}),
         ...(options?.location ? { location: options.location } : {}),
         ...(options?.pitch !== undefined && options.pitch !== 1 ? { pitch: options.pitch } : {}),
       });

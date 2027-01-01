@@ -925,6 +925,8 @@ export interface ScriptContext {
   ): void;
   /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
   playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };
+  /** Play Sound 2D: a voice with no place and no attenuation, whatever its Audio asset uses. */
+  playSound2D(asset: string, volume?: number, pitch?: unknown): { Id: number };
   /** Play Sound at Location: a voice at a fixed world position (spatial when its Audio has Sound Attenuation). */
   playSoundAtLocation(asset: string, location: unknown, volume?: number, pitch?: unknown): { Id: number };
   spawnParticlesAtLocation(system: unknown, location: unknown, rotation: unknown, scale: unknown, autoDestroy?: unknown): Actor | null;

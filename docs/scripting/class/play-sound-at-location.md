@@ -27,4 +27,5 @@ Plays an Audio asset at a fixed point in the world.
 
 - The sound stays at **Location** however the actor running the graph moves.
 - **Location** matters only when the Audio asset uses a Sound Attenuation asset; otherwise the sound is not spatial and plays like **Play Sound**.
+- For a sound that is nowhere in the scene, such as a menu's, use [Play Sound 2D](play-sound-2d.md).
 - Keep **Handle** to stop, fade or change the sound later.
