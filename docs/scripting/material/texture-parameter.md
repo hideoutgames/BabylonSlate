@@ -22,5 +22,5 @@ Outputs a named texture that can be changed at runtime or overridden per Materia
 
 ## Notes
 
-- Connect it to the **Texture** input of [**Texture Sample**](texture-sample.md).
+- Connect it to the **Texture** input of [**Texture Sample**](texture-sample.md), or of [**Texture Size**](texture-size.md) for its width and height.
 - Set it from a Node Graph with **Set Material Texture Parameter**.

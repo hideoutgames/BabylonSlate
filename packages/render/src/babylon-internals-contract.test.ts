@@ -538,6 +538,10 @@ const INVENTORY: Record<string, Row[]> = {
     patched("NodeMaterial", "_createEffectForParticles", "the particle Effect is created in the material's shader language",
       ["particleSystem, this.shaderLanguage"]),
   ],
+  "draw-batch-world-block.ts": [
+    referenced("NodeMaterial", "_buildId"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("SubMesh", "_drawWrappers", "array"),
+  ],
   "overlay-draw-batcher.ts": [
     field("Scene", "_blockEntityCollection", "boolean"), method("Mesh", "_getInstancesRenderList"), field("SubMesh", "_id", "number"),
     field("Mesh", "_instanceDataStorage", "object"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
@@ -563,6 +567,16 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("NodeParticleBlock", "_buildId"), method("ThinParticleSystem", "_fetchR", 5), referenced("Particle", "_properties"),
     field("NodeParticleConnectionPoint", "_storedFunction"), referenced("ThinParticleSystem", "_tempScaledUpdateSpeed"),
     referenced("ThinParticleSystem", "_updateQueueStart"),
+  ],
+  "particle-material-values.ts": [
+    // A second vertex buffer beside a CPU system's own, and the names of what its vertex program reads.
+    field("ThinParticleSystem", "_vertexBuffers", "object"), field("ThinParticleSystem", "_particles", "array"), field("ThinParticleSystem", "_capacity", "number"),
+    field("ThinParticleSystem", "_useInstancing", "boolean"), referenced("ThinParticleSystem", "_emitterWorldMatrix"), referenced("ThinParticleSystem", "_vertexArrayObject"),
+    method("ThinParticleSystem", "_createVertexBuffers", 0), method("ThinParticleSystem", "_appendParticleVertex", 4),
+    accessor("ThinParticleSystem", "vertexShaderName"), accessor("GPUParticleSystem", "vertexShaderName"),
+    method("ThinParticleSystem", "fillUniformsAttributesAndSamplerNames", 3), method("GPUParticleSystem", "fillUniformsAttributesAndSamplerNames", 3),
+    referenced("GPUParticleSystem", "_platform"), method("WebGL2ParticleSystem", "createVertexBuffers", 2), referenced("GPUParticleSystem", "_attributesStrideSize"),
+    field("GPUParticleSystem", "_renderVertexBuffers", "array"), ...referencedAll("GPUParticleSystem", "_velocityGradientsTexture", "_dragGradientsTexture"),
   ],
   "particle-mesh-shape.ts": [
     ...referencedAll("ThinParticleSystem", "_positionCreation", "_directionCreation", "_colorCreation"), referenced("Particle", "_properties"),

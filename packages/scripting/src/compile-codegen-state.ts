@@ -37,18 +37,20 @@ export type BodyLine = {
 };
 /** A line that starts an epoch inline: `fragment` becomes `plain` when the entry reads no memo. */
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
-/** `fork`: how many forks deep the scope opened (`ForkFrame`); `chains`: the group a chain that starts there joins. */
+/** `fork`: how many frames deep the scope opened (`ForkFrame`); `chains`: the group a chain that starts there joins. */
 export type ExecScope = { label: string; opening: BodyLine; repeats: boolean; fork: number; input: ExecInput; chains: ChainGroup };
 export type ExecPath = Map<string, ExecScope>;
-/** A loop a Break can leave; `label` is set by the first Break that uses it. */
-export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
+/** A loop a Break can leave; `label` is set by the first Break that uses it, `chains` is the group the loop itself is in. */
+export type LoopFrame = { label?: string; opening: BodyLine; fork: number; chains: ChainGroup };
 /**
- * A chain that waits on its own (`forkOutputIf`) is a function inside the entry's. What leaves it for the code around it
- * (a wire back to a node there, a Break, a function Output) is returned to where that code waits for it, and done there.
+ * Code that a jump to the code around it cannot leave at once. A chain that waits on its own (`forkOutputIf`, `startChain`)
+ * is a function inside the entry's: what leaves it (a wire back to a node around it, a Break, a function Output) is
+ * returned to where that code waits for it, and done there. An `output` of a node with several ends by leaving its block,
+ * and keeps in `how` what it left for: the outputs after it run first. A function Output leaves that one at once.
  */
-export type ForkFrame = { jumps: Map<string, Jump>; returns: boolean };
-/** A jump to a scope opened `fork` forks deep; `to` is that scope when it is a node's. */
-export type Jump = { keyword: "continue" | "break"; label: string; fork: number; to?: ExecScope };
+export type ForkFrame = { jumps: Map<string, Jump>; returns: boolean; output?: { how: string; declared: BodyLine; block: JumpBlock } };
+/** A jump to a scope opened `fork` frames deep, in the group `chains`; `to` is that scope when it is a node's. */
+export type Jump = { keyword: "continue" | "break"; label: string; fork: number; chains: ChainGroup; to?: ExecScope };
 
 /**
  * The chains of Sequence outputs that wait while the outputs after them go on (`startChain`), in one place where code
@@ -58,8 +60,13 @@ export type ChainGroup = {
   /** The variable that holds the group at run time, once a chain starts in it. */
   name?: string;
   readonly opening: BodyLine;
+  /** Whether a chain may start in it, also later than the code being emitted: some way through a loop's pass waits. */
+  readonly mayWait: boolean;
   /** The group of the code around it, which counts these chains too; the outermost has none. */
   readonly around?: ChainGroup;
+  /** How many frames deep the group's code is, and the block around it, which a jump out of it leaves to wait for the chains. */
+  readonly fork: number;
+  readonly pass: JumpBlock;
   /** The nodes passed on the way here, which a chain can lead back to only by leaving the group's code. */
   readonly visited: ExecPath;
   /** How its chains leave the group's code after they waited: a Break, a wire back out of the loop, a function's Return. */
@@ -73,8 +80,8 @@ export type InputRun = { start: BodyLine; end: BodyLine };
 
 /** An exec input a chain arrives at. Control inputs (Gate Open/Close, Do Once Reset) are distinct states of their node. */
 export type ExecInput = { key: string; nodeId: string; pinId?: string };
-/** A labelled block, opened only when a chain jumps out of it. */
-export type JumpBlock = { label: string; opening: BodyLine; used: boolean };
+/** A labelled block, opened only when a chain jumps out of it; an empty `label` is given then. */
+export type JumpBlock = { name: string; label: string; opening: BodyLine; used: boolean };
 /**
  * Code that ends where the chains in it end, so exclusive chains that meet again share what follows: each leaves the
  * `merges` block of the input they meet at, and that input's chain comes after the block, once. `after` holds the inputs
@@ -648,20 +655,82 @@ export function ownRegion(s: CodegenState, emit: () => void): void {
   s.region = around;
 }
 
-/** `continue label;` or `break label;`: out of this chain's own forks, by their return. */
+/** A block that jumps can leave, whose first line is emitted now (`text` while none does). */
+export function jumpBlock(s: CodegenState, name: string, text = ""): JumpBlock {
+  return { name, label: "", opening: emitBody(s, text), used: false };
+}
+
+/** Leaves `block`, which opens it when this is its first jump. */
+export function leaveBlock(s: CodegenState, block: JumpBlock): void {
+  block.used = true;
+  block.label ||= `__${block.name}_${s.nextLabel++}`;
+  block.opening.text = `  ${block.label}: {`;
+  emitBody(s, `  break ${block.label};`);
+}
+
+/** The outermost group's variable: what ends a waiting entry hands it the entry's held locals (`assembleModule`). */
+export const ENTRY_CHAINS = "__chains";
+
+/** The variable of `group`, which it and the groups around it have from now on. */
+export function nameGroup(s: CodegenState, group: ChainGroup): string {
+  if (group.name) return group.name;
+  if (group.around) nameGroup(s, group.around);
+  else s.outputDecls.set(ENTRY_CHAINS, `  var ${ENTRY_CHAINS};`);
+  return group.name = group.around ? `${ENTRY_CHAINS}_${s.nextLabel++}` : ENTRY_CHAINS;
+}
+
+/** The innermost group that a jump from here leaves and that chains start in, if it is left from the group's own code. */
+function groupLeft(s: CodegenState, jump: Jump): ChainGroup | undefined {
+  for (let group = s.chains; group && group !== jump.chains && group.fork === s.forks.length; group = group.around) {
+    if (group.name || group.mayWait) return group;
+  }
+  return undefined;
+}
+
+/**
+ * `continue label;` or `break label;`. What lies between here and there is left first: the chains of each pass around here
+ * are waited for, the innermost pass first, a chain's function returns the jump, and an output keeps it until the outputs
+ * after it have run.
+ */
 export function emitJump(s: CodegenState, jump: Jump, anchor: Parameters<typeof emitBody>[2]): void {
-  const text = `${jump.keyword} ${jump.label}`;
-  if (jump.fork === s.forks.length) {
+  const text = `${jump.keyword} ${jump.label}`, literal = JSON.stringify(text), depth = s.forks.length, group = groupLeft(s, jump);
+  if (group) {
+    group.left.jumps.set(text, jump);
+    emitBody(s, `  ${nameGroup(s, group)}.leave(${literal});`, anchor);
+    leaveBlock(s, group.pass);
+    return;
+  }
+  if (jump.fork === depth) {
     emitBody(s, `  ${text};`, anchor);
     return;
   }
-  s.forks.at(-1)!.jumps.set(text, jump);
-  emitBody(s, `  return ${JSON.stringify(text)};`, anchor);
+  const { jumps, output } = s.forks.at(-1)!;
+  jumps.set(text, jump);
+  if (!output) {
+    emitBody(s, `  return ${literal};`, anchor);
+    return;
+  }
+  if (!output.how) {
+    output.how = `__how_${s.nextLabel++}`;
+    output.declared.text = `  let ${output.how};`;
+  }
+  // The first output that leaves decides where to.
+  emitBody(s, `  ${output.how} ??= ${literal};`, anchor);
+  leaveBlock(s, output.block);
 }
+
+/** The function around the code being emitted, when that is not the entry's own. */
+function functionFrame(s: CodegenState): ForkFrame | undefined {
+  for (let index = s.forks.length - 1; index >= 0; index--) if (!s.forks[index]!.output) return s.forks[index];
+  return undefined;
+}
+
+/** Whether chains that run at once can each be in the code being emitted. */
+export const inChain = (s: CodegenState): boolean => functionFrame(s) !== undefined;
 
 /** Ends the function with this object of outputs, from inside a fork too. */
 export function emitReturnValue(s: CodegenState, expression: string, anchor: Parameters<typeof emitBody>[2]): void {
-  const frame = s.forks.at(-1);
+  const frame = functionFrame(s);
   if (frame) frame.returns = true;
   emitBody(s, frame ? `  return { value: ${expression} };` : `  return ${expression};`, anchor);
 }
@@ -685,7 +754,6 @@ export function beginEntry(s: CodegenState): void {
   s.inputRuns.length = 0;
   s.forks.length = 0;
   s.chains = undefined;
-  s.hasOutputsInOrder = false;
   s.region = { merges: [] };
   s.outputDecls.clear();
   s.boundTargets.clear();

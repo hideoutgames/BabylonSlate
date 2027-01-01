@@ -35,6 +35,7 @@ import { isMaterialParameterNode, materialParameterName } from "./parameters";
 import { customGlslDefinition, newCustomGlslProperties } from "./custom-glsl";
 import { callDefinition, createTypeResolver, namedRerouteDefinition, plumbingDefinition } from "./resolve";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition } from "./global-parameter";
 
 /** Pin shape the shared graph shell renders and connects. */
@@ -106,6 +107,7 @@ export function pinsForMaterialNode(
   }
   if (definition && type === "vector.mask") definition = vectorMaskDefinition({ id: "", type, position: { x: 0, y: 0 }, properties: context.properties ?? {} }, definition);
   if (definition && type === "vector.swizzle") definition = swizzleDefinition({ id: "", type, position: { x: 0, y: 0 }, properties: context.properties ?? {} }, definition);
+  if (definition && isSpaceTransformType(type)) definition = spaceTransformDefinition({ type, properties: context.properties ?? {} }, definition);
   if (definition && type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) definition = materialGlobalParameterDefinition({ properties: context.properties ?? {} }, definition);
   if (definition && type === "custom.glsl" && context.properties) {
     definition = customGlslDefinition({ id: "", type, position: { x: 0, y: 0 }, properties: context.properties }, definition);
@@ -150,15 +152,18 @@ export function materialAddNodePalette(domain: MaterialDomain): MaterialPaletteN
 export function materialPaletteNodes(
   domain: MaterialDomain,
 ): MaterialPaletteNode[] {
-  return materialPaletteEntries(domain).map((definition) => ({
-    id: definition.type,
-    title: definition.title,
-    category: definition.category,
-    searchAliases: definition.searchAliases,
-    pins: pinsForMaterialNode(definition.type, { properties: newNodeDefaults(definition.type) }),
-    defaultData: { ...newNodeDefaults(definition.type), __material: true },
-    weight: materialPaletteWeight(definition.type, domain),
-  }));
+  return materialPaletteEntries(domain).map((definition) => {
+    const properties = newNodeDefaults(definition.type, domain);
+    return {
+      id: definition.type,
+      title: isSpaceTransformType(definition.type) ? spaceTransformDefinition({ type: definition.type, properties }, definition).title : definition.title,
+      category: definition.category,
+      searchAliases: definition.searchAliases,
+      pins: pinsForMaterialNode(definition.type, { properties }),
+      defaultData: { ...properties, __material: true },
+      weight: materialPaletteWeight(definition.type, domain),
+    };
+  });
 }
 
 const EDITOR_NODE_KEYS = new Set([
@@ -183,8 +188,10 @@ function propertiesFromNodeData(
   return properties;
 }
 
-function newNodeDefaults(type: string): Record<string, unknown> {
+function newNodeDefaults(type: string, domain: MaterialDomain): Record<string, unknown> {
   if (type === "custom.glsl") return newCustomGlslProperties();
+  // A Post-Process Material has neither of the spaces a transform starts with.
+  if (isSpaceTransformType(type) && domain === "postProcess") return { source: "world", destination: "view" };
   return {};
 }
 

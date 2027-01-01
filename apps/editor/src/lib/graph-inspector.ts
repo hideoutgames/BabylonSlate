@@ -22,7 +22,7 @@ import type {
 import {
   ASSET_REF_PICKER_TYPES,
   normalizeRangeFieldValue,
-  classRowIdentity,
+  pickedClassIdentity,
   assetRowIdentity,
   unresolvedPickerLabel,
   humanizePropertyLabel,
@@ -442,7 +442,7 @@ export function pinDefaultPropertyRows(
   onPatch: (patch: Record<string, unknown>) => void,
   mappingNames?: {
     enumMembers?: EnumMemberChoices;
-    classEntries?: ReadonlyArray<{ id: string; name: string }>;
+    classEntries?: ReadonlyArray<{ id: string; name: string; path?: string }>;
     onPickClass?: (pinId: string, constraintClassId: string) => void;
     /** `path` tells same-named Input assets apart in an Input dropdown. */
     assetEntries?: ReadonlyArray<{ id: string; name: string; type: string; path?: string }>;
@@ -628,14 +628,7 @@ function pushPinDefaultRows(
         const classId = entry.type.classId;
         const current =
           pinDefaultAsString(entry.value) || pinDefaultAsString(typeDefault);
-        const display =
-          mappingNames?.classEntries?.find((item) => item.id === current)
-            ?.name ?? current;
-        const identity = classRowIdentity(
-          current
-            ? { id: current, name: display || current }
-            : undefined,
-        );
+        const identity = pickedClassIdentity(mappingNames?.classEntries ?? [], current);
         rows.push({
           kind: "asset",
           id: entry.pinId,
@@ -743,7 +736,7 @@ export function variableDefaultPropertyRows(
     /** `path` tells same-named Input assets apart in an Input dropdown. */
     assetEntries?: ReadonlyArray<{ id: string; name: string; type: string; path?: string }>;
     onPickAsset?: (pinId: string, assetType: string) => void;
-    classEntries?: ReadonlyArray<{ id: string; name: string }>;
+    classEntries?: ReadonlyArray<{ id: string; name: string; path?: string }>;
     onPickClass?: (pinId: string, constraintClassId: string) => void;
     label?: string;
     pinId?: string;

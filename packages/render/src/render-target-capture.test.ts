@@ -109,6 +109,32 @@ it("manual capture allocates only on demand, coalesces requests and preserves th
   expect(scene.activeCamera).toBe(camera);
 });
 
+it("gives a Material's Texture Size the size a Render Target has now, also after the target is resized", async () => {
+  const { engine, scene, captures } = host();
+  const doc = createDefaultMaterialDocument("Sized"), library = new MaterialLibrary({ acquireTexture: (guid, consumer) => captures.acquireTexture(guid, consumer) });
+  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => void doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
+  const wire = (from: string, pin: string, to: string, target: string) => void doc.edges.push({ id: `${from}-${to}`, sourceNodeId: from, sourcePinId: pin, targetNodeId: to, targetPinId: target });
+  node("map", "param.texture", { name: "Map", textureGuid: "texture" }); node("size", "texture.size"); node("length", "vector.length");
+  wire("map", "out", "size", "texture"); wire("size", "size", "length", "value"); wire("length", "out", "output", "roughness");
+  const acquired = library.acquire(scene, "sized", doc);
+  if (materialUnavailable(acquired)) throw new Error(JSON.stringify(acquired.diagnostics));
+  await acquired.ready;
+  const sent = () => {
+    const values: number[][] = [];
+    const blocks = (acquired.material as unknown as { _sharedData: { bindableBlocks: { getClassName(): string; bind(effect: unknown, material: NodeMaterial): void }[] } })._sharedData.bindableBlocks;
+    for (const block of blocks) if (block.getClassName() === "TextureSizeBlock") block.bind({ setFloat4: (_: string, ...value: number[]) => void values.push(value) }, acquired.material);
+    return values;
+  };
+  captures.request("capture"); captures.render();
+  expect(sent()).toEqual([[16, 8, 1 / 16, 1 / 8]]);
+  captures.setAssets(new Map([["target", { mode: "SceneColor", width: 64, height: 32 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
+  nextFrame(scene);
+  captures.request("capture"); captures.render();
+  expect(sent()).toEqual([[64, 32, 1 / 64, 1 / 32]]);
+  library.dispose();
+  expect(engine.isDisposed).toBe(false);
+});
+
 it.each([
   ["drops a manual request while the capture is disabled", { enabled: false }, 0],
   ["keeps a manual request until the capture has a Render Target", { renderTargetGuid: null }, 1],

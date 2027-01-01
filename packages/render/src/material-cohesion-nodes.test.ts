@@ -15,6 +15,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { compileMaterialPlan } from "./material-compiler";
+import { MeshAxesBlock } from "./mesh-frame-blocks";
 import { SceneNormalBlock } from "./scene-normal-block";
 import { SurfaceTangentBlock, WorldTangentBlock } from "./surface-tangent-block";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -168,25 +169,17 @@ describe("Material composite nodes", () => {
 });
 
 describe("Material inputs", () => {
-  it.each([false, true])("places Object Position at the mesh origin in absolute scene coordinates (floating origin %s)", async (floatingOrigin) => {
+  it.each([["input.objectPosition", "center"], ["input.objectPivot", "origin"]] as const)("places %s in absolute scene coordinates, by the mesh's own matrix and not by each vertex's bones", async (type, output) => {
     const doc = surface();
-    node(doc, "origin", "input.objectPosition");
-    wire(doc, "origin", "position", "output", "emissive");
-    const result = await compile(doc, { floatingOrigin });
-    expect(result.material.getBlockByName(nodeBlockName(doc, "origin"))?.getClassName()).toBe("TransformBlock");
-    const origin = result.material.getBlockByName("hapticFloatingOrigin") as InputBlock;
-    expect(origin.output.endpoints.map((endpoint) => endpoint.ownerBlock.name)).toEqual([`${nodeBlockName(doc, "origin")}_absolute`]);
-  });
-
-  it("places Object Position by the mesh's world matrix, not by each vertex's bones", async () => {
-    const doc = surface();
-    node(doc, "origin", "input.objectPosition");
-    wire(doc, "origin", "position", "output", "emissive");
-    const result = await compile(doc);
-    const transform = result.material.getBlockByName(nodeBlockName(doc, "origin")) as TransformBlock;
-    expect(transform.transform.connectedPoint?.ownerBlock).not.toBeInstanceOf(BonesBlock);
-    const bones = result.material.attachedBlocks.find((block) => block instanceof BonesBlock) as BonesBlock;
-    expect(transform.transform.connectedPoint).toBe(bones.world.connectedPoint);
+    node(doc, "place", type);
+    wire(doc, "place", "position", "output", "emissive");
+    const { material } = await compile(doc, { floatingOrigin: true });
+    const axes = material.attachedBlocks.find((block): block is MeshAxesBlock => block instanceof MeshAxesBlock)!;
+    const bones = material.attachedBlocks.find((block) => block instanceof BonesBlock) as BonesBlock;
+    expect(axes.world.connectedPoint).toBe(bones.world.connectedPoint);
+    expect(axes[output].endpoints.map((endpoint) => endpoint.ownerBlock.name)).toEqual([`${nodeBlockName(doc, "place")}_absolute`]);
+    const origin = material.getBlockByName("hapticFloatingOrigin") as InputBlock;
+    expect(origin.output.endpoints.map((endpoint) => endpoint.ownerBlock.name)).toEqual([`${nodeBlockName(doc, "place")}_absolute`]);
   });
 
   it.each(["baseColor", "worldPositionOffset"])("turns World Tangent with the mesh's own matrix and gives it at unit length into %s", async (pin) => {

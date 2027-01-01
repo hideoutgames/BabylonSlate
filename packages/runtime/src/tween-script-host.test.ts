@@ -25,6 +25,13 @@ function harness() {
   return { actor, actors, logs, component, tweens, ctx, refresh, teleport, noteRenderTransform };
 }
 
+/** Whether a tween runs because of `start`. */
+function starts(tweens: TweenRuntime, start: () => unknown): boolean {
+  const before = tweens.size;
+  void start();
+  return tweens.size > before;
+}
+
 describe("Tween script targets", () => {
   it("writes retained scalar references and native color storage through the property refresh path", async () => {
     const { ctx, component, tweens, actor, refresh } = harness();
@@ -40,21 +47,28 @@ describe("Tween script targets", () => {
     expect(ctx.$variableReference(component("2DRichTextComponent"), "appearProgress")).toBeNull();
   });
 
-  it("says once that a tween whose Duration is not a number was cancelled", async () => {
-    const { ctx, logs, actor } = harness();
+  it("says once that a tween whose Duration is not a number did not start", async () => {
+    const { ctx, logs, actor, tweens } = harness();
     for (const duration of [Number.NaN, Number.NaN, Infinity]) {
-      expect(await ctx.tweenProperty(actor, "actor.position", "vec3", { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, duration, "linear")).toBe(false);
+      const over = ctx.tweenProperty(actor, "actor.position", "vec3", { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, duration, "linear");
+      tweens.advance(0);
+      expect(await over).toBe(true);
     }
-    expect(logs).toEqual(["Tween cancelled: its Duration is NaN, not a number of seconds."]);
+    expect(actor.transform.position.x).toBe(0);
+    expect(logs).toEqual(["Tween not started: its Duration is NaN, not a number of seconds."]);
   });
 
   it.each([
     ["A", { x: Number.NaN, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, "{x: NaN, y: 0, z: 0}"],
     ["B", { x: 0, y: 0, z: 0 }, { x: 0, y: Infinity, z: 0 }, "{x: 0, y: Infinity, z: 0}"],
-  ])("says once that a tween whose %s is not finite was cancelled", async (name, a, b, shown) => {
-    const { ctx, logs, actor } = harness();
-    for (let i = 0; i < 2; i++) expect(await ctx.tweenProperty(actor, "actor.position", "vec3", a, b, 1, "linear")).toBe(false);
-    expect(logs).toEqual([`Tween cancelled: its ${name} is ${shown}, which it cannot tween.`]);
+  ])("says once that a tween whose %s is not finite did not start", async (name, a, b, shown) => {
+    const { ctx, logs, actor, tweens } = harness();
+    for (let i = 0; i < 2; i++) {
+      const over = ctx.tweenProperty(actor, "actor.position", "vec3", a, b, 1, "linear");
+      tweens.advance(0);
+      expect(await over).toBe(true);
+    }
+    expect(logs).toEqual([`Tween not started: its ${name} is ${shown}, which it cannot tween.`]);
   });
 
   it("keeps an engine component's numbers when Set gets one that is not finite, and says so once", () => {
@@ -98,8 +112,8 @@ describe("Tween script targets", () => {
     expect([await fade, await size]).toEqual([true, true]);
     // Without its component, and on an actor of another kind, there is nothing to tween.
     text.destroyed = true;
-    expect(await ctx.tweenProperty(label, "overlay.opacity", "float", 1, 0, 2, "linear")).toBe(false);
-    expect(await ctx.tweenProperty(new Actor({ classId: "MeshActor" }), "overlay.opacity", "float", 1, 0, 2, "linear")).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(label, "overlay.opacity", "float", 1, 0, 2, "linear"))).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(new Actor({ classId: "MeshActor" }), "overlay.opacity", "float", 1, 0, 2, "linear"))).toBe(false);
   });
 
   it("eases a tween and Ease along a custom easing curve's baked table, and an unbaked one as Linear", async () => {
@@ -143,7 +157,8 @@ describe("Tween script targets", () => {
     tweens.advance(1);
     await missing;
     expect(actor.getVariable("$score")).toBe(3);
-    expect(completed).not.toHaveBeenCalled();
+    expect(completed).toHaveBeenCalledOnce();
+    completed.mockClear();
 
     variable.properties.implicitSelf = true;
     variable.pins = registry.get(variable.typeId)!.pins(variable.properties);
@@ -161,13 +176,17 @@ describe("Tween script targets", () => {
       }), node("done", "debug.log", { "default:message": "completed" })];
     graph.edges = [edge("entry", "execOut", "tween", "execIn"), edge("owner", "value", "tween", "target"),
       edge("tween", "execOut", "done", "execIn")];
-    await run();
+    completed.mockClear();
+    const lost = run();
+    expect(completed).not.toHaveBeenCalled();
+    tweens.advance(0); await lost;
     expect(actor.transform.position).toEqual({ x: 0, y: 0, z: 0 });
     expect(completed).toHaveBeenCalledOnce();
 
     // Unwired, the Actor Target reads Self.
     graph.edges = graph.edges.filter((entry) => entry.targetPinId !== "target");
-    await run();
+    const moved = run();
+    tweens.advance(0); await moved;
     expect(actor.transform.position).toEqual({ x: 20, y: 0, z: 0 });
   });
 
@@ -176,8 +195,8 @@ describe("Tween script targets", () => {
     const text = component("2DTextComponent", { size: 12 });
     const named = ctx.tweenProperty(text, "text.fontSize", "float", 12, 20, 2, "linear");
     const ref = ctx.tweenValue(ctx.$variableReference(text, "size"), "float", 8, 16, 2, "linear");
-    await expect(Promise.resolve(named)).rejects.toThrow("replaced");
     tweens.advance(1);
+    expect(await named).toBe(true);
     expect(text.getVariable("size")).toBe(12);
     tweens.advance(1); expect(await ref).toBe(true);
   });
@@ -220,7 +239,7 @@ describe("Tween script targets", () => {
     expect(text.getVariable("opacity")).toBe(1);
     expect(text.getVariable("tint")).toEqual([0.25, 0.75, 0, 1]);
     tweens.advance(0.5); expect(await opacity).toBe(true); expect(await tint).toBe(true);
-    expect(await ctx.tweenProperty(component("MovementComponent"), "overlay.opacity", "float", 0, 1, 1, "linear")).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(component("MovementComponent"), "overlay.opacity", "float", 0, 1, 1, "linear"))).toBe(false);
   });
 
   it("fades a container's own Opacity, which has no Tint", async () => {
@@ -231,8 +250,8 @@ describe("Tween script targets", () => {
     expect(box.getVariable("opacity")).toBe(0.5);
     expect(refresh).toHaveBeenCalledWith(box, "opacity");
     tweens.advance(1); expect(await fade).toBe(true);
-    expect(await ctx.tweenProperty(box, "overlay.tint", "color", [1, 1, 1, 1], [0, 0, 0, 1], 1, "linear")).toBe(false);
-    expect(await ctx.tweenProperty(component("2DSpacerComponent"), "overlay.opacity", "float", 1, 0, 1, "linear")).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(box, "overlay.tint", "color", [1, 1, 1, 1], [0, 0, 0, 1], 1, "linear"))).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(component("2DSpacerComponent"), "overlay.opacity", "float", 1, 0, 1, "linear"))).toBe(false);
   });
 
   it("routes actor writes through physics and component transforms through render refresh", async () => {
@@ -248,8 +267,8 @@ describe("Tween script targets", () => {
     expect(teleport).toHaveBeenCalledWith(actor);
     expect(refresh).toHaveBeenCalledWith(mesh, "transform");
     const replacement = ctx.tweenProperty(actor, "actor.scale", "vec3", { x: 1, y: 1, z: 1 }, { x: 2, y: 2, z: 2 }, 0, "linear");
-    await expect(Promise.resolve(transform)).rejects.toThrow("replaced"); expect(await replacement).toBe(true);
-    tweens.advance(1); expect(await position).toBe(true);
+    tweens.advance(1);
+    expect([await transform, await replacement, await position]).toEqual([true, true, true]);
   });
 
   it("keeps child world endpoints independent of trigger order and live parent changes", async () => {
@@ -298,7 +317,7 @@ describe("Tween script targets", () => {
     tweens.advance(1);
     expect(await moved).toBe(true); expect(await turned).toBe(true); expect(await grown).toBe(true);
     // A rotation tween takes a Float, a translation a Vector2.
-    expect(await ctx.tweenProperty(actor, "renderTransform.rotation", "vec2", { x: 0, y: 0 }, { x: 1, y: 1 }, 1, "linear")).toBe(false);
+    expect(starts(tweens, () => ctx.tweenProperty(actor, "renderTransform.rotation", "vec2", { x: 0, y: 0 }, { x: 1, y: 1 }, 1, "linear"))).toBe(false);
     ctx.setRenderTransformValue(panel, "pivot", { x: 0, y: 1 });
     ctx.setRenderTransform(actor, { x: 1, y: 0 }, 30, { x: 2, y: 2 }, { x: 10, y: 0 }, { x: 0.5, y: 0.5 });
     expect(ctx.getRenderTransform(actor)).toEqual({ translation: { x: 1, y: 0 }, rotation: 30, scale: { x: 2, y: 2 }, shear: { x: 10, y: 0 }, pivot: { x: 0.5, y: 0.5 } });

@@ -1717,7 +1717,7 @@ export type CommandMessage =
    */
   | { type: "setFsrDebug"; output: "device" | "view" }
   /** Debug: whether a Scene Layer drawn over the world clears depth and stencil before it draws (the `layerdebug` console command). */
-  | { type: "setLayerDebug"; part: "clears" | "skipclears"; enabled: boolean }
+  | { type: "setLayerDebug"; part: "clears" | "skipclears" | "mixtextures"; enabled: boolean }
   /** Debug: rebuild the view's frame graph, reallocate its shadow maps, or render nothing for 3 s (the `renderreset` console command). */
   | { type: "resetRenderingDebug"; what: "graph" | "shadows" | "idle" }
   /** Debug: start (restart) or stop measuring GPU-busy time per Engine frame (the `gpubusy` console command). */

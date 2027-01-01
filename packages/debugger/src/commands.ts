@@ -160,7 +160,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: group ? `quality ${group}` : "quality", tier: "core", category: "engine",
       description: "Query, set or reset rendering scalability",
       parameters: [
-        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
+        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "materials" ? ["qualitySwitch"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
         { name: "value", type: "string", optional: true },
       ],
       run: (args, host) => host.quality(group, args.choice as string | undefined, args.value as string | undefined),
@@ -351,11 +351,11 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "layerdebug",
       tier: "debug",
       category: "engine",
-      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture",
-      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears"] }, FLAG],
+      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture; or have one draw of a layer read a single texture (mixtextures off, the default) or up to four (mixtextures on), to measure what sharing draws across images saves and costs, with the same picture",
+      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears", "mixtextures"] }, FLAG],
       run(args, host) {
         const enabled = Boolean(args.enabled);
-        const part = args.part as "clears" | "skipclears";
+        const part = args.part as "clears" | "skipclears" | "mixtextures";
         if (!host.setLayerDebug) return fail("layerdebug is unavailable here");
         host.setLayerDebug(part, enabled);
         return ok(`layerdebug ${part} ${enabled ? "on" : "off"}`);

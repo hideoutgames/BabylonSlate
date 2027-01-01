@@ -125,6 +125,30 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
       } finally { lab.stop(); }
     });
 
+    it("does not count for the middle of its actor, which Portals follow", async () => {
+      const both = body("both", [0, 60], [ball(kind, 20), wrong]), alone = body("alone", [300, 60], wrong);
+      for (const { components } of [both, alone]) components.at(-1)!.transform = { position: [100, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+      const lab = await physicsLab(kind, [both, alone]);
+      try {
+        const middle = (id: string) => lab.runtime.getPhysicsSync()!.actorMiddle(lab.actor(id));
+        expect([middle("both"), middle("alone")]).toEqual([{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
+      } finally { lab.stop(); }
+    });
+
+    it("is not drawn by Render in Game until it has a shape of this world", async () => {
+      const drawn: string[] = [];
+      const lab = await physicsLab(kind, [body("wrong", [0, 60], wrong, fixed, { renderInGame: true }), body("right", [300, 60], ball(kind, 20), fixed, { renderInGame: true })],
+        { onCommand: (command) => { if (command.type === "assignMesh" && command.meshKind?.startsWith("collider:")) drawn.push((JSON.parse(command.meshKind.slice("collider:".length)) as { kind: string }).kind); } });
+      try {
+        lab.run(0.1);
+        expect(drawn.splice(0)).toEqual([ball(kind, 20).kind]);
+        const collider = (ctx: ScriptContext) => lab.actor("wrong").components.find(({ classId }) => classId === "ColliderComponent") ?? ctx.self;
+        lab.script((ctx) => ctx.setColliderShape(collider(ctx), "box", { halfExtents: { x: 20, y: 20, z: 20 } }));
+        lab.run(0.1);
+        expect(drawn.splice(0)).toEqual([box(kind, 20).kind]);
+      } finally { lab.stop(); }
+    });
+
     it("keeps no actor from being spawned, and works once a script gives it a shape of this world", async () => {
       const lab = await physicsLab(kind, [floor(), body("crate", [300, 60], ball(kind, 20))]);
       try {
@@ -166,6 +190,26 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
         return Math.round((axis === "y" ? Math.atan2(-z, x) : Math.atan2(y, x)) * 180 / Math.PI) + 0;
       } finally { lab.stop(); }
     };
+
+    it("limits the turn of the actor that carries it less the target's turn when both can turn", async () => {
+      const turnOf = (lab: Awaited<ReturnType<typeof physicsLab>>, id: string) => { const { z, w } = lab.runtime.getPhysicsSync()!.getBackend().getBodyTransform(`body:${id}`)!.rotation; return 2 * Math.atan2(z, w) * 180 / Math.PI; };
+      for (const push of [1, -1]) {
+        const free = { ...still, angularDamping: 1, linearDamping: 1 }, carrier = body("carrier", [-60, 0], box(kind, 50, 10, 10), free), target = body("target", [60, 0], box(kind, 50, 10, 10), free);
+        carrier.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: {
+          kind: "hinge", targetActorId: "target", anchorA: { x: 60, y: 0, z: 0 }, anchorB: { x: -60, y: 0, z: 0 }, limitsEnabled: true, minAngle: -20, maxAngle: 50,
+          ...(kind === "3d" ? { axisA: { x: 0, y: 0, z: 1 }, axisB: { x: 0, y: 0, z: 1 }, referenceAxisA: { x: 1, y: 0, z: 0 }, referenceAxisB: { x: 1, y: 0, z: 0 } } : {}),
+        } });
+        const lab = await physicsLab(kind, [carrier, target]);
+        try {
+          lab.run(0.1);
+          // The carrier one way, the target the other.
+          for (let frame = 0; frame < 90; frame++) lab.script((ctx) => { for (const [id, way] of [["carrier", push], ["target", -push]] as const) ctx.addTorque(lab.actor(id), { x: 0, y: 0, z: way * 2e5 }, ctx.getDeltaSeconds()); });
+          lab.run(1);
+          expect(Math.abs(turnOf(lab, "target"))).toBeGreaterThan(5);
+          expect(Math.abs(turnOf(lab, "carrier") - turnOf(lab, "target") - (push > 0 ? 50 : -20))).toBeLessThan(2);
+        } finally { lab.stop(); }
+      }
+    });
 
     it.each(kind === "3d" ? ["y", "z"] as const : ["z"] as const)("counts the turn of the actor that carries it about %s: a door from 0 to 90 opens to 90", async (axis) => {
       expect([await turned("door", 1, axis), await turned("door", -1, axis)]).toEqual([90, 0]);

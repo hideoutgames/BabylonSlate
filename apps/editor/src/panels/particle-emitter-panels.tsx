@@ -29,6 +29,7 @@ import {
 import {
   PARTICLE_BURST_MAX_ENTRIES,
   PARTICLE_COLOR_SPEC,
+  PARTICLE_DYNAMIC_PARAMETER_IDS,
   PARTICLE_EMITTER_LIMITS,
   PARTICLE_SHAPE_KINDS,
   PARTICLE_VALUE_SPECS,
@@ -1005,6 +1006,19 @@ export function ParticleEmitterEditor({
           body: (
             <PropertyGrid
               rows={[scalar("drag", "Drag", "overLife.drag.amount")]}
+            />
+          ),
+        },
+        {
+          id: "dynamicParameters",
+          title: "Dynamic Parameters",
+          ...toggle("overLife.dynamicParameters"),
+          body: (
+            <PropertyGrid
+              rows={PARTICLE_DYNAMIC_PARAMETER_IDS.map((id, index) => ({
+                ...scalar(id, `Param ${index + 1}`, `overLife.dynamicParameters.${id}`),
+                description: "The Material's Dynamic Parameter node reads this number.",
+              }))}
             />
           ),
         },

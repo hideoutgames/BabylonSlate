@@ -15,6 +15,7 @@ import {
   retargetPreviewCamera,
   type MaterialPreviewScene,
 } from "./material-preview";
+import { noteModelFile } from "./mesh-file-axes";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import { VisualBundle } from "./visual-bundle";
 import {
@@ -120,6 +121,7 @@ export async function loadModelPreviewSource(
     // Into the scene first: a container whose roots hang under a node it does not hold is not a valid hierarchy.
     container.addAllToScene();
     parentContainerRoots(wrapper, container);
+    noteModelFile(wrapper);
     host.mesh.visibility = 0;
     host.mesh.computeWorldMatrix(true);
     // Imported joint transforms can put the visible rest pose far from raw vertices.
