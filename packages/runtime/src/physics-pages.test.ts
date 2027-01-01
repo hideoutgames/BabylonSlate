@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptContext } from "./script-context-types";
-import type { Actor } from "@haptic/object-model";
+import type { Actor, ActorComponent } from "@haptic/object-model";
 import { createActor } from "@haptic/core";
 import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
 
@@ -106,6 +106,45 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
         expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
       } finally { lab.stop(); }
     }
+  });
+
+  describe("a Collider whose shape only the other Physics World has", () => {
+    const wrong = kind === "3d" ? { kind: "circle", radius: 20 } : { kind: "sphere", radius: 20 };
+    const says = (actor: string) => kind === "3d"
+      ? `The Collider on "${actor}" does nothing: Circle is a 2D shape, but physics is 3D here. Choose another Shape Kind.`
+      : `The Collider on "${actor}" does nothing: Sphere is a 3D shape, but physics is 2D here. Choose another Shape Kind.`;
+
+    it("is left out with one warning, and the Scene, its actor and the actor's other Colliders go on", async () => {
+      const lab = await physicsLab(kind, [floor(), body("alone", [-200, 60], wrong), body("both", [200, 60], [wrong, ball(kind, 20)]), body("crate", [0, 60], ball(kind, 20)),
+        body("zone", [0, 40], wrong, fixed, { isTrigger: true })]);
+      try {
+        lab.run(1);
+        expect([lab.at("alone").y < -100, Math.round(lab.at("both").y), Math.round(lab.at("crate").y)]).toEqual([true, 20, 20]);
+        expect(Object.keys(lab.events()).filter((event) => event.startsWith("Begin"))).toEqual([]);
+        expect(lab.diagnostics).toEqual([says("alone"), says("both"), says("zone")]);
+      } finally { lab.stop(); }
+    });
+
+    it("keeps no actor from being spawned, and works once a script gives it a shape of this world", async () => {
+      const lab = await physicsLab(kind, [floor(), body("crate", [300, 60], ball(kind, 20))]);
+      try {
+        lab.run(0.1);
+        const spawned = lab.script((ctx) => {
+          const actor = ctx.spawnActor("Actor", { position: { x: 0, y: 100, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }) as Actor;
+          ctx.addComponent(actor, "RigidBodyComponent");
+          const collider = ctx.addComponent(actor, "ColliderComponent");
+          ctx.$setVariableOn(collider as ActorComponent, "shape", wrong);
+          return actor;
+        });
+        lab.run(0.2);
+        expect(spawned.transform.position.y).toBeLessThan(95);
+        lab.script((ctx) => ctx.setColliderShape(spawned.components.find(({ classId }) => classId === "ColliderComponent"), "sphere", { radius: 20 }));
+        lab.run(2);
+        expect(spawned.transform.position.y).toBeCloseTo(20, 0);
+        expect(Math.round(lab.at("crate").y)).toBe(20);
+        expect(lab.diagnostics).toHaveLength(1);
+      } finally { lab.stop(); }
+    });
   });
 
   describe("a Blocking Volume", () => {

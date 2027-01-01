@@ -160,15 +160,22 @@ const SHAPE_KINDS: Readonly<Record<"3d" | "2d", readonly string[]>> = {
   "2d": ["box", "box2d", "circle", "capsule2d", "polygon", "chain", "sprite"],
 };
 
+/**
+ * Why a Collider of this authored shape does nothing in a `worldKind` world, as a sentence: only the other world has the
+ * shape. Null for a shape this world has, and for one that none has. Play leaves such a Collider out and goes on.
+ */
+export function otherWorldShape(shape: unknown, worldKind: "3d" | "2d"): string | null {
+  const kind = String((shape as { kind?: unknown } | null | undefined)?.kind), other = worldKind === "2d" ? "3d" : "2d";
+  if (SHAPE_KINDS[worldKind].includes(kind) || !SHAPE_KINDS[other].includes(kind)) return null;
+  const name = kind === "sprite" ? "Sprite Collision" : humanizePropertyLabel(kind);
+  return `${name} is a ${other.toUpperCase()} shape, but physics is ${worldKind.toUpperCase()} here. Choose another Shape Kind.`;
+}
+
 function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderShape {
   const source = (value ?? {}) as Record<string, unknown>;
   const kind = typeof source.kind === "string" ? source.kind : null;
-  if (source.kind != null && !SHAPE_KINDS[worldKind].includes(String(source.kind))) {
-    const other = worldKind === "2d" ? "3d" : "2d";
-    if (!SHAPE_KINDS[other].includes(String(source.kind))) throw new Error("Unsupported collider shape");
-    const name = source.kind === "sprite" ? "Sprite Collision" : humanizePropertyLabel(String(source.kind));
-    throw new Error(`${name} is a ${other.toUpperCase()} shape, but physics is ${worldKind.toUpperCase()} here. Choose another Shape Kind.`);
-  }
+  if (source.kind != null && !SHAPE_KINDS[worldKind].includes(String(source.kind)))
+    throw new Error(otherWorldShape(source, worldKind) ?? "Unsupported collider shape");
   if (worldKind === "2d") {
     switch (kind) {
       case "sprite":
