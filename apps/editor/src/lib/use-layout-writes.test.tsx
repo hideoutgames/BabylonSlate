@@ -40,6 +40,34 @@ it("writes once, a few seconds after the last change", () => {
   expect(documents.writeLayout).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["a pointer is held", (type: "start" | "end") => new PointerEvent(type === "start" ? "pointerdown" : "pointerup", { pointerId: 4, buttons: type === "start" ? 1 : 0 })],
+  ["something is dragged", (type: "start" | "end") => new Event(type === "start" ? "dragstart" : "dragend", { bubbles: true })],
+] as const)("writes nothing while %s, and once a few seconds after", (_what, event) => {
+  renderHook(() => useLayoutWrites());
+  act(() => { document.body.dispatchEvent(event("start")); window.dispatchEvent(event("start")); });
+  for (let moved = 0; moved < 20; moved += 1) { report("changed"); act(() => vi.advanceTimersByTime(50)); }
+  // Held still for longer than a write waits.
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS * 3));
+  expect(documents.writeLayout).not.toHaveBeenCalled();
+  act(() => { document.body.dispatchEvent(event("end")); window.dispatchEvent(event("end")); });
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS * 3));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+});
+
+it("does not wait for a pointer let go outside the window", () => {
+  renderHook(() => useLayoutWrites());
+  act(() => { window.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, buttons: 1 })); });
+  report("changed");
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).not.toHaveBeenCalled();
+  act(() => { window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0 })); });
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+});
+
 it("writes at once when a viewport releases its camera, and drops the waiting moved write", () => {
   renderHook(() => useLayoutWrites());
   report("changed");
