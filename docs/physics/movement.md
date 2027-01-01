@@ -105,6 +105,8 @@ The actor goes along with whatever it stands on, its base: a platform that moves
 - A base that is destroyed or [streamed out](../scenes/streaming.md) leaves the actor in the air. One moved by a [Teleport](../scripting/class/teleport.md) leaves the actor behind, as does one that goes [too fast for physics](index.md#moving-a-kinematic-body).
 - An actor in free movement, without gravity, stands on nothing and is not carried.
 
+[Get Movement Base](../scripting/class/get-movement-base.md) returns the actor and the component that it stands on.
+
 Nothing about the base is saved: a loaded game puts the actor where the save says, and it stands on what is there.
 
 ## Movement without gravity

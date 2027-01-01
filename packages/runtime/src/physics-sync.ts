@@ -1,5 +1,5 @@
 import { WaterWorld } from "./water-world";
-import { componentColliderPhysicsId } from "./physics-collider-id";
+import { colliderOwner, componentColliderPhysicsId } from "./physics-collider-id";
 import { multiplyQuatsRaw, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
@@ -2519,6 +2519,19 @@ export class PhysicsWorldSync {
       if (this.outrunsStep(pose, next)) return { base: null, motion: null };
     }
     return { base, motion: baseMotion(pose, next, at, flat) };
+  }
+
+  /** The actor and the component whose shape `actor` stands on, of the body `bodyId`; that may hold the shapes of more than one actor. */
+  baseOwner(actor: Actor, bodyId: string): { actor: Actor; component: ActorComponent | null } | null {
+    const host = this.bodyOwnerByActor.get(bodyId.slice(BODY_ID.length));
+    if (!host || host.destroyed) return null;
+    // A steered Rigid Body has no controller that tells the shape: one that is the only one is it.
+    const shapes = this.colliders.publishedColliders(host);
+    const support = this.backend.characterSupport(actor.guid);
+    const colliderId = support?.bodyId === bodyId ? support.colliderId : shapes?.size === 1 ? [...shapes.keys()][0]! : null;
+    const part = colliderId === null ? null : colliderOwner(colliderId);
+    const owner = part && [host, ...(this.hosting.hostedChildren(host.guid) ?? [])].find((entry) => entry.guid === part.actorId);
+    return { actor: owner ?? host, component: owner?.components.find((entry) => entry.guid === part!.componentId && !entry.destroyed) ?? null };
   }
 
   /** Turns the body of a steered actor about the vertical; what moves it goes on. */

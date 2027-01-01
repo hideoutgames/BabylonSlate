@@ -662,6 +662,8 @@ export interface ScriptHostServices {
   collisionPresetOf?(component: ActorComponent): Pick<CollisionPreset, "layer" | "mask" | "overlapMask"> | undefined;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
+  /** What `actor`'s Movement stood on as its last physics step ended; null in the air and without Movement. */
+  movementBase?(actor: Actor): { actor: Actor; component: ActorComponent | null } | null;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   /** Apply live world-scene gravity from a Scene Gravity Set. */
   setWorldGravity?(gravity: { x: number; y: number; z: number }): void;

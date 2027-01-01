@@ -263,6 +263,15 @@ export class MovementWorldSync {
     }
   }
 
+  /** What `actor` stood on as its last step ended; null in the air. */
+  baseOf(actor: Actor): { actor: Actor; component: ActorComponent | null } | null {
+    for (const component of actor.components) {
+      const base = component.classId === "MovementComponent" && !component.destroyed ? this.states.get(component)?.base : null;
+      if (base) return this.host.physics(actor)?.baseOwner(actor, base.bodyId) ?? null;
+    }
+    return null;
+  }
+
   /**
    * Root motion for the actor's next Movement step: its horizontal velocity is `velocity` instead of what its input
    * steers, so the character controller still collides and falls. False when the actor has no Movement motor.

@@ -194,6 +194,16 @@ describe.each(["3d", "2d"] as const)("a Movement character on moving ground in %
     expect(strayed.across).toBeLessThan(0.01);
   });
 
+  it("names the actor and the component it stands on, and neither in the air", async () => {
+    const game = await play(kind, [deck(kind), hero(kind, [0, 0.25])], [platform("t"), each("Hero", `const base = ctx.getMovementBase(ctx.self); ctx.$setVariable("base", [base.actor && base.actor.guid, base.component && base.component.classId]);`)]);
+    const base = () => game.world.findActor("hero")!.getVariable("$base") ?? game.world.findActor("hero")!.getVariable("base");
+    game.run(0.5);
+    expect(base()).toEqual(["deck", "ColliderComponent"]);
+    game.call("jumpMovement");
+    game.run(0.2);
+    expect(base()).toEqual([null, null]);
+  });
+
   it("holds still with its platform in a pause, and rides on after it", async () => {
     const game = await play(kind, [deck(kind), hero(kind, [0, 0.25])], [platform("2 * t")]);
     game.run(0.5);

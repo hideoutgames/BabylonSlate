@@ -10,7 +10,7 @@ interface ComponentHostDeps {
   painters: Pick<Painter2DRuntime, "execute">;
   uiControls: Pick<UIControls2DRuntime, "invoke">;
   dynamicMeshes: Pick<DynamicRuntimeMeshSync, "invoke">;
-  movement: Pick<MovementWorldSync, "invoke">;
+  movement: Pick<MovementWorldSync, "invoke" | "baseOf">;
   textAppear: Pick<Text2DAppearRuntime, "progress" | "execute" | "letters" | "refreshText">;
   /** A tick is running; its end flushes painter and text reveal changes. */
   processingTick(): boolean;
@@ -25,7 +25,7 @@ interface ComponentHostDeps {
  * made outside a tick are sent at once.
  */
 export function createComponentHostBindings(deps: ComponentHostDeps): Pick<ScriptHostServices,
-  "paint2D" | "uiControlFunction" | "dynamicMeshFunction" | "movementFunction" |
+  "paint2D" | "uiControlFunction" | "dynamicMeshFunction" | "movementFunction" | "movementBase" |
   "text2DAppearProgress" | "text2DAppear" | "refreshRichText" | "richTextTagValue" | "refreshComponent"> {
   return {
     paint2D: (component, operation, args) => {
@@ -36,6 +36,7 @@ export function createComponentHostBindings(deps: ComponentHostDeps): Pick<Scrip
     uiControlFunction: (component, name, args) => deps.uiControls.invoke(component, name, args),
     dynamicMeshFunction: (component, name, args) => deps.dynamicMeshes.invoke(component, name, args),
     movementFunction: (component, name, args) => deps.movement.invoke(component, name, args),
+    movementBase: (actor) => deps.movement.baseOf(actor),
     text2DAppearProgress: (component) => deps.textAppear.progress(component),
     text2DAppear: (component, operation) => {
       deps.textAppear.execute(component, operation);
