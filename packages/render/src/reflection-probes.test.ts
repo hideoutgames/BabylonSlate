@@ -9,10 +9,12 @@ import { type Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vec
 import { Scene } from "@babylonjs/core/scene";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { REFLECTION_PROBE_CLASS_ID, createActor, createDefaultScene, reflectionProbeBindings } from "@haptic/core";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { availableManagedRenderBytes, beginManagedRenderAllocation, managedRenderReservations } from "./managed-render-resources";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment } from "./environment-prefilter";
@@ -180,6 +182,34 @@ it("lights each shape of a batch by the probe around its own centre, where it st
   frame();
   expect(crate.sourceMesh).toBe(wall.sourceMesh);
   expect(await inRoom(crate)).toBe(false);
+});
+
+it("finds a batch's cube, and keeps a moving shape in its group, without allocating", async () => {
+  const { scene, material, root, probes, frame } = fixture();
+  const pool = sceneInstancePool(scene);
+  const box = (name: string, x: number) => {
+    const member = pool.join({ geometry: { key: "primitive:box", build: (host, source) => MeshBuilder.CreateBox(source, { size: 100 }, host) },
+      material, receiveShadows: true, renderingGroupId: 0 }, name);
+    member.position.x = x;
+    member.computeWorldMatrix(true);
+    return member;
+  };
+  const still = box("still", 5_000), moving = box("moving", 5_100);
+  root.position.x = 5_000;
+  probes.upsert("actor", root, reflectionProbeBindings(["near", "far"].map((id) =>
+    ({ id, classId: REFLECTION_PROBE_CLASS_ID, properties: { size: id === "near" ? [800, 400, 800] : [4_000, 4_000, 4_000], resolution: 64 } }))));
+  // One capture a frame.
+  await vi.waitFor(() => {
+    frame();
+    expect(probes.diagnostics().map((probe) => probe.published)).toEqual([true, true]);
+  });
+  frame();
+  const { resolve, groupMember } = probes as unknown as Record<"resolve" | "groupMember", (mesh: AbstractMesh) => unknown>;
+  expect(resolve.call(probes, still.sourceMesh)).toBeInstanceOf(CubeTexture);
+  // Once per batch and draw, and once per moved shape and frame.
+  expect(allocatedBytesPerCall(() => { resolve.call(probes, still.sourceMesh); })).toBeLessThan(8);
+  expect(allocatedBytesPerCall(() => { groupMember.call(probes, moving); })).toBeLessThan(8);
+  expect(moving.sourceMesh).toBe(still.sourceMesh);
 });
 
 it("lights nothing by a probe while its actor is hidden, and by the same cube once it shows", async () => {
