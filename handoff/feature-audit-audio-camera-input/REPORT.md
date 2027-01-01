@@ -2,7 +2,7 @@
 
 **State: part 1 (audio) is done. Parts 2 (cameras) and 3 (input) are to come.**
 
-Branch: `agent/feature-audit-audio-camera-input-s13b`. It had no commit of its own yet when the clean gameplay branch was ready, so I cut it anew from `agent/gameplay-decisions-clean-s13d`. Its own commits begin after that branch's head `08f75ce53e`.
+Branch: `agent/feature-audit-audio-camera-input-s13b`. It had no commit of its own yet when the clean gameplay branch was ready, so I cut it anew from `agent/gameplay-decisions-clean-s13d`. Its own commits begin after that branch's head `8c2247a333`.
 
 How I measured: a game runs in the editor's Play, in the browser, and code in its own ticks plays, moves and changes things through the calls the nodes compile to. What I call heard is read from what the page sends to the speakers, as the loudness of one frequency on the left and on the right, against the sound's file. Every sound has a frequency of its own, so several can play at once.
 
