@@ -71,6 +71,7 @@ import { useRenderSettings } from "../lib/device-render-settings";
 import type { GraphCheck } from "../services/open-graph-checks";
 import { useValidation } from "./validation-context";
 import { PreviewSessionReport } from "../components/preview-session-report";
+import { behaviourTreeClassTitles } from "../lib/behaviour-tree-classes";
 import type { SessionReportLocationSources } from "../lib/session-report-locations";
 import type { PlaySessionResult } from "../services/play-session";
 import { SimulationSession } from "../services/simulation-session";
@@ -422,6 +423,13 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     return guids;
   }, [assetRegistry, registryEpoch]);
   const guidForPath = (path: string) => guidByPath.get(path) ?? null;
+  /** What a Behaviour Tree's editor shows a custom task, decorator or service by, for the debugger and report rows. */
+  const treeClassTitles = useMemo(() => {
+    void registryEpoch;
+    return behaviourTreeClassTitles(assetRegistry?.list() ?? []);
+  }, [assetRegistry, registryEpoch]);
+  const latestTreeClassTitles = useRef(treeClassTitles);
+  latestTreeClassTitles.current = treeClassTitles;
   // Session report names: open tabs supply working content, closed assets are read on demand.
   const reportLocationSources = useMemo<SessionReportLocationSources>(() => {
     const indexed = (ref: string) => {
@@ -446,6 +454,8 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         });
         return document.payload;
       },
+      // Read as a row is titled: new sources for each registry change would read every closed asset again.
+      classTitle: (classId) => latestTreeClassTitles.current(classId),
     };
   }, [assetRegistry, getOpenDocuments]);
   // This provider renders for every Scene edit, so it identifies the Scene
@@ -1436,6 +1446,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
 
   const gamePresentation = playOpen && !previewOpen && engineRef.current && sessionTicketRef.current && sessionTicketRef.current.mode !== "preview" ? (
           <PlayOverlay
+            treeClassTitle={reportLocationSources.classTitle}
             sessionOwner={sessionOwner}
             sessionTicket={sessionTicketRef.current}
             simulationSaveStorage={simulationRef.current?.storage}
@@ -1649,6 +1660,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         {previewOpen ? (
           <PreviewBuildOverlay
             src={previewSrc}
+            treeClassTitle={reportLocationSources.classTitle}
             iframeRef={previewIframeRef}
             onDetached={onPreviewDetached}
             error={previewError}
