@@ -263,7 +263,7 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 ### Rendering
 
-**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
+**Rendering** (`stat draws`) shows draw calls, meshes, textures, the CPU and GPU time of a frame, the draw calls into shadow maps and the resolution the game world draws at. **Meshes** and **Textures** count all that exist, also what does not draw now: levels of detail, render targets and what the engine makes for itself. **Frames in Flight** counts the drawn frames that wait for the GPU against how many may, and **Frames Skipped** those that did not draw because of it.
 
 **Passes** splits the last frame's draw calls by what drew them, listing only the parts that drew. **Objects** is the main scene pass, **Geometry** the extra scene pass ambient occlusion, reflections, volumetric lighting and screen-space shadows read, **Shadows** the shadow maps, **Captures** Render Target Captures, **Mirrors** Mirror surfaces, **Portals** what shows through [Portals](../components/portal.md), **Probes** Reflection Probes, **Water** the water's own passes (its scene copy, reflections and waves), **Outlines** the outline effect, **Post** post-processing, **Layers** Scene Layers and **Other** everything else. A capture, mirror, probe, water reflection or Scene Layer counts everything it draws, its own shadow maps included. The parts add up to the draw calls.
 
