@@ -79,4 +79,17 @@ describe("PinTypePicker", () => {
     expect(onSelectClass).toHaveBeenCalledExactlyOnceWith("Planet");
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it("shows the folder of each Class whose name another one has", () => {
+    render(
+      <PinTypeMenu open onSelect={() => {}} data-testid="types" classes={[
+        { id: "Enemy", name: "Enemy", path: "Content/Enemy.class.hasset" },
+        { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", path: "Content/Forest/Enemy_2.class.hasset" },
+      ]}>
+        <Button>Add Variable</Button>
+      </PinTypeMenu>,
+    );
+    fireEvent.change(screen.getByTestId("types-query"), { target: { value: "enemy" } });
+    expect(screen.getAllByTestId(/^search-item-/).map((row) => row.textContent)).toEqual(["Enemy (Content)", "Enemy (Content/Forest)"]);
+  });
 });

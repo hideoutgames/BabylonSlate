@@ -86,7 +86,16 @@ export type ColliderShape2D =
   | { kind: "polygon"; points: readonly { x: number; y: number }[] }
   | { kind: "chain"; points: readonly { x: number; y: number }[]; loop?: boolean };
 
+/**
+ * The inside of solid tiles whose outline is a chain of its own, in 2D: rectangles in the collider's frame, `left, bottom,
+ * right, top` each. Traces and overlaps find it, and triggers overlap it; it blocks nothing, has no mass and is not drawn.
+ */
+export type InsideColliderShape = { kind: "inside"; rects: Float64Array };
+
 export type ColliderShape = ColliderShape3D | ColliderShape2D;
+
+/** What a body's collider can be: a shape, or the inside that the runtime puts beside an outline of solid tiles. */
+export type BodyColliderShape = ColliderShape | InsideColliderShape;
 
 /**
  * A 2D Collider's authored Sprite Collision shape: it takes every physics shape of the actor's current Sprite or
@@ -155,7 +164,7 @@ export type RigidBodyTuning = {
 export type ColliderDesc = {
   id: string;
   bodyId: string;
-  shape: ColliderShape;
+  shape: BodyColliderShape;
   friction: number;
   restitution: number;
   isTrigger: boolean;
@@ -204,6 +213,11 @@ export type LineTraceOptions = {
    * finds what the cursor points at). 3D backends only; the 2D camera rays do not trace.
    */
   passStartInside?: boolean;
+  /**
+   * True leaves out the inside of solid tiles, for a query that stands in for a body or a camera: both pass there and
+   * meet the outline alone. 2D only.
+   */
+  outlinesOnly?: boolean;
 };
 
 export type HitResult = {

@@ -35,7 +35,8 @@ import {
   gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
 } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
-import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneWaterSamplesCopy, WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneHasColorMaterials } from "./material-scene-color";
 import { LateSurfaces, sceneHasDepthMaterials } from "./material-scene-depth";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
 import { MultisamplePresentTask, presentsMultisampleByBlit } from "./multisample-present";
@@ -64,7 +65,7 @@ import { ViewOcclusion, type ViewOcclusionDiagnostics } from "./view-occlusion";
 import { RetainedFrustumCull } from "./retained-frustum-cull";
 import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import { HasStencilAspect } from "@babylonjs/core/Materials/Textures/textureHelper.functions";
-import { isSceneFrameReady, type SceneReadinessDirtyReason, withSceneReadinessState } from "./scene-perf";
+import { isSceneFrameReady, readinessChecksPass, type SceneReadinessDirtyReason, withSceneReadinessState } from "./scene-perf";
 import { noteSceneReadinessChange } from "./scene-readiness-signal";
 import type { SceneReadinessScope } from "./scene-readiness-signal";
 import { lastProbedMesh, verifiesScopedReadinessProbes, withReadinessProbeScope } from "./readiness-scope";
@@ -177,6 +178,28 @@ type ForwardSceneFrameGraphOptions = {
  * for any graph of the scene.
  */
 const graphCameraWrites = new WeakMap<Scene, number>();
+
+/**
+ * What a view knows of a mesh, as it last read it (`followDrawable`). One record in one WeakMap, not a table for each
+ * fact: WebKit walks every entry of every WeakMap at each of its collections, the small ones between two frames too.
+ */
+interface FollowedMesh {
+  /** The Scene's mesh this graph has marked or been told of. */
+  known: boolean;
+  /**
+   * While no pass draws it (disabled, invisible or without geometry): the count of passing whole probes when this view
+   * found it so. A probe passes over it, so one that passed meanwhile leaves its variants unasked: the frame it becomes
+   * drawable asks it.
+   */
+  undrawnSince: number | undefined;
+  /** A passing scoped probe named it while it was undrawn: it must be asked when it becomes drawable. */
+  passedOver: boolean;
+  /** Whether its visibility was below 1. */
+  translucent: boolean | undefined;
+  /** Its first sub-mesh, and the vertex attribute kinds it drew with. */
+  subMesh: SubMesh | undefined;
+  vertexKinds: string | undefined;
+}
 function beginGraphCameraWrite(scene: Scene): void {
   graphCameraWrites.set(scene, (graphCameraWrites.get(scene) ?? 0) + 1);
 }
@@ -660,22 +683,10 @@ export class ForwardSceneFrameGraph {
    */
   private unscopedMark = true;
   private readonly scopedMeshes = new Set<AbstractMesh>();
-  /**
-   * Meshes no pass draws now (disabled, invisible or without geometry: `followDrawable`), each with the count of passing
-   * whole probes when this view found it so. A probe passes over them, so one that passed while a mesh was undrawn
-   * leaves its variants unasked: the frame it becomes drawable asks it (`followDrawable`).
-   */
-  private readonly undrawn = new WeakMap<AbstractMesh, number>();
+  /** What this view knows of each mesh it has met. One record a mesh: see `FollowedMesh`. */
+  private readonly followed = new WeakMap<AbstractMesh, FollowedMesh>();
   /** Undrawn meshes whose writes the render change journal does not hear (`journalFollows`): polled each frame. */
   private readonly polledUndrawn = new Set<AbstractMesh>();
-  /** Undrawn meshes a passing scoped probe named: they must be asked when they become drawable. */
-  private readonly passedOver = new WeakSet<AbstractMesh>();
-  /** Whether each mesh this view follows had a visibility below 1 when last read (`followDrawable`). */
-  private readonly translucent = new WeakMap<AbstractMesh, boolean>();
-  /** The first sub-mesh of each mesh this view follows, when last read (`followDrawable`). */
-  private readonly subMeshes = new WeakMap<AbstractMesh, SubMesh>();
-  /** The vertex attribute kinds each mesh this view follows drew with, when last read (`followDrawable`). */
-  private readonly vertexKinds = new WeakMap<AbstractMesh, string>();
   private wholeProbesPassed = 0;
   /** The last passing probe was limited to `scopedMeshes` (`isReady`); any other passing probe counts as whole. */
   private scopedProbePassed = false;
@@ -683,7 +694,7 @@ export class ForwardSceneFrameGraph {
   private readonly drawableChanges: RenderChangeReader;
   private readonly visitDrawableChange = (node: unknown): void => {
     // Only the Scene's meshes: a draw batch's slot mesh, refilled as its batch changes, is in no probe's list.
-    if (node instanceof AbstractMesh && this.knownMeshes.has(node)) this.followDrawable(node);
+    if (node instanceof AbstractMesh && this.followed.get(node)?.known) this.followDrawable(node);
   };
   /**
    * The meshes an auxiliary view heard change since it last drew, to follow when it next does. Its Scene draws on while
@@ -726,8 +737,6 @@ export class ForwardSceneFrameGraph {
   private drawnRevision: number | undefined;
   private readonly membership: number[] = [];
   private membershipRecorded = false;
-  /** The Scene's meshes this graph has marked or been told of. */
-  private readonly knownMeshes = new WeakSet<AbstractMesh>();
   /** Meshes the membership count found, and marked, before Babylon announced them. */
   private readonly foundBeforeAnnounced = new WeakSet<AbstractMesh>();
   /** Mesh removals Babylon announced since the last membership count (it announces a removal at once). */
@@ -801,14 +810,17 @@ export class ForwardSceneFrameGraph {
       // Babylon announces an added mesh on a later task: a frame drawn before then found it by the Scene's mesh count
       // and marked it, and its probe has run.
       if (this.foundBeforeAnnounced.delete(mesh)) return;
-      this.knownMeshes.add(mesh);
+      this.follow(mesh).known = true;
       if (!this.waitsUndrawn(mesh)) this.markReadinessDirty("meshAdded", [mesh]);
     });
     watch(scene.onMeshRemovedObservable, (mesh) => {
       this.unwatchMesh(mesh);
-      this.undrawn.delete(mesh);
+      const followed = this.followed.get(mesh);
+      if (followed) {
+        followed.undrawnSince = undefined;
+        followed.known = false;
+      }
       this.polledUndrawn.delete(mesh);
-      this.knownMeshes.delete(mesh);
       this.heardDrawable.delete(mesh);
       this.foundBeforeAnnounced.delete(mesh);
       this.removedMeshes += 1;
@@ -844,7 +856,7 @@ export class ForwardSceneFrameGraph {
     watch(scene.onSkeletonRemovedObservable, mark("skeletonRemoved"));
     for (const mesh of scene.meshes) {
       this.watchMesh(mesh);
-      this.knownMeshes.add(mesh);
+      this.follow(mesh).known = true;
       this.followDrawable(mesh);
     }
     for (const system of scene.particleSystems) this.knownParticleSystems.add(system);
@@ -890,6 +902,7 @@ export class ForwardSceneFrameGraph {
       setParameter: (id, name, value) => current() && owner.setParameter(id, name, value),
       getParameter: (id, name) => current() ? owner.getParameter(id, name) : null,
       resetParameter: (id, name) => current() && owner.resetParameter(id, name),
+      refreshMaterials: () => !current() || owner.refreshMaterials(),
       dispose: () => {
         if (!current()) return;
         this.releasePostProcessOwner();
@@ -1154,7 +1167,10 @@ export class ForwardSceneFrameGraph {
     // What the probe passed over stays unasked until it becomes drawable: a scoped probe the undrawn meshes it named,
     // any other every undrawn mesh.
     if (!this.scopedProbePassed) this.wholeProbesPassed += 1;
-    else for (const mesh of this.scopedMeshes) if (this.undrawn.has(mesh)) this.passedOver.add(mesh);
+    else for (const mesh of this.scopedMeshes) {
+      const followed = this.followed.get(mesh);
+      if (followed && followed.undrawnSince !== undefined) followed.passedOver = true;
+    }
     this.scopedProbePassed = false;
     this.readinessDirtyFlag = false;
     this.unscopedMark = false;
@@ -1239,8 +1255,9 @@ export class ForwardSceneFrameGraph {
       // Babylon will announce these meshes on a later task: this mark stands for that one.
       const found: AbstractMesh[] = [];
       for (const mesh of this.scene.meshes) {
-        if (this.knownMeshes.has(mesh)) continue;
-        this.knownMeshes.add(mesh);
+        const followed = this.follow(mesh);
+        if (followed.known) continue;
+        followed.known = true;
         this.foundBeforeAnnounced.add(mesh);
         // A Material it is given before Babylon announces it marks too.
         this.watchMesh(mesh);
@@ -1279,6 +1296,12 @@ export class ForwardSceneFrameGraph {
     if (this.drawableChanges.pending() && !this.drawableChanges.drain(this.hearDrawableChange)) this.lostDrawable = true;
   }
 
+  private follow(mesh: AbstractMesh): FollowedMesh {
+    let followed = this.followed.get(mesh);
+    if (!followed) this.followed.set(mesh, (followed = { known: false, undrawnSince: undefined, passedOver: false, translucent: undefined, subMesh: undefined, vertexKinds: undefined }));
+    return followed;
+  }
+
   /**
    * Follows whether any pass can draw `mesh` (Babylon's object renderers pass over a disabled or invisible mesh and
    * one without geometry). A mesh that becomes drawable after a passing probe passed over it marks itself: the next
@@ -1291,18 +1314,19 @@ export class ForwardSceneFrameGraph {
     // Babylon blends a mesh whose visibility is below 1 (`needAlphaBlendingForMesh`): crossing it changes its variant,
     // as a glyph revealed from 0 or a fade that ends does.
     const translucent = mesh.visibility < 1;
-    const wasTranslucent = this.translucent.get(mesh);
-    this.translucent.set(mesh, translucent);
+    const followed = this.follow(mesh);
+    const wasTranslucent = followed.translucent;
+    followed.translucent = translucent;
     if (wasTranslucent !== undefined && wasTranslucent !== translucent) this.markReadinessDirty("meshVisibility", [mesh]);
     // New geometry with its indices (a redrawn text's `applyToMesh`) rebuilds the sub-meshes, whose draw wrappers hold
     // no variant for any pass yet; vertex updates in place keep them.
     const subMesh = mesh.subMeshes?.[0];
-    const drewWith = this.subMeshes.get(mesh);
+    const drewWith = followed.subMesh;
     const kinds = (mesh as { getVerticesDataKinds?: () => string[] }).getVerticesDataKinds?.().sort().join() ?? "";
-    const drewKinds = this.vertexKinds.get(mesh);
+    const drewKinds = followed.vertexKinds;
     if (subMesh) {
-      this.subMeshes.set(mesh, subMesh);
-      this.vertexKinds.set(mesh, kinds);
+      followed.subMesh = subMesh;
+      followed.vertexKinds = kinds;
     }
     if (subMesh && drewWith && subMesh !== drewWith) {
       // Other vertex attributes can change its variant: it is asked before it draws. The same ones draw the variant
@@ -1313,17 +1337,18 @@ export class ForwardSceneFrameGraph {
         this.scopedMeshes.add(drawingMesh(mesh));
       }
     }
-    const since = this.undrawn.get(mesh);
+    const since = followed.undrawnSince;
     if (!mesh.isEnabled() || !mesh.isVisible || !mesh.subMeshes?.length) {
       if (since !== undefined) return;
-      this.undrawn.set(mesh, this.wholeProbesPassed);
+      followed.undrawnSince = this.wholeProbesPassed;
       if (!journalFollows(mesh)) this.polledUndrawn.add(mesh);
       return;
     }
     if (since === undefined) return;
-    this.undrawn.delete(mesh);
+    followed.undrawnSince = undefined;
     this.polledUndrawn.delete(mesh);
-    const passedOver = this.passedOver.delete(mesh);
+    const passedOver = followed.passedOver;
+    followed.passedOver = false;
     if (passedOver || since < this.wholeProbesPassed) this.markReadinessDirty("drawable", [mesh]);
   }
 
@@ -1332,8 +1357,9 @@ export class ForwardSceneFrameGraph {
    * would pass over it, so none is asked for, and the frame it becomes drawable asks it (`followDrawable`).
    */
   private waitsUndrawn(mesh: AbstractMesh): boolean {
-    if (!this.undrawn.has(mesh)) return false;
-    this.passedOver.add(mesh);
+    const followed = this.followed.get(mesh);
+    if (!followed || followed.undrawnSince === undefined) return false;
+    followed.passedOver = true;
     return true;
   }
 
@@ -2108,8 +2134,6 @@ export class ForwardSceneFrameGraph {
         const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
         if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
-        // The water scene copy samples the scene depth after this pass: resolve it too.
-        if (waterDemand > 0 && samples > 1) this.objects.resolveMSAADepth = true;
         if (depthDemand) {
           this.late = LateSurfaces.create({
             frameGraph: this.graph, objects: this.objects, depth: drawDepth, samples, width: renderSize.width, height: renderSize.height,
@@ -2139,12 +2163,13 @@ export class ForwardSceneFrameGraph {
             };
           }
           this.water = WaterSceneCopyGraph.create({
+            multisampled: samples > 1,
             frameGraph: this.graph, camera, scale: waterDemand, width: renderSize.width, height: renderSize.height,
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
             late: this.late,
-          }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
+          }, (bytes, free) => shortfalls.push({ features: [...sceneWaterSamplesCopy(scene) ? ["waterSceneCopy"] as const : [], ...sceneHasColorMaterials(scene) ? ["sceneColor"] as const : []], bytes, free }));
         }
         if ((decalDemand || this.late) && !this.water) {
           // No water to split for, or its copy was refused: the decals and late Materials split the objects by themselves.
@@ -2618,6 +2643,11 @@ export class ForwardSceneFrameGraph {
     const scope = this.probeScope();
     this.scopedProbePassed = false;
     if (!scope) return round();
+    if (scope.size === 0 && this.asksNothing()) {
+      this.probeSwapped = false;
+      this.scopedProbePassed = true;
+      return true;
+    }
     if (this.measureWork) this.scopedProbes += 1;
     if (!withReadinessProbeScope(scope, round)) return false;
     // A mark for any mesh made by the probe itself is not covered by it: the next probe asks them all.
@@ -2628,6 +2658,20 @@ export class ForwardSceneFrameGraph {
     if (verifiesScopedReadinessProbes() && !this.wholeProbeAgrees(round)) this.scopedMismatches += 1;
     this.scopedProbePassed = true;
     return true;
+  }
+
+  /**
+   * Whether a steady frame leaves out the round of a probe limited to no mesh: its marks say that a particle effect began
+   * or ended its preparation, or that the Scene's readiness checks changed. It passes over particle systems, so it asks
+   * only the checks their owners did not mark as tolerated. The round also waited for what made no mark of its own: a
+   * Model file still being read into the Scene (`getWaitingItemsCount`), a texture uploaded again in place, a pass's lost
+   * program. Every frame was then held until that was done, though only because an effect had started: without a mark no
+   * frame asks. Such a frame is drawn now. A swap that waits, or changed outlines, still run the round, and so does
+   * verification, which compares it with a probe of every mesh. So do a load and a preparation: neither is a steady frame.
+   */
+  private asksNothing(): boolean {
+    if (!variantSwapsTolerated() || this.variantSwaps || this.outlineDirtyFlag || verifiesScopedReadinessProbes()) return false;
+    return readinessChecksPass(this.scene);
   }
 
   /**

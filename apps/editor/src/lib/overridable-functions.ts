@@ -106,6 +106,8 @@ export function collectOverridableFunctionRows(options: {
   classId?: string;
   parentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
+  /** A project Class's name (`classAssetLabels`); its id without this. */
+  classNameOf?: (classId: string) => string | undefined;
   scriptInterfaces?: ReadonlyArray<Omit<ScriptInterfaceCatalogEntry, "methods"> & { methods: ReadonlyArray<ScriptInterfaceCatalogEntry["methods"][number]> }>;
 }): OverridableFunctionRow[] {
   const parentOf = parentLookup(options.parentOf);
@@ -161,7 +163,7 @@ export function collectOverridableFunctionRows(options: {
           id,
           kind: "function",
           name: member.name,
-          description: `Parent: ${classLabel(ancestor)}`,
+          description: `Parent: ${classLabel(ancestor, options.classNameOf)}`,
           overwritten: overridden.has(member.id) || taken.has(member.name),
           // A Pure parent may have no exec pins; its override keeps the same signature.
           pins: member.pure === true ? member.pins ?? [] : ensureFunctionExecPins(member.pins),
@@ -368,6 +370,8 @@ export function collectOverridableEventRows(options: {
   parentClass?: string | null;
   parentOf?: (id: string) => string | null | undefined;
   parentGraphs?: Record<string, SerializedGraph>;
+  /** A project Class's name (`classAssetLabels`); its id without this. */
+  classNameOf?: (classId: string) => string | undefined;
   assetType?: string | null;
 }): OverridableEventRow[] {
   const takenNative = localNativeEventTypes(options.graph);
@@ -469,7 +473,7 @@ export function collectOverridableEventRows(options: {
           id,
           kind: "parent",
           name: event.name,
-          description: `Parent: ${classLabel(ancestor)}`,
+          description: `Parent: ${classLabel(ancestor, options.classNameOf)}`,
           overwritten: takenCustom.has(event.name) || overridesEvent(options.graph, event.id),
           eventType: "flow.event.custom",
           pins: event.pins,

@@ -19,6 +19,7 @@ export type QualityGroup =
   | "shadows"
   | "resolution"
   | "textures"
+  | "materials"
   | "geometry"
   | "water"
   | "postprocessing"
@@ -27,6 +28,7 @@ export const QUALITY_GROUPS: readonly QualityGroup[] = [
   "shadows",
   "resolution",
   "textures",
+  "materials",
   "geometry",
   "water",
   "postprocessing",
@@ -36,6 +38,7 @@ export const QUALITY_GROUP_LABELS: Record<QualityGroup, string> = {
   shadows: "Shadows",
   resolution: "Resolution",
   textures: "Textures",
+  materials: "Materials",
   geometry: "Geometry",
   water: "Water",
   postprocessing: "Post-Processing",
@@ -60,6 +63,11 @@ export interface TextureQuality extends QualitySelection {
   lodBias: number;
   anisotropy: number;
   byteBudget: number;
+}
+/** How much of what a Material can show is compiled into it. */
+export interface MaterialQuality extends QualitySelection {
+  /** The input every Quality Switch takes (`sceneMaterialQuality`). */
+  qualitySwitch: QualityLevel;
 }
 /** Automatic Model LOD selection and generated levels chosen by screen coverage. */
 export interface GeometryQuality extends QualitySelection {
@@ -251,6 +259,7 @@ export interface LightingQuality extends QualitySelection {
 export interface RenderingQuality {
   resolution: ResolutionQuality;
   textures: TextureQuality;
+  materials: MaterialQuality;
   geometry: GeometryQuality;
   water: WaterQuality;
   postprocessing: PostProcessingQuality;
@@ -281,6 +290,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 6 },
     resolution: { scale: 0.75, pixelArtSamples: 2 },
     textures: { lodBias: 0, anisotropy: 4, byteBudget: 384 * MIB },
+    materials: { qualitySwitch: "low" },
     geometry: { autoLod: true, lodDistanceScale: 0.75, mirrorReflections: "everything" },
     // A budget phone draws water as a blended surface reflecting the sky: no scene copy, no mirror pass, the cheapest
     // shading and two small FFT cascades.
@@ -298,6 +308,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 32 },
     resolution: { scale: 0.85, pixelArtSamples: 3 },
     textures: { lodBias: 0, anisotropy: 8, byteBudget: 768 * MIB },
+    materials: { qualitySwitch: "medium" },
     geometry: { autoLod: true, lodDistanceScale: 1.25, mirrorReflections: "everything" },
     // The A16 keeps refraction and screen-space object reflections, with no planar re-render of the scene for flat
     // water, a half-resolution scene copy, and Low's mesh, FFT texels and contact cells (an iPad's sustained frame spent
@@ -317,6 +328,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 64 },
     resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 1024 * MIB },
+    materials: { qualitySwitch: "high" },
     geometry: { autoLod: true, lodDistanceScale: 1.5, mirrorReflections: "everything" },
     water: {
       shadingDetail: "high", meshDensity: 1, contactResolution: 1024,
@@ -334,6 +346,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     lighting: { localLightMode: "auto", maxLocalLights: 256 },
     resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 2048 * MIB },
+    materials: { qualitySwitch: "ultra" },
     geometry: { autoLod: true, lodDistanceScale: 2, mirrorReflections: "everything" },
     water: {
       shadingDetail: "ultra", meshDensity: 1.5, contactResolution: 1024,
@@ -400,6 +413,12 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
         Number.MAX_SAFE_INTEGER,
       ),
     },
+    materials: {
+      ...selection(source.materials),
+      qualitySwitch: isQualityLevel(source.materials?.qualitySwitch)
+        ? source.materials.qualitySwitch
+        : RENDER_QUALITY_PROFILES[isQualityLevel(source.materials?.profile) ? source.materials.profile : "medium"].materials.qualitySwitch,
+    },
     geometry: {
       ...selection(geometry),
       autoLod:
@@ -444,6 +463,7 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
   for (const group of [
     "resolution",
     "textures",
+    "materials",
     "geometry",
     "water",
     "postprocessing",
@@ -553,6 +573,7 @@ export function resolveRenderingQuality(
     ...normalizeRenderingQuality({
       resolution: mergeQualityValues(base.resolution, session.resolution),
       textures: mergeQualityValues(base.textures, session.textures),
+      materials: mergeQualityValues(base.materials, session.materials),
       geometry: mergeQualityValues(base.geometry, session.geometry),
       water: mergeQualityValues(base.water, session.water),
       postprocessing: mergeQualityValues(
@@ -580,6 +601,7 @@ export function qualityPresetPatch(
   const values = {
     resolution: { ...profile.resolution, profile: level, preset: level },
     textures: { ...profile.textures, profile: level, preset: level },
+    materials: { ...profile.materials, profile: level, preset: level },
     geometry: { ...profile.geometry, profile: level, preset: level },
     water: { ...profile.water, profile: level, preset: level },
     postprocessing: {
@@ -830,6 +852,11 @@ export class RenderingQualitySession {
           ...this.overrides,
           geometry: { ...this.overrides.geometry, autoLod: flag },
         };
+      else if (group === "materials" && choice === "qualitySwitch" && isQualityLevel(value?.toLowerCase()))
+        this.overrides = {
+          ...this.overrides,
+          materials: { ...this.overrides.materials, qualitySwitch: value!.toLowerCase() as QualityLevel },
+        };
       else if (group === "geometry" && choice === "mirrors" && parseMirrorReflections(value))
         this.overrides = {
           ...this.overrides,
@@ -949,6 +976,7 @@ export function qualitySettingsFingerprint(
     "post.volumetricDetail": post.volumetricDetail,
     "resolution.scale": String(quality.resolution.scale),
     "resolution.pixelArtSamples": String(quality.resolution.pixelArtSamples),
+    "materials.qualitySwitch": quality.materials.qualitySwitch,
     "geometry.occlusion": String(project.occlusionCulling),
     "geometry.mirrors": quality.geometry.mirrorReflections,
   };

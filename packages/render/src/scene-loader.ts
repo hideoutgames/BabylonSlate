@@ -1,4 +1,5 @@
 import { createPooledPrimitiveVisual, POOLED_LEAF_SUFFIX } from "./pooled-primitive-visual";
+import { nameVisual } from "./instance-parameters";
 import { syncPooledLeafFlags } from "./pooled-visuals";
 import { applyOccluderProperty } from "./view-occlusion";
 import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
@@ -69,6 +70,7 @@ import {
 } from "./scene-component-mesh";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { tilemapLayerMeshes } from "./tilemap-chunk-parent";
+import { ObjectMarks } from "./object-table";
 
 // Classification, fingerprints, the per-component mesh factory and collision dashes live in their own modules; this
 // stays their stable import path.
@@ -269,6 +271,12 @@ export function createActorMesh(
 ): Mesh {
   const mesh = createUnboundActorMesh(scene, actor, assets, allActors);
   editorActorRoots.add(mesh);
+  const parts = isEditorActorOrigin(mesh) ? visualMeshesOfActorRoot(mesh) : null;
+  for (const component of visualComponentsOf(actor, allActors)) {
+    const visual = parts ? parts.find(({ name }) => name === editorComponentMeshName(actor.id, component.id)) : mesh;
+    if (visual) nameVisual(visual, actor.id, component.id);
+    if (!parts) break;
+  }
   try {
     applyAuthoredActorMaterialInstances(mesh, actor, assets);
     return mesh;
@@ -426,7 +434,7 @@ export function isEditorActorOrigin(mesh: Mesh): boolean {
 }
 
 /** Every actor root `createActorMesh` built: what is written for one actor's visual stops at another's (a child actor). */
-const editorActorRoots = new WeakSet<Node>();
+const editorActorRoots = new ObjectMarks<Node>();
 /** Meshes the editor's actor or component visibility hid below a part; showing the part again turns on these alone. */
 const hiddenWithEditorPart = new WeakSet<AbstractMesh>();
 /** Meshes a locked actor made unpickable below a part; unlocking it makes these alone pickable again. */
@@ -699,8 +707,10 @@ export function syncEditorCablePreviews(scene: Scene, actors: readonly Serialize
     const properties = parseCableProperties(component.properties);
     configureCableMesh(mesh, properties);
     actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
-    const targetActor = (properties.targetActorId ? actorsById.get(properties.targetActorId) : undefined) ?? actor;
-    const targetComponent = properties.targetComponentId
+    const foundTarget = properties.targetActorId ? actorsById.get(properties.targetActorId) : actor;
+    const targetActor = foundTarget ?? actor;
+    // Without its Target Actor the end is measured from the cable itself, as in the game.
+    const targetComponent = !foundTarget ? component : properties.targetComponentId
       ? targetActor.components.find((entry) => entry.id === properties.targetComponentId || entry.sourceId === properties.targetComponentId)
       : properties.targetActorId ? undefined : component;
     if (bound && rootForActor) {

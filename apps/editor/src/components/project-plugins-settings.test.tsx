@@ -14,6 +14,8 @@ const harness = vi.hoisted(() => ({
   importPlugin: (async () => ({ status: "kept" })) as (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => Promise<unknown>,
 }));
 
+vi.mock("../lib/plugin-download", () => ({ savePluginArchive: async () => "saved" }));
+
 vi.mock("../context/document-context", async () => {
   const { documentContextMock, sharedMockState } = await import("../testing/document-context-mock");
   const projectState = sharedMockState(() => ({
@@ -42,6 +44,8 @@ vi.mock("../context/document-context", async () => {
         return created;
       },
       importPlugin: (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => harness.importPlugin(bytes, decision, options),
+      getOpenDocuments: () => [],
+      exportPlugin: async () => new Uint8Array([1]),
       updateProjectSettings: (patch: { pluginOverrides: Record<string, PluginEnableOverride> }) => {
         harness.overrides = patch.pluginOverrides;
         setProject((current) => ({ ...current, settings: { ...current.settings, ...patch } }));
@@ -147,6 +151,17 @@ describe("Opening a plugin's settings", () => {
     render(<ProjectPluginsSettings onDocumentOpened={onDocumentOpened} />);
     fireEvent.click(screen.getByTestId("settings-plugin-open-pack"));
     await waitFor(() => expect(onDocumentOpened).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("Exporting a plugin", () => {
+  it("says what the export did until something else is done", async () => {
+    render(<ProjectPluginsSettings />);
+    fireEvent.click(within(screen.getByTestId("settings-plugin-row-pack")).getByRole("button", { name: "Export" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Export to File" }));
+    expect(await screen.findByText("Pack saved.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Pack" }));
+    await waitFor(() => expect(screen.queryByText("Pack saved.")).toBeNull());
   });
 });
 

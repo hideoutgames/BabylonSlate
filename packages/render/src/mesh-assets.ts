@@ -19,6 +19,7 @@ import { authoredMaterialInstancePreparation } from "./authored-material-instanc
 import { setUnlitMaterial, unlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
 import { resolvePixelsPerUnit, SCENE_LAYER_PIXELS_PER_UNIT, type SurfaceShadingMode } from "@haptic/core";
+import { ObjectTable } from "./object-table";
 
 /** Bytes and payloads the editor / Play mesh builders use for authored content. */
 export interface MeshAssetContext {
@@ -331,7 +332,7 @@ interface AlbedoBinding {
   pending?: ResourceLease<Texture | CubeTexture>;
   preparation?: Promise<void>;
 }
-const albedoBindings = new WeakMap<AbstractMesh, AlbedoBinding>();
+const albedoBindings = new ObjectTable<AbstractMesh, AlbedoBinding>();
 
 type BatchedSpriteTextureHooks = {
   preparation: (mesh: AbstractMesh) => Promise<void> | undefined;

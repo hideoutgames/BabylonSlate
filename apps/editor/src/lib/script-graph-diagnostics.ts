@@ -1,4 +1,4 @@
-import { isAnimGraphDocumentKind, isClassAssetType, type SerializedGraph } from "@haptic/core";
+import { isAnimGraphDocumentKind, type SerializedGraph } from "@haptic/core";
 import type { AssetRegistry, IndexedAsset } from "@haptic/assets";
 import type { Diagnostic } from "@haptic/scripting";
 import { sceneAssetClassId } from "@haptic/object-model";
@@ -8,7 +8,7 @@ import {
   uniqueMemberSymbols,
   validateSerializedGraph,
 } from "../services/graph-validation";
-import { classIdForGraphPath } from "../services/script-compiler";
+import { classAssetLabels } from "./class-asset-lookup";
 import type { OpenDocument } from "../services/document-service";
 import { animEventDiagnostics, refreshAnimEventNodes, type AnimGraphEventEntry } from "./anim-graph-events";
 import { animScriptRows, withoutVariableDefaults } from "./anim-graph-variables";
@@ -46,15 +46,6 @@ export interface ScriptGraphCatalogs extends Pick<ValidationOptions,
   classLabel?: (classId: string) => string | undefined;
   /** An Animation Object's own: the Animation Events its graph can fire. */
   animEvents?: readonly AnimGraphEventEntry[];
-}
-
-/** Each Class of `assets` by its asset's name, as messages name it. Gathered at the first one asked for. */
-export function classAssetLabels(assets: readonly IndexedAsset[]): (classId: string) => string | undefined {
-  let names: Map<string, string> | undefined;
-  return (classId) => {
-    names ??= new Map(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [[classIdForGraphPath(asset.path), asset.header.name] as const] : []));
-    return names.get(classId);
-  };
 }
 
 /** The members a script's nodes can name: every Class's, its owner's Timeline Clips' and the Timeline Assets'. */

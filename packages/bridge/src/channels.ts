@@ -1274,8 +1274,10 @@ export type CommandMessage =
        * then; a host-paced game's host knows its own and leaves this unset.
        */
       frameIntervalMs?: number;
-      /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
+      /** Mean milliseconds per timed phase and game frame since the last command, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
+      /** The tick since the last command whose script and physics together took longest: a mean hides a single slow one. */
+      worstTick?: { scriptMs: number; physicsMs: number };
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */
       publishMs?: number;
       /** Published frames that differed from a whole-World pass; only while snapshot verification is on, and must stay 0. */
@@ -1715,7 +1717,7 @@ export type CommandMessage =
    */
   | { type: "setFsrDebug"; output: "device" | "view" }
   /** Debug: whether a Scene Layer drawn over the world clears depth and stencil before it draws (the `layerdebug` console command). */
-  | { type: "setLayerDebug"; part: "clears" | "skipclears"; enabled: boolean }
+  | { type: "setLayerDebug"; part: "clears" | "skipclears" | "mixtextures"; enabled: boolean }
   /** Debug: rebuild the view's frame graph, reallocate its shadow maps, or render nothing for 3 s (the `renderreset` console command). */
   | { type: "resetRenderingDebug"; what: "graph" | "shadows" | "idle" }
   /** Debug: start (restart) or stop measuring GPU-busy time per Engine frame (the `gpubusy` console command). */

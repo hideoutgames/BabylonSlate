@@ -46,6 +46,19 @@ interface ChunkOutlines<T> {
   tiles: readonly number[];
   edges: number[];
   placed: T[];
+  /** The chunk's whole solid tiles as rectangles, for a purpose that asks (`OutlinePurpose.insides`). */
+  inside?: TilemapInside;
+}
+
+/**
+ * The inside of one chunk's whole solid tiles, in the Tilemap's local space: rectangles that share no more than an edge,
+ * `left, bottom, right, top` each. Edges that two of them share, across chunks too, are the same numbers, so they leave
+ * no gap. The merged outlines run round them.
+ */
+export interface TilemapInside {
+  cx: number;
+  cy: number;
+  rects: Float64Array;
 }
 
 /** One layer's outlines as last built. `loops` holds each merged loop's vertices by its first edge. */
@@ -60,6 +73,8 @@ interface OutlinePurpose<T> {
   takes: (shape: Collision2DShape) => boolean;
   place: (shapes: Collision2DShape[], frame: Collision2DFrame) => T[];
   loop: (points: Point[], hole: boolean) => T;
+  /** Whether each chunk's `inside` is built too. */
+  insides?: boolean;
 }
 
 /**
@@ -134,7 +149,32 @@ function chunkOutlines<T>(chunk: ChainChunk, options: LayerCollisionOptions, pur
     if (ly === last || !full[cell + chunkSize]) edges.push(x + 1, y + 1, x, y + 1);
     if (lx === 0 || !full[cell - 1]) edges.push(x, y + 1, x, y);
   }
-  return { tiles: chunk.tiles, edges, placed };
+  if (!purpose.insides || edges.length === 0) return { tiles: chunk.tiles, edges, placed };
+  const rects = fullRects(full, chunkSize);
+  for (let at = 0; at < rects.length; at += 2) {
+    rects[at] = (chunk.cx * chunkSize + rects[at]! - pivotX) * worldTileWidth;
+    rects[at + 1] = (chunk.cy * chunkSize + rects[at + 1]! - pivotY) * worldTileHeight;
+  }
+  return { tiles: chunk.tiles, edges, placed, inside: { cx: chunk.cx, cy: chunk.cy, rects: Float64Array.from(rects) } };
+}
+
+/** A chunk's full cells as few rectangles, `left, bottom, right, top` each in its own cells: runs along a row, grown upward. */
+function fullRects(full: Uint8Array, chunkSize: number): number[] {
+  const rects: number[] = [];
+  const open = Uint8Array.from(full);
+  for (let cell = 0; cell < open.length; cell++) {
+    if (!open[cell]) continue;
+    const left = cell % chunkSize, bottom = Math.floor(cell / chunkSize);
+    let right = left, top = bottom;
+    while (right < chunkSize && open[bottom * chunkSize + right]) right++;
+    const rowIsFull = (row: number) => {
+      for (let x = left; x < right; x++) if (!open[row * chunkSize + x]) return false;
+      return true;
+    };
+    do open.fill(0, top * chunkSize + left, top * chunkSize + right); while (++top < chunkSize && rowIsFull(top));
+    rects.push(left, bottom, right, top);
+  }
+  return rects;
 }
 
 /**
@@ -178,6 +218,7 @@ const PHYSICS: OutlinePurpose<Collision2DGeometry> = {
   takes: (shape) => collision2DBlocksPhysics(shape.blocks),
   place: collision2DPhysicsGeometry,
   loop: (points) => ({ kind: "chain", points, loop: true }),
+  insides: true,
 };
 
 const lightPurpose = (takes: OutlinePurpose<Collision2DOutline>["takes"]): OutlinePurpose<Collision2DOutline> => ({
@@ -264,6 +305,21 @@ export function tilemapPhysicsShapes(
 ): Array<{ layerId: string; geometry: Collision2DGeometry }> {
   const layers = mapOutlines(map, tileset, worldTileWidth, worldTileHeight, (layer) => layer.collision, PHYSICS, cache);
   return [...layers].flatMap(([layerId, { shapes }]) => shapes.map((geometry) => ({ layerId, geometry })));
+}
+
+/**
+ * The inside of the whole solid tiles that `tilemapPhysicsShapes` only draws the outline of, by layer and chunk. With the
+ * same cache a chunk no edit wrote keeps its object, and a call right after `tilemapPhysicsShapes` builds nothing.
+ */
+export function tilemapPhysicsInsides(
+  map: TilemapPayload,
+  tileset: TilesetPayload | ReadonlyMap<string, TilesetPayload>,
+  worldTileWidth: number,
+  worldTileHeight: number,
+  cache?: TilemapOutlineCache<Collision2DGeometry>,
+): Array<{ layerId: string; inside: TilemapInside }> {
+  const layers = mapOutlines(map, tileset, worldTileWidth, worldTileHeight, (layer) => layer.collision, PHYSICS, cache);
+  return [...layers].flatMap(([layerId, { chunks }]) => [...chunks.values()].flatMap(({ inside }) => inside ? [{ layerId, inside }] : []));
 }
 
 /** Every light outline of the map's Blocks Light layers, merged per layer, in the Tilemap's local space. */

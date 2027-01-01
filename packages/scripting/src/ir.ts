@@ -54,6 +54,8 @@ export type GraphPin = {
    * Inputs where null is a legitimate value never set it.
    */
   subject?: boolean;
+  /** An exec output that a skipped node (disabled, or Development Only in a release export) runs too, after its `then`. */
+  runsWhenSkipped?: true;
   /** The name is the user's own value (a Switch's case), shown exactly as written, never Title Cased. */
   literalLabel?: boolean;
   /** Drawn in the node's title bar instead of a pin row (a custom event's Output Delegate). */

@@ -360,6 +360,37 @@ describe("SceneLayer controls", () => {
     expect(mark.isEnabled()).toBe(false);
   });
 
+  it("shows just the parts and labels each state draws, whatever the control showed before", () => {
+    const { visual } = setup("2DSliderComponent", { value: 5 });
+    const shown = () => visual.mesh.getChildMeshes(true).filter((child) => child.isEnabled(false)).map((child) => child.name.slice(visual.mesh.name.length + 1)).sort();
+    const state = (classId: string, properties: Record<string, unknown> = {}) => {
+      visual.update({ classId, properties: { width: 4, height: 1, min: 0, max: 10, options: ["a", "b"], ...properties } });
+      return shown();
+    };
+    expect(shown()).toEqual(["fill", "thumb", "track"]);
+    expect(state("2DRangeSliderComponent", { lowerValue: 2, upperValue: 8 })).toEqual(["fill", "thumb", "track", "upper-thumb"]);
+    expect(state("2DProgressBarComponent", { value: 0 })).toEqual(["track"]);
+    expect(state("2DCheckboxComponent", { checked: true })).toEqual(["indicator"]);
+    expect(state("2DCheckboxComponent", { checked: false })).toEqual([]);
+    expect(state("2DNumericInputComponent", { value: 3 })).toEqual(["decrement", "increment", "label"]);
+    visual.setFocused(true);
+    visual.setEditing("12", 2);
+    expect(shown()).toEqual(["caret", "decrement", "increment", "label"]);
+    visual.setEditing("12", 0, 2);
+    expect(shown()).toEqual(["decrement", "increment", "label", "selection"]);
+    visual.setEditing(null);
+    expect(state("2DDropdownComponent", { selectedIndex: 1 })).toEqual(["arrow", "label"]);
+    visual.setExpanded(true);
+    const open = ["arrow", "label", "option-label:0", "option-label:1", "option:0", "option:1", "selected-option"];
+    expect(shown()).toEqual(open);
+    // The list stays open through another selection, and through one of none.
+    expect(state("2DDropdownComponent", { selectedIndex: 0 })).toEqual(open);
+    expect(state("2DDropdownComponent", { selectedIndex: -1 })).toEqual(open.slice(0, -1));
+    visual.setExpanded(false);
+    expect(shown()).toEqual(["arrow", "label"]);
+    expect(state("2DToggleComponent", { checked: true })).toEqual(["fill", "thumb", "track"]);
+  });
+
   it("walks an open Dropdown's list with Up and Down, stopping at its first and last option", () => {
     const { visual, input, key } = setup("2DDropdownComponent", { options: ["a", "b", "c"], selectedIndex: 0 });
     input.syncFocus(visual.mesh, true);

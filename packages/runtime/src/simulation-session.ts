@@ -20,7 +20,8 @@ import type { SceneStreams } from "./scene-streams";
 import type { ScriptHost } from "./script-host";
 import type { SessionBoundaries } from "./session-boundaries";
 import type { SimulationBlocks } from "./simulation-blocks";
-import { captureSimulationScene, type SimulationCaptureIdentity, type SimulationSceneCaptureResult } from "./simulation-scene-capture";
+import { simulationCaptureSupport } from "./simulation-capture-support";
+import type { SimulationCaptureIdentity, SimulationSceneCaptureResult } from "./simulation-scene-capture";
 
 interface SimulationSessionOptions {
   /** The prepared authoring Scene of a Simulation; null in Play. */
@@ -159,6 +160,8 @@ export class SimulationSession {
       if (request.sessionGeneration !== this.host.sessionGeneration() || !Number.isSafeInteger(request.requestId) || request.requestId <= this.lastCaptureRequestId) { fail("Stale or superseded capture request."); return; }
       this.lastCaptureRequestId = request.requestId;
       if (this.host.stopped() || !this._quiescent || !this.baseline || !this.start || this.host.sessionMode() !== "simulate") { fail("A live Simulation must acknowledge its final quiescent boundary before capture."); return; }
+      const support = simulationCaptureSupport();
+      if (!support) { fail("This runtime was loaded without the capture of a Simulation."); return; }
       const gate = this.host.materialEditGate();
       if (gate?.busy || gate?.ownershipFailure) { fail(gate.ownershipFailure ?? "A material edit is still pending.", "ownership"); return; }
       if (request.maxBytes !== undefined && (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 1 || request.maxBytes > 64 * 1024 * 1024)) { fail("Invalid final scene capture budget.", "budget"); return; }
@@ -176,7 +179,7 @@ export class SimulationSession {
         if (postProcessStack.some(entry => !this.ownedAssets.has(entry.materialGuid))) { fail("A post-process material has no prepared authoring asset.", "resource"); return; }
         const schemas = dataTypeSchemas(this.dataAssets ?? [], { runtime: true });
         const physics = this.host.physics();
-        resolve(captureSimulationScene({ world, baseline: this.baseline, identity, startingScene: this.start,
+        resolve(support.capture({ world, baseline: this.baseline, identity, startingScene: this.start,
           quiescent: true, renderRevision: request.renderRevision, maxBytes: request.maxBytes,
           sceneSettings: { ...this.baseline.settings, gravity: [physics.gravity[0], physics.gravity[1], physics.gravity[2]], postProcessStack },
           ownership: actor => actor.sceneLayerId ? "layer" : this.host.streams().isStreamActor(actor) ? "stream" : "root",

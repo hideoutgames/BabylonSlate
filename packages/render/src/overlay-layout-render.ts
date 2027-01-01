@@ -1,5 +1,4 @@
-import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Viewport } from "@babylonjs/core/Maths/math.viewport";
+import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
@@ -10,6 +9,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { clipDraw, endDrawClip, type TargetArea } from "./draw-area";
 import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
+import { ObjectMarks, ObjectTable } from "./object-table";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
 type LayoutEntry = LayoutCommand["entries"][number];
@@ -26,9 +26,9 @@ export function overlayScrollFit(scroll: OverlayScroll, dx: number, dy: number):
   if (delta !== 0 && max > 0) return (delta > 0 ? max - at : at) > SCROLL_END_TOLERANCE ? 3 : 2;
   return scroll.maxX > 0 || scroll.maxY > 0 ? 1 : 0;
 }
-const clips = new WeakMap<Node, OverlayLayoutRect | null>();
+const clips = new ObjectTable<Node, OverlayLayoutRect | null>();
 const editorClipOwner = {};
-const virtualDisabled = new WeakMap<AbstractMesh, boolean>();
+const virtualDisabled = new ObjectTable<AbstractMesh, boolean>();
 function restoreVirtualMesh(mesh: AbstractMesh): void {
   const enabled = virtualDisabled.get(mesh);
   if (enabled !== undefined) { mesh.setEnabled(enabled); virtualDisabled.delete(mesh); }
@@ -83,16 +83,34 @@ export function overlayClipAllowsPoint(mesh: AbstractMesh, x: number, y: number,
   const clip = inheritedClip(mesh);
   return !clip || overlayClipContains(clip, x, y, turned);
 }
-// Clipped meshes bind every frame; project their corners through shared scratch.
-const scratchViewport = new Viewport(0, 0, 1, 1);
-const scratchCorner = new Vector3();
-const scratchProjected = new Vector3();
+// Clipped meshes bind every frame; project their corners through shared scratch. Matrices, for the precision of their numbers.
+const scratchViewport = new Matrix();
+const scratchProjection = new Matrix();
 /** Meshes drawing through a clip's scissor hooks (`installClip`): one before-bind and one after-render observer. */
-const clipHooked = new WeakSet<AbstractMesh>();
+const clipHooked = new ObjectMarks<AbstractMesh>();
 /** The clip each hooked mesh's last refresh found, to tell the render change journal of a change. */
-const drawnClips = new WeakMap<AbstractMesh, OverlayLayoutRect>();
+const drawnClips = new ObjectTable<AbstractMesh, OverlayLayoutRect>();
 
 const scratchScissor: TargetArea = { x: 0, y: 0, width: 0, height: 0 };
+
+/** The pixels each clip leaves (`overlayClipPixels`), worked out once a pass and written into the rectangle kept for it. */
+export class PassClipPixels {
+  private readonly kept = new WeakMap<OverlayLayoutRect, TargetArea & { pass: number }>();
+  private pass = 0;
+
+  /** A pass starts: every clip is measured anew. */
+  begin(): void { this.pass += 1; }
+
+  /** What `clip` leaves of a target of `width` × `height` pixels: all of it without a camera, where nothing scissors. */
+  of(scene: Scene, clip: OverlayLayoutRect, width: number, height: number): TargetArea {
+    let pixels = this.kept.get(clip);
+    if (!pixels) this.kept.set(clip, pixels = { x: 0, y: 0, width: 0, height: 0, pass: -1 });
+    if (pixels.pass === this.pass) return pixels;
+    pixels.pass = this.pass;
+    if (!overlayClipPixels(scene, clip, pixels)) { pixels.x = pixels.y = 0; pixels.width = width; pixels.height = height; }
+    return pixels;
+  }
+}
 
 /** Scissors the next draws of `scene` to `clip`'s projected rectangle, up to `endDrawClip`; false when nothing was enabled (no camera). */
 export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect): boolean {
@@ -101,23 +119,37 @@ export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect):
   return true;
 }
 
-/** Writes the pixels `clip`'s scissor leaves of the bound target into `into`; false when it sets none (no camera). */
+/**
+ * Writes the pixels `clip`'s scissor leaves of the bound target into `into`; false when it sets none (no camera). Every
+ * clip asks in every pass, so the corners are projected here as `Vector3.ProjectToRef` does it, step by step to the same
+ * bits: a JavaScript engine may make an object of each fraction that is handed to a function or kept in a field.
+ */
 export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: TargetArea): boolean {
   const camera = scene.activeCamera;
   if (!camera) return false;
   const engine = scene.getEngine(), width = engine.getRenderWidth(), height = engine.getRenderHeight();
-  camera.viewport.toGlobalToRef(width, height, scratchViewport);
+  const world = scene.getTransformMatrix().m, port = scratchViewport.asArray(), m = scratchProjection.asArray(), { viewport } = camera;
+  // NDC to the viewport's pixels: half its size (the Y axis points down) and its middle.
+  port[0] = viewport.width * width / 2; port[1] = -(viewport.height * height) / 2;
+  port[2] = viewport.x * width + viewport.width * width / 2; port[3] = viewport.height * height / 2 + viewport.y * height;
+  // The rows a flat corner reads: X, Y and the translation.
+  for (let row = 0; row < 16; row += 4) {
+    m[row] = world[row]! * port[0]! + world[row + 3]! * port[2]!;
+    m[row + 1] = world[row + 1]! * port[1]! + world[row + 3]! * port[3]!;
+    m[row + 3] = world[row + 3]!;
+  }
   // All four corners: a turned Scene Layer camera puts any of them at the screen extremes. A view that is turned, as a
   // turned Post-Processing Panel's is, may draw a turned container upright, and then cuts exactly along it.
-  const view = scene.getTransformMatrix().m, turned = Math.abs(view[1]!) > 1e-9 || Math.abs(view[4]!) > 1e-9 ? clip.turned : undefined;
+  const turned = Math.abs(world[1]!) > 1e-9 || Math.abs(world[4]!) > 1e-9 ? clip.turned : undefined;
   const box = turned ?? clip, cos = Math.cos(turned?.angle ?? 0), sin = Math.sin(turned?.angle ?? 0);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let corner = 0; corner < 4; corner++) {
     const x = (corner & 1 ? 1 : -1) * box.width / 2, y = (corner & 2 ? 1 : -1) * box.height / 2;
-    scratchCorner.set(box.x + x * cos - y * sin, box.y + x * sin + y * cos, 0);
-    const projected = Vector3.ProjectToRef(scratchCorner, Matrix.IdentityReadOnly, scene.getTransformMatrix(), scratchViewport, scratchProjected);
-    minX = Math.min(minX, projected.x); maxX = Math.max(maxX, projected.x);
-    minY = Math.min(minY, projected.y); maxY = Math.max(maxY, projected.y);
+    const cornerX = box.x + x * cos - y * sin, cornerY = box.y + x * sin + y * cos;
+    const perspective = 1 / (cornerX * m[3]! + cornerY * m[7]! + m[15]!);
+    const pixelX = (cornerX * m[0]! + cornerY * m[4]! + m[12]!) * perspective, pixelY = (cornerX * m[1]! + cornerY * m[5]! + m[13]!) * perspective;
+    minX = Math.min(minX, pixelX); maxX = Math.max(maxX, pixelX);
+    minY = Math.min(minY, pixelY); maxY = Math.max(maxY, pixelY);
   }
   // The turn there and back leaves an edge a hair beside its pixel.
   if (turned) { minX += 1e-3; minY += 1e-3; maxX -= 1e-3; maxY -= 1e-3; }
@@ -127,7 +159,7 @@ export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: T
   const bottom = Math.max(top, Math.min(height, Math.ceil(maxY)));
   const empty = clip.width <= 0 || clip.height <= 0;
   // Babylon's scissor uses a bottom-left origin.
-  into.x = empty ? 1 : x; into.y = height - bottom; into.width = empty ? 0 : right - x; into.height = empty ? 0 : bottom - top;
+  into.x = (empty ? 1 : x) | 0; into.y = (height - bottom) | 0; into.width = (empty ? 0 : right - x) | 0; into.height = (empty ? 0 : bottom - top) | 0;
   return true;
 }
 

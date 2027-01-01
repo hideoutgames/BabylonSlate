@@ -160,7 +160,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: group ? `quality ${group}` : "quality", tier: "core", category: "engine",
       description: "Query, set or reset rendering scalability",
       parameters: [
-        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
+        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "materials" ? ["qualitySwitch"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
         { name: "value", type: "string", optional: true },
       ],
       run: (args, host) => host.quality(group, args.choice as string | undefined, args.value as string | undefined),
@@ -351,11 +351,11 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "layerdebug",
       tier: "debug",
       category: "engine",
-      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture",
-      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears"] }, FLAG],
+      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture; or have one draw of a layer read a single texture (mixtextures off, the default) or up to four (mixtextures on), to measure what sharing draws across images saves and costs, with the same picture",
+      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears", "mixtextures"] }, FLAG],
       run(args, host) {
         const enabled = Boolean(args.enabled);
-        const part = args.part as "clears" | "skipclears";
+        const part = args.part as "clears" | "skipclears" | "mixtextures";
         if (!host.setLayerDebug) return fail("layerdebug is unavailable here");
         host.setLayerDebug(part, enabled);
         return ok(`layerdebug ${part} ${enabled ? "on" : "off"}`);
@@ -394,8 +394,9 @@ export function builtinCommands(): RegisteredCommand[] {
       tier: "debug",
       category: "engine",
       description: "Give the GPU a fixed amount of extra arithmetic in every drawn frame, which reads nothing of the scene, to see how the device holds a sustained load whatever the scene draws (0 to 64 units, 0 stops; a unit is about 3 ms on an A16 iPad at full speed)",
-      parameters: [{ name: "units", type: "int" }],
+      parameters: [{ name: "units", type: "int", optional: true }],
       run(args, host) {
+        if (args.units === undefined) return host.getGpuLoad ? ok(`gpuload ${host.getGpuLoad()}`) : fail("gpuload is unavailable here");
         const units = args.units as number;
         if (units < 0 || units > 64) return fail("gpuload takes 0 to 64 units");
         if (!host.setGpuLoad) return fail("gpuload is unavailable here");
@@ -434,8 +435,9 @@ export function builtinCommands(): RegisteredCommand[] {
       tier: "debug",
       category: "engine",
       description: "How many rendered frames the Engine may queue on the GPU before it skips a render (2 by default; off lifts the limit)",
-      parameters: [{ name: "mode", type: "enum", enumValues: ["off", "2", "3"] }],
+      parameters: [{ name: "mode", type: "enum", enumValues: ["off", "2", "3"], optional: true }],
       run(args, host) {
+        if (args.mode === undefined) return host.getFramesInFlight ? ok(`framesinflight ${host.getFramesInFlight()}`) : fail("framesinflight is unavailable here");
         const mode = args.mode === "off" ? "off" : args.mode === "3" ? 3 : 2;
         if (!host.setFramesInFlight) return fail("framesinflight is unavailable here");
         host.setFramesInFlight(mode);
@@ -619,8 +621,7 @@ export function builtinCommands(): RegisteredCommand[] {
       description: "Stop the debug snapshot recorder",
       parameters: [],
       run(_args, host) {
-        host.stopSnapshot?.();
-        return ok("snapshot stopped");
+        return host.stopSnapshot?.() ?? ok("snapshot stopped");
       },
     },
   ];

@@ -4,6 +4,7 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { isPoolMember, materialIneligibility, sceneInstancePool } from "./instance-pool";
+import { ObjectTable } from "./object-table";
 import { drawAmongCutouts } from "./sorted-cutouts";
 
 /**
@@ -12,9 +13,9 @@ import { drawAmongCutouts } from "./sorted-cutouts";
  * goes through here, so the leaf moves to the group that draws it, or leaves the pool when no group can.
  */
 
-const leaves = new WeakMap<AbstractMesh, InstancedMesh>();
+const leaves = new ObjectTable<AbstractMesh, InstancedMesh>();
 /** The mesh of its own that draws a root whose leaf left the pool. */
-const ownLeaves = new WeakMap<AbstractMesh, Mesh>();
+const ownLeaves = new ObjectTable<AbstractMesh, Mesh>();
 
 /** Records `leaf` as the pooled drawn leaf of `root`. */
 export function attachPooledLeaf(root: Mesh, leaf: InstancedMesh): void {

@@ -1,5 +1,6 @@
-import { packCollisionTriangleMesh, parseCollision2DBlocks, UNITS_PER_METRE, type Collision2DBlocks } from "@haptic/core";
+import { humanizePropertyLabel, packCollisionTriangleMesh, parseCollision2DBlocks, UNITS_PER_METRE, type Collision2DBlocks } from "@haptic/core";
 import { validateColliderShape } from "./collider-validation";
+import { ConstraintValueError } from "./constraint-validation";
 import { parseColliderAffectsNavigation, type ColliderAffectsNavigation } from "./navigation-colliders";
 import { NO_AXIS_LOCKS, sameAxisLocks, type AuthoredColliderShape, type AxisLocks, type ConstraintDesc, type MotionType, type Quat, type Vec3 } from "./types";
 
@@ -33,13 +34,13 @@ export function parseConstraintProperties(
     throw new Error("Unsupported constraint kind");
   const vector = (value: unknown, fallback: Vec3): Vec3 => {
     if (value !== undefined && (value === null || typeof value !== "object" || Array.isArray(value)))
-      throw new Error("Constraint vectors must be objects with finite coordinates");
+      throw new ConstraintValueError("its values must be finite numbers.");
     const v = (value ?? {}) as Partial<Vec3>;
     return { x: constraintNumber(v.x, fallback.x), y: constraintNumber(v.y, fallback.y), z: constraintNumber(v.z, fallback.z) };
   };
   const frame = (value: unknown): Quat => {
     if (value !== undefined && (value === null || typeof value !== "object" || Array.isArray(value)))
-      throw new Error("Constraint frames must be quaternion objects");
+      throw new ConstraintValueError("its values must be finite numbers.");
     const q = (value ?? {}) as Partial<Quat>;
     return { ...vector(q, { x: 0, y: 0, z: 0 }), w: constraintNumber(q.w, 1) };
   };
@@ -61,7 +62,7 @@ export function parseConstraintProperties(
 function constraintNumber(value: unknown, fallback: number): number {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isFinite(value))
-    throw new Error("Constraint values must be finite numbers");
+    throw new ConstraintValueError("its values must be finite numbers.");
   return value;
 }
 
@@ -153,15 +154,28 @@ export function parseColliderProperties(
   };
 }
 
+/** The shapes a Collider can have in each Physics World; a 2D world also takes a 3D Box's size. */
+const SHAPE_KINDS: Readonly<Record<"3d" | "2d", readonly string[]>> = {
+  "3d": ["box", "sphere", "capsule", "cylinder", "convex", "mesh"],
+  "2d": ["box", "box2d", "circle", "capsule2d", "polygon", "chain", "sprite"],
+};
+
+/**
+ * Why a Collider of this authored shape does nothing in a `worldKind` world, as a sentence: only the other world has the
+ * shape. Null for a shape this world has, and for one that none has. Play leaves such a Collider out and goes on.
+ */
+export function otherWorldShape(shape: unknown, worldKind: "3d" | "2d"): string | null {
+  const kind = String((shape as { kind?: unknown } | null | undefined)?.kind), other = worldKind === "2d" ? "3d" : "2d";
+  if (SHAPE_KINDS[worldKind].includes(kind) || !SHAPE_KINDS[other].includes(kind)) return null;
+  const name = kind === "sprite" ? "Sprite Collision" : humanizePropertyLabel(kind);
+  return `${name} is a ${other.toUpperCase()} shape, but physics is ${worldKind.toUpperCase()} here. Choose another Shape Kind.`;
+}
+
 function parseShape(value: unknown, worldKind: "3d" | "2d"): AuthoredColliderShape {
   const source = (value ?? {}) as Record<string, unknown>;
   const kind = typeof source.kind === "string" ? source.kind : null;
-  const supported =
-    worldKind === "2d"
-      ? ["box", "box2d", "circle", "capsule2d", "polygon", "chain", "sprite"]
-      : ["box", "sphere", "capsule", "cylinder", "convex", "mesh"];
-  if (source.kind != null && !supported.includes(String(source.kind)))
-    throw new Error("Unsupported collider shape");
+  if (source.kind != null && !SHAPE_KINDS[worldKind].includes(String(source.kind)))
+    throw new Error(otherWorldShape(source, worldKind) ?? "Unsupported collider shape");
   if (worldKind === "2d") {
     switch (kind) {
       case "sprite":

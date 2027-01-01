@@ -29,6 +29,17 @@ describe("Add Template", () => {
     expect(paths).toEqual([".gitignore", "project.json"]);
   });
 
+  it("refuses a ZIP with two names that differ only by case, naming both, and keeps nothing of it", async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Templates");
+    library.storage = storage;
+    const text = new TextEncoder().encode("{}");
+    await expect(importTemplateArchive("Pair.zip", zipSync({
+      "project.json": new TextEncoder().encode(JSON.stringify(createEmptyProject("Pair"))), "assets/Hero.hasset": text, "assets/hero.hasset": text,
+    }))).rejects.toThrow('"assets/Hero.hasset" and "assets/hero.hasset" differ only by case');
+    expect(await storage.exists("Pair.zip")).toBe(false);
+  });
+
   it("names a template added from a project backup after the project", async () => {
     const storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Templates");

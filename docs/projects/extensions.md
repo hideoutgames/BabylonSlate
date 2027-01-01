@@ -11,7 +11,7 @@ For editor tools built with visual scripting instead of code, see [Editor Script
 | Project extensions | **Project Settings > Project Extensions** | Live in the project. You can edit, enable and export them. |
 | Engine extensions | **Engine Settings > Engine Extensions** | Copied into every new project. Existing projects keep their own copies. |
 
-With a project open, turning **Enable *Extension Name* By Default** on or off in **Engine Settings > Engine Extensions** asks where the change applies:
+With a project open, turning **Enable *Extension Name* by Default** on or off in **Engine Settings > Engine Extensions** asks where the change applies:
 
 | Choice | Changes |
 | --- | --- |
@@ -122,7 +122,7 @@ Each node waits for Discord's answer, then sets its first output (**Connected**,
 | Extension ID | Permanent ID. Read-only. |
 | Display Name, Version, Author, Category, Description, Icon | How the extension is listed. |
 | Experimental, Beta | Maturity badges. |
-| Enabled by Default | Whether new projects turn it on. |
+| Enabled by Default | Whether a project has the extension on until you use its switch there. |
 | Editor Only | On by default. Turn it off to add a game library and content to Play and packaged games. See [Gameplay extensions](#gameplay-extensions). |
 | Library Name | Shown when Editor Only is off. The name games use to reach the game library. |
 | Appear in Content Browser | Shown when Editor Only is off, and off by default. Shows the extension's content folder in the Content Browser. |
@@ -553,8 +553,8 @@ export function getMood(self) {
 
 | Key | Use |
 | --- | --- |
-| `id` | The class ID: what Class pickers show, and what `object` pins name. It starts with a letter or `_` and uses letters, digits and `_`. |
-| `displayName` | The name its nodes and messages use. |
+| `id` | The class ID, which `object` pins name. It starts with a letter or `_` and uses letters, digits and `_`. |
+| `displayName` | The name that Class pickers, its nodes and messages use. |
 | `properties` | Variables of each object: `{ "id", "displayName", "type", "required"?, "default"? }`. The variable is named by `displayName`. A `default` can be given to `bool`, `int`, `float`, `string` and enum properties. |
 | `events` | Events the game code fires: `{ "id", "displayName", "pins" }`. Pins are `{ "id", "name", "type" }`, with no default. |
 | `functions` | Functions your graphs call: `{ "id", "displayName", "category"?, "call", "pure"?, "latent"?, "inputs"?, "outputs"? }`, with `call`, `pure`, `latent` and pins as for [graph nodes](#graph-nodes). |
@@ -854,7 +854,7 @@ Errors stop the graph from compiling. Haptic compiles every graph when you play,
 
 ## Share extensions
 
-- **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and **Export to Engine Extensions**. Both include every file in the extension's folder, except hidden files and folders, whose names start with a dot (such as `.git` and `.env`), and private key files (such as `id_rsa`, `.pem`, `.key`, `.p12`, `.pfx` and `.mobileprovision`). Keep passwords and keys out of the folder.
+- **Export** offers **Export to File** (a `.hextension` file, saved as in [Saving exported files](index.md#saving-exported-files)) and, for an extension of your own, **Export to Engine Extensions**. Both include every file in the extension's folder, except hidden files and folders, whose names start with a dot (such as `.git` and `.env`), and private key files (such as `id_rsa`, `.pem`, `.key`, `.p12`, `.pfx` and `.mobileprovision`). Keep passwords and keys out of the folder.
 - **Import Extension** adds a `.hextension` file. Imported extensions stay disabled until you enable them, and run only in a [trusted project](#trust-project-extensions). Replacing an installed extension asks first. It replaces the code and settings and keeps the assets you added to the content folder; assets with the same name take the imported version, also when they are open, and an asset the new version moved moves with it. **Assets Kept** then lists the assets the imported version does not have, yours and ones it dropped, so you can delete what you no longer need. If an import fails partway, the installed extension is put back as it was, and a Git repository of its own (`.git`) is never touched. Deleting an extension closes its open assets.
 - Packages are limited to 64 MiB compressed, 256 MiB expanded and 4,096 files, and each code file to 1 MiB.
 

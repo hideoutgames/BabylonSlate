@@ -499,13 +499,16 @@ function PlaceActorsPanel({
 
 const entryKey = (groupId: string, item: PlaceActorItem) => `${groupId}:${item.id}`;
 
+/** What an entry is shown by. */
+const labelOf = (item: PlaceActorItem) => item.label ?? item.title;
+
 /** A 2D element's title steps back from the "2D" every one of them starts with; a phone's narrow columns wrap it. */
 function PlaceTitle({ item }: { item: PlaceActorItem }) {
   const prefix = uiElementForPlaceItem(item) && item.title.startsWith("2D ") ? "2D " : "";
   return (
     <span className="min-w-0 truncate max-md:line-clamp-2 max-md:leading-4 max-md:whitespace-normal">
       {prefix ? <span className="text-muted-foreground">{prefix}</span> : null}
-      {item.title.slice(prefix.length)}
+      {labelOf(item).slice(prefix.length)}
     </span>
   );
 }
@@ -555,7 +558,7 @@ const PlaceRow = memo(function PlaceRow({
         "hover:bg-accent/60 active:bg-accent aria-selected:bg-accent",
         tile ? "h-11" : "h-7 pointer-coarse:h-[var(--touch-control)]",
       )}
-      title={item.title}
+      title={labelOf(item)}
       onClick={() => handlers.place(rowKey)}
       onPointerDown={(event) => handlers.press(rowKey, event)}
       onPointerEnter={(event) => handlers.hover(rowKey, event)}
@@ -567,7 +570,7 @@ const PlaceRow = memo(function PlaceRow({
       {tile ? (
         <span className="line-clamp-2 min-w-0 leading-4 wrap-anywhere">
           {/* A long asset name wraps between its words: `FT_AIGrounded` / `Decorator`. */}
-          {item.title.split(/(?<=[_.-])|(?<=[a-z0-9])(?=[A-Z])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}
+          {labelOf(item).split(/(?<=[_.-])|(?<=[a-z0-9])(?=[A-Z])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>)}
         </span>
       ) : detail === undefined ? <PlaceTitle item={item} /> : (
         <>

@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
-  MAIN_CLASS_FILE,
   createText3DComponent,
   documentId,
   type SerializedGraph,
@@ -44,6 +43,7 @@ import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { navigateToSessionReportEntry, type SessionReportNavigationHost } from "../services/diagnostic-navigation";
 import { PrefabEditingProvider } from "../context/prefab-editing-context";
 import { applyLogicGraphCommit, commitLogicGraph } from "../lib/logic-graph-document";
+import { BASIC_2D_CLASS_FILE } from "../services/project-scaffold";
 
 // jsdom has no PointerEvent; the palette's Base UI checkbox dispatches one on click.
 if (typeof window.PointerEvent === "undefined") {
@@ -107,7 +107,7 @@ vi.mock("../context/play-context", () => ({
   usePlaySimulationDocumentId: () => null,
 }));
 
-const MAIN_CLASS_ID = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+const MAIN_CLASS_ID = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
 
 const seen: {
   actions: DocumentActions | null;
@@ -226,7 +226,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Tabs", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const log = (id: string) => ({ id, type: "debug.printString", position: { x: 80, y: 80 }, data: { title: "Print String" } });
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
@@ -254,7 +254,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Gets", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const withVariable = addClassMember(
       { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [], edges: [] },
       "variable", "Enemy", () => "var-enemy", { typeId: "object", typeClassId: "Actor" },
@@ -433,7 +433,7 @@ describe("Graph panel", () => {
     act(() => actions.noteAssetsCreated());
     const helperId = documentId({ kind: "graph", path: helper.path });
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     expect(screen.getByTestId("graph-panel")).toBeTruthy();
     await act(() =>
@@ -533,7 +533,7 @@ describe("Graph panel", () => {
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Events", { kind: "2d" }));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const tick = {
       id: "tick",
@@ -585,7 +585,7 @@ describe("Graph panel", () => {
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Clipboard", { kind: "2d" }));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const node = (id: string, type: string, title: string, y: number) => ({
       id, type, position: { x: 80, y }, data: { title, __nodeType: type },
@@ -636,7 +636,7 @@ describe("Graph panel", () => {
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Tabs", { kind: "2d" }));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const panelApi = {
       isActive: true,
@@ -697,7 +697,7 @@ describe("Graph panel", () => {
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Focus", { kind: "2d" }));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const tick = { id: "tick", type: "flow.event.tick", position: { x: 80, y: 80 }, data: { title: "Event Tick", __nodeType: "flow.event.tick" } };
     await act(() =>
@@ -709,7 +709,7 @@ describe("Graph panel", () => {
       severity: "warning" as const,
       code: "graph.unused_event",
       message: "Event Tick does nothing.",
-      assetGuid: MAIN_CLASS_FILE,
+      assetGuid: BASIC_2D_CLASS_FILE,
       graphId: MAIN_CLASS_ID,
       nodeId: "tick",
     };
@@ -731,7 +731,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Retap", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const graph = addClassMember(openContent<SerializedGraph>(MAIN_CLASS_ID), "variable", "Score", () => "var-score", { typeId: "int" });
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...graph,
@@ -760,7 +760,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Visits", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [
@@ -773,7 +773,7 @@ describe("Graph panel", () => {
     // Each step is its own act, so React commits between them as it does in the editor.
     const host: SessionReportNavigationHost = {
       openCount: { current: 0 },
-      findAsset: () => ({ type: "Class", path: MAIN_CLASS_FILE, name: "Main" }) as never,
+      findAsset: () => ({ type: "Class", path: BASIC_2D_CLASS_FILE, name: "Main" }) as never,
       currentFocus: () => seen.validation!.focusDiagnostic,
       setFocusDiagnostic: (next) => act(() => seen.validation!.setFocusDiagnostic(next)),
       setFocusedNodeId: (id) => act(() => playFocus.set(id)),
@@ -821,7 +821,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Add Pin", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [{ id: "grow", type, position: { x: 0, y: 0 }, data }],
@@ -855,7 +855,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Remove Pin", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const ints = { aType: "int", bType: "int" };
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
@@ -901,7 +901,7 @@ describe("Graph panel", () => {
     await act(() => actions.openDocument({ kind: "save-game", path: progress.path, label: "Progress" }));
     const field = (name: string) => ({ id: "coins", name, type: "int", defaultValue: 0 });
     await act(() => actions.applyAssetDocumentChange(progressId, { ...openContent<Record<string, unknown>>(progressId), fields: [field("Coins")] }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [{ id: "set-coins", type: "saveGame.setField", position: { x: 0, y: 0 },
@@ -937,7 +937,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Refresh Node", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const stringPin = (id: string, direction: "in" | "out") => ({ id, name: id, kind: "data", direction, type: { kind: "string" } });
     // Concat keeps its saved pins on every hydration; these lack its `b` input.
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
@@ -981,7 +981,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Refresh Wires", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const wire = (id: string, source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id, source, sourceHandle, target, targetHandle });
     const live = wire("live", "begin", "execOut", "log", "execIn");
     // The Switch's case for an Enum member that was deleted in another copy of the project.
@@ -1017,7 +1017,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Promote", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [{ id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} }],
@@ -1059,7 +1059,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Watch Pin", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [
@@ -1120,7 +1120,7 @@ describe("Graph panel", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Watch Toggle", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [{ id: "concat", type: "string.concat", position: { x: 0, y: 0 }, data: {} }],
@@ -1163,7 +1163,7 @@ describe("Graph panel", () => {
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Empty Click", { kind: "2d" }));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     seen.panelProps = {
       params: { functionId: "fn-jump" },
@@ -1234,7 +1234,7 @@ describe("Graph panel node states", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject(name, { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     return actions;
   };
 
@@ -1432,7 +1432,7 @@ describe("Graph panel run tips", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Debugged", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const graph = openContent<SerializedGraph>(MAIN_CLASS_ID);
     await act(() =>
       actions.applyGraphChange(MAIN_CLASS_ID, {
@@ -1451,7 +1451,7 @@ describe("Graph panel run tips", () => {
     fireEvent.pointerOver(pin);
     expect(screen.queryByTestId("graph-pin-value-tip")).toBeNull();
 
-    act(() => debug!.setTarget({ kind: "class", classId: classIdForGraphPath(MAIN_CLASS_FILE) }));
+    act(() => debug!.setTarget({ kind: "class", classId: classIdForGraphPath(BASIC_2D_CLASS_FILE) }));
     fireEvent.pointerOver(pin);
     expect(screen.getByTestId("graph-pin-value-tip").textContent).toBe("No value yet");
   });
@@ -1472,7 +1472,7 @@ describe("Graph panel Make Array retype", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject(name, { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     return actions;
   };
   const handle = (nodeId: string, pinId: string, side: "left" | "right") =>
@@ -1538,7 +1538,7 @@ describe("Graph panel automatic conversions", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject(name, { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), ...graph }));
     return actions;
   };
@@ -1659,7 +1659,7 @@ describe("Graph panel Make Array value from the Inspector", () => {
     let actions = seen.actions!;
     const project = reopen ? "Inspector Reopen" : "Inspector Edit";
     await act(() => actions.createEmptyProject(project, { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [
@@ -1689,7 +1689,7 @@ describe("Graph panel Make Array value from the Inspector", () => {
       await act(() => actions.forceCloseProject());
       await act(() => seen.actions!.openListedProject(listed));
       actions = seen.actions!;
-      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
       expect(make()).toMatchObject({ itemType: { kind: "string" }, "default:item0": "hello" });
     }
 
@@ -1752,7 +1752,7 @@ describe("Graph panel Add Node from a dragged Int input", () => {
       await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
       const actions = seen.actions!;
       await act(() => actions.createEmptyProject("Int Drag", { kind: "2d" }));
-      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
       await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
         ...openContent<SerializedGraph>(MAIN_CLASS_ID),
         nodes: [{ id: "get", type: "array.get", position: { x: 0, y: 0 }, data: {} }],
@@ -1794,7 +1794,7 @@ describe("Graph panel Add Node from a dragged Int input", () => {
       await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
       const actions = seen.actions!;
       await act(() => actions.createEmptyProject("Events Twice", { kind: "2d" }));
-      await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+      await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
       const print = (id: string, y: number) => ({ id, type: "debug.log", position: { x: 0, y }, data: {} });
       await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
         ...openContent<SerializedGraph>(MAIN_CLASS_ID),
@@ -1872,7 +1872,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Copies", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const layer = (id: string, x: number) => ({ id, type: "scene-layer.create", position: { x, y: 0 }, data: {} });
     const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
@@ -1880,7 +1880,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
       edges: [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }],
     }));
     await compileGraphs();
-    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
+    expect(rows()).toEqual([`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`]);
     const badge = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"] button[aria-label*="Error"]`)?.getAttribute("aria-label");
     await waitFor(() => expect(badge("create")).toBe("1 Error"));
 
@@ -1888,7 +1888,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     const row = (code: string, assetGuid: string, rest: object) => ({ severity: "error" as const, code, message: code, assetGuid, graphId: `graph:${assetGuid}`, ...rest });
     const copy = "assets/Main Copy.class.hasset";
     act(() => seen.validation!.setDiagnostics([
-      row("compile.codegen_failed", MAIN_CLASS_FILE, { source: "play" }), row("pin.missing_input", MAIN_CLASS_FILE, { nodeId: "create", pinId: "asset" }),
+      row("compile.codegen_failed", BASIC_2D_CLASS_FILE, { source: "play" }), row("pin.missing_input", BASIC_2D_CLASS_FILE, { nodeId: "create", pinId: "asset" }),
       row("node.unknown_type", copy, { nodeId: "begin" }), row("node.unknown_type", copy, { nodeId: "create" }),
     ]));
     expect(badge("create")).toBe("1 Error");
@@ -1896,9 +1896,9 @@ describe("Graph panel live checks settle other documents' Play results", () => {
 
     // The live checks run again after an edit: only the rows they make follow it.
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, { ...openContent<SerializedGraph>(MAIN_CLASS_ID), nodes: [begin], edges: [] }));
-    await waitFor(() => expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`));
+    await waitFor(() => expect(rows()).not.toContain(`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`));
     expect(rows()).toEqual([
-      `${MAIN_CLASS_FILE} compile.codegen_failed undefined.undefined`,
+      `${BASIC_2D_CLASS_FILE} compile.codegen_failed undefined.undefined`,
       `${copy} node.unknown_type begin.undefined`, `${copy} node.unknown_type create.undefined`,
     ]);
   });
@@ -1908,7 +1908,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     await waitFor(() => expect(seen.documents?.homepageReady).toBe(true));
     const actions = seen.actions!;
     await act(() => actions.createEmptyProject("Held Back", { kind: "2d" }));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const begin = { id: "begin", type: "flow.event.beginPlay", position: { x: 0, y: 0 }, data: {} };
     const create = { id: "create", type: "scene-layer.create", position: { x: 300, y: 0 }, data: {} };
     const edges = [{ id: "w1", source: "begin", sourceHandle: "execOut", target: "create", targetHandle: "execIn" }];
@@ -1921,7 +1921,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     expect(rows()).toEqual([]);
     expect(badge()).toBeNull();
     await compileGraphs();
-    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
+    expect(rows()).toEqual([`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`]);
     await waitFor(() => expect(badge()).not.toBeNull());
     // Unreachable, it needs no Asset.
     await edit([begin], []);
@@ -1931,7 +1931,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     expect(rows()).toEqual([]);
     expect(badge()).toBeNull();
     await compileGraphs();
-    expect(rows()).toEqual([`${MAIN_CLASS_FILE} pin.missing_input create.asset`]);
+    expect(rows()).toEqual([`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`]);
   }, 30_000);
 
   it("clears a fixed Required input row from the Scene Layer's Play results, keeping its other rows", async () => {
@@ -1944,7 +1944,7 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     }));
     act(() => actions.noteAssetsCreated());
     const hudGuid = seen.documents!.assetRegistry!.getByPath(hud.path)!.header.guid;
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     await act(() => actions.applyGraphChange(MAIN_CLASS_ID, {
       ...openContent<SerializedGraph>(MAIN_CLASS_ID),
       nodes: [
@@ -1964,33 +1964,33 @@ describe("Graph panel live checks settle other documents' Play results", () => {
     const unrelated = { severity: "warning" as const, code: "pin.missing_input", message: "Required input \"Asset\" is not connected", assetGuid: "assets/other.class.hasset", graphId: "graph:assets/other.class.hasset", nodeId: "create", pinId: "asset" };
     act(() => seen.validation!.setDiagnostics([...play.diagnostics, unrelated]));
     expect(rows()).toEqual(expect.arrayContaining([
-      `${MAIN_CLASS_FILE} pin.missing_input create.asset`,
-      `${MAIN_CLASS_FILE} pin.missing_input again.asset`,
+      `${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`,
+      `${BASIC_2D_CLASS_FILE} pin.missing_input again.asset`,
     ]));
 
     // Open the Class and set Create Scene Layer's Asset from the Inspector.
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const createNode = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="create"]')!;
     await waitFor(() => expect(createNode()).toBeTruthy());
     // The Class lists its own problems once it is compiled.
     expect(rows()).toEqual([]);
     await compileGraphs();
     await waitFor(() => expect(rows()).toEqual(expect.arrayContaining([
-      `${MAIN_CLASS_FILE} pin.missing_input create.asset`,
-      `${MAIN_CLASS_FILE} pin.missing_input again.asset`,
+      `${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`,
+      `${BASIC_2D_CLASS_FILE} pin.missing_input again.asset`,
     ])));
     fireEvent.pointerDown(screen.getByTestId("graph-editor"));
     fireEvent.click(createNode());
     fireEvent.click(await screen.findByTestId("property-asset"));
     fireEvent.click(await screen.findByTestId(`search-item-${hudGuid}`));
     await waitFor(() => expect(openContent<SerializedGraph>(MAIN_CLASS_ID).nodes.find((node) => node.id === "create")!.data["default:asset"]).toBe(hudGuid));
-    await waitFor(() => expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`));
-    expect(rows()).toContain(`${MAIN_CLASS_FILE} pin.missing_input again.asset`);
+    await waitFor(() => expect(rows()).not.toContain(`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`));
+    expect(rows()).toContain(`${BASIC_2D_CLASS_FILE} pin.missing_input again.asset`);
 
     // Back in the Scene Layer: the fixed row is gone, the unfixed one and the other asset's stay.
     await act(() => actions.openDocument({ kind: "scene-layer", path: hud.path, label: "Hud" }));
-    await waitFor(() => expect(rows()).toContain(`${MAIN_CLASS_FILE} pin.missing_input again.asset`));
-    expect(rows()).not.toContain(`${MAIN_CLASS_FILE} pin.missing_input create.asset`);
+    await waitFor(() => expect(rows()).toContain(`${BASIC_2D_CLASS_FILE} pin.missing_input again.asset`));
+    expect(rows()).not.toContain(`${BASIC_2D_CLASS_FILE} pin.missing_input create.asset`);
     expect(rows()).toContain("assets/other.class.hasset pin.missing_input create.asset");
   });
 });

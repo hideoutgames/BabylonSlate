@@ -47,6 +47,7 @@ export function createRenderSlots(rt: RuntimeComposition): RenderSlots {
 export function createRenderEmitter(rt: RuntimeComposition): RenderCommandEmitter {
   return new RenderCommandEmitter({
     world: () => rt.world,
+    physicsKind: () => rt.physics.kind,
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     playScene: () => rt.playScene,
     slot: (actor) => rt.actorSlot(actor),

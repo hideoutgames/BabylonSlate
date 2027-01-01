@@ -71,13 +71,16 @@ export function GlobalEventDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId, guid, payload } = useGlobalEventDocument();
   const { applyAssetDocumentChange } = useDocumentActions();
-  const { assetRegistry } = useRegistryState();
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
   const classGraphs = useClassGraphs();
   const rows = payload.fields.map(globalEventFieldRow);
   const deleteCheck = useDeleteWithReferenceCheck();
   const doc = useOpenDocument(documentId);
-  const delegateSignatures = useMemo(() => delegateSignatureEntries(classGraphs), [classGraphs]);
+  const delegateSignatures = useMemo(() => {
+    void registryEpoch;
+    return delegateSignatureEntries(classGraphs, undefined, assetRegistry?.list() ?? []);
+  }, [assetRegistry, classGraphs, registryEpoch]);
   const commit = (next: GlobalEventPayload) => {
     void applyAssetDocumentChange(documentId, next as unknown as Record<string, unknown>);
   };

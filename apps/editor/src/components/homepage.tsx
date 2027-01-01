@@ -152,7 +152,6 @@ interface HomepageProps {
   dataReady?: boolean;
   templates: Array<{ id: string; name: string; imageUrl?: string }>;
   needsReconnect: boolean;
-  recoveryAvailable: boolean;
   onCreateEmpty: (
     name: string,
     options?: CreateProjectOptions,
@@ -183,8 +182,6 @@ interface HomepageProps {
   ) => Promise<void>;
   onRemoveFromList: (handle: ProjectFolderHandle) => Promise<void>;
   onReconnect: () => Promise<void>;
-  onRecover: () => void | Promise<void>;
-  onDismissRecovery: () => void;
   onSettingsChanged: () => Promise<void>;
 }
 
@@ -196,7 +193,6 @@ export function Homepage({
   dataReady = true,
   templates,
   needsReconnect,
-  recoveryAvailable,
   onCreateEmpty,
   onCreateFromTemplate,
   onOpenExternal,
@@ -207,8 +203,6 @@ export function Homepage({
   onUpdateProject,
   onRemoveFromList,
   onReconnect,
-  onRecover,
-  onDismissRecovery,
   onSettingsChanged,
 }: HomepageProps) {
   const transition = useLauncherTransition();
@@ -703,27 +697,6 @@ export function Homepage({
                 }
               >
                 Reconnect
-              </Button>
-            </Alert>
-          )}
-          {recoveryAvailable && (
-            <Alert className="homepage-notice">
-              <AlertDescription>Recover Previous Session?</AlertDescription>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void run(onRecover, "Recovering Edits")}
-              >
-                Recover
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={onDismissRecovery}
-              >
-                Dismiss
               </Button>
             </Alert>
           )}

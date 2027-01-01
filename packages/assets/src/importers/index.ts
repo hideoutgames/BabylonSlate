@@ -58,6 +58,13 @@ export function pickerImportAccept(): string {
   return [registeredImportAccept(), ...[...CONVERTED_IMPORT_EXTENSIONS, "zip"].map((extension) => `.${extension}`)].join(",");
 }
 
+/** Why a file of this extension does not import by itself, in the words of Import's errors. */
+function importRefusal(extension: string): string {
+  if (extension === "ts") return "It is the source of a Code asset, and imports with its .code.hasset.";
+  if (extension === "bin" || extension === "mtl") return "It belongs to a model, and imports with it.";
+  return extension ? `Haptic can't import .${extension} files.` : "Haptic can't import a file without an extension.";
+}
+
 export async function importByExtension(
   fileName: string,
   bytes: Uint8Array,
@@ -69,7 +76,7 @@ export async function importByExtension(
   }
   const importer = importerForExtension(extension);
   if (!importer) {
-    throw new Error(`No importer registered for ".${extension}" files`);
+    throw new Error(importRefusal(extension));
   }
   return importer(bytes, options);
 }

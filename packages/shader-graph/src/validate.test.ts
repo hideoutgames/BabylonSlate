@@ -260,7 +260,7 @@ describe("material validation", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({
       id: "scene",
-      type: "input.sceneColor",
+      type: "input.sceneNormal",
       position: { x: 0, y: 0 },
       properties: {},
     });
@@ -1039,7 +1039,7 @@ describe("material diagnostic messages", () => {
       doc.edges.push(edge("n1", "rgbaOut", "output", "metallic"));
       return doc;
     }, "material.unknownPin", "\"Add\" has no output pin \"RGBA Out\". Delete the wire."],
-    ["a Surface", withNode("surface", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Surface Material. Delete it, or change the Material's Domain."],
+    ["a Surface", withNode("surface", "input.sceneNormal"), "material.domainMismatch", "\"Scene Normal\" cannot be used in a Surface Material. Delete it, or change the Material's Domain."],
     ["a Landscape", withNode("landscape", "input.sceneColor"), "material.domainMismatch", "\"Scene Color\" cannot be used in a Landscape Material. Delete it, or change the Material's Domain."],
     ["a Decal", withNode("decal", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Decal Material. Delete it, or change the Material's Domain."],
     ["a Post-Process", withNode("postProcess", "input.vertexColor"), "material.domainMismatch", "\"Vertex Color\" cannot be used in a Post-Process Material. Delete it, or change the Material's Domain."],

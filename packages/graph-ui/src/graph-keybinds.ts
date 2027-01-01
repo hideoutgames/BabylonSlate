@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import {
   chordFromEvent,
+  chordStartsWith,
   type KeybindEvent,
   type KeyChord,
 } from "@haptic/editor-kit";
@@ -76,13 +77,24 @@ export function forgetLastUsedGraph(): void {
   lastUsedGraph.canvas = null;
 }
 
-/** The graph command bound to a key press, or null. */
-export function graphCommandForEvent(
+/**
+ * What a key press is to a graph that takes `takes`: a bound command, or, in `pending`, the steps so far of a shortcut
+ * with more to come. `pending` hands those steps back with the next press; one that does not go on from them counts as
+ * a fresh press. Null for a modifier on its own, which is no step.
+ */
+export function graphKeyPress(
   event: KeybindEvent,
   keybinds: GraphKeybinds,
-  apple?: boolean,
-): GraphCommand | null {
-  const chord = chordFromEvent(event, apple);
-  if (!chord) return null;
-  return GRAPH_COMMANDS.find((command) => keybinds[command].includes(chord)) ?? null;
+  pending: KeyChord | null,
+  takes: (command: GraphCommand) => boolean,
+): { command: GraphCommand | null; pending: KeyChord | null } | null {
+  const pressed = chordFromEvent(event);
+  if (!pressed) return null;
+  for (const chord of pending ? [`${pending} ${pressed}`, pressed] : [pressed]) {
+    const own = GRAPH_COMMANDS.filter(takes);
+    if (own.some((command) => keybinds[command].some((bound) => chordStartsWith(bound, chord)))) return { command: null, pending: chord };
+    const command = own.find((candidate) => keybinds[candidate].includes(chord));
+    if (command) return { command, pending: null };
+  }
+  return { command: null, pending: null };
 }

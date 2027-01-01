@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptBundleEntry } from "@haptic/bridge";
-import { spawnableLightsFromScripts, spawnsLights2D, spawnsUnseenClasses } from "./spawnable-lights";
+import { spawnableLightsFromScripts, spawnsLights2D, spawnsLitVariants, spawnsRectLights, spawnsUnseenClasses } from "./spawnable-lights";
 
 const script = (classId: string, source = ""): ScriptBundleEntry =>
   ({ assetGuid: classId.toLowerCase(), classId, source, anchors: [], entryPoints: [] });
@@ -14,6 +14,20 @@ describe("spawnsUnseenClasses", () => {
     const spawner = script("Spawner", source);
     const load = (scripts: ScriptBundleEntry[]) => spawnsUnseenClasses({ scripts, assets: [], isClass: () => true });
     expect([load([spawner]), load([spawner, script("Torch")])]).toEqual([true, false]);
+  });
+});
+
+describe("spawnsRectLights", () => {
+  it("turns on for a Rectangular Area Light a Class carries or names in Add Component, never for a class from a pin", () => {
+    const carried = { ...script("Panel"), components: [{ id: "glow", classId: "AreaRectLightComponent", properties: {} }] } as ScriptBundleEntry;
+    const named = script("Adder", 'ctx.addComponent(ctx.self, "AreaRectLightComponent", transform);');
+    const dynamic = script("AnyAdder", "ctx.addComponent(ctx.self, chosenClass, transform);");
+    const of = (entry: ScriptBundleEntry) => {
+      const lights = [...spawnableLightsFromScripts([entry]).values()];
+      return [spawnsRectLights(lights), spawnsLitVariants(lights)];
+    };
+    // One changes no program, so the load need not draw its starting state for it.
+    expect([of(carried), of(named), of(dynamic), of(script("Plain"))]).toEqual([[true, false], [true, false], [false, true], [false, false]]);
   });
 });
 

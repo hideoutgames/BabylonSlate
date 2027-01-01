@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MaterialParameterValue } from "@haptic/core";
-import { createDefaultMaterialInstanceDocument } from "@haptic/shader-graph";
-import { materialInstanceOverrideDiagnostics, materialInstanceParameterRows, setMaterialInstanceOverride, unusedMaterialInstanceOverrides } from "./material-instance-rows";
+import { createDefaultMaterialDocument, createDefaultMaterialInstanceDocument, materialGraphParameters } from "@haptic/shader-graph";
+import { materialInstanceOverrideDiagnostics, materialInstanceParameterRows, materialInstanceParameters, setMaterialInstanceOverride, unusedMaterialInstanceOverrides } from "./material-instance-rows";
 
 describe("material instance overrides", () => {
   it("clears an override when it is set back to the inherited value", () => {
@@ -25,7 +25,7 @@ describe("material instance overrides", () => {
     expect(unusedMaterialInstanceOverrides(document, [
       { name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } },
       { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
-    ])).toEqual(["Gone", "Tint"]);
+    ], [])).toEqual(["Gone", "Tint"]);
   });
 
   it("warns in Compiler Results about each override the Instance's \"Unused overrides\" list names", () => {
@@ -43,13 +43,13 @@ describe("material instance overrides", () => {
       { name: "Albedo", inherited: { kind: "texture", textureAssetGuid: null } },
       { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
     ];
-    const rows = materialInstanceOverrideDiagnostics(document, parameters);
+    const rows = materialInstanceOverrideDiagnostics(document, parameters, []);
     expect(rows.map((row) => [row.severity, row.message])).toEqual([
       ["warning", "Override \"Albedo\" is a Vector3, but the parent Material's \"Albedo\" parameter is a Texture, so it is not used."],
       ["warning", "Override \"Gone\" names no parameter of the parent Material, so it is not used."],
       ["warning", "Override \"Tint\" is a Float, but the parent Material's \"Tint\" parameter is a Color, so it is not used."],
     ]);
-    expect(rows.map((row) => row.message.match(/"([^"]+)"/)![1])).toEqual(unusedMaterialInstanceOverrides(document, parameters));
+    expect(rows.map((row) => row.message.match(/"([^"]+)"/)![1])).toEqual(unusedMaterialInstanceOverrides(document, parameters, []));
   });
 
   it("edits Vector2 and Vector3 parameters as vector rows of their width", () => {
@@ -75,5 +75,51 @@ describe("material instance overrides", () => {
     // Escape in a row that followed its parent resets it, in the Undo step its typing made.
     expect(keys[1]).toBeTruthy();
     expect(keys[2]).toBe(keys[1]);
+  });
+
+  /** A root whose Static Switch Parameter "Wet" takes Gloss when it is on, and Dust when it is off. */
+  function switchedRoot(wet: boolean, switched = true) {
+    const doc = createDefaultMaterialDocument("Rock"), position = { x: 0, y: 0 };
+    doc.nodes.push(
+      { id: "wet", type: "param.staticSwitch", position, properties: { name: "Wet", value: wet } },
+      { id: "gloss", type: "param.float", position, properties: { name: "Gloss", value: [0.1] } },
+      { id: "dust", type: "param.float", position, properties: { name: "Dust", value: [0.9] } },
+    );
+    if (switched) doc.edges.push(
+      { id: "true", sourceNodeId: "gloss", sourcePinId: "out", targetNodeId: "wet", targetPinId: "whenTrue" },
+      { id: "false", sourceNodeId: "dust", sourcePinId: "out", targetNodeId: "wet", targetPinId: "whenFalse" },
+      { id: "out", sourceNodeId: "wet", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" },
+    );
+    return doc;
+  }
+
+  it("offers a Static Switch as a check box that follows its parent, and the parameters of the branch it takes", () => {
+    const document = { ...createDefaultMaterialInstanceDocument("Wet Rock", "root"), overrides: { Wet: { kind: "staticSwitch", value: true } } } as
+      ReturnType<typeof createDefaultMaterialInstanceDocument>;
+    const root = switchedRoot(false), exposed = materialGraphParameters(switchedRoot(true), {})!;
+    const { parameters } = materialInstanceParameters(root, exposed, {});
+    expect(parameters).toEqual([{ name: "Wet", inherited: { kind: "staticSwitch", value: false } }, { name: "Gloss", inherited: { kind: "float", value: 0.1 } }]);
+    // What a parent Instance set is what this one inherits.
+    expect(materialInstanceParameters(root, exposed, { Wet: { kind: "staticSwitch", value: true } }).parameters[0]!.inherited).toEqual({ kind: "staticSwitch", value: true });
+    const commits: ReturnType<typeof createDefaultMaterialInstanceDocument>[] = [];
+    const [wet] = materialInstanceParameterRows(document, parameters,
+      { commit: (next) => { commits.push(next); }, textureIdentity: () => ({}) as never, onPickTexture: () => undefined }) as Array<Extract<ReturnType<typeof materialInstanceParameterRows>[number], { kind: "boolean" }>>;
+    expect([wet!.kind, wet!.label, wet!.value, wet!.overridden]).toEqual(["boolean", "Wet", true, true]);
+    wet!.onChange(false);
+    expect(commits[0]!.overrides).toEqual({});
+  });
+
+  it("keeps an override waiting while a switch leaves its parameter out, and calls it unused once nothing can bring it back", () => {
+    const document = { ...createDefaultMaterialInstanceDocument("Dry Rock", "root"), overrides: {
+      Gloss: { kind: "float", value: 0.3 }, Dust: { kind: "float", value: 0.4 }, Gone: { kind: "float", value: 1 },
+    } } as ReturnType<typeof createDefaultMaterialInstanceDocument>;
+    const unused = (root: ReturnType<typeof switchedRoot>, overrides = document.overrides) => {
+      const { parameters, hidden } = materialInstanceParameters(root, materialGraphParameters(root, {})!, {});
+      return materialInstanceOverrideDiagnostics({ ...document, overrides }, parameters, hidden).map((row) => row.message);
+    };
+    expect(unused(switchedRoot(false))).toEqual(['Override "Gone" names no parameter of the parent Material, so it is not used.']);
+    expect(unused(switchedRoot(false), { Gloss: { kind: "staticSwitch", value: true } }))
+      .toEqual(['Override "Gloss" is a Static Switch, but the parent Material\'s "Gloss" parameter is a Float, so it is not used.']);
+    expect(unused(switchedRoot(false, false))).toHaveLength(3);
   });
 });

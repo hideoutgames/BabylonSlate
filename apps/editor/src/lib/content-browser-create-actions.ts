@@ -72,21 +72,26 @@ export interface MaterialTextureGroup {
 }
 
 /**
- * Groups Textures by the name before a map suffix (`Rock_albedo`,
- * `Rock_normal` → `Rock`), by `textureMapName` as image import picks Usage; a Texture without one is its group's
- * Base Color.
- * The first Texture of each slot wins. Groups keep the order of `textures`.
+ * Groups Textures by the name they share without their map's word (`Rock_albedo`, `Rock_normal` → `Rock`), by
+ * `textureMapName` as image import picks Usage; a Texture without one is its group's Base Color.
+ * The first Texture of each slot wins, but a normal map whose green points up, as Materials read it, wins over one
+ * whose green points down. Groups keep the order of `textures`.
  */
 export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTextureGroup[] {
   const groups = new Map<string, MaterialTextureGroup>();
+  const greenDown = new Set<string>();
   for (const texture of textures) {
     const map = textureMapName(texture.name);
-    const name = map?.name || texture.name;
+    const shared = map?.name || texture.name;
     const slot = map?.map ?? "baseColor";
-    const key = name.toLowerCase();
-    const group = groups.get(key) ?? { name, maps: {}, firstGuid: texture.guid };
+    const key = shared.toLowerCase();
+    // `Color_2` leaves only its number, which names nothing.
+    const group = groups.get(key) ?? { name: /\p{L}/u.test(shared.replace(/^\d+k$/i, "")) ? shared : texture.name, maps: {}, firstGuid: texture.guid };
     groups.set(key, group);
-    group.maps[slot] ??= texture.guid;
+    const taken = group.maps[slot];
+    if (taken && (slot !== "normal" || map?.greenDown || !greenDown.has(taken))) continue;
+    group.maps[slot] = texture.guid;
+    if (map?.greenDown) greenDown.add(texture.guid);
   }
   return [...groups.values()];
 }

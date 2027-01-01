@@ -109,6 +109,32 @@ it("manual capture allocates only on demand, coalesces requests and preserves th
   expect(scene.activeCamera).toBe(camera);
 });
 
+it("gives a Material's Texture Size the size a Render Target has now, also after the target is resized", async () => {
+  const { engine, scene, captures } = host();
+  const doc = createDefaultMaterialDocument("Sized"), library = new MaterialLibrary({ acquireTexture: (guid, consumer) => captures.acquireTexture(guid, consumer) });
+  const node = (id: string, type: string, properties: Record<string, unknown> = {}) => void doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
+  const wire = (from: string, pin: string, to: string, target: string) => void doc.edges.push({ id: `${from}-${to}`, sourceNodeId: from, sourcePinId: pin, targetNodeId: to, targetPinId: target });
+  node("map", "param.texture", { name: "Map", textureGuid: "texture" }); node("size", "texture.size"); node("length", "vector.length");
+  wire("map", "out", "size", "texture"); wire("size", "size", "length", "value"); wire("length", "out", "output", "roughness");
+  const acquired = library.acquire(scene, "sized", doc);
+  if (materialUnavailable(acquired)) throw new Error(JSON.stringify(acquired.diagnostics));
+  await acquired.ready;
+  const sent = () => {
+    const values: number[][] = [];
+    const blocks = (acquired.material as unknown as { _sharedData: { bindableBlocks: { getClassName(): string; bind(effect: unknown, material: NodeMaterial): void }[] } })._sharedData.bindableBlocks;
+    for (const block of blocks) if (block.getClassName() === "TextureSizeBlock") block.bind({ setFloat4: (_: string, ...value: number[]) => void values.push(value) }, acquired.material);
+    return values;
+  };
+  captures.request("capture"); captures.render();
+  expect(sent()).toEqual([[16, 8, 1 / 16, 1 / 8]]);
+  captures.setAssets(new Map([["target", { mode: "SceneColor", width: 64, height: 32 }]]), new Map([["texture", { renderTargetGuid: "target" }]]));
+  nextFrame(scene);
+  captures.request("capture"); captures.render();
+  expect(sent()).toEqual([[64, 32, 1 / 64, 1 / 32]]);
+  library.dispose();
+  expect(engine.isDisposed).toBe(false);
+});
+
 it.each([
   ["drops a manual request while the capture is disabled", { enabled: false }, 0],
   ["keeps a manual request until the capture has a Render Target", { renderTargetGuid: null }, 1],
@@ -250,6 +276,38 @@ it("stores a Depth Pass capture as one half-float channel, charged at two bytes 
   expect(target.clearColor.asArray()).toEqual([1, 0, 0, 1]);
   // 16 × 8 pixels at 2 bytes, where RGBA16F took 8.
   expect(managedRenderReservations(engine).categoryBytes.geometry - fallback).toBe(16 * 8 * 2);
+});
+
+it("asks a Material for each output only when one of its textures is a capture's, and sees one it is given", () => {
+  const { scene, captures, settings, root, draws } = host();
+  const guids = ["texture", "second", "third"];
+  captures.setAssets(new Map([["target", { mode: "SceneColor", width: 16, height: 8 }], ["other", { mode: "SceneColor", width: 16, height: 8 }]]),
+    new Map(guids.map((guid) => [guid, { renderTargetGuid: guid === "texture" ? "target" : "other" }])));
+  const output = captures.acquireTexture("texture")!.resource;
+  for (const guid of guids.slice(1)) captures.acquireTexture(guid);
+  captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
+  const block: { texture: unknown } = { texture: new RawTexture(new Uint8Array(4), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene) };
+  const material = new NodeMaterial("Screen Material", scene);
+  (material as unknown as { _sharedData: unknown })._sharedData = { textureBlocks: [block] };
+  MeshBuilder.CreateBox("Screen", { size: 100 }, scene).material = material;
+  // A consumer the view does not show: the capture then draws for nothing but the screen.
+  const away = MeshBuilder.CreateBox("Away", { size: 100 }, scene), sampling = new StandardMaterial("Away Material", scene);
+  away.position.z = -5000;
+  away.computeWorldMatrix(true);
+  sampling.emissiveTexture = output;
+  away.material = sampling;
+  const frame = () => { nextFrame(scene); captures.render(); return captures.diagnostics()[0]!.shownBy; };
+  frame();
+  const drawn = draws.length, asked = vi.spyOn(NodeMaterial.prototype, "hasTexture");
+  expect(frame()).toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  expect(draws).toHaveLength(drawn);
+  // Nothing announces a texture put on a Material's block: the next frame sees it, and that it went.
+  block.texture = output;
+  expect(frame()).toBe("view");
+  expect(draws.length).toBeGreaterThan(drawn);
+  block.texture = null;
+  expect(frame()).toBeNull();
 });
 
 it("keeps color and data sampling distinct while sharing the uncaptured fallback", () => {

@@ -78,7 +78,7 @@ import { installPlayViewCulling } from "./play-view-culling";
 import { openFirstDrawStats, programInventory, trackFirstDraws } from "./first-draw-stats";
 import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-savings";
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
-import { engineFrameBackpressure } from "./frame-backpressure";
+import { DEFAULT_FRAMES_IN_FLIGHT, engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
 import { engineFramePhase, engineFrameRequests, playFramePhase, viewFramePacing } from "./engine-frame-phase";
 import { ViewFrames } from "./view-frames";
@@ -86,7 +86,8 @@ import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
 import { HELD_FRAME_LABELS, HELD_FRAME_OTHER, HeldFrameReasons } from "./held-frames";
-import { spawnsLights2D, type SpawnableLight } from "./spawnable-lights";
+import { onAreaLightTable, requestAreaLightTable, setAreaLightTableBase } from "./area-light-table";
+import { spawnsLights2D, spawnsLitVariants, spawnsRectLights, type SpawnableLight } from "./spawnable-lights";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
@@ -114,13 +115,14 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
 import { Scene, ScenePerformancePriority } from "@babylonjs/core/scene";
 import type {
+  QualityLevel,
   SerializedScene,
 } from "@haptic/core";
 import { engineCommandBus, isLayerOnlyMeshKind, markSessionTrail, resolvePixelsPerUnit, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
-import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
+import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneMaterialQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
 import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
@@ -150,9 +152,6 @@ import {
   editorClearColor,
   sceneClearColor,
 } from "./editor-clear-color";
-import {
-  applySceneToBabylonScene,
-} from "./scene-loader";
 import {
   accountedGeometryBytesForScene,
   holdSceneInstanceCompiles,
@@ -501,6 +500,7 @@ function initializeEngine(
   // Views mounted while any Play view is live keep Play's main-thread decoding.
   const mainThreadDecoding = mainThreadDecodingViews > 0;
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,
@@ -1058,6 +1058,17 @@ function initializeEngine(
   const hasReadyContent = () => !worldLoading || (sceneLayerCompositor?.layers().some((layer) => layerLoads.get(layer.layerId)?.ready !== false) ?? false);
   // renderLoop passes the loading permit it already evaluated for this frame.
   const frameBackpressure = engineFrameBackpressure(engine);
+  /** Whether a debug command of this view changed the Engine, which is the project's and outlives Play. */
+  let engineDebugged = false;
+  /** What the console changes lasts for the session. The probes go first: one that runs holds the frame limit and puts back what it found. */
+  const restoreEngineDebug = () => {
+    if (!engineDebugged) return;
+    existingGpuProbe(engine)?.off();
+    existingGpuProbe(engine)?.setLoad(0);
+    existingGpuBusyProbe(engine)?.stop();
+    setDiscardSamples(engine, true);
+    frameBackpressure.setMode(DEFAULT_FRAMES_IN_FLIGHT);
+  };
   /** Work that needs this view's frames at its full cap (Half Rate When Idle): loading, recordings, captures, readbacks. */
   const noteFrameDemand = () => {
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
@@ -1507,6 +1518,7 @@ function initializeEngine(
       return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(read)));
     },
     onTextureError: reportMaterialDiagnostic,
+    warmReplacement: (materialScene, material) => warmDecalMaterials(materialScene, [material]),
     onMaterialFailure: (assetGuid, diagnostics) => {
       // Only a compile failure is kept as a possible cause: a missing Texture or a cancelled build is none.
       failedMaterials.set(assetGuid, diagnostics);
@@ -1675,6 +1687,13 @@ function initializeEngine(
   };
   onRollback(retireAttachedStack);
 
+  // Full Quality captures run the scene view's stack, with the parameter
+  // writes made so far; later writes reach both through the parameter command.
+  const attachCapturePostProcess = (camera: Camera | null, resolutionScale: number) => renderTargetCaptures.setPostProcess(
+    postProcessingEnabled && camera ? (renderer, captureCamera) => renderer.attachPostProcess({
+      scene, camera: captureCamera, library: materialLibrary, stack: postProcessParameters.effective(postProcessStack),
+      documentFor: (guid) => materialDocuments.get(guid) ?? null, resolutionScale,
+    }) : null);
   const rebuildPostProcessStack = () => {
     const camera = scene.activeCamera;
     const stack = postProcessParameters.effective(postProcessStack);
@@ -1684,12 +1703,7 @@ function initializeEngine(
     retireAttachedStack();
     appliedPostProcessKey = key;
     appliedPostProcessCamera = camera;
-    // Full Quality captures run the scene view's stack, with the parameter
-    // writes made so far; later writes reach both through the parameter command.
-    renderTargetCaptures.setPostProcess(postProcessingEnabled && camera ? (renderer, captureCamera) => renderer.attachPostProcess({
-      scene, camera: captureCamera, library: materialLibrary, stack: postProcessParameters.effective(postProcessStack),
-      documentFor: (guid) => materialDocuments.get(guid) ?? null, resolutionScale,
-    }) : null);
+    attachCapturePostProcess(camera, resolutionScale);
     if (!postProcessingEnabled || !camera) return;
     attachedStack = worldRenderer.attachPostProcess({
       scene,
@@ -1726,6 +1740,8 @@ function initializeEngine(
       "layers.clears": sceneLayerCompositor?.depthClears === false ? "off" : "on",
       // Whether a layer leaves out a depth-stencil clear the backbuffer already holds (`layerdebug skipclears`).
       "layers.skipclears": sceneLayerCompositor?.skipClears === false ? "off" : "on",
+      // Whether one draw of a layer samples several textures (`layerdebug mixtextures`).
+      "layers.mixtextures": sceneLayerCompositor?.mixTextures ? "on" : "off",
     };
   };
   // `postprocessing off` stops drawing the post-processing passes' programs and the Material variants they draw; they
@@ -1760,6 +1776,33 @@ function initializeEngine(
   let appliedSessionOverrides: unknown;
   let appliedRuntimeOverrides: unknown;
   let appliedLocalOverrides: unknown;
+  /** From the start, before anything is acquired: a change during the first load counts too. */
+  let appliedMaterialQuality: QualityLevel = sceneMaterialQuality(scene);
+  /** The level changed, and Materials that hold a Quality Switch may still be built for the one before. */
+  let materialQualityStale = false;
+  /** Has one more Material follow the level. A build is JavaScript, which a frame has room for once (`refreshQuality`). */
+  const followMaterialQuality = () => {
+    const quality = sceneMaterialQuality(scene);
+    if (quality !== appliedMaterialQuality) {
+      materialQualityStale = true;
+      appliedMaterialQuality = quality;
+      if (postProcessStack.some(({ materialGuid }) => {
+        const document = materialDocuments.get(materialGuid);
+        return document !== undefined && materialLibrary.followsQuality(scene, document);
+      })) {
+        if (!attachedStack || attachedStack.refreshMaterials())
+          attachCapturePostProcess(scene.activeCamera, fullQuality ? 1 : resolveSceneRenderingQuality(scene).postprocessing.resolutionScale);
+        else {
+          materialRevision += 1;
+          rebuildPostProcessStack();
+        }
+      }
+    }
+    if (!materialQualityStale) return;
+    materialQualityStale = materialLibrary.refreshQuality() || particleService?.refreshMaterials(quality) === true;
+    freezeLibraryMaterials();
+    scheduler.invalidate("asset");
+  };
   const applyTextureAnisotropy = (texture: BaseTexture) => {
     const anisotropy = fullQuality ? sceneRenderingSettings(scene).textureAnisotropy : appliedQuality?.textures.anisotropy ?? 4;
     applyMaterialTextureAnisotropy(texture, Math.min(anisotropy, engine.getCaps().maxAnisotropy ?? 1));
@@ -1806,6 +1849,7 @@ function initializeEngine(
     if (appliedWaterRevision !== undefined && appliedWaterRevision !== waterRevision)
       worldRenderer.invalidate();
     appliedWaterRevision = waterRevision;
+    followMaterialQuality();
   };
   // Apply at the host boundary below, never inside Scene.render.
   scene.onNewTextureAddedObservable.add(applyTextureAnisotropy);
@@ -2328,6 +2372,11 @@ function initializeEngine(
   });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
+  /** Loads the tables of a rectangular light Play may spawn ahead, so the frame that shows it need not wait for them. */
+  const prepareSpawnableRectLights = () => { if (spawnsRectLights(spawnableLights.values())) requestAreaLightTable(); };
+  prepareSpawnableRectLights();
+  // A view that draws on demand draws again once they are there.
+  scene.onDisposeObservable.addOnce(onAreaLightTable(() => scheduler.invalidate("asset")));
   /**
    * How every environment application reads the Scene: Play lights Shading Mode 2D surfaces when a Class may spawn a
    * 2D Light. The hosts apply the environment again after each load, which must not undo what the load decided.
@@ -2346,7 +2395,10 @@ function initializeEngine(
     if (change.touches("assets")) installMeshAssets(union.assets!);
     if (change.touches("materialDocuments") || change.touches("materialFunctions"))
       installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
-    if (change.touches("spawnableLights")) spawnableLights = union.spawnableLights ?? new Map();
+    if (change.touches("spawnableLights")) {
+      spawnableLights = union.spawnableLights ?? new Map();
+      prepareSpawnableRectLights();
+    }
     if (sweepModels) {
       const models = new Set(binding.modelSources?.keys());
       releaseUnownedGlbSources(scene, models);
@@ -2514,7 +2566,9 @@ function initializeEngine(
       scheduler.invalidate("asset");
       return;
     }
-    applySceneToBabylonScene(scene, sceneData, binding);
+    // A game is always in Play mode: its meshes come from the runtime, never from the document.
+    if (!editorFeatures) throw new Error("A game's view shows a Scene in Play mode only.");
+    editorFeatures.applySceneDocument(scene, sceneData, binding);
     rebuildPostProcessStack();
     scheduler.invalidate("asset");
   };
@@ -2899,6 +2953,12 @@ function initializeEngine(
     // A previous load's starting-state draw stops first (its Effects go after the warm-ups below, which may share them).
     if (!owner) startingDraw?.cancel();
     applyRenderingQuality();
+    // What the load built before its level changed is built again now, all at once: no frame waits for it here. What the
+    // line above or an earlier change started is waited for too, or the warm-up would compile the level before.
+    if (!owner) {
+      await materialLibrary.followQuality();
+      scope.assert();
+    }
     // Water's blend and placement (flat) are otherwise first settled by the first frame's update, after the shader
     // warm-up and the graph's probes compiled every variant without them: each then compiles twice. Copy intent is
     // counted at creation and changes later only for water disabled through an ancestor or `setEnabled`.
@@ -2937,7 +2997,7 @@ function initializeEngine(
       endStartingDraw();
       // The systems a spawn may play draw their programs in it too, and are retired once it is done.
       particleService?.prepareSpawnableSystems();
-      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 || sceneHasPortals(scene) ||
+      const draws = releaseStagedSpawnables !== null || spawnsLitVariants(spawnableLights.values()) || sceneHasPortals(scene) ||
         scene.lights.some((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX)) ||
         (particleService?.holdsPlayingComponents() ?? false);
       // High and Full Quality captures prepare their views in the starting state, so their variants share its Effects; manual
@@ -3887,6 +3947,7 @@ function initializeEngine(
       engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
+      restoreEngineDebug();
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));
       runtimeMaterialEdits.dispose();
       performanceFeed.dispose();
@@ -4617,8 +4678,14 @@ function initializeEngine(
       }
       if (command.type === "setPostProcessingDebug") setPostProcessingEnabled(command.enabled);
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
-      if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
-      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setFramesInFlightDebug") {
+        frameBackpressure.setMode(command.mode);
+        engineDebugged = true;
+      }
+      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) {
+        engineDebugged = true;
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
       if (command.type === "resetRenderingDebug") {
         if (command.what === "graph") worldRenderer.rebuildGraph();
@@ -4635,9 +4702,10 @@ function initializeEngine(
         // Measured per rendered frame: a capped, held or skipped Engine frame submitted nothing of its own.
         const probe = engineGpuBusyProbe(engine, () => frameBackpressure.renderedThisFrame());
         if (command.enabled) probe?.start(); else probe?.stop();
+        engineDebugged = true;
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
-        const key = command.part === "clears" ? "depthClears" : "skipClears";
+        const key = command.part === "clears" ? "depthClears" : command.part === "skipclears" ? "skipClears" : "mixTextures";
         if (sceneLayerCompositor[key] !== command.enabled) {
           sceneLayerCompositor[key] = command.enabled;
           scheduler.invalidate("asset");
@@ -4651,12 +4719,14 @@ function initializeEngine(
       }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
+        engineDebugged = true;
         scheduler.invalidate("asset");
       }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {
           const probe = engineGpuProbe(engine);
+          engineDebugged = true;
           // The shadow counters read the Scene of the view the command reached.
           probe.setShadowSource(() => {
             if (scene.isDisposed) return null;
@@ -5016,7 +5086,7 @@ function initializeEngine(
           // The samplings the scope's Materials take each texture in (`MaterialTextureRead`).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
           for (const [, document] of prepared.materialDocuments ?? []) {
-            const lowered = materialLibrary.planFor(document);
+            const lowered = materialLibrary.planFor(scene, document);
             if (!lowered.ok) continue;
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
@@ -5541,12 +5611,13 @@ export function createAppEngine(
   canvas: HTMLCanvasElement,
   options: Pick<
     CreateEngineOptions,
-    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath"
+    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath" | "areaLightsBasePath"
   > = {},
   /** The project's Large World Rendering (`RenderProjectSettings.largeWorldRendering`): fixed for the Engine's life. */
   largeWorldRendering = false,
 ): Engine {
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,

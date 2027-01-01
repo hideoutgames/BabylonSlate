@@ -54,7 +54,7 @@ import type { FrameGraphRenderTarget } from "@babylonjs/core/FrameGraph/frameGra
 import { FrameGraphGeometryRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/geometryRendererTask";
 import type { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import { Constants } from "@babylonjs/core/Engines/constants";
-import { retainAreaLightLookup } from "@haptic/render/editor-proofs";
+import { retainAreaLightLookup, whenAreaLightTableSettled } from "@haptic/render/editor-proofs";
 import { OwnedRectAreaLight } from "@haptic/render/editor-proofs";
 import { LogicalGeometryTask } from "@haptic/render/editor-proofs";
 import { ManagedShadowObjectRendererTask } from "@haptic/render/editor-proofs";
@@ -494,6 +494,7 @@ export async function runMainPassExactnessProof(options: {
     };
     rect("ceiling panel", new Vector3(50, 300, 200), -Math.PI / 2, 0, [1, 1, 0.95]);
     rect("wall panel", new Vector3(-250, 150, 580), 0, Math.PI, [0.6, 0.8, 1]);
+    await whenAreaLightTableSettled();
 
     // A sprite quad and an animated tilemap chunk, opaque, casting: their owners write their updatable buffers through
     // notified updates only, so their shadows are cached until such a write.

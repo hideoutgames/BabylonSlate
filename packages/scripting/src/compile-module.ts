@@ -12,12 +12,14 @@ import {
   beginEntry,
   emitBody,
   entryDeclarations,
+  ENTRY_CHAINS,
+  probeLookups,
   type BodyLine,
   type CodegenState,
   type HoistChunk,
 } from "./compile-codegen-state";
 import { emitAlong, emitExecChain } from "./compile-exec-chain";
-import { CHAIN_GROUP, ENTRY_CHAINS, ENTRY_WAIT, withChains } from "./compile-exec-chains";
+import { CHAIN_GROUP, ENTRY_WAIT, withChains } from "./compile-exec-chains";
 
 /** The module's first lines: its source URL, the probe helpers and the Tag runtime. */
 export function modulePreamble(graph: LogicGraph, options: CompileOptions): string[] {
@@ -100,12 +102,13 @@ export function compileEntry(
     beginEntry(s);
     // Always track epoch boundaries during exec emission; `entryDeclarations` strips them when no memo is used.
     s.useEpoch = true;
-    if (entry) withChains(s, new Map(), emitAlong, () => emitExecChain(s, entry.id));
+    if (entry) withChains(s, new Map(), emitAlong, true, () => emitExecChain(s, entry.id));
     else emitBody(s, `  // empty graph`);
   };
   s.waits.clear();
+  s.hasOutputsInOrder = false;
   emit();
-  // Which outputs of a Sequence wait is known once every node on them has been compiled.
+  // Which outputs of a Sequence wait, and that there is one, is known once every node on them has been compiled.
   if (s.hasOutputsInOrder && s.waits.size > 0) emit();
 
   const name = uniqueName(
@@ -126,16 +129,12 @@ export function compileEntry(
     },
     declLines: [
       ...(s.usesLoopGuard ? ["  const __lg = ctx.loopGuard;"] : []),
-      ...(s.traceExecution
-        ? [`  const __dbg = ctx.debugTrace === null ? null : ctx.debugTrace.graph(${JSON.stringify(s.options.assetGuid)}, ${JSON.stringify(s.graph.id)});`]
-        : []),
-      ...(s.checkBreakpoints
-        ? [`  const __bp = ctx.breakpoints === null ? null : ctx.breakpoints.graph(${JSON.stringify(s.options.assetGuid)}, ${JSON.stringify(s.graph.id)});`]
-        : []),
+      // `var` in a run that waits, which assigns them again; `let` would name them as values its frame holds.
+      ...probeLookups(s).map(({ name, value }) => `  ${s.isAsync ? "var" : "const"} ${name} = ${value};`),
       ...s.outputDecls.values(),
       ...closures,
     ],
-    bodyLines: s.body.filter((line) => line.text !== "" || runs.has(line)),
+    bodyLines: s.body.filter((line) => (line.text !== "" || runs.has(line)) && (!line.relookup || s.isAsync)),
     runs,
     chains: s.outputDecls.has(ENTRY_CHAINS),
   };

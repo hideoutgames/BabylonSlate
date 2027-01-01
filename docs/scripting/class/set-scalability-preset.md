@@ -22,6 +22,6 @@ Applies a Low, Medium, High or Ultra quality tier to the current session.
 
 ## Notes
 
-- Sets shadows, resolution, textures, geometry, water, lighting and post-processing together.
+- Sets shadows, resolution, textures, materials, geometry, water, lighting and post-processing together.
 - Render mode, CEL outline appearance, artistic effects and the project's own rendering choices (Anti-Aliasing Method, shadow appearance and Occlusion Culling) are left as they are.
 - Applies to the current session only and does not change project settings.

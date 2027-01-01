@@ -100,9 +100,7 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
     return resolveTypeVisual({ assetType: target.assetType });
   }
   if (target.kind === "class") {
-    const parent = entry.description?.startsWith("extends ")
-      ? entry.description.slice("extends ".length)
-      : null;
+    const parent = entry.ofClass ?? null;
     return resolveTypeVisual({
       assetType: "Class",
       classId: target.classId,
@@ -113,8 +111,7 @@ export function visualForSearchEntry(entry: SearchEntry): TypeVisual {
     });
   }
   if (entry.kind === "actor") {
-    const classId = entry.description?.split(", ")[0];
-    return resolveActorTypeVisual({ classId });
+    return resolveActorTypeVisual({ classId: entry.ofClass });
   }
   if (target.kind === "scene-component" || target.kind === "class-component") {
     return resolveTypeVisual({ classId: target.componentClass });

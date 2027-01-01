@@ -8,7 +8,7 @@ Choose **Settings > Documentation** in the toolbar. A **Documentation** tab open
 
 The tab follows the editor's theme: light themes show the light pages and dark themes the dark ones.
 
-The tab is not saved with the project layout. Close it like any other tab; closing it returns you to the tab you opened it from.
+The tab is not saved with the project layout. Close it like any other tab; closing it returns you to the tab you last opened a page from.
 
 ## Open the page for something
 
@@ -49,4 +49,4 @@ The tab's toolbar has:
 | **Open in New Tab** | Show this page in another **Documentation** tab. |
 | **Open in Browser** | Open this page on the published documentation site in your browser. |
 
-**Open Documentation** shows its page in the **Documentation** tab you used last. Links to other sites, such as source files on GitHub, open in your browser. A <kbd>Mod</kbd>+click or middle-click on a link opens it in another tab. Editor shortcuts, such as Save All, keep working while you read.
+**Open Documentation** shows its page in the **Documentation** tab you used last. Links to other sites, such as source files on GitHub, open in your browser. A <kbd>Mod</kbd>+click or middle-click on a link opens it in another tab. Editor shortcuts, such as Save All, keep working while you read, but <kbd>Mod</kbd>+<kbd>K</kbd> searches the documentation there.

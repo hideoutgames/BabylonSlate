@@ -226,7 +226,7 @@ To change a state:
 
 A disabled node, or a Development Only node left out of an exported game, is skipped as if it were not there:
 
-- Execution passes straight through it to the node wired to its output.
+- Execution passes straight through it to the node wired to its output. A node with one output that runs at once and one that waits runs both, **Out** first: a [Tween](class/index.md#tween) with **Completed** and a [Move to](class/move-to.md) with **On Finished**.
 - Each value output gives the value wired into the input of the same name and type, or else into its only input of that type. Otherwise it gives the type's default, such as 0, false or an empty string.
 
 A new class whose parent is an engine class, such as Actor, starts with greyed-out events, such as **Event Begin Play** and **Event Tick**, which do not run. They have no band. Connect any wire to or from one and it becomes a normal event, and stays one if you remove the wires again ([The Class editor](classes.md#the-class-editor)).

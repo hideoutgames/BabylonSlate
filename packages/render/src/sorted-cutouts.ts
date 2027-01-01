@@ -1,6 +1,7 @@
 import { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import { ObjectMarks } from "./object-table";
 import { isSorted2DVisual } from "./sprite-cover-order";
 
 /**
@@ -22,7 +23,7 @@ function cutOut(material: Material | null): void {
   if (material && material.needAlphaTestingForMesh === STOCK) material.needAlphaTestingForMesh = testsOrSorts;
 }
 
-const followed = new WeakSet<AbstractMesh>();
+const followed = new ObjectMarks<AbstractMesh>();
 
 /** Has `mesh`, a sorted 2D visual, draw among the cut-out ones with the Material it has and any it gets. */
 export function drawAmongCutouts(mesh: AbstractMesh): void {

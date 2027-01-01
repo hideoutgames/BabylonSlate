@@ -37,9 +37,6 @@ export interface EditorCommandDefinition {
   pointer?: boolean;
 }
 
-/** How long a multi-step shortcut, or its recording, waits for the next step. */
-export const KEY_SEQUENCE_TIMEOUT_MS = 1500;
-
 const COMMAND_LIST = [
   { id: "editor.saveAll", label: "Save All", category: "General", defaultChords: ["Mod+S"], allowInTextInput: true, blocksBrowserDefault: true },
   { id: "editor.undo", label: "Undo", category: "General", defaultChords: ["Mod+Z"], repeat: true, blocksBrowserEditing: true },

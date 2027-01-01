@@ -185,6 +185,7 @@
 | `timeline.proxy_member_missing` | A node names a proxy its clip no longer has, or none. Pick a proxy in the **Inspector**. |
 | `component.only_first_used` | An actor has two components of a kind it uses one of (Render Target Capture, Rigid Body or Nav Agent), so the later one does nothing. Remove it, or put it on a child actor. |
 | `physics.collider_without_body` | A collider has no Rigid Body on its actor, so it is not simulated. Add a Rigid Body, or turn on what the message names. |
+| `physics.collider_other_world` | A Collider has a shape that only the other **Physics World** has, such as a Sphere in a 2D scene, so it does nothing. Choose another **Shape Kind**. |
 | `physics.body_without_collider` | A Rigid Body has no collider on its actor, so it collides with nothing. Add a collider. |
 | `physics.movement_conflict` | Movement cannot simulate on the actor for the reasons given. Fix what the message names. |
 | `physics.movement_collider_missing` | Movement's **Collider** names a Collider that is gone or is no longer a capsule, so Movement uses its own Radius and Height. Choose a capsule Collider, or None. |
@@ -340,11 +341,14 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.appendVector` | An Append Vector joins more than 4 channels. Take fewer with **Component Mask** or **Swizzle** first. |
 | `material.vectorMask` | A Component Mask keeps no component. Turn on at least one. |
 | `material.swizzle` | A Swizzle names a component other than X, Y, Z or W. Choose its components again. |
+| `material.space` | A Vector Transform uses a space that this Material does not have. Choose World or View. |
 | `material.customGlsl` | A Custom GLSL node's inputs, outputs or body cannot be used. Fix what the message names. |
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |
 | `material.parameter.duplicateName` | Two parameters share a name. Rename one of them. |
+| `material.staticSwitch.value` | A Static Switch is given a value that can change, but it chooses while the Material compiles. Type a number or connect a Float, or use **Select** instead. |
 | `material.reroute.missingName` | A Named Reroute has no name. Name it. |
+| `material.sceneColorBlend` | **Scene Color** is in an Opaque or Masked Surface Material, which nothing shows through. Set the **Blend Mode** to Translucent, Additive or Multiply. |
 | `material.reroute.duplicateName` | Two Named Reroutes share a name. Rename one of them. |
 | `material.reroute.missingDeclaration` | A node reads a Named Reroute that is gone. Choose another one, or delete the node. |
 | `material.reroute.selfUse` | A Named Reroute uses itself. Remove the wire that leads back to it. |

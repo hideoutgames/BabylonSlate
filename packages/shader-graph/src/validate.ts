@@ -1,6 +1,8 @@
 import { findGraphCycle, findPin, humanizePropertyLabel, materialDomainLabel, type GlobalParameterCatalog } from "@haptic/core";
 import {
   materialNodeDefinition,
+  materialNodeNeedsSeeThrough,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   nodeIsLegalInDomain,
   nodeIsLegalInStage,
@@ -48,10 +50,11 @@ import { callDefinition, createTypeResolver, type TypeResolver } from "./resolve
 import { APPEND_VECTOR_TYPE, appendedChannels } from "./append-vector";
 import { customGlslDefinition, customGlslFunctionBodyError, customGlslInterfaceError } from "./custom-glsl";
 import { swizzleDefinition, swizzleError, vectorMaskDefinition, vectorMaskError } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition, spaceTransformError } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
-import { readMaterialPinDefault } from "./pin-defaults";
+import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
 import {
@@ -80,7 +83,7 @@ export interface MaterialValidationContext {
   /** Material Function documents by asset guid. */
   functions?: Record<string, MaterialFunctionDocument>;
   /** Registry lookup so a deleted texture is reported at the node. */
-  textureExists?: (guid: string) => boolean;
+  textureExists?: (guid: string, cube: boolean) => boolean;
   capabilities?: MaterialCapabilities;
   /** Surface the iPad fill-rate warning (project baseline setting). */
   warnPostProcessCost?: boolean;
@@ -171,6 +174,7 @@ function definitionForNode(
   const definition = materialNodeDefinition(node.type);
   if (definition && node.type === "vector.mask") return vectorMaskDefinition(node, definition);
   if (definition && node.type === "vector.swizzle") return swizzleDefinition(node, definition);
+  if (definition && isSpaceTransformType(node.type)) return spaceTransformDefinition(node, definition);
   if (definition && node.type === MATERIAL_GLOBAL_PARAMETER_NODE_TYPE) return materialGlobalParameterDefinition(node, definition);
   return definition && node.type === "custom.glsl" ? customGlslDefinition(node, definition) : definition;
 }
@@ -301,6 +305,10 @@ function validateGraph(
       const message = swizzleError(node.properties);
       if (message) diagnostics.push({ code: "material.swizzle", message, severity: "error", nodeId: node.id, pinId: "value" });
     }
+    if (isSpaceTransformType(node.type)) {
+      const message = spaceTransformError(node, definition.title, options.domain);
+      if (message) diagnostics.push({ code: "material.space", message, severity: "error", nodeId: node.id });
+    }
     if (node.type === "custom.glsl") {
       const message = customGlslInterfaceError(node.properties) ?? customGlslFunctionBodyError(customGlslBody(node));
       if (message) diagnostics.push({ code: "material.customGlsl", message, severity: "error", nodeId: node.id });
@@ -330,7 +338,7 @@ function validateGraph(
       typeof textureGuid === "string" &&
       textureGuid !== "" &&
       options.textureExists &&
-      !options.textureExists(textureGuid)
+      !options.textureExists(textureGuid, materialNodeTakesCubeTexture(node.type))
     ) {
       diagnostics.push({
         code: "material.missingTexture",
@@ -486,13 +494,19 @@ function validateGraph(
   for (const node of graph.nodes) {
     const definition = definitions.get(node.id);
     if (!definition) continue;
+    if (materialNodeTakesCubeTexture(node.type) && !node.properties.textureGuid) diagnostics.push({
+      code: "material.missingInput",
+      message: `"${definition.title}" has no cube Texture, so the graph cannot compile. Pick one on the node.`,
+      severity: "error",
+      nodeId: node.id,
+    });
     for (const pin of definition.inputs) {
       const required = pin.required ?? pin.type.kind === "texture";
       if (!required) continue;
       const wired = wiredInputs.get(node.id)?.has(pin.id) ?? false;
       // Only a wire, or a texture picked on a node that takes one (`materialNodeTakesTextureAsset`), satisfies a
       // Texture pin; a numeric default cannot.
-      if (wired || (pin.defaultValue && pin.type.kind !== "texture")) continue;
+      if (wired || (pin.type.kind !== "texture" && resolveMaterialPinDefault(node, pin) !== undefined)) continue;
       if (pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type)) {
         const guid = node.properties.textureGuid;
         if (typeof guid === "string" && guid !== "") continue;
@@ -584,6 +598,15 @@ export function checkMaterialDocument(
     );
   }
 
+  if (doc.domain === "surface" && (doc.blendMode === "opaque" || doc.blendMode === "masked")) {
+    for (const nodeId of sceneColorReaders(doc, context.functions ?? {})) diagnostics.push({
+      code: "material.sceneColorBlend",
+      message: `"${materialNodeDefinition("input.sceneColor")!.title}" reads what lies behind the surface, so the Material must be see-through. Set its Blend Mode to Translucent, Additive or Multiply.`,
+      severity: "error",
+      nodeId,
+    });
+  }
+
   if (doc.domain === "postProcess" && context.warnPostProcessCost) {
     diagnostics.push({
       code: "material.postProcessCost",
@@ -594,6 +617,24 @@ export function checkMaterialDocument(
   }
 
   return { diagnostics, resolver, functionResolvers };
+}
+
+/** The nodes of `doc` that read the scene's color: Scene Color, and calls of functions that hold one. Each function is read once. */
+function sceneColorReaders(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): string[] {
+  const known = new Map<string, boolean>();
+  const reads = (node: MaterialGraphNode): boolean => {
+    if (materialNodeNeedsSeeThrough(node.type)) return true;
+    const guid = node.type === "function.call" ? node.properties.functionGuid : undefined;
+    if (typeof guid !== "string") return false;
+    const seen = known.get(guid);
+    if (seen !== undefined) return seen;
+    // A function that calls itself is an error of its own.
+    known.set(guid, false);
+    const found = functions[guid]?.nodes.some(reads) === true;
+    known.set(guid, found);
+    return found;
+  };
+  return doc.nodes.filter(reads).map(({ id }) => id);
 }
 
 /**

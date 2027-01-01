@@ -20,6 +20,6 @@ Returns the direction the camera sees mirrored in the surface.
 
 ## Notes
 
-- Wire it into **Direction** of [**Environment Sample**](environment-sample.md) to show the surroundings in the surface.
+- Wire it into **Direction** of [**Environment Sample**](environment-sample.md) to show the surroundings in the surface, or of [**Cube Texture Sample**](cube-texture-sample.md) to show a picture of your own.
 - Unwired, it does not include the **Normal** of the material's output: wire that normal in as well.
 - Only in Surface, Landscape and Decal materials.

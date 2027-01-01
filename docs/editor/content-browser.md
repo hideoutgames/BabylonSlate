@@ -8,9 +8,9 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 
 - **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows. Double-tap an asset's row anywhere except its name, or select it and press <kbd>Enter</kbd>, to open it as from the grid.
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
-- Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
+- Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - An asterisk (**\***) after an asset's name, on its tile and in **Folders**, means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). Folders are never marked.
-- On a phone, choose the folder button above the grid to open **Folders**.
+- On a phone, choose the folder button above the grid to open **Folders**. Choosing a row closes it again and shows the folder, or the asset selected, in the grid.
 
 The toolbar above the grid has:
 
@@ -18,10 +18,10 @@ The toolbar above the grid has:
 | --- | --- |
 | New Asset | Open a menu with **Folder** first under **Structure**, **Class** and **Code** next under their own **Class** category, then the other asset types grouped by category, with a search field at the top. **Folder** creates a folder at once (see [New folders](#new-folders)). Pick a type, then name the asset to create it in the current folder. Click **Location** to pick a different folder before you create it. The new asset opens in a tab at once, and is selected here; if **Filter** or the search would hide it, they are cleared so you can see it. The new asset is unsaved until you choose **Save All** or auto-save runs. See [Assets](../assets/index.md) for every type; enabled [extensions](../projects/extensions.md#asset-types) can add their own. |
 | Import | Import files into the current folder. A ZIP imports into a new folder named after it. See [Importing Assets](importing.md). |
-| Search assets… | Filter the grid by name, path or asset type, such as `scene layer`; several words match in any order. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
+| Search assets… | Filter the grid by name, path or the type its tile shows, such as `scene layer` or `actor`; several words match in any order. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
-| Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**, in the grid and the folder tree. |
-| Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
+| Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**, in the grid and the folder tree. Numbers in names count (`Run_2` before `Run_10`), and types go by what the tiles show. |
+| Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **Import**. |
 
 ## Select assets
 
@@ -58,7 +58,7 @@ Hold or right-click an asset or folder, in the grid or the folder tree, to open 
 | Retarget… | Animations only. Retarget the selected Animations to another Skeleton. |
 | Assign Skeleton… | One Model with a Skeleton. Move the Model and its Animations onto another Skeleton with the same bones (see [Skeleton](../assets/skeleton.md#move-a-model-onto-another-skeleton)). |
 | Move… / Copy to Folder… | Move or copy the selection to a folder you pick. |
-| Copy Asset Reference | Copy a reference to the asset: its path and its ID, such as `assets/Textures/Rock.texture.hasset#3f2a…`. Paste it into [Code](../scripting/code.md#using-assets-in-code) or a 2D Rich Text `[img=…]`. The ID finds the asset after you rename or move it. If the clipboard refuses the copy, the Content Browser says so. |
+| Copy Asset Reference | Copy a reference to the asset: its path and its ID, such as `assets/Textures/Rock.hasset#3f2a…`. Paste it into [Code](../scripting/code.md#using-assets-in-code) or a 2D Rich Text `[img=…]`. The ID finds the asset after you rename or move it. If the clipboard refuses the copy, the Content Browser says so. |
 | Show References | Open the references graph (below). |
 | Open Documentation | Open the page of the asset's type in this documentation. |
 | Source Control | While [Source Control](../projects/source-control.md) is on: who holds the asset's lock, and lock actions such as **Lock** and **Release Lock** (see [Source Control in the Content Browser](#source-control-in-the-content-browser)). |
@@ -98,19 +98,19 @@ New assets are named after their source. If an asset of the same type in the fol
 
 | Name ends in | Wired to |
 | --- | --- |
-| `_normal`, `_norm`, `_nrm`, `_nor`, or has the word normal or normalmap anywhere | **Normal**, through a Normal Map node |
+| `_normal`, `_norm`, `_nrm`, `_nor`, or has the word normal, normals or normalmap anywhere | **Normal**, through a Normal Map node |
 | `_roughness`, `_rough`, `_rgh` | **Roughness** (red channel) |
 | `_metallic`, `_metalness`, `_mtl` | **Metallic** (red channel) |
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
-A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`, and `Wall_01` and `Wall_Normal_01` one named `Wall_01`. [Import](importing.md#textures) picks the **Usage** of normal, roughness, metalness and occlusion maps by the same words. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
+A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`. A number or a size may follow the word and stays in the name: `Wall_01` and `Wall_Normal_01` make one named `Wall_01`, and `brick_diff_2k`, `brick_nor_gl_2k` and `brick_rough_2k` one named `brick_2k`. [Import](importing.md#textures) picks the **Usage** of normal, roughness, metalness and occlusion maps by the same words. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. Of two normal maps that end in `gl` and `dx`, it is the `gl` one, [whose green points up](importing.md#textures). An image that packs several maps, such as `brick_arm_2k`, is not taken apart: it gets a Material of its own, with the image as its **Base Color**. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
 
 ## New folders
 
 **New Folder** creates a folder named `NewFolder` (`NewFolder_2`, `_3`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
-Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
+Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the tree's empty space, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
 
 ## Asset names
 
@@ -141,7 +141,7 @@ An asset has two names: the name you type, which the editor shows everywhere (it
 - a name another asset of the same type in the folder already shows, in any letter case, such as `hero` beside `Hero`
 - a name whose file would make a path inside the project longer than 160 characters, so the project would not work on Windows (see [Names that work on Windows](../projects/storage.md#names-that-work-on-windows))
 
-Assets of different types may share a name, such as an Enum and a Structure both named `Rock`; when their files would clash, the later one is numbered. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
+Assets of different types may share a name, such as an Enum and a Structure both named `Rock`; when their files would clash, the later one is numbered. A Class's or Code asset's file name is also its class name in scripts, so it is unique in the whole project and never an engine class name: a Class you name `Actor` is shown as `Actor` but its file and class name are `Actor_2`. Class names in scripts use only plain letters, digits and `_`: a Class whose file name keeps other letters gets a class name from its plain part, or `Class`, and a short code, such as `Level_c477a4` for `日本 Level`. A new Code asset's code declares that class name. **Duplicate** names the copy `<Name> 2`, `<Name> 3`, …, so a copy of `Player Sprite` is `Player Sprite 2` in the file `Player_Sprite_2`, and counts on from a number the name ends in, so a copy of `Level 1` is `Level 2`; **Copy to Folder…** keeps the name when the folder does not show it yet. An imported file keeps its name, so `Héro Texture.png` shows as `Héro Texture` in the file `Hero_Texture`, and importing it again into the same folder gives `Héro Texture 2`.
 
 A file named some other way, such as one added outside the editor, keeps its file name until you rename it.
 
@@ -212,7 +212,7 @@ Deleting asks for confirmation and cannot be undone.
 
 ## Plugin content
 
-Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, rename, duplicate, move or delete there, and those menu entries are off. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
+Plugin folders appear in the tree when **Project Settings > Plugins > Show Plugin Content** is on. Engine plugins are marked **(Read Only)**: you cannot create, import, rename, duplicate, move or delete there, and those menu entries are off, as is **Delete (N)** in the toolbar. The read-only **Engine Content** folder holds the [built-in Fonts](../assets/font.md#built-in-fonts) every project has; pickers list them whether or not the folder is shown. See [Plugins](../projects/plugins.md).
 
 The content folder of an enabled gameplay extension appears when its **Appear in Content Browser** is on, whatever **Show Plugin Content** says. See [Gameplay extensions](../projects/extensions.md#gameplay-extensions).
 

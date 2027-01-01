@@ -82,3 +82,38 @@ it("lets a colliding cable fall through a trigger when the backend has no sphere
     backend.dispose();
   }
 });
+
+it("measures End Position from the cable itself once its Target Actor is gone", () => {
+  const world = new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() }), backend = new QueryPhysicsBackend("3d", { x: 0, y: 0, z: 0 });
+  const commands: CommandMessage[] = [];
+  const cables = new CableWorldSync({ world, physics: () => backend, eligible: () => true, slot: () => 0, emit: (command) => commands.push(command) });
+  const actor = world.createActor({ classId: "Actor", guid: "owner" }), target = world.createActor({ classId: "Actor", guid: "target" });
+  const hook = world.createComponent({ classId: "ActorComponent", guid: "hook" });
+  target.attachComponent(hook);
+  target.transform.position = { x: 0, y: 900, z: 0 };
+  // The cable hangs from a mast: its component is not at the actor's root.
+  for (const targetComponentId of [null, "hook"]) {
+    const component = world.createComponent({ classId: "CableComponent", variables: { targetActorId: "target", targetComponentId, endPosition: { x: 50, y: 0, z: 0 } } });
+    component.transform.position = { x: 0, y: 300, z: 0 };
+    actor.attachComponent(component);
+  }
+  world.spawnActorNow(actor); world.spawnActorNow(target);
+  /** Where the end of each cable is, in the space of the actor it hangs on. */
+  const ends = (frame: number) => {
+    commands.length = 0;
+    cables.step(1 / 60, [0, 0, 0], frame);
+    const data = (commands[0] as unknown as { data: Float32Array }).data, found: number[][] = [];
+    for (let at = 0; at < data.length; at += 10 + data[at + 1]! * 3) found.push([...data.slice(at + 7, at + 10)]);
+    return found;
+  };
+  try {
+    for (const component of actor.components) cables.assign(component);
+    expect(ends(1)).toEqual([[50, 0, 0], [50, 0, 0]]);
+    world.destroyActor("target");
+    world.flushPending();
+    expect(ends(2)).toEqual([[50, 300, 0], [50, 300, 0]]);
+  } finally {
+    cables.dispose();
+    backend.dispose();
+  }
+});

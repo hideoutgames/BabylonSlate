@@ -9,6 +9,7 @@ import { Scene } from "@babylonjs/core/scene";
 import type { CommandMessage } from "@haptic/bridge";
 import { parsePortalProperties, portalFrame, portalMap } from "@haptic/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { meshFileMatrix, noteModelFile } from "./mesh-file-axes";
 import { PlayPortals } from "./play-portals";
 import { createPortalSurfaceMesh } from "./portals";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
@@ -156,6 +157,20 @@ describe("an actor that stands in an opening", () => {
     stand([400, 0, -10], 0);
     drawn();
     expect(copy().isEnabled()).toBe(false);
+  });
+
+  it("is told its own space by its Material on both sides, as a model with a file's units is", () => {
+    const { scene, root, stand, drawn } = play(), mesh = body(root, scene), importScale = new TransformNode("__importScale", scene);
+    importScale.parent = root;
+    importScale.scaling.setAll(100);
+    mesh.parent = importScale;
+    mesh.scaling.setAll(0.01);
+    mesh.position.y = 0.2;
+    noteModelFile(importScale);
+    stand([30, 0, -10], 0);
+    drawn();
+    expect(meshFileMatrix(mesh).getTranslation().y).toBeCloseTo(20, 6);
+    expect(meshFileMatrix(scene.getMeshByName("portalCopy:body")!)).toBe(meshFileMatrix(mesh));
   });
 
   it("shows what is still behind it where it came from, not where the exit leads", () => {

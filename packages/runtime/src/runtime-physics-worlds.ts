@@ -218,9 +218,18 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
   private readonly constraintUnjoined = (owner: Actor, problem: UnjoinedConstraint): void =>
     this.host.warnActor(owner, "physics.constraint_unjoined", unjoinedConstraintMessage(owner, problem, (actor) => this.host.actorName(actor)));
 
-  /** Parent components skew a collision component, which takes the nearest pose: a Session Report warning on its actor. */
-  private readonly colliderSkewed = (owner: Actor, component: ActorComponent): void =>
-    this.host.warnActor(owner, "physics.collider_skewed", skewedColliderMessage(this.host.actorName(owner), component.classId));
+  /**
+   * A Session Report warning on the actor of a collision component that its parent components skew, which takes the nearest
+   * pose, or of a Collider that is left out because only the other Physics World has its shape (`otherWorld` says so).
+   */
+  private readonly colliderFault = (owner: Actor, component: ActorComponent, otherWorld?: string): void => {
+    if (this.faultyColliders.has(component)) return;
+    this.faultyColliders.add(component);
+    if (otherWorld) this.host.warnActor(owner, "physics.collider_other_world", `The Collider on "${this.host.actorName(owner)}" does nothing: ${otherWorld}`);
+    else this.host.warnActor(owner, "physics.collider_skewed", skewedColliderMessage(this.host.actorName(owner), component.classId));
+  };
+  /** Components told of: the native world that replaces the one of the boot finds them again. */
+  private readonly faultyColliders = new WeakSet<ActorComponent>();
 
   /** Only a 2D world's shapes cast 2D light shadows. */
   private readonly occludersChanged = (actor: Actor): void => {
@@ -264,7 +273,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         onConstraintUnjoined: this.constraintUnjoined,
-        onColliderSkewed: this.colliderSkewed,
+        onColliderFault: this.colliderFault,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics,
       },
     );
@@ -446,7 +455,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       interpolation: this.interpolation,
       onCollidersPublished: this.occludersChanged,
       onConstraintUnjoined: this.constraintUnjoined,
-      onColliderSkewed: this.colliderSkewed,
+      onColliderFault: this.colliderFault,
     });
     this.nativeLayerBackend = layerBackend;
     // Layer worlds already created move to native worlds with their own gravity.
@@ -503,7 +512,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         interpolation: this.interpolation,
         onCollidersPublished: this.occludersChanged,
         onConstraintUnjoined: this.constraintUnjoined,
-        onColliderSkewed: this.colliderSkewed,
+        onColliderFault: this.colliderFault,
         deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       });
       this.bindContent(sync);
@@ -811,7 +820,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       interpolation: this.interpolation,
       deferUnsupportedConstraints: !this.preferSoftwarePhysics && backend instanceof SoftwarePhysicsBackend,
       onConstraintUnjoined: this.constraintUnjoined,
-      onColliderSkewed: this.colliderSkewed,
+      onColliderFault: this.colliderFault,
     });
     this.bindContent(sync);
     return sync;

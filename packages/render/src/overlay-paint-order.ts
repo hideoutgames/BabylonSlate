@@ -103,11 +103,16 @@ const orderedScenes = new WeakMap<Scene, OrderedScene>();
 
 /**
  * Draws `scene`'s rendering group `group` in 2D paint order from `order`'s keys: its blended draws sort by depth, then
- * paint key (`compareOverlayPaintDraws`), and the unlit Material blends every mesh in the group.
+ * paint key (`compareOverlayPaintDraws`), and the unlit Material blends every mesh in the group. Configured otherwise
+ * than it was, it notes each mesh: which list a mesh draws in, and its place there, are read again. A frame graph
+ * recorded before sorts its groups as it did (`configureRendererOverlayPaintOrder`) until it records again.
  */
 export function configureOverlayPaintOrder(scene: Scene, order: OverlayPaintOrder, group: number): void {
+  const was = orderedScenes.get(scene);
   orderedScenes.set(scene, { order, group, hardCutouts: false });
   scene.setRenderingOrder(group, compareOpaqueDraws, compareAlphaTestDraws, compareOverlayPaintDraws);
+  if (was?.order === order && was.group === group && !was.hardCutouts) return;
+  for (const mesh of scene.meshes) noteRenderChange(mesh);
 }
 
 /**
