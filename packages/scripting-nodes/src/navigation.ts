@@ -62,7 +62,8 @@ export const navigationNodes: NodeDefinition[] = [
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("onFinished", "On Finished", "out", EXEC),
+      // Skipped, no move takes place: Result then reads None, its type's default.
+      { ...pin("onFinished", "On Finished", "out", EXEC), runsWhenSkipped: true as const },
       selfActorPin("target"),
       pin("destination", "destination", "in", VEC3),
       pin("result", "Result", "out", enumRef(ENGINE_MOVE_TO_RESULT_ENUM_ID)),

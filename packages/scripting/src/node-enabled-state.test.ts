@@ -414,6 +414,12 @@ describe("data out of a skipped node", () => {
     expect(run(logic)).toEqual([["use", 0]]);
   });
 
+  it("gives that output's default, not the input's, where the types differ", () => {
+    const logic = graph([node("begin", "flow.event.beginPlay"), node("length", "test.length", disabled), node("log", "test.log", { "default:message": "typed" })],
+      [wire("begin.execOut", "log.execIn"), wire("length.length", "log.message")]);
+    expect(run(logic)).toEqual([["log", 0]]);
+  });
+
   it("passes through a chain of two skipped nodes", () => {
     const logic = useGraph(
       [

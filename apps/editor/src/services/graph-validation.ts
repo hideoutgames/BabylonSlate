@@ -73,7 +73,7 @@ import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "./grap
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
-import {
+import { CALL_PARENT_FUNCTION_NODE_ID,
   CREATE_OBJECT_NODE_ID,
   DATA_DEFINITION_PIN_ID,
   isGlobalEventNodeType,
@@ -696,9 +696,14 @@ function attachedComponentsForGraph(
   }).map((component) => ({ id: component.id, classId: component.classId }));
 }
 
-function validateGraphsOptions(options: ValidateSerializedGraphOptions) {
+/** `content`: the Class whose functions its Calls may wait for; null for a graph that calls none. */
+function validateGraphsOptions(options: ValidateSerializedGraphOptions, content: SerializedGraph | null): NonNullable<Parameters<typeof validateGraphs>[2]> {
   const transformScriptBody = typeof options.transformScriptBody === "function" ? options.transformScriptBody : undefined;
-  return { registry: defaultNodeRegistry(), ...(transformScriptBody ? { transformScriptBody } : {}) };
+  const latentCalls = content && lazyLatentCalls(content, options);
+  return {
+    registry: defaultNodeRegistry(), ...(transformScriptBody ? { transformScriptBody } : {}),
+    ...(latentCalls ? { callWaits: (node) => callWaits(node.typeId, node.properties, options, latentCalls) } : {}),
+  };
 }
 
 /** Without the transform yet, a TypeScript body's parse result would be wrong, so none is reported. */
@@ -808,7 +813,7 @@ export function validateSerializedGraph(
     // The editor's own checks, like validateGraphs, read wires through Reroutes as direct wires.
     const collapsed = [collapseReroutes(content)];
     return [
-      ...bodyParseDiagnostics(validateGraphs([content], ctx, validateGraphsOptions(options)), options),
+      ...bodyParseDiagnostics(validateGraphs([content], ctx, validateGraphsOptions(options, null)), options),
       ...hostLineageDiagnostics(collapsed, options),
       ...dataGraphDiagnostics(collapsed, options),
       ...globalEventDiagnostics(collapsed, options),
@@ -869,7 +874,7 @@ export function validateSerializedGraph(
   }
   const collapsed = graphs.map(collapseReroutes);
   return [
-    ...bodyParseDiagnostics(validateGraphs(graphs, ctx, validateGraphsOptions(options)), options),
+    ...bodyParseDiagnostics(validateGraphs(graphs, ctx, validateGraphsOptions(options, content)), options),
     ...pureLatentDiagnostics(content, options),
     ...codeOverrideLatentDiagnostics(content, options),
     ...missingParentDiagnostics(options, eventGraph.id),
@@ -886,30 +891,37 @@ export function validateSerializedGraph(
   ];
 }
 
+type LatentCalls = () => { latent: ReturnType<typeof editorLatentFunctions>; parentOf: (id: string) => string | null | undefined };
+
+/** Whether a node of this type and `data` is a Call, of a function, its parent's version or an interface method, that waits. */
+function callWaits(typeId: string, data: Record<string, unknown>, options: ValidateSerializedGraphOptions, latentCalls: LatentCalls): boolean {
+  if (typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(data), latentCalls().latent);
+  const parent = typeId === CALL_PARENT_FUNCTION_NODE_ID;
+  if ((!parent && typeId !== "functions.call") || data.pure === true) return false;
+  const named = parent ? data.parentClassId : data.classId, calledClass = typeof named === "string" && named.trim() ? named.trim() : options.classId ?? "Object";
+  const { latent, parentOf } = latentCalls();
+  return isLatentFunctionKey(calledClass, String(data.functionName ?? ""), latent, parentOf);
+}
+
 /** The nodes of function `fnId` that wait: latent nodes, an `async` Execute Script, and Calls of functions and interface methods that wait. */
 function waitingNodesOf(
   content: SerializedGraph,
   fnId: string,
   options: ValidateSerializedGraphOptions,
-  latentCalls: () => { latent: ReturnType<typeof editorLatentFunctions>; parentOf: (id: string) => string | null | undefined },
+  latentCalls: LatentCalls,
 ): Array<SerializedGraph["nodes"][number]> {
   const registry = defaultNodeRegistry();
-  const classId = options.classId ?? "Object";
   return (content.functionGraphs?.[fnId]?.nodes ?? []).filter((node) => {
     const typeId = typeof node.data.__nodeType === "string" ? node.data.__nodeType : node.type;
     if (registry.get(typeId)?.latent === true) return true;
     if (typeId === "debug.executeScript" && node.data.async === true) return true;
-    if (typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(node.data), latentCalls().latent);
-    if (typeId !== "functions.call" || node.data.pure === true) return false;
-    const callClass = typeof node.data.classId === "string" && node.data.classId.trim() ? node.data.classId.trim() : classId;
-    const { latent, parentOf } = latentCalls();
-    return isLatentFunctionKey(callClass, String(node.data.functionName ?? ""), latent, parentOf);
+    return callWaits(typeId, node.data, options, latentCalls);
   });
 }
 
 /** The latent function analysis of `content`'s Class, made on first use. */
 function lazyLatentCalls(content: SerializedGraph, options: ValidateSerializedGraphOptions) {
-  let made: { latent: ReturnType<typeof editorLatentFunctions>; parentOf: (id: string) => string | null | undefined } | null = null;
+  let made: ReturnType<LatentCalls> | null = null;
   return () => {
     if (made) return made;
     const parentOf = parentLookup(options.parentOf);

@@ -51,4 +51,5 @@ Sends an actor toward a destination along the navigation mesh.
 - If the actor is destroyed while it walks, **On Finished** does not run. A loop in another actor's graph goes on with its next pass.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
 - If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, but **On Finished** does not.
+- When the node is [disabled](../index.md), or Development Only and left out of an exported game, no actor moves: **Out** runs and then **On Finished**, both at once, with **None** as the **Result**.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.
