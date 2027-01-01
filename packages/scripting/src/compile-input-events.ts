@@ -10,6 +10,7 @@ import {
   type EmitAlong,
   type ExecPath,
 } from "./compile-codegen-state";
+import { withChains } from "./compile-exec-chains";
 import { makeCtx } from "./compile-expressions";
 import {
   declareDataOuts,
@@ -22,9 +23,12 @@ import {
  * waits, each run waits on its own and keeps its own values (`assembleModule`), so a Delay in one neither holds back
  * nor changes the next.
  */
-function emitInputRun(s: CodegenState, emit: () => void): void {
+function emitInputRun(s: CodegenState, visited: ExecPath, along: EmitAlong, emit: () => void): void {
   const start = emitBody(s, "");
-  ownRegion(s, emit);
+  const around = s.chains;
+  s.chains = undefined;
+  ownRegion(s, () => withChains(s, visited, along, emit));
+  s.chains = around;
   s.inputRuns.push({ start, end: emitBody(s, "") });
 }
 
@@ -101,7 +105,7 @@ export function emitInputEventEntry(
         `    if (__phase === "${phase}" && ${snapshot}?.${phase}) {`,
         anchor,
       );
-      emitInputRun(s, () => {
+      emitInputRun(s, visited, along, () => {
         for (const p of outputs) {
           const rest = defaultValueLiteral(p.type);
           emitBody(s, `  ${ctx.output(p.id)} = ${p.id === "value" ? phaseValue(phase, snapshot, valueType, rest) : `${snapshot}.${p.id} ?? ${rest}`};`, anchor);
@@ -132,7 +136,7 @@ export function emitInputEventEntry(
       anchor,
     );
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       emitBody(s, `    ${ctx.output("key")} = ${pressedKey};`, anchor);
       emitExecProbes(s, node.id);
       emitOutputProbe(s, node, ctx);
@@ -168,7 +172,7 @@ export function emitInputEventEntry(
       delta: `${touch}.Delta`,
       cancelled: `${touch}.Phase === "Cancelled"`,
     };
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       for (const pin of node.pins) {
         const value = pin.kind === "data" && pin.direction === "out" ? outputs[pin.id] : undefined;
         if (value) emitBody(s, `    ${ctx.output(pin.id)} = ${value};`, anchor);
@@ -203,7 +207,7 @@ export function emitInputEventEntry(
     );
     emitBody(s, `    if (__pad.connected !== ${connected}) continue;`, anchor);
     if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    emitInputRun(s, () => {
+    emitInputRun(s, visited, along, () => {
       emitBody(s, `    ${padIndexSlot} = __pad.gamepadIndex;`, anchor);
       emitExecProbes(s, node.id);
       emitOutputProbe(s, node, ctx);

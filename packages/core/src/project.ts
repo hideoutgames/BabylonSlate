@@ -473,6 +473,9 @@ export interface GraphClassMemberOverrides {
   memberId: string;
 }
 
+/** A function another function calls: by the Class called and member id, with its name as it was, or the parent's version of an override, or an interface's method. */
+export type GraphClassMemberCall = { name: string; classId?: string; memberId?: string; parent?: true; interfaceGuid?: string; methodId?: string };
+
 export interface GraphClassMember {
   id: string;
   kind: GraphClassMemberKind;
@@ -520,6 +523,12 @@ export interface GraphClassMember {
    * from its own nodes, which its saved header records here (`headerMetaForSave`).
    */
   async?: true;
+  /**
+   * In a saved Class's header: the functions and interface methods this function calls, when it has no wait of its own.
+   * It waits exactly when one of them does, which can have changed since the save, so `async` is then only what was true
+   * at the save.
+   */
+  calls?: GraphClassMemberCall[];
   /**
    * In a saved Function Library's header: the title of the first node this function runs, itself or through the library
    * functions it calls, that needs a running game, which a Call in an editor tool's graph warns of.

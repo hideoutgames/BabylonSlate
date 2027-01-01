@@ -54,6 +54,12 @@ export function isByReferenceFunctionInput(node: GraphNode, pin: GraphPin): bool
 export const BY_REFERENCE_ARGS_KEY = "__refs";
 
 /**
+ * Where a function's result names the execution output its run reached, beside the values, when it has several and that is
+ * not the first. Without it a Call goes on from the first: the run reached that one, or none.
+ */
+export const REACHED_OUTPUT_KEY = "__reached";
+
+/**
  * Expression for the reference a caller passed for a Pass-By-Reference function input, or null when the
  * function was entered without one (an event, a console command, Call in Editor).
  */

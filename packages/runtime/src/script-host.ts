@@ -12,6 +12,7 @@ import {
   engineScriptApiFor,
   type LifecycleHooks,
   type TickContext,
+  type InterfaceHandler,
 } from "@haptic/object-model";
 import type { AnimTransitionDecision } from "@haptic/anim-graph";
 import { camelCaseName, GLOBAL_EVENT_ENTRY_PREFIX, globalEventEntryName, INPUT_EVENT, jsIdent, PHYSICS_TICK_EVENT } from "@haptic/scripting";
@@ -44,18 +45,22 @@ import { createHostMembers } from "./script-host-members";
 import { DispatcherBindings, type EventDelegate } from "./script-dispatchers";
 import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
-import type { ScriptHostServices } from "./script-host-services";
+import type { ScriptNodeLocation, ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import { RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
-import { isThenable } from "./tick-wait";
+import { isThenable, TickWait } from "./tick-wait";
 
 export type {
   AnimGraphControl, ScriptAssetLoadResult, ScriptColor, ScriptHostServices, SlotClipLoad, SlotClipLoader, SpawnActorOptions,
 } from "./script-host-services";
+
+/** What a graph function or a Code method returned, as its outputs by name. */
+const outputRecord = (value: unknown): Record<string, unknown> =>
+  (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 
 const DECISION_TT: AnimTransitionDecision = Object.freeze({ enter: true, exit: true });
 const DECISION_TF: AnimTransitionDecision = Object.freeze({ enter: true, exit: false });
@@ -258,9 +263,10 @@ export class ScriptHost {
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
-  /** The names of the variables each Class, its parents included, declares, kept as scripts ask for them by name. */
-  private readonly variableNames = new Map<string, ReadonlySet<string>>();
-  /** Names scripts asked for that are no variable of the object's Class, reported once for each Class and place. */
+  /** What scripts reach by name on each Class's objects (`variableKeyNamed`), kept as they ask; cleared with the lineage. */
+  private readonly keysByName = new Map<string, ReadonlyMap<string, string>>();
+  private readonly propertiesByName = new Map<string, ReadonlyMap<string, string>>();
+  /** Names scripts asked for that are no variable of the object's Class, each reported once for a Class. */
   private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
   private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
@@ -513,7 +519,8 @@ export class ScriptHost {
     this.inputScriptsByClassId.clear();
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
-    this.variableNames.clear();
+    this.keysByName.clear();
+    this.propertiesByName.clear();
     this.objectCallables = new WeakMap();
     this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
@@ -1093,8 +1100,8 @@ export class ScriptHost {
    */
   private reportLatentError(error: unknown, owner: EngineObject | null): void {
     if (error instanceof RuntimeContinuationCancelled) {
-      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`).
-      if (error.reason === "retriggered" || error.reason === "callFailed") return;
+      // The Code method's own error was reported when it failed (`CodeClassTable.invoke`), a chain's too (`$chainFailed`).
+      if (error.reason === "retriggered" || error.reason === "callFailed" || error.reason === "chainFailed") return;
       if (owner?.destroyed && error.reason === "ownerDestroyed") return;
     } else if (error instanceof Error && error.name === "AbortError") {
       // A latent call that a later one replaced, that was cancelled (an unloaded Scene, a removed
@@ -1357,41 +1364,69 @@ export class ScriptHost {
     }
   }
 
-  /** The names of the variables Class `classId` and its parents declare, a Code class's public fields by the names graphs show them. */
-  private declaredVariableNames(classId: string): ReadonlySet<string> {
-    let names = this.variableNames.get(classId);
-    if (!names) this.variableNames.set(classId, names = new Set(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map((variable) => variable.name))));
-    return names;
+  /** The variables Class `classId` and its parents declare, by name, a Code class's public fields by the names graphs show them, and the key each is kept under. */
+  private variableKeys(classId: string): ReadonlyMap<string, string> {
+    let keys = this.keysByName.get(classId);
+    if (!keys) this.keysByName.set(classId, keys = new Map(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map(({ name }) => [name, classVariableKey(name)] as const))));
+    return keys;
   }
 
+  /** A component's properties, by the names their Get nodes show and by their keys. Empty for an object that is no component. */
+  private componentPropertyKeys(classId: string): ReadonlyMap<string, string> {
+    let keys = this.propertiesByName.get(classId);
+    if (!keys) {
+      const ancestry = this.services.classRegistry?.ancestry(classId) ?? [classId], known = new Map<string, string>();
+      // Nearest Class last, so its own property of a name counts.
+      const properties = ancestry.flatMap((ancestor) => engineScriptApiFor(ancestor)?.variables ?? []).reverse();
+      for (const { propertyKey } of properties) known.set(propertyKey, propertyKey);
+      for (const { name, propertyKey } of properties) known.set(name, propertyKey);
+      this.propertiesByName.set(classId, keys = known);
+    }
+    return keys;
+  }
+
+  /**
+   * The key of what a script calls `name` on `object`: a variable of its Class, of the Code class a Code Component runs
+   * or of its Animation Graph, and only then a property of the component, so a variable always wins over one of its name.
+   */
   private variableKeyNamed(object: VariableStore, name: string): string | null {
-    const key = classVariableKey(String(name));
     // The Animation Graph preview keeps its variables in a store of its own, by these keys.
-    if (!(object instanceof EngineObject)) return key;
-    const codeClassId = this.code.codeClassIdOf(object);
-    if (this.declaredVariableNames(object.classId).has(name) || (codeClassId !== null && this.declaredVariableNames(codeClassId).has(name)) ||
-      (object instanceof ActorComponent && this.services.animGraphs?.variableNames?.(object)?.names.includes(name))) return key;
-    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name);
+    if (!(object instanceof EngineObject)) return classVariableKey(String(name));
+    const codeClassId = this.code.codeClassIdOf(object), component = object instanceof ActorComponent ? object : null;
+    const key = this.variableKeys(object.classId).get(name) ?? (codeClassId === null ? undefined : this.variableKeys(codeClassId).get(name))
+      ?? (component && this.services.animGraphs?.variableNames?.(component)?.names.includes(name) ? classVariableKey(name) : undefined)
+      ?? (component ? this.componentPropertyKeys(object.classId).get(name) : undefined);
+    if (key !== undefined) return key;
+    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name, component !== null);
     return null;
   }
 
-  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown> {
-    // A Class that is not loaded yet keeps every name: the spawn loads it, and a stray value reaches nothing.
-    const names = this.byClassId.has(classId) ? this.declaredVariableNames(classId) : null;
+  /**
+   * `values`, by variable names, by key. A Class that is not loaded yet keeps every name, since a stray value reaches
+   * nothing: `checkLater` then reports the wrong ones, at the script that gave them, once the spawn has loaded it.
+   */
+  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>, location?: ScriptNodeLocation | null): { values: Record<string, unknown>; checkLater?: () => void } {
+    const keys = this.byClassId.has(classId) ? this.variableKeys(classId) : null;
     const byKey: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(values)) {
-      if (names === null || names.has(name)) byKey[classVariableKey(name)] = value;
-      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name);
+      const key = keys === null ? classVariableKey(name) : keys.get(name);
+      if (key !== undefined) byKey[key] = value;
+      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name, false, location);
     }
-    return byKey;
+    if (keys !== null || location !== undefined) return { values: byKey };
+    const caller = this.services.locateScriptNode?.() ?? null;
+    return { values: byKey, checkLater: () => { this.variablesByKey(classId, values, caller); } };
   }
 
-  private reportUnknownVariable(className: string, classId: string, name: string): void {
-    const location = this.services.locateScriptNode?.() ?? null;
-    const key = [classId, name, location?.assetGuid, location?.graphId, location?.nodeId, location?.bodyLine].join("|");
+  private reportUnknownVariable(className: string, classId: string, name: string, component = false, known?: ScriptNodeLocation | null): void {
+    // Once for each Class and name, asked first: finding the calling node takes a stack trace.
+    const key = `${classId}|${name}`;
     if (this.unknownVariables.has(key)) return;
     this.unknownVariables.add(key);
-    const message = `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values have functions of their own.`;
+    const location = known !== undefined ? known : this.services.locateScriptNode?.() ?? null;
+    const message = component
+      ? `${className} has no variable or property called "${name}", so the call read or set nothing. A script reaches a component's properties by the names their Get nodes show.`
+      : `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values of an object have functions of their own.`;
     if (this.services.reportScriptDiagnostic) this.services.reportScriptDiagnostic({ severity: "warning", code: "script.unknown_variable", category: "Script", message, location });
     else this.services.log("warning", "Script", message);
   }
@@ -1791,7 +1826,7 @@ export class ScriptHost {
     }
   }
 
-  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): (args: Record<string, unknown>) => Record<string, unknown> {
+  private boundInterfaceHandler(object: EngineObject, assetGuid: string, classId: string, exportName: string): InterfaceHandler {
     // Keep only identities in the live object's callback; a revised module
     // must not stay rooted through an older interface binding.
     const cacheKey = `${assetGuid}\0${classId}\0${exportName}`;
@@ -1857,14 +1892,16 @@ export class ScriptHost {
   }
 
   /**
-   * Run an interface implementation on `object`.
+   * Run an interface implementation on `object`. To a caller that waits (`CallerFrame.waits`), one that waits gives its
+   * wait, as a Call of the function does: a failure is reported and the call then reads the defaults, while a wait that
+   * was replaced, or that Stop ended, ends the caller. Any other caller reads the defaults while it runs on.
    */
   private invokeInterfaceHandler(
     object: EngineObject,
     entry: LoadedScript,
     exportName: string,
     args: Record<string, unknown>,
-  ): Record<string, unknown> {
+  ): Record<string, unknown> | PromiseLike<Record<string, unknown>> {
     if (!this.canInvokeOwner(object)) return {};
     const fn = entry.exports[exportName];
     if (typeof fn !== "function") return {};
@@ -1878,15 +1915,17 @@ export class ScriptHost {
       const result = this.invokeEntry(object, entry.script, exportName, fn as (ctx: ScriptContext) => unknown, ctx);
       if (isThenable(result)) {
         keepContext = true;
-        // Call Interface is not latent: a latent implementation's outputs are the pin defaults.
+        if (frame?.waits) {
+          return TickWait.from(result).then(outputRecord, (error: unknown) => {
+            if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
+            this.reportLatentError(error, object);
+            return {};
+          });
+        }
         result.then(undefined, (error) => this.reportLatentError(error, object));
         return {};
       }
-      return (
-        result && typeof result === "object" && !Array.isArray(result)
-          ? result
-          : {}
-      ) as Record<string, unknown>;
+      return outputRecord(result);
     } catch (error) {
       // The calling script's dispatcher reports the loop abort once.
       if (isInfiniteLoopError(error)) throw error;

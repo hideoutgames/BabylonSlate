@@ -96,6 +96,17 @@ describe("script Delay", () => {
     } finally { scenario.stop(); }
   });
 
+  it("takes no other wait with it when the graph it cancels starts the same Retriggerable Delay again", () => {
+    const ended: string[] = [], delays = new LatentDelays({ canRunActions: () => true }, () => 0);
+    const start = (name: string, cancelled: () => void = () => {}) => delays.retrigger("node", 1, () => ended.push(name), () => { ended.push(`${name} replaced`); cancelled(); });
+    start("first", () => start("again"));
+    delays.add(1, () => ended.push("other"));
+    start("second");
+    expect([ended, delays.size]).toEqual([["first replaced", "second replaced"], 2]);
+    delays.advance(1);
+    expect(ended.slice(2)).toEqual(["other", "again"]);
+  });
+
   it("resumes due Delays in the order they were added and keeps the waiting ones in theirs", () => {
     const order: string[] = [];
     const paused = new EngineObject({ classId: "Object" });

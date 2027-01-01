@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RandomStream } from "@haptic/core";
-import { Actor, type TickContext } from "@haptic/object-model";
+import { Actor, ActorComponent, ClassRegistry, type TickContext } from "@haptic/object-model";
 import {
   ScriptHost,
   type CompiledScript,
@@ -107,6 +107,29 @@ describe("ScriptContext members", () => {
     expect(fromB.$getVariable("hp")).toBe(9);
     expect(a.getVariable("hp")).toBe(3);
     expect(b.getVariable("hp")).toBe(9);
+  });
+
+  it("reads an Animation Graph's variable before its component's property of the name", () => {
+    const host = new ScriptHost({ ...services(), classRegistry: new ClassRegistry(), animGraphs: { variableNames: () => ({ names: ["Density"] }) } as never });
+    const fog = new ActorComponent({ classId: "FogVolumeComponent", guid: "fog" });
+    fog.setVariable("density", 1);
+    fog.setVariable("$Density", 2);
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    expect([context.getVariableFrom(fog, "Density"), context.getVariableFrom(fog, "density")]).toEqual([2, 1]);
+  });
+
+  it("finds the script that asked for a missing variable once, however often it asks", () => {
+    let located = 0;
+    const messages: string[] = [];
+    const host = new ScriptHost({ ...services(), locateScriptNode: () => { located++; return null; }, log: (_severity: string, _category: string, message: string) => messages.push(message) });
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    for (let time = 0; time < 50; time++) context.getVariable("Helth");
+    context.setVariable("Helth", 1);
+
+    expect(messages).toEqual([expect.stringContaining('no variable called "Helth"')]);
+    expect(located).toBe(1);
   });
 
   it("gives each dispatch its own self, delta, tick index and arguments", async () => {

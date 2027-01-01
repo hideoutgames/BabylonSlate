@@ -59,6 +59,7 @@ import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace } from "./script-debug";
 import type { EventDelegate } from "./script-dispatchers";
 import type { ScriptAssetLoadResult, ScriptColor } from "./script-host-services";
+import type { ScriptRun } from "./simulation-waits";
 
 /** A Vector2 and a Vector4 as graphs hold them; a Vector3 is physics' `Vec3`. */
 export type Vec2 = { x: number; y: number };
@@ -190,6 +191,19 @@ export interface ScriptContext {
   $getVariable(key: string): unknown;
   /** `$getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
   $keepVariable(key: string): unknown;
+  /** Where the compiled driver notes the run it steps, one object for every script (`scriptRuns`). */
+  readonly $runs: { current: ScriptRun | null };
+  /**
+   * An output of a Sequence failed after it waited (`CHAIN_GROUP` in packages/scripting): reports it, and returns what the
+   * code that waits for the Sequence ends with once its other outputs are over, unless `$chainEndsAlone`.
+   */
+  $chainFailed(error: unknown): unknown;
+  /**
+   * Whether only the output whose wait ended with `error` ends: its wait was replaced by something that `run`, the
+   * Sequence's own, started, or ended because what it loaded for is gone. Another run of the graph that replaces it ends
+   * this one, and so do a destroyed owner and Stop.
+   */
+  $chainEndsAlone(error: unknown, run: ScriptRun | null): boolean;
   $setVariable(key: string, value: unknown): void;
   /**
    * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
@@ -567,11 +581,13 @@ export interface ScriptContext {
   /** Alias of `commandArgs` so function Input nodes can read `ctx.args`. */
   args: Record<string, unknown>;
   reportCommand(success: boolean, output: string): void;
+  /** The outputs of the method on `target`. With `waits`, an implementation that waits gives a wait of them, else their defaults. */
   callInterface(
     target: EngineObject | null | undefined,
     interfaceGuid: string,
     method: string,
     args?: Record<string, unknown>,
+    waits?: boolean,
   ): unknown;
   getComponent(actor: EngineObject | null | undefined, classId: string): unknown;
   getComponentById(
@@ -1105,7 +1121,7 @@ export type ScriptExtras = Partial<BtScriptExtras> & {
 };
 
 /** The calling frame a nested dispatch inherits: delta and tick index. */
-export type CallerFrame = { deltaSeconds: number; tickIndex: number };
+export type CallerFrame = { deltaSeconds: number; tickIndex: number; /** The caller waits for an implementation that does. */ waits?: boolean };
 
 export type CompiledScript = ScriptBundleEntry;
 

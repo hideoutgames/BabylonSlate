@@ -7,6 +7,7 @@ import type { TypeSchemas } from "@haptic/scripting";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { collectGlobalEventCatalog } from "../lib/global-event-catalog";
+import { classParentLookup } from "../lib/class-asset-lookup";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import {
   collectClassGraphsForPalette,
@@ -73,6 +74,8 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
     scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
     // A Call of an `async` Code method waits for it.
     codeClasses,
+    // What a caller compiles to depends on every Class that could answer it, also one Play loads on demand.
+    classParentOf: classParentLookup(assets),
     // Loaded only when a body needs it; the same transform compiles every document.
     transformScriptBody: await typeScriptStripperFor(scripts),
   };
