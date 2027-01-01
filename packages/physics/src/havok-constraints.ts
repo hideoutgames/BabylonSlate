@@ -69,7 +69,9 @@ export function createHavokConstraint(
     case "distance":
       perpendicularA = perpendicularAxis(axisA);
       perpendicularB = perpendicularAxis(axisB);
-      limits = [{ axis: Axis.LINEAR_DISTANCE, minLimit: toHavokLength(desc.distance), maxLimit: toHavokLength(desc.distance) }];
+      // A distance of 0 is a point, which Havok holds exactly by its three axes and only loosely by their length.
+      limits = desc.distance === 0 ? linear.map(locked)
+        : [{ axis: Axis.LINEAR_DISTANCE, minLimit: toHavokLength(desc.distance), maxLimit: toHavokLength(desc.distance) }];
       break;
     case "hinge":
       axisA = desc.axisA;
@@ -117,8 +119,8 @@ export function createHavokConstraint(
 
     for (const limit of limits) {
       if (limit.axis === Axis.LINEAR_DISTANCE) {
-        // Havok 1.3.14 takes only `LIMITED` on `LINEAR_DISTANCE` (a distance of 0 included: `LOCKED` is refused) and
-        // applies it while returning `RESULT_INVALIDARGS`; verify the applied mode.
+        // Havok 1.3.14 takes only `LIMITED` on `LINEAR_DISTANCE` (`LOCKED` is refused) and applies it while returning
+        // `RESULT_INVALIDARGS`; verify the applied mode.
         havok.HP_Constraint_SetAxisMode(jointId, limit.axis, Mode.LIMITED);
         if (havok.HP_Constraint_GetAxisMode(jointId, limit.axis)[1] !== Mode.LIMITED) {
           throw new Error("Havok constraint distance limit mode failed");

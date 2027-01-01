@@ -164,6 +164,25 @@ it("Havok pins the two anchors together for a distance constraint of zero, also 
   } finally { backend.dispose(); }
 });
 
+it("Havok holds a small weight far from its anchor as tightly by a distance of zero as by a ball socket", async () => {
+  const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81 * M, z: 0 } });
+  try {
+    body(backend, "anchor", "static");
+    body(backend, "weight", "dynamic", pose(2));
+    backend.createConstraint({ ...base, bodyBId: "weight", anchorB: { x: -2 * M, y: 0, z: 0 }, kind: "distance", distance: 0 });
+    let farthest = 0, lowest = 0;
+    for (let i = 0; i < 120; i++) {
+      backend.step(1 / 60);
+      const p = at(backend, "weight");
+      farthest = Math.max(farthest, Math.hypot(p.x, p.y, p.z));
+      lowest = Math.min(lowest, p.y);
+    }
+    // It swings at its anchor's length, two metres, all the way down.
+    expect(farthest).toBeCloseTo(2, 1);
+    expect(lowest).toBeCloseTo(-2, 1);
+  } finally { backend.dispose(); }
+});
+
 it("rejects unsupported or nonplanar native constraints instead of approximating their physics", async () => {
   const backend = await Rapier2DPhysicsBackend.create({ kind: "2d", gravity: { x: 0, y: 0, z: 0 } });
   try {
