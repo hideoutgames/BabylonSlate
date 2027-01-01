@@ -2,6 +2,7 @@ import {
   BY_REFERENCE_ARGS_KEY,
   jsIdent,
   pin,
+  type CodegenContext,
   type NodeDefinition,
   EXEC,
 } from "@haptic/scripting";
@@ -35,6 +36,19 @@ export const CALL_PARENT_FUNCTION_NODE_ID = "functions.callParent";
 export function callParentFunctionTitle(functionName: string): string {
   const name = functionName.trim();
   return name ? `Call ${name} Parent` : "Call Parent Function";
+}
+
+/** Runs `call`, reads the function's outputs off its result and goes on from the execution output the run reached. */
+function emitFunctionCall(ctx: CodegenContext, call: string): void {
+  const leaving = ctx.node.pins.filter((pinDef) => pinDef.direction === "out");
+  const values = leaving.filter((pinDef) => pinDef.kind === "data"), [first, ...others] = leaving.filter((pinDef) => pinDef.kind === "exec");
+  const reached = first && others.length > 0 && ctx.selectOutput ? ctx.allocTemp?.() : undefined;
+  if (values.length === 0 && !reached) {
+    ctx.emit(`${call};`);
+    return;
+  }
+  ctx.emit(assignResultFields(ctx, values.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })), call, reached));
+  if (reached) ctx.selectOutput!(reached, others.map((pinDef) => ({ literal: JSON.stringify(pinDef.name), pinId: pinDef.id })), first!.id);
 }
 
 export const functionCallNodes: NodeDefinition[] = [
@@ -153,16 +167,7 @@ export const functionCallNodes: NodeDefinition[] = [
       const latent =
         !runtime && ctx.isLatentFunction?.(classId, functionName) === true;
       if (latent) ctx.requestAsync();
-      const call = latent ? `(yield ${invoked})` : invoked;
-      if (outPins.length === 0) {
-        ctx.emit(`${call};`);
-        return;
-      }
-      ctx.emit(assignResultFields(
-        ctx,
-        outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
-        call,
-      ));
+      emitFunctionCall(ctx, latent ? `(yield ${invoked})` : invoked);
     },
   },
   {
@@ -207,16 +212,7 @@ export const functionCallNodes: NodeDefinition[] = [
       // The parent's implementation waits when the function is latent anywhere in the lineage.
       const latent = parentClassId !== "" && ctx.isLatentFunction?.(parentClassId, functionName) === true;
       if (latent) ctx.requestAsync();
-      const call = latent ? `(yield ${invoked})` : invoked;
-      if (outPins.length === 0) {
-        ctx.emit(`${call};`);
-        return;
-      }
-      ctx.emit(assignResultFields(
-        ctx,
-        outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
-        call,
-      ));
+      emitFunctionCall(ctx, latent ? `(yield ${invoked})` : invoked);
     },
   },
 ];

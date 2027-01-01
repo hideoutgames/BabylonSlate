@@ -1,4 +1,5 @@
 import {
+  REACHED_OUTPUT_KEY,
   jsIdent,
   pin,
   type NodeDefinition,
@@ -846,6 +847,10 @@ export const flowNodes: NodeDefinition[] = [
       functionEndpointPins(properties, "output"),
     codegen: (ctx) => {
       const fields: string[] = [];
+      // A function with several execution outputs tells its caller which one this is; the first needs no telling.
+      const entries = ctx.node.pins.filter((pinDef) => pinDef.direction === "in" && pinDef.kind === "exec");
+      const reached = entries.findIndex((pinDef) => pinDef.id === ctx.enteredBy);
+      if (reached > 0) fields.push(`${REACHED_OUTPUT_KEY}: ${JSON.stringify(entries[reached]!.name)}`);
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
         // An output nothing sets is a missing value: a Structure's is a new one (an Enum input always holds a member).

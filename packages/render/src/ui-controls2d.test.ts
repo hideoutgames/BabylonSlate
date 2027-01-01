@@ -503,12 +503,11 @@ describe("SceneLayer controls", () => {
     const check = { id: "check", classId: "2DCheckboxComponent", parentId: "box", properties: { disabledMaterialGuid: "gray" } };
     const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "check", check, { resolveMaterial } as MeshAssetContext))!;
     const plain = visual.mesh.material;
-    // As an assignment stamps it (`stampOverlayPick`): the button takes its taps, and then not any more.
-    visual.setHitTestable(true, "block");
+    visual.setTurnedOff(true);
     expect([visual.enabled, visual.mesh.material]).toEqual([false, gray]);
     visual.update({ ...check, properties: { ...check.properties, checked: true } });
     expect(visual.mesh.material).toBe(gray);
-    visual.setHitTestable(true);
+    visual.setTurnedOff(false);
     expect([visual.enabled, visual.mesh.material === gray, visual.mesh.material?.name]).toEqual([true, false, plain?.name]);
 
     const actor = (enabled: boolean) => createActor("editor-menu", "Menu", { classId: "SceneLayerActor",

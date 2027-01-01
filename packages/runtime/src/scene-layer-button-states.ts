@@ -1,5 +1,6 @@
 import { overlayButtonHasMaterial } from "@haptic/core";
 import type { ActorComponent } from "@haptic/object-model";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 
 export type OverlayButtonPointerEvent = "onMouseEnter" | "onMouseLeave" | "onClick" | "onPressStart" | "onPressEnd";
@@ -38,7 +39,7 @@ export interface SceneLayerButtonStatesHost {
  * property change when it changes. The worker is the one owner of the state, so editor Play and the exported player
  * agree and a Material never lags the events that changed it.
  *
- * A button takes input while Is Enabled is on and its Visibility (and its holders') lets it (`takesInput`). One that
+ * A button takes input while Is Enabled is on, of it and of the buttons that hold it, and its Visibility (and its holders') lets it (`takesInput`). One that
  * does not runs no pointer event; its Hovered and Pressed read false, and a press it had ends with On Press End and no
  * On Click. The pointer still counts as over it, so it is Hovered again once it takes input.
  */
@@ -52,7 +53,7 @@ export class SceneLayerButtonStates {
   takesInput(button: ActorComponent): boolean {
     const owner = button.owner;
     if (!this.host.layersTakeInput()) return false;
-    if (!owner || owner.destroyed || button.destroyed || button.getVariable("enabled") === false) return false;
+    if (!owner || owner.destroyed || button.destroyed || button.getVariable("enabled") === false || layerElementTurnedOff(button)) return false;
     if (owner.getVariable("visible") === false || button.getVariable("visible") === false) return false;
     return layerActorTakesPointer(owner, (guid) => this.host.findActor(guid)) && layerComponentTakesInput(button);
   }

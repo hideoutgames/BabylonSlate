@@ -340,6 +340,8 @@ export async function codeHeaderForSave(
   return { ...header, meta: codeHeaderMembersToStore(header.meta) };
 }
 
+const withInterfaceMethods = (interfaceMethods: NonNullable<CodeGraphCompileClass["interfaceMethods"]>) => interfaceMethods.length > 0 ? { interfaceMethods } : {};
+
 /**
  * The Code classes graphs compile against (`GraphCompileCacheOptions.codeClasses`): each one's parent and the Title
  * Case names of its `async` methods, which a graph's Call waits for. Compiled `entries` win; a Code asset among
@@ -352,12 +354,14 @@ export function codeGraphCompileClasses(
   const byClass = new Map<string, CodeGraphCompileClass>();
   for (const asset of headers) {
     if (asset.header.type !== "Code") continue;
-    const functions = Array.isArray(asset.header.payload?.functions) ? asset.header.payload.functions as Array<{ name?: unknown; async?: unknown }> : [];
+    const functions = Array.isArray(asset.header.payload?.functions) ? asset.header.payload.functions as Array<{ name?: unknown; async?: unknown; implementsInterface?: { assetGuid: string; methodId: string } }> : [];
     const classId = classIdFromClassAsset(asset);
     byClass.set(classId, {
       classId,
       parentClassId: asset.header.parentClass ?? "Object",
       asyncFunctions: functions.flatMap((fn) => fn.async === true && typeof fn.name === "string" ? [fn.name] : []),
+      ...withInterfaceMethods(functions.flatMap((fn) => fn.implementsInterface && typeof fn.name === "string"
+        ? [{ interfaceGuid: fn.implementsInterface.assetGuid, methodId: fn.implementsInterface.methodId, method: fn.name }] : [])),
     });
   }
   for (const entry of entries) {
@@ -366,6 +370,7 @@ export function codeGraphCompileClasses(
       classId: entry.classId,
       parentClassId: entry.parentClassId ?? "Object",
       asyncFunctions: entry.entryPoints.flatMap((point) => !point.event && point.isAsync && point.title ? [point.title] : []),
+      ...withInterfaceMethods((entry.interfaceImplementations ?? []).map(({ interfaceGuid, method }) => ({ interfaceGuid, method }))),
     });
   }
   return [...byClass.values()];

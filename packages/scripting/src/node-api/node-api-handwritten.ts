@@ -146,7 +146,8 @@ const INTERFACE_PRELUDE = `
 /**
  * `Engine.Interfaces.call(target, iface, method, ...args)`: Call Interface <Function> on `target`, as the node does:
  * the arguments are the function's inputs in order; a target that does not implement it (or none) runs nothing and its
- * outputs read their defaults. Returns nothing, the one output's value, or an object of the outputs by camelCase name.
+ * outputs read their defaults. Returns nothing, the one output's value, or an object of the outputs by camelCase name;
+ * for an implementation that waits a Promise of that, which Code that does not await it hears nothing of when it is cancelled.
  * What goes in and comes out is copied, as when Code calls the function itself (`ScriptHost.callGraphFunction`).
  */
 const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
@@ -157,13 +158,19 @@ const INTERFACE_CALL_SOURCE = `(() => {${INTERFACE_PRELUDE}
     if (!fn) fail("call", known.name + " has no function " + String(method));
     const inputs = {};
     fn.inputs.forEach((name, index) => { inputs[name] = __cowCode.copy(args[index]); });
-    const outputs = ctx.callInterface(target ?? null, known.guid, fn.name, inputs) ?? {};
-    const read = (output) => outputs[output.output] === undefined ? output.fallback() : __cowCode.copy(outputs[output.output]);
-    if (fn.outputs.length === 0) return undefined;
-    if (fn.outputs.length === 1) return read(fn.outputs[0]);
-    const result = {};
-    for (const output of fn.outputs) result[output.field] = read(output);
-    return result;
+    const resultOf = (outputs) => {
+      const read = (output) => outputs[output.output] === undefined ? output.fallback() : __cowCode.copy(outputs[output.output]);
+      if (fn.outputs.length === 0) return undefined;
+      if (fn.outputs.length === 1) return read(fn.outputs[0]);
+      const result = {};
+      for (const output of fn.outputs) result[output.field] = read(output);
+      return result;
+    };
+    const outputs = ctx.callInterface(target ?? null, known.guid, fn.name, inputs, true) ?? {};
+    if (typeof outputs.then !== "function") return resultOf(outputs);
+    const later = new Promise((resolve, reject) => { outputs.then((late) => resolve(resultOf(late)), reject); });
+    later.catch(() => undefined);
+    return later;
   };
 })()`;
 
@@ -424,7 +431,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     ],
     returns: "any",
     fields: [],
-    description: "Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults.",
+    description: "Calls a Script Interface's function on an object, as Call Interface does; an object that does not implement it returns the outputs' defaults. Gives a Promise when the function waits: use `await`.",
     async: false,
     source: INTERFACE_CALL_SOURCE,
     usesContext: true,

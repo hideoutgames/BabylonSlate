@@ -1,6 +1,6 @@
 import {
   clampOverlaySize, isOverlayContentSizedClass, isOverlayScaleSizedClass, overlayActorContentSized, OVERLAY_SURFACE_SIZE, overlayActorRootVisual, overlayClassAlwaysClips, resolveOverlayClipping, type OverlayEffectiveClipping, isOverlayElementActor, isOverlaySlotParent, isOverlaySlotParentClass, overlayActorSizesToContent, overlayButtons, type OverlayButtons, overlayContainerPadding, overlaySlotParent,
-  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayComponentOff, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
+  overlaySlotParentComponent, overlaySlotSchema, overlaySlotSchemaForComponent, normalizeOverlayLayoutContainer, normalizeOverlayLayoutSlot, overlayComponentOff, overlayHolderOff, overlayNamedSlotComponent, OVERLAY_NAMED_SLOT_CLASS_ID,
   normalizeOverlayLayoutSize, resolveOverlaySlot, type OverlayLayoutContainer, type OverlayLayoutInsets, type OverlayLayoutSize, type OverlaySlotSchema,
   type ResolvedOverlaySlot,
 } from "./overlay-slot";
@@ -89,7 +89,7 @@ export function overlayBoxFixedAxes(classId: string, scrollAxis: unknown): { wid
 }
 export type OverlayLayoutEntry = {
   actorId: string; componentId?: string; rect: OverlayLayoutRect; clip: OverlayLayoutRect | null;
-  /** False when this element or an actor/component ancestor is Hidden, Collapsed or disabled, or it is not realized. */
+  /** False when this element or an actor/component ancestor is Hidden, Collapsed or disabled, a 2D Button that is off holds it, or it is not realized. */
   interactive?: boolean;
   /**
    * False when this element or an actor/component ancestor is Hidden or Collapsed (its Visibility): it draws nothing.
@@ -642,6 +642,11 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
    */
   const visible = (n: Node) => overlayVisibilityLaidOut(stored(n));
   const off = (n: Node) => !!n.component && overlayComponentOff(n.classId, n.component.properties.enabled);
+  /** Whether what `n` is seated in is a 2D Button that is off (`overlayHolderOff`): the component, or its parent actor's root visual. */
+  const inOffButton = (n: Node): boolean => {
+    const holder = n.component ? n.parent?.component : n.parent?.component ?? (n.parent ? visuals.get(n.parent)?.component : undefined);
+    return !!holder && overlayHolderOff(holder, n.parent!.actor.components);
+  };
   const participation = new Map<Node, boolean>();
   function participates(n: Node): boolean {
     const known = participation.get(n);
@@ -1254,7 +1259,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     // Hidden and Collapsed reach everything a node holds; Not Hit-Testable (Self and All Children) everything it holds
     // too, Self Only its own visuals (an actor's: its components) alone. A disabled component still draws, but takes no input.
     const drawn = overlayVisibilityDrawn(state) && parentEntry?.drawn !== false;
-    const interactive = realized && drawn && !off(n) && parentEntry?.interactive !== false;
+    const interactive = realized && drawn && !off(n) && !inOffButton(n) && parentEntry?.interactive !== false;
     const parentHolds = !n.parent || holdsHitTestable.get(n.parent) !== false;
     const ownerSelf = !n.component || stored(actorNodes.get(n.actor.id)!) !== "selfHitTestInvisible";
     const hitTestable = interactive && parentHolds && overlayVisibilitySelfHitTestable(state) && ownerSelf;
@@ -1463,7 +1468,7 @@ function layOut(source: readonly SerializedActor[], options: OverlayLayoutOption
     given[10] = center ? 1 : 0; given[11] = center?.[0] ?? 0; given[12] = center?.[1] ?? 0; given[13] = size?.[0] ?? 0; given[14] = size?.[1] ?? 0;
     given[15] = clip ? 1 : 0; given[16] = clip?.x ?? 0; given[17] = clip?.y ?? 0; given[18] = clip?.width ?? 0; given[19] = clip?.height ?? 0;
     given[20] = realized ? 1 : 0; given[21] = mode === "clip" ? 1 : 0; given[22] = layoutScale[0]; given[23] = layoutScale[1];
-    given[24] = holder ? 1 : 0; given[25] = holder?.drawn === false ? 1 : 0; given[26] = holder?.interactive === false ? 1 : 0;
+    given[24] = holder ? 1 : 0; given[25] = holder?.drawn === false ? 1 : 0; given[26] = holder?.interactive === false || inOffButton(n) ? 1 : 0;
     given[27] = holdsHitTestable.get(n.parent) === false ? 1 : 0;
     given[28] = clip?.turned?.angle ?? 0; given[29] = clip?.turned?.width ?? 0; given[30] = clip?.turned?.height ?? 0; given[31] = clip?.turned?.x ?? 0; given[32] = clip?.turned?.y ?? 0;
     if (n.pass > 0) {

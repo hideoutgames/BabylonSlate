@@ -15,7 +15,7 @@ import {
 import { engineParentOf, formatEventMemberName, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
 import { classMembersWorkInEditorTool } from "../lib/editor-tool-nodes";
-import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
+import { CALL_INTERFACE, calledInterfaceMethod, isLatentFunctionKey, isLatentInterfaceMethod, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
 import {
   ENGINE_CLASS_SCRIPT_APIS,
   isHiddenEngineBaseClassId,
@@ -355,6 +355,16 @@ function defaultActorMemberOutOfContext(forwardComponentClassId: string | undefi
   return forwardComponentClassId !== undefined && !implicitSelf;
 }
 
+/** The functions and interface methods that wait, for the clock on the rows that call them. */
+function paletteLatentFunctions(nodeRegistry: NodeRegistry, options?: ScriptPaletteOptions): ReturnType<typeof editorLatentFunctions> {
+  return editorLatentFunctions(nodeRegistry, {
+    classId: options?.classId ?? "Object",
+    graph: options?.graph,
+    otherClassGraphs: options?.otherClassGraphs,
+    parentOf: paletteParentOf(options),
+  });
+}
+
 export function callFunctionPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
@@ -363,12 +373,7 @@ export function callFunctionPaletteNodes(
   if (!def) return [];
   const localClassId = options?.classId ?? "Object";
   const parentOf = paletteParentOf(options);
-  const latentFunctions = editorLatentFunctions(nodeRegistry, {
-    classId: localClassId,
-    graph: options?.graph,
-    otherClassGraphs: options?.otherClassGraphs,
-    parentOf,
-  });
+  const latentFunctions = paletteLatentFunctions(nodeRegistry, options);
   const localFunctions = functionRows(options?.graph);
   const localNames = new Set(localFunctions.map((entry) => entry.name));
   const rows: Array<{
@@ -496,8 +501,9 @@ export function callInterfacePaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
 ): PaletteNode[] {
-  const def = nodeRegistry.get("interface.call");
-  if (!def) return [];
+  const def = nodeRegistry.get(CALL_INTERFACE);
+  if (!def || !options?.scriptInterfaces?.length) return [];
+  const latentFunctions = paletteLatentFunctions(nodeRegistry, options);
   const rows: PaletteNode[] = [];
   const seen = new Set<string>();
   for (const iface of options?.scriptInterfaces ?? []) {
@@ -522,7 +528,7 @@ export function callInterfacePaletteNodes(
         category: def.category,
         pins: def.pins(defaultData),
         pure: def.pure,
-        latent: def.latent,
+        latent: isLatentInterfaceMethod(calledInterfaceMethod(defaultData), latentFunctions),
         defaultData,
       });
     }

@@ -14,9 +14,10 @@ export interface ScriptInterfaceDef {
   methods: InterfaceMethodDef[];
 }
 
+/** Runs an implementation: its outputs, or their wait. */
 export type InterfaceHandler = (
   args: Record<string, unknown>,
-) => Record<string, unknown>;
+) => Record<string, unknown> | PromiseLike<Record<string, unknown>>;
 
 export interface InterfaceDispatchTarget {
   guid: Guid;
@@ -60,7 +61,8 @@ function handlerKey(interfaceGuid: string, method: string): string {
 
 /**
  * Dispatch an interface call. Missing implementations return pin defaults
- * (no-op) so interface functions are callable on every Object/Actor.
+ * (no-op) so interface functions are callable on every Object/Actor. An
+ * implementation that waits gives a wait of its outputs.
  */
 export function dispatchInterface(
   registry: InterfaceRegistry,
@@ -68,7 +70,7 @@ export function dispatchInterface(
   interfaceGuid: string,
   method: string,
   args: Record<string, unknown> = {},
-): Record<string, unknown> {
+): Record<string, unknown> | PromiseLike<Record<string, unknown>> {
   const def = registry.get(interfaceGuid);
   const methodDef = def?.methods.find((m) => m.name === method);
   const defaults = methodDef ? copyPinDefaults(methodDef.outputs) : {};
@@ -83,7 +85,10 @@ export function dispatchInterface(
   if (!handler) {
     return defaults;
   }
-  return { ...defaults, ...handler(args) };
+  const outputs = handler(args);
+  return typeof outputs.then === "function"
+    ? (outputs as PromiseLike<Record<string, unknown>>).then((late) => ({ ...defaults, ...late }))
+    : { ...defaults, ...outputs };
 }
 
 export { handlerKey as interfaceHandlerKey };

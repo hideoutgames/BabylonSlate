@@ -40,6 +40,8 @@ function probeContextMembers(def: NodeDefinition): Set<string> {
     forkOutputIf: (expression) => { scan(expression); return "_fork"; },
     joinOutput: () => undefined,
     returnValue: scan,
+    selectOutput: scan,
+    allocTemp: () => "_temp",
     isWired: () => true,
     isOutputWired: () => true,
     hasOutputConsumer: () => true,

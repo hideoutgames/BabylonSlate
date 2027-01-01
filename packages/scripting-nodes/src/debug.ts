@@ -306,7 +306,8 @@ export const debugNodes: NodeDefinition[] = [
         // A default every use shares (an unconnected input's, here or where the value was made) gives way to a copy.
         if (isCopiedByValue(i.type)) {
           hoistCowHelpers(ctx);
-          expr = `__cowScript(${expr})`;
+          const stored = ctx.readReference?.(`in_${i.name}`);
+          expr = `__cowScript(${expr}${stored ? `, () => ${stored}` : ""})`;
         }
         if (
           i.type.kind === "array" ||

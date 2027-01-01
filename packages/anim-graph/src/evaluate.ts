@@ -594,6 +594,14 @@ function syncedClock(
   return { ...clock, backwards, normalised: phase, timeMs: phase * durationMs, loopCount: (previous?.loopCount ?? 0) + (justLooped ? 1 : 0), justLooped };
 }
 
+/**
+ * Where a clock's sweep ends. A Sync Group's phase that lands on the clip's start going backwards has counted its pass
+ * there (`cameRound`), so the next one begins at the end, as `advanceClock` leaves a clock of its own.
+ */
+function sweepEnd(clock: Clock): { normalised: number; loopCount: number } {
+  return clock.backwards && clock.justLooped && clock.normalised <= 1e-9 ? { normalised: 1, loopCount: clock.loopCount } : clock;
+}
+
 /** Whether a node just started playing in a Sync Group that was already running: it played nothing before its phase. */
 function joinsSyncGroup(ctx: EvalContext, node: GraphNode, kept: AnimPlayerClock | undefined): boolean {
   const group = poseSyncGroup(node);
@@ -1229,7 +1237,7 @@ function visitPoseGraph(
         // A player starting over counts an event exactly at its start.
         if (!kept) pending.push({ restart: key });
         sources.push({ key, weight });
-        const sweep = animClipSweep(timing.loop && joins ? clock : previous, clock, timing.loop, !kept, clock.backwards);
+        const sweep = animClipSweep(timing.loop && joins ? clock : previous, sweepEnd(clock), timing.loop, !kept, clock.backwards);
         sweepEvents(pending, poseClipEvents(node), sweep, timing.durationMs, clip.assetGuid, stateId, weight, key);
         addRootMotion(motion, poseClipRootMotion(node), sweep, weight, masks, additive);
       }
@@ -1257,7 +1265,7 @@ function visitPoseGraph(
       );
       ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised, backwards: clock.backwards };
       if (!kept) pending.push({ restart: key });
-      const sweep = animClipSweep(joins ? clock : prior, clock, true, !kept, clock.backwards);
+      const sweep = animClipSweep(joins ? clock : prior, sweepEnd(clock), true, !kept, clock.backwards);
       // A sample's events, at their positions in its own pass, which the shared phase runs through.
       const sampleEvents = (position: number, sampleWeight: number) => {
         const sample = tick.samples[position];

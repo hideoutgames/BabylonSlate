@@ -319,6 +319,23 @@ function ownedReferenceExpr(s: CodegenState, node: GraphNode, pinName: string): 
     `${owner}.destroyed === true && ctx.destroyedAccess(${destroyed}, ${owner})), ${reference})`;
 }
 
+/**
+ * The Class or local variable, or the by-reference input, that `pinName`'s value was just read from: its reference, with
+ * the Target that read bound, which is not evaluated again (a Random Array Item would pick another object). Undefined
+ * when the value comes from elsewhere, or is a component's property, which the engine holds.
+ */
+function readReferenceExpr(s: CodegenState, node: GraphNode, pinName: string): string | undefined {
+  const pin = pinForCodegen(node, pinName, "in"), source = pin && liveSource(s, node, pin.id)?.node;
+  if (!source || source.properties.propertyKey) return undefined;
+  const parts = referenceParts(s, node, pinName);
+  if (!parts.owner) {
+    const reference = parts.reference("");
+    return reference === "null" ? undefined : reference;
+  }
+  const bound = s.boundTargets.get(source.id);
+  return bound && parts.reference(bound);
+}
+
 /** An input's expression, memoized per statement when its pure node feeds several outputs. */
 export function inputExpression(s: CodegenState, node: GraphNode, p: GraphPin): string {
   const expression = pinExpr(s, node, p);
@@ -372,6 +389,8 @@ export interface NodeOutputs {
   fork(expression: string, pinId: string): string;
   join(fork: string): void;
   returnValue(expression: string): void;
+  select(expression: string, outputs: readonly { literal: string; pinId: string }[], otherwise: string): void;
+  enteredBy: string | undefined;
 }
 
 /**
@@ -421,6 +440,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     onlyLooksAtContainer: s.lookingContainerReads.has(node.id),
     reference(pinName) { return referenceExpr(s, node, pinName); },
     ownedReference(pinName) { return ownedReferenceExpr(s, node, pinName); },
+    readReference(pinName) { return readReferenceExpr(s, node, pinName); },
     shared(expression) {
       // With one wired output there is nothing to share.
       if (!s.sharedInputNodes.has(node.id)) return expression;
@@ -446,6 +466,8 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
       forkOutputIf(expression: string, pinId: string) { return outputs.fork(expression, pinId); },
       joinOutput(fork: string) { outputs.join(fork); },
       returnValue(expression: string) { outputs.returnValue(expression); },
+      selectOutput(expression: string, cases: readonly { literal: string; pinId: string }[], otherwise: string) { outputs.select(expression, cases, otherwise); },
+      enteredBy: outputs.enteredBy,
     } : {}),
     inputType(pinName) {
       const p = pinForCodegen(node, pinName, "in");
@@ -488,8 +510,10 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     },
     requestAsync() {
       s.isAsync = true;
+      s.waits.add(node.id);
     },
     isLatentFunction: s.options.isLatentFunction,
+    isLatentInterfaceCall: s.options.isLatentInterfaceCall,
     transformScriptBody: s.options.transformScriptBody,
   };
 }
@@ -517,6 +541,8 @@ export function ensurePure(s: CodegenState, node: GraphNode) {
     // Read in progress: a pure cycle through a subject input ends here.
     subjectArgs = subjects.map((subject) => inputExpression(s, node, subject.pin));
     guardNames = subjects.map(() => allocGuardTemp(s));
+    const target = subjects.findIndex((subject) => subject.pin.id === "target");
+    if (target >= 0) s.boundTargets.set(node.id, guardNames[target]!);
     const bound = new Map(subjects.map((subject, i) => [subject.pin.id, guardNames[i]!] as const));
     const boundArgs = new Map(subjectArgs.map((arg, i) => [guardNames[i]!, arg] as const));
     result = def.codegen(makeCtx(s, node, undefined, undefined, bound, undefined, boundArgs));
