@@ -45,6 +45,7 @@ import {
   writeObservedRotation,
   writeObservedScale,
   writeObservedTransform,
+  TimelineObject,
   type InterfaceDispatchTarget,
 } from "@haptic/object-model";
 import { animExitTimeReached } from "@haptic/anim-graph";
@@ -1537,6 +1538,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             ...(position ? { location: position } : {}),
             pitch: Number.isFinite(multiplier) ? multiplier : 1,
           });
+        },
+        createTimelineClip(target, assetGuid, inputs) {
+          return target instanceof TimelineObject && !target.destroyed
+            ? services.createTimelineClip?.(target, String(assetGuid), inputs ?? {}, this.#owner) ?? null : null;
         },
         spawnParticlesAtLocation(system, location, rotation, scale, autoDestroy = true) {
           const { self } = this;

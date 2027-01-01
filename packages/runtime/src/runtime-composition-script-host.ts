@@ -224,7 +224,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     timelineClipControl: (clip, action, args) => timelineClipControl(rt.timelines, clip, action, args),
     timeline: (asset) => rt.timelines.timeline(asset),
     timelineClips: (timeline, only) => rt.timelines.timelineClips(timeline, timelineOwners(rt), only),
-    createTimelineClip: (timeline, assetGuid, inputs) => rt.timelines.createInstance(timeline, assetGuid, inputs),
+    createTimelineClip: (timeline, assetGuid, inputs, creator) => rt.timelines.createInstance(timeline, assetGuid, inputs, creator),
     timelineProxy: (instance, action, proxyId, args) => timelineProxyControl(rt.timelines, instance, action, proxyId, args),
     timelineProxyGet: (instance, proxyId) => rt.timelines.bound(instance, proxyId),
     ...audio,

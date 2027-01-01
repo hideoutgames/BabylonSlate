@@ -133,6 +133,8 @@ export class TimelineRuntime {
   /** Live clip asset instances, in creation order. */
   private readonly instances = new Set<TimelineClipInstance>();
   private instanceCount = 0;
+  /** What created each instance: while the game is paused the instance plays on if that ticks on pause. */
+  private readonly creators = new WeakMap<TimelineClipInstance, EngineObject>();
   /** Owners in `owners` with at least one clip: none means a tick has no clip to step. */
   private ownersWithClips = 0;
   /** `advance`'s snapshot of `owners` and `instances`, reused each tick and emptied after it. */
@@ -224,7 +226,7 @@ export class TimelineRuntime {
    * object in `inputs` (by proxy id) bound Relative. None when the asset is
    * not packed or belongs to another Timeline Asset.
    */
-  createInstance(timeline: TimelineObject, assetGuid: string, inputs: Readonly<Record<string, unknown>> = {}): TimelineClipInstance | null {
+  createInstance(timeline: TimelineObject, assetGuid: string, inputs: Readonly<Record<string, unknown>> = {}, creator: EngineObject | null = null): TimelineClipInstance | null {
     if (timeline.destroyed) return null;
     const entry = this.host.clipAsset(assetGuid);
     if (!entry || entry.payload.timelineAsset !== timeline.assetGuid) return null;
@@ -237,6 +239,7 @@ export class TimelineRuntime {
     for (const [proxyId, object] of Object.entries(inputs)) {
       if (object !== null && object !== undefined) this.bind(instance, proxyId, object, false);
     }
+    if (creator) this.creators.set(instance, creator);
     this.instances.add(instance);
     this.host.register(instance);
     return instance;
@@ -300,9 +303,10 @@ export class TimelineRuntime {
 
   /**
    * One tick for the live `owners`: Auto Play starts, playing clips move on and
-   * apply their values. Copies that ended are dropped.
+   * apply their values. Copies that ended are dropped. While the game is paused only the clips of what `ticksOnPause`
+   * do: a Scene or Scene Layer copy's own, and the instances it or one of its actors created.
    */
-  advance(dt: number, owners: Iterable<EngineObject>, canRun: (owner: EngineObject) => boolean): void {
+  advance(dt: number, owners: Iterable<EngineObject>, canRun: (owner: EngineObject) => boolean, ticksOnPause?: (owner: EngineObject | null | undefined) => boolean): void {
     for (const owner of owners) this.ensure(owner);
     if (this.ownersWithClips === 0) {
       // No clip to step, so no script runs: only copies that ended are dropped.
@@ -320,7 +324,7 @@ export class TimelineRuntime {
             this.remove(owner);
             continue;
           }
-          if (!canRun(owner)) continue;
+          if (!canRun(owner) || (ticksOnPause && !ticksOnPause(owner))) continue;
           for (const clip of tickClips[index]!.values()) {
             if (!clip.started && clip.clip.autoPlay) this.play(clip);
             this.step(clip, dt);
@@ -338,7 +342,7 @@ export class TimelineRuntime {
     try {
       for (const instance of tickInstances) {
         if (instance.destroyed) this.instances.delete(instance);
-        else if (canRun(instance.owner)) this.step(instance, dt);
+        else if (canRun(instance.owner) && (!ticksOnPause || ticksOnPause(this.creators.get(instance)))) this.step(instance, dt);
       }
     } finally {
       tickInstances.length = 0;
@@ -490,8 +494,8 @@ export class TimelineRuntime {
     }
   }
 
-  /** Drops the copies of owners that ended, without stepping any clip (a game pause steps none). */
-  pruneEnded(): void {
+  /** Drops the copies of owners that ended, without stepping any clip. */
+  private pruneEnded(): void {
     for (const owner of this.owners.keys()) if (owner.destroyed) this.remove(owner);
   }
 

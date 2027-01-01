@@ -287,12 +287,14 @@ describe("TimelineRuntime", () => {
     const { runtime, owner, clip, release } = setup();
     runtime.play(clip);
     runtime.advance(0.5, [owner], () => true);
-    // A paused tick only prunes: a live owner's clip holds where it is.
-    runtime.pruneEnded();
+    // A live owner's clip that the pause stops holds where it is, and one that ticks on pause moves on.
+    runtime.advance(0.5, [owner], () => true, () => false);
     expect(clip.playback.time).toBe(0.5);
     expect(clip.destroyed).toBe(false);
+    runtime.advance(0.25, [owner], () => true, (candidate) => candidate === owner);
+    expect(clip.playback.time).toBe(0.75);
     owner.destroyed = true;
-    runtime.pruneEnded();
+    runtime.advance(0.5, [], () => true, () => false);
     expect(clip.destroyed).toBe(true);
     expect(release).toHaveBeenCalledWith(clip);
     expect(runtime.clip(owner, "intro")).toBeNull();

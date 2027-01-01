@@ -19,7 +19,7 @@ With nothing selected, the **Inspector** shows the layer's settings:
 | --- | --- |
 | Name | The layer's display name. |
 | Enable Physics | Off by default. When on, each copy of the layer simulates its Rigid Bodies and Colliders in its own 2D world. |
-| Tick on Pause | Off by default. When on, every actor in the layer and its Scene Layer Script keep ticking while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md), whatever the actors' own **Tick on Pause**. Use it for pause menus. |
+| Tick on Pause | Off by default. When on, every actor in the layer, its animations, the layer's Timeline Clips and its Scene Layer Script keep running while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md), whatever the actors' own **Tick on Pause**. Use it for pause menus. |
 | Gravity | Gravity for that 2D world, in layer units (pixels) per second squared. Default 0, -981, 0: Earth's gravity at 100 pixels per metre. |
 | Canvas Size | How big the design canvas is: **Fullscreen** (the default), **Desired** or **Custom**. See [Canvas size and scaling](#canvas-size-and-scaling). |
 | Custom Size | Shown for **Custom**: the canvas's width (**W**) and height (**H**) in pixels. Default 400 × 300. |
