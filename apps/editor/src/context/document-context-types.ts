@@ -656,7 +656,7 @@ export interface DocumentContextValue {
   checkOpenGraphs: OpenGraphChecks["check"];
   /** Calls `listener` with what a save or an export found on the open graph documents. */
   subscribeGraphChecks: OpenGraphChecks["subscribe"];
-  compileEditorUtilityScripts: () => Promise<EditorUtilityCompile>;
+  compileEditorUtilityScripts: (options?: { check?: boolean }) => Promise<EditorUtilityCompile>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
     path: string,

@@ -140,6 +140,35 @@ export function editorUtilityFailure(
   return null;
 }
 
+/**
+ * Whether starting the `registered` tools with `scripts` would change what runs: one that is not running could start, one
+ * that runs has other code of its own, its parents or a library, or is gone. A tool that `failures` keep from starting
+ * changes nothing, unless it did not fail when the tools were last started (`failed`): then its errors are still to be
+ * told. Nor does a library among them: the tools keep the one they run. `running` gives the scripts a tool runs with, or null.
+ */
+export function editorUtilitiesDiffer({ registered, scripts, failures, failed, running }: {
+  registered: readonly string[];
+  scripts: readonly ScriptBundleEntry[];
+  failures: ReadonlyMap<string, string>;
+  failed: ReadonlySet<string>;
+  running: (classId: string) => readonly ScriptBundleEntry[] | null;
+}): boolean {
+  const compiled = new Set(scripts.map((script) => script.classId));
+  /** What `classId` runs of `from`: not the other tools, unless it extends one. */
+  const own = (classId: string, from: readonly ScriptBundleEntry[]) => {
+    const parents = new Map(from.map((script) => [script.classId, script.parentClassId ?? null]));
+    const lineage = new Set<string>();
+    for (let id: string | null | undefined = classId; id && !lineage.has(id); id = parents.get(id)) lineage.add(id);
+    return editorUtilityScriptsKey(from.filter((script) => !failures.has(script.classId) && (lineage.has(script.classId) || !registered.includes(script.classId))));
+  };
+  return registered.some((classId) => {
+    const now = running(classId);
+    if (editorUtilityFailure(classId, scripts, failures) !== null) return now !== null && !failed.has(classId);
+    if (!compiled.has(classId)) return now !== null;
+    return now === null || own(classId, scripts) !== own(classId, now);
+  });
+}
+
 /** Runs `event` once on each Editor Utility Object (`createEditorUtilityObjects`). */
 export function fireEditorUtilityEvent(
   host: Pick<ScriptHost, "invokeEvent">,

@@ -764,6 +764,16 @@ export const isLayerControlOff = (component: ActorComponent): boolean => !compon
   (component.classId === "2DButtonComponent" || takesOwnTaps(component));
 
 /**
+ * What the picks of other actors take from `actor`'s own 2D Buttons, to compare two of them: whether each is an element or
+ * makes the actor's visual clickable, which keeps a child actor's button from doing so also while it is off, and the Hit
+ * Test of one that is on.
+ */
+export function overlayButtonsGiven(actor: Actor, world: World): string {
+  const buttons = actorOverlayButtons(actor, world);
+  return liveOverlayButtons(actor).map((button) => `${button.guid}|${buttons?.elements.has(button.guid)}|${isOff(button) ? "off" : parseSceneLayerHitTest(button.getVariable("hitTest"), "block")}`).join();
+}
+
+/**
  * The 2D Buttons that are on and a click on what holds child actor `actor` goes to, and the actor that draws it: those of
  * the nearest parent with one, whose root visual is the button or is made clickable by it.
  */
