@@ -61,6 +61,7 @@ const callWork = (classId = "Worker", more = {}) => callFn("call", WORK, classId
 type Case = { /** Saves in order; a Class saved again replaces its header. */ saves: ClassDoc[]; main?: ClassDoc; /** What Play compiles with Main. */ closure?: string[]; code?: CodeGraphCompileClass[]; waits: boolean };
 const CASES: ReadonlyArray<readonly [title: string, entry: Case]> = [
   ["a graph Class that overrides a Code class's interface method with one that waits", { saves: [classOf("SlowDoor", "Door", [overriding(ASK, "Door", "code:ask"), wait()])], code: [DOOR], waits: true }],
+  ["a graph Class that overrides a called Code method with one that waits", { saves: [classOf("SlowDoor", "Door", [overriding(WORK, "Door", "code:work"), wait()])], main: main(callFn("call", { ...WORK, id: "code:work" }, "Door", { implicitSelf: false })), code: [DOOR], waits: true }],
   ["a child that overrides a called function with one that waits", { saves: [classOf("Worker", "Actor", [WORK, say()]), classOf("SlowWorker", "Worker", [overriding(WORK, "Worker"), wait()])], main: main(callWork()), closure: ["Worker"], waits: true }],
   ["an implementation that calls the interface, saved before another Class's implementation waited", {
     saves: [classOf("Relay", "Actor", [ASK, any()]), classOf("Talker", "Actor", [ASK, wait()])], waits: true }],

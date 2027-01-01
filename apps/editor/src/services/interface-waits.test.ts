@@ -206,6 +206,16 @@ describe("Call Interface", () => {
       expect(await outcome(false, true)).toEqual(await outcome(true, true));
     });
 
+    it("ends as after a Call when a plain Code method fails, which is reported once", async () => {
+      const scripts = await compileCode({ Broken: ["Actor", '  ask(far: boolean): number { this.ctx.log("log", "Kit", "NOW"); throw new Error("broken code"); }'] });
+      const outcome = async (directly: boolean) => {
+        const run = await ticks([caller(["Broken"], {}, directly)], 4, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Broken"), scripts });
+        return [run.lines, run.problems];
+      };
+      expect(await outcome(false)).toEqual(await outcome(true));
+      expect(await outcome(false)).toEqual([["1 NOW 0 DONE"], ["broken code"]]);
+    });
+
     it("gives Code a Promise of the outputs of a method that waits, and the outputs of one that does not", async () => {
       const docs = [talker("Talker", ["in d2 A out"]), talker("Plain", ["in B out"])];
       const scripts = await compileCode({ Main: ["Actor", `  ask(far: boolean): number { return 0; }
