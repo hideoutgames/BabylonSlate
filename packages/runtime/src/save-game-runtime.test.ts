@@ -923,11 +923,11 @@ describe("runtime Save Game", () => {
   describe("around actors a save cannot store as selected", () => {
     const actorSaving = (selection: Record<string, unknown>, extra: SerializedComponent[] = []) =>
       ({ components: [{ id: "save", classId: "SaveGameComponent", properties: selection }, ...extra] });
-    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage()) {
+    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage(), definitionOf = definition) {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors },
         playSceneGuid: "level", onCommand: (command) => commands.push(command) });
-      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      const service = runtime.configureSaveGame({ projectId: "project", definition: definitionOf, storage });
       await runtime.loadScripts(scripts);
       await runtime.realizePlayWorld();
       runtime.start();
@@ -1097,6 +1097,22 @@ describe("runtime Save Game", () => {
         // The Guard that the Saver spawned in the main Scene, in the same event.
         const { Boss } = service.getSaveData() as { Boss: string };
         expect(runtime.getWorld().getActors().find((actor) => actor.classId === "Guard" && Boss.startsWith("spawn:"))).toBeDefined();
+      } finally { runtime.stop(); }
+    });
+
+    const bossField: SaveGameDefinition = { ...definition, fields: [...definition.fields, { id: "boss", name: "Boss", type: "actor", defaultValue: null }] };
+
+    it("names an actor in Set Save that got its Save Game component by Add Component in the same event", async () => {
+      const { runtime, service, reports } = await level([createActor("saver", "Saver", { classId: "Saver" })], [beginning("Enemy", ""),
+        beginning("Saver", `const enemy = ctx.spawnActor("Enemy"); ctx.addComponent(enemy, "SaveGameComponent"); ctx.setSaveField("boss", enemy, "actor", "single");`)], new MemoryStorage(), bossField);
+      try {
+        expect(reports()).toEqual([]);
+        expect(service.getSaveData().Boss).toMatch(/^spawn:/);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        const enemy = runtime.getWorld().getActors().find((actor) => actor.classId === "Enemy")!;
+        enemy.transform.position.x = 50;
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(reports()).toEqual([]);
       } finally { runtime.stop(); }
     });
 
