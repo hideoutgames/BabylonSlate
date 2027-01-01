@@ -95,15 +95,15 @@ for (const look of ["unlit", "lights2d", "shadows", "pixelArt"] as SpriteOrderLo
     await page.goto("/?test=1&spriteOrderProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __spriteOrderProof?: unknown }).__spriteOrderProof === "function");
     const run = (request: SpriteOrderRequest) => page.evaluate((request) => (window as unknown as { __spriteOrderProof: typeof runSpriteOrderProof }).__spriteOrderProof(request), request);
-    for (const [batching, roll] of [[true, 0], [false, 0], ...(look === "unlit" ? [[true, 0.2], [false, 0.2]] as const : [])] as Array<[boolean, number]>) {
-      const apart = await run({ batching, planes: true, look, roll }), together = await run({ batching, planes: false, look, roll });
-      for (const [name, result] of [["apart", apart], ["together", together]] as const) await testInfo.attach(`${look}-${batching ? "batched" : "unbatched"}-${name}-${roll}-roll-${result.draws}-draws.png`, {
+    for (const [batching, roll, shake] of [[true, 0, false], [false, 0, false], ...(look === "unlit" ? [[true, 0.2, false], [false, 0.2, false], [true, 0, true], [false, 0, true]] as const : [])] as Array<[boolean, number, boolean]>) {
+      const apart = await run({ batching, planes: true, look, roll, shake }), together = await run({ batching, planes: false, look, roll, shake });
+      for (const [name, result] of [["apart", apart], ["together", together]] as const) await testInfo.attach(`${look}-${batching ? "batched" : "unbatched"}-${name}-${roll}-roll${shake ? "-shaken" : ""}-${result.draws}-draws.png`, {
         body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result.pixels))), contentType: "image/png",
       });
       // Each pile shows: its colours are in the picture.
       expect(new Set(together.pixels.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(20);
       // The sun's shadow asks for each Z-Order's own depth, which is a rounding apart.
-      expect(differences(apart.pixels, together.pixels, apart.width, look === "shadows" ? 1 : 0), `batching ${batching}, roll ${roll}`).toEqual({ count: 0, first: [] });
+      expect(differences(apart.pixels, together.pixels, apart.width, look === "shadows" ? 1 : 0), `batching ${batching}, roll ${roll}, shake ${shake}`).toEqual({ count: 0, first: [] });
     }
     expect(errors).toEqual([]);
   });

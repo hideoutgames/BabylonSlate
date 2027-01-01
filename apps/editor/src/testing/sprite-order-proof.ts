@@ -23,18 +23,19 @@ import { normalizePixelArtSettings, normalizeRenderEffectsSettings, normalizeRen
 import { applyAuthoredLightProperties, configureEditorRenderingGroups } from "@haptic/render";
 import "@haptic/render/babylon-registrations";
 import {
-  add2DLight, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ownedVisualTexturePreparation,
+  add2DLight, CameraShakeView, compileMaterialPlan, ejectBatchedSprite, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ownedVisualTexturePreparation,
   pendingDriverEffects, readEngineDrawCalls, ResourceCache, sceneAnimHostFromBinding, SceneLayerCompositor, setScene2DLighting, setSceneRenderSettings, setSceneWorldSpriteBatching,
 } from "@haptic/render/editor-proofs";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 
 const WIDTH = 320, HEIGHT = 200;
 /** World units a pixel, and how far apart the piles' Z-Orders are where each visual has its own. */
 const UNITS = 5, STEP = 1 / 512;
 
 export type SpriteOrderLook = "unlit" | "lights2d" | "shadows" | "pixelArt";
-/** `roll`: the camera turned about its line of sight, in radians. */
-export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; layer?: { alpha: number } }
+/** `roll`: the camera turned about its line of sight, in radians. `shake`: a Camera Shake moves, turns and zooms it as each frame is drawn. */
+export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; shake?: boolean; layer?: { alpha: number } }
 
 /** A 16 px image: two shades in squares, a hole the cutout drops and a ramp of alpha. */
 function image(red: number, green: number, blue: number, width = 16): Uint8Array {
@@ -46,7 +47,7 @@ function image(red: number, green: number, blue: number, width = 16): Uint8Array
   return encodeRgbaPng(width, 16, pixels);
 }
 
-interface Visual { actor: string; order: number; x: number; y: number; image?: string; alpha?: number; map?: boolean; crossfade?: boolean }
+interface Visual { actor: string; order: number; x: number; y: number; image?: string; alpha?: number; map?: boolean; crossfade?: boolean; /** The colour of an opaque Material of its own. */ solid?: [number, number, number] }
 
 /** The piles, in rows of five. Each goes down and to the right, so that each visual shows beside what covers it. */
 function piles(): Visual[] {
@@ -66,12 +67,14 @@ function piles(): Visual[] {
   pile(0, 1, "edge", [{ order: 1, image: "green", alpha: 0.5, x: -130 }, { order: 2, image: "blue", x: -110, y: -40 }, { order: 0, image: "red", x: -90, y: 40 }]);
   // Covers of several images and orders, which batches hold in turns.
   pile(1, 1, "images", [{ order: 0, image: "green", alpha: 0.6, x: 60, y: -40 }, ...["red", "blue", "red", "blue", "red"].map((image, index) => ({ order: index < 2 ? 1 : 2, image, x: index * 40, y: -index * 18 }))]);
+  // Ordinary Sprites and two whose Materials are opaque, among them and over each other, in and beside what shows through.
+  pile(2, 1, "solid", [{ order: 0, image: "green", alpha: 0.5, x: 10, y: -50 }, { order: 1, image: "red", x: 0, y: 0 }, { order: 2, solid: [0.9, 0.7, 0.1], x: 50, y: -20 }, { order: 3, image: "blue", x: 90, y: -80 }, { order: 4, solid: [0.1, 0.7, 0.8], x: 130, y: -30 }]);
   // See-through ones that lie on each other, one of them covered, and one nothing covers.
   pile(3, 1, "chain", [{ order: 0, image: "red", alpha: 0.5 }, { order: 1, image: "blue", alpha: 0.5 }, { order: 2, image: "green", alpha: 0.5 }, { order: 3, image: "red", x: 150, y: -110 }, { order: 1, image: "green", alpha: 0.5, x: 260, y: 40 }]);
   return result;
 }
 
-export async function runSpriteOrderProof({ batching, planes, look, roll = 0, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
+export async function runSpriteOrderProof({ batching, planes, look, roll = 0, shake = false, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH; canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
@@ -132,7 +135,7 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, la
     const shadingMode = look === "shadows" ? "3d" : look === "lights2d" ? "2d" : "unlit";
     visuals.forEach((visual: Visual, slotId) => {
       applyAssignMesh(scene, binding, {
-        type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ? "map" : visual.crossfade ? "sheet" : visual.image!, actorGuid: visual.actor,
+        type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ? "map" : visual.crossfade ? "sheet" : visual.image ?? "red", actorGuid: visual.actor,
         sortingLayer: "Default", orderInLayer: visual.order, castShadows: false, receiveShadows: true, shadingMode,
         ...(visual.alpha !== undefined && !visual.map ? { primaryComponentId: "sprite", spriteLook: { tint: [1, 1, 1, visual.alpha], flipX: false, flipY: false } } : {}),
       } as Parameters<typeof applyAssignMesh>[2]);
@@ -153,6 +156,21 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, la
       });
     });
 
+    // Made from the last in the order to the first: a Material's own place in the Scene says nothing of it.
+    for (let slotId = visuals.length - 1; slotId >= 0; slotId -= 1) {
+      const { solid, actor } = visuals[slotId] as Visual;
+      if (!solid) continue;
+      const doc = createDefaultMaterialDocument(actor);
+      doc.shadingModel = "unlit";
+      doc.nodes.find((node) => node.id === "baseColor")!.properties.value = solid;
+      const lowered = lowerMaterialDocument(doc);
+      if (!lowered.ok) throw new Error(`${actor} did not lower`);
+      const compiled = compileMaterialPlan(lowered.plan, { scene, name: actor });
+      if (!compiled.ok) throw new Error(`${actor} did not compile`);
+      const root = binding.meshes.get(slotId)!;
+      (ejectBatchedSprite(root) ?? root).material = compiled.material;
+    }
+
     if (compositor) {
       const design = { width: WIDTH * UNITS, height: HEIGHT * UNITS };
       const hud = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
@@ -164,6 +182,9 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, la
     await Promise.all([...binding.meshes.values(), ...layerBinding.meshes.values()].map((root) => ownedVisualTexturePreparation(root)));
 
     const view = new SceneRenderCoordinator(scene, { leanPreparation: true });
+    // As in Play: made after the Sprites' batcher, and so heard after it.
+    const shaken = shake ? new CameraShakeView(scene, () => camera) : null;
+    shaken?.set({ x: 43, y: -28, z: 0, pitch: 0, yaw: 0, roll: 4, fov: 5 });
     const presenting: ReadonlySet<string> = new Set(["hud"]);
     let layerPresented = !compositor;
     const frame = () => {
@@ -188,6 +209,7 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, la
       await tick();
     }
     const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
+    shaken?.dispose();
     view.dispose();
     return { width: WIDTH, height: HEIGHT, pixels: Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)), draws, renderer: engine.getGlInfo().renderer };
   } finally {
