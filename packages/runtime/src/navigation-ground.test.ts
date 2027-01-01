@@ -261,7 +261,9 @@ describe("a Scene whose NavMesh is Dynamic", () => {
 
   it("walks over a bridge 80 m beside the straight way in a level that is still being built, and never says there is none", async () => {
     const game = await play([navMesh(), floor("near", 0, -500, 20_000, 1000), floor("over", 0, 1500, 20_000, 1000), floor("bridge", 8000, 500, 300, 1200),
-      floor("far", 0, 50_000, 80_000, 80_000), agent("walker", [0, 0, -500])]);
+      ...[0, 1, 2].map((n) => floor(`far${n}`, (n - 1) * 19_000, 60_000, 18_500, 18_500)), agent("walker", [0, 0, -500]),
+      // The player is elsewhere: the 2,500 tiles around them are nearer than the bridge's.
+      createActor("hero", "hero", { transform: place([0, 100, 60_000]), components: [{ id: "eyes", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] })]);
     const ends: string[] = [];
     void Promise.resolve(game.navigation.waitMove(game.navigation.beginMove("walker", { x: 0, y: 0, z: 1500 }, true))).then((result) => { ends.push(result); });
     for (let tick = 0; tick < 4200 && ends.length === 0; tick += 100) { game.tick(100); await settled(); }
@@ -274,7 +276,7 @@ describe("a Scene whose NavMesh is Dynamic", () => {
       createActor("hero", "hero", { transform: place([0, 100, 0]), components: [{ id: "eyes", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] })]);
     const { mesh } = game.ground();
     while (mesh.building) mesh.build(200);
-    expect(mesh.full).toBe(true);
+    expect(game.warnings()).toEqual(["nav.too_many_tiles"]);
     game.navigation.setAgentTarget("walker", { x: 92_500, y: 0, z: 0 });
     game.tick(1100);
     expect(game.at("walker").x).toBeGreaterThan(92_400);
