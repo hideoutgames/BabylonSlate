@@ -43,4 +43,46 @@ describe.each(WORLDS)("a body asleep at rest (%s)", (kind) => {
       expect(lab.at("crate").y).toBeLessThan(y - 10);
     } finally { lab.stop(); }
   });
+
+  const setGravity = (lab: Awaited<ReturnType<typeof physicsLab>>, y: number) =>
+    lab.script((ctx) => ctx.$setVariableOn(lab.runtime.getWorld().currentScene, "gravity", { x: 0, y, z: 0 }));
+  const ceiling = () => body("ceiling", [0, 200], box(kind, 500, 10), { motionType: "static" });
+
+  it("rises once the Scene's gravity is turned round, and comes to rest at the ceiling", async () => {
+    const lab = await physicsLab(kind, [floor(), ceiling(), crate()]);
+    try {
+      lab.run(3);
+      expect(lab.asleep("crate")).toBe(true);
+      setGravity(lab, 981);
+      lab.run(3);
+      // The ceiling's underside is at 190, and the crate reaches 25 up.
+      expect(lab.at("crate").y).toBeCloseTo(165, 0);
+      // The change wakes it once: a crate kept awake would never sleep again.
+      expect(lab.asleep("crate")).toBe(true);
+    } finally { lab.stop(); }
+  });
+
+  it("sleeps on while a script sets the gravity the Scene has already, in every tick", async () => {
+    const lab = await physicsLab(kind, [floor(), crate()]);
+    try {
+      lab.run(3);
+      for (let tick = 0; tick < 5; tick++) {
+        setGravity(lab, -981);
+        expect(lab.asleep("crate")).toBe(true);
+      }
+    } finally { lab.stop(); }
+  });
+
+  it("sleeps on through a change of gravity with Gravity Scale 0, beside one that wakes", async () => {
+    const lab = await physicsLab(kind, [body("crate", [0, 300], ball(kind, 25), { gravityScale: 0 }), body("heavy", [200, 25], box(kind, 25)), floor()]);
+    try {
+      lab.run(3);
+      expect([lab.asleep("crate"), lab.asleep("heavy")]).toEqual([true, true]);
+      const before = lab.at("crate");
+      setGravity(lab, 981);
+      expect([lab.asleep("crate"), lab.asleep("heavy")]).toEqual([true, false]);
+      lab.run(1);
+      expect(lab.at("crate")).toEqual(before);
+    } finally { lab.stop(); }
+  });
 });

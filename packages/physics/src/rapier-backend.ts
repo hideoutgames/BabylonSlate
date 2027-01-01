@@ -395,7 +395,14 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   }
 
   setGravity(gravity: Vec3): void {
+    const { x, y } = this.world.gravity;
+    if (gravity.x === x && gravity.y === y) return;
     this.world.gravity = { x: gravity.x, y: gravity.y };
+    for (const record of this.dynamicBodies) {
+      if (record.desc.gravityScale === 0) continue;
+      record.body.wakeUp();
+      this.markBodyAwake(record);
+    }
   }
 
   createBody(desc: RigidBodyDesc): void {
