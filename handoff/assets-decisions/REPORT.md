@@ -1,8 +1,49 @@
 # Assets decisions
 
-Branch `agent/assets-decisions-s12g`, cut from `9df6ad77fa`, with `main` (`c324aa54f6`) merged in at `bab684d09c`. Checked at `94d3af677d`; only this file came after it.
+Branch `agent/assets-decisions-s12g`, cut from `9df6ad77fa`, with `main` (`c324aa54f6`) merged in at `bab684d09c`. The Restart Tools round below ends at `8f5ed06d8b`; the rounds before it were checked at `94d3af677d`.
 
 **The follow-up round is in: S1 to S7, each in its own commit with a test that failed first.** Everything from the round before it stands. Nothing is open, and there is nothing new for the owner to decide. One step to look at: with the bare word `metal` gone from the one rule, **Create Material** no longer wires `Rock_metal` as Metallic either, which it did before this branch.
+
+## Restart Tools round
+
+**All points are in. The clean branch is `agent/restart-tools-s14e`, cut from `main` (`f78f036949`), head `704f9e5f2e`, with no report in its history.** It holds the three Restart Tools commits and the three below. The one conflict was solved as the reviewer said.
+
+| Here | On the clean branch | Point | What it does |
+| --- | --- | --- | --- |
+| `5d71b448f3` | `3eb8c27c57` | B1 | A save of an unrelated Class or Code asset compiles nothing |
+| `b27d494334` | `e20cd322c6` | B2 | A new Parent Class counts as a change of the tools |
+| `ceb43237df` | `704f9e5f2e` | B3, should-fix | The tools' assets are followed by id; the Save Game; tools that do not start |
+| `8f5ed06d8b` | Not there | Curve row | An open curve row stays open when read-only starts or ends |
+
+**Take `8f5ed06d8b` with `a131279c8f`.** It changes lines that `a131279c8f` adds, and `main` does not hold that commit yet.
+
+- **B1.** Confirmed. Classes are compared as a set. The test saves through `ProjectService`, checks that the registry did put the saved file last, and the other test's stand-in registry does so too now.
+- **B2.** Confirmed. Each Class and Code asset is compared with its Parent Class. So a new parent of an open tool counts, one of its parents' new parent, and a Class that becomes an Editor Function Library.
+- **B3.** Confirmed. The test renames, edits, moves, edits again and deletes a used Enum with its tab closed. An asset that a tool names and that is missing is listed too, so it counts when it comes back.
+- **The default Save Game** is in the set now, and the test asks for it by name.
+- **Tools that do not start.** The old code compiled them six times in six seconds in the test. Now they wait until one of their files changes. In one rare case the compile itself stops before it can say what it read; then any changed asset or open tab counts, once.
+
+Measured again in the real editor (development build), 12 times each. For saves, each was a real Save All, and the registry put the saved file last all 12 times:
+
+| | Edit, unrelated Class | Edit, a tool's own file | Save, unrelated Class | Save, a tool's own file (open) |
+| --- | --- | --- | --- | --- |
+| Feature Test (537 assets) | 0.04 ms, at most 0.10 | 11.6 ms, at most 17.6 | 0.25 ms, at most 1.05 | 0.26 ms, at most 0.48 |
+| 500 Classes (544 assets) | 0.03 ms, at most 0.06 | 7.6 ms, at most 11.9 | 0.40 ms, at most 0.73 | 0.40 ms, at most 0.85 |
+| Tools compiled | Never | Once, when editing pauses | Never | Never: the edit before it was already looked at |
+
+A save costs a little more than an edit because the registry's list is a new one then, and is read through once.
+
+Checks on `agent/restart-tools-s14e` at `704f9e5f2e`:
+
+| Check | Result |
+| --- | --- |
+| Unit tests of the changed files and every test that imports one, with the three that always run | 170 files, 3,025 passed |
+| Tooling | 315 passed |
+| Browser specs: toolbar overflow, Simulation, plugins, Code asset | 4 files, 16 passed, 1 skipped |
+| Types: the player and the editor's programs | Clean |
+| ESLint on the changed files, public hygiene (range and messages), docs build | Clean |
+
+On this branch at `8f5ed06d8b`: 15 test files around the property grid, curves and the tools, 272 passed; types and hygiene clean.
 
 ## Follow-up round
 
@@ -27,7 +68,7 @@ Measured in the real editor (development build), 12 edits each:
 | Feature Test (537 assets, 189 Classes and Code) | 0.03 ms, at most 0.07 ms; nothing compiled | 11.5 ms, at most 17.6 ms, once editing pauses |
 | 500 Classes of 13 nodes (544 assets) | 0.02 to 0.11 ms, at most 0.28 ms; nothing compiled | 7.0 to 7.8 ms, at most 16.3 ms, once editing pauses |
 
-The own-file times are with the tools' files open. I did not measure a project with a slow disk. The Restart Tools test uses fake timers now.
+These are for edits. Saves did compile the tools every time then (B1 above). The own-file times are with the tools' files open. I did not measure a project with a slow disk. The Restart Tools test uses fake timers now.
 
 **S3, curves and gradients.** The keys and stops stay enabled; the drag, the editing keys and the fields are off. The Inspector turned its own curve and gradient rows off as well, so I fixed that in the property grid too: Reset and Paste on those rows stay off. The old test of these two controls held data in a shape they do not read. They drew no keys, and the test passed on nothing. It has keys now.
 
