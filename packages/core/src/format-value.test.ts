@@ -73,7 +73,6 @@ describe("formatValue", () => {
     expect(formatValue({ score: 0.1 + 0.2, nested: { speed: 2.0000000000000004 } })).toBe("{nested: {speed: 2}, score: 0.3}");
     expect(formatValue([0.1 + 0.2, 1234567890])).toBe("[0.3, 1234567890]");
     expect(formatValue(new Map([[0.1 + 0.2, 89.99999999999999]]))).toBe("{0.3: 90}");
-    expect(formatValue({ tag: "float", value: 0.1 + 0.2 })).toBe("Wildcard(float, 0.3)");
   });
 
   it("writes numbers exactly when asked, as a failed Assert Equal does", () => {
@@ -82,8 +81,14 @@ describe("formatValue", () => {
     expect(formatValue(-0, { exactNumbers: true })).toBe("0");
   });
 
-  it("formats boxed wildcards", () => {
-    expect(formatValue({ tag: "int", value: 3 })).toBe("Wildcard(int, 3)");
+  it.each([
+    ["guid", { guid: "sword", count: 3 }, "{count: 3, guid: sword}"],
+    ["guid and className", { guid: "sword", className: "Weapon", count: 3 }, "{className: Weapon, count: 3, guid: sword}"],
+    ["only guid", { guid: "sword" }, "{guid: sword}"],
+    ["tag and value", { tag: "fire", value: 3 }, "{tag: fire, value: 3}"],
+  ])("writes every field of a Structure with the fields %s", (_fields, value, text) => {
+    expect(formatValue(value)).toBe(text);
+    expect(formatValue([value])).toBe(`[${text}]`);
   });
 
   it("golden: nested containers", () => {

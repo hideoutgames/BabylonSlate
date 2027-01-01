@@ -56,6 +56,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   );
 }
 
+const REFERENCE_KEYS: ReadonlySet<string> = new Set(["guid", "className", "classId"]);
+
+/**
+ * An engine object, or its reference as plain data: a record of its `guid` and class alone. A game's own Structure with
+ * a field called `guid` is neither, and is written with all its fields.
+ */
+function isObjectOrReference(value: Record<string, unknown>): boolean {
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return (prototype !== Object.prototype && prototype !== null) || Object.keys(value).every((key) => REFERENCE_KEYS.has(key));
+}
+
 function formatRef(
   value: Record<string, unknown>,
   classNameByGuid: ReadonlyMap<string, string> | undefined,
@@ -65,9 +76,8 @@ function formatRef(
   const className =
     (typeof value.className === "string" ? value.className : undefined) ??
     (typeof value.classId === "string" ? value.classId : undefined) ??
-    classNameByGuid?.get(guid) ??
-    "Object";
-  return `${className}(${guid})`;
+    classNameByGuid?.get(guid);
+  return className === undefined ? null : `${className}(${guid})`;
 }
 
 type FormatContext = {
@@ -109,12 +119,9 @@ function formatInner(value: unknown, depth: number, context: FormatContext): str
   }
 
   if (isPlainObject(value)) {
-    if ("tag" in value && "value" in value && Object.keys(value).length === 2) {
-      return `Wildcard(${String(value.tag)}, ${formatInner(value.value, depth + 1, context)})`;
-    }
     const delegate = formatDelegate(value, classNameByGuid);
     if (delegate) return delegate;
-    const ref = formatRef(value, classNameByGuid);
+    const ref = isObjectOrReference(value) ? formatRef(value, classNameByGuid) : null;
     if (ref) return ref;
 
     const keys = Object.keys(value).sort();
@@ -130,7 +137,8 @@ function formatInner(value: unknown, depth: number, context: FormatContext): str
 
 /**
  * Golden-stable formatting for on-screen and log output.
- * Structs/enums are plain objects; object refs use `guid` + `className`/`classId`.
+ * Structures are plain objects, written with every field; an engine object or its reference (`guid` and
+ * `className`/`classId` alone) as `Class(guid)`.
  * Every number, at any depth, goes through `formatDisplayNumber` unless `exactNumbers` is set.
  */
 export function formatValue(
