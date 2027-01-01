@@ -207,6 +207,8 @@ export interface ScriptHostServices {
   /** Set Game Paused: from the next tick only what ticks on pause runs. Absent outside a simulation. */
   setGamePaused?(paused: boolean): void;
   isGamePaused?(): boolean;
+  /** A save is being restored now (`GameLoading`). */
+  isLoading?(): boolean;
   /** Quit Game: end the session as the `quit` console command does. Absent where nothing can end. */
   quitGame?(): void;
   /** Where the session runs; `DEFAULT_GAME_ENVIRONMENT` when absent. */

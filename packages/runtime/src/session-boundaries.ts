@@ -15,6 +15,7 @@ import type { OwnerAdmission } from "./owner-admission";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
+import type { GameLoading } from "./game-loading";
 import { SaveGameWorld } from "./save-game-world";
 import type { SceneRealizer } from "./scene-realizer";
 import type { SceneStreams } from "./scene-streams";
@@ -42,6 +43,7 @@ interface SessionBoundariesHost {
   /** Keeps a restored actor's Class loaded while it lives, as Spawn Actor does. */
   holdClass(actor: Actor): void;
   releaseClasses(ownerId: string): void;
+  gameLoading(): GameLoading;
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
@@ -278,8 +280,10 @@ export class SessionBoundaries {
           if (!this.host.stopped()) {
             // User callbacks run after commit. They cannot turn an applied
             // checkpoint into an apparent load failure.
+            // What a load puts off, such as the items of a virtualized list, is of the load as well.
+            const run = loaded ? (notify: () => void) => this.host.gameLoading().restore(notify) : (notify: () => void) => notify();
             for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, loaded, () => this.admission.flush()]) {
-              try { notify?.(); }
+              try { if (notify) run(notify); }
               catch (error) {
                 try { this.host.reportError(error); } catch { /* The host may be disconnected. */ }
               }
@@ -308,7 +312,7 @@ export class SessionBoundaries {
       applyState: (staged) => {
         assertRunning();
         // Each actor it made holds its own Class from here on.
-        try { return state.apply(staged); } finally { this.host.releaseClasses(SAVED_CLASSES); }
+        try { return this.host.gameLoading().restore(() => state.apply(staged)); } finally { this.host.releaseClasses(SAVED_CLASSES); }
       },
       resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
@@ -316,8 +320,8 @@ export class SessionBoundaries {
           // Only the Game Instance and GameSubsystems handle On Game Loaded.
           const owners: Array<EngineObject | null> = [world.gameInstance, ...world.getGameSubsystems()];
           for (const owner of owners) {
-            if (owner && !owner.destroyed) this.admission.run(owner, () => this.admission.guard(() =>
-              this.host.scripts().invokeEvent(owner.classId, "onGameLoaded", owner, { ...info })));
+            if (owner && !owner.destroyed) this.admission.run(owner, () => this.admission.guard(() => this.host.gameLoading().event(true, () =>
+              this.host.scripts().invokeEvent(owner.classId, "onGameLoaded", owner, { ...info }))));
           }
         };
       },

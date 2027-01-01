@@ -296,6 +296,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     getFramesPerSecond: () => rt.frameRate.framesPerSecond(),
     setGamePaused: (paused) => rt.setGamePaused(paused),
     isGamePaused: () => rt.gamePaused,
+    isLoading: () => rt.gameLoading.active,
     setInputMode: (mode) => rt.inputMode.request(mode),
     getInputMode: () => rt.inputMode.label(),
     setMouseLock: (enabled) => {

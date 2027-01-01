@@ -79,6 +79,17 @@ A save also loads after you change the level it was made in. The load restores t
 
 Classes that have not loaded yet are no problem: **Load Game** loads what the spawned actors of the save need before it restores them. Only a Class that the game has and cannot load or spawn, for example because its code has an error, stops the load with `incompatible`. The error message names the Class and the reason. Nothing is restored then, and the game stays as it is.
 
+## Actors that spawn others
+
+An actor that spawns another one in its [Event Begin Play](class/event-begin-play.md) can put [Is Loading](class/is-loading.md) in between:
+
+1. Connect **Event Begin Play** to **Is Loading**.
+2. Connect its **False** output to [Spawn Actor](class/spawn-actor.md).
+
+Then the actor spawns it in the ordinary course of the game, and not in a Begin Play that a load itself runs. Leave **True** empty, or use it for what has to happen after a load only.
+
+A load never leaves two of them. When a new session starts, the placed actors begin play first and spawn their own. If the spawned actor has a [Save Game](../components/save-game.md) component, the load then removes that one and makes the one of the save. Without the component it stays as it is. [New Game](class/new-game.md) removes the spawned actors with the component and runs no **Event Begin Play**, so spawn them again after it if your game needs them.
+
 ## Games with several levels
 
 [Load Game](class/load-game.md) works in every scene. The Save Game's fields always load. The saved actors are restored only when the current scene is the one the save was made in; otherwise they are skipped and the current scene's actors stay as they are. Load Game tells you which happened:

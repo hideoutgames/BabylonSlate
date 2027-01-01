@@ -15,6 +15,7 @@ import {
   type TickContext,
   type World,
 } from "@haptic/object-model";
+import type { GameLoading } from "./game-loading";
 import type { SceneLayers } from "./scene-layers";
 import type { SceneStreams } from "./scene-streams";
 import type { SimulationBlocks } from "./simulation-blocks";
@@ -38,6 +39,8 @@ interface OwnerAdmissionHost {
    * now on (`ScriptHost.activateGlobalEvents`), also before its own Begin Play or On Init has run.
    */
   activateScriptState(owner: EngineObject): void;
+  /** Whether a save is being restored, and by it this owner (`GameLoading`). Absent for a host without saves. */
+  gameLoading?(): GameLoading;
   /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
   ownerCreated?(owner: EngineObject): void;
   /** Right before an actor's Begin Play: its physics body is created if no physics pass has made it yet. */
@@ -244,6 +247,7 @@ export class OwnerAdmission {
       this.host.ownerCreated?.(owner);
       return;
     }
+    const loading = this.host.gameLoading?.(), ofRestore = loading?.makes === true;
     this.run(owner, () => {
       // Spawned before a SceneSubsystem existed: it hears about it now.
       if (owner instanceof Actor) {
@@ -251,7 +255,7 @@ export class OwnerAdmission {
         if (!owner.destroyed) this.host.prepareActorCreation?.(owner);
       }
       this.created.add(owner);
-      this.guard(create);
+      if (loading) loading.event(ofRestore, () => this.guard(create)); else this.guard(create);
       // After Begin Play: the first Event Physics Tick never runs ahead of it.
       this.host.ownerCreated?.(owner);
     });

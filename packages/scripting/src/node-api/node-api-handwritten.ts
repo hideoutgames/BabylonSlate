@@ -282,6 +282,7 @@ const SHUFFLE_ARRAY_SOURCE = `function (ctx, array) {
 
 /** The hand-written function a node set up in its properties is replaced by, by node id: what its exclusion names. */
 export const NODE_API_HANDWRITTEN_FOR: Readonly<Record<string, string>> = {
+  "saveGame.isLoading": "Engine.SaveGame.isLoading",
   "saveGame.getField": "Engine.SaveGame.getSaveField",
   "saveGame.setField": "Engine.SaveGame.setSaveField",
   "saveGame.migrationGetField": "Engine.SaveGame.getMigrationField",
@@ -314,6 +315,22 @@ function saveFieldFunction(name: string, title: string, write: boolean, source: 
 }
 
 export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
+  {
+    id: "handwritten:Engine.SaveGame.isLoading",
+    title: "Is Loading",
+    namespace: "SaveGame",
+    name: "isLoading",
+    params: [],
+    returns: "Bool",
+    fields: [],
+    description: "Whether the game loads a save or a streamed Scene restores its kept state right now, as the Is Loading node tells.",
+    async: false,
+    source: "function (ctx) { return ctx.isLoading(); }",
+    usesContext: true,
+    handWritten: true,
+    graphNodes: ["saveGame.isLoading"],
+    declaration: "isLoading(): boolean;",
+  },
   saveFieldFunction("getSaveField", "Get Save Field", false, GET_SAVE_FIELD_SOURCE,
     "The value of the default Save Game's field with this name, as its Get Save node reads it."),
   saveFieldFunction("setSaveField", "Set Save Field", true, SET_SAVE_FIELD_SOURCE,

@@ -96,6 +96,11 @@ export const saveGameNodes: NodeDefinition[] = [
   fieldNode(false), fieldNode(true), fieldNode(false, true), fieldNode(true, true),
   operation("newGame", "New Game", BOXED_WILDCARD),
   operation("saveGame", "Save Game", INFO), operation("loadGame", "Load Game", INFO),
+  {
+    id: "saveGame.isLoading", title: "Is Loading", category: "save-game", searchAliases: ["loading", "load game", "save game", "streamed scene", "restore"],
+    pins: () => [pin("execIn", "Exec", "in", EXEC), pin("false", "False", "out", EXEC), pin("true", "True", "out", EXEC)],
+    codegen: (ctx) => { ctx.branch?.("ctx.isLoading()", "True", "False"); },
+  },
   operation("listSaves", "List Saves", arrayOf(INFO)), operation("deleteSave", "Delete Save"),
   {
     id: "saveGame.registerActor", title: "Register Save Actor", category: "save-game",

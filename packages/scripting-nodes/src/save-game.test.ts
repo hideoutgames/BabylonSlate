@@ -41,6 +41,12 @@ describe("Save Game graph execution", () => {
       .toEqual(type);
   });
 
+  it("Is Loading has False above True and no data pins, in the Save Games group", () => {
+    const loading = registry.get("saveGame.isLoading")!;
+    expect([loading.title, loading.category, loading.pins({}).map((pin) => `${pin.direction} ${pin.type.kind} ${pin.name}`)])
+      .toEqual(["Is Loading", registry.get("saveGame.loadGame")!.category, ["in exec Exec", "out exec False", "out exec True"]]);
+  });
+
   it.each(["newGame", "saveGame", "loadGame", "listSaves", "deleteSave"])("%s waits and takes exactly the matching completion branch", async (method) => {
     const run = compile([
       node("entry", "flow.entry"), node("save", `saveGame.${method}`),

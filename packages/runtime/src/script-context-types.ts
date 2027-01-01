@@ -91,6 +91,8 @@ export interface ScriptContext {
   newGame(): Promise<SaveGameResult<Record<string, SaveGameValue>>>;
   saveGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameInfo>>;
   loadGame(options?: SaveGameOptions): Promise<SaveGameResult<SaveGameLoadInfo>>;
+  /** True in what a restore itself runs, such as a load of a save: the Begin Play of what it makes, and On Game Loaded. */
+  isLoading(): boolean;
   listSaves(options?: { profile?: string }): Promise<SaveGameResult<SaveGameInfo[]>>;
   deleteSave(options?: SaveGameOptions): Promise<SaveGameResult<void>>;
   registerSaveActor(actor: EngineObject | null, persistentId?: string): void;
@@ -1174,7 +1176,7 @@ export type HostContextKey =
   | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "formatTime" | "addDaysToDate" | "daysBetweenDates" | "getLocalTimeNow"
-  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "quitGame" | "setInputMode" | "getInputMode" | "setMouseLock" | "isMouseLocked" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
+  | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "isLoading" | "quitGame" | "setInputMode" | "getInputMode" | "setMouseLock" | "isMouseLocked" | "getPlatform" | "paletteColor" | "isPaletteColorValid"
   | "makePaletteColor" | "paletteColorNames" | "paletteNames" | "isTouchDevice" | "isInEditor" | "isDevelopmentBuild"
   | "getViewportSize" | "getLocale" | "copyToClipboard" | "openUrl" | "newGuid" | "getSubsystem" | "getGameInstance" | "isA" | "getAnimGraphVariable"
   | "getBlackboardValue" | "hasBlackboardKey" | "setBlackboardValue"

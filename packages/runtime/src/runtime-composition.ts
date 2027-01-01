@@ -183,6 +183,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly particleEffects: RuntimeParticleEffects;
   readonly spriteClips: SpriteClipTrace;
   readonly assetPreloads: RuntimeAssetPreloads;
+  /** Whether a save is being restored now. */
+  readonly gameLoading: import("./game-loading").GameLoading;
   readonly blocks: SimulationBlocks;
   readonly painters: Painter2DRuntime;
   readonly textAppear: Text2DAppearRuntime;
