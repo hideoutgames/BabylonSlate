@@ -26,7 +26,7 @@ const RELEASED = new Set(createCommandRegistry({ includeDebug: false }).list().m
 const quality = (...settings: string[]) => ["low", "", ...settings, "nonsense"];
 const ARGUMENTS: Record<string, readonly string[]> = {
   // Low first: after it every build has the same values, whatever its device started with.
-  quality: quality(), "quality shadows": quality("distance 500", "enabled off"), "quality resolution": quality("scale 0.5"), "quality textures": quality(), "quality geometry": quality("lod off"),
+  quality: quality(), "quality shadows": quality("distance 500", "enabled off"), "quality resolution": quality("scale 0.5"), "quality textures": quality(), "quality materials": quality(), "quality geometry": quality("lod off"),
   "quality water": quality("reflections sky"), "quality postprocessing": quality("ambientOcclusion off"), "quality lighting": quality("budget 4"),
   "antialiasing method": ["fxaa", "", "reset"], framecap: ["30", "", "reset"], volume: ["0.5", "", "2", "reset"], changescene: ["Nowhere"], help: ["volume", "nonsense"],
   waterdebug: ["foam off", "foam on"], worlddebug: ["locallights off", "locallights on"], gpudebug: ["mergedcompose off", "mergedcompose on"], shadowdebug: ["atlasfit off", "atlasfit on"],
