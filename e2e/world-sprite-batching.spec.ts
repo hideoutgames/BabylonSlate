@@ -104,6 +104,8 @@ for (const look of ["unlit", "lights2d", "shadows", "pixelArt"] as SpriteOrderLo
       expect(new Set(together.pixels.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(20);
       // The sun's shadow asks for each Z-Order's own depth, which is a rounding apart.
       expect(differences(apart.pixels, together.pixels, apart.width, look === "shadows" ? 1 : 0), `batching ${batching}, roll ${roll}, shake ${shake}`).toEqual({ count: 0, first: [] });
+      // The first frame in which they are covered is the picture already.
+      if (!roll && !shake) expect(differences((await run({ batching, planes: false, look, first: true })).pixels, together.pixels, apart.width), `batching ${batching}, the first frame`).toEqual({ count: 0, first: [] });
     }
     expect(errors).toEqual([]);
   });

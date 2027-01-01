@@ -23,7 +23,7 @@ import { normalizePixelArtSettings, normalizeRenderEffectsSettings, normalizeRen
 import { applyAuthoredLightProperties, configureEditorRenderingGroups } from "@haptic/render";
 import "@haptic/render/babylon-registrations";
 import {
-  add2DLight, CameraShakeView, compileMaterialPlan, ejectBatchedSprite, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ownedVisualTexturePreparation,
+  add2DLight, CameraShakeView, compileMaterialPlan, ejectBatchedSprite, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, dropPooledSpriteBatches, encodeRgbaPng, ownedVisualTexturePreparation,
   pendingDriverEffects, readEngineDrawCalls, ResourceCache, sceneAnimHostFromBinding, SceneLayerCompositor, setScene2DLighting, setSceneRenderSettings, setSceneWorldSpriteBatching,
 } from "@haptic/render/editor-proofs";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
@@ -34,8 +34,12 @@ const WIDTH = 320, HEIGHT = 200;
 const UNITS = 5, STEP = 1 / 512;
 
 export type SpriteOrderLook = "unlit" | "lights2d" | "shadows" | "pixelArt";
-/** `roll`: the camera turned about its line of sight, in radians. `shake`: a Camera Shake moves, turns and zooms it as each frame is drawn. */
-export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; shake?: boolean; layer?: { alpha: number } }
+/**
+ * `roll`: the camera turned about its line of sight, in radians. `shake`: a Camera Shake moves, turns and zooms it as each
+ * frame is drawn. `first`: the see-through ones lie before all others until the picture stands, and it is that of the
+ * first frame in which they are covered.
+ */
+export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; shake?: boolean; first?: boolean; layer?: { alpha: number } }
 
 /** A 16 px image: two shades in squares, a hole the cutout drops and a ramp of alpha. */
 function image(red: number, green: number, blue: number, width = 16): Uint8Array {
@@ -74,7 +78,7 @@ function piles(): Visual[] {
   return result;
 }
 
-export async function runSpriteOrderProof({ batching, planes, look, roll = 0, shake = false, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
+export async function runSpriteOrderProof({ batching, planes, look, roll = 0, shake = false, first = false, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH; canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
@@ -144,7 +148,8 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
     const pose = (slotId: number, x: number, y: number, z: number, scale = 1) => ({ slotId, flags: SNAPSHOT_FLAG_VISIBLE, position: new Vector3(x, y, z), rotation: Quaternion.Identity(), scale: new Vector3(scale, scale, 1) });
     const actors = visuals.map((visual: Visual, slotId) => pose(slotId, visual.x, visual.y, planes ? -ranks.indexOf(visual as never) * STEP : 0));
     if (look === "shadows") actors.push(pose(visuals.length, -380, 260, -300, 3));
-    applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: actors.length, actors });
+    const before = actors.map((actor) => { const visual = visuals[actor.slotId] as Visual | undefined; return first && (visual?.alpha !== undefined || visual?.crossfade) ? { ...actor, position: actor.position.add(new Vector3(0, 0, -2)) } : actor; });
+    applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: actors.length, actors: before });
     visuals.forEach((visual: Visual, slotId) => {
       if (visual.map) for (const mesh of scene.meshes) if (new RegExp(`^actor-${slotId}\\b`).test(mesh.name)) mesh.visibility = visual.alpha!;
       if (visual.crossfade) applyAnimStateToScene(sceneAnimHostFromBinding(binding, { spritePayloads: binding.spritePayloads, spriteAnimations: binding.spriteAnimations }), {
@@ -207,6 +212,13 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
       settled = result.rendered && result.readyForPresentation && shadowsDrawn && layerPresented && !pendingDriverEffects(engine).length ? settled + 1 : 0;
       if (performance.now() > deadline) throw new Error("The piles did not settle");
       await tick();
+    }
+    if (first) {
+      dropPooledSpriteBatches(scene);
+      applySnapshotToScene(scene, binding, { frameId: 2, tickIndex: 2, actorCount: actors.length, actors });
+      const before = drawCalls();
+      if (!frame().rendered) throw new Error("The first frame was not drawn");
+      draws = drawCalls() - before;
     }
     const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
     shaken?.dispose();

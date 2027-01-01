@@ -2,6 +2,8 @@
  * Render internals the editor's in-browser proofs (`apps/editor/src/testing`) drive directly. The proofs run only
  * in test-mode builds; production code imports render through its other exports.
  */
+import type { Scene } from "@babylonjs/core/scene";
+import { findWorldSpriteBatcher } from "../world-sprite-batcher";
 export { applyAnimStateToScene, sceneAnimHostFromBinding } from "../anim-apply";
 export { antiAliasingSettingsFor } from "./anti-aliasing-mode";
 export { setRectLightEmission } from "../area-emission-array";
@@ -90,3 +92,9 @@ export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";
 export { upsertFogVolumes } from "../fog-volumes";
 export { noteReflectiveMaterial } from "../reflective-materials";
 export { SHARED_OUTLINE_TILES_SHADER } from "../shared-outline-shaders";
+
+/** Has the Scene's batcher make its next batches anew, as in a game in which it gave none back yet. */
+export function dropPooledSpriteBatches(scene: Scene): void {
+  const batcher = findWorldSpriteBatcher(scene) as unknown as { freeNormal: unknown[]; freeMirrored: unknown[] } | undefined;
+  if (batcher) batcher.freeNormal.length = batcher.freeMirrored.length = 0;
+}
