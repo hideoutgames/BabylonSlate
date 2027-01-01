@@ -21,6 +21,8 @@ export type BodyRecord = {
   hpBodyId: HP_BodyId;
   /** Current world pose, synced on creation, teleport, and post-step body-buffer readback. */
   pose: PhysicsTransform;
+  /** Where the running step turns it, kept from the first time on (`HavokPhysicsBackend.turningBodies`). */
+  turn: PhysicsTransform | null;
   /** Byte offset inside `HP_World_GetBodyBuffer(worldId)`; refreshed whenever added to the world. */
   worldTransformOffset: number;
   /** Whether `hpBodyId` is currently added to the Havok world. */
