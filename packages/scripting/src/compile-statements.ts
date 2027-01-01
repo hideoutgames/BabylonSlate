@@ -44,7 +44,7 @@ export function emitStatementNode(
     emitBody(s, `  ${reportDeadReference(subject, bound.get(subject.pin.id)!, accessLocation(s, node))}`, anchor);
   }
   const usedOutputs = new Set<string>();
-  const condition = subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
+  const condition = def.runsWithoutSubject ? "" : subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
   // A started chain waits only for live subjects, and the outputs the node runs after it go on without them.
   const outputs = flow?.outputs && condition ? {
     ...flow.outputs,
@@ -60,7 +60,7 @@ export function emitStatementNode(
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
     s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) ctx.requestAsync();
-  if (subjects.length === 0) {
+  if (!condition) {
     def.codegen(ctx);
     shareFannedOutContainers(s, node, ctx, anchor);
     declareDataOuts(s, node, ctx, usedOutputs);

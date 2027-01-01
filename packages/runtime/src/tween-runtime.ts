@@ -24,7 +24,8 @@ export type TweenReference = {
 };
 
 export type TweenRequest = {
-  reference: TweenReference;
+  /** What is tweened; null when there is none to tween. */
+  reference: TweenReference | null;
   type: TweenValueType;
   a: unknown;
   b: unknown;
@@ -34,6 +35,7 @@ export type TweenRequest = {
 };
 
 type ActiveTween = TweenRequest & {
+  reference: TweenReference;
   a: TweenValue;
   b: TweenValue;
   curve: EasingCurveRef;
@@ -56,10 +58,10 @@ function tweenOwnerLeaves(owner?: EngineObject | null): boolean {
 
 /**
  * Simulation-clock latent actions. A wait resolves true once its tween is over, which runs Completed: B is written, or
- * something ended it before, such as another tween of the same value or the end of its target. It resolves false for a
- * tween that never started, and when its own graph's object or the session ends. Only a tween that `advance` finishes
- * settles there and then: one that is interrupted, or has no duration, settles as the next `advance` begins. So graphs that
- * start tweens of one value from each other's Completed take turns tick by tick and never loop within one.
+ * something ended it before, such as another tween of the same value or the end of its target, or it could not start at
+ * all. It resolves false when its own graph's object or the session ends. Only a tween that `advance` finishes settles
+ * there and then: any other settles as the next `advance` begins. So a loop around a tween, or graphs that start tweens of
+ * one value from each other's Completed, go on tick by tick and never run without end within one.
  */
 export class TweenRuntime {
   private readonly active = new Set<ActiveTween>();
@@ -73,7 +75,7 @@ export class TweenRuntime {
   /** `advance`'s copy of the tweens it steps, reused while it is not already stepping. */
   private readonly stepScratch: ActiveTween[] = [];
   /** Tweens that are over and settle as the next `advance` begins, in the order they ended. */
-  private over: ActiveTween[] = [];
+  private over: Pick<ActiveTween, "owner" | "resolve">[] = [];
   private advancing = false;
   private stopped = false;
   private readonly canRun: (owner?: EngineObject | null) => boolean;
@@ -86,9 +88,11 @@ export class TweenRuntime {
     const { reference } = request;
     const a = cloneTweenValue(request.type, request.a);
     const b = cloneTweenValue(request.type, request.b);
-    if (this.stopped || !reference || !reference.identity || typeof reference.set !== "function" ||
-      !Number.isFinite(request.duration) || a === null || b === null ||
-      !tweenOwnerAlive(request.owner) || !tweenOwnerAlive(reference.owner)) return TickWait.from(false);
+    if (this.stopped || !tweenOwnerAlive(request.owner)) return TickWait.from(false);
+    if (!reference || !reference.identity || typeof reference.set !== "function" ||
+      !Number.isFinite(request.duration) || a === null || b === null || !tweenOwnerAlive(reference.owner)) {
+      return TickWait.start<boolean>((resolve) => { this.over.push({ owner: request.owner, resolve }); });
+    }
     const channels = reference.channels ?? [reference.property];
     const replaced = [...this.byIdentity.get(reference.identity) ?? []].filter((previous) => previous.reference.channels!.some((key) => channels.includes(key)));
     return TickWait.start<boolean>((resolve, reject) => {
@@ -185,7 +189,7 @@ export class TweenRuntime {
       if (!tween.started) {
         tween.started = true;
         if (tween.duration > 0 && tween.reference.set(cloneTweenValue(tween.type, tween.a)) === false) {
-          this.finish(tween, false);
+          this.end(tween);
           return;
         }
       }
@@ -196,9 +200,8 @@ export class TweenRuntime {
         const written = tween.reference.set(cloneTweenValue(tween.type, tween.b)) !== false;
         if (!this.active.has(tween)) return;
         // Not in the step that started it, however short it is: the graph that started it runs on there first.
-        if (delta > 0 && tween.duration > 0 && written) this.finish(tween, true);
-        else if (written || tween.duration > 0) this.end(tween);
-        else this.finish(tween, false);
+        if (written && delta > 0) this.finish(tween, true);
+        else this.end(tween);
       } else if (delta > 0) {
         const value = interpolateTweenValue(tween.type, tween.a, tween.b,
           sampleEasingCurve(tween.curve, tween.elapsed / tween.duration));

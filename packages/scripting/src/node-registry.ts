@@ -257,6 +257,11 @@ export type NodeDefinition = {
    */
   emptySubjectOutputs?: Readonly<Record<string, unknown>>;
   /**
+   * Its code runs for an empty or destroyed subject too, after the report, and copes with it. For a node that waits: a
+   * Tween without its Target is over in the next tick, where a skipped wait would let a loop run on within the step.
+   */
+  runsWithoutSubject?: true;
+  /**
    * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
    * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,
    * Print String and Draw Debug opt in so shipping games stay clean unless the author enables them.

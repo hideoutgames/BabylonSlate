@@ -44,7 +44,7 @@ function tweenNode(
   return {
     id: `tween.${id}`, title: `Tween ${title}`, category: "tween",
     // Latent only while Completed is wired. Code calls it for the whole tween.
-    latent: true, latentOutput: COMPLETED, nodeApiOmits: [STARTED],
+    latent: true, latentOutput: COMPLETED, nodeApiOmits: [STARTED], runsWithoutSubject: true,
     ...(target === renderTarget ? { targetClasses: SCENE_LAYER_ELEMENT_CLASSES } : {}),
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),

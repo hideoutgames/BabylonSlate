@@ -48,6 +48,7 @@ describe("Tween", () => {
       ["keeps its two ways apart where they lead to one node", ["begin first:started N once A seq", "first:Completed A", "seq:0 N", "seq:1 B"], ["0 N A B N", "3 A N B"]],
       // The Tween starts again at once and replaces itself, which ends the first.
       ["is no reason for a wire back before it to wait", ["begin A seq", "seq:0 C once A", "seq:1 first:Completed D"], ["0 A C A C", "1 D", "3 D"]],
+      ["holds the loop around it back from a loop after Out that leads back to it", ["begin loop2", "loop2:loopBody first:started loop1", "loop2:completed DONE", "loop1:loopBody C once loop2", "first:Completed X"], ["0 C", "3 X C", "6 X C"]],
       ["starts again from a wire back to it", ["begin first:started A", "first:Completed B first"], ["0 A", "3 B A", "6 B A"]],
     ] as const)("%s", async (_title, lines, expected) => {
       const run = await ticks([main(lines, [tween("first", 3)], [node("once", "flow.doOnce")])], 7, compile);
@@ -61,14 +62,33 @@ describe("Tween", () => {
       expect([run.lines, run.problems, run.held]).toEqual([["0 5 A", "1 B 5"], [], 0]);
     });
 
-    it("runs Out alone when it has no Target or its Duration is no number", async () => {
-      const lost = node("lost", "tween.actorPosition", {}), none = node("none", "actor.getOfClass", { "default:classId": "Other" }), broken = tween("broken", 3), ratio = node("ratio", "math.divide", { aType: "float", bType: "float" });
-      const doc = main(["begin lost:started A", "lost:Completed B", "A broken:started C", "broken:Completed D"], [broken], [lost, none]);
-      doc.graph.edges.push(wire("none", "out", "lost", "target"));
-      broken.nodes[0]!.data["default:duration"] = Number.NaN;
-      void ratio;
-      const run = await ticks([doc, OTHER], 4, compile);
-      expect([run.lines, run.held]).toEqual([["0 A C"], 0]);
+    describe("that cannot start", () => {
+      const nobody = () => node("nobody", "actor.getOfClass", { "default:classId": "Other" }), at = (to: string) => wire("nobody", "out", to, "target");
+      const invalid = () => { const made = tween("made", 3); made.nodes[0]!.data["default:duration"] = Number.NaN; return made; };
+      it.each([
+        ["an empty Target", { nodes: [node("made", "tween.actorPosition"), nobody()], edges: [at("made")] }, "empty"],
+        ["a Duration that is no number", invalid(), "its Duration is"],
+        ["a Target of another kind", { nodes: [node("made", "tween.renderTransformRotation")], edges: [] }, "is not a Scene Layer actor"],
+      ])("runs Out at once and Completed in the next tick, and says why: %s", async (_why, made, said) => {
+        const run = await ticks([main(["begin made:started A", "made:Completed B"], [made]), OTHER], 3, compile);
+        expect([run.lines, run.held]).toEqual([["0 A", "1 B"], 0]);
+        expect(run.problems.join()).toContain(said);
+      });
+
+      it("lets a loop around it run one pass a tick once its target is gone, not all of them in one", async () => {
+        // A For Loop: an endless While Loop would hang here instead of failing.
+        const loop = node("loop", "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": 300 });
+        const run = await ticks([main(["begin loop", "loop:loopBody L move:Completed X"], [moveOther(9)], [loop]), OTHER], 6, compile, (tick, runtime) => { if (tick === 2) runtime.getWorld().destroyActor("Other"); }, actors("Main", "Other"));
+        expect(run.lines).toEqual(["0 L", "3 X L", "4 X L", "5 X L", "6 X L"]);
+      });
+    });
+
+    it.each([
+      ["a loop", ["begin loop3", "loop3:loopBody first:started A", "loop3:completed DONE"], ["0 A A A DONE"]],
+      ["a loop that waits for Completed", ["begin loop2", "loop2:loopBody first:Completed A", "loop2:completed DONE"], ["3 A", "6 A DONE"]],
+    ])("is waited for only when Completed is connected, by %s", async (_what, lines, expected) => {
+      const run = await ticks([main(lines, [tween("first", 3)])], 7, compile);
+      expect([run.lines, run.problems]).toEqual([expected, []]);
     });
 
     it.each([
@@ -121,8 +141,8 @@ describe("Tween", () => {
     it("runs Completed in the next tick when its target is destroyed", async () => {
       const doc = main(["begin loop2", "loop2:loopBody L move:started O", "loop2:completed AFTER", "move:Completed X"], [moveOther(9)]);
       const run = await ticks([doc, OTHER], 5, compile, (tick, runtime) => { if (tick === 3) runtime.getWorld().destroyActor("Other"); }, actors("Main", "Other"));
-      // The second pass has no Target: its Out runs, and no Completed.
-      expect(run.lines).toEqual(["0 L O", "4 X L O AFTER"]);
+      // The second pass has no Target, and is over a tick later.
+      expect(run.lines).toEqual(["0 L O", "4 X L O", "5 X AFTER"]);
       expect(run.held).toBe(0);
     });
 

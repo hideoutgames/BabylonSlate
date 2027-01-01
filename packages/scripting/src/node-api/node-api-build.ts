@@ -95,7 +95,7 @@ export interface NodeApiFunction {
   /** Written by hand (`node-api-handwritten.ts`) rather than compiled from a node; its `id` is no node's. */
   handWritten?: true;
   /**
-   * Its node can end without running an exec output (a tween that cannot start, `continueIf`), where a graph stops: its
+   * Its node can end without running an exec output (a tween whose own object is gone, `continueIf`), where a graph stops: its
    * function then settles with `undefined`, and with `true` when the node ran one, so code awaiting it stops too
    * (`CodeApiScope.waitCompleted`). A latent node with no data outputs only.
    */

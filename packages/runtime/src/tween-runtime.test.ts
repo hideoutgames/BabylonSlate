@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Actor, ActorComponent } from "@haptic/object-model";
-import { TweenRuntime, type TweenRequest } from "./tween-runtime";
+import { TweenRuntime, type TweenReference, type TweenRequest } from "./tween-runtime";
 
-function floatRequest(values: unknown[], identity = {}): TweenRequest {
+function floatRequest(values: unknown[], identity = {}): TweenRequest & { reference: TweenReference } {
   return { reference: { identity, property: "amount", set: value => { values.push(value); } },
     type: "float", a: 2, b: 10, duration: 2, curve: "linear" };
 }
@@ -130,17 +130,17 @@ describe("simulation-owned tweens", () => {
     expect(await runtime.start(floatRequest(values))).toBe(false);
   });
 
-  it("snaps nonpositive durations and rejects invalid values without disturbing a valid action", async () => {
-    const runtime = new TweenRuntime(), values: unknown[] = [], request = floatRequest(values);
-    const pending = runtime.start(request);
-    expect(await runtime.start({ ...request, b: Number.NaN })).toBe(false);
+  it("leaves a running tween alone when one of its value cannot start, which is over as the next advance begins", () => {
+    const runtime = new TweenRuntime(), values: unknown[] = [], request = floatRequest(values), ended: string[] = [];
+    const tell = (name: string, made: PromiseLike<boolean>) => void made.then((completed) => ended.push(`${name} ${completed}`));
+    tell("running", runtime.start(request));
+    tell("no B", runtime.start({ ...request, b: Number.NaN }));
+    tell("no Duration", runtime.start({ ...request, duration: Number.NaN }));
+    tell("no target", runtime.start({ ...request, reference: null }));
+    tell("refused", runtime.start({ ...floatRequest([]), reference: { ...request.reference, identity: {}, set: () => false } }));
+    expect([ended, runtime.size]).toEqual([[], 1]);
     runtime.advance(2);
-    expect(await pending).toBe(true);
-    const jump = runtime.start({ ...request, duration: -1 }), ended: boolean[] = [];
-    void jump.then((completed) => ended.push(completed));
-    expect([values, ended]).toEqual([[2, 10, 10], []]);
-    runtime.advance(0);
-    expect(ended).toEqual([true]);
+    expect([ended, values]).toEqual([["no B true", "no Duration true", "no target true", "refused true", "running true"], [2, 10]]);
   });
 
   // 0.1 + 0.2 - 0.3, a time left as a game computes it, is over as soon as it starts, by the tolerance.
@@ -152,10 +152,15 @@ describe("simulation-owned tweens", () => {
     expect(ended).toEqual([true]);
   });
 
-  it("cancels refused writes and rejects setter errors without poisoning other tweens", async () => {
+  it("ends the tweens that were replaced in one step in that order, before one that finishes", () => {
+    const runtime = new TweenRuntime(), identity = {}, ended: string[] = [];
+    for (const name of ["a", "b", "c", "d"]) void runtime.start({ ...floatRequest([], identity), duration: 0.5 }).then(() => ended.push(name));
+    runtime.advance(0.5);
+    expect(ended).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("ends a tween whose write is refused and rejects setter errors without poisoning other tweens", async () => {
     const runtime = new TweenRuntime(), values: unknown[] = [], request = floatRequest(values);
-    const refused = runtime.start({ ...request, reference: { ...request.reference, set: () => false } });
-    expect(await refused).toBe(false);
     // Refused once it runs: it is over, as when its target goes.
     let takes = true;
     const stopped = runtime.start({ ...floatRequest([]), reference: { ...request.reference, identity: {}, set: () => takes } });
