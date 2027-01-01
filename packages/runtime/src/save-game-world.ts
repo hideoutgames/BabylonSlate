@@ -624,6 +624,12 @@ export class SaveGameWorld {
       skipped.add(saved.id);
       if (why) problems.push(`${why}; its saved state is ignored.`);
     };
+    /** A spawned actor's id says nothing to the player's developer: one sentence for all of a Class. */
+    const deleted = new Map<string, number>(), replaced = new Map<string, number>();
+    const count = (counts: Map<string, number>, saved: SavedActor) => {
+      skip(saved, null);
+      if (!saved.destroyed) counts.set(saved.classId, (counts.get(saved.classId) ?? 0) + 1);
+    };
     for (const saved of snapshot.actors) {
       if (!record(saved) || typeof saved.id !== "string" || !saved.id || reserved.has(saved.id) || ids.has(saved.id) ||
         typeof saved.classId !== "string" || (saved.classAssetGuid !== undefined && typeof saved.classAssetGuid !== "string") || typeof saved.spawned !== "boolean" || typeof saved.destroyed !== "boolean" ||
@@ -636,15 +642,20 @@ export class SaveGameWorld {
       const live = targets.get(saved.id), placed = saved.spawned ? undefined : this.host.placed(saved.id);
       const now = live?.classId ?? placed?.classId;
       if (now !== undefined && now !== classId) {
+        if (saved.spawned) {
+          count(replaced, saved);
+          continue;
+        }
         // What the game destroyed is destroyed in both.
-        const name = !live ? placedName(placed!) : saved.spawned ? `${saved.id} (${now})` : reportName(live);
+        const name = live ? reportName(live) : placedName(placed!);
         skip(saved, saved.destroyed && !live ? null : now === saved.classId
           ? `${name} is of another Class than in the save, which had the same name` : `${name} is of another Class than in the save (${saved.classId})`);
         continue;
       }
       if (!classId) {
         // One that was destroyed anyway is as the save has it.
-        skip(saved, saved.destroyed ? null : saved.spawned ? `The game no longer has the Class of ${saved.id} (${saved.classId})` : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
+        if (saved.spawned) count(deleted, saved);
+        else skip(saved, saved.destroyed ? null : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
         continue;
       }
       if (saved.destroyed) {
@@ -705,6 +716,10 @@ export class SaveGameWorld {
         plan.components.push([id, this.stageValues(component.classId, `${component.classId} (${id})`, variables, selected.components[id] ?? [], problems)]);
       }
       plans.set(saved.id, plan);
+    }
+    for (const [classId, n] of deleted) problems.push(`${n} actor${n === 1 ? "" : "s"} of the deleted Class ${classId} ${n === 1 ? "is" : "are"} left out.`);
+    for (const [classId, n] of replaced) {
+      problems.push(`${n} spawned actor${n === 1 ? "" : "s"} of the Class ${classId} ${n === 1 ? "shares its identity with an actor" : "share their identities with actors"} of another Class now and ${n === 1 ? "is" : "are"} left out.`);
     }
     // Spawned actors absent from this checkpoint must not survive loading it.
     for (const entry of this.tracked.values()) if (entry.spawned && !ids.has(entry.id)) targets.delete(entry.id);

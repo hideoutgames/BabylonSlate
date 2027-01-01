@@ -1061,7 +1061,7 @@ describe("runtime Save Game", () => {
           expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
           expect([state("guard"), state("chest")]).toEqual([[40, 107, null], [40, 207, null]]);
           expect(state("rider")?.[0]).toBe(40);
-          expect(warnings[0]).toContain(live ? "scout (Crate) is of another Class than in the save (Scout); its saved state is ignored." : "The game no longer has the Class of scout (Scout); its saved state is ignored.");
+          expect(warnings[0]).toContain(live ? "1 spawned actor of the Class Scout shares its identity with an actor of another Class now and is left out." : "1 actor of the deleted Class Scout is left out.");
           expect(warnings).toHaveLength(1);
           if (!live) {
             expect([find("guard")!.getVariable("$target"), state("rider")![2]]).toEqual([null, null]);
@@ -1081,6 +1081,12 @@ describe("runtime Save Game", () => {
           expect(state("rider")).toEqual(there ? [40, 37, "chest"] : [40, 207 + 37, null]);
           expect(warnings).toEqual(report(`chest (Crate) is of another Class than in the save (${classId}); its saved state is ignored.`,
             ...there ? [] : ["rider (Guard) was attached to an actor the Scene no longer has; it has no parent."]));
+        });
+
+        it("counts the spawned actors of a deleted Class in one sentence", async () => {
+          const { result, warnings } = await load(before(), ({ runtime }) => { for (let i = 0; i < 40; i++) runtime.spawnScriptedActor({ classId: "Scout" }); }, { first: [guard, scout] });
+          expect(result).toMatchObject({ ok: true });
+          expect(warnings).toEqual(report("40 actors of the deleted Class Scout are left out."));
         });
 
         it("keeps a placed actor of another Class that the save holds as destroyed", async () => {
