@@ -194,15 +194,15 @@ describe("navigation nodes", () => {
       expect(ended).toBe(true);
     });
 
-    it.each([true, false])("goes on after the first output when Target is None or destroyed, with On Finished wired: %s", (finished) => {
+    it.each([true, false])("runs the first output and then On Finished when Target is None or destroyed, with On Finished wired: %s", (finished) => {
       const compiled = compileMove(finished, true);
       for (const [owner, report] of [[null, "null"], [{ destroyed: true }, "destroyed"]] as const) {
-        const { logs, moves, entry } = run(compiled, () => owner);
+        const { logs, moves, finish } = run(compiled, () => owner);
         expect(logs).toEqual([report, "Then: None"]);
-        expect(moves).toEqual([]);
-        let ended = !finished;
-        if (finished) (entry as PromiseLike<unknown>).then(() => { ended = true; });
-        expect(ended).toBe(true);
+        // The move is the runtime's to refuse: it is over, and says so in the next tick.
+        expect(moves.map((args) => [args[0], args[2]])).toEqual([[owner, finished ? true : undefined]]);
+        finish("Aborted");
+        expect(logs).toEqual([report, "Then: None", ...(finished ? ["Done: Aborted"] : [])]);
       }
       const alive = { destroyed: false };
       const { logs, moves, finish } = run(compiled, () => alive);
@@ -211,7 +211,7 @@ describe("navigation nodes", () => {
       expect(logs).toEqual(["Then: None", ...(finished ? ["Done: Success"] : [])]);
     });
 
-    it("starts no move and reads no old Result when Target was destroyed since the node last ran", () => {
+    it("reads no old Result when Target was destroyed since the node last ran", () => {
       // On Finished leads back to the node, whose Target is gone by then.
       const graph = compileGraph({
         id: "g", kind: "event",
@@ -230,7 +230,7 @@ describe("navigation nodes", () => {
       (entry as PromiseLike<unknown>).then(() => { ended = true; });
       target.destroyed = true;
       finish("Success");
-      expect([logs, moves.length, ended]).toEqual([["Then: None", "destroyed", "Then: None"], 1, true]);
+      expect([logs, moves.length, ended]).toEqual([["Then: None", "destroyed", "Then: None"], 2, false]);
     });
 
     it("ends once On Finished has run for each of two moves of one node that were on their way at once", () => {
