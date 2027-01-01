@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { createActor, type GraphClassMember, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
+import { initNavigation } from "@haptic/navigation";
+import { generateNavMesh } from "@haptic/navigation/bake";
 import { loadCodeTools } from "../lib/code-tools";
 import { codeInterfaceCatalog } from "../lib/code-interfaces";
 import { callFn, chain, compileDocs, errors, exec, fnGraph, fnMember, getVar, link, node, setVar, validateDoc, wire, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
@@ -117,17 +119,18 @@ describe("Call Interface", () => {
       ["walks itself", "Talker"],
       ["waits for another actor's walk", "Walker"],
     ])("goes on with the defaults when the object it called is destroyed while it %s with Move to, as after a Call", async (_how, who) => {
-      // Without a navmesh a move ends in the tick after it started: here the actor is gone by then.
-      const move = node("move", "navigation.moveTo"), walker = node("walker", "actor.getOfClass", { "default:classId": who });
+      await initNavigation();
+      const ground = await generateNavMesh({ positions: [-1000, 0, -1000, 1000, 0, -1000, 1000, 0, 1000, -1000, 0, 1000], indices: [0, 3, 2, 0, 2, 1] });
+      // Four metres, which takes longer than the run.
+      const move = node("move", "navigation.moveTo", { "default:destination": { x: 400, y: 0, z: 400 } }), walker = node("walker", "actor.getOfClass", { "default:classId": who });
       const docs = [talker("Talker", ["in A move", "move:onFinished B out"], { nodes: [move, walker], edges: [wire("walker", "out", "move", "target")] }), { name: "Walker", parent: "Actor", graph: { nodes: [], edges: [], members: [] } } as ClassDoc];
+      const actors = ["Main", "Talker", "Walker"].map((classId) => createActor(classId, classId, { classId, ...(classId === who ? { components: [{ id: "nav", classId: "NavAgentComponent", properties: {} }] } : {}) }));
       for (const by of ["Call Interface", "Call"]) {
-        const outcome = async (destroy: boolean) => {
-          const run = await ticks([...docs, caller(["Talker"], {}, by === "Call")], 5, { ...compile, ...interfaces }, (tick, runtime) => { if (destroy && tick === 2) runtime.getWorld().destroyActor("Talker"); }, placed("Talker", "Walker"));
-          // It says that it cannot walk, which is not what this is about.
-          return [by, run.lines, run.problems.filter((problem) => !problem.startsWith("Move to: ")), run.held];
-        };
-        expect(await outcome(false)).toEqual([by, ["1 A", "2 B 7 DONE"], [], 0]);
-        expect(await outcome(true)).toEqual([by, ["1 A", "2 0 DONE"], [], 0]);
+        const run = await ticks([...docs, caller(["Talker"], {}, by === "Call")], 6, { ...compile, ...interfaces }, async (tick, runtime) => {
+          if (tick === 1) await runtime.loadNavMesh(ground);
+          if (tick === 3) runtime.getWorld().destroyActor("Talker");
+        }, { actors });
+        expect([by, run.lines[0], run.lines.slice(1).join(), run.problems, run.held]).toEqual([by, "1 A", expect.stringMatching(/^[34] 0 DONE$/), [], 0]);
       }
     });
 
