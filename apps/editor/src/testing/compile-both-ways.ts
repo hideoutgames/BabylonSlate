@@ -12,7 +12,8 @@ import type { ProjectService } from "../services/project-service";
 
 const text = (value: string) => new TextEncoder().encode(value);
 
-export async function compileBothWays(project: ProjectService, document: ProjectDocument): Promise<{
+/** `loaded`: the assets Play has loaded when it compiles, by default every one the package holds. */
+export async function compileBothWays(project: ProjectService, document: ProjectDocument, loaded?: readonly string[]): Promise<{
   play: ScriptBundleEntry[];
   exported: ScriptBundleEntry[];
 }> {
@@ -28,7 +29,7 @@ export async function compileBothWays(project: ProjectService, document: Project
     documents: new DocumentService(), project, readAssetChunk: async () => null,
     projectDocument: () => document, onGameScriptsCompiled: () => {},
   });
-  const { bundles } = await playContent.compileGameScripts(new Set(manifest.assets.map((asset) => asset.guid)));
+  const { bundles } = await playContent.compileGameScripts(new Set(loaded ?? manifest.assets.map((asset) => asset.guid)));
   const guidOf = (path: string) => project.registry?.getByPath(path)?.header.guid ?? path;
   const play = bundles.map(({ trustGatedNodes, ...script }): ScriptBundleEntry => {
     void trustGatedNodes;

@@ -1,6 +1,6 @@
 /**
- * A function with several execution outputs: what called it goes on from the one the run reached, at once or after the
- * waits on the way there, and from no other.
+ * A function with several execution inputs or outputs: it starts at the input its Call was entered by, and what called it
+ * goes on from the output the run reached, at once or after the waits on the way there, and from no other.
  */
 import { describe, expect, it } from "vitest";
 import { createActor, type GraphClassMember, type GraphClassMemberPin } from "@haptic/core";
@@ -21,9 +21,9 @@ function tries(name: string, lines: readonly string[], parent = "Actor", member:
   return { name, parent, graph: { members: [member], nodes: [], edges: [], functionGraphs: { [member.id]: made } } };
 }
 /** Main calls Try on the actor of `target` one tick in, and runs `lines` from `call:then` and `call:Other`. */
-function main(target: string, far: boolean, lines: readonly string[] = ["call:then value THEN", "call:Other value2 OTHER"]): ClassDoc {
-  const call = callFn("call", TRY, target, { implicitSelf: false, "default:far": far }), one = told("value"), two = told("value2");
-  const made = flowGraph(["begin d1 call", ...lines], [beginPlay(), call, one, two, node("find", "actor.getOfClass", { "default:classId": target })],
+function main(target: string, far: boolean, lines: readonly string[] = ["call:then value THEN", "call:Other value2 OTHER"], entry = "exec", member = TRY): ClassDoc {
+  const call = callFn("call", member, target, { implicitSelf: false, "default:far": far }), one = told("value"), two = told("value2");
+  const made = flowGraph([`begin d1 call@${entry}`, ...lines], [beginPlay(), call, one, two, node("find", "actor.getOfClass", { "default:classId": target })],
     [wire("find", "out", "call", "target"), link(call, "Value", one, "message"), link(call, "Value", two, "message")]);
   return { name: "Main", parent: "Actor", graph: { ...made, members: [] } };
 }
@@ -39,6 +39,49 @@ const PATHS: ReadonlyArray<readonly [title: string, lines: readonly string[], fa
   ["goes on from the output reached first, and from that alone", ["in seq", "seq:0 d2 A out@then", "seq:1 d1 B out@Other"], false, ["2 B 7 OTHER", "3 A"]],
   ["goes on from the first output once a run is over that reached none", ["in d1 A"], false, ["2 A 0 THEN"]],
 ];
+
+const TWO_WAYS = fnMember("try", "Try", [{ name: "Second", typeId: "exec", direction: "in" }, ...PINS] as GraphClassMemberPin[], { overridable: true } as never);
+/** As `main`, for Try with a second execution input. */
+const entering = (entry: string): ClassDoc => main("Trier", false, undefined, entry, TWO_WAYS);
+
+describe("a function with several execution inputs", () => {
+  describe.each(COMPILE_MODES)("in %s", (_mode, compile) => {
+    const WAYS = ["exec", "Second"].flatMap((entry) => ["then", "Other"].flatMap((reached) => [false, true].map((waits) => [entry, reached, waits] as const)));
+    it.each(WAYS)("entered by %s it starts there and goes on from %s (after a wait: %s)", async (entry, reached, waits) => {
+      // The other input leads to the other output, with the other timing.
+      const way = (input: string, output: string, wait: boolean) => `in:${input} ${input === "exec" ? "FIRST" : "SECOND"} ${wait ? "d2 " : ""}out@${output}`;
+      const lines = [way(entry, reached, waits), way(entry === "exec" ? "Second" : "exec", reached === "then" ? "Other" : "then", !waits).replace("d2", "d3")];
+      const run = await ticks([tries("Trier", lines, "Actor", TWO_WAYS), entering(entry)], 6, compile, undefined, placed("Main", "Trier"));
+      const began = `1 ${entry === "exec" ? "FIRST" : "SECOND"}`, on = `7 ${reached === "then" ? "THEN" : "OTHER"}`;
+      expect([run.lines, run.problems, run.held]).toEqual([waits ? [began, `3 ${on}`] : [`${began} ${on}`], [], 0]);
+    });
+
+    it("runs nothing in the function when the input it is entered by is not wired there", async () => {
+      for (const [entry, wired] of [["exec", "Second"], ["Second", "exec"]] as const) {
+        const run = await ticks([tries("Trier", [`in:${wired} A out@Other`], "Actor", TWO_WAYS), entering(entry)], 3, compile, undefined, placed("Main", "Trier"));
+        expect([run.lines, run.problems]).toEqual([["1 0 THEN"], []]);
+      }
+    });
+
+    it("keeps one Call's two inputs apart, and the node both of them lead to", async () => {
+      const call = callFn("call", TWO_WAYS, "Trier", { implicitSelf: false });
+      const made = flowGraph(["begin seq", "seq:0 call@exec", "seq:1 call@Second", "call:then T", "call:Other O"], [beginPlay(), call, node("find", "actor.getOfClass", { "default:classId": "Trier" })], [wire("find", "out", "call", "target")]);
+      const run = await ticks([tries("Trier", ["in:exec A both", "in:Second B both", "both d1 out@Other"], "Actor", TWO_WAYS), { name: "Main", parent: "Actor", graph: { ...made, members: [] } }], 4, compile, undefined, placed("Main", "Trier"));
+      expect([run.lines, run.problems]).toEqual([["0 A both B both", "1 O O"], []]);
+    });
+
+    it("passes the input on to a parent's version", async () => {
+      const OVER: GraphClassMember = { id: "try-over", kind: "function", name: "Try", pins: TWO_WAYS.pins, overrides: { classId: "Trier", memberId: "try" } };
+      const up = node("up", "functions.callParent", { memberId: "try", functionName: "Try", pins: TWO_WAYS.pins });
+      for (const [entry, expected] of [["exec", "1 P B 7 OTHER"], ["Second", "1 Q A 7 THEN"]] as const) {
+        // The child swaps the inputs.
+        const docs = [tries("Trier", ["in:exec A out@then", "in:Second B out@Other"], "Actor", TWO_WAYS), tries("Swapper", ["in:exec P up@Second", "in:Second Q up@exec", "up:then out@then", "up:Other out@Other"], "Trier", OVER, [up]), entering(entry)];
+        const run = await ticks(docs, 3, compile, undefined, placed("Main", "Swapper"));
+        expect([run.lines, run.problems]).toEqual([[expected], []]);
+      }
+    });
+  });
+});
 
 describe("a function with several execution outputs", () => {
   describe.each(COMPILE_MODES)("in %s", (_mode, compile) => {

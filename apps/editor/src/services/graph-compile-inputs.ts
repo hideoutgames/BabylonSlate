@@ -16,6 +16,7 @@ import {
   typeSchemasFromGraphAssets,
 } from "../lib/logic-graph-document";
 import { loadProjectSaveGameDefinition } from "../lib/save-game-catalog";
+import { embeddedScriptGraphs } from "../lib/scene-layer-script-graphs";
 import { typeScriptStripperFor } from "../lib/typescript-strip";
 import { classIdForGraphPath, type CodeGraphCompileClass, type GraphDocumentsCompileOptions } from "./script-compiler";
 
@@ -74,7 +75,9 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
     scriptInterfaces: collectScriptInterfacesForPalette({ assets, openDocuments }),
     // A Call of an `async` Code method waits for it.
     codeClasses,
-    // What a caller compiles to depends on every Class that could answer it, also one Play loads on demand.
+    // Spawn nodes and Calls take the inputs of Classes that are not compiled with them, such as those Play loads on demand,
+    // and what a caller compiles to depends on every script that could answer it: a Scene's or Scene Layer's too.
+    spawnClassGraphs: { ...embeddedScriptGraphs(assets, openDocuments), ...collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }) },
     classParentOf: classParentLookup(assets),
     // Loaded only when a body needs it; the same transform compiles every document.
     transformScriptBody: await typeScriptStripperFor(scripts),
@@ -86,8 +89,6 @@ export async function graphCompileInputs({ assets, documents, settings, loadDocu
       ...animations,
       // Anim Graph Variable nodes compile with the Enum of the variable they name.
       animGraphs: collectAnimGraphCatalog(assets, documents),
-      // Spawn nodes and Calls take the inputs of Classes that are not compiled with them, such as those Play loads on demand.
-      spawnClassGraphs: collectClassGraphsForPalette({ assets, openDocuments, classIdForPath: classIdForGraphPath }),
     },
   };
 }
