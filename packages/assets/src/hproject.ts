@@ -35,7 +35,7 @@ const TREE_CONCURRENCY = 8;
  * Refuses a tree holding two file or folder paths that differ only by case: the macOS and Windows disks keep
  * one name for both, so writing them would silently leave one file with the other's bytes.
  */
-function refuseCaseOnlyPairs(files: readonly ProjectTreeFile[]): void {
+export function refuseCaseOnlyPairs(files: readonly ProjectTreeFile[]): void {
   const seen = new Map<string, string>();
   for (const { path } of files) {
     const parts = path.split("/");

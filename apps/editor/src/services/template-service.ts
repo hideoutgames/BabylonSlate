@@ -2,6 +2,7 @@ import {
   listTemplateCatalog,
   loadTemplateFiles,
   encodeProjectZip,
+  refuseCaseOnlyPairs,
   type ProjectTemplateCatalogEntry,
   type ProjectTreeFile,
 } from "@haptic/assets";
@@ -15,6 +16,8 @@ export async function importTemplateArchive(
   bytes: Uint8Array,
 ): Promise<void> {
   const files = readProjectArchive(bytes);
+  // No project could be made from it.
+  refuseCaseOnlyPairs(files);
   const storage = await createTemplateStorage(LIBRARY_ROOT);
   const base =
     name
