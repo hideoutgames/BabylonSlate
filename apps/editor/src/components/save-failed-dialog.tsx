@@ -23,6 +23,7 @@ const PURPOSE_NOTES: Record<SaveFailedPurpose, string> = {
   save: "",
   play: " Play didn't start: discard these changes, wait until the lock is released, or choose Play Without Saving.",
   preview: " Preview Build plays saved files only, so it didn't start until these changes are saved or discarded.",
+  packaging: " Packaging uses the saved project, so it didn't start until these changes are saved or discarded.",
 };
 
 function description(failed: SaveFailed): string {
