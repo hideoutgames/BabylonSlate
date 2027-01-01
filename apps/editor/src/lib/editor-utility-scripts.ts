@@ -144,7 +144,7 @@ export function editorUtilityFailure(
  * Whether starting the `registered` tools with `scripts` would change what runs: one that is not running could start, one
  * that runs has other code of its own, its parents or a library, or is gone. A tool that `failures` keep from starting
  * changes nothing, unless it did not fail when the tools were last started (`failed`): then its errors are still to be
- * told. `running` gives the scripts a tool runs with, or null.
+ * told. Nor does a library among them: the tools keep the one they run. `running` gives the scripts a tool runs with, or null.
  */
 export function editorUtilitiesDiffer({ registered, scripts, failures, failed, running }: {
   registered: readonly string[];

@@ -464,11 +464,11 @@ describe("EditorUtilityRuntime", () => {
       }));
       const START = [EDITOR_UTILITY_EVENTS.beginPlay, EDITOR_UTILITY_EVENTS.startup];
       /** Tools and More run; `edit` changes Tools. */
-      async function both() {
+      async function both(compiled: () => unknown = () => compile({ Tools: "1", More: "1" })) {
         docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "More"] } };
         const first = await start();
         first.view.unmount();
-        compile({ Tools: "1", More: "1" });
+        compiled();
         const view = render(editor());
         await settle(0);
         invokeEvent.mockClear();
@@ -566,6 +566,30 @@ describe("EditorUtilityRuntime", () => {
         await press();
         expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
         expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Base does not compile: Gone is no function"]);
+      });
+
+      it("is not offered again beside a graph library with errors while nothing differs from what runs", async () => {
+        // As a graph's errors, which only a compile that checks for them tells.
+        const library = (source: string, faulty = false) => docs.compileEditorUtilityScripts.mockImplementation(async (options) => ({
+          scripts: [{ classId: "Library", source }, { classId: "Tools", source: "1" }, { classId: "More", source: "1" }],
+          sources: [TOOLS], failures: new Map(faulty && options?.check ? [["Library", "Gone is no function"]] : []),
+        }));
+        const { edit, press } = await both(() => library("1"));
+        library("2", true);
+        await edit();
+        await press();
+        expect(trust.appendLog.mock.calls.flat()).toEqual(["Library does not compile: Gone is no function"]);
+        expect(button()).toBeNull();
+        // An edit of a tool taken back before the look.
+        await edit();
+        expect(button()).toBeNull();
+        // The library as the tools still run it.
+        library("1");
+        await edit();
+        expect(button()).toBeNull();
+        library("3");
+        await edit();
+        expect(button()).toBeTruthy();
       });
 
       it("starts each tool once when it is chosen again while it restarts them", async () => {
