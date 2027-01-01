@@ -37,6 +37,7 @@ export const SCALABILITY_FIELD_OWNERS = {
     anisotropy: "textures",
     byteBudget: "textures",
   },
+  materials: { qualitySwitch: "materials" },
   geometry: { autoLod: "geometry", lodDistanceScale: "geometry", mirrorReflections: "geometry" },
   water: {
     shadingDetail: "water",

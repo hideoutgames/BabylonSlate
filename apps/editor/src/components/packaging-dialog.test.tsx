@@ -530,7 +530,7 @@ it("says which part of the packaged Scalability is this device's and which the p
   // Only its Resolution: against the project's level, not this device's Medium.
   project.exportScalability = { quality: { resolution: ultra.quality.resolution } };
   await renderDialog();
-  expect(rows()).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting", "Custom"]);
+  expect(rows()).toEqual(["Project Override", "Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting", "Custom"]);
   expect(warning()).toContain("Resolution Scale Is 60%");
   expect(warning()).toContain("Ultra Resolution Quality sets 100%");
   expect(warning()).toContain("Project Settings > Export > Packaged Scalability");

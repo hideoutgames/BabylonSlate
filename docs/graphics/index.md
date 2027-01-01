@@ -34,7 +34,7 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 ## Scalability
 
-**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
+**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Materials**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
 
 Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor and Play use this device's Scalability. A game you package, and a Preview Build, starts with the Scalability of the device that made it, except the groups the project sets in its **Packaged Scalability**, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 

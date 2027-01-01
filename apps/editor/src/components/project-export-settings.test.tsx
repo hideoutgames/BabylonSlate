@@ -226,7 +226,7 @@ describe("Packaged Scalability", () => {
     expect(saved).toHaveBeenLastCalledWith({ shadows: { ...device.shadows, distance: 7700, preset: "custom" } });
     for (const label of ["Overall Quality", "Shadows Quality", "Shadow Distance", "Shadow Cascades"]) expect(follows(label), label).toBe(false);
     for (const label of ["Resolution Scale", "Water Quality"]) expect(follows(label), label).toBe(true);
-    expect(status()).toBe(`${lowered}. Follows this device: Resolution, Textures, Geometry, Water, Post-Processing, Lighting.`);
+    expect(status()).toBe(`${lowered}. Follows this device: Resolution, Textures, Materials, Geometry, Water, Post-Processing, Lighting.`);
 
     // A level equal to this device's is a choice too: another device's packages keep it.
     await choose("Water Quality", "Medium");

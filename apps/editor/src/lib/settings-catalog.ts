@@ -117,7 +117,7 @@ export const ENGINE_CATEGORIES: Array<
     id: "scalability",
     label: "Scalability",
     keywords:
-      "quality preset overall low medium high ultra device resolution scale textures anisotropy lod bias budget geometry auto lod distance mirror reflections water shading refraction fft post processing anti-aliasing quality msaa fxaa ambient occlusion volumetric lighting local light budget shadows shadow distance cascades map size filter quality screen-space",
+      "quality preset overall low medium high ultra device resolution scale textures anisotropy lod bias budget materials quality switch geometry auto lod distance mirror reflections water shading refraction fft post processing anti-aliasing quality msaa fxaa ambient occlusion volumetric lighting local light budget shadows shadow distance cascades map size filter quality screen-space",
   },
   {
     id: "assets",

@@ -244,7 +244,7 @@ test("non-default settings reach the standalone player", async ({ page, baseURL 
 });
 
 const PACKAGED: Record<Exclude<QualityGroup, "resolution">, QualityLevel> = {
-  shadows: "ultra", textures: "high", geometry: "medium", water: "low", postprocessing: "high", lighting: "ultra",
+  shadows: "ultra", textures: "high", materials: "low", geometry: "medium", water: "low", postprocessing: "high", lighting: "ultra",
 };
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 for (const [device, userAgent, touchPoints] of [

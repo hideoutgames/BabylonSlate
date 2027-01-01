@@ -77,6 +77,34 @@ describe("rendering quality sessions", () => {
     expect(applyScalabilityPatch(normalizeScalabilitySettings({ shadows: { profile: "high", firstCascadeScale: 2 } }), qualityPresetPatch("high"))
       .shadows).toMatchObject({ firstCascadeScale: 1, preset: "high" });
   });
+  it("has a Materials group whose one value is the level a Quality Switch takes, apart from every other group", () => {
+    const session = new RenderingQualitySession(defaultScalabilitySettings());
+    expect(session.execute("materials").output).toBe("quality materials medium\n  qualitySwitch  medium");
+    for (const level of QUALITY_LEVELS) {
+      expect(session.execute("materials", level).success).toBe(true);
+      expect(session.effective().materials).toMatchObject({ qualitySwitch: level, profile: level, preset: level });
+    }
+    // Fewer textures for the sake of memory leave the shading as it is, and the other way round.
+    session.execute("textures", "low");
+    expect(session.effective().materials.qualitySwitch).toBe("ultra");
+    session.execute("materials", "high");
+    expect(qualityGroupLabel(session.effective(), "textures")).toBe("low");
+    // A value of its own makes the group Custom, and is what counts.
+    expect(session.execute("materials", "qualitySwitch", "LOW").output).toBe("quality materials custom (from high)\n  qualitySwitch  low");
+    expect(qualitySettingsFingerprint(session.effective(), DRAWN)["materials.qualitySwitch"]).toBe("low");
+    expect(session.execute("materials", "qualitySwitch", "epic").success).toBe(false);
+    expect(session.execute("materials", "qualitySwitch").success).toBe(false);
+    expect(session.effective().materials.qualitySwitch).toBe("low");
+    session.execute("materials", "reset");
+    expect(session.effective().materials).toMatchObject({ qualitySwitch: "medium", preset: "medium" });
+    session.execute(undefined, "high");
+    expect(session.effective().materials.qualitySwitch).toBe("high");
+  });
+  it("gives a Materials group without a value, or with one that does not exist, its level's", () => {
+    expect(normalizeRenderingQuality({}).materials).toEqual({ qualitySwitch: "medium", preset: "medium" });
+    expect(normalizeRenderingQuality({ materials: { profile: "low", preset: "low" } as never }).materials).toEqual({ qualitySwitch: "low", profile: "low", preset: "low" });
+    expect(normalizeRenderingQuality({ materials: { profile: "high", qualitySwitch: "epic" } as never }).materials).toMatchObject({ qualitySwitch: "high", preset: "high" });
+  });
   it("sets the shadow filter quality from the console and refuses one that does not exist", () => {
     const session = new RenderingQualitySession({ shadows: { profile: "high" } });
     expect(session.effective().shadows.filterQuality).toBe("high");
