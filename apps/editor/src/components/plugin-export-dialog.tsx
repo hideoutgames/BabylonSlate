@@ -41,6 +41,8 @@ export function PluginExportDialog({
   onClose: (notice?: string) => void;
   exportPlugin: (guid: string) => Promise<Uint8Array>;
 }) {
+  // Engine Plugins holds those that come with Haptic, and replaces none of them.
+  const bundled = plugin.source === "engine";
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,8 +89,9 @@ export function PluginExportDialog({
           <DialogHeader>
             <DialogTitle>Export Plugin</DialogTitle>
             <DialogDescription>
-              Save {plugin.settings.displayName} as a file or add it to Engine
-              Plugins for new projects.
+              {bundled
+                ? `Save ${plugin.settings.displayName} as a file.`
+                : `Save ${plugin.settings.displayName} as a file or add it to Engine Plugins for new projects.`}
             </DialogDescription>
           </DialogHeader>
           {error ? (
@@ -114,18 +117,20 @@ export function PluginExportDialog({
             >
               Export to File
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await install(await exportPlugin(plugin.pluginGuid));
-                })
-              }
-            >
-              Export to Engine Plugins
-            </Button>
+            {bundled ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await install(await exportPlugin(plugin.pluginGuid));
+                  })
+                }
+              >
+                Export to Engine Plugins
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

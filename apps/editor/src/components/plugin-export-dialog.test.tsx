@@ -60,6 +60,13 @@ describe("PluginExportDialog", () => {
     expect(onClose.mock.calls).toEqual([["My Plugin downloaded. Check your downloads."]]);
   });
 
+  it("offers only a file for a plugin that comes with Haptic, which Engine Plugins already holds", () => {
+    render(<PluginExportDialog plugin={{ ...plugin, source: "engine", readOnly: true }} exportPlugin={async () => bytes} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Export to File" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Export to Engine Plugins" })).toBeNull();
+    expect(screen.getByText("Save My Plugin as a file.")).toBeTruthy();
+  });
+
   it("stays open when the share sheet or save dialog is cancelled", async () => {
     download.mockResolvedValue("cancelled");
     const onClose = vi.fn();
