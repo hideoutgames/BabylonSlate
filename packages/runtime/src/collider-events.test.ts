@@ -1,5 +1,46 @@
 import { describe, expect, it } from "vitest";
+import type { SerializedActor } from "@haptic/core";
 import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
+
+/** The actor with its Colliders `offsets` units to the side of it. */
+function apart(actor: SerializedActor, ...offsets: number[]): SerializedActor {
+  actor.components.filter(({ classId }) => classId === "ColliderComponent").forEach((collider, index) => {
+    collider.transform = { position: [offsets[index]!, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  });
+  return actor;
+}
+
+describe.each(WORLDS)("hit events of an actor with several Colliders (%s)", (kind) => {
+  const ground = () => apart(body("ground", [0, 0], [box(kind, 50), box(kind, 50), box(kind, 50)], { motionType: "static" }), -200, 0, 200);
+
+  /** Every event of a second, and how many a physics step raised of each: 1 for one that runs once a step. */
+  async function touching(actors: SerializedActor[]) {
+    const lab = await physicsLab(kind, actors);
+    try {
+      lab.run(1);
+      lab.events();
+      lab.run(1);
+      return Object.fromEntries(Object.entries(lab.events()).map(([event, count]) => [event, count / 60]));
+    } finally { lab.stop(); }
+  }
+
+  it.each([[0, -200], [1, 0], [2, 200]])("run on Collider %s where it is touched", async (index, x) => {
+    expect(await touching([ground(), body("crate", [x, 71], box(kind, 20))])).toEqual({ [`Hit ground.collider${index} crate`]: 1, "Hit crate.collider0 ground": 1 });
+  });
+
+  it("run once a step on each Collider that touches, whatever the number of the other actor's", async () => {
+    expect(await touching([ground(), body("plank", [0, 71], box(kind, 300, 20))]))
+      .toEqual({ "Hit ground.collider0 plank": 1, "Hit ground.collider1 plank": 1, "Hit ground.collider2 plank": 1, "Hit plank.collider0 ground": 1 });
+    expect(await touching([body("floor", [0, 0], box(kind, 500, 10), { motionType: "static" }), apart(body("table", [0, 31], [box(kind, 20), box(kind, 20)]), -50, 50)]))
+      .toEqual({ "Hit floor.collider0 table": 1, "Hit table.collider0 floor": 1, "Hit table.collider1 floor": 1 });
+  });
+
+  it("run for a Kinematic body on the Collider it is moved into, and not on one that ignores it", async () => {
+    const wall = apart(body("wall", [0, 0], [box(kind, 50), box(kind, 50)], { motionType: "static" }), -200, 200);
+    wall.components.filter(({ classId }) => classId === "ColliderComponent")[0]!.properties = { shape: box(kind, 50), mask: 0, collisionPreset: "" };
+    expect(await touching([wall, body("lift", [0, 65], box(kind, 300, 20), { motionType: "kinematic" })])).toEqual({ "Hit wall.collider1 lift": 1, "Hit lift.collider0 wall": 1 });
+  });
+});
 
 describe.each(WORLDS)("overlap events of an actor with several Colliders (%s)", (kind) => {
   const still = { gravityScale: 0 };

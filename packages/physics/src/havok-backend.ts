@@ -351,7 +351,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         reporting: desc.reportContacts !== false,
         colliders: new Map(),
         container: null,
-        hostsShapes: false,
+        hitPaths: new Map(),
         lastBufferMatrix: null,
         movedLastStep: desc.motionType !== "static",
         uncertainShapes: new Set(),
@@ -984,12 +984,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     record.colliders = next;
     for (const [id, collider] of oldColliders) if (next.get(id) !== collider) this.unindexCollider(record, collider);
     for (const [id, collider] of next) if (oldColliders.get(id) !== collider) this.indexCollider(record, collider);
-    record.hostsShapes = false;
-    for (const child of next.values()) {
-      if (child.desc.actorId !== undefined && child.desc.actorId !== record.desc.actorId) {
-        record.hostsShapes = true;
-      }
-    }
+    record.hitPaths.clear();
     if (topologyChanged) record.container = container;
     if (canOverlap(record)) this.overlapBodies.add(record);
     else this.overlapBodies.delete(record);
@@ -1099,7 +1094,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       const heard = this.contacts.touchesHeard();
       for (const record of this.activeMotionBodies) {
         if (record.desc.motionType !== "kinematic" || !(heard || record.reporting)) continue;
-        this.touchingHpBodyId = Number(record.hpBodyId[0]);
+        this.touchingBody = record;
         this.queries.kinematicTouches(record, this.recordTouch);
       }
       this.contacts.repeatRestingHits();
@@ -1156,9 +1151,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   /** The kinematic body `kinematicTouches` is reporting for, and its callback (one per backend, no allocation). */
-  private touchingHpBodyId = 0;
-  private readonly recordTouch = (other: number, point: Vec3, normal: Vec3): void =>
-    this.contacts.recordTouch(other, this.touchingHpBodyId, point, normal);
+  private touchingBody!: BodyRecord;
+  private readonly recordTouch = (other: BodyRecord, touched: ColliderRecord, own: ColliderRecord, point: Vec3, normal: Vec3): void =>
+    this.contacts.recordTouch(other, touched, this.touchingBody, own, point, normal);
 
   /** A held pair that did not move still overlaps: a body that re-enters the world is held anew. */
   private readonly stillOverlap = (a: BodyRecord, colliderA: ColliderRecord, b: BodyRecord, colliderB: ColliderRecord): boolean =>

@@ -824,11 +824,14 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
 
   /** The actors of every overlap whose Begin was dispatched, by pair of colliders: only those End, whatever became of a side since. */
   private readonly openOverlaps = new Map<string, { actors: readonly [Actor, Actor]; sides: readonly [string, string] }>();
+  /** The components that heard of each other actor's touch in the poll under way: one of several shapes hits once a step. */
+  private readonly hitSides = new Set<string>();
   /** How many of another actor's colliders each component overlaps (`overlapSide`): its first begins the overlap, its last ends it. */
   private readonly overlapSides = new Map<string, number>();
 
   private dispatchContacts(sync: PhysicsWorldSync): void {
     const events = sync.getBackend().pollContacts();
+    if (this.hitSides.size > 0) this.hitSides.clear();
     const world = this.host.world();
     for (let i = 0; i < events.length; i++) {
       const event = events[i]!;
@@ -841,18 +844,8 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
       if (!actorA || !actorB || actorA.destroyed || actorB.destroyed) continue;
       if (!this.host.canTickActor(actorA) || !this.host.canTickActor(actorB)) continue;
       if (event.kind === "hit") {
-        this.dispatchHit(
-          actorA,
-          actorB,
-          event.location,
-          event.normal,
-          event.colliderAId,
-        );
-        this.dispatchHit(actorB, actorA, event.location, {
-          x: -event.normal.x,
-          y: -event.normal.y,
-          z: -event.normal.z,
-        }, event.colliderBId);
+        this.dispatchHit(actorA, actorB, event.location, event.normal, event.colliderAId);
+        this.dispatchHit(actorB, actorA, event.location, { x: -event.normal.x, y: -event.normal.y, z: -event.normal.z }, event.colliderBId);
       } else if (event.kind === "overlapBegin") {
         const sides = [overlapSide(actorA.guid, event.colliderAId, actorB.guid), overlapSide(actorB.guid, event.colliderBId, actorA.guid)] as const;
         this.openOverlaps.set(overlapPair(event), { actors: [actorA, actorB], sides });
@@ -911,6 +904,9 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     colliderId?: string,
   ): void {
     if (!self.generateHitEvents) return;
+    const componentId = componentIdFromColliderPhysicsId(colliderId), side = `${self.guid}\t${componentId ?? ""}\t${other.guid}`;
+    if (this.hitSides.has(side)) return;
+    this.hitSides.add(side);
     this.host.scripts().invokeEvent(
       self.classId,
       "onHit",
@@ -927,7 +923,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
         location: location,
         normal: normal,
       },
-      componentIdFromColliderPhysicsId(colliderId),
+      componentId,
     );
   }
 

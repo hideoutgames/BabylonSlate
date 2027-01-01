@@ -55,7 +55,7 @@ Use a trigger for pickups, checkpoints and damage zones. Pair the trigger Collid
 
 An overlap that already exists when Play starts also runs **Event On Begin Overlap**.
 
-Each Collider has its own events. An actor with a wide and a narrow trigger runs On Begin Overlap on each as another actor enters it, and a trigger runs it once for an actor with several Colliders: as the first of them enters. On End Overlap runs when the last has left.
+Each Collider has its own events. An actor with a wide and a narrow trigger runs On Begin Overlap on each as another actor enters it, and a trigger runs it once for an actor with several Colliders: as the first of them enters. On End Overlap runs when the last has left. On Hit runs on each Collider that touches, once for each physics step and other actor.
 
 ## Traces and queries
 
