@@ -73,6 +73,13 @@ function halfExtents(shape: ColliderShape, angle: number): Point {
   }
 }
 
+/** How far a shape reaches from its middle, however it is turned. */
+export function shapeReach(shape: ColliderShape): number {
+  if (shape.kind === "capsule2d") return shape.halfHeight + shape.radius;
+  const { x, y } = halfExtents(shape, 0);
+  return shape.kind === "box2d" ? Math.hypot(x, y) : x;
+}
+
 /** How far before a contact its normal is measured (half a centimetre). */
 const BEFORE_CONTACT = 0.005 * UNITS_PER_METRE;
 

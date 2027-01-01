@@ -37,7 +37,7 @@ import { colliderPairResponse } from "./collision-response";
 import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
 import { characterLimits, CharacterSolver, keptFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
-import { RapierCharacterQueries } from "./rapier-characters";
+import { RapierCharacterQueries, shapeReach } from "./rapier-characters";
 
 type RapierEventQueue = {
   drainCollisionEvents(
@@ -252,6 +252,8 @@ type BodyRecord = {
   colliders: Map<string, ColliderRecord>;
   wasSleeping: boolean;
   movedLastStep: boolean;
+  /** What `bodyReach` answers; null until asked, and again when its colliders change. */
+  reach: number | null;
 };
 
 type ColliderRecord = {
@@ -434,6 +436,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       colliders: new Map(),
       wasSleeping: false,
       movedLastStep: desc.motionType !== "static",
+      reach: null,
     };
     this.bodies.set(desc.id, record);
     this.bodyCountByActor.set(desc.actorId, (this.bodyCountByActor.get(desc.actorId) ?? 0) + 1);
@@ -570,6 +573,16 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     out.rotation.z = Math.sin(angle / 2);
     out.rotation.w = Math.cos(angle / 2);
     return true;
+  }
+
+  bodyReach(bodyId: string): number {
+    const record = this.bodies.get(bodyId);
+    if (!record) return 0;
+    if (record.reach === null) {
+      record.reach = 0;
+      for (const { desc: { shape, translation: at } } of record.colliders.values()) record.reach = Math.max(record.reach, (at ? Math.hypot(at.x, at.y) : 0) + shapeReach(shape));
+    }
+    return record.reach;
   }
 
   didBodyMoveLastStep(bodyId: string): boolean {
@@ -833,6 +846,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     for (const record of provisional) {
       this.colliders.set(record.desc.id, record);
       body.colliders.set(record.desc.id, record);
+      body.reach = null;
       this.colliderIdByHandle.set(record.collider.handle, record.desc.id);
       if (this.needsCustomHooks(record.desc)) this.customHookColliders++;
     }
@@ -892,7 +906,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.colliderIdByHandle.delete(record.collider.handle);
     this.world.removeCollider(record.collider, true);
     this.colliders.delete(colliderId);
-    this.bodies.get(record.desc.bodyId)?.colliders.delete(colliderId);
+    const body = this.bodies.get(record.desc.bodyId);
+    if (body) { body.colliders.delete(colliderId); body.reach = null; }
     this.queriesDirty = true;
   }
 

@@ -250,6 +250,33 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     } finally { game.runtime.stop(); }
   });
 
+  // A character makes the lift it may meet look ahead. That takes each such body out of the 3D world and back twice a step.
+  it.each([
+    ["the one a character walks up to, not those far from it", 0, {}, null, ["near"]], ["none when every character is far", 60, {}, null, []],
+    ["none for a Movement that is off", 0, { enabled: false }, null, []], ["none for one that a ragdoll holds", 0, {}, "hero", []],
+    ["a far one that comes at a character", 0, {}, null, ["near", "fast"]],
+  ] as const)("looks ahead at %s", async (what, at, movement, held, seen) => {
+    const hero = createActor("hero", "hero", { transform: { position: [at * M, 1.2 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "walk", classId: "MovementComponent", properties: { ...movement } }] as SerializedComponent[] });
+    const fast = what.includes("comes at");
+    const game = await play(kind, [
+      block("near", kind, [1.5, 0], "kinematic", [1, 0.1], { classId: "Mover" }), block("far", kind, [30, 0], "kinematic", [1, 0.1], { classId: "Mover" }),
+      block("floor", kind, [at, -0.5], "static", [1, 0.5]), hero,
+      ...(fast ? [block("fast", kind, [-8, 2], "kinematic", [0.2, 0.2], { classId: "Bullet" })] : []),
+    ], [moving(`ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + 0.5 * dt, z: p.z });`),
+      moving(`ctx.setActorLocation(ctx.self, { x: p.x + ${150 * M} * dt, y: p.y, z: p.z });`, "Bullet")], 60);
+    try {
+      const sync = game.runtime.getPhysicsSync()!, backend = sync.getBackend(), ahead = new Set<string>();
+      if (held) sync.suppressActorBody(game.runtime.getWorld().findActor(held)!, true);
+      const { placeBodies, teleportBody } = backend, { lookAhead } = sync;
+      let looking = false;
+      sync.lookAhead = () => { looking = true; lookAhead.call(sync); looking = false; };
+      if (placeBodies) backend.placeBodies = (bodies) => { if (looking) for (const { bodyId } of bodies) ahead.add(bodyId); placeBodies.call(backend, bodies); };
+      backend.teleportBody = (bodyId, ...rest) => { if (looking) ahead.add(bodyId); teleportBody.call(backend, bodyId, ...rest); };
+      game.run(fast ? 0.05 : 0.2);
+      expect([...ahead].sort()).toEqual(seen.map((id) => `body:${id}`).sort());
+    } finally { game.runtime.stop(); }
+  });
+
   // At 20 frames a second the lift passes 10 cm a frame: a range that ran ahead of it and back would find the crate twice.
   // A trace or a character makes physics look at it where it goes before the step takes it there.
   it.each([[20, ""], [30, ""], [60, ""], [20, "trace"], [60, "trace"], [20, "character"], [60, "character"]])("begins and ends each overlap of a trigger attached to it once at %i frames a second %s", async (fps, seen) => {
