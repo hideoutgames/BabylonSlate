@@ -1,15 +1,18 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { DynamicRuntimeMeshGeometry } from "@haptic/core";
+import { createDefaultWaterDefinition, DynamicRuntimeMeshGeometry, normalizeWaterBody } from "@haptic/core";
 import { applyCableFrame, createCableMesh } from "./cable-mesh";
 import { applyDynamicRuntimeMeshUpdate, createDynamicRuntimeMesh, flushDynamicRuntimeMeshes } from "./dynamic-runtime-mesh";
 import { meshComponentBounds } from "./mesh-component-bounds";
 import { noteModelFile, setMeshFileMatrix } from "./mesh-file-axes";
 import { createTestEngine } from "./test-support/test-engine";
+import { createWaterMesh, setSceneWaterTime, updateSceneWater } from "./water-mesh";
 
 const dispose: Array<() => void> = [];
 afterEach(() => { vi.restoreAllMocks(); while (dispose.length) dispose.pop()!(); });
@@ -124,6 +127,21 @@ it("follows a mesh that a script changes, also where its box stays and only a ve
   flushDynamicRuntimeMeshes(host);
   void meshComponentBounds(mesh).radius;
   expect(read).not.toHaveBeenCalled();
+});
+
+it("follows water whose waves the CPU moves", () => {
+  const host = scene();
+  new FreeCamera("camera", new Vector3(0, 400, -2000), host);
+  const water = { ...createDefaultWaterDefinition(), steepness: 0.8 };
+  const lake = createWaterMesh(host, "lake", normalizeWaterBody({ width: 3000, length: 3000, waveScale: 1 }), water, new StandardMaterial("no waves of its own", host));
+  const told = [1, 2.5].map((time) => {
+    setSceneWaterTime(host, time);
+    updateSceneWater(host);
+    expectOwnVertices(lake);
+    return meshComponentBounds(lake).extent.y;
+  });
+  expect(told[0]).toBeGreaterThan(1);
+  expect(told[1]).not.toBe(told[0]);
 });
 
 it("holds a plant of foliage with all the meshes of its Model", () => {
