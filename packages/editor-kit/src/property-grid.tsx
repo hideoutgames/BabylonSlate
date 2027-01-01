@@ -367,6 +367,8 @@ export type PropertyRow =
       displayLabel?: string;
       /** Secondary type line on the picker button (Texture, Class, …). */
       displayType?: string;
+      /** The picker button's tooltip: what its name does not say, such as a Class's id. */
+      displayTooltip?: string;
       /** Type glyph on the picker button when a value is selected. */
       visual?: TypeVisualQuery;
       /** Asset types the row accepts, so Paste can offer a copied asset; without it only the current type pastes. */
@@ -1214,6 +1216,7 @@ function RowControl({ row, controlId, name, linkable = false }: { row: PropertyR
               <PickerIdentity
                 label={label}
                 description={row.displayType}
+                tooltip={row.displayTooltip}
                 visual={row.visual}
               />
             ) : (

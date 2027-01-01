@@ -11,7 +11,7 @@ import type {
 import type { SphereSweepQuery } from "./backend";
 import type {
   ColliderDesc,
-  ColliderShape,
+  BodyColliderShape,
   HitResult,
   LineTraceOptions,
   OverlapResult,
@@ -673,7 +673,7 @@ export class HavokQueries {
     }
   }
 
-  private reusableQueryShape(shape: ColliderShape): HP_ShapeId | null {
+  private reusableQueryShape(shape: BodyColliderShape): HP_ShapeId | null {
     let key: string;
     switch (shape.kind) {
       case "box":

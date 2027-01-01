@@ -14,6 +14,7 @@ export type {
   ConstraintBase,
   ConstraintDesc,
   ColliderShape,
+  BodyColliderShape,
   ColliderShape3D,
   ColliderShape2D,
   SpriteColliderShape,

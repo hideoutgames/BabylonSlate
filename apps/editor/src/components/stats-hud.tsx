@@ -1,16 +1,15 @@
-import { Fragment, memo, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Fragment, memo, type MouseEvent } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import {
   STAT_GROUP_LABELS,
   STATS_GRAPH,
-  STATS_GRAPH_INTERVAL_MS,
   STATS_GRAPH_WIDTH,
   STATS_HUD_CSS,
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
-  withGraphSample,
   type StatGroup,
+  type StatsGraphHistory,
   type StatsGraphSample,
   type StatsHudMetric,
 } from "@haptic/debugger";
@@ -33,8 +32,10 @@ export type StatsHudProps = {
   physicsStepMs?: number;
   /** Snapshot publish ms; shown apart from the script/physics tick budget. */
   publishMs?: number;
-  /** The last tick's ms per timed phase, for `stat unit`. */
+  /** Mean ms per timed phase, for `stat unit`. */
   phaseMs?: readonly number[];
+  /** What the graph draws: the slowest tick of each message of the game. */
+  graph?: StatsGraphHistory;
   memoryBytes?: number;
   hostMemory?: HostMemoryStats | null;
   geometryBytes?: number;
@@ -55,8 +56,6 @@ export type StatsHudProps = {
   groups?: readonly StatGroup[];
   /** Shows or hides every section; without it only `stat <group>` does. */
   onDetailsToggle?: (open: boolean) => void;
-  /** False while a parent keeps Stats mounted but hidden; its graph stops sampling. */
-  visible?: boolean;
 };
 
 /** Test ids the e2e suites read; every other metric is `stats-hud-<id>`. */
@@ -105,6 +104,8 @@ function MetricLines({ metrics }: { metrics: readonly StatsHudMetric[] }) {
   ));
 }
 
+const EMPTY_GRAPH: StatsGraphHistory = { samples: [] };
+
 /** Its buttons: small to see, with a finger's press area around them, and as quiet when they opened something. */
 const PRESS = "pointer-events-auto relative rounded-sm [&_svg]:-translate-y-px text-white/60 hover:bg-white/10 hover:text-white aria-expanded:bg-transparent aria-expanded:text-white/60 aria-expanded:hover:bg-white/10 aria-expanded:hover:text-white pointer-coarse:after:absolute";
 /** A press on them leaves the keyboard with the game. */
@@ -143,21 +144,11 @@ export const StatsHud = memo(function StatsHud({
   onExpandedChange,
   groups = [],
   onDetailsToggle,
-  visible = true,
   hostMemory,
+  graph = EMPTY_GRAPH,
   ...input
 }: StatsHudProps) {
-  const { fps, scriptMs, physicsMs, geometryBytes, draws } = input;
-  const latest = useRef<StatsGraphSample>({ scriptMs, physicsMs });
-  latest.current = { scriptMs, physicsMs };
-  const [samples, setSamples] = useState<readonly StatsGraphSample[]>([{ scriptMs, physicsMs }]);
-
-  useEffect(() => {
-    if (!visible) return;
-    const id = window.setInterval(() => setSamples((previous) => withGraphSample(previous, latest.current)), STATS_GRAPH_INTERVAL_MS);
-    return () => window.clearInterval(id);
-  }, [visible]);
-
+  const { fps, geometryBytes, draws } = input;
   const model = statsHudModel({
     ...input,
     jsHeapBytes: hostMemory?.jsHeapBytes,
@@ -205,7 +196,7 @@ export const StatsHud = memo(function StatsHud({
           ) : null}
         </div>
         {open ? <>
-          <BudgetGraph samples={samples} budgetMs={model.budgetMs} />
+          <BudgetGraph samples={graph.samples} budgetMs={model.budgetMs} />
           <div data-testid="stats-hud-numbers"><MetricLines metrics={numbers} /></div>
           {onDetailsToggle ? (
             <Button

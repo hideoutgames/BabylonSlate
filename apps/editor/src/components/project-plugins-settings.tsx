@@ -60,6 +60,7 @@ function maturityLabels(plugin: PluginDescriptor) {
 export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?: () => void } = {}) {
   const {
     getAuthoringLock,
+    getOpenDocuments,
     updateProjectSettings,
     applyPluginOverrides,
     createProjectPlugin,
@@ -78,6 +79,8 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
   } = useRegistryState();
   const [newOpen, setNewOpen] = useState(false);
   const [exportTarget, setExportTarget] = useState<PluginDescriptor | null>(null);
+  /** What the last export did, until something else is done here. */
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [confirmEnable, setConfirmEnable] = useState<PluginDescriptor | null>(
     null,
   );
@@ -108,6 +111,7 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
     pendingRef.current = true;
     setPending(label);
     setOperationError(null);
+    setExportNotice(null);
     try {
       await action();
     } catch (error) {
@@ -155,11 +159,7 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
       return;
     }
     if (!enabled && assetRegistry) {
-      const inbound = inboundRefsFromOtherRoots(
-        assetRegistry.list(),
-        (guid) => assetRegistry.showReferences(guid),
-        pluginRootId(plugin.pluginGuid),
-      );
+      const inbound = inboundRefsFromOtherRoots(assetRegistry, getOpenDocuments(), pluginRootId(plugin.pluginGuid));
       if (inbound.length > 0) {
         setConfirmDisable({
           plugin,
@@ -232,7 +232,7 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
       <SettingsSection id="installed" title="Installed Plugins">
         <div className="settings-row flex flex-col gap-2">
         <BundledPluginsNotice />
-        {pending ? <p role="status" className="text-sm text-muted-foreground">{pending}…</p> : null}
+        {pending || exportNotice ? <p role="status" className="text-sm text-muted-foreground">{pending ? `${pending}…` : exportNotice}</p> : null}
         {operationError ? (
           <Alert variant="destructive">
             <AlertTitle>Plugin Action Failed</AlertTitle>
@@ -389,7 +389,10 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
       {exportTarget ? (
         <PluginExportDialog
           plugin={exportTarget}
-          onClose={() => setExportTarget(null)}
+          onClose={(text) => {
+            setExportTarget(null);
+            setExportNotice(text ?? null);
+          }}
           exportPlugin={exportPlugin}
         />
       ) : null}

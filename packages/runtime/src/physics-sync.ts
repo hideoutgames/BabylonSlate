@@ -649,7 +649,7 @@ export class PhysicsWorldSync {
     if (!colliders || !pose) return;
     const shapes: StandingShape[] = [];
     for (const collider of colliders.values()) {
-      if (collider.isTrigger) continue;
+      if (collider.isTrigger || collider.shape.kind === "inside") continue;
       shapes.push({
         shape: collider.shape,
         offset: collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : { x: 0, y: 0, z: 0 },
@@ -2467,7 +2467,7 @@ export class PhysicsWorldSync {
     let ignore: string[] | undefined;
     for (const collider of colliders.values()) {
       if (collider.isTrigger || (collider.actorId ?? actor.guid) !== actor.guid ||
-        collider.shape.kind === "mesh" || collider.shape.kind === "chain") continue;
+        collider.shape.kind === "mesh" || collider.shape.kind === "chain" || collider.shape.kind === "inside") continue;
       const offset = collider.translation ? rotateQuatVec(pose.rotation, collider.translation) : undefined;
       const rotation = collider.rotation ? multiplyQuatsRaw(pose.rotation, collider.rotation) : pose.rotation;
       const x = pose.position.x + (offset?.x ?? 0), y = pose.position.y + (offset?.y ?? 0), z = pose.position.z + (offset?.z ?? 0);
@@ -2477,7 +2477,7 @@ export class PhysicsWorldSync {
         const hit = this.backend.shapeSweep(collider.shape,
           { position: { x: x + dx, y: y + GROUND_PROBE_LIFT, z: z + dz }, rotation },
           { position: { x: x + dx, y: y - props.groundSnapDistance - GROUND_PROBE_MARGIN, z: z + dz }, rotation },
-          { ignoreActorIds: ignore, includeTriggers: false });
+          { ignoreActorIds: ignore, includeTriggers: false, outlinesOnly: true });
         if (!hit.hit || !hit.normal) break;
         if (hit.normal.y >= walkable) return { ...hit.normal };
         // A wall the body presses into stops the sweep before it is under the body, and hides the floor: look again from beside it.

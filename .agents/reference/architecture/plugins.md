@@ -43,7 +43,7 @@ Content plugins: PluginSettings identity, discovery and enablement, mounted cont
 | Diagnostic | Severity |
 | --- | --- |
 | `plugin.engine_unsatisfiable`, `plugin.unsatisfiable` (recorded vs installed version) | Warning |
-| `plugin.missing`, `plugin.cycle`, `plugin.dependency_blocked` (transitive) | Error |
+| `plugin.missing` (not installed), `plugin.cycle`, `plugin.dependency_blocked` (a dependency that is installed but off, or that cannot load itself) | Error |
 
 - Mounted plugins are `plugin:<guid>` content roots ([asset-registry.md](asset-registry.md)); engine roots are `readOnly` and skip New / Import / Move / Delete. Disabling unmounts, so its assets leave the registry. What other roots' headers name in it stays in the inbound index (`unmountRoot`), as nothing indexes them again when the root returns: every sync remounts each enabled plugin. Only a deleted asset loses its inbound records. Editor-driven mounts and unmounts (enable, disable, import, delete, Retry) report themselves through `onOwnAssetSetChange`, so the next foreground rescan does not take them for outside changes; engine roots never enter that check ([source-control](source-control.md#external-change)).
 - Toggling a discovered plugin reuses the last discovery and only changes mounts; a new override guid, new engine storage or a project rescan rediscovers.

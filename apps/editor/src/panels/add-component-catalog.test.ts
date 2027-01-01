@@ -364,7 +364,7 @@ describe("projectAddComponentItems", () => {
     ]);
     expect(items).toEqual([
       { id: "asset-spin", classId: "CodeComponent", label: "Spinner", description: "Code Component", category: "Project", properties: { codeGuid: "spin" } },
-      { id: "class-Spinner", classId: "Spinner", ancestry: ["Spinner", "ActorComponent", "Object"], label: "Spinner", description: "Actor Component", category: "Project", properties: {} },
+      { id: "class-Spinner", classId: "Spinner", ancestry: ["Spinner", "ActorComponent", "Object"], label: "Spinner", path: "Content/Spinner.code.hasset", description: "Actor Component", category: "Project", properties: {} },
     ]);
     expect(ADDABLE_COMPONENT_CLASSES.find((entry) => entry.id === "CodeComponent")).toMatchObject({ label: "Code", category: "Scripting" });
   });

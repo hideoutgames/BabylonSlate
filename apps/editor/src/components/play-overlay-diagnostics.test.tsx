@@ -150,6 +150,12 @@ it("reads rendering diagnostics only for Stats opened to its panel, while keepin
   renderDiagnostics.mockClear();
   await poll();
   expect(renderDiagnostics).not.toHaveBeenCalled();
+
+  // `stat draws off` leaves hidden Stats hidden.
+  act(() => callbacks.onStatHighlight?.("draws", false));
+  expect(screen.getByTestId("stats-hud").closest("[hidden]")).not.toBeNull();
+  act(() => callbacks.onStatHighlight?.("draws", true));
+  expect(screen.getByTestId("stats-hud").closest("[hidden]")).toBeNull();
 });
 
 it("shows the lights overlay while lights debug is on, with Stats closed, and drops it when it turns off", async () => {
@@ -205,10 +211,27 @@ it("keeps the FeatureTest probe current while Stats is hidden, without drawing i
   expect(overlayRenders.count).toBe(renders);
   expect(onRender).not.toHaveBeenCalled();
 
+  // Hiding a group of a closed Stats does not open it.
+  act(() => callbacks.onStatHighlight?.("draws", false));
+  act(() => callbacks.onStats?.(stats(60)));
+  expect(screen.getByTestId("play-fps").dataset.fps).toBe("0");
+
   act(() => callbacks.onStatHighlight?.("draws", true));
   act(() => callbacks.onStats?.(stats(61)));
   expect(screen.getByTestId("play-fps").dataset.fps).toBe("61");
   expect(playProbes.get(PLAY_PROBE_KEY)?.runtimeFps()).toBe(61);
+});
+
+it("draws every slow tick of the game in the Stats graph, also of two messages that arrive at once", async () => {
+  const { callbacks } = await openPlay();
+  const stats = (ticks: number, worst: number) => ({ fps: 60, scriptMs: 3, physicsMs: 1, publishMs: 0, frameId: ticks, ticks, frameIntervalMs: 1000 / 60, worstTick: { scriptMs: worst, physicsMs: 1 } });
+  act(() => callbacks.onStatHighlight?.("draws", true));
+  act(() => {
+    callbacks.onStats?.(stats(12, 30));
+    callbacks.onStats?.(stats(24, 4));
+  });
+  const graph = screen.getByTestId("stats-hud-graph");
+  expect([graph.dataset.samples, graph.querySelector("[data-over]") !== null]).toEqual(["2", true]);
 });
 
 it("does not re-render the overlay when a poll finds nothing new", async () => {

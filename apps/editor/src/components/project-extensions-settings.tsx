@@ -33,6 +33,8 @@ export function ProjectExtensionsSettings() {
   const [disableTarget, setDisableTarget] = useState<{ entry: ExtensionDescriptor; users: string[] } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExtensionDescriptor | null>(null);
   const [exportTarget, setExportTarget] = useState<ExtensionDescriptor | null>(null);
+  /** What the last export did, until something else is done here. */
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<{ entry: ExtensionDescriptor; files: ExtensionCodeFile[] } | null>(null);
   const [command, setCommand] = useState<EditorExtensionCommandDescriptor | null>(null);
   const [conflict, setConflict] = useState<{ name: string; bytes: Uint8Array } | null>(null);
@@ -49,6 +51,7 @@ export function ProjectExtensionsSettings() {
     setPending(label);
     setError(null);
     setKeptAssets([]);
+    setExportNotice(null);
     try { await action(); }
     catch (cause) { setError({ message: cause instanceof Error ? cause.message : String(cause), retry: () => { void run(label, action); } }); }
     finally { pendingRef.current = false; setPending(null); }
@@ -62,7 +65,7 @@ export function ProjectExtensionsSettings() {
   };
   const disable = (entry: ExtensionDescriptor) => void run("Disabling Extension", () => setEnabled(entry, false));
   const requestDisable = (entry: ExtensionDescriptor) => {
-    const users = assetRegistry ? assetsUsingExtension(assetRegistry, entry.extensionGuid) : [];
+    const users = assetRegistry ? assetsUsingExtension(assetRegistry, getOpenDocuments(), entry.extensionGuid) : [];
     if (users.length) setDisableTarget({ entry, users });
     else disable(entry);
   };
@@ -90,7 +93,7 @@ export function ProjectExtensionsSettings() {
       <div className="settings-row flex flex-col gap-2">
       <FieldDescription>TypeScript or JavaScript tools for the editor. An extension with Editor Only off also adds a game library and content to Play and packaged games.</FieldDescription>
       {snapshot.entries.some((entry) => entry.source === "project") ? <ProjectTrustField id="settings-extension-trust" className="" held={snapshot.untrusted} /> : null}
-      {pending ? <p role="status">{pending}…</p> : null}
+      {pending || exportNotice ? <p role="status">{pending ? `${pending}…` : exportNotice}</p> : null}
       {error ? <Alert variant="destructive"><AlertTitle>Extension Action Failed</AlertTitle><AlertDescription>{error.message}<Button variant="outline" size="sm" disabled={Boolean(pending)} onClick={error.retry}>Retry</Button></AlertDescription></Alert> : null}
       {keptAssets.length > 0 ? <Alert data-testid="settings-extension-kept-assets"><AlertTitle>Assets Kept</AlertTitle><AlertDescription>The imported version does not have these assets. Delete the ones you no longer need in the Content Browser.<ul className="list-disc pl-4">{keptAssets.map((path) => <li key={path}>{path}</li>)}</ul></AlertDescription></Alert> : null}
       {snapshot.diagnostics.length > 0 ? <Alert><AlertTitle>Extension Diagnostics</AlertTitle><AlertDescription><ul className="list-disc pl-4">{snapshot.diagnostics.map((message, index) => <li key={`${index}:${message}`}>{message}</li>)}</ul></AlertDescription></Alert> : null}
@@ -137,7 +140,7 @@ export function ProjectExtensionsSettings() {
     <NamePromptDialog open={newOpen} onOpenChange={setNewOpen} title="New Extension" label="Display Name" confirmLabel="Create" onSubmit={(name) => void run("Creating Extension", async () => { await edit(await service.create(name)); })} />
     {editor ? <ExtensionEditorDialog entry={editor.entry} entries={snapshot.entries} initialFiles={editor.files} service={service} onClose={() => setEditor(null)} /> : null}
     {command ? <ExtensionCommandDialog command={command} service={service} onClose={() => setCommand(null)} /> : null}
-    {exportTarget ? <ExtensionExportDialog entry={exportTarget} service={service} onClose={() => setExportTarget(null)} /> : null}
+    {exportTarget ? <ExtensionExportDialog entry={exportTarget} service={service} onClose={(text) => { setExportTarget(null); setExportNotice(text ?? null); }} /> : null}
     <AlertDialog open={Boolean(enableTarget)} onOpenChange={(open) => { if (!open) setEnableTarget(null); }}><AlertDialogContent>
       <AlertDialogHeader><AlertDialogTitle>{`Enable ${maturity ? `${maturity} ` : ""}Extension`}</AlertDialogTitle><AlertDialogDescription>{enableTarget?.settings.displayName}{maturity ? ` is marked ${maturity}` : ""}. Its code runs in the editor and can modify project assets and code{enableTarget && !enableTarget.settings.editorOnly ? ", and its game library runs in Play and packaged games" : ""}. Enable only code you trust.</AlertDialogDescription></AlertDialogHeader>
       <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => { if (enableTarget) { const entry = enableTarget; setEnableTarget(null); void run("Enabling Extension", () => setEnabled(entry, true)); } }}>Enable</AlertDialogAction></AlertDialogFooter>

@@ -812,20 +812,25 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
     (id) => isOff(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
+  let childButtons: ActorComponent[] | undefined;
+  /** Child actors' buttons, which an actor whose every visual has a button of its own never asks for. */
+  const helpers = () => childButtons ??= overlayButtonHelpers(world, actor);
+  // With no button to make them clickable, each visual takes a tap by its own setting.
+  const unclicked = !own.length && !helpers().length;
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // What is off and has no button of its own actor that is on goes to the button that holds its actor.
     const off = !!component && isLayerControlOff(component), leaves = !!component && (off || !takesOwnTaps(component)) && (ownList.length ? ownList.every(isOff) : off);
     const holder = leaves ? overlayButtonsHolding(actor, world) : undefined;
     // Own buttons take precedence over child actors'.
-    const list = holder?.buttons ?? (ownList.length ? ownList : overlayButtonHelpers(world, actor));
+    const list = holder?.buttons ?? (ownList.length ? ownList : helpers());
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
     // A disabled control in a button is one with it for the pointer.
     const disabledInButton = off && component.classId !== "2DButtonComponent" && (!!holder || !!ownList.length && click?.holds === true);
     // Beside buttons, a visual none makes clickable, or one in front of its button, takes a hit only as its own Hit Test says.
     const visualHitTest = component && click && !disabledInButton && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
     return {
-      hitTest: !takes || visualHitTest === "ignore" ? "ignore" : !list.length && visualHitTest ? visualHitTest : overlayHitTestOf(actor, list[0]),
+      hitTest: !takes || visualHitTest === "ignore" ? "ignore" : component && unclicked && !list.length ? visualHitTestOf(component) : !list.length && visualHitTest ? visualHitTest : overlayHitTestOf(actor, list[0]),
       hasButton: list.length > 0,
       ...(list.length === 1 ? { buttonComponentId: list[0]!.guid } : {}),
       ...(holder ? { buttonActorGuid: holder.owner.guid } : {}),
@@ -842,7 +847,7 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   // Without a button of its own and with every control on, all an actor draws takes a hit alike.
   const alike = !own.length && !drawn.some((component) => layerElementTurnedOff(component) || isLayerControlOff(component));
   const parts = new Map(drawn.map((component) => {
-    const pick = alike ? base : pickOf(component);
+    const pick = alike && !unclicked ? base : pickOf(component);
     return [component.guid, passes(component) ? passed(pick) : pick] as const;
   }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
     pick.buttonActorGuid !== whole.buttonActorGuid || pick.notHitTestable !== whole.notHitTestable || pick.disabledInButton !== whole.disabledInButton || pick.turnedOff !== whole.turnedOff));
@@ -869,6 +874,12 @@ function playRenderablesOf(
   physics: PhysicsWorldKind,
 ): ActorComponent[] {
   return components.filter(component => isPlayRenderable(component, buttons, physics));
+}
+
+/** How a visual that no button makes clickable takes a tap: by its Hit Test, and a joystick or control that works always. */
+function visualHitTestOf(component: ActorComponent): "ignore" | "block" | "passThrough" {
+  if (component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId)) return component.getVariable("enabled") === false ? "ignore" : "block";
+  return parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore");
 }
 
 function overlayHitTestOf(

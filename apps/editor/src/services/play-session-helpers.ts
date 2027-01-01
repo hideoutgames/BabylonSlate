@@ -96,7 +96,7 @@ export function applyPlayHudConsoleCommand(
     return true;
   }
   if (command.type === "setStat") {
-    handlers.onShowFps?.(true);
+    // The runtime opens Stats itself as a group is shown (`setShowFps`); hiding one leaves it as it is, as in the player.
     handlers.onStat?.(command.name, command.enabled);
     return true;
   }

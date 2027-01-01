@@ -23,7 +23,7 @@ The **Inspector** shows world lengths and speeds, such as a **Position**, a ligh
 
 ## Primitives and imported models
 
-- Engine primitives are 1.5 m across (150 units), and the **Ground** is 10 m (1000 units) square.
+- Engine primitives are 1.5 m across (150 units), except the **Cylinder**, which is 1.5 m tall and 1 m (100 units) across, and the **Ground**, which is 10 m (1000 units) square.
 - Imported models are scaled from metres to centimetres, so a model authored in metres keeps its real size.
 - A new camera's clip planes are 10 cm and 1 km (10 and 100,000 units).
 

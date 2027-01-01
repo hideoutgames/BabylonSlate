@@ -1390,24 +1390,26 @@ describe("project documents as .hasset", () => {
     expect(sprite.header).toMatchObject({ type: "Sprite", name: "Robot" });
     expect(await service.loadDocument("sprite", sprite.path)).toMatchObject({ textureGuid: texture.header.guid, pixelsPerUnit: 1 });
 
-    // The starter Class (main, an Actor) shows the robot through an authored Sprite component, not the 3D box.
-    const graph = await service.loadDocument("graph", MAIN_CLASS_FILE) as SerializedGraph;
-    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
+    // The starter Class (Robot, an Actor) shows the robot through an authored Sprite component, not the 3D box. Only the Scene is called main.
+    const classPath = "assets/Robot.class.hasset";
+    expect(project.filter((asset) => asset.header.name === "main").map((asset) => asset.header.type)).toEqual(["Scene"]);
+    const graph = await service.loadDocument("graph", classPath) as SerializedGraph;
+    expect(registry.getByPath(classPath)?.header.parentClass).toBe("Actor");
     expect(graph.components?.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
       ["SpriteComponent", sprite.header.guid],
     ]);
-    expect(document.graphs).toEqual([MAIN_CLASS_FILE]);
+    expect(document.graphs).toEqual([classPath]);
 
     // The scene places that Class in the 2D camera's view, below the Camera's model at its centre, in sync with the Class.
     const scene = await service.loadDocument("scene", MAIN_SCENE_FILE) as SerializedScene;
     expect(scene.viewportMode).toBe("2d");
-    const robot = scene.actors.find((actor) => actor.classId === "main")!;
+    const robot = scene.actors.find((actor) => actor.classId === "Robot")!;
     expect(robot.transform.position).toEqual([0, -100, 0]);
     expect(robot.components.map((component) => [component.classId, component.properties.assetGuid])).toEqual([
       ["SpriteComponent", sprite.header.guid],
     ]);
     expect(scene.actors.map((actor) => actor.name)).toEqual(["Robot", "Camera"]);
-    expect(syncSceneActorsFromPrefabs(scene, { main: graph.components! })).toBe(scene);
+    expect(syncSceneActorsFromPrefabs(scene, { Robot: graph.components! })).toBe(scene);
 
     for (const asset of project) {
       for (const dependency of new Set([...asset.header.dependencies, ...registry.requiredDependenciesFor(asset.header.guid)])) {

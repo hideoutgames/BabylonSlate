@@ -3,6 +3,7 @@ import {
   type AssetRegistry,
 } from "@haptic/assets";
 import { extensionAssetType } from "@haptic/core";
+import { assetDependenciesIncludingOpenDocuments } from "./asset-header-dependencies";
 
 export function pluginDownloadFileName(displayName: string): string {
   return `${pluginFolderSlug(displayName)}.hplugin`;
@@ -27,12 +28,6 @@ export function pluginRootId(pluginGuid: string): string {
 
 export function isHpluginFile(name: string): boolean {
   return name.toLowerCase().endsWith(".hplugin");
-}
-
-export function filterHpluginFiles<T extends { name: string }>(
-  files: readonly T[],
-): T[] {
-  return files.filter((file) => !isHpluginFile(file.name));
 }
 
 export interface ContentBrowserRoot {
@@ -154,31 +149,26 @@ export function contentBrowserFolderOps(
   };
 }
 
+/** The open documents (`getOpenDocuments`): what a use that is not saved yet is read from. */
+type OpenUses = Parameters<typeof assetDependenciesIncludingOpenDocuments>[1];
+
+/** The assets of other roots that use what `targetRootIds` hold, saved or in an open document's unsaved edits. */
 export function inboundRefsFromOtherRoots(
-  assets: ReadonlyArray<{
-    rootId: string;
-    header: { guid: string; name: string };
-  }>,
-  showReferences: (guid: string) => { inbound: string[] },
+  registry: Pick<AssetRegistry, "list" | "showReferences">,
+  openDocuments: OpenUses,
   ...targetRootIds: string[]
 ): Array<{ guid: string; name: string }> {
-  const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
-  const names: Array<{ guid: string; name: string }> = [];
-  const seen = new Set<string>();
-  for (const asset of assets) {
-    if (!targetRootIds.includes(asset.rootId)) continue;
-    for (const inbound of showReferences(asset.header.guid).inbound) {
-      const referrer = byGuid.get(inbound);
-      if (!referrer || targetRootIds.includes(referrer.rootId)) continue;
-      if (seen.has(referrer.header.guid)) continue;
-      seen.add(referrer.header.guid);
-      names.push({
-        guid: referrer.header.guid,
-        name: referrer.header.name,
-      });
+  const assets = registry.list();
+  const targets = new Set(assets.filter((asset) => targetRootIds.includes(asset.rootId)).map((asset) => asset.header.guid));
+  const users = new Set<string>();
+  for (const target of targets) for (const inbound of registry.showReferences(target).inbound) users.add(inbound);
+  if (targets.size > 0 && openDocuments.length > 0) {
+    for (const [guid, dependencies] of assetDependenciesIncludingOpenDocuments(assets, openDocuments)) {
+      if (dependencies.some((dependency) => targets.has(dependency))) users.add(guid);
     }
   }
-  return names;
+  return assets.filter((asset) => users.has(asset.header.guid) && !targets.has(asset.header.guid))
+    .map((asset) => ({ guid: asset.header.guid, name: asset.header.name }));
 }
 
 /**
@@ -187,6 +177,7 @@ export function inboundRefsFromOtherRoots(
  */
 export function assetsUsingExtension(
   registry: Pick<AssetRegistry, "list" | "showReferences">,
+  openDocuments: OpenUses,
   extensionGuid: string,
 ): string[] {
   const roots = [extensionContentRootId(extensionGuid), extensionGeneratedContentRootId(extensionGuid)];
@@ -194,7 +185,7 @@ export function assetsUsingExtension(
   const ownType = extensionAssetType(extensionGuid, "");
   const users = new Map(assets.filter((asset) => !roots.includes(asset.rootId) && asset.header.type.startsWith(ownType))
     .map((asset) => [asset.header.guid, asset.header.name]));
-  for (const user of inboundRefsFromOtherRoots(assets, (guid) => registry.showReferences(guid), ...roots)) users.set(user.guid, user.name);
+  for (const user of inboundRefsFromOtherRoots(registry, openDocuments, ...roots)) users.set(user.guid, user.name);
   return [...users.values()].sort((a, b) => a.localeCompare(b));
 }
 

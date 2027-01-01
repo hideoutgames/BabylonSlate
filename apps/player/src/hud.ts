@@ -10,11 +10,11 @@ import {
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
-  withGraphSample,
+  nextGraphHistory,
   type GameStats,
   type GameStatsCommand,
   type StatGroup,
-  type StatsGraphSample,
+  type StatsGraphHistory,
   type StatsHudMetric,
   type StatsHudRendering,
 } from "@haptic/debugger";
@@ -127,7 +127,7 @@ export function mountPlayerHud(
   element.replaceChildren(panel);
   let groups: readonly StatGroup[] = [];
   let latest: PlayerHudStats = { ticks: 0, fps: 0, scriptMs: 0, physicsMs: 0, draws: 0, liveActors: 0, snapshotCapacity: 0 };
-  let history: readonly StatsGraphSample[] = [];
+  let history: StatsGraphHistory = { samples: [] };
   const kept = new Map<string, HTMLElement>();
   /** The element `key` names, made the first time. */
   const keep = (key: string, tag: string, className: string, make?: (element: HTMLElement) => void) => {
@@ -214,7 +214,7 @@ export function mountPlayerHud(
     const header = keep("header", "div", "stats-hud-header", (made) => made.append(fps, time));
     const main = keep("main", "div", "stats-hud-block stats-hud-main");
     if (open) {
-      const paths = statsGraphPaths(history, model.budgetMs);
+      const paths = statsGraphPaths(history.samples, model.budgetMs);
       for (const { name, path } of bars) path.setAttribute("d", paths[name]);
       const key = keep("numbers", "div", "", (made) => { made.dataset.stat = "numbers"; });
       arrange(key, lines("numbers", numbers));
@@ -224,7 +224,7 @@ export function mountPlayerHud(
   };
   const setStats = (stats: PlayerHudStats) => {
     latest = stats;
-    history = withGraphSample(history, { scriptMs: stats.scriptMs, physicsMs: stats.physicsMs });
+    history = nextGraphHistory(history, stats);
     render();
   };
   render();

@@ -4,6 +4,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { followPose, followsPose } from "./pose-bounds";
 import { isSkyboxMesh } from "./skybox";
+import { ObjectTable } from "./object-table";
 
 /**
  * View culling for Play's world Scene. Babylon's Intermediate performance priority (Play's) marks every mesh it
@@ -71,8 +72,10 @@ export function keepsDrawingOutsideView(mesh: AbstractMesh): boolean {
  * (`addMesh`) and takes one out only in `removeMesh`, which announces it at once (`onMeshRemovedObservable`), so a mesh
  * added since the last walk changes the length, or is the last mesh, or shares the interval with an announced removal.
  */
-type Culling = { settled: WeakSet<AbstractMesh>; removed: number; walked: { length: number; last: AbstractMesh | undefined; removed: number } | null };
+type Culling = { removed: number; walked: { length: number; last: AbstractMesh | undefined; removed: number } | null };
 const cullings = new WeakMap<Scene, Culling>();
+/** The culling that settled each mesh: a mesh has one Scene. */
+const settledBy = new ObjectTable<AbstractMesh, Culling>();
 
 /**
  * Whether `mesh` is marked drawn whatever the view on purpose. In a Scene Play culls, Babylon's mark alone says
@@ -85,7 +88,7 @@ export function drawnWhateverTheViewOnPurpose(mesh: AbstractMesh): boolean {
 
 /** Culls `scene`'s meshes by view from its next cull on; returns the release. */
 export function installPlayViewCulling(scene: Scene): () => void {
-  const culling: Culling = { settled: new WeakSet<AbstractMesh>(), removed: 0, walked: null };
+  const culling: Culling = { removed: 0, walked: null };
   cullings.set(scene, culling);
   const removals = scene.onMeshRemovedObservable.add(() => { culling.removed++; });
   return () => {
@@ -106,10 +109,9 @@ export function settlePlayViewCulling(scene: Scene): void {
   const walked = culling.walked;
   if (walked && walked.length === meshes.length && walked.last === meshes.at(-1) && walked.removed === culling.removed) return;
   culling.walked = { length: meshes.length, last: meshes.at(-1), removed: culling.removed };
-  const settled = culling.settled;
   for (const mesh of meshes) {
-    if (settled.has(mesh)) continue;
-    settled.add(mesh);
+    if (settledBy.get(mesh) === culling) continue;
+    settledBy.set(mesh, culling);
     // A skinned mesh's bounds follow its skeleton from here on, where they can: the cull may then trust them.
     followPose(mesh);
     if (mesh.alwaysSelectAsActiveMesh && !keepsDrawingOutsideView(mesh)) mesh.alwaysSelectAsActiveMesh = false;

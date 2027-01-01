@@ -32,7 +32,7 @@ Casts a ray from the active camera through a touch and returns what it hits.
 
 ## Notes
 
-- Works like [Project Cursor to Scene](project-cursor-to-scene.md), at the touch's **Position** instead of the cursor's: the ray goes through the point under the finger on the view exactly as the last frame showed it, whatever the screen's pixel density or the render resolution.
+- Works like [Project Cursor to Scene](project-cursor-to-scene.md), at the touch's **Position** instead of the cursor's: the ray goes through the point under the finger on the view exactly as the last frame showed it, whatever the screen's pixel density or the render resolution. In 2D it hits the same colliders, solid tiles too.
 - A finger with no touch this tick is a miss, and no ray is drawn. A touch that ended this tick can still be cast through.
 - Called from a Scene Layer, it uses that layer's own view and finds objects only when the layer has physics enabled.
 - Called from the content of a [Layer Component](../../components/layer-component.md), it starts from the point of the canvas under the finger, on the panel in the world or on screen. Where the finger is not on the canvas, or something hides the panel there, it is a miss, and **World Origin** and **World Direction** are zero.

@@ -77,6 +77,8 @@ interface Drawer {
   documentId: string | undefined;
   /** Opened by a result and not touched since: it collapses again when its results clear. */
   untouched: boolean;
+  /** It was collapsed in the group it left and cannot shrink yet: a relaid dock moves its windows before their groups stand. */
+  recollapse: boolean;
 }
 
 /** A group's tab strip. */
@@ -204,6 +206,7 @@ export function openDrawer(dock: DrawerDock, group: DrawerGroup): void {
   if (!drawer) return;
   setMinimised(drawer, false);
   drawer.untouched = false;
+  drawer.recollapse = false;
   setDrawerCollapsed(dock, group, false);
 }
 
@@ -273,10 +276,13 @@ export function useResultsDrawer(
         documentId,
         // A window that comes up open may have been opened by hand before it was last unmounted: only an opening seen here counts.
         untouched: carried?.untouched ?? false,
+        recollapse: false,
       });
       const strip = group.element.querySelector(TABS);
       if (strip) tabs?.observe(strip);
       if (carried ? carried.collapsed : minimised || (emptyRef.current && api.isVisible)) setDrawerCollapsed(dock, group, true);
+      const joined = drawers.get(group)!;
+      joined.recollapse = carried !== undefined && (carried.collapsed || carried.recollapse) && !joined.collapsed;
       // Another window brought to the front of the group needs the height. One that only comes up because the front
       // one closed or left, and this window itself, do not: only the user opens it (its tab calls `openDrawer`).
       let front = api.group.activePanel?.id;
@@ -298,6 +304,13 @@ export function useResultsDrawer(
       return carried;
     };
     join();
+    let relaid: Drawer | undefined;
+    /** A relaid dock first moves its windows into a staging group of its own, where others come in front of this one. */
+    const moved = () => {
+      const carried = leave() ?? relaid;
+      relaid = dock.groups.includes(api.group) ? undefined : carried;
+      if (!relaid) join(carried);
+    };
     const touch = (event: Event) => {
       const drawer = drawers.get(group), target = event.target;
       if (!drawer?.untouched || !(target instanceof Element)) return;
@@ -308,21 +321,28 @@ export function useResultsDrawer(
     };
     const touches = ["pointerdown", "wheel", "keydown"] as const;
     for (const type of touches) document.addEventListener(type, touch, true);
+    const laidOut = () => {
+      const drawer = drawers.get(group);
+      // A dock being relaid tells of each group before the grid that holds it is on the page.
+      if (!drawer || (drawer.recollapse && !group.element.isConnected)) return;
+      const collapsible = canShrink(dock, group);
+      if (!collapsible) {
+        // Moved to a place of its own, such as a column, it needs its height back, and is minimised no longer.
+        if (drawer.minimised) setMinimised(drawer, false);
+        drawer.recollapse = false;
+        setDrawerCollapsed(dock, group, false);
+      } else if (drawer.recollapse) {
+        setDrawerCollapsed(dock, group, true);
+        drawer.recollapse = !drawer.collapsed;
+      }
+      if (drawer.collapsible === collapsible) return;
+      drawer.collapsible = collapsible;
+      notify();
+    };
     const subscriptions = [
-      api.onDidGroupChange(() => join(leave())),
-      containerApi.onDidLayoutChange(() => {
-        const drawer = drawers.get(group);
-        if (!drawer) return;
-        const collapsible = canShrink(dock, group);
-        if (!collapsible) {
-          // Moved to a place of its own, such as a column, it needs its height back, and is minimised no longer.
-          if (drawer.minimised) setMinimised(drawer, false);
-          setDrawerCollapsed(dock, group, false);
-        }
-        if (drawer.collapsible === collapsible) return;
-        drawer.collapsible = collapsible;
-        notify();
-      }),
+      api.onDidGroupChange(moved),
+      containerApi.onDidLayoutChange(laidOut),
+      containerApi.onDidLayoutFromJSON(laidOut),
     ];
     return () => {
       for (const type of touches) document.removeEventListener(type, touch, true);

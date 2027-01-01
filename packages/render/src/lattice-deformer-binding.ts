@@ -6,6 +6,7 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Node } from "@babylonjs/core/node";
+import { ObjectTable } from "./object-table";
 
 /** Leaf shared by the compiler, native adapters, and scene cage owners. */
 export interface LatticeBinding {
@@ -22,7 +23,7 @@ export interface LatticeBinding {
 }
 /** One entry per marked node keeps the parent walk to a single lookup per level. */
 interface LatticeMark { root: boolean; binding?: LatticeBinding }
-const marks = new WeakMap<Node, LatticeMark>();
+const marks = new ObjectTable<Node, LatticeMark>();
 /** Bound owners, active or not: a zero-strength or identity cage stays bound. While zero no mesh can resolve a binding, so the per-draw parent walk is skipped. */
 let liveBindings = 0;
 /** Bumps whenever a mark is added or changed, so a cached ownership proof can tell the walk's stopping points moved. */

@@ -1039,3 +1039,11 @@ it("takes no edit of a read-only Class's members, which can still be selected an
   expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
   expect(selected()).toHaveLength(1);
 }, 15_000);
+
+it("says the Class's name at the top of its Class window, with its id in the tooltip", () => {
+  harness.path = "assets/Level_c477a4.class.hasset";
+  harness.graphs = { [harness.path]: heroGraph() };
+  harness.assets = [{ path: harness.path, header: { type: "Class", name: "日本 Level", guid: "level", parentClass: "Actor" } }];
+  render(panel());
+  expect(screen.getByText("日本 Level").title).toBe("日本 Level (Level_c477a4)");
+});
