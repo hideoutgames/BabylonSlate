@@ -4592,7 +4592,7 @@ function initializeEngine(
           viewBlend.blend.dispose();
           viewBlend = null;
         }
-        applyPossessCamera(scene, binding, command.slotId);
+        applyPossessCamera(scene, binding, command.slotId, command.componentId);
         const target = scene.activeCamera;
         if (blendFrom && command.blend && target && target !== previousCamera && target.mode === blendFrom.mode) {
           const blend = new ViewBlend(scene, blendFrom, command.blend.seconds, parseEasingCurve(command.blend.curve));
