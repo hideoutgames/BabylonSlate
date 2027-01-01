@@ -26,8 +26,20 @@ import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { RENDERING_GROUP } from "./sorting";
 import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
 
+vi.mock("./mesh-environment", async (importOriginal) => {
+  const module = await importOriginal<typeof import("./mesh-environment")>();
+  return { ...module, compilesForCube: vi.fn(module.compilesForCube) };
+});
+
 const disposers: Array<() => void> = [];
 afterEach(() => { vi.restoreAllMocks(); while (disposers.length) disposers.pop()!(); });
+
+function cubeTexture(engine: NullEngine, name: string): CubeTexture {
+  const texture = new CubeTexture("", engine);
+  texture.name = name;
+  texture._texture = Object.assign(engine.createTexture(name, false, false, null), { isCube: true, isReady: true, _sphericalPolynomial: new SphericalPolynomial() });
+  return texture;
+}
 
 /** A view along Z of two rooms 10 units wide, each with a published Reflection Probe: `left` about -20 and `right` about 20. */
 function rooms() {
@@ -51,9 +63,7 @@ function rooms() {
   const publish = () => {
     const internals = probes as unknown as { probes: Map<string, Array<{ published: boolean; failed: boolean }>>; republish(): void };
     for (const [name, [probe]] of internals.probes) {
-      const view = cubes[name] = new CubeTexture("", engine);
-      view.name = name;
-      view._texture = Object.assign(engine.createTexture(name, false, false, null), { isCube: true, _sphericalPolynomial: new SphericalPolynomial() });
+      const view = cubes[name] = cubeTexture(engine, name);
       view.boundingBoxSize = Vector3.One();
       Object.assign(probe!, { published: true, failed: true, target: { capture: null, filtered: { release: () => {} }, view, sceneUbos: [] } });
     }
@@ -86,6 +96,20 @@ const shows = (type: string) => (document: MaterialDocument) => {
 };
 const box = ({ scene }: View, material: Material): Mesh => { const mesh = MeshBuilder.CreateBox("walker", { size: 1 }, scene); mesh.material = material; return mesh; };
 
+/** A walker in the left room, both probes captured, once its frames are shown; `programs` counts those that exist. */
+async function inLeftRoom(make: (view: View) => AbstractMesh | TransformNode) {
+  const view = rooms(), walker = make(view), { engine, renderer, publish, frame } = view;
+  const steady = () => vi.waitFor(async () => { await renderer.prepare(); expect([frame().shown, frame().shown]).toEqual([true, true]); });
+  const programs = () => Object.keys((engine as unknown as { _compiledEffects: object })._compiledEffects).length;
+  const at = (node: TransformNode, x: number) => { node.position.x = x; node.computeWorldMatrix(true); };
+  at(walker, -20);
+  await steady();
+  const withoutProbes = programs();
+  publish();
+  await steady();
+  return { ...view, walker, at, programs, withoutProbes };
+}
+
 const walkers: Array<[string, (view: View) => AbstractMesh | TransformNode]> = [
   ["a mesh with a Material asset", (view) => box(view, asset(view))],
   ["a mesh with a frozen Material", (view) => { const mesh = box(view, asset(view)); mesh.material!.freeze(); return mesh; }],
@@ -102,38 +126,58 @@ const walkers: Array<[string, (view: View) => AbstractMesh | TransformNode]> = [
   }, "walker")],
 ];
 
-it.each(walkers)("shows every frame as %s walks from one Reflection Probe's room to another's, lit by the room it is in from the first on", async (name, make) => {
-  const view = rooms(), { scene, renderer, roots, publish, frame } = view, walker = make(view);
-  const steady = () => vi.waitFor(async () => { await renderer.prepare(); expect([frame().shown, frame().shown]).toEqual([true, true]); });
-  walker.position.x = -20;
-  walker.computeWorldMatrix(true);
-  await steady();
-  publish();
-  await steady();
+it.each(walkers)("shows every frame as %s walks from one Reflection Probe's room to another's, lit by the room it is in from the first on", async (_name, make) => {
+  const { scene, roots, frame, walker, at } = await inLeftRoom(make);
   const marks: string[] = [], off = onSceneReadinessDirty(scene, (reason) => marks.push(reason));
-  const at = (node: TransformNode, x: number) => { node.position.x = x; node.computeWorldMatrix(true); return frame(); };
   let unshown = 0;
   const own = "the Scene's own", seen: Array<string | undefined> = [];
   for (const [node, places] of [[walker, [-20, -18, 0, 0, 20, 21, -20, 0]], [roots.right!, [20, 0, 0, 20]]] as const) for (const x of places) {
-    const { shown, lit } = at(node, x);
+    at(node, x);
+    const { shown, lit } = frame();
     if (!shown) unshown += 1;
     seen.push(lit);
   }
   off();
   expect(unshown).toBe(0);
   expect(marks).not.toContain("reflectionProbes");
-  // The last four: the right room's probe comes to where the walker stands, and leaves. A batch's box tells its room, and
-  // holds where its Sprite has been: what lights it is asked of the batch.
-  expect(name === "a batched Sprite" ? seen.slice(0, 3) : seen).toEqual(["left", "left", own, own, "right", "right", "left", own, own, "right", "right", own].slice(0, name === "a batched Sprite" ? 3 : 12));
+  // The last four: the right room's probe comes to where the walker stands, and leaves.
+  expect(seen).toEqual(["left", "left", own, own, "right", "right", "left", own, own, "right", "right", own]);
+});
+
+it.each(walkers)("looks for the room of %s only where it moved, asks its Material only where the room is another, and compiles nothing for any", async (name, make) => {
+  const { scene, frame, walker, at, programs, withoutProbes } = await inLeftRoom(make);
+  type Work = Record<"resolve" | "around" | "invalidateMesh", () => unknown>;
+  const probes = sceneReflectionProbes(scene) as unknown as Work, compared = vi.mocked(compilesForCube);
+  const asked = vi.spyOn(probes, "resolve"), searched = vi.spyOn(probes, "around"), marked = vi.spyOn(probes, "invalidateMesh");
+  const work = () => {
+    for (const spy of [asked, searched, compared, marked]) spy.mockClear();
+    expect(frame().shown).toBe(true);
+    return { asked: asked.mock.calls.length, searched: searched.mock.calls.length, compared: compared.mock.calls.length, marked: marked.mock.calls.length };
+  };
+  // Asked twice: whether the mesh is ready, and as it is bound.
+  const still = { asked: 2, searched: 0, compared: 0, marked: 0 };
+  expect([work(), work()]).toEqual([still, still]);
+  for (const x of [-19, -18]) { at(walker, x); expect(work()).toEqual({ ...still, searched: 1 }); }
+  // In the other room it is asked once; a shape that draws with others joins that room's group instead.
+  at(walker, 20);
+  expect(work()).toMatchObject({ searched: 1, compared: name === "a shape that draws with others" ? 0 : 1, marked: 0 });
+  expect(work()).toEqual(still);
+  at(walker, 0);
+  work();
+  expect(programs()).toBe(withoutProbes);
+});
+
+it.each(["input.environmentSample", "input.waterReflection"])("holds one frame for a mesh with %s where it leaves a room for a place without any environment, and none where the Scene has one", async (type) => {
+  const { engine, scene, renderer, frame, walker, at } = await inLeftRoom((view) => box(view, asset(view, shows(type))));
+  const unshown = (places: number[]) => places.map((x) => { at(walker, x); let held = 0; while (!frame().shown) expect(held += 1).toBeLessThan(5); return held; });
+  expect(unshown([0, 0, -20, -20, 20])).toEqual([1, 0, 1, 0, 0]);
+  scene.environmentTexture = cubeTexture(engine, "sky");
+  await vi.waitFor(async () => { await renderer.prepare(); expect(frame().shown).toBe(true); });
+  expect(unshown([0, 0, -20, -20, 20])).toEqual([0, 0, 0, 0, 0]);
 });
 
 it("knows the Materials that draw with another program for another cube", async () => {
-  const { engine, scene } = rooms(), cube = (name: string) => {
-    const texture = new CubeTexture("", engine);
-    texture._texture = Object.assign(engine.createTexture(name, false, false, null), { isCube: true, isReady: true, _sphericalPolynomial: new SphericalPolynomial() });
-    return texture;
-  };
-  const sky = cube("sky"), probe = cube("probe");
+  const { engine, scene } = rooms(), sky = cubeTexture(engine, "sky"), probe = cubeTexture(engine, "probe");
   probe.boundingBoxSize = new Vector3(4, 3, 4);
   /** The program `material` draws a box with under each environment. */
   const programs = async (material: Material) => {
