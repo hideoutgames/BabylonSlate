@@ -600,7 +600,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     self: ScriptContext["self"] = null;
     deltaSeconds = 0;
     tickIndex = 0;
-    debugTrace: ScriptContext["debugTrace"] = null;
     commandArgs: ScriptContext["commandArgs"] = NO_ARGS;
     /** The instance whose variables the call reads: `self`, or an Animation Graph's component. */
     #store: NonNullable<ScriptExtras["variableStore"]> | EngineObject | null = null;
@@ -637,9 +636,6 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.self = self;
       this.deltaSeconds = deltaSeconds;
       this.tickIndex = tickIndex;
-      // The instance is `self`, except for an Animation Graph's scripts, which run on the actor
-      // while the graph's instance is its component (the variable store).
-      this.debugTrace = host.debugTraceFor(store);
       this.commandArgs = commandArgs;
       this.#store = store;
       if (store instanceof EngineObject) {
@@ -654,11 +650,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       this.#flowNamespace = flowNamespace;
     }
 
+    /**
+     * Read anew by a run that waited. The instance is `self`, except for an Animation Graph's scripts, which run on the
+     * actor while the graph's instance is its component (the variable store).
+     */
+    get debugTrace(): ScriptContext["debugTrace"] {
+      return this.#store === null ? null : host.debugTraceFor(this.#store);
+    }
+
     release(): void {
       this.self = null;
       this.deltaSeconds = 0;
       this.tickIndex = 0;
-      this.debugTrace = null;
       this.commandArgs = NO_ARGS;
       this.#store = null;
       this.#directGetVars = null;

@@ -12,6 +12,7 @@ import {
   beginEntry,
   emitBody,
   entryDeclarations,
+  probeLookups,
   type BodyLine,
   type CodegenState,
   type HoistChunk,
@@ -120,16 +121,12 @@ export function compileEntry(
     },
     declLines: [
       ...(s.usesLoopGuard ? ["  const __lg = ctx.loopGuard;"] : []),
-      ...(s.traceExecution
-        ? [`  const __dbg = ctx.debugTrace === null ? null : ctx.debugTrace.graph(${JSON.stringify(s.options.assetGuid)}, ${JSON.stringify(s.graph.id)});`]
-        : []),
-      ...(s.checkBreakpoints
-        ? [`  const __bp = ctx.breakpoints === null ? null : ctx.breakpoints.graph(${JSON.stringify(s.options.assetGuid)}, ${JSON.stringify(s.graph.id)});`]
-        : []),
+      // `var` in a run that waits, which assigns them again; `let` would name them as values its frame holds.
+      ...probeLookups(s).map(({ name, value }) => `  ${s.isAsync ? "var" : "const"} ${name} = ${value};`),
       ...s.outputDecls.values(),
       ...closures,
     ],
-    bodyLines: s.body.filter((line) => line.text !== "" || runs.has(line)),
+    bodyLines: s.body.filter((line) => (line.text !== "" || runs.has(line)) && (!line.relookup || s.isAsync)),
     runs,
     chains: s.outputDecls.has(ENTRY_CHAINS),
   };
