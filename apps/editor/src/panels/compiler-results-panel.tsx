@@ -135,16 +135,16 @@ function useDiagnosticLocations(
     const owner = ownerOf(d);
     if (owner) {
       const kind = owner.ref.kind;
-      return diagnosticLocationLabel(owner.ref.label, locationContent(kind, owner.content), kind === "behaviour-tree" ? "BehaviourTree" : kind, d);
+      return diagnosticLocationLabel(owner.ref.label, locationContent(kind, owner.content), kind === "behaviour-tree" ? "BehaviourTree" : kind, d, sources?.classTitle);
     }
     const ref = diagnosticAssetRef(d);
     const asset = ref ? loaded.get(ref) : undefined;
     if (asset) {
       const kind = documentKindForAssetType(asset.type) ?? "";
-      return diagnosticLocationLabel(asset.name, locationContent(kind, asset.content), asset.type, d);
+      return diagnosticLocationLabel(asset.name, locationContent(kind, asset.content), asset.type, d, sources?.classTitle);
     }
     return diagnosticLocationLabel(ref ? assetName(ref) : undefined, null, "", d);
-  }, [assetName, loaded, ownerOf]);
+  }, [assetName, loaded, ownerOf, sources]);
   return useMemo(() => ({ locationOf, contentOf }), [contentOf, locationOf]);
 }
 

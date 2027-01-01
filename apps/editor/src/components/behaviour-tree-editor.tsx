@@ -206,8 +206,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   const breakpointLabel = useCallback((nodeId: string) => ({
     className: treeName,
     graphName: "Behaviour Tree",
-    nodeTitle: sessionReportNodeTitle("BehaviourTree", latest.current.doc, nodeId) ?? nodeId,
-  }), [treeName]);
+    nodeTitle: sessionReportNodeTitle("BehaviourTree", latest.current.doc, nodeId, classTitle) ?? nodeId,
+  }), [classTitle, treeName]);
   const { edit: editBreakpoint, dialog: breakpointSettingsDialog } = useBreakpointSettingsEditor(breakpointStore);
   const breakpoints = useMemo(
     () => breakpointStore && treeGuid
@@ -631,11 +631,11 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
 /** Tapping a row focuses its node; a double-tap or **Open** also brings the graph window forward. */
 export function BehaviourTreeCompilerResultsPanel(props: IDockviewPanelProps) {
   const twoLineRowHeight = useTwoLineRowHeight();
-  const { diagnostics, doc, treeName, documentId } = useBehaviourTreeDocument();
+  const { diagnostics, doc, treeName, classTitle, documentId } = useBehaviourTreeDocument();
   const { focusNode } = useBehaviourTreeEditingActions();
   // The tree, then the node as the canvas titles it; a node the tree no longer has leaves the tree alone.
   const locationOf = (row: (typeof diagnostics)[number]) =>
-    diagnosticLocation(treeName, row.nodeId ? sessionReportNodeTitle("BehaviourTree", doc, row.nodeId) : undefined);
+    diagnosticLocation(treeName, row.nodeId ? sessionReportNodeTitle("BehaviourTree", doc, row.nodeId, classTitle) : undefined);
   const detailsOf = (row: (typeof diagnostics)[number]) =>
     diagnosticRowDetails({ severity: row.severity, code: row.code, message: row.message, location: locationOf(row) });
   const revealGraph = useRevealResultWindow(props, primaryDockPanel("behaviour-tree"));

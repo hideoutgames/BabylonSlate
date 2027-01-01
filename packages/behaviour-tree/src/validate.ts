@@ -4,13 +4,25 @@ import type { BehaviourTreeDocument, BlackboardKey, BtNode } from "./types";
 import { propertyFieldsForClassId, titleForBtClassId } from "./catalog";
 import { builtinClassId } from "./builtins";
 
+/** The project's and the engine's Classes, as the checks of a tree's custom nodes, decorators and services ask for them. */
+export interface BehaviourTreeClasses {
+  has(classId: string): boolean;
+  /** What the editor shows a node, decorator or service of the Class by. */
+  title(classId: string): string;
+  /**
+   * For a Class that is not based on `base`: its name and folder, and those of the Class called `classId` that is, which
+   * a tree that holds a name in place of an id means. Null for one that is based on it.
+   */
+  misplaced(classId: string, base: "BTTask" | "BTDecorator" | "BTService"): { name: string; meant?: string } | null;
+}
+
 export type BehaviourTreeValidateContext = Pick<TypeContext, "assetGuid"> & {
   /** The tree's document id, so rows group under its tab; default `tree`. */
   graphId?: string;
   blackboardKeys?: readonly string[];
   blackboardKeyEntries?: readonly BlackboardKey[];
-  /** Whether the project or the engine has a Class, for custom nodes, decorators and services; without it, none is checked. */
-  hasClass?: (classId: string) => boolean;
+  /** Without them, no custom Class is checked, and each is titled by its id. */
+  classes?: BehaviourTreeClasses;
 };
 
 function byId(doc: BehaviourTreeDocument): Map<string, BtNode> {
@@ -49,13 +61,9 @@ function referencedKeys(node: BtNode): string[] {
   return [...new Set(keys)];
 }
 
-/** A node as the editor titles it: `Sequence`, `Set Blackboard`. */
-function nodeTitle(node: BtNode | undefined, id: string): string {
-  return node ? titleForBtClassId(node.classId) : `"${id}"`;
-}
 
 /** Each Blackboard key field left empty on the node, its decorators and its services, with what that makes of it. */
-function missingKeyRows(node: BtNode): Array<{ title: string; label: string; effect: string }> {
+function missingKeyRows(node: BtNode, titleOf: (classId: string) => string): Array<{ title: string; label: string; effect: string }> {
   const rows: Array<{ title: string; label: string; effect: string }> = [];
   const check = (classId: string, properties: Record<string, unknown>, suffix: string) => {
     const effect = suffix === " (decorator)"
@@ -65,7 +73,7 @@ function missingKeyRows(node: BtNode): Array<{ title: string; label: string; eff
       if (field.kind !== "blackboardKey") continue;
       const value = properties[field.key];
       if (typeof value === "string" && value.trim() !== "") continue;
-      rows.push({ title: `${titleForBtClassId(classId)}${suffix}`, label: field.label, effect });
+      rows.push({ title: `${titleOf(classId)}${suffix}`, label: field.label, effect });
     }
   };
   check(node.classId, node.properties, "");
@@ -81,14 +89,20 @@ function missingAssetRows(node: BtNode): string[] {
     .map((field) => field.label);
 }
 
-/** The node's own Class, its decorators' and its services' that the project no longer has, as the editor titles them. */
-function missingClassRows(node: BtNode, hasClass: (classId: string) => boolean): string[] {
-  const gone = (classId: string) => !isBuiltinBehaviourTreeClassId(classId) && !hasClass(classId);
+/** What is wrong with the custom Classes of the node, its decorators and its services: gone, or none of their kind. */
+function classProblems(node: BtNode, classes: BehaviourTreeClasses): string[] {
   return [
-    ...(node.kind === "task" && gone(node.classId) ? [titleForBtClassId(node.classId)] : []),
-    ...node.decorators.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (decorator)`),
-    ...node.services.filter((row) => gone(row.classId)).map((row) => `${titleForBtClassId(row.classId)} (service)`),
-  ];
+    ...(node.kind === "task" ? [{ classId: node.classId, base: "BTTask" as const, suffix: "" }] : []),
+    ...node.decorators.map(({ classId }) => ({ classId, base: "BTDecorator" as const, suffix: " (decorator)" })),
+    ...node.services.map(({ classId }) => ({ classId, base: "BTService" as const, suffix: " (service)" })),
+  ].flatMap(({ classId, base, suffix }) => {
+    if (isBuiltinBehaviourTreeClassId(classId)) return [];
+    const title = `${classes.title(classId)}${suffix}`;
+    if (!classes.has(classId)) return [`The Class of ${title} is no longer in the project. Delete it from the tree, or choose another Class.`];
+    const misplaced = classes.misplaced(classId, base);
+    if (!misplaced) return [];
+    return [`The Class of ${title} is ${misplaced.name}, which is not based on ${base}. ${misplaced.meant ? `Choose ${misplaced.meant} instead.` : "Delete it from the tree, or choose another Class."}`];
+  });
 }
 
 export function validateBehaviourTree(
@@ -98,6 +112,9 @@ export function validateBehaviourTree(
   const out: Diagnostic[] = [];
   const nodes = byId(doc);
   const graphId = ctx.graphId ?? "tree";
+  const titleOf = ctx.classes?.title ?? titleForBtClassId;
+  /** A node as the editor titles it: `Sequence`, `Set Blackboard`. */
+  const nodeTitle = (node: BtNode | undefined, id: string) => node ? titleOf(node.classId) : `"${id}"`;
 
   if (!nodes.has(doc.rootId)) {
     out.push(
@@ -191,7 +208,7 @@ export function validateBehaviourTree(
         );
       }
     }
-    for (const row of missingKeyRows(node)) {
+    for (const row of missingKeyRows(node, titleOf)) {
       out.push(diagnostic({
         severity: "warning",
         code: "bt.missing_key",
@@ -215,16 +232,16 @@ export function validateBehaviourTree(
     if (customComposite) {
       out.push(diagnostic({
         code: "bt.missing_class",
-        message: `${titleForBtClassId(node.classId)} is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class.`,
+        message: `${titleOf(node.classId)} is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class.`,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,
       }));
     }
-    for (const title of ctx.hasClass ? missingClassRows(node, ctx.hasClass) : []) {
+    for (const message of ctx.classes ? classProblems(node, ctx.classes) : []) {
       out.push(diagnostic({
         code: "bt.missing_class",
-        message: `The Class of ${title} is no longer in the project. Delete it from the tree, or choose another Class.`,
+        message,
         assetGuid: ctx.assetGuid,
         graphId,
         nodeId: node.id,
