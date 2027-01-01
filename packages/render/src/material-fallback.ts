@@ -3,7 +3,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import type { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocumentCached, materialPinDefaultPropertyKey,
   type MaterialDocument, type MaterialDomain, type MaterialGraphNode } from "@haptic/shader-graph";
-import { compileMaterialPlan, materialCompileFailed } from "./material-compiler";
+import { compileMaterialPlan, copyCompiledMaterial, materialCompileFailed, type CompiledMaterial } from "./material-compiler";
 
 /** Checker cells along each UV axis: every engine primitive's face, sprite and element shows the whole pattern. */
 const CELLS_PER_UV = 8;
@@ -58,7 +58,7 @@ export function isMaterialFallback(material: Material | null | undefined): boole
  */
 export function createMaterialFallback(
   scene: Scene, domain: MaterialDomain, options: { unlit?: boolean; particlePreview?: boolean },
-): { material: NodeMaterial; dispose: () => void } | null {
+): CompiledMaterial | null {
   if (domain === "postProcess") return null;
   // A landscape's chunks draw a Surface Material with UVs of their own.
   const lowered = lowerMaterialDocumentCached(fallbackDocument(domain === "landscape" ? "surface" : domain), {}, options.unlit === true);
@@ -67,4 +67,11 @@ export function createMaterialFallback(
   if (materialCompileFailed(compiled)) return null;
   fallbacks.add(compiled.material);
   return compiled;
+}
+
+/** Another Material that draws the checkerboard `shared`, its graph and program included: what it takes is a Material's own state. */
+export function copyMaterialFallback(shared: CompiledMaterial): CompiledMaterial | null {
+  const copy = copyCompiledMaterial(shared, { name: shared.material.name });
+  if (copy) fallbacks.add(copy.material);
+  return copy;
 }

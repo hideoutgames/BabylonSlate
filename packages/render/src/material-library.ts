@@ -32,7 +32,7 @@ import { acceptsUserInterfaceMaterial, restoreUserInterfaceFallback } from "./us
 import { rebindWaterMeshMaterial } from "./water-mesh";
 import { markSceneReadinessDirty, onSceneReceiversChanged } from "./scene-readiness-signal";
 import { shaderErrorRows } from "./material-glsl-diagnostics";
-import { createMaterialFallback } from "./material-fallback";
+import { copyMaterialFallback, createMaterialFallback } from "./material-fallback";
 import { forgetMaterialProgramFailure, materialDoesNotCompile, noteMaterialProgramFailure } from "./material-failures";
 import {
   compileMaterialPlan,
@@ -230,6 +230,9 @@ interface QualitySource {
   written: Map<string, MaterialParameterValue>;
 }
 
+/** A checkerboard, and the Material it draws instead of. */
+interface Fallback { assetGuid: string; unlit: boolean; instanceKey: string | undefined; compiled: CompiledMaterial }
+
 /** A Material whose build failed at one quality level. */
 interface FailedLevel { assetGuid: string; instanceKey: string | undefined; quality: QualitySource }
 
@@ -281,8 +284,11 @@ export class MaterialLibrary {
    * program, so it is tried again there (`refreshQuality`). Ends with the key's next good build or its release.
    */
   private readonly failedLevels = new WeakMap<Scene, Map<string, FailedLevel>>();
-  /** The checkerboards that draw instead of failed Materials, by asset and shading variant, kept until the Scene goes. */
-  private readonly fallbacks = new WeakMap<Scene, Map<string, { material: NodeMaterial; dispose: () => void }>>();
+  /**
+   * The checkerboards that draw instead of failed Materials, by `fallbackKey`: one for each asset and shading variant,
+   * kept until the Scene goes, and one for each private copy of it, which goes with the copy.
+   */
+  private readonly fallbacks = new WeakMap<Scene, Map<string, Fallback>>();
   /**
    * The graphs that further copies may draw, by asset, shading variant and generation. One that failed or that
    * `markDirty` dropped stays with the copies drawing it (`liveGraphs`) and serves no new one.
@@ -328,25 +334,31 @@ export class MaterialLibrary {
 
   /**
    * What draws instead of the Material `assetGuid` of `domain` while it does not compile (`createMaterialFallback`), or
-   * null for a Post-Process Material. One per asset, so the Material's next good generation finds its meshes again.
+   * null for a Post-Process Material. One for the asset and one for each private copy (`instanceKey`), so the next good
+   * generation of each finds its own meshes again. Particle systems lease theirs and share the asset's.
    */
   fallbackFor(scene: Scene, assetGuid: string, domain: MaterialDomain, options?: MaterialAcquireOptions): NodeMaterial | null {
     if (scene.isDisposed) return null;
     this.entriesFor(scene);
     const fallbacks = this.fallbacks.get(scene)!;
     const unlit = options?.unlit === true;
-    const key = JSON.stringify([assetGuid, unlit, domain]);
-    const known = fallbacks.get(key);
-    if (known && !isDisposedNodeMaterial(known.material, scene)) return known.material;
-    const created = createMaterialFallback(scene, domain, { unlit, particlePreview: this.options.particlePreview });
-    if (created) fallbacks.set(key, created);
-    return created?.material ?? null;
+    const of = (instanceKey: string | undefined, create: () => CompiledMaterial | null): CompiledMaterial | null => {
+      const key = JSON.stringify([assetGuid, unlit, instanceKey ?? null, domain]);
+      const known = fallbacks.get(key);
+      if (known && !isDisposedNodeMaterial(known.compiled.material, scene)) return known.compiled;
+      const compiled = create();
+      if (compiled) fallbacks.set(key, { assetGuid, unlit, instanceKey, compiled });
+      return compiled;
+    };
+    const create = () => createMaterialFallback(scene, domain, { unlit, particlePreview: this.options.particlePreview });
+    const shared = of(undefined, create), instanceKey = domain === "particle" ? undefined : options?.instanceKey;
+    return (shared && instanceKey !== undefined ? of(instanceKey, () => copyMaterialFallback(shared) ?? create()) : shared)?.material ?? null;
   }
 
-  /** The checkerboards `assetGuid` drew with in `scene`, whatever its Domain was. */
-  private fallbacksOf(scene: Scene, assetGuid: string, unlit: boolean): Material[] {
-    const prefix = JSON.stringify([assetGuid, unlit]).replace(/]$/, ",");
-    return [...this.fallbacks.get(scene) ?? []].flatMap(([key, { material }]) => key.startsWith(prefix) ? [material] : []);
+  /** The checkerboards the Material of one key drew with in `scene`, whatever its Domain was. */
+  private fallbacksOf(scene: Scene, assetGuid: string, unlit: boolean, instanceKey: string | undefined): Material[] {
+    return [...this.fallbacks.get(scene)?.values() ?? []].flatMap((fallback) =>
+      fallback.assetGuid === assetGuid && fallback.unlit === unlit && fallback.instanceKey === instanceKey ? [fallback.compiled.material] : []);
   }
 
   /**
@@ -360,16 +372,15 @@ export class MaterialLibrary {
     const failures = this.failures.get(scene)!;
     const reported = failures.get(failureKey)?.hash === hash;
     failures.set(failureKey, { hash, diagnostics });
-    const fallback = domain === "particle" ? null : this.fallbackFor(scene, assetGuid, domain, options);
-    if (fallback) {
-      let drew = false;
-      for (const entry of [this.pending.get(scene)!.get(key), this.scenes.get(scene)!.get(key)]) {
-        if (!entry || isRetired(entry, scene)) continue;
+    const drew = [this.pending.get(scene)!.get(key), this.scenes.get(scene)!.get(key)].filter((entry) => entry && !isRetired(entry, scene)) as CacheEntry[];
+    // A private copy that drew nothing gets its own checkerboard once something asks for it.
+    const fallback = domain === "particle" ? null : this.fallbackFor(scene, assetGuid, domain, drew.length ? options : { ...options, instanceKey: undefined });
+    if (fallback && drew.length) {
+      for (const entry of drew) {
         rebindMaterial(scene, entry.material, fallback);
         entry.dispose();
-        drew = true;
       }
-      if (drew) markSceneReadinessDirty(scene, "materialLibrary");
+      markSceneReadinessDirty(scene, "materialLibrary");
     }
     if (reported) return fallback !== null;
     if (this.options.onMaterialFailure) this.options.onMaterialFailure(assetGuid, diagnostics);
@@ -653,7 +664,7 @@ export class MaterialLibrary {
       if (diagnostics.length) return diagnostics;
       const parameters = await prepareParameters();
       if (parameters.length) return parameters;
-      const replaced = this.fallbacksOf(scene, assetGuid, unlit);
+      const replaced = this.fallbacksOf(scene, assetGuid, unlit, options?.instanceKey);
       const uses = (material: Material | null): boolean => material === compiled.material ||
         (material !== null && replaced.includes(material)) ||
         (existing !== undefined && material === existing.material) ||
@@ -830,7 +841,7 @@ export class MaterialLibrary {
         existing.dispose();
       }
       // The Material compiles again: its meshes leave the checkerboard.
-      for (const fallback of this.fallbacksOf(scene, assetGuid, unlit)) rebindMaterial(scene, fallback, candidate.material);
+      for (const fallback of this.fallbacksOf(scene, assetGuid, unlit, options?.instanceKey)) rebindMaterial(scene, fallback, candidate.material);
       // Its water meshes hold the warmed water variant themselves now.
       releaseWarmedWater();
       entries.set(key, candidate);
@@ -931,7 +942,8 @@ export class MaterialLibrary {
     this.receiverSubscriptions.get(scene)?.();
     this.receiverSubscriptions.delete(scene);
     for (const entry of entries.values()) entry.dispose();
-    for (const fallback of this.fallbacks.get(scene)!.values()) fallback.dispose();
+    // The copies of a checkerboard before the one they draw.
+    for (const { compiled } of [...this.fallbacks.get(scene)!.values()].reverse()) compiled.dispose();
     const pending = this.pending.get(scene);
     if (pending) { for (const entry of pending.values()) entry.dispose(); pending.clear(); }
     entries.clear();
@@ -1023,6 +1035,12 @@ export class MaterialLibrary {
       }
       const failed = this.failedLevels.get(scene)!;
       for (const [key, level] of failed) if (level.instanceKey === instanceKey && (assetGuid === undefined || level.assetGuid === assetGuid)) failed.delete(key);
+      const fallbacks = this.fallbacks.get(scene)!;
+      for (const [key, fallback] of fallbacks) {
+        if (fallback.instanceKey !== instanceKey || (assetGuid !== undefined && fallback.assetGuid !== assetGuid)) continue;
+        fallback.compiled.dispose();
+        fallbacks.delete(key);
+      }
     }
   }
 
