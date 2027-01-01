@@ -1,5 +1,7 @@
 # The five small removals
 
+**New head of `agent/export-size-small-s15s`: `85385fd838`.** The review's two points are done: `e1c7c33cc9` (F1: after the lights' table has failed once, a later request holds no frame; the same exported game drew 0 of 30 frames before and more than 20 of 30 now, and the light appears once a later request succeeds; the message names the file and is logged once) and `85385fd838` (F2: the light's page and the web hosting page). Checks there: 484 unit tests in 17 files, 316 tooling tests, 3 browser tests of `e2e/area-light-table.spec.ts`, types of render, player and editor, the docs build and public hygiene, all passed.
+
 Branch `agent/export-size-small-s15s`, cut from `main` (`6f16bc89bb`). Head: `2bab19457e`. **The player's JavaScript is 109,114 bytes smaller: 3,133,472 before, 3,024,358 now**, counted as Verify counts it.
 
 | Commit | Point | Saves about | What changes |
