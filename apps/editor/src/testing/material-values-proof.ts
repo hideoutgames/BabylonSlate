@@ -38,6 +38,8 @@ export interface MaterialValueCase {
   roll?: number;
   /** A Decal Material's value, on a black plane: `mesh` places the decal's box, 40 wide, whose up faces the camera. */
   decal?: boolean;
+  /** How far that plane is turned about up (radians). */
+  slope?: number;
   /** The value moves the plane by 0 as well, so World Position Offset reads the node too. */
   offset?: boolean;
 }
@@ -60,7 +62,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, offset } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, slope = 0, offset } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
@@ -102,7 +104,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       component.position.fromArray(position).addInPlace(place);
       if (decal) {
         component.position.copyFrom(place);
-        component.rotation.setAll(0);
+        component.rotation.set(0, slope, 0);
         component.scaling.setAll(1);
         setDecalMaterialSource(scene, { resolve: () => compiled.material });
         const turned = Quaternion.RotationAxis(Vector3.Right(), -Math.PI / 2).multiply(Quaternion.FromEulerAngles(rotation[0], rotation[1], rotation[2]));

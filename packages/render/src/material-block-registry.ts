@@ -5,7 +5,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
-import { createSpaceTransform } from "./space-transform-blocks";
+import { createBumpOffset, createSpaceTransform, type SpaceSources } from "./space-transform-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -1556,15 +1556,26 @@ function meshAxes(plumbing: MaterialPlumbing): { axes: MeshAxesBlock; blocks: No
   plumbing.localNormal.connectTo(axes.normal);
   return { axes, blocks: [axes] };
 }
+/** What the surface, its component and the camera are to a node that goes between spaces. */
+function spaceSources(plumbing: MaterialPlumbing): SpaceSources & Pick<MaterialPlumbing, "viewDirection"> {
+  const { decal } = plumbing;
+  return { ...plumbing, view: plumbing.view ?? plumbing.sceneView ?? decal?.viewMatrix, decal: decal && { tangent: decal.tangent } };
+}
+function componentRows(plumbing: MaterialPlumbing) {
+  if (plumbing.decal) return { rows: plumbing.decal.rows, blocks: [] };
+  const { axes, blocks } = meshAxes(plumbing);
+  return { rows: axes.rows, blocks };
+}
 for (const type of [VECTOR_TRANSFORM_TYPE, POSITION_TRANSFORM_TYPE]) {
   ADAPTERS[type] = ({ name, operation, plumbing }) => {
-    const { decal } = plumbing;
-    const { block, blocks } = createSpaceTransform(name, { type, properties: operation.properties },
-      { ...plumbing, view: plumbing.view ?? plumbing.sceneView ?? decal?.viewMatrix, decal: decal && { tangent: decal.tangent } },
-      () => decal ? { rows: decal.rows, blocks: [] } : (({ axes, blocks }) => ({ rows: axes.rows, blocks }))(meshAxes(plumbing)));
+    const { block, blocks } = createSpaceTransform(name, { type, properties: operation.properties }, spaceSources(plumbing), () => componentRows(plumbing));
     return { blocks, inputs: { value: block.getInputByName("value")! }, outputs: { out: block.output } };
   };
 }
+ADAPTERS["texture.bumpOffset"] = ({ name, plumbing }) => {
+  const { block, blocks } = createBumpOffset(name, spaceSources(plumbing), () => componentRows(plumbing));
+  return { blocks, inputs: Object.fromEntries(["uv", "height", "heightRatio", "referencePlane"].map((pin) => [pin, block.getInputByName(pin)!])), outputs: { out: block.output } };
+};
 for (const [type, pin, output] of [["input.vertexPosition", "position", "localPosition"], ["input.vertexNormal", "normal", "localNormal"],
   ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"]] as const) {
   ADAPTERS[type] = ({ plumbing }) => {

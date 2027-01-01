@@ -75,6 +75,22 @@ const TRANSFORMS: Row[] = [
   ["World to View on a Decal", transform("Vector", "world", "view", [1, 0, 0], [-1, 1], { decal: true, roll: turned }), [across, -down, 0]],
   ["World place to Local on a Decal", transform("Position", "world", "local", [10, 9, 0], [-8, 8], { decal: true, mesh: { position: [4, 5, 0] } }), [6, 0, 4]],
 ];
+/** Bump Offset at UV (0.2, 0.3) over the plane turned away from the camera, whose UV the view then slants across. */
+const bumped = (pins: Record<string, number[]>, options: Options): MaterialValueCase => ({ ...one("texture.bumpOffset", { uv: [0.2, 0.3], ...pins }, [0, 1]), ...options });
+const high = { height: [1], heightRatio: [0.5] }, half = Math.sin(turned) * 0.25;
+const BUMPS: Row[] = [
+  // From the front nothing moves. Turned by 30 degrees, half the sine of it crosses the surface for each unit of height over the Reference Plane.
+  ["Bump Offset seen from the front", bumped(high, {}), [0.2, 0.3]],
+  ["Bump Offset along U", bumped(high, { mesh: { rotation: [0, turned, 0] } }), [0.2 + half, 0.3]],
+  ["Bump Offset along V, which grows upward on this plane", bumped(high, { mesh: { rotation: [turned, 0, 0] } }), [0.2, 0.3 - half]],
+  ["Bump Offset by stored tangents", bumped(high, { tangents: true, mesh: { rotation: [turned, 0, 0] } }), [0.2, 0.3 - half]],
+  ["Bump Offset on a mirrored mesh", bumped(high, { mesh: { rotation: [0, turned, 0], scale: [-1, 1, 1] } }), [0.2 - half, 0.3]],
+  ["Bump Offset on a stretched instance", bumped(high, { instance: true, mesh: { rotation: [0, turned, 0], scale: [3, 1, 2] } }), [0.2 + half, 0.3]],
+  ["Bump Offset under the Reference Plane", bumped({ height: [0], heightRatio: [0.5] }, { mesh: { rotation: [0, turned, 0] } }), [0.2 - half, 0.3]],
+  ["Bump Offset with its Reference Plane at the top", bumped({ ...high, referencePlane: [1] }, { mesh: { rotation: [0, turned, 0] } }), [0.2, 0.3]],
+  ["Bump Offset as it starts", bumped({}, { mesh: { rotation: [0, turned, 0] } }), [0.2, 0.3]],
+  ["Bump Offset on a Decal over a slope", bumped(high, { decal: true, slope: turned }), [0.2 + half, 0.3]],
+];
 /** A kilometre out, where the eye is the origin of what is drawn. */
 const FAR: [number, number, number] = [100_000, 0, 100_000];
 const FAR_TRANSFORMS: Row[] = [
@@ -157,4 +173,5 @@ async function check(page: Page, rows: readonly Row[], at?: [number, number, num
 
 test("the maths, blend, color and object nodes give the values their pages say", ({ page }) => check(page, ROWS));
 test("Vector Transform and Position Transform lead from space to space on every kind of mesh and on Decals", ({ page }) => check(page, TRANSFORMS));
+test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Vector Transform and Position Transform do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

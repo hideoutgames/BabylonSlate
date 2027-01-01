@@ -105,6 +105,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "noise.voronoi": 3,
   "noise.worley": 3,
   "texture.flipbook": 3,
+  "texture.bumpOffset": 3,
   "texture.triplanar": 3,
   "texture.sampleLod": 3,
   "color.desaturate": 3,

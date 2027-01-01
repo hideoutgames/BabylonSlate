@@ -18,7 +18,7 @@ const UNREAL_NAMES: Record<string, string> = {
   CameraPositionWS: "input.cameraPosition", CameraVectorWS: "input.viewDirection", CameraVector: "input.viewDirection", ReflectionVectorWS: "input.reflectionVector",
   ObjectPositionWS: "input.objectPosition", ActorPositionWS: "input.objectPosition", ObjectOrientation: "input.objectOrientation", ObjectScale: "input.objectScale",
   TwoSidedSign: "input.twoSidedSign", ScreenPosition: "input.screenUv", ViewSize: "input.screenSize", PixelDepth: "input.pixelDepth", SceneDepth: "input.sceneDepth",
-  VertexColor: "input.vertexColor", DepthFade: "input.depthFade", Panner: "texture.panner", Rotator: "texture.rotator", FlipBook: "texture.flipbook",
+  VertexColor: "input.vertexColor", DepthFade: "input.depthFade", Panner: "texture.panner", Rotator: "texture.rotator", FlipBook: "texture.flipbook", BumpOffset: "texture.bumpOffset", "Parallax Mapping": "texture.bumpOffset",
   WorldAlignedTexture: "texture.triplanar", Fresnel: "shading.fresnel", BlendAngleCorrectedNormals: "shading.normalBlend", Desaturation: "color.desaturate",
   HueShift: "color.hueShift", BlackBody: "color.blackBody", CheapContrast: "color.contrast", CheapContrast_RGB: "color.contrast", Noise: "noise.perlin",
   DDX: "derivative.ddx", DDY: "derivative.ddy", Custom: "custom.glsl", MaterialFunctionCall: "function.call",

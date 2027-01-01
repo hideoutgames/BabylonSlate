@@ -91,12 +91,8 @@ export function createSpaceTransform(
 ): { block: FormulaBlock; blocks: NodeMaterialBlock[] } {
   const { source, destination } = spaceTransform(node), places = node.type !== VECTOR_TRANSFORM_TYPE;
   const blocks: NodeMaterialBlock[] = [], wired: Array<[pin: string, type: Types, point: NodeMaterialConnectionPoint]> = [];
-  const need = (point: NodeMaterialConnectionPoint | undefined): NodeMaterialConnectionPoint => {
-    if (!point) throw new Error(`This Material has no ${source === "view" || destination === "view" ? "camera" : "surface"} to transform by`);
-    return point;
-  };
   const used = source === destination ? new Set<MaterialSpace>() : new Set([source, destination]);
-  if (used.has("tangent")) for (const [index, point] of tangentFrame(name, sources, componentRows, blocks, need).entries()) wired.push([`t${index}`, Types.Vector3, point]);
+  if (used.has("tangent")) for (const [index, point] of tangentFrame(name, sources, componentRows, blocks).entries()) wired.push([`t${index}`, Types.Vector3, point]);
   if (used.has("local")) {
     const component = componentRows();
     blocks.push(...component.blocks);
@@ -112,6 +108,23 @@ export function createSpaceTransform(
       return source === destination ? at.value! : (places ? placeTo : vectorTo)[destination]((places ? placeFrom : vectorFrom)[source](at.value!, at), at);
     }, used.has("local") && destination === "local" ? INTO_AXES : undefined);
   for (const [pin, , point] of wired) point.connectTo(block.getInputByName(pin)!);
+  return { block, blocks: [...blocks, block] };
+}
+
+/**
+ * Bump Offset: the UV moved by how far the view slants across the surface, times the height over the Reference Plane.
+ * Not divided by how steeply the view falls, so the shift stays bounded at a grazing angle, as Unreal's does.
+ */
+export function createBumpOffset(
+  name: string, sources: SpaceSources & { viewDirection?: NodeMaterialConnectionPoint }, componentRows: () => { rows: readonly NodeMaterialConnectionPoint[] },
+): { block: FormulaBlock; blocks: NodeMaterialBlock[] } {
+  const blocks: NodeMaterialBlock[] = [], [u, top] = tangentFrame(name, sources, componentRows, blocks);
+  const block = new FormulaBlock(name, { uv: Types.Vector2, height: Types.Float, heightRatio: Types.Float, referencePlane: Types.Float, view: Types.Vector3, u: Types.Vector3, top: Types.Vector3 }, Types.Vector2,
+    // V grows away from the image's top.
+    (uv, height, ratio, plane, view, along, up) => `${uv} + vec2(dot(${view}, ${along}), -dot(${view}, ${up})) * (${ratio} * (${height} - ${plane}))`);
+  need(sources.viewDirection).connectTo(block.getInputByName("view")!);
+  u!.connectTo(block.getInputByName("u")!);
+  top!.connectTo(block.getInputByName("top")!);
   return { block, blocks: [...blocks, block] };
 }
 
@@ -145,9 +158,14 @@ const placeTo: Record<MaterialSpace, (v: string, at: Names) => string> = {
   view: (v, at) => `(${at.view} * vec4(${v}, 1.0)).xyz`,
 };
 
+function need(point: NodeMaterialConnectionPoint | undefined): NodeMaterialConnectionPoint {
+  if (!point) throw new Error("This Material has no surface or camera to go by");
+  return point;
+}
+
+/** The axes of the surface's tangent space in the world: `TangentFrameBlock`'s, or a Decal's along its own X and Z. */
 function tangentFrame(
   name: string, sources: SpaceSources, componentRows: () => { rows: readonly NodeMaterialConnectionPoint[] }, blocks: NodeMaterialBlock[],
-  need: (point: NodeMaterialConnectionPoint | undefined) => NodeMaterialConnectionPoint,
 ): readonly NodeMaterialConnectionPoint[] {
   if (sources.decal) {
     // The image's top lies toward the decal's local Z.

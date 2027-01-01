@@ -184,6 +184,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Bump Offset](bump-offset.md) | Shifts UV coordinates by a height and the angle you look from, so a flat surface seems to have depth. |
 | [Flipbook](flipbook.md) | Returns the UV of one cell of a sprite sheet, for playing a sequence of frames from one texture. |
 | [Panner](panner.md) | Scrolls UV coordinates at a steady speed. |
 | [Rotator](rotator.md) | Rotates UV coordinates around a centre point. |
