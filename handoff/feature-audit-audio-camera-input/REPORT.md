@@ -1,6 +1,6 @@
 # Audit of audio, cameras and input at run time
 
-**State: all three parts are measured and their faults fixed. Still to come: the merge of `main`, the second leftover of the review (an emptied Actor Reference field is reported before the save succeeded), which needs code that is not on this branch yet, and the final checks.**
+**State: finished. All three parts are measured, their faults are fixed, `main` at `f78f036949` is merged in, and the complete checks passed at `563b663a25`.**
 
 Branch: `agent/feature-audit-audio-camera-input-s13b`. It had no commit of its own yet when the clean gameplay branch was ready, so I cut it anew from `agent/gameplay-decisions-clean-s13d`. Its own commits begin after that branch's head `8c2247a333`.
 
@@ -17,6 +17,7 @@ How I measured: a game runs in the editor's Play, in the browser, and code in it
 | `3ae7bc15bd` | A tap shorter than a tick ran **Started** with Value false or 0, so a menu that moves by the Value of Started missed it. A release and a new press in one tick ran **Released** with the new press's Value | Started gives the value that started it, Released the one at rest, in graphs and in Code | `started false` and `released true`, in the running game and in the test |
 | `df90ad4441` | **Last Held Seconds** was one tick short. A key held for 80 ms on a slow frame read 0 | It counts from Started to Released | 0.25 instead of 0.5. Nine older expectations held the short count and changed with it |
 | `8c88a21436` | Leftover of the review: the cases at 144 frames of a body that is moved and let go passed with a speed of 0 | They check the speed | With the speed taken away on purpose, the old test passed 16 of 48 cases, the new one none |
+| `563b663a25` | Second leftover of the review: a save that failed had already warned of what it would leave out, and the next good save then said nothing | It warns once the save is written | The failed save warned |
 | `0b14de7f43` | The Set Orthographic Size page named no limit | It says that a size below 10 sets 10, and that a script can go beyond the 5,000 the Inspector ends at | Page only |
 
 ## Ledger of audio
@@ -107,3 +108,21 @@ There are no mapping contexts and no priorities between inputs. Released at a pa
    - They stay buttons.
 
 The reviewer's point on Move to is answered already and is built on its own branch.
+
+## When this meets the branch of the five answers
+
+- A trial merge with `agent/gameplay-decisions-2-s14a` conflicts in one line of `.agents/reference/architecture/save-games.md`, on emptied Actor Reference fields. Both halves stay: a save reports what it left out once it is written (`onSaved`), and a load empties such a field and warns (`resolveDataReferences`).
+- The audio ledger's row on Change Scene tells how this branch behaves. With the first answer the volumes stay until the game ends.
+
+## Checks at `563b663a25`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 276 files, 4,029 passed, 31 skipped |
+| Input, core, nodes, compiler, object model, bridge, and the renderer's audio and Play | 310 files, 4,825 passed |
+| Editor (timelines, code, input), the Feature Test with its gate, player | 105 files, 1,730 passed, 1 skipped |
+| Tooling | 315 of 315 |
+| Browser: audio with its real output, input assets, input mode, mouse look, joystick, saves | 17 of 17 |
+| Types of eight packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
