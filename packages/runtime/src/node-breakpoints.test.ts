@@ -121,7 +121,7 @@ describe("node breakpoints", () => {
           edges: ["tick.execOut->logA.execIn", "logA.execOut->logB.execIn"],
         })],
         steps: [
-          [0, "tick", null, []],
+          [0, "tick", null, [["tick", "deltaSeconds", "out", "0.0167"]]],
           [0, "logA", "tick.execOut->logA.execIn", []],
           [0, "logB", "logA.execOut->logB.execIn", []],
         ],
@@ -277,6 +277,31 @@ describe("breakpoint conditions and hit counts", () => {
       await scenario.tick();
       expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "count" })]);
     } finally { scenario.stop(); }
+  });
+
+  it("stop when what an event hands its chain meets the condition, whether a node reads it or not", async () => {
+    const custom = compileClassScript({
+      registry,
+      classId: "Hero",
+      compile: { instrumentExecutionTrace: true },
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [graphNode(registry, "tick", "flow.event.tick"), log("logTick", "tick"), log("logDelta", "")],
+        edges: [wire("tick", "execOut", "logTick", "execIn"), wire("logTick", "execOut", "logDelta", "execIn"), wire("tick", "deltaSeconds", "logDelta", "message")],
+      },
+    });
+    for (const script of [counterScript(), custom]) for (const [op, stops] of [[">", 1], ["<", 0]] as const) {
+      const scenario = await startGraphScenario({
+        scripts: [script],
+        actors: heroes.slice(0, 1),
+        runtime: { breakpoints: [{ ...at("tick"), condition: { pinId: "deltaSeconds", direction: "out", op, value: 0 } }] },
+      });
+      try {
+        await scenario.tick();
+        expect(pauses(scenario.commands)).toEqual(stops ? [expect.objectContaining({ nodeId: "tick", entryNodeId: "tick" })] : []);
+      } finally { scenario.stop(); }
+    }
   });
 
   it("stop only on the Nth time the node runs, counting every object", async () => {

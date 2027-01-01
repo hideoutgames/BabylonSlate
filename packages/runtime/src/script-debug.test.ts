@@ -257,15 +257,25 @@ describe("runtime graph debugging", () => {
     runtime.tick();
     runtime.tick();
     const [first, second] = traces(mark);
-    // The event's Delta Seconds is reported when Execute Script reads it, so it belongs to that visit.
+    // The event reports its Delta Seconds as it runs, so the value belongs to its own visit, not to the node that reads it.
     const visits = [
-      [0, "tick", null, []],
-      [0, "js", "exec", [["tick", "deltaSeconds", "out", "0.0167"], ["js", "in_dt", "in", "0.0167"], ["js", "out_doubled", "out", "0.0333"]]],
+      [0, "tick", null, [["tick", "deltaSeconds", "out", "0.0167"]]],
+      [0, "js", "exec", [["js", "in_dt", "in", "0.0167"], ["js", "out_doubled", "out", "0.0333"]]],
     ];
     expect(first!.steps).toEqual(visits);
     // Unlike `values`, a tick's steps stand alone: unchanged values are sent again.
     expect(second!.steps).toEqual(visits);
     expect(second!.stepsTruncated).toBeUndefined();
+  });
+
+  it("reports an event's output that no node reads, so a watch on it has a value", async () => {
+    const graph: LogicGraph = { id: "event-graph", kind: "event", nodes: [node("tick", "flow.event.tick")], edges: [] };
+    const compiled = compileGraph(graph, { assetGuid: "Door.class", registry, instrumentExecutionTrace: true });
+    const { runtime, commands, traces } = await startSimulation(doors, [{ assetGuid: "Door.class", classId: "Door", parentClassId: "Actor", source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints }]);
+    runtime.applyDebugObserve(DOOR, "d1");
+    const mark = commands.length;
+    runtime.tick();
+    expect(traces(mark)[0]!.graphs[0]).toMatchObject({ nodes: ["tick"], values: [["tick", "deltaSeconds", "out", "0.0167"]] });
   });
 
   it("repeats a visit every tick but sends an unchanged value once", async () => {

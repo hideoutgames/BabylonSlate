@@ -1,10 +1,10 @@
 import type { GraphNode } from "./ir";
 import type { CompileAnchor } from "./compile-types";
-import type { CodegenContext, NodeDefinition } from "./node-registry";
+import { isPureNode, type CodegenContext, type NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
 import { deadReference, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
 import { accessLocation, cowShared, emitBody, pooledTypeDefault, traceProbe, type CodegenState } from "./compile-codegen-state";
-import { emptySubjectOutput, inputExpression, makeCtx, tracedRead, type NodeOutputs } from "./compile-expressions";
+import { emptySubjectOutput, ensurePure, inputExpression, makeCtx, tracedRead, type NodeOutputs } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
 export function emitExecProbes(s: CodegenState, nodeId: string): void {
@@ -102,6 +102,30 @@ export function emitStatementNode(
   }
   emitOutputProbe(s, node, ctx);
   return { ctx, condition };
+}
+
+/**
+ * An event, or a function's entry, hands its chain values that no statement of its own makes: it records each as it runs,
+ * whether a wire reads it or not, and checks it against a breakpoint on it. (A node that reads one records it there too.)
+ */
+export function emitEntryOutputProbe(s: CodegenState, node: GraphNode): void {
+  if ((!s.traceExecution && !s.checkBreakpoints) || !isPureNode(s.options.registry.get(node.typeId), node)) return;
+  ensurePure(s, node);
+  const id = JSON.stringify(node.id);
+  const writes = node.pins.flatMap((pin) => {
+    const expression = pin.kind === "data" && pin.direction === "out" ? s.exprCache.get(`${node.id}:${pin.id}`) : undefined;
+    if (expression === undefined) return [];
+    // The expression itself reports to a followed instance's trace.
+    return [s.checkBreakpoints
+      ? `{ const value = ${expression}; if (__bp !== null && __bp.has(${id})) __bp.write(${id}, ${JSON.stringify(pin.id)}, value); }`
+      : `${expression};`];
+  });
+  if (writes.length === 0) return;
+  const observed = [
+    ...s.traceExecution ? ["__dbg !== null"] : [],
+    ...s.checkBreakpoints ? [`(__bp !== null && __bp.has(${id}))`] : [],
+  ].join(" || ");
+  emitBody(s, `  if (${observed}) { ${writes.join(" ")} }`);
 }
 
 /** A container output that several wires read is marked shared once the node has written it. */
