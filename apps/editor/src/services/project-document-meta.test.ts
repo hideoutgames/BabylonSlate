@@ -22,14 +22,15 @@ describe("headerMetaForSave", () => {
     expect(headerMetaForSave("Scene", { actors: [] })).toBeUndefined();
   });
 
-  it("summarizes a Scene Layer's script members in the Class header shape, and only a Scene Layer's", () => {
+  it("summarizes the members of a Scene's and a Scene Layer's script in the Class header shape", () => {
     const script = { nodes: [], edges: [], members: [{ id: "score", kind: "variable" as const, name: "Score", typeId: "int" }] };
-    expect(headerMetaForSave("SceneLayer", { actors: [], script })?.script).toMatchObject({
-      functions: [],
-      variables: [{ id: "score", name: "Score", typeId: "int" }],
-    });
-    expect(headerMetaForSave("SceneLayer", { actors: [] })).toBeUndefined();
-    expect(headerMetaForSave("Scene", { actors: [], script })).toBeUndefined();
+    for (const type of ["Scene", "SceneLayer"]) {
+      expect(headerMetaForSave(type, { actors: [], script })?.script).toMatchObject({
+        functions: [],
+        variables: [{ id: "score", name: "Score", typeId: "int" }],
+      });
+      expect(headerMetaForSave(type, { actors: [] })).toBeUndefined();
+    }
   });
 
   it("lists the Custom Events Add Node placed without a member, so a closed Class or Scene Layer offers the events it has open", () => {

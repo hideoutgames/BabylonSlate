@@ -1,5 +1,6 @@
-import type { SerializedGraph } from "@haptic/core";
-import { sceneLayerAssetClassId } from "@haptic/object-model";
+import { normalizeEmbeddedScript, type SerializedGraph } from "@haptic/core";
+import { sceneAssetClassId, sceneLayerAssetClassId } from "@haptic/object-model";
+import { defaultNodeRegistry } from "../services/graph-hydration";
 import { EMBEDDED_SCRIPT_HEADER_META, embeddedScriptHeaderMeta } from "./embedded-script-header";
 import { classGraphFromHeaderPayload } from "./logic-graph-document";
 
@@ -41,7 +42,7 @@ function sceneLayerScriptMetas(
     const asset = byPath.get(doc.ref.path);
     if (!asset?.header.guid || !doc.content) continue;
     const classId = sceneLayerAssetClassId(asset.header.guid);
-    byClassId.set(classId, { name: asset.header.name, meta: embeddedScriptHeaderMeta(doc.content) ?? {} });
+    byClassId.set(classId, { name: asset.header.name, meta: embeddedScriptHeaderMeta(doc.content, { classId, registry: defaultNodeRegistry() }) ?? {} });
   }
   return byClassId;
 }
@@ -73,6 +74,24 @@ export function createSceneLayerScriptGraphsSelector(): (
     last = entries.length ? { graphs, names } : EMPTY;
     return last;
   };
+}
+
+/**
+ * The graphs of the scripts of every Scene and Scene Layer, keyed by the class each runs as, for a compile: an open tab's
+ * whole script, else the members its header lists, with what decides whether its functions wait. Play compiles what it has
+ * loaded, and a script it has not can still be what a call reaches.
+ */
+export function embeddedScriptGraphs(
+  assets: ReadonlyArray<Omit<ScriptHostAsset, "path"> & { path?: string }>,
+  openDocuments: ReadonlyArray<OpenDocument>,
+): Record<string, SerializedGraph> {
+  const open = new Map(openDocuments.filter((doc) => (doc.ref.kind === "scene" || doc.ref.kind === "scene-layer") && doc.content).map((doc) => [doc.ref.path, doc.content]));
+  return Object.fromEntries(assets.flatMap(({ path, header: { guid, type, payload } }) => {
+    if ((type !== "Scene" && type !== "SceneLayer") || !guid) return [];
+    const content = path === undefined ? undefined : open.get(path) as { script?: unknown } | undefined, meta = payload?.[EMBEDDED_SCRIPT_HEADER_META];
+    const graph = content ? normalizeEmbeddedScript(content.script) : meta && typeof meta === "object" ? classGraphFromHeaderPayload(meta as Record<string, unknown>) : undefined;
+    return graph ? [[type === "Scene" ? sceneAssetClassId(guid) : sceneLayerAssetClassId(guid), graph] as const] : [];
+  }));
 }
 
 /** Every Scene Layer asset's `SceneLayer:<guid>` class id, with or without a script: each one is a known class. */
