@@ -9,7 +9,7 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderEffectsSettings, normalizeShadowSettings } from "@haptic/core";
+import { normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
 import { compileMaterialPlan, setSceneRenderSettings } from "@haptic/render";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialBlendMode } from "@haptic/shader-graph";
@@ -26,10 +26,17 @@ export interface MaterialOverflowCase {
   blendMode?: MaterialBlendMode;
   /** How many slabs stand one behind the other. Default 1. */
   slabs?: number;
+  /** The brightness of the background. Default 0. */
+  around?: number;
+  /** The brightness of an opaque slab of the same size right behind. Default none. */
+  behind?: number;
 }
 
-/** The red, green and blue bytes of the slab's middle, 6 pixels beside it, and 40 pixels beside it. */
-export async function runMaterialOverflowProof(cases: readonly MaterialOverflowCase[]): Promise<Array<Record<"slab" | "glow" | "beyond", number[]>>> {
+/**
+ * The red, green and blue bytes of the slab's middle, 6 pixels beside it, and 40 pixels beside it. `fogged` draws with the
+ * highlight extract that fogs its source, which a view with volumetric lighting uses.
+ */
+export async function runMaterialOverflowProof(cases: readonly MaterialOverflowCase[], fogged = false): Promise<Array<Record<"slab" | "glow" | "beyond", number[]>>> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -38,17 +45,18 @@ export async function runMaterialOverflowProof(cases: readonly MaterialOverflowC
   engine.setSize(WIDTH, HEIGHT);
   const scene = new Scene(engine), view = new SceneRenderCoordinator(scene);
   try {
-    scene.clearColor = new Color4(0, 0, 0, 1);
     const camera = new FreeCamera("camera", new Vector3(0, 0, -200), scene);
     camera.setTarget(Vector3.Zero());
     scene.activeCamera = camera;
     setSceneRenderSettings(scene, {
       mode: "pbr",
-      effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: "sceneLinear" }, toneMapping: "neutral", bloom: { enabled: true, threshold: 1, weight: 1, kernel: 32, scale: 0.5 } }),
+      effects: normalizeRenderEffectsSettings({ colorPipeline: { mode: "sceneLinear" }, toneMapping: "neutral", bloom: { enabled: true, threshold: 1, weight: 1, kernel: 32, scale: 0.5 },
+        // Without fog of its own the march idles.
+        ...(fogged ? { volumetricLighting: { enabled: true, density: 0 } } : {}) }),
+      quality: normalizeRenderingQuality({ postprocessing: { volumetricLighting: true } }),
       shadows: normalizeShadowSettings({ enabled: false }),
     });
-    const pixel = 2 * 200 * Math.tan(camera.fov / 2) / HEIGHT, results = [];
-    for (const { node: [type, pins], to, lit, blendMode = "opaque", slabs = 1 } of cases) {
+    const surface = async ({ node: [type, pins], to, lit, blendMode = "opaque" }: Pick<MaterialOverflowCase, "node" | "to" | "lit" | "blendMode">) => {
       const doc = createDefaultMaterialDocument("Overflow");
       if (!lit) doc.shadingModel = "unlit";
       doc.blendMode = blendMode;
@@ -61,10 +69,16 @@ export async function runMaterialOverflowProof(cases: readonly MaterialOverflowC
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
       const problems = await compiled.ready;
       if (problems.length) throw new Error(JSON.stringify(problems));
-      const planes = Array.from({ length: slabs }, (_, index) => {
+      return compiled;
+    };
+    const pixel = 2 * 200 * Math.tan(camera.fov / 2) / HEIGHT, results = [];
+    for (const { slabs = 1, around = 0, behind, ...drawn } of cases) {
+      scene.clearColor = new Color4(around, around, around, 1);
+      const materials = [await surface(drawn), ...(behind === undefined ? [] : [await surface({ node: ["math.multiply", { a: [behind], b: [1] }], to: "baseColor" })])];
+      const planes = Array.from({ length: slabs + materials.length - 1 }, (_, index) => {
         const plane = MeshBuilder.CreatePlane(`slab${index}`, { width: 30 * pixel, height: 40 * pixel }, scene);
         plane.position.z = index * 0.1;
-        plane.material = compiled.material;
+        plane.material = materials[index < slabs ? 0 : 1]!.material;
         return plane;
       });
       const deadline = performance.now() + 30_000;
@@ -73,14 +87,14 @@ export async function runMaterialOverflowProof(cases: readonly MaterialOverflowC
         const result = view.render();
         engine.endFrame();
         settled = result.rendered && result.readyForPresentation ? settled + 1 : 0;
-        if (performance.now() > deadline) throw new Error(`${type} did not draw: ${result.reason}`);
+        if (performance.now() > deadline) throw new Error(`${drawn.node[0]} did not draw: ${result.reason}`);
         if (settled < 2) await new Promise<void>((resolve) => setTimeout(resolve, 4));
       }
       const pixels = await engine.readPixels(0, HEIGHT / 2, WIDTH, 1), row = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
       const at = (x: number) => Array.from(row.subarray((WIDTH / 2 + x) * 4, (WIDTH / 2 + x) * 4 + 3));
       results.push({ slab: at(0), glow: at(15 + 6), beyond: at(15 + 40) });
       for (const plane of planes) plane.dispose();
-      compiled.dispose();
+      for (const material of materials) material.dispose();
     }
     return results;
   } finally {
