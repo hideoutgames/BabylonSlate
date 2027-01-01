@@ -1,4 +1,4 @@
-import { classVariableNameOf, SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
+import { classVariableNameOf, SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type SerializedActor, type Transform } from "@haptic/core";
 import {
   Actor, ActorComponent, EngineObject, classVariableValuesByKey, hydrateClassVariableValue, isLockedEngineClassId, variableKey,
   type VariableDef, type World,
@@ -70,6 +70,8 @@ export interface SaveGameWorldHost {
   isSpawned(actor: Actor): boolean;
   classAssetGuid(classId: string): string | undefined;
   resolveClass(classId: string, assetGuid: string | undefined): string | null;
+  /** The actor the current Scene places under this id, whether or not it is in the game. */
+  placed(id: string): Pick<SerializedActor, "name" | "classId"> | undefined;
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
   realize(actor: Actor): void;
   remove(actor: Actor): void;
@@ -93,8 +95,11 @@ export interface SaveGameWorldHost {
 
 /** An actor as a report names it: its name, and its Class unless that says the same. */
 function reportName(actor: Actor): string {
-  const name = actorDisplayName(actor);
-  return name === actor.classId ? name : `${name} (${actor.classId})`;
+  return placedName({ name: actorDisplayName(actor), classId: actor.classId });
+}
+
+function placedName({ name, classId }: Pick<SerializedActor, "name" | "classId">): string {
+  return name === classId ? name : `${name} (${classId})`;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
@@ -628,19 +633,27 @@ export class SaveGameWorld {
       }
       ids.add(saved.id);
       const classId = this.host.resolveClass(saved.classId, saved.classAssetGuid);
-      if (!classId && !saved.spawned && !targets.has(saved.id)) {
-        // Its Class went with it. One that was destroyed anyway is as the save has it.
-        skip(saved, saved.destroyed ? null : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
+      const live = targets.get(saved.id), placed = saved.spawned ? undefined : this.host.placed(saved.id);
+      const now = live?.classId ?? placed?.classId;
+      if (now !== undefined && now !== classId) {
+        // What the game destroyed is destroyed in both.
+        const name = !live ? placedName(placed!) : saved.spawned ? `${saved.id} (${now})` : reportName(live);
+        skip(saved, saved.destroyed && !live ? null : now === saved.classId
+          ? `${name} is of another Class than in the save, which had the same name` : `${name} is of another Class than in the save (${saved.classId})`);
         continue;
       }
-      if (!classId) throw new SaveGameError("incompatible", `Saved actor class asset is unavailable: ${saved.classAssetGuid ?? saved.classId}`);
+      if (!classId) {
+        // One that was destroyed anyway is as the save has it.
+        skip(saved, saved.destroyed ? null : saved.spawned ? `The game no longer has the Class of ${saved.id} (${saved.classId})` : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
+        continue;
+      }
       if (saved.destroyed) {
         const candidate = targets.get(saved.id) ?? this.host.prepare(saved.id, classId, saved.spawned);
         if (!candidate && !saved.spawned) {
           skip(saved, null);
           continue;
         }
-        if (!candidate || candidate.classId !== classId || !this.host.eligible(candidate)) {
+        if (!candidate || !this.host.eligible(candidate)) {
           throw new SaveGameError("incompatible", `Saved destruction cannot be restored: ${saved.id}`);
         }
         if (!selection(candidate)?.destruction) {
@@ -653,7 +666,7 @@ export class SaveGameWorld {
         continue;
       }
       let actor = targets.get(saved.id);
-      if (actor && (actor.classId !== classId || !this.host.eligible(actor))) throw new SaveGameError("incompatible", `Actor definition changed: ${saved.id}`);
+      if (actor && !this.host.eligible(actor)) throw new SaveGameError("incompatible", `Actor definition changed: ${saved.id}`);
       if (!actor) {
         // The recreated actor's guid is its saved id; it never joins a live actor holding it.
         this.assertIdentityFree(saved.id, null);

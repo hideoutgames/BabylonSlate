@@ -148,6 +148,8 @@ export class SessionBoundaries {
   configureSaveGame(options: RuntimeSaveGameOptions): SaveGameService {
     if (this.service) throw new SaveGameError("invalid", "Save Game is already configured for this session.");
     const world = this.host.world();
+    const placed = (id: string) => (this.host.playScene() ?? this.host.sceneLibrary().get(world.currentScene?.assetGuid ?? this.host.playSceneGuid()))
+      ?.actors.find((actor) => actor.id === id);
     const state = new SaveGameWorld({
       world,
       sceneId: () => world.currentScene?.assetGuid ?? this.host.playSceneGuid(),
@@ -162,12 +164,12 @@ export class SessionBoundaries {
         const candidates = scripted.length > 0 ? scripted : [...this.host.classAssetGuids()].flatMap(([id, guid]) => guid === assetGuid ? [id] : []);
         return candidates.length === 1 ? candidates[0]! : null;
       },
+      placed,
       prepare: (id, classId, spawned) => {
         const scripts = this.host.scripts();
         if (!spawned) {
-          const scene = this.host.playScene() ?? this.host.sceneLibrary().get(world.currentScene?.assetGuid ?? this.host.playSceneGuid());
-          const row = scene?.actors.find((actor) => actor.id === id && actor.classId === classId);
-          const actor = row ? createActorFromSerialized(world, row, this.host.actorHooks()) : null;
+          const row = placed(id);
+          const actor = row?.classId === classId ? createActorFromSerialized(world, row, this.host.actorHooks()) : null;
           if (actor) scripts.bindInterfaceHandlers(actor);
           return actor;
         }

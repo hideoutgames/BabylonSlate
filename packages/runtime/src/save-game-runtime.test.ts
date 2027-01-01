@@ -776,7 +776,7 @@ describe("runtime Save Game", () => {
     } finally { next.runtime.stop(); }
   });
 
-  it("restores renamed class assets and refuses a different asset reusing the old class name", async () => {
+  it("restores renamed class assets and leaves out the actors of a different asset reusing the old class name", async () => {
     const storage = new MemoryStorage();
     const first = await boot(storage);
     try {
@@ -795,8 +795,9 @@ describe("runtime Save Game", () => {
     } finally { renamed.runtime.stop(); }
     const replaced = await boot(storage, { actorScript: { ...heroScript, assetGuid: "different-asset" } });
     try {
-      expect(await replaced.service.loadGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
+      expect(await replaced.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
       expect(hero(replaced.runtime).getVariable("$health")).toBe(100);
+      expect(replaced.runtime.getWorld().findActor("companion")).toBeUndefined();
     } finally { replaced.runtime.stop(); }
   });
 
@@ -953,16 +954,21 @@ describe("runtime Save Game", () => {
       const before = () => [placed("guard", 100), placed("chest", 200, { components: [saver(), { id: "gun", classId: "ActorComponent", properties: {} }] }), placed("rider", 30, { parentId: "chest" })];
 
       /** Saves `before` with every guard at 40 health, 7 further, and loads that in the level `after`. */
-      async function load(after: ReturnType<typeof createActor>[], prepare: (world: { find(id: string): Actor; destroy(id: string): void }) => void = () => {}) {
-        const storage = new MemoryStorage(), first = await level(before(), [guard], storage);
+      async function load(after: ReturnType<typeof createActor>[], prepare: (world: { find(id: string): Actor; destroy(id: string): void; runtime: Awaited<ReturnType<typeof level>>["runtime"] }) => void = () => {},
+        { first: saved = [guard], next: scripts = [guard], start = () => {}, was = before() }: { first?: CompiledScript[]; next?: CompiledScript[]; start?: typeof prepare; was?: ReturnType<typeof before> } = {}) {
+        const handles = (runtime: Awaited<ReturnType<typeof level>>["runtime"]) => {
+          const world = runtime.getWorld();
+          return { runtime, find: (id: string) => world.findActor(id)!, destroy: (id: string) => { world.destroyActor(id); world.flushPending(); } };
+        };
+        const storage = new MemoryStorage(), first = await level(was, saved, storage);
         try {
-          const world = first.runtime.getWorld(), find = (id: string) => world.findActor(id)!;
-          for (const actor of world.getActors()) { actor.setVariable("$health", 40); actor.transform.position.x += 7; }
-          prepare({ find, destroy: (id) => { world.destroyActor(id); world.flushPending(); } });
+          for (const actor of first.runtime.getWorld().getActors()) { actor.setVariable("$health", 40); actor.transform.position.x += 7; }
+          prepare(handles(first.runtime));
           expect(await first.service.saveGame()).toMatchObject({ ok: true });
         } finally { first.runtime.stop(); }
-        const next = await level(after, [guard], storage);
+        const next = await level(after, scripts, storage);
         try {
+          start(handles(next.runtime));
           const result = await next.service.loadGame(), again = await next.service.saveGame();
           const find = (id: string) => next.runtime.getWorld().findActor(id);
           const state = (id: string) => { const actor = find(id); return actor && [actor.getVariable("$health"), actor.transform.position.x, actor.getVariable("parentId") ?? null]; };
@@ -1033,6 +1039,55 @@ describe("runtime Save Game", () => {
         const kept = await load([placed("guard", 100), placed("chest", 200, { components: [] })], ({ destroy }) => { destroy("rider"); destroy("chest"); });
         expect([kept.result, kept.state("chest")]).toMatchObject([{ ok: true }, [100, 200, null]]);
         expect(kept.warnings).toEqual(report("chest (Guard) no longer saves that it was destroyed; its saved state is ignored."));
+      });
+
+      describe("and a Class is gone or another one", () => {
+        const scout: CompiledScript = { ...guard, assetGuid: "Scout-asset", classId: "Scout", components: [saver()] } as CompiledScript;
+        const crate: CompiledScript = { ...guard, assetGuid: "Crate-asset", classId: "Crate" };
+        const spawnScout = (classId: string) => ({ runtime }: { runtime: Awaited<ReturnType<typeof level>>["runtime"] }) => {
+          const actor = runtime.spawnScriptedActor({ classId })!;
+          runtime.registerSaveActor(actor, "scout");
+          actor.setVariable("$health", 5);
+          return actor;
+        };
+        const others = [placed("guard", 100), placed("rider", 30)];
+
+        it.each([["nothing in its place", false], ["an actor of another Class under its identity", true]])("leaves out a spawned actor whose Class was deleted, with %s", async (_what, live) => {
+          const { result, again, state, find, warnings } = await load(before(), (world) => {
+            const actor = spawnScout("Scout")(world);
+            world.find("guard").setVariable("$target", actor);
+            world.find("rider").setVariable("parentId", actor.guid);
+          }, { first: [guard, scout], next: [guard, ...(live ? [{ ...crate, components: [saver()] } as CompiledScript] : [])], start: live ? spawnScout("Crate") : undefined });
+          expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
+          expect([state("guard"), state("chest")]).toEqual([[40, 107, null], [40, 207, null]]);
+          expect(state("rider")?.[0]).toBe(40);
+          expect(warnings[0]).toContain(live ? "scout (Crate) is of another Class than in the save (Scout); its saved state is ignored." : "The game no longer has the Class of scout (Scout); its saved state is ignored.");
+          expect(warnings).toHaveLength(1);
+          if (!live) {
+            expect([find("guard")!.getVariable("$target"), state("rider")![2]]).toEqual([null, null]);
+            expect(find("scout")).toBeUndefined();
+          }
+        });
+
+        it.each([["is there", "Guard"], ["the game destroyed", "Guard"], ["is there", "Scout"], ["the game destroyed", "Scout"]])("leaves out a placed actor that is of another Class now and %s, saved as a %s", async (where, classId) => {
+          const there = where === "is there";
+          // No other actor is a Scout: the next version of the game has that Class no more.
+          const { result, again, state, warnings } = await load([...others, placed("chest", 200, { classId: "Crate" })], undefined, {
+            was: [placed("guard", 100), placed("chest", 200, { classId }), placed("rider", 30, { parentId: "chest" })],
+            first: [guard, scout], next: [guard, crate], start: there ? undefined : ({ destroy }) => destroy("chest"),
+          });
+          expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
+          expect([state("guard"), state("chest")]).toEqual([[40, 107, null], there ? [100, 200, null] : undefined]);
+          expect(state("rider")).toEqual(there ? [40, 37, "chest"] : [40, 207 + 37, null]);
+          expect(warnings).toEqual(report(`chest (Crate) is of another Class than in the save (${classId}); its saved state is ignored.`,
+            ...there ? [] : ["rider (Guard) was attached to an actor the Scene no longer has; it has no parent."]));
+        });
+
+        it("keeps a placed actor of another Class that the save holds as destroyed", async () => {
+          const { result, state, warnings } = await load([...others, placed("chest", 200, { classId: "Crate" })], ({ destroy }) => { destroy("rider"); destroy("chest"); }, { next: [guard, crate] });
+          expect([result, state("guard"), state("chest")]).toMatchObject([{ ok: true }, [40, 107, null], [100, 200, null]]);
+          expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored."));
+        });
       });
 
       it("names what New Game could not put back as New Game's, not as a loaded save's", async () => {
