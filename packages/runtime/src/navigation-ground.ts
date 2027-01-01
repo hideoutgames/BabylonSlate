@@ -286,6 +286,8 @@ interface WatchedActor {
   /** It moves, or what carries it does, so it is to be taken out of the ground (`arrivals`), or was. */
   leaving: boolean;
   out: boolean;
+  /** Its Model came, which it is counted for even while it is looked at for having moved. */
+  recount: boolean;
 }
 
 /** The floor of a 2D Scene, and how many of the streamed actors it was made around are left. */
@@ -307,7 +309,6 @@ const NO_ANCESTORS: readonly Actor[] = [];
  */
 export class NavigationGround {
   readonly mesh: DynamicNavMesh;
-  private readonly backend: NavigationBackend;
   private readonly host: NavigationGroundHost;
   private readonly models: GroundModels;
   private readonly watched = new Map<Actor, WatchedActor>();
@@ -324,7 +325,6 @@ export class NavigationGround {
   private readonly stopObserving: () => void;
 
   constructor(backend: NavigationBackend, properties: Record<string, unknown>, models: GroundModels, host: NavigationGroundHost) {
-    this.backend = backend;
     this.host = host;
     this.models = models;
     this.mesh = new DynamicNavMesh(backend, properties, (fault, place, reason) => {
@@ -332,7 +332,13 @@ export class NavigationGround {
       // On either plane the second number is the one that is not up.
       host.warn(code, message(place ? `${this.flat ? "X, Y" : "X, Z"} ${Math.round(place.x)}, ${Math.round(place.z)}` : "", reason ?? ""));
     });
-    models.arrived = (users) => { for (const actor of users) this.arrivals.add(actor); };
+    models.arrived = (users) => {
+      for (const actor of users) {
+        const watch = this.watched.get(actor);
+        if (watch) watch.recount = true;
+        this.arrivals.add(actor);
+      }
+    };
     // Each of these runs while a change is being made, for every actor of the World: one look, and nothing made.
     const observer: WorldChangeObserver = {
       onActorSpawned: (actor) => {
@@ -474,7 +480,7 @@ export class NavigationGround {
 
   private watch(actor: Actor): WatchedActor {
     let watch = this.watched.get(actor);
-    if (!watch) this.watched.set(actor, watch = { actor, sources: NO_SOURCES, models: NO_MODELS, ancestors: NO_ANCESTORS, carries: 0, changed: 0, restless: false, since: 0, fresh: false, at: NOWHERE, leaving: false, out: false });
+    if (!watch) this.watched.set(actor, watch = { actor, sources: NO_SOURCES, models: NO_MODELS, ancestors: NO_ANCESTORS, carries: 0, changed: 0, restless: false, since: 0, fresh: false, at: NOWHERE, leaving: false, out: false, recount: false });
     return watch;
   }
 
@@ -541,9 +547,14 @@ export class NavigationGround {
   refresh(actor: Actor): void {
     if (actor.destroyed || !this.host.ready(actor)) return;
     const before = this.watched.get(actor);
+    // While it moves there is no place to count it at: it rests first.
+    const leaving = before?.leaving && !before.recount;
     if (before?.leaving) this.takeOut(before);
-    // Where it is now is no place to count it at: it rests first.
-    if (before?.out) return;
+    if (before) before.recount = false;
+    if (!leaving && !before?.out) this.count(actor, before);
+  }
+
+  private count(actor: Actor, before: WatchedActor | undefined): void {
     const models: ModelUse[] = [], after = this.sourcesOf(actor, models);
     if (!before && after.length === 0 && models.length === 0) return;
     const watch = before ?? this.watch(actor);

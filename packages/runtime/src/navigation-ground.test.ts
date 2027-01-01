@@ -462,6 +462,24 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.runtime.stop();
   });
 
+  it("builds nothing for what turns or sways in place, and takes out what creeps away", async () => {
+    const game = await play([...level(), shape("fan", "box", place([0, 75, 0], [2, 1, 2])), shape("buoy", "box", place([1000, 75, 0], [2, 1, 2])), shape("snail", "box", place([-1000, 75, 0], [2, 1, 2]))]);
+    game.settle();
+    const { mesh } = game.ground(), before = mesh.built;
+    const turn = (ticks: number, creep: number) => { for (let tick = 0; tick < ticks; tick++) {
+      game.actor("fan").transform.rotation = { x: 0, y: Math.sin(tick / 20), z: 0, w: Math.cos(tick / 20) };
+      game.actor("buoy").transform.position = { x: 1000 + 8 * Math.sin(tick / 10), y: 75, z: 0 };
+      if (creep) game.actor("snail").transform.position = { x: -1000 - tick * creep, y: 75, z: 0 };
+      game.tick(1);
+    } };
+    turn(300, 0);
+    expect([mesh.built - before, game.open(0, 0), game.open(1000, 0)]).toEqual([0, false, false]);
+    // A tenth of a cell in the time it would have to rest: it has left its place all the same.
+    turn(600, 0.07);
+    expect([mesh.built - before <= 6, game.open(-1000, 0)]).toEqual([true, true]);
+    game.runtime.stop();
+  });
+
   it("looks at 16 actors a tick when a group rests, a Model of many comes late or a group is moved", async () => {
     const children = Array.from({ length: 100 }, (_, n) => ({ ...shape(`c${n}`, "box", place([(n % 10) * 200, 75, Math.floor(n / 10) * 200])), parentId: "group" }));
     const game = await play([...level(), createActor("group", "group", { transform: place([-2500, 0, -2500]) }), ...children], "3d");
@@ -607,6 +625,23 @@ describe("the Models of a Dynamic NavMesh", () => {
     const game = await play([navMesh(), at("up1", 0, scale), at("up2", 2000, [-scale[0], 1, scale[2]]), at("down1", 4000, scale)], "3d", { models: { up, down } });
     game.settle();
     expect([game.open(0, 0), game.open(2000, 0), game.open(4000, 0)]).toEqual([true, true, false]);
+    game.runtime.stop();
+  });
+
+  it("counts an actor that sways when its Model comes late, whatever else it is looked at for", async () => {
+    const game = await play([navMesh(), floor("floor", 0, 0, 40 * M, 40 * M)]), world = game.runtime.getWorld();
+    for (let n = 0; n < 60; n++) {
+      const tree = world.createActor({ classId: "Actor", guid: `tree${n}`, transform: { position: { x: (n % 8) * 450 - 1700, y: 0, z: Math.floor(n / 8) * 450 - 1700 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } });
+      tree.attachComponent(world.createComponent({ classId: "MeshComponent", guid: `tree${n}-mesh`, variables: { assetGuid: "table" } }));
+      world.spawnActorNow(tree);
+    }
+    game.tick(10);
+    const sway = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) { for (let n = 0; n < 60; n++) game.actor(`tree${n}`).transform.rotation = { x: 0, y: Math.sin(tick / 50) * 0.02, z: 0, w: 1 }; game.tick(1); } };
+    sway(29);
+    game.runtime.receiveModelTriangles("table", table());
+    sway(20);
+    const { watched } = game.ground() as unknown as { watched: ReadonlyMap<unknown, { sources: readonly unknown[]; models: readonly unknown[] }> };
+    expect([...watched.values()].filter(({ models, sources }) => models.length === 1 && sources.length === 1)).toHaveLength(60);
     game.runtime.stop();
   });
 
