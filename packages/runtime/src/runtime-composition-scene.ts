@@ -123,6 +123,8 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     resetForSceneLoad: () => {
       rt.subsystems.resetForSceneLoad();
       rt.boundaries.resetForSceneLoad();
+      // The last Scene's pause ends with it, before the next one's Begin Play, which may pause the game again. The time dilation stays.
+      rt.gamePaused = false;
       // A sound ends with its owner. Those of the Game Instance, a Game Subsystem and a Scene Layer that stays play on.
       const { world, objectLifetime: { collector } } = rt;
       for (const voiceId of rt.voices.leaveScene((guid) => voiceOwner(world, guid) !== null, (guid) => collector.find(guid))) rt.emit({ type: "stopSound", voiceId });
