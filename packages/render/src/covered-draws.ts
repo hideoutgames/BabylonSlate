@@ -34,6 +34,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 /** Babylon 9.40's queues of one rendering group, filled before its manager draws. */
 interface GroupQueues {
   _empty: boolean;
+  _opaqueSubMeshes: SmartArray<SubMesh>;
   _alphaTestSubMeshes: SmartArray<SubMesh>;
   _transparentSubMeshes: SmartArray<SubMesh>;
   _particleSystems: SmartArray<IParticleSystem>;
@@ -215,6 +216,7 @@ class CoveredDraws {
     for (let index = 0; index < groups.length; index += 1) {
       const queues = groups[index] as unknown as GroupQueues | undefined;
       if (!queues || queues._empty) continue;
+      addSorted(plan, queues._opaqueSubMeshes, false);
       addSorted(plan, queues._alphaTestSubMeshes, false);
     }
     if (!plan.solve()) return null;
@@ -223,18 +225,19 @@ class CoveredDraws {
   }
 
   private arrangeGroup(group: RenderingGroup, plan: DrawnCoverPlan): void {
-    const queues = group as unknown as GroupQueues, { _alphaTestSubMeshes: cutouts, _transparentSubMeshes: blended } = queues;
-    const id = group.index;
+    const queues = group as unknown as GroupQueues, { _opaqueSubMeshes: opaques, _alphaTestSubMeshes: cutouts, _transparentSubMeshes: blended } = queues;
+    const id = group.index, last = cutouts.length > 0 ? cutouts : opaques;
     let moves = false;
     for (let index = 0; index < blended.length; index += 1) {
       const mesh = blended.data[index]!.getMesh();
       if (isWaterSurfaceMesh(mesh)) return;
       moves ||= plan.rankOf(mesh, id) >= 0;
     }
-    if (!moves || cutouts.length === 0) return;
+    if (!moves || last.length === 0) return;
     if (sceneDrawBatcher(this.scene)) this.noteWhole(group, blended);
     this.first.clear();
     this.entryCount = 0;
+    this.enter(opaques, plan, id);
     this.enter(cutouts, plan, id);
     this.enter(blended, plan, id);
     // Where this view draws nothing over them (the covers are hidden from it), they keep their places among the blended visuals.
@@ -265,7 +268,7 @@ class CoveredDraws {
     }
     blended.length = kept;
     ending.armed = true;
-    endSortedPass(cutouts, ending);
+    endSortedPass(last, ending);
   }
 
   /** Draws next what lies farther away than a visual at `depth`, which would otherwise show over it. */

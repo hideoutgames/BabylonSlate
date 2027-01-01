@@ -4,6 +4,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import type { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
@@ -270,6 +271,15 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     expect((await draws()).flat()).toEqual(["first", "second", "ghost", "first", "second"]);
     const own = [790, 350, 60, 200], cut = [750, 400, 100, 100], both = [790, 400, 60, 100];
     expect(clips.slice(-10)).toEqual([own, "end", own, "end", cut, both, cut, both, cut, "end"]);
+  });
+
+  it("is covered by a Sprite whose Material is opaque", async () => {
+    const game = world(batching, [{ name: "ghost", alpha: 0.5 }, { name: "cover", order: 1 }, { name: "under", order: -1 }]);
+    const root = game.scene.getMeshByName("actor-1") as Mesh, cover = ejectBatchedSprite(root) ?? root;
+    const material = new StandardMaterial("solid", game.scene);
+    material.disableLighting = true;
+    cover.material = material;
+    expect(seen(await game.draws())).toEqual(["under", "ghost", "cover"]);
   });
 
   it("keeps its place in a group that draws water, whose surface needs the finished scene behind it", async () => {
