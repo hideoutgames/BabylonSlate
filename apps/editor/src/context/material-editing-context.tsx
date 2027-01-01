@@ -55,7 +55,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import { DEFAULT_RENDER_EFFECTS, materialQualityLevel, mergeRenderingQualityOverrides, normalizeRenderingQuality, qualityPresetPatch, resolvePlayFrameCap, resolveRenderingQuality } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, mergeRenderingQualityOverrides, normalizeRenderingQuality, qualityPresetPatch, resolvePlayFrameCap, resolveRenderingQuality } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -360,7 +360,7 @@ export function MaterialEditingProvider({
   // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements, and it always
   // draws at full quality.
   const previewSettings = useMemo(() => drawsOnLayer
-    ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS, quality: normalizeRenderingQuality(mergeRenderingQualityOverrides(renderSettings?.quality ?? {}, qualityPresetPatch("ultra", "textures"))) }
+    ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS, quality: normalizeRenderingQuality(mergeRenderingQualityOverrides(renderSettings?.quality ?? {}, qualityPresetPatch("ultra", "materials"))) }
     : renderSettings ?? {}, [drawsOnLayer, renderSettings]);
   useEffect(() => {
     const host = hostRef.current;
@@ -370,7 +370,7 @@ export function MaterialEditingProvider({
     }
   }, [previewSettings, previewSceneEpoch, frozen]);
   // The level the preview's library compiles at (`sceneMaterialQuality`): a change of it compiles a Quality Switch anew.
-  const quality = useMemo(() => materialQualityLevel(resolveRenderingQuality(previewSettings)), [previewSettings]);
+  const quality = useMemo(() => resolveRenderingQuality(previewSettings).materials.qualitySwitch, [previewSettings]);
 
   useEffect(() => {
     setSharedEngine(hasContent ? play?.ensureSharedEngine() ?? null : null);

@@ -1148,9 +1148,9 @@ describe("MaterialEditingProvider preview isolation", () => {
     expect(harness.acquiredDocuments[1]!.nodes.find((node) => node.id === "whenTrue")!.properties.value).toEqual([0.1]);
   });
 
-  it("compiles the level of the project's Textures quality, again when it changes, and the highest for a Scene Layer", async () => {
+  it("compiles the level of the device's Materials quality, again when it changes, and the highest for a Scene Layer", async () => {
     harness.content = switchedRock("logic.qualitySwitch", { low: 0.1, high: 0.5, ultra: 0.9 });
-    const level = (textures: QualityLevel) => { harness.renderSettings = { quality: normalizeRenderingQuality(qualityPresetPatch(textures)) }; };
+    const level = (materials: QualityLevel) => { harness.renderSettings = { quality: normalizeRenderingQuality({ ...qualityPresetPatch("medium"), ...qualityPresetPatch(materials, "materials") }) }; };
     level("low");
     const tree = () => materialTree(true, <><AttachCanvas /><LoweredProbe /></>);
     const view = render(tree());

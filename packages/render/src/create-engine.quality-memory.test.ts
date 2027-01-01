@@ -283,7 +283,7 @@ describe("Play quality changes", () => {
     const moved: string[] = [], built: number[] = [];
     let added = 0;
     play.scene.onNewMaterialAddedObservable.add((material) => { if (/^material:(a|b|plain)/.test(material.name)) added += 1; });
-    run("quality textures low");
+    run("quality materials low");
     for (let frame = 0; frame < 20; frame++) {
       added = 0;
       await frames(1);
@@ -297,9 +297,10 @@ describe("Play quality changes", () => {
     expect(graded()[0]).not.toBe(grade[0]);
     // The pass drew its Material of the level before meanwhile, so no graph was built; any change of a level checks one frame more.
     expect([work().graphBuilds - graphBuilds, 20 - (work().drawn - drawn)]).toEqual([0, 1]);
-    // Another group's level changes none of them.
+    // Another group's level, that of Textures too, changes none of them.
     const low = meshes.map((mesh) => mesh.material);
     run("quality lighting low");
+    run("quality textures high");
     await frames(10);
     expect(meshes.map((mesh) => mesh.material)).toEqual(low);
   }, 30_000);
@@ -313,7 +314,7 @@ describe("Play quality changes", () => {
       play.applyCommand({ type: "setMaterialParameter", slotId: 5, materialAssetGuid: "b", parameterName: "Tint", parameter: color });
       built = meshes.map((mesh) => mesh.material);
       // Engine Settings of the device change while the load still goes on, before any frame.
-      play.setLocalQualityOverrides(qualityPresetPatch("low", "textures"));
+      play.setLocalQualityOverrides(qualityPresetPatch("low", "materials"));
       await play.prewarmSceneMaterials();
       ended = meshes.map((mesh) => mesh.material);
     });
@@ -336,7 +337,7 @@ describe("Play quality changes", () => {
       built = box!.material as NodeMaterial;
       await vi.waitFor(() => expect(built!.buildIsInProgress).toBe(false));
       high = built.buildId;
-      play.setLocalQualityOverrides(qualityPresetPatch("low", "textures"));
+      play.setLocalQualityOverrides(qualityPresetPatch("low", "materials"));
       const create = engine.createEffect.bind(engine);
       engine.createEffect = ((...args: Parameters<typeof create>) => { compiled.push((args[0] as { vertex?: unknown }).vertex); return create(...args); }) as typeof create;
       await play.prewarmSceneMaterials();

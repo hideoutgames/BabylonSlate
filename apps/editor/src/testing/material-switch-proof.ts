@@ -100,7 +100,7 @@ export async function runMaterialSwitchProof() {
   });
   try {
     setSceneBindsPreviousEffects(scene);
-    const level = (textures: QualityLevel) => setSceneRenderSettings(scene, { quality: normalizeRenderingQuality(qualityPresetPatch(textures, "textures")) });
+    const level = (materials: QualityLevel) => setSceneRenderSettings(scene, { quality: normalizeRenderingQuality(qualityPresetPatch(materials, "materials")) });
     const camera = new FreeCamera("camera", new Vector3(0, 0, -300), scene);
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
     camera.orthoLeft = -WIDTH / 2;

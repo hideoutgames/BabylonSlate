@@ -10,7 +10,6 @@ import {
   normalizeCelShadingOverrides,
   resolveRenderingQuality,
   resolveLocalLightBudget,
-  materialQualityLevel,
   mergeRenderingQualityOverrides,
   type QualityLevel,
   type QualityOverrides,
@@ -878,7 +877,7 @@ export function resolveSceneRenderingQuality(scene: Scene): EffectiveRenderingQu
   return quality;
 }
 
-/** The level `scene`'s Materials are compiled for (`materialQualityLevel`): the highest where everything draws at full quality. */
+/** The level `scene`'s Materials are compiled for (`MaterialQuality.qualitySwitch`): the highest where everything draws at full quality. */
 export function sceneMaterialQuality(scene: Scene): QualityLevel {
-  return sceneRenderingSettings(scene).fullQuality ? "ultra" : materialQualityLevel(resolveSceneRenderingQuality(scene));
+  return sceneRenderingSettings(scene).fullQuality ? "ultra" : resolveSceneRenderingQuality(scene).materials.qualitySwitch;
 }

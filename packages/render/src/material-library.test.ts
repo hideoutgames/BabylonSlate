@@ -1495,7 +1495,7 @@ describe("a Material with a Quality Switch", () => {
   function world(options?: ConstructorParameters<typeof MaterialLibrary>[0]) {
     const scene = host(), library = new MaterialLibrary(options);
     disposers.push(() => library.dispose());
-    const level = (textures: QualityLevel) => updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES[textures] });
+    const level = (materials: QualityLevel) => updateSceneRenderingSettings(scene, { quality: { ...RENDER_QUALITY_PROFILES.medium, materials: RENDER_QUALITY_PROFILES[materials].materials } });
     level("high");
     const box = async (guid: string, doc: MaterialDocument) => {
       const mesh = MeshBuilder.CreateBox(guid, {}, scene), acquired = library.acquire(scene, guid, doc);
