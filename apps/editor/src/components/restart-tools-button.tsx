@@ -20,6 +20,7 @@ export function RestartToolsButton() {
       <ActionFeedbackButton
         icon={RotateCcwIcon}
         label="Restart Tools"
+        hint="Shuts the editor tools down and starts them with the code as it is now. What they keep in memory is lost."
         className="chrome-action-button"
         data-testid="restart-editor-tools"
         onAction={restart}

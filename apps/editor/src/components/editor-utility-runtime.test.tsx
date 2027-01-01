@@ -447,6 +447,15 @@ describe("EditorUtilityRuntime", () => {
       expect([looks() - before, button()]).toEqual([1, null]);
     });
 
+    it("says on the button that the tools start afresh", async () => {
+      const { edit } = await start();
+      await edit(TOOLS, "print(2)");
+      expect(document.getElementById(button()!.getAttribute("aria-describedby")!)!.textContent).toContain("What they keep in memory is lost.");
+      fireEvent.focus(button()!);
+      await settle(1000);
+      expect(document.querySelector("[data-slot=tooltip-content]")!.textContent).toContain("What they keep in memory is lost.");
+    });
+
     it("looks at an edit made while it compiles for the one before", async () => {
       const { view } = await start();
       let finish!: (compiled: { scripts: Array<{ classId: string; source: string }>; sources: string[] }) => void;
