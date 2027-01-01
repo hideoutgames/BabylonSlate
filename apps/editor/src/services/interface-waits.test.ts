@@ -113,6 +113,24 @@ describe("Call Interface", () => {
       }
     });
 
+    it.each([
+      ["walks itself", "Talker"],
+      ["waits for another actor's walk", "Walker"],
+    ])("goes on with the defaults when the object it called is destroyed while it %s with Move to, as after a Call", async (_how, who) => {
+      // Without a navmesh a move ends in the tick after it started: here the actor is gone by then.
+      const move = node("move", "navigation.moveTo"), walker = node("walker", "actor.getOfClass", { "default:classId": who });
+      const docs = [talker("Talker", ["in A move", "move:onFinished B out"], { nodes: [move, walker], edges: [wire("walker", "out", "move", "target")] }), { name: "Walker", parent: "Actor", graph: { nodes: [], edges: [], members: [] } } as ClassDoc];
+      for (const by of ["Call Interface", "Call"]) {
+        const outcome = async (destroy: boolean) => {
+          const run = await ticks([...docs, caller(["Talker"], {}, by === "Call")], 5, { ...compile, ...interfaces }, (tick, runtime) => { if (destroy && tick === 2) runtime.getWorld().destroyActor("Talker"); }, placed("Talker", "Walker"));
+          // It says that it cannot walk, which is not what this is about.
+          return [by, run.lines, run.problems.filter((problem) => !problem.startsWith("Move to: ")), run.held];
+        };
+        expect(await outcome(false)).toEqual([by, ["1 A", "2 B 7 DONE"], [], 0]);
+        expect(await outcome(true)).toEqual([by, ["1 A", "2 0 DONE"], [], 0]);
+      }
+    });
+
     it("ends with a caller that is destroyed, and goes on when the object it called is", async () => {
       const gone = (who: string) => async () => {
         const run = await ticks([talker("Talker", ["in A d3 B out"]), caller(["Talker"])], 6, { ...compile, ...interfaces }, (tick, runtime) => {
