@@ -188,9 +188,14 @@ describe("declaring an Event Dispatcher in Code", () => {
     const graphHeader = classHeaderMeta(GRAPH_ENEMY);
     expect(saved.meta.dispatchers).toEqual([{
       id: "code:died", name: "Died",
-      pins: [{ name: "Killer", typeId: "object", typeClassId: "Actor", direction: "in" }, { name: "Score", typeId: "float", direction: "in" }],
+      // The ids come from the labels in the source, so a graph's wires never hang on the names shown.
+      pins: [
+        { id: "code:died:killer", name: "Killer", typeId: "object", typeClassId: "Actor", direction: "in" },
+        { id: "code:died:score", name: "Score", typeId: "float", direction: "in" },
+      ],
     }]);
-    const withoutId = (list: ReadonlyArray<{ name: string; pins: unknown }> | undefined) => (list ?? []).map(({ name, pins }) => ({ name, pins }));
+    const withoutId = (list: ReadonlyArray<{ name: string; pins: ReadonlyArray<{ id?: string }> }> | undefined) =>
+      (list ?? []).map(({ name, pins }) => ({ name, pins: pins.map((pin) => ({ ...pin, id: undefined })) }));
     expect(withoutId(saved.meta.dispatchers)).toEqual(withoutId(graphHeader.dispatchers));
     expect(saved.meta.variables).toEqual([]);
     expect(saved.meta.functions.map((fn) => fn.name)).toEqual(["Kill"]);
@@ -214,11 +219,14 @@ describe("declaring an Event Dispatcher in Code", () => {
     expect(saved.meta.dispatchers!.map((entry) => [entry.id, entry.name, entry.pins])).toEqual([
       ["code:rang", "Rang", []],
       ["code:tolled", "Tolled", [
-        { name: "NewInput", typeId: "float", direction: "in" },
-        { name: "NewInput_1", typeId: "string", direction: "in" },
-        { name: "NewInput_2", typeId: "bool", direction: "in", container: "array" },
+        { id: "code:tolled:0", name: "NewInput", typeId: "float", direction: "in" },
+        { id: "code:tolled:1", name: "NewInput_1", typeId: "string", direction: "in" },
+        { id: "code:tolled:2", name: "NewInput_2", typeId: "bool", direction: "in", container: "array" },
       ]],
-      ["code:onFire", "On Fire", [{ name: "Target", typeId: "object", typeClassId: "Bell", direction: "in" }, { name: "Damage", typeId: "float", direction: "in" }]],
+      ["code:onFire", "On Fire", [
+        { id: "code:onFire:target", name: "Target", typeId: "object", typeClassId: "Bell", direction: "in" },
+        { id: "code:onFire:damage", name: "Damage", typeId: "float", direction: "in" },
+      ]],
     ]);
   });
 

@@ -85,15 +85,22 @@ export interface CodeCompileInput {
   ancestorDispatchers?: readonly string[];
 }
 
-/** A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's name and type, in order. */
-export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "values">, types?: CodeTypeNames): ClassHeaderPin[] {
+/**
+ * A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's id, name and type, in order. The
+ * id comes from its label in the source, as a method parameter's does, or from its place without one, so a graph's wires
+ * and typed values never hang on the name shown.
+ */
+export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "name" | "values">, types?: CodeTypeNames): ClassHeaderPin[] {
   const used: string[] = [];
-  return dispatcher.values.map((value) => {
+  return dispatcher.values.map((value, index) => {
     // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
     const name = value.label ? formatMemberName(value.label) : nextCopyName("NewInput", used);
     used.push(name);
     const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
-    return { name, typeId, ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const };
+    return {
+      id: `code:${dispatcher.name}:${value.label || index}`, name, typeId,
+      ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const,
+    };
   });
 }
 
