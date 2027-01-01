@@ -235,7 +235,7 @@ export function EditorUtilityRuntime() {
     });
 
     // The new code is compiled and loaded before any tool is shut down: one that cannot start leaves what runs alone.
-    restartRef.current = async () => {
+    const restartTools = async () => {
       const snapshot = latestRef.current.snapshot();
       const { scripts, sources, failures } = await latestRef.current.compileScripts({ check: true });
       if (cancelled || heldRef.current) return false;
@@ -253,6 +253,13 @@ export function EditorUtilityRuntime() {
       report(failures, kept);
       settled(snapshot, sources, editorUtilityScriptsKey(scripts));
       return true;
+    };
+    // One at a time: a second press would start each tool beside the one the first starts.
+    let restarting = false;
+    restartRef.current = async () => {
+      if (restarting) return false;
+      restarting = true;
+      try { return await restartTools(); } finally { restarting = false; }
     };
     return () => {
       cancelled = true;

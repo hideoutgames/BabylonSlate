@@ -515,6 +515,16 @@ describe("EditorUtilityRuntime", () => {
         expect(button()).toBeNull();
       });
 
+      it("starts each tool once when it is chosen again while it restarts them", async () => {
+        const { edit } = await both();
+        compile({ Tools: "2", More: "2" });
+        await edit();
+        const restart = offered!;
+        const results = await act(async () => Promise.all([restart(), restart()]));
+        expect(results).toEqual([true, false]);
+        for (const classId of ["Tools", "More"]) expect(calls().filter((call) => call.startsWith(classId))).toEqual([EDITOR_UTILITY_EVENTS.shutdown, ...START].map((event) => `${classId} ${event}`));
+      });
+
       it("shuts nothing down when nothing compiles, or when the new code does not load", async () => {
         const { edit, press } = await both();
         compile({}, { Tools: "a", More: "b" });
