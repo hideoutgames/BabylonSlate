@@ -1079,6 +1079,12 @@ describe("Scene Layer draw batching", () => {
     // The shared page is one texture, however its images' own count their alpha (the third of the alpha rule).
     expect(drawBatchTextures(drawn[0]!)!.map((texture) => texture?.name ?? null)).toEqual(["layer-image-atlas:alpha"]);
     expect(Object.fromEntries(Object.entries(carried(drawn[0]!, "batchAlpha")).map(([x, rule]) => [x, rule[2]]))).toEqual({ "-3": 1, "-1": 0, "1": 1, "3": 0 });
+    // Without mixing, the page with alpha and the page without are two textures to it, and the picture is the same.
+    compositor.mixTextures = false;
+    for (let frame = 0; frame < 4; frame += 1) layerDraws(engine, compositor, 1);
+    const apart = drawnMeshes(() => layerDraws(engine, compositor, 1));
+    expect(apart).toHaveLength(2);
+    expect(apart.map((mesh) => Object.fromEntries(Object.entries(carried(mesh, "batchAlpha")).map(([x, rule]) => [x, rule[2]])))).toEqual([{ "-3": 1, "1": 1 }, { "-1": 0, "3": 0 }]);
     await compositor.dispose();
   });
 
