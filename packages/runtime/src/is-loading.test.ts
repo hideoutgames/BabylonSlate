@@ -37,6 +37,14 @@ function asks(name: string, event: string, { waits = false, spawns = "" } = {}):
 }
 const begins = (classId: string, parentClassId = "Actor", options: Parameters<typeof asks>[2] = {}) => compileClassScript({ registry, classId, parentClassId, graph: asks(classId, "flow.event.beginPlay", options) });
 
+/** `begins`, and the same on Event On Actor Destroyed. */
+function both(classId: string, parentClassId: string): CompiledScript {
+  const start = asks(classId, "flow.event.beginPlay"), end = asks(`${classId} destroyed`, "flow.event.destroyed");
+  const last = (id: string) => `end-${id}`;
+  return compileClassScript({ registry, classId, parentClassId, graph: { ...start, nodes: [...start.nodes, ...end.nodes.map((node) => ({ ...node, id: last(node.id) }))],
+    edges: [...start.edges, ...end.edges.map((edge) => ({ ...edge, id: last(edge.id), sourceNodeId: last(edge.sourceNodeId), targetNodeId: last(edge.targetNodeId) }))] } });
+}
+
 async function play(actors: SerializedActor[], scripts: CompiledScript[], storage = new MemoryStorage(), options: Partial<RuntimeDriverOptions> = {}) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 0.02, playSceneGuid: "level", playScene: { ...createDefaultScene(), actors },
@@ -110,11 +118,11 @@ describe("Is Loading", () => {
     } finally { runtime.stop(); }
   });
 
-  it("runs True in the Begin Play of what a load shows again in a Layer Component", async () => {
+  it("runs True in the Begin Play of what a load shows again in a Layer Component, and in the On Actor Destroyed of what it takes the place of", async () => {
     const sign = createActor("sign", "Sign", { components: [
       { id: "save", classId: "SaveGameComponent", properties: { componentVariables: { shown: ["layerActorClassId"] } } },
       { id: "shown", classId: "LayerComponent", properties: { layerActorClassId: "Badge", drawSize: [300, 100] } }] });
-    const { runtime, said, save, load, tick } = await play([sign], [loaded(), begins("Badge", "SceneLayerActor"), begins("Other", "SceneLayerActor")]);
+    const { runtime, said, save, load, tick } = await play([sign], [loaded(), begins("Badge", "SceneLayerActor"), both("Other", "SceneLayerActor")]);
     try {
       expect(said()).toEqual(["Badge false"]);
       await save();
@@ -125,7 +133,8 @@ describe("Is Loading", () => {
       expect(said()).toEqual(["Other false"]);
       await load();
       await tick();
-      expect(said()).toEqual(["Game true", "Badge true"]);
+      // The destroyed one still knows its name, and the load is done with the world by then.
+      expect(said()).toEqual(["Other destroyed true", "Game true", "Badge true"]);
     } finally { runtime.stop(); }
   });
 

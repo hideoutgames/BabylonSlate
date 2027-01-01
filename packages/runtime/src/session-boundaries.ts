@@ -215,7 +215,8 @@ export class SessionBoundaries {
           this.host.navigation().placeAgent(actor);
         }
         // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
-        for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
+        // Only once the load is committed (`placed`): what goes runs its Event On Actor Destroyed, and nothing undoes that.
+        if (placed) for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
         this.host.publishSnapshot();
       },
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),

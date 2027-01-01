@@ -267,15 +267,17 @@ export class OwnerAdmission {
   /**
    * An owner's authored destruction: dropped queued work, and On Destroyed only after its creation ran. Its script
    * state goes either way, after On Destroyed (which may still Call its dispatchers): an owner destroyed before Begin
-   * Play, during a save boundary or without a script still had dispatcher bindings others made to it.
+   * Play, during a save boundary or without a script still had dispatcher bindings others made to it. A load removes
+   * actors without a word, as it makes them, but for what is in a Scene Layer, which no save holds.
    */
   runDestroyed(owner: EngineObject, destroy: () => void): void {
     this.host.releaseAssets(owner.guid);
     this.drop(owner);
     try {
-      if (this.host.saveBoundaryActive()) return;
+      if (this.host.saveBoundaryActive() && !inSceneLayer(owner)) return;
       if (!this.created.has(owner)) return;
-      this.guard(destroy);
+      const loading = this.host.gameLoading?.();
+      if (loading?.makes) loading.event(true, () => this.guard(destroy)); else this.guard(destroy);
       // The owner still counts as valid in its hook, so it may have asked for more.
       this.host.releaseAssets(owner.guid);
     } finally {
