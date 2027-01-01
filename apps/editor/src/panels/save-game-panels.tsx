@@ -158,10 +158,9 @@ function useSaveGameDocument() {
   };
 }
 
-/** Saved values are keyed by field name (exactly), so a name is non-empty, unique and no reserved object key. */
+/** Saved values are keyed by field name (exactly), so a name is non-empty and unique. */
 function fieldNameError(definition: SaveGameDefinition, name: string, id?: string): string | null {
   if (name.length > 128) return "Use 128 characters or fewer.";
-  if (["__proto__", "constructor", "prototype"].includes(name.trim())) return "Choose a different field name; this name is reserved.";
   return memberNameError(name, definition.fields.filter((field) => field.id !== id).map((field) => field.name), { noun: "field" });
 }
 

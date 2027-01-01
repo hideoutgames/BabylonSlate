@@ -407,7 +407,7 @@ describe("collectAndExportGame", () => {
         await runtime.loadScripts([door]);
         runtime.start();
         const actor = runtime.spawnScriptedActor({ classId: "Door" })!;
-        expect(actor.getVariable("Opened")).toBe(true);
+        expect(actor.getVariable("$Opened")).toBe(true);
         expect(commands.filter((command) => command.type === "log").map((command) => command.message)).toContain("door open");
       } finally {
         runtime.stop();

@@ -4,6 +4,8 @@ import { useEditorReadOnly } from "@haptic/editor-kit";
 import type { GraphEditorProps } from "@haptic/graph-ui";
 import type { ClassHierarchy } from "@haptic/scripting";
 import { scriptCatalogPaletteNode } from "../services/graph-validation";
+import { enumToStringPaletteNode } from "../services/script-palette";
+import type { ScriptPaletteOptions } from "../services/script-palette-members";
 import { scriptPinConversion } from "../services/script-pin-conversion";
 import { addPinToNode, scriptPinMenuItems } from "./graph-pin-menu";
 
@@ -27,6 +29,7 @@ export function useScriptGraphPinActions({
   storedEdges,
   commit,
   hierarchy,
+  enums,
   refreshNodes,
 }: {
   graph: SerializedGraph | null;
@@ -34,6 +37,8 @@ export function useScriptGraphPinActions({
   storedEdges?: SerializedGraph["edges"];
   commit: (next: SerializedGraph) => void;
   hierarchy: ClassHierarchy;
+  /** The Enums the graph's palette lists, for a wire from one of them to a String input. */
+  enums: ScriptPaletteOptions["enums"];
   /** `graph` with these nodes rebuilt from their definitions, or null when nothing changes. */
   refreshNodes?: (graph: SerializedGraph, nodeIds: readonly string[]) => SerializedGraph | null;
 }): ScriptGraphPinActions {
@@ -41,8 +46,15 @@ export function useScriptGraphPinActions({
   const latest = useRef({ graph, storedEdges, commit, refreshNodes });
   latest.current = { graph, storedEdges, commit, refreshNodes };
   const pinConversion = useMemo(
-    () => scriptPinConversion({ hierarchy, paletteNodeFor: (nodeType) => scriptCatalogPaletteNode(nodeType) }),
-    [hierarchy],
+    () => scriptPinConversion({
+      hierarchy,
+      paletteNodeFor: (nodeType) => scriptCatalogPaletteNode(nodeType),
+      enumToStringFor: (enumGuid) => {
+        const entry = enums?.find((candidate) => candidate.guid === enumGuid);
+        return entry && enumToStringPaletteNode(entry);
+      },
+    }),
+    [enums, hierarchy],
   );
   const onAddPin = useCallback((nodeId: string) => {
     const { graph: current, commit: apply } = latest.current;

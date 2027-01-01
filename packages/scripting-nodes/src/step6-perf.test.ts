@@ -12,6 +12,7 @@ import {
   type PinType,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
+import { classVariableNameOf } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -38,11 +39,12 @@ function loadEntry(source: string, name: string): (ctx: Record<string, unknown>)
  * through, as Play gives them (`peek` reads without taking a second owner). Each write is appended to `stored`.
  */
 function variableCtx(vars: Map<string, unknown>, extra: Record<string, unknown> = {}, stored: Array<[string, unknown]> = []): Record<string, unknown> {
-  const write = (k: string, v: unknown) => { vars.set(k, v); stored.push([k, v]); };
+  const read = (key: string) => vars.get(classVariableNameOf(key)!);
+  const write = (key: string, v: unknown) => { const name = classVariableNameOf(key)!; vars.set(name, v); stored.push([name, v]); };
   return {
-    getVariable: (k: string) => vars.get(k),
-    setVariable: write,
-    variableReference: (_target: unknown, k: string) => ({ get: () => vars.get(k), peek: () => vars.get(k), set: (v: unknown) => write(k, v) }),
+    $getVariable: read,
+    $setVariable: write,
+    $variableReference: (_target: unknown, k: string) => ({ get: () => read(k), peek: () => read(k), set: (v: unknown) => write(k, v) }),
     ...extra,
   };
 }
@@ -206,11 +208,11 @@ describe("zero-closure unboxing and frozen constants", () => {
       const reads: string[] = [];
       const read = (how: string) => (name: string) => { reads.push(`${how} ${name}`); return { x: 1, y: 2, z: 3 }; };
       const { source } = compileGraph(graph, { assetGuid: "a", registry, changedByCode });
-      loadEntry(source, "onBeginPlay")(variableCtx(new Map(), { getVariable: read("look at"), keepVariable: read("keep") }));
+      loadEntry(source, "onBeginPlay")(variableCtx(new Map(), { $getVariable: read("look at"), $keepVariable: read("keep") }));
       return reads;
     };
-    expect(readsOf(true)).toEqual(["keep Home", "look at Velocity", "look at Wind"]);
-    expect(readsOf(false)).toEqual(["look at Home", "look at Velocity", "look at Wind"]);
+    expect(readsOf(true)).toEqual(["keep $Home", "look at $Velocity", "look at $Wind"]);
+    expect(readsOf(false)).toEqual(["look at $Home", "look at $Velocity", "look at $Wind"]);
   });
 });
 

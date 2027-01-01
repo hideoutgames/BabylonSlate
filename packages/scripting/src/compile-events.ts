@@ -17,6 +17,9 @@ export const INPUT_EVENT = "onInput";
  */
 export const PHYSICS_TICK_EVENT = "onPhysicsTick";
 
+/** The events whose Delta Seconds is the time of the run itself (`ctx.deltaSeconds`), not one of the event's arguments. */
+export const TICK_EVENTS: ReadonlySet<string> = new Set(["onTick", PHYSICS_TICK_EVENT]);
+
 /**
  * The event of every Animation Event node: an Animation Graph's Animation Object receives it once per event fired,
  * with the event's `name` and `phase` (`event`, `begin`, `end`), and each node runs only for its own name.

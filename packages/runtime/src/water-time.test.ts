@@ -30,7 +30,7 @@ async function waterRuntime(dt: number, onCommand?: (command: CommandMessage) =>
   });
   await runtime.loadScripts([{
     assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
-    source: `export function Update(ctx) { ctx.setVariable("height", ctx.sampleWater(${JSON.stringify(probe)}).height); }`,
+    source: `export function Update(ctx) { ctx.$setVariable("height", ctx.sampleWater(${JSON.stringify(probe)}).height); }`,
     entryPoints: [{ name: "Update", event: "Update", isAsync: false }],
   }]);
   runtime.realizePlayWorld();

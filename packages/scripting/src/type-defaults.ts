@@ -2,7 +2,7 @@ import { defaultJsValue } from "./pin-defaults";
 import type { PinType } from "./types";
 import { pinTypeForMember, pinTypeForVariable } from "./member-pin-type";
 import { ENGINE_ENUMS, ENGINE_STRUCTS, rangeKindForStruct } from "./engine-types";
-import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, currentDataTreeEntryRef, normalizeRange, type DataEntryPaths } from "@haptic/core";
+import { ENGINE_DATA_TREE_ENTRY_STRUCT_ID, currentDataTreeEntryRef, normalizeRange, setOwnValue, type DataEntryPaths } from "@haptic/core";
 import type { EnumMember, StructField } from "./type-assets";
 import { enumMemberId, structFieldKey } from "./type-member-values";
 import type { DataFieldSnapshot } from "@haptic/core";
@@ -165,9 +165,9 @@ export function hydrateStructInstance(
   for (const field of fields) {
     if (!field.name) continue;
     const key = structFieldKey(field);
-    result[key] = Object.prototype.hasOwnProperty.call(authored, key)
+    setOwnValue(result, key, Object.hasOwn(authored, key)
       ? hydrateValue(pinTypeForVariable(field), authored[key], schemas)
-      : defaults[key];
+      : defaults[key]);
   }
   return result;
 }

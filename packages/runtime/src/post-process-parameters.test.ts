@@ -461,7 +461,7 @@ it("retains the mesh MaterialObject API for catalog-backed typed reads and compi
         ],
         source: `export function onBeginPlay(ctx) {
         const component = ctx.getComponentById(ctx.self, "mesh");
-        const material = ctx.getVariableFrom(component, "materialObject");
+        const material = ctx.$getVariableFrom(component, "materialObject");
         ctx.setMaterialFloatParameter(material, "Gain", 0.2);
         ctx.self.setVariable("read", ctx.getMaterialFloatParameter(material, "Gain"));
         ctx.self.setVariable("reset", ctx.resetMaterialFloatParameter(material, "Gain"));

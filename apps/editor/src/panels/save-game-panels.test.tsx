@@ -48,7 +48,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Save Game authoring", () => {
-  it("renames a field without replacing its persisted identity and rejects unsafe names", async () => {
+  it("renames a field without replacing its persisted identity and takes any name that is free", async () => {
     render(editor());
     const handle = screen.getByTestId("property-default-score-id-Default Value-scrub");
     fireEvent.pointerDown(handle, { clientX: 0 });
@@ -60,12 +60,16 @@ describe("Save Game authoring", () => {
     fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: "Coins" } });
     expect(harness.apply).toHaveBeenCalledWith("progress", { id: "definition", schemaVersion: 1, fields: [{ id: "score-id", name: "Coins", type: "int", defaultValue: 5 }] });
     harness.apply.mockClear();
-    fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: "constructor" } });
-    expect(screen.getByText("Choose a different field name; this name is reserved.")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: "x".repeat(129) } });
+    expect(screen.getByText("Use 128 characters or fewer.")).toBeTruthy();
     expect(harness.apply).not.toHaveBeenCalled();
     fireEvent.blur(screen.getByTestId("property-name-score-id"));
     expect(screen.getByTestId("property-name-score-id")).toHaveProperty("value", "Coins");
-    expect(screen.queryByText("Choose a different field name; this name is reserved.")).toBeNull();
+    expect(screen.queryByText("Use 128 characters or fewer.")).toBeNull();
+    for (const name of ["constructor", "prototype", "__proto__"]) {
+      fireEvent.change(screen.getByTestId("property-name-score-id"), { target: { value: name } });
+      expect(harness.apply).toHaveBeenLastCalledWith("progress", { id: "definition", schemaVersion: 1, fields: [{ id: "score-id", name, type: "int", defaultValue: 5 }] });
+    }
     expect(screen.queryByRole("textbox", { name: "Field ID" })).toBeNull();
   });
 

@@ -161,6 +161,8 @@ export async function play(scripts: readonly ScriptBundleEntry[], actors: Serial
   return {
     async tick(count = 1) { for (let index = 0; index < count; index++) { runtime.tick(); await settle(); } },
     logs: () => commands.flatMap((command) => command.type === "log" && command.category === "Kit" ? [command.message] : []),
+    /** What Print showed on the screen. */
+    printed: () => commands.flatMap((command) => command.type === "print" ? [command.message] : []),
     stop: () => runtime.stop(),
   };
 }

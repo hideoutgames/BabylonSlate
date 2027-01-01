@@ -1,4 +1,4 @@
-import type { Guid } from "@haptic/core";
+import { setOwnValue, type Guid } from "@haptic/core";
 
 export type PinDefault = unknown;
 
@@ -31,7 +31,7 @@ export interface InterfaceDispatchTarget {
 function copyPinDefaults(outputs: Record<string, PinDefault>): Record<string, PinDefault> {
   const copy: Record<string, PinDefault> = {};
   for (const [name, value] of Object.entries(outputs)) {
-    copy[name] = value !== null && typeof value === "object" ? structuredClone(value) : value;
+    setOwnValue(copy, name, value !== null && typeof value === "object" ? structuredClone(value) : value);
   }
   return copy;
 }

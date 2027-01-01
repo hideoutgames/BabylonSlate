@@ -8,6 +8,7 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -199,7 +200,7 @@ describe("inputs where null is a legitimate value", () => {
       setOwner: (...args: unknown[]) => calls.push(["setOwner", ...args]),
       attachActor: (...args: unknown[]) => calls.push(["attachActor", ...args]),
       attachToBone: (...args: unknown[]) => calls.push(["attachToBone", ...args]),
-      setVariable: (...args: unknown[]) => calls.push(["setVariable", ...args]),
+      $setVariable: (...args: unknown[]) => calls.push(["setVariable", ...args]),
       ...extras,
     });
     return { logged, calls };
@@ -258,7 +259,7 @@ describe("inputs where null is a legitimate value", () => {
         node(registry, "set", "variables.set", { variableName: "Rival", typeId: "object", classId: "Hero", implicitSelf: true })],
       [edge("begin", "execOut", "set", "execIn")],
     );
-    expect(calls).toEqual([["setVariable", "Rival", null]]);
+    expect(calls).toEqual([["setVariable", classVariableKey("Rival"), null]]);
     expect(logged).toEqual([]);
   });
 });

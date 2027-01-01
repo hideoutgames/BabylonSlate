@@ -62,7 +62,7 @@ describe("ScriptHost nested dispatch", () => {
 
   it("runs a function called on another object against that object's variables, not the caller's variable store", async () => {
     const host = new ScriptHost(services());
-    await host.load(script("Hero", "export function Read(ctx) { return { hp: ctx.getVariable('hp') }; }", {
+    await host.load(script("Hero", "export function Read(ctx) { return { hp: ctx.$getVariable('hp') }; }", {
       entryPoints: [{ name: "Read", isAsync: false }],
     }));
     const caller = new Actor({ classId: "Hero", guid: "caller" });
@@ -154,8 +154,8 @@ describe("ScriptHost nested dispatch", () => {
       "export function onTick(ctx) {",
       "  ctx.invokeCustomEvent(null, 'OnPing', {});",
       "  ctx.invokeFunction(null, 'Jump', {});",
-      "  ctx.setVariableOn(null, 'hp', 99);",
-      "  ctx.self.setVariable('read', [ctx.getVariableFrom(null, 'hp'), ctx.getComponentById(null, 'mesh'), ctx.callComponentFunction(null, 'play', {})]);",
+      "  ctx.$setVariableOn(null, 'hp', 99);",
+      "  ctx.self.setVariable('read', [ctx.$getVariableFrom(null, 'hp'), ctx.getComponentById(null, 'mesh'), ctx.callComponentFunction(null, 'play', {})]);",
       "  ctx.self.setVariable('interface', ctx.callInterface(undefined, 'probe', 'Probe', {}));",
       "}",
       "export function OnPing(ctx) { ctx.self.setVariable('ping', true); }",

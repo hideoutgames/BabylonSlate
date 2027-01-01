@@ -111,12 +111,12 @@ describe("Global Events from Code", () => {
       const codeFan = runtime.spawnScriptedActor({ classId: "CodeFan" })!;
       // Graph to graph and graph to code.
       runtime.spawnScriptedActor({ classId: "GraphCaller" });
-      expect(graphFan.getVariable("Got")).toBe(7);
+      expect(graphFan.getVariable("$Got")).toBe(7);
       expect(logs()).toEqual(["code fan 7 graph true 0"]);
       // Code to graph and code to code.
       runtime.spawnScriptedActor({ classId: "CodeCaller" });
-      expect(graphFan.getVariable("Got")).toBe(5);
-      expect(codeFan.getVariable("Got")).toBe(5);
+      expect(graphFan.getVariable("$Got")).toBe(5);
+      expect(codeFan.getVariable("$Got")).toBe(5);
       expect(logs()).toEqual(["code fan 7 graph true 0", "code fan 5 code true 0"]);
       expect(errors()).toEqual([]);
     } finally {
@@ -172,7 +172,7 @@ describe("Global Events from Code", () => {
       const sender = runtime.spawnScriptedActor({ classId: "Team" })!;
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(["1"]);
-      expect([keeper.getVariable("Roster"), sender.getVariable("Items")]).toEqual([["ann"], ["ann", "new"]]);
+      expect([keeper.getVariable("$Roster"), sender.getVariable("$Items")]).toEqual([["ann"], ["ann", "new"]]);
     } finally {
       runtime.stop();
     }
@@ -209,9 +209,9 @@ describe("Global Events from Code", () => {
     try {
       const mover = runtime.spawnScriptedActor({ classId: "Mover" })!;
       const mark = runtime.spawnScriptedActor({ classId: "Marker" })!;
-      expect([mark.getVariable("Home"), mark.getVariable("Seen")]).toEqual([{ x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]);
+      expect([mark.getVariable("$Home"), mark.getVariable("$Seen")]).toEqual([{ x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]);
       scriptHost(runtime).invokeEngineFunction(mover, "Go", {});
-      expect(mark.getVariable("Seen")).toEqual({ x: 5, y: 0, z: 0 });
+      expect(mark.getVariable("$Seen")).toEqual({ x: 5, y: 0, z: 0 });
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(["2", "6"]);
     } finally {

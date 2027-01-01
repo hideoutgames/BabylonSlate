@@ -28,6 +28,7 @@ import {
   isByReferenceFunctionInput,
   type VariableTypeSpec,
   EVENT_BY_TYPE_ID,
+  TICK_EVENTS,
 } from "@haptic/scripting";
 import {
   CALL_PIN_IDS,
@@ -652,8 +653,10 @@ export const flowNodes: NodeDefinition[] = [
       const sent = catalogEvent
         ? `{ ...ctx.args${fields.map((field) => `, ${field}`).join("")} }`
         : `{ ${fields.join(", ")} }`;
+      // A tick's arguments hold no Delta Seconds unless one is connected here: it is the run's own.
+      const runs = catalogEvent !== undefined && TICK_EVENTS.has(catalogEvent);
       const passThrough = args
-        .map((arg) => ` ${ctx.output(arg.outId)} = __args[${JSON.stringify(arg.key)}];`)
+        .map((arg) => ` ${ctx.output(arg.outId)} = ${runs && !ctx.isWired(arg.inId) ? "ctx.deltaSeconds" : `__args[${JSON.stringify(arg.key)}]`};`)
         .join("");
       ctx.emit(
         `{ const __args = ${sent}; ctx.invokeEvent(${JSON.stringify(parentClassId)}, ${JSON.stringify(eventName)}, __args);${passThrough} }`,

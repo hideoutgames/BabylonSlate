@@ -27,6 +27,7 @@ import { componentValueOptions, isComponentValueOption,
   formatValue,
   normalizeQuat,
   type TweenValueType,
+  classVariableNameOf,
 } from "@haptic/core";
 import {
   Actor,
@@ -49,9 +50,9 @@ import {
 } from "@haptic/object-model";
 import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
-import { createUnavailableEditorDataApi } from "@haptic/scripting";
+import { createUnavailableEditorDataApi, TICK_EVENTS } from "@haptic/scripting";
 import { actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid } from "./actor-world-transform";
-import { shareValue } from "./code-values";
+import { scriptValue, shareValue } from "./code-values";
 import { RuntimeDataCatalog } from "./data-catalog";
 import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { copyPlainData } from "./plain-data";
@@ -66,6 +67,7 @@ import type {
   ScreenProjection,
   ScriptContext,
   ScriptExtras,
+  VariableStore,
 } from "./script-context-types";
 import type { ScriptDebugTrace } from "./script-debug";
 import { EventDelegate, DISPATCHER_MAX_DEPTH, type DispatcherBindings } from "./script-dispatchers";
@@ -104,7 +106,7 @@ const UNAVAILABLE_EDITOR_DATA = createUnavailableEditorDataApi();
 /** Behaviour Tree hooks of a context without a Behaviour Tree run: they do nothing and read nothing. */
 const NO_BT_HOOK = (): undefined => undefined;
 /** The arguments of a call that passes none: shared, so nothing may write to it. */
-const NO_ARGS: Record<string, unknown> = Object.freeze({});
+const NO_ARGS: Record<string, unknown> = Object.freeze(Object.create(null) as Record<string, unknown>);
 const NO_GAMEPAD_CONNECTIONS: NonNullable<ScriptContext["gamepadConnections"]> = Object.freeze([]);
 /** Device reads with nothing to report. */
 const NO_PRESSED_KEYS: readonly InputKey[] = Object.freeze([]);
@@ -159,6 +161,13 @@ export interface ScriptContextHost extends ComponentFunctionHost {
     callerOwner?: EngineObject | null,
   ): PooledScriptContext;
   releaseContext(ctx: PooledScriptContext): void;
+  /**
+   * The key of the variable called `name` that `object`'s Class, or a parent, declares, or the Animation Graph of an
+   * Animation Graph component; null, reported once where the script runs, for a name that is none.
+   */
+  variableKeyNamed(object: VariableStore, name: string): string | null;
+  /** `values`, by the names of Class `classId`'s variables, by their keys; a name that is none is left out, and reported once when the Class is loaded. */
+  variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown>;
   /** Call Global <Name> (`ScriptHost.dispatchGlobalEvent`): every receiver of Global Event `guid`, in the caller's frame. */
   dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void;
   /** A function Code passed for an Event (`ScriptHost.invokeCodeDelegate`): runs with `values` as a call on its object. */
@@ -218,7 +227,7 @@ const NUMERIC_VARIABLE_TYPES: ReadonlySet<string> = new Set(["int", "float", "ve
  * prototype, shared by every context of the host, and the prototype inherits the host-lifetime members
  * (`host.hostMembers`). Building a context therefore allocates no function, however many members a context has.
  *
- * A method reads the call from `this`, so it must be called on its context (`ctx.getVariable(name)`), as compiled
+ * A method reads the call from `this`, so it must be called on its context (`ctx.$getVariable(key)`), as compiled
  * graphs do; taken off the context and called bare, it throws. `CallMethods` and `CallValueKey` together must cover
  * every `ScriptContext` member that is not a `HostContextKey`: a member missing from both fails to compile here.
  */
@@ -666,7 +675,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       /** The value a variable holds, as Get reads it, still owned by the variable alone (see `readVariableFrom`). */
       const readStoredVariable = (object: EngineObject | null | undefined, name: string): unknown => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "access", classVariableNameOf(name) ?? name, object);
           return null;
         }
         // A size Scene Layer layout gave the component (a Fill slot, the cell clamp, a stretch anchor) reads authored.
@@ -717,7 +726,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => shareValue(readStoredVariable(object, name));
       const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, written: unknown): void => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "set", classVariableNameOf(name) ?? name, object);
           return;
         }
         if (refusesNumber(object, name, written) || refusesOption(object, name, written)) return;
@@ -803,8 +812,42 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const extras = this.#extras;
           if (extras?.commandResult) Object.assign(extras.commandResult, { success: Boolean(success), output: String(output) });
         },
-        // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
         getVariable(name) {
+          const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
+          if (key === null) return undefined;
+          const held = this.$getVariable(key), own = scriptValue(held);
+          // The variable holds the copy from now on, so what the script changes in it is the variable's.
+          if (own !== held) this.$setVariable(key, own);
+          return own;
+        },
+        setVariable(name, value) {
+          const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
+          if (key !== null) this.$setVariable(key, value);
+        },
+        getVariableFrom(object, name) {
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          if (!object || key === null) return undefined;
+          const held = this.$getVariableFrom(object, key), own = scriptValue(held);
+          if (own !== held) object.setVariable(key, own);
+          return own;
+        },
+        setVariableOn(object, name, value) {
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          if (key !== null) this.$setVariableOn(object, key, value);
+        },
+        variableReference(target, name, implicitSelf = false) {
+          const object = implicitSelf ? this.#store : target;
+          const key = object ? host.variableKeyNamed(object, name) : null;
+          return key === null ? null : this.$variableReference(target, key, implicitSelf);
+        },
+        spawnActorAsync(classId, transform, values) {
+          return this.$spawnActorAsync(classId, transform, values && host.variablesByKey(String(classId), values));
+        },
+        beginDeferredSpawnActorAsync(classId, transform, values) {
+          return this.$beginDeferredSpawnActorAsync(classId, transform, values && host.variablesByKey(String(classId), values));
+        },
+        // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
+        $getVariable(name) {
           if (name !== "layerCamera") {
             const direct = this.#directGetVars;
             if (direct !== null) return direct.get(name);
@@ -815,11 +858,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return store instanceof EngineObject && !store.variables.has(name)
             ? readVariableFrom(store, name) : store?.getVariable(name);
         },
-        keepVariable(name) {
-          const value = this.getVariable(name);
+        $keepVariable(name) {
+          const value = this.$getVariable(name);
           return (this.#store as { heldByCode?: boolean } | null)?.heldByCode ? shareValue(value) : value;
         },
-        variableReference(target, name, implicitSelf = false) {
+        $variableReference(target, name, implicitSelf = false) {
           const store = this.#store, contextOwner = this.#owner, callerSelf = this.self;
           const object = implicitSelf ? store : target;
           if (!object || typeof name !== "string" || !name ||
@@ -850,7 +893,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (!reference) reportUnsupportedTweenTarget(target, property);
           return this.tweenValue(reference, type, a, b, duration, curve);
         },
-        setVariable(name, value) {
+        $setVariable(name, value) {
           if (name !== "parentId") {
             const direct = this.#directSetVars;
             if (direct !== null) {
@@ -867,10 +910,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           }
           store?.setVariable(name, value);
         },
-        getVariableFrom(object, name, keeps = true) {
+        $getVariableFrom(object, name, keeps = true) {
           return keeps ? readVariableFrom(object, name) : readStoredVariable(object, name);
         },
-        setVariableOn(object, name, value) {
+        $setVariableOn(object, name, value) {
           writeVariableOnFor(this.self, object, name, value);
         },
         async setMeshMaterialAsync(component, materialGuid) {
@@ -1166,12 +1209,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const { self } = this;
           return services.spawnActor?.(String(classId), transform, self) ?? null;
         },
-        spawnActorAsync(classId, transform, values) {
+        $spawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.spawnActorAsync) throw new Error("This host cannot prepare a cold actor; use a runtime with asset loading");
           return spawned(self, services.spawnActorAsync(String(classId), transform, self, values ? { values } : undefined));
         },
-        beginDeferredSpawnActorAsync(classId, transform, values) {
+        $beginDeferredSpawnActorAsync(classId, transform, values) {
           const { self } = this;
           if (!services.beginDeferredSpawnAsync) throw new Error("This host cannot defer an actor spawn");
           return spawned(self, services.beginDeferredSpawnAsync(String(classId), transform, self, values ? { values } : undefined));
@@ -1271,8 +1314,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           // Call Parent passes the parent class; resolve from there, never from self.
           const loaded = host.eventScriptsFor(classId.trim(), eventName, self);
           if (!loaded) return;
+          // A tick's Delta Seconds is the run's own, not one of the event's arguments: one connected to Call Parent goes with it.
+          const replaced = TICK_EVENTS.has(eventName) ? eventArgs?.deltaSeconds : undefined;
           host.dispatchEvent(
-            loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
+            loaded, eventName, self, typeof replaced === "number" ? replaced : deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
         },
         invokeParentFunction(parentClassId, functionName, fnArgs) {

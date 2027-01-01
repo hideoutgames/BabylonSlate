@@ -513,9 +513,9 @@ export type ControlMessage =
    * The editor's graph debugger watches `target` (null stops) and follows `instanceId` (null follows
    * nothing). The runtime publishes `debugRoster` for the target and, only for the followed instance,
    * a per-tick `executionTrace` (and, for a Behaviour Tree, its `btState`). Each message replaces the
-   * previous request.
+   * previous request. `tagPaths` names the project's tags by their ids, for the text of variables that hold some.
    */
-  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null }
+  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null; tagPaths?: ReadonlyArray<readonly [id: number, path: string]> }
   /** Replaces the session's node breakpoints. */
   | { type: "setBreakpoints"; breakpoints: Breakpoint[] }
   /**

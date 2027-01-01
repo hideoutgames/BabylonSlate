@@ -114,17 +114,17 @@ describe("ScriptHost Object receivers", () => {
     const second = new ActorComponent({ classId: "AnimationGraphComponent" });
     actor.attachComponent(first);
     actor.attachComponent(second);
-    first.setVariable("flag", "a");
-    second.setVariable("flag", "b");
+    first.setVariable("$flag", "a");
+    second.setVariable("$flag", "b");
     const ctx = new ScriptHost(stubServices()).createContext(actor, 0, 0);
     ctx.setAnimGraphVariable(second, "flag", "wired");
-    expect(first.getVariable("flag")).toBe("a");
-    expect(second.getVariable("flag")).toBe("wired");
+    expect(first.getVariable("$flag")).toBe("a");
+    expect(second.getVariable("$flag")).toBe("wired");
     expect(ctx.getAnimGraphVariable(first, "flag")).toBe("a");
     expect(ctx.getAnimGraphVariable(second, "flag")).toBe("wired");
     ctx.setAnimGraphVariable(actor, "flag", "ignored");
-    expect(first.getVariable("flag")).toBe("a");
-    expect(second.getVariable("flag")).toBe("wired");
+    expect(first.getVariable("$flag")).toBe("a");
+    expect(second.getVariable("$flag")).toBe("wired");
   });
 
   it("keeps a light's and a camera's value when it is set to one that is not a finite number", () => {
@@ -156,7 +156,7 @@ describe("ScriptHost Object receivers", () => {
       ctx.setCameraFieldOfView(rig, value as number);
       const byNode = lens.getVariable("fieldOfView");
       lens.setVariable("fieldOfView", 60);
-      ctx.setVariableOn(lens, "fieldOfView", value);
+      ctx.$setVariableOn(lens, "fieldOfView", value);
       const byVariable = lens.getVariable("fieldOfView");
       lens.setVariable("fieldOfView", 60);
       return [byNode, byVariable];
@@ -164,7 +164,7 @@ describe("ScriptHost Object receivers", () => {
     expect([-30, 0, 0.5, 1, 90, 179, 180, 400].map(read)).toEqual([[1, 1], [1, 1], [1, 1], [1, 1], [90, 90], [179, 179], [179, 179], [179, 179]]);
     expect(read(NaN)).toEqual([60, 60]);
     // A project component's own variable of that name takes any value.
-    ctx.setVariableOn(other, "fieldOfView", 400);
+    ctx.$setVariableOn(other, "fieldOfView", 400);
     expect(other.getVariable("fieldOfView")).toBe(400);
   });
 
@@ -190,15 +190,15 @@ describe("ScriptHost Object receivers", () => {
     const ctx = new ScriptHost(stubServices()).createContext(door, 0, 0);
     const after = (value: number) => {
       component.setVariable(name, held);
-      ctx.setVariableOn(component, name, value);
-      const read = ctx.getVariableFrom(component, name);
+      ctx.$setVariableOn(component, name, value);
+      const read = ctx.$getVariableFrom(component, name);
       return [read, (parse({ [name]: read }) as Record<string, unknown>)[name]];
     };
     expect(writes.map(([value]) => after(value!))).toEqual(writes.map(([, kept]) => [kept, kept]));
     // With no value yet, one that is not finite leaves the default: the component draws with it, whether the write is
     // refused before it is stored or stored as the default.
     component.variables.delete(name);
-    ctx.setVariableOn(component, name, NaN);
+    ctx.$setVariableOn(component, name, NaN);
     expect((parse({ [name]: component.getVariable(name) }) as Record<string, unknown>)[name]).toBe((parse({}) as Record<string, unknown>)[name]);
   });
 
@@ -282,7 +282,7 @@ describe("ScriptHost Object receivers", () => {
     actor.setVariable("name", "Knight");
     const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
     actor.attachComponent(graph);
-    graph.setVariable("speed", 3);
+    graph.setVariable("$speed", 3);
     const warnings: string[] = [];
     const ctx = new ScriptHost(stubServices({
       log: (level, _category, message) => { if (level === "warning") warnings.push(message); },
@@ -297,7 +297,7 @@ describe("ScriptHost Object receivers", () => {
     ctx.setAnimGraphVariable(graph, "Sped", 5);
     ctx.setAnimGraphVariable(graph, "Sped", 6);
     ctx.setAnimGraphVariable(graph, "speed", 7);
-    expect([graph.getVariable("Sped"), graph.getVariable("speed")]).toEqual([undefined, 7]);
+    expect([graph.getVariable("$Sped"), graph.getVariable("$speed")]).toEqual([undefined, 7]);
     expect(warnings.slice(1)).toEqual([
       "Set Anim Graph Variable: the Animation Graph \"Locomotion\" of Knight has no variable \"Sped\". Use one of: speed.",
     ]);
@@ -308,7 +308,7 @@ describe("ScriptHost Object receivers", () => {
     actor.setVariable("name", "Knight");
     const graph = new ActorComponent({ classId: "AnimationGraphComponent" });
     actor.attachComponent(graph);
-    graph.setVariable("Stance", "Standing");
+    graph.setVariable("$Stance", "Standing");
     const members = ["Standing", "Crouched"];
     const warnings: string[] = [];
     const ctx = new ScriptHost(stubServices({
@@ -317,11 +317,11 @@ describe("ScriptHost Object receivers", () => {
         name === "Stance" && !members.includes(value as string) ? { graph: "Loco", members } : undefined } as never,
     })).createContext(actor, 0, 0);
     ctx.setAnimGraphVariable(graph, "Stance", "Crouched");
-    expect(graph.getVariable("Stance")).toBe("Crouched");
+    expect(graph.getVariable("$Stance")).toBe("Crouched");
     ctx.setAnimGraphVariable(graph, "Stance", "Prone");
     ctx.setAnimGraphVariable(graph, "Stance", "Prone");
     ctx.setAnimGraphVariable(graph, "Stance", 1);
-    expect(graph.getVariable("Stance")).toBe("Crouched");
+    expect(graph.getVariable("$Stance")).toBe("Crouched");
     expect(warnings).toEqual([
       'Set Anim Graph Variable: "Prone" is not a member of the Enum of the variable "Stance" in the Animation Graph "Loco" of Knight, so it keeps its value. Use one of: Standing, Crouched.',
       'Set Anim Graph Variable: 1 is not a member of the Enum of the variable "Stance" in the Animation Graph "Loco" of Knight, so it keeps its value. Use one of: Standing, Crouched.',

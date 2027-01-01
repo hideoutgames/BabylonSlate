@@ -192,7 +192,7 @@ describe("Event Dispatcher bindings", () => {
     await host.load(script("Bar", [
       "export function First(ctx) {",
       "  ctx.log('log', 'Run', 'first');",
-      "  const owner = ctx.getVariable('owner');",
+      "  const owner = ctx.$getVariable('owner');",
       "  ctx.unbindDispatcher(owner, 'Ping', ctx.eventDelegate(ctx.self, 'Second', 'event', []));",
       "  ctx.bindDispatcher(owner, 'Ping', ctx.eventDelegate(ctx.self, 'Third', 'event', []));",
       "}",
@@ -218,7 +218,7 @@ describe("Event Dispatcher bindings", () => {
     const host = new ScriptHost(services(log));
     await host.load(script("Echo", [
       "export function Again(ctx) {",
-      "  ctx.setVariable('depth', (ctx.getVariable('depth') ?? 0) + 1);",
+      "  ctx.$setVariable('depth', (ctx.$getVariable('depth') ?? 0) + 1);",
       "  ctx.callDispatcher(ctx.self, 'Echo', []);",
       "}",
     ].join("\n"), ["Again"]));

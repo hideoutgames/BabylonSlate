@@ -208,6 +208,17 @@ describe("AnimGraphRuntime", () => {
     expect(emitted[1]).not.toHaveProperty("whenVisible");
   });
 
+  it("keeps a graph variable named tickMode apart from the component's Tick Mode", () => {
+    const document = createDefaultAnimGraph();
+    document.variables = [{ id: "v", name: "tickMode", typeId: "string", defaultValue: "never" }];
+    const { actors, emitted, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+    component.setVariable("tickMode", "always");
+    runtime.tick(0.1);
+    expect(emitted).toHaveLength(1);
+    expect([runtime.readVariable(component, "tickMode"), component.getVariable("tickMode")]).toEqual(["never", "always"]);
+  });
+
   it("stops on a state when the graph starts in it, jumps to it or enters it, and on a transition it takes", () => {
     const document = createDefaultAnimGraph();
     const machine = document.stateMachine;
@@ -327,7 +338,7 @@ describe("AnimGraphRuntime", () => {
     ];
     const { actors, runtime } = setup(document);
     const component = actors[0]!.components[0]!;
-    component.setVariable("Armed", true);
+    component.setVariable("$Armed", true);
     expect([runtime.readVariable(component, "Speed"), runtime.readVariable(component, "Armed"), runtime.readVariable(component, "Other")])
       .toEqual([3, true, undefined]);
   });
@@ -343,10 +354,10 @@ describe("AnimGraphRuntime", () => {
     runtime.tick(0.1);
 
     const [first, second] = actors.map((actor) => actor.components[0]!);
-    expect(first!.getVariable("Tags")).toEqual(tags);
-    expect(first!.getVariable("Tags")).not.toBe(tags);
-    expect(second!.getVariable("Tags")).not.toBe(first!.getVariable("Tags"));
-    expect(first!.getVariable("Custom")).toEqual({});
+    expect(first!.getVariable("$Tags")).toEqual(tags);
+    expect(first!.getVariable("$Tags")).not.toBe(tags);
+    expect(second!.getVariable("$Tags")).not.toBe(first!.getVariable("$Tags"));
+    expect(first!.getVariable("$Custom")).toEqual({});
   });
 
   it("hands the sprite collider the frame a 2D graph shows, mirrored by Flip Frame", () => {

@@ -65,7 +65,7 @@ describe("Definition collection literals in the graph Inspector", () => {
     // The graph stores records keyed by field id; the compiled call hands the game the same values keyed by field name.
     expect(authored.nodes[1]!.data["default:values"]).toEqual(
       { prices: [2.5, 4], lookup: [{ key: { code: "rare" }, value: { weight: 9, samples: [6, 12] } }], note: "Authored" });
-    const expected = { Prices: [2.5, 4], Lookup: [{ key: { Code: "rare" }, value: { Weight: 9, Samples: [6, 12] } }], Note: "Authored" };
+    const expected = { Prices: [2.5, 4], Lookup: new Map([[{ Code: "rare" }, { Weight: 9, Samples: [6, 12] }]]), Note: "Authored" };
     expect(authored.nodes[1]!.data.dataSchema).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: "Prices", container: "array", typeId: "float" }),
       expect.objectContaining({ name: "Lookup", container: "map", keyTypeId: "struct", keyTypeClassId: "key", keyFields: [expect.objectContaining({ id: "code", name: "Code", typeId: "string" })] }),
@@ -81,7 +81,6 @@ describe("Definition collection literals in the graph Inspector", () => {
       addEntry: async (...args: unknown[]) => { calls.push(args); return { success: true, value: "Sword", error: "" }; },
       updateEntry: async (...args: unknown[]) => { calls.push(args); return { success: true, value: "Sword", error: "" }; },
     } });
-    // Utility authoring accepts portable map entries as well as native Maps.
     expect(calls).toEqual(type === "editorData.addEntry"
       ? [["shop", "", "Sword", "inventory", expected]]
       : [["shop", "Sword", "inventory", expected]]);

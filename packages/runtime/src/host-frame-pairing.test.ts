@@ -9,9 +9,9 @@ const SPEED = 3;
 const accumulator: CompiledScript = {
   assetGuid: "accumulator", classId: "Accumulator", parentClassId: "Actor", anchors: [],
   source: `export function onTick(ctx) {
-    const value = (ctx.getVariable("value") || 0) + ${SPEED} * ctx.getDeltaSeconds();
-    ctx.setVariable("value", value);
-    const material = ctx.getVariableFrom(ctx.getComponentById(ctx.self, "mesh"), "materialObject");
+    const value = (ctx.$getVariable("value") || 0) + ${SPEED} * ctx.getDeltaSeconds();
+    ctx.$setVariable("value", value);
+    const material = ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "mesh"), "materialObject");
     ctx.setMaterialFloatParameter(material, "Gain", value);
   }`,
   entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],

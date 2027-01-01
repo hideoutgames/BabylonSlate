@@ -240,7 +240,7 @@ describe("another Code object's members, on its reference", () => {
         "caught minion failed",
       ]);
       const [minion] = actorsOf(runtime, "Minion");
-      expect(minion!.getVariable("Health")).toBe(5);
+      expect(minion!.getVariable("$Health")).toBe(5);
     } finally {
       runtime.stop();
     }
@@ -261,7 +261,7 @@ describe("another Code object's members, on its reference", () => {
     const { runtime, logs, errors } = await session([flower, ...bundles]);
     try {
       const target = runtime.spawnScriptedActor({ classId: "Flower" });
-      runtime.spawnScriptedActor({ classId: "Gardener", variables: { Target: target } });
+      runtime.spawnScriptedActor({ classId: "Gardener", variables: { $Target: target } });
       await ticks(runtime, 1);
       expect(errors()).toEqual([]);
       // The event ran on the flower with its one input, and returns nothing, as Call Custom Event has no outputs.
@@ -284,7 +284,7 @@ describe("another Code object's members, on its reference", () => {
       const observe = async (user: string, target: string) => {
         const before = logs().length;
         const object = runtime.spawnScriptedActor({ classId: target });
-        runtime.spawnScriptedActor({ classId: user, variables: { Target: object } });
+        runtime.spawnScriptedActor({ classId: user, variables: { $Target: object } });
         await ticks(runtime, 1);
         return logs().slice(before);
       };
@@ -317,7 +317,7 @@ describe("another Code object's members, on its reference", () => {
       await ticks(runtime, 12);
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(["false 45 true", "false slow undefined"]);
-      expect(door.getVariable("Is Open")).toBe(false);
+      expect(door.getVariable("$Is Open")).toBe(false);
     } finally {
       runtime.stop();
     }
@@ -468,10 +468,10 @@ describe("another Code object's members, on its reference", () => {
     const { runtime, logs, errors } = await session([chest, ...bundles]);
     try {
       const opened = runtime.spawnScriptedActor({ classId: "Chest" })!;
-      runtime.spawnScriptedActor({ classId: "Looter", variables: { Chest: opened } });
+      runtime.spawnScriptedActor({ classId: "Looter", variables: { $Chest: opened } });
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(["coin,gem coin"]);
-      expect(opened.getVariable("Loot")).toEqual(["coin", "gem"]);
+      expect(opened.getVariable("$Loot")).toEqual(["coin", "gem"]);
     } finally {
       runtime.stop();
     }
@@ -503,7 +503,7 @@ describe("another Code object's members, on its reference", () => {
     } }], { codeClasses: codeGraphCompileClasses(bundles) });
     const { runtime, logs, errors } = await session([...door, ...bundles]);
     try {
-      runtime.spawnScriptedActor({ classId: "Mover", variables: { Door: runtime.spawnScriptedActor({ classId: "Door" })! } });
+      runtime.spawnScriptedActor({ classId: "Mover", variables: { $Door: runtime.spawnScriptedActor({ classId: "Door" })! } });
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(["2 1", "3 2"]);
     } finally {
@@ -547,8 +547,8 @@ describe("the Other objects example in Classes in Code", () => {
       await ticks(runtime, 4);
       expect(errors()).toEqual([]);
       expect(logs()).toEqual(['in hurt true {"x":0,"y":0,"z":0}', "6 {x: 0, y: 0, z: 0}"]);
-      expect(actorsOf(runtime, "Minion")[0]!.getVariable("Health")).toBe(6);
-      expect(door.getVariable("Is Open")).toBe(true);
+      expect(actorsOf(runtime, "Minion")[0]!.getVariable("$Health")).toBe(6);
+      expect(door.getVariable("$Is Open")).toBe(true);
     } finally {
       runtime.stop();
     }
@@ -599,7 +599,7 @@ describe("the engine object stays the engine's", () => {
 ` }, { name: "Looker", parent: "Actor", source: `export default class Looker extends Actor {
   override async beginPlay() {
     const clash: any = await Engine.Actor.spawnActor(Clash);
-    this.log(clash.spawnOrder === 99, clash.getVariable("Spawn Order"));
+    this.log(clash.spawnOrder === 99, clash.getVariable("$Spawn Order"));
     clash.someNote = "lost";
     this.log(Object.getOwnPropertyDescriptor(clash, "someNote")?.enumerable, JSON.stringify(Object.keys(clash).filter((key) => key === "spawnOrder" || key === "someNote")));
   }

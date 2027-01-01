@@ -17,12 +17,12 @@ const controlScript: CompiledScript = {
     export function control(ctx) {
       const component = ctx.getComponentById(ctx.self, "motor");
       const result = ctx.callComponentFunction(component, ctx.args.method, ctx.args.values || {});
-      ctx.setVariable("result", result);
+      ctx.$setVariable("result", result);
     }
     ${events.map((name) => `export function ${name}(ctx) {
-      ctx.setVariable("events", [...(ctx.getVariable("events") || []), { name: "${name}", ...ctx.args }]);
+      ctx.$setVariable("events", [...(ctx.$getVariable("events") || []), { name: "${name}", ...ctx.args }]);
     }`).join("\n")}
-    export function unrelated(ctx) { ctx.setVariable("wrongComponentEvent", true); }
+    export function unrelated(ctx) { ctx.$setVariable("wrongComponentEvent", true); }
   `,
   entryPoints: [
     { name: "control", event: "control", isAsync: false },

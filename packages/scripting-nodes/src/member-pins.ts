@@ -11,6 +11,7 @@ import {
 import { declaredValueUnit, defaultActorClassForComponent, mapDefaultLiteral } from "@haptic/core";
 import { selfPin, subject } from "./self-pin";
 import { missingValue } from "./type-default";
+import { hoistedCall } from "./hoisted-helper";
 
 export {
   localVariableIdent,
@@ -106,14 +107,17 @@ export function objectLiteralKey(name: string): string {
  * result omits keeps the output type's default instead of `undefined`.
  */
 export function assignResultFields(
-  ctx: Pick<CodegenContext, "defaultLiteral">,
+  ctx: Pick<CodegenContext, "defaultLiteral" | "hoist">,
   outputs: ReadonlyArray<{ key: string; slot: string; type: PinType }>,
   call: string,
 ): string {
   const fields = outputs
     .map((output) => `${objectLiteralKey(output.key)}: ${output.slot} = ${missingValue(ctx, output.type)}`)
     .join(", ");
-  return `({ ${fields} } = ${call} ?? {});`;
+  // An output named like something every object inherits (`constructor`) is read only where the result holds it itself.
+  const inherited = outputs.some((output) => output.key in Object.prototype);
+  const result = inherited ? hoistedCall(ctx, "__ownMembers", "v", "Object.assign(Object.create(null), v)", [call]) : `${call} ?? {}`;
+  return `({ ${fields} } = ${result});`;
 }
 
 export function memberPinRows(properties: Record<string, unknown>): MemberPinRow[] {

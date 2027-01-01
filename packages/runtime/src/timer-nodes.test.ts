@@ -37,7 +37,7 @@ async function play(clearOnFirst: boolean, ticks: number) {
   await scenario.tick(ticks);
   const clock = scenario.runtime.getWorld().getActors()[0]!;
   scenario.stop();
-  return { pings: scenario.logs("Ping").length, handle: clock.getVariable("Timer"), diagnostics: scenario.diagnostics() };
+  return { pings: scenario.logs("Ping").length, handle: clock.getVariable("$Timer"), diagnostics: scenario.diagnostics() };
 }
 
 describe("Timer nodes", () => {
@@ -71,7 +71,7 @@ describe("Timer nodes", () => {
 
     expect(scenario.logs("Script")).toEqual(["Clock: \"Event\" on Set Timer by Event is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first."]);
     // The nodes after it still run, with a handle that names no timer.
-    expect((clock.getVariable("Timer") as { Id?: number }).Id ?? 0).toBe(0);
+    expect((clock.getVariable("$Timer") as { Id?: number }).Id ?? 0).toBe(0);
   });
 
   it("end with the actor their event destroys, also when the frame still owes a short looping timer more runs", async () => {
