@@ -2,7 +2,8 @@ import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { paletteWeight } from "./graph-connect";
 import type { PaletteNode } from "./graph-types";
 
-const compact = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+/** Without what may stand between words: a space, or the underscore of a name such as Blend_Overlay. */
+const compact = (text: string) => text.toLowerCase().replace(/(?<=\S)[\s_]+(?=\S)/g, "");
 const wordsOf = (text: string) =>
   text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const startsAnyWord = (words: readonly string[], word: string) =>
