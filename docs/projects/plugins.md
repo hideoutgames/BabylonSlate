@@ -45,7 +45,7 @@ Choose **Open** on a plugin to edit its settings in the **Inspector**.
 | Editor Utility Objects | Classes from the plugin that run in the editor while it is enabled. See [Editor Scripting](../scripting/editor-scripting.md). |
 | Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. A dependency that is not in the project shows its GUID and **Missing Plugin**. |
 
-A plugin that cannot have a plugin it needs stays off, and its row says why: **Missing Dependency** when that plugin is not in the project or is off, **Blocked Dependency** when that plugin is itself kept off this way, and **Dependency Cycle** when plugins need each other. A changed engine or dependency version shows only a warning.
+A plugin that cannot have a plugin it needs stays off, and its row says why: **Missing Dependency** when that plugin is not in the project, **Blocked Dependency** when that plugin is off or is itself kept off this way, and **Dependency Cycle** when plugins need each other. A changed engine or dependency version shows only a warning.
 
 See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
