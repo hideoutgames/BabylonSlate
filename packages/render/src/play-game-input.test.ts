@@ -86,6 +86,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     reset: vi.fn(), deactivate: vi.fn(),
     cancelForScroll: vi.fn(),
     keyDown: vi.fn(),
+    heldKeys: new Set<string>(),
     ownsElement: (element: unknown) => element === editor,
     escapeCloses: vi.fn(() => false),
   };

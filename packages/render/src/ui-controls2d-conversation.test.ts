@@ -126,6 +126,29 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     } finally { window.removeEventListener("keydown", listen); }
   });
 
+  it("gives the repeats of a Tab pressed in an open field to the layer whose focus it moved, until it is let go", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    const settle = () => { game.deliver(); game.tick(); };
+    window.addEventListener("keydown", listen);
+    try {
+      game.tap(60); settle();
+      game.key("Tab"); settle();
+      expect([game.editor(), ...game.focus("slider")]).toEqual([null, true, true]);
+      game.run("Clear"); game.tick();
+      for (let repeat = 0; repeat < 3; repeat++) { game.key("Tab", true); settle(); }
+      expect([heard, ...game.focus("slider")]).toEqual([[], false, false]);
+      // Let go in a field that opened meanwhile: once that is closed, repeats are those of a Tab that brought the page's focus, which is no one's here.
+      game.run("FocusSlider"); game.tick();
+      game.key("Tab"); settle();
+      game.run("Edit"); game.tick();
+      game.editor()!.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", code: "Tab", bubbles: true }));
+      game.editor()!.blur(); settle();
+      game.key("Tab", true);
+      expect([heard, ...game.focus("field")]).toEqual([["Tab"], true, true]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
   it("steps on with a second Tab that comes before the game has answered the first, and leaves it Tab again once the focus is gone", async () => {
     const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [NUMBER], atOnce);
     const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
