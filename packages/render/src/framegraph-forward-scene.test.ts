@@ -1449,6 +1449,39 @@ it("walks no pass in a steady frame for a particle effect that began or ended it
   }
 });
 
+// The walk a starting effect caused waited for whatever the Scene was still loading. Verification still runs it, so both
+// ways are held here: to have the frames held again, `asksNothing` asks `getWaitingItemsCount` too and `draws` is false.
+it.each([
+  { walk: "leaves out", verify: false, draws: true },
+  { walk: "runs", verify: true, draws: false },
+])("with a Model still being read as an effect starts, draws on: $draws, in a view that $walk the walk", async ({ verify, draws }) => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene).material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  verifyScopedReadinessProbes(verify);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    const steadyFrame = () => probeVariantSwaps(true, () => graph.render(camera)).rendered !== false;
+    expect(steadyFrame()).toBe(true);
+    // As Babylon's loader notes a file it reads into the live Scene: pending data, and no mark.
+    const reading = {};
+    scene.addPendingData(reading);
+    expect(steadyFrame()).toBe(true);
+    graph.markReadinessDirty("particlePreparation", []);
+    // Not one frame but every one, until the file is read.
+    expect([steadyFrame(), steadyFrame(), steadyFrame()]).toEqual([draws, draws, draws]);
+    // A load waits for the file either way.
+    graph.markReadinessDirty("particlePrepared", []);
+    expect(graph.sceneStrictlyReady(camera)).toBe(false);
+    scene.removePendingData(reading);
+    expect(steadyFrame()).toBe(true);
+    expect(graph.sceneStrictlyReady(camera)).toBe(true);
+  } finally {
+    verifyScopedReadinessProbes(false);
+    graph.dispose();
+  }
+});
+
 it("keeps what a view knows of a mesh in one weak entry", async () => {
   const { scene, camera } = host();
   const graph = new ForwardSceneFrameGraph(scene);
