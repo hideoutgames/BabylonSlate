@@ -3,20 +3,14 @@ import { writeObservedPosition, writeObservedRotation, writeObservedScale, type 
 import { actorParentGuid, composeTransformChain, copyTransform } from "./actor-world-transform";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 
-/** Whether the actor, or one attached to it, is still there once the destroys queued so far have run. */
-function outlives(world: World, actor: Actor, visited = new Set<Actor>()): boolean {
-  if (!actor.destroyQueued) return true;
-  if (visited.has(actor)) return false;
-  visited.add(actor);
-  for (const child of world.getChildren(actor.guid) ?? []) if (outlives(world, child, visited)) return true;
-  return false;
-}
-
 /**
  * Called as `parent` leaves the world, before its Event Destroyed: where its children stand in the world. The function
  * it returns, run once the parent is destroyed, leaves each there without a parent, as Unreal Engine does; what a script
  * moved, attached elsewhere or destroyed meanwhile stays as the script left it. Not in a Scene Layer, where the parent
- * lays its children out, and not for a spawned particle effect, which `leavesItself` (`RuntimeParticleEffects`). A Scene that ends with all its actors works nothing out.
+ * lays its children out, and not for a spawned particle effect, which `leavesItself` (`RuntimeParticleEffects`).
+ *
+ * A child that goes in the same tick, or with its whole Scene, is let go too: its own Event Destroyed comes after its
+ * parent's and reads the place it had.
  *
  * A child with a body is let go at the body's true place, not at the blend shown of it or its parent: the body goes on
  * from where it is.
@@ -24,7 +18,7 @@ function outlives(world: World, actor: Actor, visited = new Set<Actor>()): boole
 export function releaseChildren(world: World, parent: Actor, shown: Pick<PhysicsInterpolation, "copyTruePose">, leavesItself: (child: Actor) => boolean): (() => void) | undefined {
   const held: { child: Actor; local: Transform; pose: Transform }[] = [];
   for (const child of world.getChildren(parent.guid) ?? []) {
-    if (child.sceneLayerId || leavesItself(child) || !outlives(world, child)) continue;
+    if (child.sceneLayerId || leavesItself(child)) continue;
     const chain: Transform[] = [], visited = new Set<Actor>(), own = copyTransform(child.transform);
     const body = shown.copyTruePose(child, own) || child.components.some(({ classId }) => classId === "RigidBodyComponent");
     for (let current: Actor | undefined = child; current && !visited.has(current);) {
