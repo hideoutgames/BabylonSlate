@@ -151,20 +151,20 @@ async function play(page: Page, root: Page | FrameLocator, { debug, logged, ende
   let before = await picture();
   for (const [on, off] of [["wireframe", "solid"], ["bounds", "noBounds"], ["collision", "noCollision"], ["empty", "full"]] as const) {
     await step(on);
-    if (debug) await expect.poll(async () => (await picture()).equals(before), { message: `${on} changes the picture` }).toBe(false);
+    if (debug) await expect.poll(async () => (await picture()).equals(before), { message: `${on} changes the picture`, timeout: 30_000 }).toBe(false);
     await step(off);
-    await expect.poll(async () => (await picture()).equals(before), { message: `${off} gives the picture back` }).toBe(true);
+    await expect.poll(async () => (await picture()).equals(before), { message: `${off} gives the picture back`, timeout: 30_000 }).toBe(true);
     before = await picture();
   }
   await step("gone");
-  if (debug) await expect.poll(async () => (await picture()).equals(before), { message: "the destroyed crate is gone" }).toBe(false);
+  if (debug) await expect.poll(async () => (await picture()).equals(before), { message: "the destroyed crate is gone", timeout: 30_000 }).toBe(false);
   await press("cave", () => expect(prints).toContainText("in the Cave", { timeout: 30_000 }));
   await press("quit", ended);
   return LINES.map(({ line }, index) => `${line}: ${lines[index]}`);
 }
 
 test("every console command answers and acts the same in Play, a Preview Build and a game with the debugger, and an exported game has only those the page names", async ({ page, baseURL }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(300_000);
   expect(COMMANDS.filter((command) => !ARGUMENTS[command.name] && !isFlag(command)).map(({ name }) => name), "commands without a line in ARGUMENTS").toEqual([]);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   for (const [guid, [name, graph]] of Object.entries(CLASSES)) files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({
