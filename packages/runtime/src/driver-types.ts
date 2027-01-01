@@ -161,7 +161,7 @@ export interface RuntimeDriverOptions {
    * `ctx.drawDebug` is unaffected.
    */
   traceDebugDraw?: boolean;
-  /** Editor Play / bundled debugger: abort scripts that exceed `loopCount`. */
+  /** Ends the session when its scripts exceed `loopCount` loop iterations in one tick. */
   infiniteLoopDetection?: boolean;
   /** Iterations in one tick that count as infinite when detection is on. */
   loopCount?: number;

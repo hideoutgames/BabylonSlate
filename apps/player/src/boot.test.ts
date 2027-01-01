@@ -763,6 +763,14 @@ describe("player startup and Stop ownership", () => {
     ]);
   });
 
+  it.each([true, false])("gives the worker the project's infinite loop settings in every build, with Bundle Debugger %s", async (bundleDebugger) => {
+    const { game, canvas } = await fixture();
+    Object.assign(game.manifest, { bundleDebugger, infiniteLoopDetection: false, loopCount: 1234 });
+    sessions.push(startPlayer({ game, canvas }));
+    const load = TestWorker.instances[0]!.messages.flatMap((message) => message.channel === "control" && message.payload.type === "load" ? [message.payload] : [])[0];
+    expect(load).toMatchObject({ includeDebugCommands: bundleDebugger, infiniteLoopDetection: false, loopCount: 1234 });
+  });
+
   it("starts the game with every catalog a later source refresh sends, Timeline Clips to create included", async () => {
     const { canvas } = await fixture();
     const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));

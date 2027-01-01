@@ -241,7 +241,7 @@ A folder or path built while the game runs, for example joined from strings or r
 | Debug-only [console commands](../debugging/console.md) | Unavailable | Available |
 | Line Trace debug lines | Never drawn | Drawn when **Draw Debug** is on |
 | Stats display | None | Available |
-| Infinite Loop Detection | Off, but for a loop that waits only at nodes that are left out | Follows Project Settings |
+| Infinite Loop Detection | Follows Project Settings, but checks only [loops that may have lost their wait](../debugging/index.md#runaway-loops) | Follows Project Settings |
 | Log nodes, warnings and errors in the browser's console | None | Written |
 
 Your own console commands work in both.

@@ -1,5 +1,5 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneUsesProjectLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, normalizeLoopCount, normalizeSceneLayer, normalizeSceneSettings, sceneUsesProjectLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -509,17 +509,8 @@ export async function exportGame(
     colorPalettes: normalizeColorPalettes(options.colorPalettes),
     ...(options.extensionLibraries?.length ? { extensionLibraries: structuredClone([...options.extensionLibraries]) } : {}),
     assets: index,
-    ...(options.bundleDebugger
-      ? {
-          infiniteLoopDetection: options.infiniteLoopDetection !== false,
-          loopCount:
-            typeof options.loopCount === "number" &&
-            Number.isFinite(options.loopCount) &&
-            options.loopCount >= 1
-              ? Math.round(options.loopCount)
-              : DEFAULT_LOOP_COUNT,
-        }
-      : {}),
+    infiniteLoopDetection: options.infiniteLoopDetection !== false,
+    loopCount: normalizeLoopCount(options.loopCount),
   };
   // Only a web host's files are kept by browsers: the shells serve theirs by path, and a Preview Build runs in the editor's page.
   if (options.platform === "web" && options.includePreviewDiagnostics !== true) {
@@ -589,15 +580,13 @@ function textureSamplerField(samplers: unknown, packed?: ReadonlySet<string>): P
 const REQUIRED_MANIFEST_FIELDS = [
   "project", "focusNavigation", "sceneLayerPostProcessStack", "startupSceneGuid", "globalFallback", "occlusionEnabled", "reverbWetScale", "reverbDecayScale",
   "reverbDampingScale", "bundleDebugger", "render", "playFrameCap", "garbageCollectionIntervalSeconds", "physicsRate", "maxPhysicsStepsPerFrame", "touchMinTargetPx", "pixelsPerUnit",
-  "pixelPerfect", "nearestTextures", "sortingLayers", "physicsWorld", "platform", "collisionPresets", "colorPalettes", "assets",
+  "pixelPerfect", "nearestTextures", "sortingLayers", "physicsWorld", "platform", "collisionPresets", "colorPalettes", "assets", "infiniteLoopDetection", "loopCount",
 ] as const satisfies readonly (keyof GameManifest)[];
-const DEBUGGER_MANIFEST_FIELDS = ["infiniteLoopDetection", "loopCount"] as const satisfies readonly (keyof GameManifest)[];
 
 export function parseGameManifest(source: string): GameManifest {
   const parsed = JSON.parse(source) as GameManifest;
   if (parsed.assetCatalogVersion !== 1) throw new Error(`Unsupported asset catalog version; ${OUTDATED_MANIFEST}`);
-  const missing = [...REQUIRED_MANIFEST_FIELDS, ...(parsed.bundleDebugger === true ? DEBUGGER_MANIFEST_FIELDS : [])]
-    .filter(field => parsed[field] === undefined || parsed[field] === null);
+  const missing = REQUIRED_MANIFEST_FIELDS.filter(field => parsed[field] === undefined || parsed[field] === null);
   if (missing.length > 0) throw new Error(`game.json has no ${missing.join(", ")}; ${OUTDATED_MANIFEST}`);
   const project: unknown = parsed.project;
   const buildNumber = (project as { buildNumber?: unknown } | null)?.buildNumber;
@@ -620,7 +609,6 @@ export function parseGameManifest(source: string): GameManifest {
     typeof parsed.audioMixerGuid === "string" && parsed.audioMixerGuid.trim()
       ? parsed.audioMixerGuid.trim()
       : undefined;
-  const bundleDebugger = parsed.bundleDebugger === true;
   const collisionPresets = normalizeCollisionPresets(parsed.collisionPresets);
   return {
     ...parsed,
@@ -639,7 +627,7 @@ export function parseGameManifest(source: string): GameManifest {
     reverbWetScale: clampAudioScale(parsed.reverbWetScale, 1),
     reverbDecayScale: clampAudioScale(parsed.reverbDecayScale, 1),
     reverbDampingScale: clampAudioScale(parsed.reverbDampingScale, 1),
-    bundleDebugger,
+    bundleDebugger: parsed.bundleDebugger === true,
     pixelsPerUnit:
       typeof parsed.pixelsPerUnit === "number" && parsed.pixelsPerUnit > 0
         ? parsed.pixelsPerUnit
@@ -654,19 +642,7 @@ export function parseGameManifest(source: string): GameManifest {
     sortingLayers: [...sortingLayers],
     collisionPresets,
     colorPalettes: normalizeColorPalettes(parsed.colorPalettes),
-    ...(bundleDebugger
-      ? {
-          infiniteLoopDetection: parsed.infiniteLoopDetection !== false,
-          loopCount:
-            typeof parsed.loopCount === "number" &&
-            Number.isFinite(parsed.loopCount) &&
-            parsed.loopCount >= 1
-              ? Math.round(parsed.loopCount)
-              : DEFAULT_LOOP_COUNT,
-        }
-      : {
-          infiniteLoopDetection: undefined,
-          loopCount: undefined,
-        }),
+    infiniteLoopDetection: parsed.infiniteLoopDetection !== false,
+    loopCount: normalizeLoopCount(parsed.loopCount),
   };
 }
