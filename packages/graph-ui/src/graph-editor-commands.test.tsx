@@ -400,6 +400,16 @@ describe("two-step and held graph keys", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("drops a first step when the window loses the focus", () => {
+    const onChange = vi.fn(), { container } = render(graph(onChange));
+    engage();
+    fireEvent.click(nodeEl(container, "log-d"));
+    expect(browserKeepsKey(ctrl("K"))).toBe(false);
+    fireEvent.blur(window);
+    expect(browserKeepsKey(ctrl("D"))).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("leaves both steps of a shortcut a read-only canvas does not take", () => {
     render(graph(vi.fn(), { readOnly: true }));
     engage();
