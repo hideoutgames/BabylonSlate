@@ -144,6 +144,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   /** Each actor's live bodies, so `setContactReporting` reaches them without scanning every body. */
   private readonly bodiesByActor = new Map<string, Set<BodyRecord>>();
   private bodySeq = 0;
+  private gravity: Readonly<Vec3>;
   /** A body was created or destroyed since the last step that ran: its trigger bookkeeping ends with a step. */
   private bodiesChanged = false;
   /** Bodies with a `mutationFailure`, so `assertUsable` scans `bodies` only when one exists. */
@@ -187,8 +188,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   private readonly contacts: HavokContacts;
   private readonly characterControllers: HavokCharacters;
 
-  private constructor(havok: HavokPhysicsWithBindings, worldId: HP_WorldId, fixedStepSeconds: number) {
+  private constructor(havok: HavokPhysicsWithBindings, worldId: HP_WorldId, fixedStepSeconds: number, gravity: Vec3) {
     this.havok = havok;
+    this.gravity = { ...gravity };
     this.worldId = worldId;
     this.idealStepTime = fixedStepSeconds;
     this.queries = new HavokQueries({
@@ -238,7 +240,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         ? Math.min(options.fixedStepSeconds, MAX_STEP_SECONDS) : DEFAULT_FIXED_STEP_SECONDS;
       checked(havok, havok.HP_World_SetIdealStepTime(worldId, fixedStep), "world ideal step time");
       checked(havok, havok.HP_World_SetSpeedLimit(worldId, toHavokLength(HAVOK_MAX_LINEAR_SPEED), HAVOK_MAX_ANGULAR_SPEED), "world speed limit");
-      return new HavokPhysicsBackend(havok, worldId, fixedStep);
+      return new HavokPhysicsBackend(havok, worldId, fixedStep, options.gravity);
     } catch (error) {
       havok.HP_World_Release(worldId);
       throw error;
@@ -296,7 +298,15 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   setGravity(gravity: Vec3): void {
     if (this.disposed) return;
+    const { x, y, z } = this.gravity;
+    if (gravity.x === x && gravity.y === y && gravity.z === z) return;
     checked(this.havok, this.havok.HP_World_SetGravity(this.worldId, toHavokPoint(gravity)), "world gravity");
+    this.gravity = { ...gravity };
+    for (const record of this.activeMotionBodies) {
+      if (record.desc.motionType !== "dynamic" || record.desc.gravityScale === 0 || !record.inWorld) continue;
+      checked(this.havok, this.havok.HP_Body_SetActivationState(record.hpBodyId, this.havok.ActivationState.ACTIVE), "gravity wake");
+      this.markBodyAwake(record);
+    }
   }
 
   createBody(desc: RigidBodyDesc): void {
