@@ -135,9 +135,7 @@ export function animClipSweep(
     if (!loop) return { from: previous.normalised, to: next.normalised, inclusive, loop, backwards };
     let passes = Math.max(0, next.loopCount - previous.loopCount);
     if (passes === 0 && next.normalised > previous.normalised + 1e-9) passes = 1;
-    // A pass counted as it lands on the clip's start has the next one begin there, at the end.
-    const at = passes > 0 && next.normalised <= 1e-9 ? 1 : next.normalised;
-    return { from: previous.normalised, to: at - Math.min(passes, MAX_PASSES_PER_TICK), inclusive, loop, backwards };
+    return { from: previous.normalised, to: next.normalised - Math.min(passes, MAX_PASSES_PER_TICK), inclusive, loop, backwards };
   }
   if (!loop) return { from: previous.normalised, to: next.normalised, inclusive, loop };
   let passes = Math.max(0, next.loopCount - previous.loopCount);
