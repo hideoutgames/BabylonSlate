@@ -2,7 +2,7 @@ import { emitBody, emitLeaving, ownRegion, type ChainGroup, type CodegenState, t
 
 /** The outermost group's variable: what ends a waiting entry hands it the entry's held locals (`assembleModule`). */
 export const ENTRY_CHAINS = "__chains";
-/** The variable of a waiting entry's wait, in an entry that has chains. */
+/** The variable whose `end` finishes a waiting entry, in an entry that has chains (`LATENT_DRIVER`). */
 export const ENTRY_WAIT = "__entry";
 
 /**
@@ -12,19 +12,21 @@ export const ENTRY_WAIT = "__entry";
  * or hands a Break or a function's outputs to the code that waits for the group. Outputs reached once that code has gone
  * on end the function all the same (`answer`); a Break then has no loop left to leave. A chain that fails is reported, the
  * others go on, and the waiting code ends with them. The outermost group frees the entry's held locals (`hold`)
- * once its last chain is over, however the entry itself ended. One line, declared with `var`, as the driver is.
+ * once its last chain is over, however the entry itself ended. Whatever a chain's ending throws is reported, and the chain
+ * is over all the same: nothing that waits for the group may hang. One line, declared with `var`, as the driver is.
  */
 export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => { let open = 0, left, failed, waiter, release; " +
-  "const over = () => { if (open > 0) return; const w = waiter; waiter = undefined; " +
+  "const settled = () => { if (open > 0) return; const w = waiter; waiter = undefined; " +
   "if (w) failed ? w[1]?.(failed.error) : w[0]?.(); const r = release; release = undefined; r?.(); }; " +
   "const fail = (error) => { const end = ctx.$chainFailed ? ctx.$chainFailed(error) : error; failed ??= { error: end }; }; " +
+  "const over = (finish) => { try { try { finish(); } catch (error) { fail(error); } } finally { group.exit(); } }; " +
   "const group = { " +
   "enter() { open++; around?.enter(); }, " +
-  "exit() { open--; over(); around?.exit(); }, " +
+  "exit() { open--; try { settled(); } finally { around?.exit(); } }, " +
   "leave(how) { const w = waiter; waiter = undefined; if (w) w[0]?.(how); else if (typeof how !== \"object\") left ??= how; else if (around) around.leave(how); else answer?.(how.value); }, " +
   "start(it) { group.enter(); let now = true, ended; " +
-  "__latent(it).then((how) => { if (now) ended = { how }; else { end(how); group.exit(); } }, " +
-  "(error) => { if (now) ended = { error }; else { fail(error); group.exit(); } }); " +
+  "__latent(it).then((how) => { if (now) ended = { how }; else over(() => end(how)); }, " +
+  "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
   "now = false; if (!ended) return; group.exit(); if (\"error\" in ended) throw ended.error; return ended.how; }, " +
   "hold(free) { if (open > 0) release = free; else free?.(); }, " +
   "then(onDone, onFail) { if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +

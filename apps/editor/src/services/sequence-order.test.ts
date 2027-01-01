@@ -56,6 +56,26 @@ describe("Sequence", () => {
       expect(run.held).toBe(0);
     });
 
+    it.each([
+      ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B"], ["0 7", "3 B"]],
+      ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B", "seq:2 second"], ["0 7", "3 B"]],
+    ])("answers a function's caller when the wait before its Output node is ended %s", async (_when, lines, expected) => {
+      const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
+      const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), FADE = fnMember("fade", "Fade");
+      // A Tween ends an earlier one of the same variable at once, in the same call.
+      const tween = (id: string): [KitNode, KitNode] => [node(id, "tween.float", { "default:b": 1, "default:duration": 0.25 }), getVar(`${id}-level`, LEVEL, "Main")];
+      const [first, firstGet] = tween("tween"), [second, secondGet] = tween("tween2");
+      const fadeGraph = fnGraph(FADE), fade = flowGraph(["fade-in tween fade-out"], [fadeGraph.input, fadeGraph.output, first, firstGet], [link(firstGet, "Level", first, "Target")]);
+      const fn = fnGraph(ANSWER), result = (id: string, value: number): KitNode => ({ ...fn.output, id, data: { ...fn.output.data, "default:pin-value": value } });
+      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", FADE, "Main"), second, secondGet], [link(secondGet, "Level", second, "Target")]);
+      const call = callFn("ask", ANSWER, "Main"), told = node("told", "debug.log", { category: "Kit" });
+      const made = flowGraph(["begin ask told"], [beginPlay(), call, told], [link(call, "Value", told, "message")]);
+      const run = await ticks([main(made, [LEVEL, ANSWER, FADE], { [ANSWER.id]: body, [FADE.id]: fade })], 6, compile);
+      expect(run.problems).toEqual([]);
+      expect(run.lines).toEqual(expected);
+      expect(run.held).toBe(0);
+    });
+
     it("returns to a function's caller once every output is over when none returns", async () => {
       const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
       const body = flowGraph(["fn-in seq", "seq:0 d3 A", "seq:1 d1 B"], [fn.input]);
@@ -114,6 +134,21 @@ describe("Sequence", () => {
       made.edges.push(link(oneGet, "Count", one, "message"), link(twoGet, "Count", two, "message"));
       expect((await ticks([main(made, [COUNT])], 3, compile)).lines).toEqual(["0 1", "2 2"]);
     });
+  });
+
+  it("reports whatever ending an output throws, and what waits for the Sequence does not hang", () => {
+    const source = compileDocs([main(flowGraph(["begin seq", "seq:0 A d1 C", "seq:1 B"], [beginPlay()]))])[0]!.source;
+    const helpers = source.split("\n").filter((line) => /^var __(latent|chainGroup) =/.test(line));
+    type Group = { start(it: Generator): unknown; then(onDone: () => void, onFail: (error: Error) => void): void };
+    const { __chainGroup } = new Function(`${helpers.join("\n")}\nreturn { __chainGroup };`)() as { __chainGroup(ctx: object, around: undefined, again: undefined, answer: () => void): Group };
+    const reported: string[] = [], ended: string[] = [];
+    const group = __chainGroup({ $chainFailed: (error: Error) => { reported.push(error.message); return error; } }, undefined, undefined, () => { throw new Error("no answer taken"); });
+    let finish: () => void = () => undefined;
+    group.start((function* () { yield { then: (done: () => void) => { finish = done; } }; return { value: 7 }; })());
+    finish();
+    group.then(() => ended.push("done"), (error) => ended.push(error.message));
+    expect(reported).toEqual(["no answer taken"]);
+    expect(ended).toEqual(["no answer taken"]);
   });
 
   it("compiles to plain statements while no output but the last waits", () => {

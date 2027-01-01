@@ -42,11 +42,12 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
  * synchronously (the runtime's tick waits) resumes the generator in that same call stack, so a
  * Delay continues inside the tick it ended in; a Promise resumes it in a microtask. A rejected
  * wait is thrown into the generator, which ends the entry through its `finally`. The result is a
- * minimal thenable: `then` calls back at once when the entry has finished, else when it does. `end` finishes it with a
- * value while its generator still waits: a function whose Return another chain of it reached (`CHAIN_GROUP`).
+ * minimal thenable: `then` calls back at once when the entry has finished, else when it does. `entry` is given an `end`
+ * before the first step, which finishes the entry with a value while its generator goes on: a function whose Return a
+ * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains.
  * One line, declared with `var`, so concatenated modules may repeat it.
  */
-const LATENT_DRIVER = "var __latent = (it) => { let state = 0, value, waiting = []; " +
+const LATENT_DRIVER = "var __latent = (it, entry) => { let state = 0, value, waiting = []; " +
   "const settle = (s, v) => { if (state !== 0) return; state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
   "const step = (input, thrown) => { for (;;) { let r; " +
   "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { settle(2, error); return; } " +
@@ -57,8 +58,8 @@ const LATENT_DRIVER = "var __latent = (it) => { let state = 0, value, waiting = 
   "wait.then((v) => { if (inline) { resumed = true; input = v; thrown = false; } else step(v, false); }, " +
   "(e) => { if (inline) { resumed = true; input = e; thrown = true; } else step(e, true); }); " +
   "inline = false; if (!resumed) return; } }; " +
-  "step(undefined, false); " +
-  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); }, end(v) { settle(1, v); } }; };";
+  "if (entry) entry.end = (v) => settle(1, v); step(undefined, false); " +
+  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; };";
 
 /**
  * The wait of an input event's entry: each run it started this tick waits on its own. A run that fails calls back on
@@ -177,19 +178,21 @@ export function assembleModule(
     // see; registering them keeps the objects they hold alive meanwhile.
     const held = entry.isAsync ? heldValues(locals, bodyLines) : [];
     // A latent function is a generator that yields each wait; `__latent` runs it.
+    const answered = chains && runs.size === 0;
     const openLatent = (before: string) => {
       finalLines.push(`  ${before}__latent((function* () {`, ...locals);
       if (held.length > 0) finalLines.push(`  const __haptic_frame = ctx.holdFrame?.(() => [${held.join(", ")}]);`, `  try {`);
     };
-    const closeLatent = (after: string) => {
+    const closeLatent = (after: string, entry = "") => {
       // What the chains still waiting hold stays alive until the last of them is over.
       if (held.length > 0) finalLines.push(chains ? `  } finally { ${ENTRY_CHAINS} ? ${ENTRY_CHAINS}.hold(__haptic_frame) : __haptic_frame?.(); }` : `  } finally { __haptic_frame?.(); }`);
-      finalLines.push(`  })())${after}`);
+      finalLines.push(`  })()${entry})${after}`);
     };
     // The export stays an ordinary function, whose result is the entry's wait.
     const waitsAsOne = entry.isAsync && runs.size === 0;
     finalLines.push(`export function ${entry.name}(ctx) {`);
-    if (waitsAsOne) openLatent(chains ? `const ${ENTRY_WAIT} = ` : "return ");
+    if (answered) finalLines.push(`  const ${ENTRY_WAIT} = {};`);
+    if (waitsAsOne) openLatent("return ");
     else finalLines.push(...locals);
     if (runs.size > 0) finalLines.push("  let __runs;");
     for (const line of bodyLines) {
@@ -201,8 +204,7 @@ export function assembleModule(
         anchors.push({ ...line.anchor, line: finalLines.length });
       }
     }
-    if (waitsAsOne) closeLatent(";");
-    if (waitsAsOne && chains) finalLines.push(`  return ${ENTRY_WAIT};`);
+    if (waitsAsOne) closeLatent(";", answered ? `, ${ENTRY_WAIT}` : "");
     if (runs.size > 0) finalLines.push("  return __runs && __latentRuns(__runs);");
     finalLines.push(`}`);
   }
