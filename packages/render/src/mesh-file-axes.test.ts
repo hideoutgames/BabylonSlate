@@ -73,6 +73,25 @@ it("reads what a batch's source and a level of detail draw by the mesh they stan
   expect(meshFileAxes(far)).toBe(meshFileAxes(leaf));
 });
 
+it("reads a model that was first drawn at scale 0 once it has a size, and a batch by a member that has one", () => {
+  const { scene, component, root, leaf } = placed();
+  const source = leaf.clone("source", null, true), members = [0, 1].map((index) => {
+    const member = source.createInstance(`member${index}`);
+    member.parent = root;
+    member.scaling.setAll(index ? 0.5 : 0);
+    member.rotation.copyFrom(leaf.rotation);
+    return member;
+  });
+  expectComponent(axes(source, members[1]!.computeWorldMatrix(true)), [2, 3, 1], UP);
+  // Each in a frame of its own.
+  component.scaling.y = 0;
+  scene.incrementRenderId();
+  expect(meshFileAxes(leaf).isIdentity()).toBe(true);
+  component.scaling.y = 3;
+  scene.incrementRenderId();
+  expectComponent(axes(leaf, leaf.computeWorldMatrix(true)), [2, 3, 1], UP);
+});
+
 it("reads each plant of foliage, whose matrices hold the file's", () => {
   const { scene } = placed();
   const cell = MeshBuilder.CreateBox("cell", { size: 1 }, scene);
