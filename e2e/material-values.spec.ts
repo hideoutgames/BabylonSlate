@@ -266,6 +266,37 @@ const SIZES: Row[] = [
   }, [1 / 3, 1, 0]],
 ];
 
+/** The mip level, in the red, that `type` samples a texture of 8 by 8 texels at, which moves by 4 of them from pixel to pixel. */
+const level = (type: string, pins: Record<string, readonly number[]>, options: Options = {}): MaterialValueCase => ({
+  // A pixel is 0.625 to a side.
+  nodes: [["world", "input.worldPosition"], ["place", "vector.split"], ["across", "vector.combine"], ["uv", "math.multiply", { b: [0.8] }], ["node", type, { textureGuid: "levels", colorSpace: "data", ...pins } as never]],
+  wires: [["world", "position", "place", "value"], ["place", "x", "across", "x"], ["place", "y", "across", "y"], ["across", "xy", "uv", "a"], ["uv", "out", "node", "uv"]],
+  read: ["node", "rgb"], range: [0, 1], textures: { levels: "levels" }, ...options,
+});
+const at = (mip: number) => [mip / 4, 0, 0];
+const steps = (texels: number) => ({ ddx: [texels / 8, 0], ddy: [0, texels / 8] });
+const LEVELS: Row[] = [
+  ["Texture Sample", level("texture.sample", {}), at(2)],
+  ["Mip Bias 0", level("texture.sampleBias", {}), at(2)], ["Mip Bias 1", level("texture.sampleBias", { bias: [1] }), at(3)],
+  ["Mip Bias -1", level("texture.sampleBias", { bias: [-1] }), at(1)], ["Mip Bias -0.5", level("texture.sampleBias", { bias: [-0.5] }), at(1.5)],
+  ["Mip Bias -9", level("texture.sampleBias", { bias: [-9] }), at(0)], ["Mip Bias 9", level("texture.sampleBias", { bias: [9] }), at(3)],
+  ["Steps of 1 texel", level("texture.sampleDerivatives", steps(1)), at(0)], ["Steps of 2 texels", level("texture.sampleDerivatives", steps(2)), at(1)],
+  ["Steps of 8 texels", level("texture.sampleDerivatives", steps(8)), at(3)], ["No steps", level("texture.sampleDerivatives", steps(0)), at(0)],
+  // The UV's own, which is what a Texture Sample has.
+  ["Steps of the UV", { ...level("texture.sampleDerivatives", {}), nodes: [["ddx", "derivative.ddx"], ["ddy", "derivative.ddy"], ...level("texture.sampleDerivatives", {}).nodes],
+    wires: [...level("", {}).wires!, ["uv", "out", "ddx", "value"], ["uv", "out", "ddy", "value"], ["ddx", "out", "node", "ddx"], ["ddy", "out", "node", "ddy"]] }, at(2)],
+  ...([["an instance", { instance: true }], ["a Model", { model: true }], ["a Decal", { decal: true }]] as const).flatMap(([kind, options]): Row[] => [
+    [`Mip Bias 1 on ${kind}`, level("texture.sampleBias", { bias: [1] }, options), at(3)], [`Steps of 2 texels on ${kind}`, level("texture.sampleDerivatives", steps(2), options), at(1)],
+  ]),
+  // A pass knows no world: 16 times the screen, which is 32 pixels wide, moves by 4 texels too.
+  ["Mip Bias 1 in a Post-Process Material", { nodes: [["screen", "input.screenUv"], ["uv", "math.multiply", { b: [16] }], ["node", "texture.sampleBias", { textureGuid: "levels", colorSpace: "data", bias: [1] } as never]],
+    wires: [["screen", "uv", "uv", "a"], ["uv", "out", "node", "uv"]], read: ["node", "rgb"], range: [0, 1], textures: { levels: "levels" }, pass: true }, at(3)],
+  ["Steps of 2 texels in a Post-Process Material", { nodes: [["node", "texture.sampleDerivatives", { textureGuid: "levels", colorSpace: "data", uv: [0.5, 0.5], ...steps(2) } as never]], read: ["node", "rgb"], range: [0, 1], textures: { levels: "levels" }, pass: true }, at(1)],
+  // The pixel read lies half a pixel, 0.3125, right of and above the middle.
+  ["A surface moved by the level its steps give", { nodes: [["node", "texture.sampleDerivatives", { textureGuid: "levels", colorSpace: "data", uv: [0.5, 0.5], ...steps(4) } as never], ["place", "input.vertexPosition"]],
+    read: ["place", "position"], range: [-1, 1], textures: { levels: "levels" }, moves: ["node", "rgb"] }, [0.3125 - 0.5, 0.3125, 0]],
+];
+
 /** Cube Texture Sample of `PROOF_CUBE` along `direction`. */
 const cubed = (direction: [number, number, number], pins: Record<string, readonly number[]> = {}, options: Options = {}): MaterialValueCase =>
   ({ nodes: [["node", "texture.sampleCube", { textureGuid: "cube", direction, ...pins }]], read: ["node", "rgb"], range: [0, 8], ...options });
@@ -384,6 +415,7 @@ test("a transform moves the surface by World Position Offset as far as it says",
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
 test("Texture Size gives the size of the texture wired into it in every kind of Material, and the way to the next texel", ({ page }) => check(page, SIZES));
+test("Texture Sample Bias and Texture Sample Derivatives sample the mip level they say, in every kind of Material", ({ page }) => check(page, LEVELS));
 test("Cube Texture Sample gives the face a direction points at and the mip level it asks for, in every kind of Material", ({ page }) => check(page, CUBES));
 test("Noise and Vector Noise give the values their pages say, and tile without a seam", ({ page }) => check(page, NOISES));
 test("a Static Switch and a Quality Switch draw the one input they take", ({ page }) => check(page, SWITCHES));

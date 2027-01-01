@@ -39,6 +39,7 @@ Samples a texture at UV and returns its color, its separate channels and the tex
 - Color textures are read as sRGB and converted to linear by default. Set Color Space to Data (Linear) for normal maps and masks.
 - Filter applies to the texture picked here. A texture from a connected **Texture Parameter** is sampled Linear.
 - With **Nearest Texture Filtering** on (**Project Settings > Game > 2D**, with **Pixel-Perfect Mode**), every texture is sampled Nearest, whatever its Filter.
+- To read a sharper or blurrier mip level, use [**Texture Sample Bias**](texture-sample-bias.md). Where UV jumps and a thin line shows, use [**Texture Sample Derivatives**](texture-sample-derivatives.md).
 - UVs outside 0 to 1 follow the Texture's **Wrap U** and **Wrap V**, which are [settings of the Texture](../../assets/texture.md#settings), as is **Mipmaps**. They also apply to a texture from a connected **Texture Parameter**.
 - A Texture with [Smooth Filtering](../../assets/texture.md#settings) on is always sampled Linear, whatever this Filter or the project asks for.
 - An imported model whose file asks for nearest filtering gets Nearest samples, and its images import with the **Pixel Art** [Texture](../../assets/texture.md) usage. If such a model shows lines that should be smooth, turn on **Smooth Filtering** in the Texture's **Inspector**.

@@ -30,6 +30,15 @@ function ramp(scene: Scene, [width, height]: readonly [number, number]): Texture
   return RawTexture.CreateRGBATexture(new Uint8Array(texels.flat()), width, height, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
 }
 
+/** A texture of 8 by 8 texels whose red is a quarter of its mip level. */
+function levels(engine: Engine): Texture {
+  const texels = (size: number, level: number) => new Uint8Array(Array.from({ length: size * size }, () => [Math.round(level / 4 * 255), 0, 0, 255]).flat());
+  const texture = RawTexture.CreateRGBATexture(texels(8, 0), 8, 8, engine, true, false, Texture.TRILINEAR_SAMPLINGMODE), internal = texture.getInternalTexture()!;
+  engine._bindTextureDirectly(engine._gl.TEXTURE_2D, internal, true);
+  for (let level = 1; level < 4; level += 1) engine._uploadDataToTextureDirectly(internal, texels(8 >> level, level), 0, level);
+  return texture;
+}
+
 export interface MaterialValueCase {
   /** Node id, node type, the literal of each unwired pin and, of a name, the node's property. */
   nodes: ReadonlyArray<readonly [id: string, type: string, pins?: Readonly<Record<string, readonly number[] | string | boolean>>]>;
@@ -63,8 +72,8 @@ export interface MaterialValueCase {
   offset?: boolean;
   /** A node and its pin that World Position Offset moves the plane by: what is read then tells where the middle came from. */
   moves?: readonly [node: string, pin: string];
-  /** The width and height of each texture the nodes name (`ramp`). */
-  textures?: Readonly<Record<string, readonly [width: number, height: number]>>;
+  /** The width and height of each texture the nodes name (`ramp`), or the one that tells its mip level (`levels`). */
+  textures?: Readonly<Record<string, readonly [width: number, height: number] | "levels">>;
   /** A Post-Process Material's value, as the one pass over a black plane. */
   pass?: boolean;
   /** Reads every pixel: the lowest of each channel and then the highest. */
@@ -114,7 +123,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       if (moves) wire(moves[0], moves[1], "output", "worldPositionOffset");
       const lowered = lowerMaterialDocument(doc, { quality });
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-      const ramps = new Map(Object.entries(textures).map(([guid, size]) => [guid, ramp(scene, size)]));
+      const ramps = new Map(Object.entries(textures).map(([guid, size]) => [guid, size === "levels" ? levels(engine) : ramp(scene, size)]));
       const cube = lowered.plan.textures.some(({ textureGuid }) => textureGuid === PROOF_CUBE) ? acquireProofCube(engine) : null;
       if (cube) ramps.set(PROOF_CUBE, cube.resource);
       const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value", resolveTexture: (guid) => ramps.get(guid) ?? null });

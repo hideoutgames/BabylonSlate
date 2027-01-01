@@ -52,10 +52,11 @@ function outputs(definition: Definition): { id: string; type: "float" | "vec2" |
   return definition.outputs.map(({ id, type }) => ({ id, type: type.kind === "generic" || type.kind === "wildcard" ? "float" : type.kind }));
 }
 
-/** The node with its inputs unwired, but for a Texture it cannot pick itself. One that reads a cube has that, and a direction. */
+/** The node with its inputs unwired, but for a Texture it cannot pick itself. What it needs is typed in, and a cube picked. */
 function place(graph: Graph, definition: Definition, added: Record<string, unknown> = {}): void {
   const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
-  if (materialNodeTakesCubeTexture(definition.type)) added = { textureGuid: "cube", "default:direction": [0, 1, 0] };
+  const typed = definition.inputs.filter(({ required, type }) => required && type.kind !== "texture").map(({ id, type }) => [`default:${id}`, Array(type.kind === "vec3" ? 3 : 2).fill(0.5)]);
+  added = { ...added, ...Object.fromEntries(typed), ...(materialNodeTakesCubeTexture(definition.type) ? { textureGuid: "cube" } : {}) };
   node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe", ...added });
   if (!texture) return;
   node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
@@ -178,8 +179,8 @@ describe("every Material node", () => {
 
   /** Read at the position before World Position Offset, which only the vertex stage has: carried to the pixels from it. */
   const BEFORE_THE_OFFSET = new Set(["input.worldPosition", "landscape.uv", "landscape.height"]);
-  /** Its LOD literal is kept in another uniform when both stages read it; the sample is the same. */
-  const LITERAL_MOVES = "texture.sampleLod";
+  /** The level or steps typed in are kept in another uniform when both stages read them; the sample is the same. */
+  const LITERAL_MOVES = new Set(["texture.sampleLod", "texture.sampleDerivatives"]);
   /** Interpolated between vertices they keep their value: uniforms, constants and what the mesh holds per vertex. */
   const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|objectPivot|waterSurface)$|^landscape\.layers$/;
 
@@ -202,7 +203,7 @@ describe("every Material node", () => {
         return text.slice(text.indexOf("void main")).replace(/([A-Za-z_])\d+\b/g, "$1");
       };
       const [expected, actual] = [body(await shader(alone)), body(await shader(shared))];
-      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || definition.type === LITERAL_MOVES || actual === expected ? null : "reads another value in the pixel stage";
+      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || LITERAL_MOVES.has(definition.type) || actual === expected ? null : "reads another value in the pixel stage";
     })).toEqual({});
     expect(both).toBeGreaterThan(70);
   });

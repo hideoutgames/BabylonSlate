@@ -2,7 +2,7 @@ import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
 import { SurfaceSceneColorBlock } from "./scene-color-block";
-import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
+import { QualityImageSourceBlock, QualityTextureBlock, TEXTURE_MIP_PINS, type TextureMips } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
 import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
@@ -1441,15 +1441,15 @@ const ADAPTERS: Record<string, BlockAdapter> = {
  * Texture nodes need the resolved asset, so they are built outside the plain
  * adapter table.
  */
-function textureSampleAdapter(lod: boolean): BlockAdapter {
+function textureSampleAdapter(mips: TextureMips): BlockAdapter {
   return ({ name, operation, vertex }) => {
-    const block = new QualityTextureBlock(name, !vertex);
+    const block = new QualityTextureBlock(name, !vertex, mips);
     block.convertToLinearSpace = operation.properties.colorSpace !== "data";
     const inputs: Record<string, NodeMaterialConnectionPoint> = {
       uv: block.uv,
       texture: block.source,
     };
-    if (lod) inputs.lod = block.lod;
+    for (const pin of TEXTURE_MIP_PINS[mips]) inputs[pin] = block.getInputByName(pin)!;
     const outputs: Record<string, NodeMaterialConnectionPoint> = {
       rgba: block.rgba,
       rgb: block.rgb,
@@ -1564,8 +1564,10 @@ ADAPTERS["ui.radialProgress"] = ({ name }) => {
   return single(block, { uv: block.uv, progress: block.progress, startAngle: block.shaping }, { mask: block.mask });
 };
 
-ADAPTERS["texture.sample"] = textureSampleAdapter(false);
-ADAPTERS["texture.sampleLod"] = textureSampleAdapter(true);
+ADAPTERS["texture.sample"] = textureSampleAdapter("automatic");
+ADAPTERS["texture.sampleLod"] = textureSampleAdapter("level");
+ADAPTERS["texture.sampleBias"] = textureSampleAdapter("bias");
+ADAPTERS["texture.sampleDerivatives"] = textureSampleAdapter("derivatives");
 ADAPTERS["texture.sampleCube"] = ({ name, vertex }) => {
   const block = new CubeTextureSampleBlock(name, vertex === true);
   return { blocks: [block], inputs: { direction: block.direction, lod: block.lod }, outputs: Object.fromEntries(block.outputs.map((output) => [output.name, output])) };

@@ -2,6 +2,7 @@ export {
   MATERIAL_CATALOG,
   materialNodeDefinition,
   materialNodeNeedsSeeThrough,
+  materialNodeSamplesTexture,
   materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   type MaterialCapability,

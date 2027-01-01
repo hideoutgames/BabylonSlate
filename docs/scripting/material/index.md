@@ -204,6 +204,8 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Panner](panner.md) | Scrolls UV coordinates at a steady speed. |
 | [Rotator](rotator.md) | Rotates UV coordinates around a centre point. |
 | [Texture Sample](texture-sample.md) | Samples a texture at UV and returns its color, its separate channels and the texture itself. |
+| [Texture Sample Bias](texture-sample-bias.md) | Samples a texture at a sharper or blurrier mip level than the GPU would pick. |
+| [Texture Sample Derivatives](texture-sample-derivatives.md) | Samples a texture at the mip level that fits the steps you give, which removes lines where UV jumps. |
 | [Texture Sample LOD](texture-sample-lod.md) | Samples a texture at a chosen mip level instead of the level the GPU would pick. |
 | [Texture Size](texture-size.md) | Returns the width and height of a texture in pixels, and the step in UV from one pixel to the next. |
 | [Transform UV](transform-uv.md) | Scales, rotates and offsets UV coordinates, for tiling, turning and scrolling textures. |

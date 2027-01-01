@@ -226,6 +226,8 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "texture.transformUv": ["tiling","offset","scale uv","tile"],
   "texture.sample": ["texture 2d","sample texture","tex2d","texture2d"],
   "texture.sampleLod": ["texture 2d lod","sample level","mip"],
+  "texture.sampleBias": ["mip bias","mip value mode","mipmap bias","tex2dbias","sharpen texture","blur texture"],
+  "texture.sampleDerivatives": ["mip value mode","derivative","texture 2d grad","tex2dgrad","texturegrad","gradient sample","ddx ddy","no seams"],
   "texture.sampleCube": ["cubemap","cube map","texture cube","texcube","texture sample parameter cube","environment map","reflection map","skybox","hdri"],
   "input.uv": ["texcoord","texture coordinate","uv0","uv1"],
   "input.viewDirection": ["camera vector","view vector","eye","camera vector ws"],
@@ -1304,6 +1306,15 @@ const DERIVATIVE_NODES: MaterialNodeDefinition[] = [
   },
 ];
 
+const SAMPLED: MaterialPinDefinition[] = [
+  { id: "rgba", name: "RGBA", type: VEC4, colorHint: true },
+  { id: "rgb", name: "RGB", type: VEC3, colorHint: true },
+  { id: "r", name: "R", type: FLOAT },
+  { id: "g", name: "G", type: FLOAT },
+  { id: "b", name: "B", type: FLOAT },
+  { id: "a", name: "A", type: FLOAT },
+];
+
 const TEXTURE_NODES: MaterialNodeDefinition[] = [
   {
     type: "texture.sample",
@@ -1315,15 +1326,7 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
       { id: "texture", name: "Texture", type: TEXTURE },
       { id: "uv", name: "UV", type: VEC2 },
     ],
-    outputs: [
-      { id: "rgba", name: "RGBA", type: VEC4, colorHint: true },
-      { id: "rgb", name: "RGB", type: VEC3, colorHint: true },
-      { id: "r", name: "R", type: FLOAT },
-      { id: "g", name: "G", type: FLOAT },
-      { id: "b", name: "B", type: FLOAT },
-      { id: "a", name: "A", type: FLOAT },
-      { id: "textureOut", name: "Texture", type: TEXTURE },
-    ],
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: TEXTURE }],
   },
   {
     type: "texture.sampleLod",
@@ -1337,15 +1340,36 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
       { id: "uv", name: "UV", type: VEC2 },
       { id: "lod", name: "LOD", type: FLOAT, defaultValue: [0] },
     ],
-    outputs: [
-      { id: "rgba", name: "RGBA", type: VEC4, colorHint: true },
-      { id: "rgb", name: "RGB", type: VEC3, colorHint: true },
-      { id: "r", name: "R", type: FLOAT },
-      { id: "g", name: "G", type: FLOAT },
-      { id: "b", name: "B", type: FLOAT },
-      { id: "a", name: "A", type: FLOAT },
-      { id: "textureOut", name: "Texture", type: TEXTURE },
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: TEXTURE }],
+  },
+  {
+    type: "texture.sampleBias",
+    title: "Texture Sample Bias",
+    category: "Texture",
+    // A bias is on the level the GPU picks from pixel to pixel.
+    stages: ["fragment"],
+    cost: 8,
+    samples: 1,
+    inputs: [
+      { id: "texture", name: "Texture", type: TEXTURE },
+      { id: "uv", name: "UV", type: VEC2 },
+      { id: "bias", name: "Mip Bias", type: FLOAT, defaultValue: [0] },
     ],
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: TEXTURE }],
+  },
+  {
+    type: "texture.sampleDerivatives",
+    title: "Texture Sample Derivatives",
+    category: "Texture",
+    cost: 10,
+    samples: 1,
+    inputs: [
+      { id: "texture", name: "Texture", type: TEXTURE },
+      { id: "uv", name: "UV", type: VEC2 },
+      { id: "ddx", name: "DDX(UV)", type: VEC2, required: true },
+      { id: "ddy", name: "DDY(UV)", type: VEC2, required: true },
+    ],
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: TEXTURE }],
   },
   {
     type: "texture.sampleCube",
@@ -1357,14 +1381,7 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
       { id: "direction", name: "Direction", type: VEC3, required: true },
       { id: "lod", name: "LOD", type: FLOAT },
     ],
-    outputs: [
-      { id: "rgba", name: "RGBA", type: VEC4, colorHint: true },
-      { id: "rgb", name: "RGB", type: VEC3, colorHint: true },
-      { id: "r", name: "R", type: FLOAT },
-      { id: "g", name: "G", type: FLOAT },
-      { id: "b", name: "B", type: FLOAT },
-      { id: "a", name: "A", type: FLOAT },
-    ],
+    outputs: SAMPLED,
   },
   {
     type: "texture.size",
@@ -2069,14 +2086,21 @@ export function materialNodeDefinition(
   return BY_TYPE.get(type);
 }
 
+/** The nodes that sample a picture at a UV, each picking the mip level another way, and hand its texture on. */
+const TEXTURE_SAMPLE_NODE_TYPES: ReadonlySet<string> = new Set(["texture.sample", "texture.sampleLod", "texture.sampleBias", "texture.sampleDerivatives"]);
+
+export function materialNodeSamplesTexture(type: string): boolean {
+  return TEXTURE_SAMPLE_NODE_TYPES.has(type);
+}
+
 /**
  * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, what
- * Texture Sample and Texture Sample LOD sample while their Texture pin is unwired, and the cube of a Cube Texture Sample,
- * which has no such pin. Every other Texture input (Triplanar,
+ * the Texture Samples sample while their Texture pin is unwired, and the cube of a Cube Texture Sample, which has no such
+ * pin. Every other Texture input (Triplanar,
  * Texture Size, a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
  * dependency.
  */
-const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", "texture.sample", "texture.sampleLod", "texture.sampleCube"]);
+const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", ...TEXTURE_SAMPLE_NODE_TYPES, "texture.sampleCube"]);
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);

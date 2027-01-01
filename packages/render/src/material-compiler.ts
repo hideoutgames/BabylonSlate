@@ -51,7 +51,7 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition, materialNodeSamplesTexture } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
@@ -810,8 +810,7 @@ export function compileMaterialPlan(
     realized.set(operation.id, realization);
 
     if (
-      (operation.nodeType === "texture.sample" || operation.nodeType === "texture.sampleLod" ||
-      operation.nodeType === "texture.sampleCube") && !operation.inputs.texture
+      (materialNodeSamplesTexture(operation.nodeType) || operation.nodeType === "texture.sampleCube") && !operation.inputs.texture
     ) {
       if (
         !bindTexture(
@@ -839,7 +838,7 @@ export function compileMaterialPlan(
         if (!point) continue;
         point.connectTo(target);
         for (const further of realization.fanIn?.[pinId] ?? []) point.connectTo(further);
-        if (pinId === "texture" && (operation.nodeType === "texture.sample" || operation.nodeType === "texture.sampleLod")) {
+        if (pinId === "texture" && materialNodeSamplesTexture(operation.nodeType)) {
           realization.outputs.textureOut = point;
         }
       } catch (error) {

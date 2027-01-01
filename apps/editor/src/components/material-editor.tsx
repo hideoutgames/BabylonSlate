@@ -98,6 +98,7 @@ import {
   NAMED_REROUTE_DECLARATION_TYPE,
   type MaterialPaletteNode,
   materialNodePreviewOutputs,
+  materialNodeSamplesTexture,
   materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   materialNodeTitle,
@@ -1274,7 +1275,7 @@ function materialNodeRows<T extends MaterialGraphDocument>(
       repeat("tileSize", "Tile Size", { tiling: settings.tiling, value: settings.tileSize });
     }
   }
-  if (node.type === "texture.sample" || node.type === "texture.sampleLod" || node.type === "texture.triplanar") rows.push({
+  if (materialNodeSamplesTexture(node.type) || node.type === "texture.triplanar") rows.push({
     id: "colorSpace", kind: "enum", label: "Color Space", value: String(node.properties.colorSpace ?? "color"),
     options: [{ value: "color", label: "Color (sRGB)" }, { value: "data", label: "Data (Linear)" }],
     onChange: (colorSpace) => setProperties({ colorSpace }),
