@@ -495,16 +495,13 @@ export class SceneRealizer implements RuntimeSubsystem {
       this.sceneLoadingProgress = SCENE_ACTORS_PROGRESS;
     }
     checkpoint();
-    // The view's actor is the player, and the ground around it is built first.
-    this.host.possessStartCamera();
-    checkpoint();
     for (const ground = this.host.navigation().startGround(); !ground.next().done;) {
       checkpoint();
       yield;
     }
-    checkpoint();
     this.host.navigation().registerAgents();
     this.host.navigation().registerObstacles();
+    this.host.possessStartCamera();
     checkpoint();
     yield* this.spawnOwnedSceneLayers(work);
     checkpoint();

@@ -57,6 +57,8 @@ interface RuntimeNavigationHost {
   dynamicNavMesh(sceneGuid: string): Record<string, unknown> | null;
   /** The actor whose camera is the main Scene's view: the player, for what is built first. */
   viewActor(): Actor | null;
+  /** As `viewActor`, for a Scene that is still loading: whose camera will be its view. */
+  startViewActor(): Actor | null;
   /** A Session Report warning: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
   navMeshUnreadable(sceneGuid: string, cause: unknown): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
@@ -424,14 +426,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const at = this.toNav(this.navActorWorldPosition(actor));
       demand.near.push(at.x, at.z);
     }
-    if (this.placePlayer(ground)) demand.near.push(demand.playerX, demand.playerZ);
+    if (this.placePlayer(ground, this.host.startViewActor())) demand.near.push(demand.playerX, demand.playerZ);
     ground.collect();
     while (this.ground === ground && ground.mesh.buildNear()) yield;
   }
 
   /** Tells the tile order where the player is; without one it stays where it was. */
-  private placePlayer(ground: NavigationGround): boolean {
-    const actor = this.host.viewActor();
+  private placePlayer(ground: NavigationGround, actor: Actor | null): boolean {
     if (!actor) return false;
     const at = this.toNav(this.navActorWorldPosition(actor));
     ground.mesh.demand.playerX = at.x;
@@ -462,7 +463,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       const walk = this.navTargetByActor.get(actorGuid);
       if (walk && !walk.ended && walk.reachable !== true) demand.ways.push(point.x, point.z, walk.x, walk.z);
     }
-    this.placePlayer(this.ground!);
+    this.placePlayer(this.ground!, this.host.viewActor());
     if (mesh.build() > 0 && this.groundWaits.size > 0) this.resumeWaits();
   }
 

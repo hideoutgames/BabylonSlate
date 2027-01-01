@@ -93,6 +93,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     seed: () => rt.seed,
     dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
     viewActor: () => rt.camera.cameraActor(),
+    startViewActor: () => rt.camera.startViewActor(),
   }, nowMs);
 }
 
