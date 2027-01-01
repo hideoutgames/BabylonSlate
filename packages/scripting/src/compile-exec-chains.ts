@@ -11,14 +11,14 @@ export const ENTRY_WAIT = "__entry";
  * After a wait the group itself does what a chain leaves for: it runs on from a node the chain leads back to (`again`),
  * or hands a Break or a function's outputs to the code that waits for the group. Outputs reached once that code has gone
  * on end the function all the same (`answer`); a Break then has no loop left to leave. A chain that fails is reported, the
- * others go on, and the waiting code ends with them. The outermost group frees the entry's held locals (`hold`)
+ * others go on, and the waiting code ends with them, unless the chain's wait was only replaced by another call. The outermost group frees the entry's held locals (`hold`)
  * once its last chain is over, however the entry itself ended. Whatever a chain's ending throws is reported, and the chain
  * is over all the same: nothing that waits for the group may hang. One line, declared with `var`, as the driver is.
  */
 export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => { let open = 0, left, failed, waiter, release; " +
   "const settled = () => { if (open > 0) return; const w = waiter; waiter = undefined; " +
   "if (w) failed ? w[1]?.(failed.error) : w[0]?.(); const r = release; release = undefined; r?.(); }; " +
-  "const fail = (error) => { const end = ctx.$chainFailed ? ctx.$chainFailed(error) : error; failed ??= { error: end }; }; " +
+  "const fail = (error) => { const end = ctx.$chainFailed ? ctx.$chainFailed(error) : error; if (end) failed ??= { error: end }; }; " +
   "const over = (finish) => { try { try { finish(); } catch (error) { fail(error); } } finally { group.exit(); } }; " +
   "const group = { " +
   "enter() { open++; around?.enter(); }, " +

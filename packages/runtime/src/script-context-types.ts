@@ -192,7 +192,8 @@ export interface ScriptContext {
   $keepVariable(key: string): unknown;
   /**
    * An output of a Sequence failed after it waited (`CHAIN_GROUP` in packages/scripting): reports it, and returns what the
-   * code that waits for the Sequence ends with once its other outputs are over.
+   * code that waits for the Sequence ends with once its other outputs are over, or null when only this output ends: its
+   * wait was replaced by another call.
    */
   $chainFailed(error: unknown): unknown;
   $setVariable(key: string, value: unknown): void;

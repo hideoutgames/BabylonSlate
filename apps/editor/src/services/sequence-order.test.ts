@@ -4,9 +4,9 @@
  * function's caller) waits for all of them.
  */
 import { describe, expect, it } from "vitest";
-import type { GraphClassMember } from "@haptic/core";
+import { createActor, type GraphClassMember } from "@haptic/core";
 import { encodeInputEvents } from "@haptic/input";
-import { beginPlay, callFn, compileDocs, customEvent, fnGraph, fnMember, getVar, link, node, setVar, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
+import { beginPlay, callFn, compileDocs, customEvent, fnGraph, fnMember, getVar, link, node, setVar, wire, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
 import { COMPILE_MODES, flowGraph, ticks } from "../testing/flow-graph-kit";
 
 const main = (made: { nodes: KitNode[]; edges: KitEdge[] }, members: GraphClassMember[] = [], functionGraphs?: ClassDoc["graph"]["functionGraphs"]): ClassDoc =>
@@ -89,6 +89,42 @@ describe("Sequence", () => {
       expect(run.lines).toEqual(["2 B"]);
       expect(run.problems).toEqual(["broken"]);
       expect(run.held).toBe(0);
+    });
+
+    it("ends only the output whose wait another output replaced, and a loop around them runs on", async () => {
+      // Both outputs lead to one Retriggerable Delay: its second call in a pass ends the first one's wait.
+      const delay = node("again", "timers.retriggerableDelay", { "default:duration": 0.15 });
+      const run = await ticks([main(flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A again", "seq:1 B again C"], [beginPlay(), delay]))], 6, compile);
+      expect(run.problems).toEqual([]);
+      expect(run.lines).toEqual(["0 A B", "2 C A B", "4 C DONE"]);
+      expect(run.held).toBe(0);
+    });
+
+    it("runs a loop on when two outputs set the material of one mesh, where the later one wins", async () => {
+      const set = (id: string, guid: string): [KitNode, KitNode] => [node(id, "material.setMaterialInstance", { "default:instance": guid }), node(`${id}-mesh`, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
+      const [first, firstMesh] = set("first", "red"), [second, secondMesh] = set("second", "blue");
+      const made = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], [beginPlay(), first, firstMesh, second, secondMesh],
+        [wire(firstMesh.id, "out", first.id, "target"), wire(secondMesh.id, "out", second.id, "target")]);
+      const actors = [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })];
+      // Materials load between ticks, as they do from a project.
+      const asked: Array<{ preloadId: string; assetGuids: readonly string[] }> = [];
+      const run = await ticks([main(made)], 8, compile, async (_tick, runtime) => {
+        for (const { preloadId, assetGuids } of asked.splice(0)) {
+          runtime.setAssetLoadStates(assetGuids.map((guid) => ({ guid, state: "ready" })));
+          runtime.notifyAssetPreloadResult({ preloadId, success: true });
+        }
+        // A Material that is held already is answered in a task of its own.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }, { actors, options: { classAssetGuids: {}, onCommand: (command) => { if (command.type === "assetPreload") asked.push(command); } } });
+      expect(run.problems).toEqual([]);
+      expect(run.lines.join(" ").replace(/\d /g, "")).toBe("A B BLUE A B BLUE DONE");
+    });
+
+    it("ends with an object that is destroyed, whatever its other outputs wait for", async () => {
+      const made = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 d2 A", "seq:1 d4 B"], [beginPlay()]);
+      const run = await ticks([main(made)], 6, compile, (tick, runtime) => { if (tick === 3) runtime.getWorld().destroyActor("main"); });
+      expect(run.problems).toEqual([]);
+      expect(run.lines).toEqual(["2 A"]);
     });
 
     it("stops the Sequence for an output that fails before any wait, as without a Delay", async () => {

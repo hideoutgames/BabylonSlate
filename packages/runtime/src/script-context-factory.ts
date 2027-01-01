@@ -866,7 +866,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         $chainFailed(error) {
           host.reportLatentError(error, this.self);
-          // A wait that ended quietly (a destroyed owner, a retriggered Delay) ends the rest as it is.
+          // A wait that another call replaced ends its own output alone; one whose owner or session is gone ends the rest as it is.
+          const replaced = error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered");
+          if (replaced && !this.#owner?.destroyed) return null;
           return error instanceof Error && error.name === "AbortError" ? error : new RuntimeContinuationCancelled("chainFailed");
         },
         $keepVariable(name) {

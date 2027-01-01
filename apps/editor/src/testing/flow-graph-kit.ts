@@ -43,11 +43,13 @@ export function flowGraph(lines: readonly string[], nodes: readonly KitNode[] = 
 }
 
 /** Runs `docs` and returns what each tick logged, tick 0 being Begin Play: `"0 A B"`. */
-export async function ticks(docs: readonly ClassDoc[], count: number, compile: object = {}, each?: (tick: number, runtime: ReturnType<typeof createInProcessRuntime>) => void,
-  { actors = [createActor("main", "Main", { classId: "Main" })], scripts = [] }: { actors?: SerializedActor[]; scripts?: readonly ScriptBundleEntry[] } = {}) {
+export async function ticks(docs: readonly ClassDoc[], count: number, compile: object = {}, each?: (tick: number, runtime: ReturnType<typeof createInProcessRuntime>) => void | Promise<void>,
+  { actors = [createActor("main", "Main", { classId: "Main" })], scripts = [], options = {} }: {
+    actors?: SerializedActor[]; scripts?: readonly ScriptBundleEntry[]; options?: Partial<Parameters<typeof createInProcessRuntime>[0]>;
+  } = {}) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, dt: TICK, playSceneGuid: "sequence", onCommand: (command) => commands.push(command),
+    ...options, seed: 1, preferSoftwarePhysics: true, dt: TICK, playSceneGuid: "sequence", onCommand: (command) => { commands.push(command); options.onCommand?.(command); },
     playScene: { ...createDefaultScene(), actors },
   });
   await runtime.loadScripts([...scripts, ...compileDocs(docs, compile)]);
@@ -64,7 +66,7 @@ export async function ticks(docs: readonly ClassDoc[], count: number, compile: o
   await settle();
   take(0);
   for (let tick = 1; tick <= count; tick++) {
-    each?.(tick, runtime);
+    await each?.(tick, runtime);
     runtime.tick();
     await settle();
     take(tick);
