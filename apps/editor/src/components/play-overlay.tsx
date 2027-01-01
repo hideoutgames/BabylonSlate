@@ -1288,6 +1288,7 @@ function PlayOverlayView({
                 frameIntervalMs: stats.frameIntervalMs, framesPerSecond: stats.framesPerSecond,
                 physicsStepsPerSecond: stats.physicsStepsPerSecond, physicsStepMs: stats.physicsStepMs,
                 ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs, graph: nextGraphHistory(hudReadout.get().graph ?? EMPTY_GRAPH, stats),
+                keptSceneBytes: stats.keptSceneBytes,
                 collectableObjects: stats.collectableObjects, garbageCollectionMs: stats.garbageCollectionMs,
               });
             }

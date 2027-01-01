@@ -1243,6 +1243,7 @@ function initializePlayer(
           ...(command.worstTick ? { worstTick: command.worstTick as StatsGraphSample } : {}),
           liveActors: Number(command.liveActors ?? 0),
           snapshotCapacity: Number(command.snapshotCapacity ?? 0),
+          ...(typeof command.keptSceneBytes === "number" ? { keptSceneBytes: command.keptSceneBytes } : {}),
           ...(typeof command.collectableObjects === "number" ? { collectableObjects: command.collectableObjects } : {}),
           ...(typeof command.garbageCollectionMs === "number" ? { garbageCollectionMs: command.garbageCollectionMs } : {}),
         }),

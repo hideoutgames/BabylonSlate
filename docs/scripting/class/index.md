@@ -13,6 +13,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Update Letters](event-on-update-letters.md) | Runs every tick on a Rich Text 2D Letter Effect with the letters inside its tag. |
 | [Event On Editor Begin Play](event-on-editor-begin-play.md) | Runs when the editor loads an Editor Utility Object. |
 | [Event On Actor Destroyed](event-on-actor-destroyed.md) | Runs when the actor this graph belongs to is destroyed. |
+| [Event On State Restored](event-on-state-restored.md) | Runs when a streamed Scene with Persistent State has loaded again and everything in it is as it was. |
 | [Event On Actor Traveled](event-on-actor-traveled.md) | Runs when an actor goes into this actor's Portal and out of the one it links to. |
 | [Event On Appear Finished](event-on-appear-finished.md) | Runs when a 2D Rich Text finishes revealing forwards. |
 | [Event On Audio Finished](event-on-audio-finished.md) | Runs when an Audio component finishes playing a sound. |
@@ -905,6 +906,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Change Scene](change-scene.md) | Leaves the current Scene and loads another one. |
 | [Get Scene Actor](get-scene-actor.md) | Returns an actor this Scene or Scene Layer places, in its Scene Script or Scene Layer Script. |
 | [Get Scene Actor Component](get-scene-actor-component.md) | Returns a component of an actor this Scene or Scene Layer places, in its script. |
+| [Clear Persistent State](clear-persistent-state.md) | Forgets what Persistent State keeps for a Scene Streaming Actor, so its Scene starts fresh the next time it loads. |
 | [Get Scene Load Progress](get-scene-load-progress.md) | Returns how far a streamed Scene has loaded, from 0 to 1. |
 | [Get Scene State](get-scene-state.md) | Returns whether a streamed Scene is unloaded, loading, loaded or unloading. |
 | [Get Timeline Clip](get-scene-timeline-clip.md) | Returns a Timeline Clip of this Scene or Scene Layer, in its script, to play and control. |
@@ -1210,7 +1212,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Save Data](get-save-data.md) | Returns the current values of the default Save Game as one record. |
 | [Get Save Field](get-save-field.md) | Returns the value of a Save Game field, chosen by its permanent field ID. |
 | [List Saves](list-saves.md) | Lists the saved slots of a profile. |
-| [Is Loading](is-loading.md) | Runs **True** while the game loads a save, and **False** at any other time. |
+| [Is Loading](is-loading.md) | Runs **True** while the game loads a save or a streamed Scene gets its kept state back, and **False** at any other time. |
 | [Load Game](load-game.md) | Restores the game from a saved slot. |
 | [New Game](new-game.md) | Resets the game's save data to its defaults, ready for a fresh playthrough. |
 | [Register Save Actor](register-save-actor.md) | Gives a spawned actor a persistent ID, so that loading a save restores the one your game spawned instead of replacing it. |

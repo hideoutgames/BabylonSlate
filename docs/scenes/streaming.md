@@ -28,7 +28,7 @@ Distances count from the box. If it is too small, a player deep inside a large r
 - The game never waits. A player who is faster than the load sees the scene appear, and can fall where its floor is still missing: keep such floors in the parent scene, or raise **Load Distance**.
 - Scenes that are near the start camera when the parent scene begins load behind its loading screen, before any **Event Begin Play**.
 - Scenes load one after another, the nearest first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
-- A scene unloads once the player has been beyond **Unload Distance** for **Unload Delay** seconds, and starts fresh the next time.
+- A scene unloads once the player has been beyond **Unload Distance** for **Unload Delay** seconds. It starts fresh the next time, unless [Persistent State](#keep-a-scene-as-it-was) is on.
 - A scene is never unloaded while the player belongs to it, such as a character placed in the streamed scene, even after it left through a door or a Portal. Every other actor of the scene goes with it, wherever it stands.
 - A scene also stays while another one that it streams in itself is near the player with **Auto Load** on, or was loaded by a script.
 - The free camera of the console is not the player, nor is the editor's view while you simulate: scenes load around the game's own camera.
@@ -50,6 +50,30 @@ Call these nodes with the Scene Streaming actor as **Target**:
 To check on a load, use [Is Scene Loaded](../scripting/class/is-scene-loaded.md), [Get Scene State](../scripting/class/get-scene-state.md) (Unloaded, Loading, Loaded or Unloading), [Get Scene Load Progress](../scripting/class/get-scene-load-progress.md) (0 to 1) and [Get Target Scene Name](../scripting/class/get-target-scene-name.md). A Scene Subsystem receives [Event On Streamed Scene Loaded](../scripting/class/event-on-streamed-scene-loaded.md) and [Event On Streamed Scene Unloaded](../scripting/class/event-on-streamed-scene-unloaded.md).
 
 To get the **Target**, find the Scene Streaming actor with [Get Actor of Class](../scripting/class/get-actor-of-class.md).
+
+## Keep a scene as it was
+
+A streamed scene starts fresh each time it loads: a door that the player opened is closed again. Turn on **Persistent State** in the **Inspector** of the Scene Streaming actor to keep the scene as it was when it unloaded. It works the same with **Auto Load** and with the nodes, and scripts can turn it on and off.
+
+What comes back:
+
+- Where every actor of the scene stands, and what it is attached to.
+- The variables of its actors, components and Scene Script, and the component settings that a script can change, such as what is hidden.
+- What was destroyed stays gone, and a removed component stays off. Actors that scripts spawned in the scene are there again.
+
+What does not:
+
+- Speed: a body comes back at rest.
+- [Delays](../scripting/class/delay.md), timers, tweens, Timeline Clips and movement to a target. An actor that was on its way stands where it was.
+- Animation Graphs, Behaviour Trees, particles and sounds start again.
+- Components added and objects created while the game ran, with a warning in the **Output Log**, and tiles and Material parameters that a script changed.
+- References that the rest of the game holds to actors of the scene. They are empty once it has unloaded.
+
+When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. [Is Loading](../scripting/class/is-loading.md) runs **True** in them. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
+
+Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
+
+The state lives in memory while the game runs, and [Stats](../debugging/index.md#memory) shows how much it takes under **Kept Scenes**. [Save games](../scripting/save-games.md) do not hold it. It is forgotten by [Change Scene](../scripting/class/change-scene.md), by [New Game](../scripting/class/new-game.md), when the Scene Streaming actor is destroyed, when you turn **Persistent State** off, and by [Clear Persistent State](../scripting/class/clear-persistent-state.md).
 
 ## What a streamed scene brings
 

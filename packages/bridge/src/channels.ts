@@ -1289,6 +1289,8 @@ export type CommandMessage =
       snapshotCapacity?: number;
       /** Create Object objects alive now. */
       collectableObjects?: number;
+      /** What Persistent State keeps of unloaded streamed Scenes, about; unset while it keeps none. */
+      keptSceneBytes?: number;
       /** The last object collection pass, in milliseconds; absent before the first. */
       garbageCollectionMs?: number;
       /** What the session holds that can grow; the runtime reads the sizes only when it sends this command. */

@@ -174,6 +174,7 @@ describe("statsHudModel", () => {
     expect(row({ collectableObjects: 12, garbageCollectionMs: 0.125 })).toEqual(["Objects 12", "GC 0.13 ms"]);
     // Before the first pass the host sends only the count.
     expect(row({ collectableObjects: 0 })).toEqual(["Objects 0"]);
+    expect(row({ keptSceneBytes: 2048 })).toEqual(["Kept Scenes 2.0 KB"]);
   });
 
   it("shows memory and render detail with the ceiling warnings the host reports", () => {

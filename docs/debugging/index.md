@@ -255,7 +255,7 @@ All times are averages over the ticks since Stats last updated. That keeps the f
 
 ### Memory
 
-**Memory** (`stat memory`) shows the game's **Textures** and **Geometry**, **Objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive), **GC** (how long the last collection took) and what the device reports:
+**Memory** (`stat memory`) shows the game's **Textures** and **Geometry**, **Kept Scenes** (about how much [Persistent State](../scenes/streaming.md#keep-a-scene-as-it-was) keeps of unloaded scenes, once it keeps any), **Objects** (how many objects made by [Create Object](../scripting/class/create-object.md) are alive), **GC** (how long the last collection took) and what the device reports:
 
 - In Chrome and other browsers built on it, **JS Heap** is the memory of the page's JavaScript, in Play that of the editor.
 - In the desktop app, **Renderer** is the window's process and **GPU Process** the one that holds the game's textures and buffers.

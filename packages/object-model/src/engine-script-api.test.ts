@@ -117,7 +117,7 @@ describe("engine script API catalog", () => {
       { name: "Movement Vector 2D", typeId: "vec2", propertyKey: "movementVector2D", getOnly: true });
     expect(engineScriptApiFor("SceneStreamingComponent")?.variables).toEqual([
       { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
-      ...[["Auto Load", "bool", "autoLoad"], ["Bounds Center", "vec3", "boundsCenter"], ["Bounds Size", "vec3", "boundsSize"], ["Load Distance", "float", "loadDistance"],
+      ...[["Persistent State", "bool", "persistentState"], ["Auto Load", "bool", "autoLoad"], ["Bounds Center", "vec3", "boundsCenter"], ["Bounds Size", "vec3", "boundsSize"], ["Load Distance", "float", "loadDistance"],
         ["Unload Distance", "float", "unloadDistance"], ["Unload Delay", "float", "unloadDelay"]].map(([name, typeId, propertyKey]) => ({ name, typeId, propertyKey })),
     ]);
   });
@@ -163,7 +163,7 @@ describe("engine script API catalog", () => {
     ]));
     // Scene-scoped subsystems do not receive the session-level scene hooks.
     expect(sceneSubsystem).not.toContain("flow.event.sceneExit");
-    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.portalTraveled"]);
+    expect(typesFor(["Hero", "Actor", "Object"])).toEqual(["flow.event.stateRestored", "flow.event.portalTraveled"]);
     expect(typesFor(["Subsystem", "Object"])).toEqual([]);
     // Host-only functions stay off subsystem catalog entries (no stray Call rows).
     expect(engineScriptApiFor("GameSubsystem")?.functions).toBeUndefined();

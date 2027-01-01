@@ -48,6 +48,7 @@ export type StatsHudProps = {
   snapshotCapacity?: number;
   ticks?: number;
   collectableObjects?: number;
+  keptSceneBytes?: number;
   garbageCollectionMs?: number;
   /** Its panel, with the graph and the numbers; without it, and without a section, the plain frame rate. */
   expanded?: boolean;

@@ -40,6 +40,8 @@ interface TickPipelineHost {
   liveCounts?(): RuntimeLiveCounts;
   /** Collectable objects alive now, and the last collection pass's milliseconds (null before the first). */
   objectLifetime(): { collectable: number; lastPassMs: number | null };
+  /** What Persistent State keeps, in bytes. */
+  keptSceneBytes(): number;
   /** Behaviour tree, voice, sprite clip and Animation Graph state each trace frame records for the Trace viewer. */
   traceState(): Required<Pick<TraceFrame, "bt" | "audio" | "sprites" | "animGraphs">>;
   reportLog(message: string, severity: LogSeverity, category: string): void;
@@ -343,6 +345,7 @@ export class TickPipeline {
         liveActors: this.host.liveActors(),
         ...(this.host.liveCounts ? { live: this.host.liveCounts() } : {}),
         ...this.objectLifetimeStats(),
+        ...(this.host.keptSceneBytes() > 0 ? { keptSceneBytes: this.host.keptSceneBytes() } : {}),
         snapshotCapacity: this.snapshots.capacity,
       });
     }

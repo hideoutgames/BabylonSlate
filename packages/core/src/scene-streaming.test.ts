@@ -87,7 +87,7 @@ describe("scene streaming instances", () => {
       { id: "stream-component", classId: "SceneStreamingComponent", properties: { sceneGuid: "  scene-a  ", sceneName: 42, autoLoad: "yes", boundsSize: [-1, 300], loadDistance: 4000, unloadDistance: 100, unloadDelay: -2 } },
     ] }] });
     expect(scene.actors[0]?.components[0]?.properties).toEqual({
-      sceneGuid: "scene-a", sceneName: "", autoLoad: false, boundsCenter: [0, 0, 0], boundsSize: [0, 300, 1000], boundsEdited: false,
+      sceneGuid: "scene-a", sceneName: "", persistentState: false, autoLoad: false, boundsCenter: [0, 0, 0], boundsSize: [0, 300, 1000], boundsEdited: false,
       loadDistance: 4000, unloadDistance: 100, unloadDelay: 0,
     });
   });

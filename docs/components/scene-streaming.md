@@ -17,6 +17,7 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 | Setting | Description |
 | --- | --- |
 | Target Scene | The Scene to stream. Pick a Scene asset. |
+| Persistent State | Keeps the Scene as it was when it unloads, and restores that when it loads again. Default off: it starts fresh. Counts for **Auto Load** and for scripts alike. See [Keep a scene as it was](../scenes/streaming.md#keep-a-scene-as-it-was). |
 | Auto Load | Loads the Scene while the player is near its bounds, and unloads it after. Default off. See [Load by itself](../scenes/streaming.md#load-by-itself). |
 | Bounds Center | The middle of the space the streamed Scene takes up, in centimetres from its origin. Default 0, 0, 0. |
 | Bounds Size | The size of that space, in centimetres. The Transform and the actor's scale apply to it. Default 1000, 1000, 1000. |

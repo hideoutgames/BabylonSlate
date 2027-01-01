@@ -488,6 +488,7 @@ export function createTickPipeline(rt: RuntimeComposition, options: RuntimeDrive
         tweens: rt.tweens.size, latentFrames: rt.scriptHost.latentFrames.size, voices: rt.voices.size,
       };
     },
+    keptSceneBytes: () => rt.streamStates.bytes,
     objectLifetime: () => ({ collectable: rt.objectLifetime.collector.size, lastPassMs: rt.objectLifetime.lastPass?.ms ?? null }),
     traceState: () => ({
       bt: rt.behaviourTrees.traceStates(),

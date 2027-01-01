@@ -670,6 +670,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
           live: command.live,
           snapshotCapacity: command.snapshotCapacity,
           collectableObjects: command.collectableObjects,
+          keptSceneBytes: command.keptSceneBytes,
           garbageCollectionMs: command.garbageCollectionMs,
         }),
       );

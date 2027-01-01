@@ -57,6 +57,8 @@ export interface GameStats {
   liveActors: number;
   snapshotCapacity: number;
   collectableObjects?: number;
+  /** What Persistent State keeps of unloaded streamed Scenes, about; unset while it keeps none. */
+  keptSceneBytes?: number;
   garbageCollectionMs?: number;
 }
 
@@ -72,6 +74,7 @@ const reportedStats = (stats: Partial<GameStats> | undefined) => known({
   physicsStepsPerSecond: stats?.physicsStepsPerSecond,
   physicsStepMs: stats?.physicsStepMs,
   collectableObjects: stats?.collectableObjects,
+  keptSceneBytes: stats?.keptSceneBytes,
   garbageCollectionMs: stats?.garbageCollectionMs,
   worstTick: stats?.worstTick,
 });
@@ -207,6 +210,8 @@ export type StatsHudInput = {
   ticks?: number;
   /** Create Object objects alive now (`stat memory`). */
   collectableObjects?: number;
+  /** What Persistent State keeps of unloaded streamed Scenes, about; unset while it keeps none. */
+  keptSceneBytes?: number;
   /** The last object collection pass (`stat memory`). */
   garbageCollectionMs?: number;
 };
@@ -392,6 +397,7 @@ function groupMetrics(group: StatGroup, input: StatsHudInput, budgetMs: number, 
         bytesMetric("renderer-process", "Renderer", input.rendererProcessBytes),
         bytesMetric("gpu-process", "GPU Process", input.gpuProcessBytes),
         bytesMetric("geo", "Geometry", input.geometryBytes, input.geometryHigh),
+        bytesMetric("kept-scenes", "Kept Scenes", input.keptSceneBytes),
         input.collectableObjects == null ? null
           : { id: "objects", label: "Objects", text: String(input.collectableObjects), raw: input.collectableObjects },
         input.garbageCollectionMs == null ? null

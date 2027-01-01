@@ -454,7 +454,7 @@ describe("componentPropertyRows", () => {
 
   it("selects only Scene assets for streaming targets and keeps the cached name out of editable properties", () => {
     const { rows, onPickAsset, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", sceneName: "Cave" } }, { assetLabel: () => "Cave", assetType: () => "Scene" });
-    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load"]);
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Persistent State", "Auto Load"]);
     const target = rows[0];
     if (target?.kind !== "asset") throw new Error("Missing Target Scene picker");
     expect(target.displayLabel).toBe("Cave");
@@ -466,7 +466,7 @@ describe("componentPropertyRows", () => {
 
   it("shows a streaming actor's bounds and distances with Auto Load on, and holds them to valid numbers", () => {
     const { rows, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", autoLoad: true, loadDistance: 500, unloadDistance: 100 } }, {});
-    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load", "Bounds Center", "Bounds Size", "Load Distance", "Unload Distance", "Unload Delay"]);
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Persistent State", "Auto Load", "Bounds Center", "Bounds Size", "Load Distance", "Unload Distance", "Unload Delay"]);
     const numberRow = (label: string) => { const row = rows.find((entry) => entry.label === label); if (row?.kind !== "number") throw new Error(`Missing ${label}`); return row; };
     numberRow("Unload Distance").onChange(300);
     expect(update).toHaveBeenLastCalledWith("unloadDistance", 300);

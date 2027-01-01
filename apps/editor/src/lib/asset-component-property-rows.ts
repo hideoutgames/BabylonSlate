@@ -358,6 +358,9 @@ export function sceneStreamingPropertyRows(
     onChange: (next) => update(key, holdToRange(next, SCENE_STREAMING_RANGES[key])) });
   return [
     assetRow(actorId, component, "sceneGuid", "Target Scene", ["Scene"], update, context, "Pick Target Scene"),
+    { kind: "boolean", ...row("persistentState"), label: "Persistent State", value: properties.persistentState, defaultValue: defaults.persistentState,
+      description: "Keeps the Scene as it was when it unloads, and restores that when it loads again.",
+      onChange: (next) => update("persistentState", next) },
     { kind: "boolean", ...row("autoLoad"), label: "Auto Load", value: properties.autoLoad, defaultValue: defaults.autoLoad,
       description: "Loads the Scene while the player is near its bounds, and unloads it after.",
       ...(missing ? { status: missing } : {}),
