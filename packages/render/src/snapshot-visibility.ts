@@ -4,7 +4,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { isMesh, type SnapshotSceneBinding } from "./snapshot-binding";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 
-function playMeshMetadata(mesh: Mesh): {
+function playMeshMetadata(mesh: AbstractMesh): {
   playActorOrigin?: boolean;
   playHelperVisual?: boolean;
   playDebugOverlay?: boolean;
@@ -23,7 +23,7 @@ function isPlayHelperVisual(mesh: Mesh): boolean {
   return Boolean(meta?.playHelperVisual || meta?.playActorOrigin);
 }
 
-export function isPlayConsoleVizSkipMesh(mesh: Mesh): boolean {
+export function isPlayConsoleVizSkipMesh(mesh: AbstractMesh): boolean {
   const meta = playMeshMetadata(mesh);
   return Boolean(
     meta?.playHelperVisual || meta?.playActorOrigin || meta?.playDebugOverlay,

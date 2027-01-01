@@ -189,8 +189,8 @@ export function groupReflectionProbe(mesh: AbstractMesh): string | null | undefi
 }
 
 /** Whether `mesh` is a pool group's hidden source. */
-export function isInstancePoolSource(mesh: Mesh): boolean {
-  return sources.has(mesh);
+export function isInstancePoolSource(mesh: AbstractMesh): boolean {
+  return sources.has(mesh as Mesh);
 }
 
 /** Meshes outside the pool that cast no shadows (`setMeshShadowFlags`). */
