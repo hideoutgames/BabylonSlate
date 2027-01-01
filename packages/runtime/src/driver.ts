@@ -623,6 +623,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       roots: () => this.scriptRuntime.liveObjects(),
       intervalSeconds: () => options.garbageCollectionIntervalSeconds ?? DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS,
       now: () => performance.now(),
+      sceneCollected: () => { for (const voiceId of this.voices.withoutObject()) this.emit({ type: "stopSound", voiceId }); },
     });
     this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.latentFrames.forEach(visit));
     this.objectLifetime.collector.addRootSource((visit) => this.behaviourTrees.forEachBlackboardValue(visit));

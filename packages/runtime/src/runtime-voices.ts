@@ -2,7 +2,7 @@ import { clampAudioGain, clampPitchMultiplier, type AudioMixerPayload } from "@h
 import type { CommandMessage } from "@haptic/bridge";
 import { createSeededRng, type Rng } from "@haptic/core";
 import type { TraceAudioState, TraceVoice } from "@haptic/debugger";
-import type { ActorComponent } from "@haptic/object-model";
+import type { ActorComponent, EngineObject } from "@haptic/object-model";
 
 type LiveVoice = Omit<TraceVoice, "elapsedSeconds"> & { startedAt: number };
 /** A volume ramp (Fade In / Fade Out Sound): `from` to `to` over `seconds`, then a stop when `stopAtEnd`. */
@@ -51,6 +51,9 @@ export class RuntimeVoices {
   private readonly pitches = new Map<string, number>();
   /** Voices Pause Sound holds, until Resume Sound. */
   private readonly paused = new Set<string>();
+
+  /** Voices of objects made with Create Object that were alive as the Scene changed (`leaveScene`). */
+  private readonly objectVoices = new Map<string, EngineObject>();
 
   /** `seed` is read at the first draw: the session seed. */
   constructor(seed: () => number) {
@@ -176,6 +179,27 @@ export class RuntimeVoices {
   /** Each live voice and the guid of the object that played it (its emitter), in start order. */
   liveVoiceOwners(): Array<[voiceId: string, ownerGuid: string | null]> {
     return [...this.live.values()].map((voice) => [voice.voiceId, voice.emitterActorGuid ?? null]);
+  }
+
+  /**
+   * The Scene's objects are gone: the voices to stop, whose owner went with it. `staying` tells whether an owner is still
+   * there. One made with Create Object (`created`) lives while something holds it, which the collection at the end of this
+   * frame finds out: its voice waits for that (`withoutObject`).
+   */
+  leaveScene(staying: (ownerGuid: string) => boolean, created: (ownerGuid: string) => EngineObject | undefined): string[] {
+    return this.liveVoiceOwners().flatMap(([voiceId, ownerGuid]) => {
+      if (ownerGuid && staying(ownerGuid)) return [];
+      const object = ownerGuid ? created(ownerGuid) : undefined;
+      if (object) this.objectVoices.set(voiceId, object);
+      return object ? [] : [voiceId];
+    });
+  }
+
+  /** After that collection: the voices to stop, whose object nothing held any more. */
+  withoutObject(): string[] {
+    const ended = [...this.objectVoices].filter(([voiceId, object]) => object.destroyed && this.live.get(voiceId)?.emitterActorGuid === object.guid).map(([voiceId]) => voiceId);
+    this.objectVoices.clear();
+    return ended;
   }
 
   /** A stable id for a script Play Sound that names no voice: `script:<n>`, whose `n` is its Sound Handle's Id. */

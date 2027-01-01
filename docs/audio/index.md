@@ -63,7 +63,8 @@ If a sound cannot start within 10 seconds, for example a **Streamed** file that 
 | **Play Sound**, **Play Sound at Location** in the Game Instance or a Game Subsystem | That object | Plays on |
 | The same nodes in an actor or one of its components, an **Audio** component, an Animation Event, a Behaviour Tree or a Timeline | The actor | Stops with an actor of the Scene. Plays on with an actor of a Scene Layer that stays: one made with [**Create Scene Layer**](../scripting/class/create-scene-layer.md) |
 | The same nodes in a Scene Layer Script | The Scene Layer | Plays on if the layer stays |
-| The same nodes in a Scene Script, a Scene Subsystem or an object made with **Create Object** | That object | Stops |
+| The same nodes in a Scene Script or a Scene Subsystem | That object | Stops |
+| The same nodes in an object made with [**Create Object**](../scripting/class/create-object.md) | That object | Plays on if something that stays still refers to the object, such as a variable of the Game Instance. Otherwise the object leaves with the Scene, and its sound stops |
 
 So play music that should go on from one Scene to the next in the Game Instance. Loading the same Scene again counts as a change. The volumes that [Set Channel Volume](../scripting/class/set-channel-volume.md) and [Set Global Volume](../scripting/class/set-global-volume.md) set return to the Audio Mixer's, for the sounds that play on too: set the player's volumes again as the new Scene begins.
 
