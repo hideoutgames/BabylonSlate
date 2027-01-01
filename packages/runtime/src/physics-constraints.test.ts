@@ -383,6 +383,24 @@ describe.each(WORLDS)("Physics Constraints whose values make no joint (%s)", (ki
     } finally { lab.stop(); }
   });
 
+  /** What a script can write into each place of a constraint, whatever the type uses of it. */
+  const ODD: ReadonlyArray<readonly [string, unknown]> = [
+    ["zeros", { x: 0, y: 0, z: 0, w: 0 }], ["not numbers", { x: NaN, y: NaN, z: NaN, w: NaN }], ["endless numbers", { x: Infinity, y: 0, z: -Infinity, w: 1 }],
+    ["numbers too large for the engine", { x: 1e300, y: 1e300, z: 1e300, w: 1e300 }], ["a place light years away", { x: 1e30, y: 1e30, z: 0, w: 1 }], ["nothing", null], ["text", "up"], ["a list", [1, 2, 3]],
+  ];
+  it.each(["fixed", "ballSocket", "hinge", ...(kind === "3d" ? ["distance"] : [])])("never stop the game, whatever a script writes into a %s constraint", async (type) => {
+    for (const name of ["anchorA", "anchorB", "axisA", "axisB", "referenceAxisA", "referenceAxisB", "frameA", "frameB", "distance", "minAngle", "maxAngle"]) for (const [what, value] of ODD) {
+      const lab = await physicsLab(kind, arm({ kind: type, distance: 50 }));
+      try {
+        lab.run(0.1);
+        // A number's place takes the first of them.
+        write(lab, [name, /distance|Angle/.test(name) && value && typeof value === "object" && "x" in value ? value.x : value]);
+        lab.run(0.5);
+        expect([name, what, lab.at("crate").y < -100, Number.isFinite(lab.at("arm").y), lab.diagnostics.length <= 1]).toEqual([name, what, true, true, true]);
+      } finally { lab.stop(); }
+    }
+  });
+
   it("join nothing when they are placed like that, and the game starts", async () => {
     const lab = await physicsLab(kind, arm({ minAngle: 60 }));
     try {

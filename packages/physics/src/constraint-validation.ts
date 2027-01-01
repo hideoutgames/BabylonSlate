@@ -1,4 +1,3 @@
-import { normalizedPhysicsPose } from "./collider-validation";
 import type { ConstraintDesc, PhysicsWorldKind, Quat, Vec3 } from "./types";
 
 const identity: Quat = { x: 0, y: 0, z: 0, w: 1 };
@@ -11,7 +10,8 @@ const tolerance = 1e-7;
 export class ConstraintValueError extends Error {}
 
 function vector(value: Vec3): Vec3 {
-  if (!value || ![value.x, value.y, value.z].every(Number.isFinite))
+  // The engines take single precision: what it cannot hold is endless to them.
+  if (!value || ![value.x, value.y, value.z].every((part) => Number.isFinite(Math.fround(part))))
     throw new ConstraintValueError("its values must be finite numbers.");
   return { x: value.x, y: value.y, z: value.z };
 }
@@ -33,7 +33,10 @@ function perpendicular(axis: Vec3, reference?: Vec3): Vec3 {
 }
 
 function frame(value: Quat | undefined, kind: PhysicsWorldKind): Quat {
-  const result = normalizedPhysicsPose({ position: { x: 0, y: 0, z: 0 }, rotation: value ?? identity }).rotation;
+  const { x, y, z, w } = value ?? identity, length = Math.hypot(x, y, z, w);
+  if (!Number.isFinite(length)) throw new ConstraintValueError("its values must be finite numbers.");
+  if (length < tolerance) throw new ConstraintValueError("a frame rotation must not be all zeros.");
+  const result = { x: x / length, y: y / length, z: z / length, w: w / length };
   if (kind === "2d" && (Math.abs(result.x) > tolerance || Math.abs(result.y) > tolerance))
     throw new ConstraintValueError("in 2D its frames can turn only around Z.");
   return result;
@@ -69,7 +72,7 @@ export function copyConstraintDesc(desc: ConstraintDesc, kind: PhysicsWorldKind)
     }
     case "distance":
       if (kind === "2d") throw new ConstraintValueError("a Distance joint works only in 3D.");
-      if (!Number.isFinite(desc.distance) || desc.distance < 0)
+      if (!(Math.fround(desc.distance) >= 0 && Number.isFinite(Math.fround(desc.distance))))
         throw new ConstraintValueError("its Distance must be 0 or more.");
       return { ...base, kind: desc.kind, distance: desc.distance };
     case "hinge": {

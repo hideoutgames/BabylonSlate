@@ -164,8 +164,8 @@ export class PhysicsConstraintSync {
             continue;
           }
           if (!this.backend.supportsConstraints) {
-            if (this.deferUnsupported) continue;
-            throw new Error("Constraints require a native physics backend");
+            if (!this.deferUnsupported) failure ??= new Error(`${componentLabel(component)}: Constraints require a native physics backend`);
+            continue;
           }
           const target = options.findActor(props.targetActorId);
           if (target === owner) {
@@ -223,13 +223,10 @@ export class PhysicsConstraintSync {
           this.applied.set(id, { owner, target, component, descriptor: descriptor.slice(), constraint });
           this.everJoined.add(component);
         } catch (error) {
-          if (error instanceof ConstraintValueError) {
-            if (options.settled) this.tellUnjoined(owner, component, { reason: "invalid", detail: error.message, kept: this.applied.has(id) }, error.message);
-            continue;
-          }
-          if (failure) continue;
-          const detail = error instanceof Error ? error.message : String(error);
-          failure = new Error(`${componentLabel(component)}: ${detail}`, { cause: error });
+          // One joint is never worth the whole game: what the engine itself refuses is told like values that make none.
+          if (!options.settled) continue;
+          const detail = error instanceof ConstraintValueError ? error.message : `the physics engine refused it (${error instanceof Error ? error.message : String(error)}).`;
+          this.tellUnjoined(owner, component, { reason: "invalid", detail, kept: this.applied.has(id) }, detail);
         }
       }
     }
