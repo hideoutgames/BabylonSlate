@@ -13,7 +13,8 @@ import type { GameShellManifest } from "../lib/game-shells";
 import { PackagingDialog } from "./packaging-dialog";
 
 const { exportGameArtifact, saveAll, zipExportedGame, appendLog, project, shells, lock } = vi.hoisted(() => ({
-  lock: { current: { readOnly: false, reason: null as string | null } },
+  /** Why documents take no edits, and why nothing can be saved: Play at a breakpoint is the first alone. */
+  lock: { edits: null as string | null, saves: null as string | null },
   exportGameArtifact: vi.fn(),
   saveAll: vi.fn<(purpose?: string) => Promise<SaveAllOutcome>>(async () => "saved"),
   appendLog: vi.fn(),
@@ -70,7 +71,8 @@ vi.mock("../context/document-context", async () => {
       readAssetChunk: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
       exportGameArtifact,
       saveAll,
-      getAuthoringLock: () => ({ ...lock.current, revision: 0 }),
+      getAuthoringLock: () => ({ readOnly: lock.edits !== null, reason: lock.edits, revision: 0 }),
+      getSaveRefusal: () => lock.saves,
       zipExportedGame,
     };
   });
@@ -80,7 +82,7 @@ afterEach(() => {
   cleanup();
   exportGameArtifact.mockReset();
   saveAll.mockClear();
-  lock.current = { readOnly: false, reason: null };
+  lock.edits = lock.saves = null;
   zipExportedGame.mockReset();
   appendLog.mockReset();
   project.startupSceneGuid = "scene-main";
@@ -598,7 +600,7 @@ it.each(["locked", "assets-failed"] as const)("packages nothing when saving ends
 
 it("says why, as a Preview Build does, when the project takes no edits and so cannot be saved first, such as in a Simulation", async () => {
   project.unsaved = { projectDirty: true };
-  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
+  lock.edits = lock.saves = "Read-only during Simulation Play";
   await renderDialog();
   const press = () => act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
   await press();
@@ -608,9 +610,9 @@ it("says why, as a Preview Build does, when the project takes no edits and so ca
   expect(appendLog).toHaveBeenCalledWith("Packaging did not start: Read-only during Simulation Play.");
 
   // The lock that comes while the question is open is named too.
-  lock.current = { readOnly: false, reason: null };
+  lock.edits = lock.saves = null;
   await press();
-  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
+  lock.edits = lock.saves = "Read-only during Simulation Play";
   saveAll.mockResolvedValueOnce("authoring-locked");
   await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
   expect(screen.getByTestId("packaging-error").textContent).toBe(reason);
@@ -626,8 +628,19 @@ it("says so when another operation alone holds the project's files", async () =>
   expect(screen.getByTestId("packaging-error").textContent).toBe("Your changes cannot be saved right now, so nothing was packaged.");
 });
 
+it("asks and saves while Play is stopped at a breakpoint, when documents take no edits but Save All works", async () => {
+  project.unsaved = { projectDirty: true };
+  lock.edits = "Read-only while Play is stopped";
+  exportGameArtifact.mockResolvedValue(err("stop here"));
+  await renderDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(saveAll).toHaveBeenCalledOnce();
+  expect(exportGameArtifact).toHaveBeenCalledOnce();
+});
+
 it("packages a saved project while it takes no edits", async () => {
-  lock.current = { readOnly: true, reason: "Read-only during Simulation Play" };
+  lock.edits = lock.saves = "Read-only during Simulation Play";
   exportGameArtifact.mockResolvedValue(err("stop here"));
   await renderDialog();
   await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
