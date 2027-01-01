@@ -30,10 +30,13 @@ export function runTick(rt: RuntimeComposition): void {
   rt.sceneRealizer.noteTick();
   rt.streams.noteTick();
   // A Set Game Paused made during the previous tick applies from this one.
+  const wasPaused = rt.world.gamePaused;
   rt.gamePauseVoices.sync(rt);
+  rt.world.pauseBegins = rt.world.gamePaused && !wasPaused;
   // A Set Input Mode made during the previous tick applies from this one; the host's Scene Layer input follows it.
   const inputMode = rt.inputMode.sync();
   if (inputMode) rt.emit({ type: "setInputMode", mode: inputMode, frameId: rt.frameId });
+  rt.inputMode.syncPause(rt.world.gamePaused, rt.resolvedInput);
   const gamePaused = rt.world.gamePaused;
   const timeDilation = rt.timeDilation;
   const realDt = rt.ticks.frameRealSeconds;
@@ -146,7 +149,7 @@ function tickWorld(rt: RuntimeComposition, simDt: number, realDt: number): void 
     if (!gamePaused && rt.admission.canTickScene()) rt.streams.tickScenes(simDt, () => rt.admission.canTickScene());
     // The main Scene's SceneScript and each ready Scene Layer's SceneLayerScript; while the game is
     // paused, only the scripts of Scene Layers with Tick on Pause.
-    rt.scriptRuntime.tickEmbeddedScripts(simDt, gamePaused);
+    rt.scriptRuntime.tickEmbeddedScripts(simDt);
   } catch (error) {
     if (!isInfiniteLoopError(error)) throw error;
   }

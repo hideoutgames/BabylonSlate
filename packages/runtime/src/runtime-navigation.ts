@@ -371,6 +371,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const agentId = this.navAgentByActor.get(actorGuid);
     if (!agentId && nav.crowdFull()) {
       this.warnMove(actor, "nav.too_many_agents");
+      // A physical agent off the mesh keeps the target of its last move: it must not go there once a place frees.
+      this.haltAgent(actorGuid);
       return false;
     }
     if (!agentId && !dynamic) return false;

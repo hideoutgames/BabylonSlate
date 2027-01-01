@@ -637,6 +637,50 @@ describe("Havok explicit native motion", () => {
     }
   });
 
+  it("lets a body fall that turned dynamic after it was sent to turn", async () => {
+    const backend = await create(-1000);
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      backend.setBodyTargetTransform("body", { position: { x: 20, y: 0, z: 0 }, rotation: { x: 0, y: Math.sin(0.35), z: 0, w: Math.cos(0.35) } });
+      backend.updateBody("body", { motionType: "dynamic" });
+      // Havok holds on to the target for this step, and from there on the body keeps the speed.
+      let height = 0;
+      for (const x of [20, 40, 60]) {
+        backend.step(1 / 60);
+        const { position } = backend.getBodyTransform("body")!;
+        expect(position.x).toBeCloseTo(x, 1);
+        expect(position.y).toBeLessThan(height - 0.1);
+        height = position.y;
+      }
+    } finally {
+      backend.dispose();
+    }
+  });
+
+  it.each([5, 20, 40, 43, 80])("turns a kinematic body all of %i degrees in one step", async (degrees) => {
+    const backend = await create();
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      const half = (degrees * Math.PI) / 360, target = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } };
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      const { rotation } = backend.getBodyTransform("body")!;
+      expect(rotation.y).toBeCloseTo(target.rotation.y, 5);
+      expect(rotation.w).toBeCloseTo(target.rotation.w, 5);
+      expect(backend.getBodyVelocity("body")!.angular.y).toBeCloseTo(((degrees * Math.PI) / 180) * 60, -1);
+      // It stays there, natively too.
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      expect(backend.getBodyTransform("body")!.rotation.y).toBeCloseTo(target.rotation.y, 5);
+    } finally {
+      backend.dispose();
+    }
+  });
+
   it("applies kinematic targets through reused native vectors and rejects a bad one", async () => {
     const backend = await create();
     body(backend, "lift", "kinematic", pose(0, 0, 20));

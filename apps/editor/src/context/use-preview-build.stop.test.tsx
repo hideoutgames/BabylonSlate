@@ -2,7 +2,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { GAME_WORKER_STOP_TIMEOUT_MS } from "@haptic/bridge";
 import { createEmptyProject } from "@haptic/core";
-import { PREVIEW_READY_MESSAGE, PREVIEW_STOPPED_MESSAGE } from "@haptic/exporter";
+import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
+import { PREVIEW_DIAGNOSTICS_MESSAGE, PREVIEW_READY_MESSAGE, PREVIEW_STOPPED_MESSAGE } from "@haptic/exporter";
 import { GameSessionOwner, type GameSessionTicket } from "../services/game-session-owner";
 import type { PlaySessionResult } from "../services/play-session";
 import { usePreviewBuild, type PreviewBuildHost } from "./use-preview-build";
@@ -10,8 +11,8 @@ import { usePreviewBuild, type PreviewBuildHost } from "./use-preview-build";
 vi.mock("../services/load-player-files", () => ({ loadPlayerDistFiles: async () => new Map() }));
 afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
 
-/** A Preview Build whose game runs in the page's frame, stopped by the editor. */
-async function stoppedPreview() {
+/** A Preview Build whose game runs in the page's frame. */
+async function runningPreview() {
   const project = createEmptyProject("Preview");
   project.settings.startupSceneGuid = "scene";
   const host = {
@@ -31,14 +32,20 @@ async function stoppedPreview() {
   const frame = document.body.appendChild(document.createElement("iframe"));
   result.current.previewIframeRef.current = frame;
   await act(async () => { await result.current.requestPreviewBuild(); });
-  const fromPlayer = (type: string) => act(() => {
-    window.dispatchEvent(new MessageEvent("message", { data: { type }, source: frame.contentWindow, origin: window.location.origin }));
+  const fromPlayer = (type: string, data: object = {}) => act(() => {
+    window.dispatchEvent(new MessageEvent("message", { data: { type, ...data }, source: frame.contentWindow, origin: window.location.origin }));
   });
   fromPlayer(PREVIEW_READY_MESSAGE);
   expect(result.current.previewOpen).toBe(true);
+  return { host, result, fromPlayer };
+}
+
+/** The same, stopped by the editor. */
+async function stoppedPreview() {
+  const preview = await runningPreview();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  await act(async () => { result.current.closePreview(); });
-  return { result, fromPlayer };
+  await act(async () => { preview.result.current.closePreview(); });
+  return preview;
 }
 
 it("keeps a stopping Preview Build's frame a second longer than the player gives the game, whose clock starts later", async () => {
@@ -55,4 +62,20 @@ it("closes a stopping Preview Build as soon as the player says the game has ende
   expect(result.current.previewOpen).toBe(true);
   fromPlayer(PREVIEW_STOPPED_MESSAGE);
   expect(result.current.previewOpen).toBe(false);
+});
+
+it("keeps the error screen of a game that an infinite loop ended, as a packaged game does, and reports the loop after Stop", async () => {
+  const { host, result, fromPlayer } = await runningPreview();
+  fromPlayer(PREVIEW_DIAGNOSTICS_MESSAGE, { diagnostics: [
+    { code: INFINITE_LOOP_DIAGNOSTIC_CODE, severity: "error", message: "Infinite loop detected", assetGuid: "main", nodeId: "loop" },
+  ] });
+  await act(async () => {});
+  expect(host.sessionOwner.getSnapshot().lifecycle).toBe("running");
+  expect(host.showPreviewReport).not.toHaveBeenCalled();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await act(async () => { result.current.closePreview(); });
+  fromPlayer(PREVIEW_STOPPED_MESSAGE);
+  act(() => { vi.runAllTimers(); });
+  expect(result.current.previewOpen).toBe(false);
+  expect(host.showPreviewReport).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ code: INFINITE_LOOP_DIAGNOSTIC_CODE, nodeId: "loop" })]);
 });

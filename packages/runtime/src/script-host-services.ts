@@ -388,7 +388,7 @@ export interface ScriptHostServices {
    * actor, component or Scene Layer running the script, null outside one) so
    * the host can answer from that object's physics world.
    */
-  sampleWater?(position: Vec3, actorId: string | null, caller?: EngineObject | null): WaterSample & { actorId: string | null };
+  sampleWater?(position: Vec3, actorId: string | null, caller?: EngineObject | null): WaterSample & { actorId: string | null; waterDepth: number };
   lineTrace?(start: Vec3, end: Vec3, options?: LineTraceOptions & { channel?: string }, caller?: EngineObject | null): HitResult;
   /**
    * The half-height an orthographic camera with `orthographicSize` shows over the design resolution: the size itself,
@@ -465,6 +465,7 @@ export interface ScriptHostServices {
     translation: Vec3,
     dt: number,
     offset?: number,
+    collider?: ActorComponent | null,
   ): void;
   /** Publish an explicit authored transform to its owning physics world. */
   teleportActor?(actor: Actor, options?: TeleportOptions): void;
