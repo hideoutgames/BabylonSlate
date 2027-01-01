@@ -125,6 +125,16 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
       } finally { lab.stop(); }
     });
 
+    it("does not count for the middle of its actor, which Portals follow", async () => {
+      const both = body("both", [0, 60], [ball(kind, 20), wrong]), alone = body("alone", [300, 60], wrong);
+      for (const { components } of [both, alone]) components.at(-1)!.transform = { position: [100, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+      const lab = await physicsLab(kind, [both, alone]);
+      try {
+        const middle = (id: string) => lab.runtime.getPhysicsSync()!.actorMiddle(lab.actor(id));
+        expect([middle("both"), middle("alone")]).toEqual([{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }]);
+      } finally { lab.stop(); }
+    });
+
     it("keeps no actor from being spawned, and works once a script gives it a shape of this world", async () => {
       const lab = await physicsLab(kind, [floor(), body("crate", [300, 60], ball(kind, 20))]);
       try {

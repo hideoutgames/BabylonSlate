@@ -20,6 +20,7 @@ import {
   type PhysicsTransform,
   type Vec3,
   type TeleportOptions,
+  otherWorldShape,
 } from "@haptic/physics";
 import { writeObservedPosition, type Actor, type ActorComponent, type World, type WorldChangeObserver } from "@haptic/object-model";
 import {
@@ -2206,13 +2207,17 @@ export class PhysicsWorldSync {
     }
   }
 
-  /** The middle of the actor's collision in its own axes (its origin without any): Movement's capsule, else its Colliders. */
+  /**
+   * The middle of the actor's collision in its own axes (its origin without any): Movement's capsule, else its Colliders,
+   * without one that is left out of this world.
+   */
   actorMiddle(actor: Actor): Vec3 {
     const drive = this.classifier.movementDrive(actor);
     if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, actor.transform.scale).center;
     let count = 0, x = 0, y = 0, z = 0;
     for (const component of actor.components) {
-      if (component.classId !== "ColliderComponent" || component.destroyed || component.getVariable("isTrigger") === true) continue;
+      if (component.classId !== "ColliderComponent" || component.destroyed || component.getVariable("isTrigger") === true ||
+        otherWorldShape(component.getVariable("shape"), this.backend.kind)) continue;
       const { position } = componentActorTransform(component);
       count++; x += position.x; y += position.y; z += position.z;
     }
