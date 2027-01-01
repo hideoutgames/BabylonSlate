@@ -230,6 +230,14 @@ interface QualitySource {
   written: Map<string, MaterialParameterValue>;
 }
 
+/** A Material whose build failed at one quality level. */
+interface FailedLevel { assetGuid: string; instanceKey: string | undefined; quality: QualitySource }
+
+/** Whether `refreshQuality` builds it anew. What holds a particle's Material or a pass's asks again itself (`ParticleService.refreshMaterials`, the pass stack). */
+function followsLevel(plan: MaterialBuildPlan, domain: MaterialDomain): boolean {
+  return plan.followsQuality && domain !== "particle" && domain !== "postProcess";
+}
+
 interface CacheEntry {
   assetGuid: string;
   /** `dispose` ran. Its material can outlive that while the Engine still holds its programs (`CompiledMaterial.dispose`). */
@@ -268,6 +276,11 @@ export class MaterialLibrary {
    * release does not, because the next holder would adopt the same dead program.
    */
   private readonly failures = new WeakMap<Scene, Map<string, { hash: string; diagnostics: readonly MaterialDiagnostic[] }>>();
+  /**
+   * What failed at the quality level of its Scene and holds a Quality Switch, by key: another level builds another
+   * program, so it is tried again there (`refreshQuality`). Ends with the key's next good build or its release.
+   */
+  private readonly failedLevels = new WeakMap<Scene, Map<string, FailedLevel>>();
   /** The checkerboards that draw instead of failed Materials, by asset and shading variant, kept until the Scene goes. */
   private readonly fallbacks = new WeakMap<Scene, Map<string, { material: NodeMaterial; dispose: () => void }>>();
   /**
@@ -299,6 +312,7 @@ export class MaterialLibrary {
     this.scenes.set(scene, created);
     this.pending.set(scene, new Map());
     this.failures.set(scene, new Map());
+    this.failedLevels.set(scene, new Map());
     this.fallbacks.set(scene, new Map());
     this.graphs.set(scene, new Map());
     this.liveGraphs.set(scene, new Set());
@@ -519,6 +533,7 @@ export class MaterialLibrary {
   ): MaterialAcquireResult {
     const unlit = options?.unlit === true;
     const failureKey = cacheKey(assetGuid, unlit, undefined, options?.logicalSceneBuffers);
+    if (!lowered.ok) this.failedLevels.get(scene)?.delete(cacheKey(assetGuid, unlit, options?.instanceKey, options?.logicalSceneBuffers));
     if (!lowered.ok) {
       if (!scene.isDisposed && materialDoesNotCompile(lowered.diagnostics)) {
         this.entriesFor(scene);
@@ -538,6 +553,15 @@ export class MaterialLibrary {
     const pending = this.pending.get(scene)!;
     const waiting = pending.get(key);
     const hash = this.generationHash(lowered.plan);
+    const failedLevels = this.failedLevels.get(scene)!;
+    /** Another quality level of the same graph, whoever asks for it first: the values set since stay. */
+    const earlier = [failedLevels.get(key)?.quality, (waiting ?? existing)?.quality].find((quality) => quality?.document === doc);
+    /** Keeps what another quality level may build; the graph it was before, of an edited Material, is not tried again. */
+    const failAtLevel = (written: ReadonlyMap<string, MaterialParameterValue> | undefined, heldKey = key, instanceKey = options?.instanceKey) => {
+      if (followsLevel(lowered.plan, doc.domain)) failedLevels.set(heldKey, { assetGuid, instanceKey,
+        quality: { document: doc, options, written: new Map(written ?? (options as MaterialResolveOptions | undefined)?.parameters ?? []) } });
+      else failedLevels.delete(heldKey);
+    };
     if (waiting?.hash === hash && !isRetired(waiting, scene)) {
       waiting.refCount += 1;
       return { ok: true, material: waiting.material, hash: waiting.hash, plan: lowered.plan, ready: waiting.ready };
@@ -564,7 +588,10 @@ export class MaterialLibrary {
     const failed = failures.get(failureKey);
     if (failed?.hash === hash) {
       // A key that drew an earlier plan (another component's copy) takes the checkerboard too.
-      if (materialDoesNotCompile(failed.diagnostics)) this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, failed.diagnostics, options);
+      if (materialDoesNotCompile(failed.diagnostics)) {
+        this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, failed.diagnostics, options);
+        failAtLevel(earlier?.written);
+      }
       return { ok: false, diagnostics: [...failed.diagnostics] };
     }
 
@@ -605,6 +632,7 @@ export class MaterialLibrary {
       if (materialDoesNotCompile(compiled.diagnostics)) {
         noteMaterialProgramFailure(lowered.plan, compiled.diagnostics);
         this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, compiled.diagnostics, options);
+        failAtLevel(earlier?.written);
       } else if (missing) failures.set(failureKey, { hash, diagnostics: compiled.diagnostics });
       return { ok: false, diagnostics: compiled.diagnostics };
     }
@@ -784,16 +812,14 @@ export class MaterialLibrary {
         return accepted;
       },
       instanceKey: options?.instanceKey,
-      // What holds a particle's Material or a pass's asks again itself (`ParticleService.refreshMaterials`, the pass stack).
-      ...(lowered.plan.followsQuality && doc.domain !== "particle" && doc.domain !== "postProcess" ? { quality: { document: doc, options, written: new Map() } } : {}),
+      ...(followsLevel(lowered.plan, doc.domain) ? { quality: { document: doc, options, written: new Map() } } : {}),
       ready,
       preparation: () => Promise.all([ready, prepareParameters()]).then((results) => results.flat()),
     };
     ownedPreparations.set(candidate.material, () => (pending.get(key) ?? candidate).preparation());
     if (existing) ownedPreparations.set(existing.material, () => (pending.get(key) ?? existing).preparation());
-    // Another quality level of the same graph, whoever asks for it first: the values set since stay.
-    const before = (waiting ?? existing)?.quality;
-    if (candidate.quality && before?.document === doc) for (const [name, value] of before.written) {
+    failedLevels.delete(key);
+    if (candidate.quality && earlier) for (const [name, value] of earlier.written) {
       setParameter(name, value);
       candidate.quality.written.set(name, value);
     }
@@ -832,6 +858,7 @@ export class MaterialLibrary {
       unlinkable = true;
       noteMaterialProgramFailure(lowered.plan, diagnostics);
       if (!this.fail(scene, assetGuid, doc.domain, heldKey, failureKey, hash, diagnostics, options)) returnToExisting(heldKey);
+      else failAtLevel(candidate.quality?.written, heldKey, candidate.instanceKey);
       if (!this.options.onMaterialFailure && !this.options.onTextureError)
         console.warn(`[render] Material "${assetGuid}" could not be linked: ${diagnostics.map((diagnostic) => diagnostic.message).join("\n")}`);
     });
@@ -843,7 +870,7 @@ export class MaterialLibrary {
         if (unlinkable || pending.get(key) !== candidate || isRetired(candidate, scene)) return;
         if (errors.length && materialDoesNotCompile(errors)) {
           noteMaterialProgramFailure(lowered.plan, errors);
-          if (this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, errors, options)) return;
+          if (this.fail(scene, assetGuid, doc.domain, key, failureKey, hash, errors, options)) { failAtLevel(candidate.quality?.written); return; }
           pending.delete(key);
           returnToExisting(key);
           return;
@@ -881,15 +908,19 @@ export class MaterialLibrary {
         waiting.dispose();
         previous?.dispose();
         entries?.delete(key);
+        this.failedLevels.get(scene)?.delete(key);
       }
       return;
     }
     const entry = entries?.get(key);
-    if (!entries || !entry) return;
-    entry.refCount -= 1;
-    if (entry.refCount > 0) return;
-    entry.dispose();
-    entries.delete(key);
+    if (!entries) return;
+    if (entry) {
+      entry.refCount -= 1;
+      if (entry.refCount > 0) return;
+      entry.dispose();
+      entries.delete(key);
+    }
+    this.failedLevels.get(scene)?.delete(key);
   }
 
   releaseScene(scene: Scene): void {
@@ -912,6 +943,7 @@ export class MaterialLibrary {
     this.scenes.delete(scene);
     this.pending.delete(scene);
     this.failures.delete(scene);
+    this.failedLevels.delete(scene);
     this.fallbacks.delete(scene);
     this.tracked.delete(scene);
   }
@@ -989,6 +1021,8 @@ export class MaterialLibrary {
         entry.dispose();
         entries.delete(key);
       }
+      const failed = this.failedLevels.get(scene)!;
+      for (const [key, level] of failed) if (level.instanceKey === instanceKey && (assetGuid === undefined || level.assetGuid === assetGuid)) failed.delete(key);
     }
   }
 
@@ -1020,28 +1054,31 @@ export class MaterialLibrary {
     parameter: MaterialParameterValue,
     options?: MaterialAcquireOptions,
   ): boolean {
-    const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
-    const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    if (!entry || isRetired(entry, scene)) return false;
-    const accepted = entry.setParameter(name, parameter);
-    // A parameter only another quality level reads keeps its value for when that level draws.
-    if (!entry.quality || !(accepted || this.acceptsParameter(entry.quality.document, name, parameter))) return accepted;
-    entry.quality.written.set(name, copyMaterialParameterValue(parameter));
+    const { entry, quality } = this.drawnOrFailed(scene, assetGuid, options);
+    const accepted = entry?.setParameter(name, parameter) ?? false;
+    // A parameter only another quality level reads, and every one while this level draws the checkerboard, keeps its
+    // value for when a level draws that reads it.
+    if (!quality || !(accepted || this.acceptsParameter(quality.document, name, parameter))) return accepted;
+    quality.written.set(name, copyMaterialParameterValue(parameter));
     return true;
   }
 
-  getParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): MaterialParameterValue | null {
+  /** The build under a key that draws or will, and what another quality level builds from, also where this one failed. */
+  private drawnOrFailed(scene: Scene, assetGuid: string, options?: MaterialAcquireOptions): { entry: CacheEntry | null; quality: QualitySource | undefined } {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    return entry && !isRetired(entry, scene) ? entry.getParameter(name) ?? entry.quality?.written.get(name) ?? null : null;
+    return entry && !isRetired(entry, scene) ? { entry, quality: entry.quality } : { entry: null, quality: this.failedLevels.get(scene)?.get(key)?.quality };
+  }
+
+  getParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): MaterialParameterValue | null {
+    const { entry, quality } = this.drawnOrFailed(scene, assetGuid, options);
+    return entry?.getParameter(name) ?? quality?.written.get(name) ?? null;
   }
 
   resetParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): boolean {
-    const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
-    const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    if (!entry || isRetired(entry, scene)) return false;
-    const left = entry.quality?.written.delete(name) === true;
-    return entry.resetParameter(name) || left;
+    const { entry, quality } = this.drawnOrFailed(scene, assetGuid, options);
+    const left = quality?.written.delete(name) === true;
+    return entry?.resetParameter(name) || left;
   }
 
   /**
@@ -1075,6 +1112,16 @@ export class MaterialLibrary {
   }
 
   private refreshQualityIn(scene: Scene): boolean {
+    // What draws the checkerboard since another level failed: that one is known to fail, and this one may not.
+    for (const [key, { assetGuid, instanceKey, quality: { document, options: own } }] of this.failedLevels.get(scene)!) {
+      const options = { ...own, instanceKey }, lowered = this.planFor(scene, document, options.unlit);
+      if (!lowered.ok || this.failures.get(scene)!.get(cacheKey(assetGuid, options.unlit, undefined, options.logicalSceneBuffers))?.hash === this.generationHash(lowered.plan)) continue;
+      // Where it had been built before, those who hold it still do, and the new one takes their count over.
+      const held = this.pending.get(scene)!.has(key) || this.scenes.get(scene)!.has(key);
+      if (!materialAvailable(this.acquirePlan(scene, assetGuid, document, lowered, options))) continue;
+      if (held) this.release(scene, assetGuid, options);
+      return true;
+    }
     for (const entry of [...this.pending.get(scene)?.values() ?? [], ...this.scenes.get(scene)?.values() ?? []]) {
       if (!entry.quality || isRetired(entry, scene)) continue;
       const { document } = entry.quality, options = { ...entry.quality.options, instanceKey: entry.instanceKey };

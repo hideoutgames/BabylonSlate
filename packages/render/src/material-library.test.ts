@@ -8,6 +8,7 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Material } from "@babylonjs/core/Materials/material";
 import {
   createDefaultMaterialDocument,
@@ -31,7 +32,7 @@ import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { isUnlitMaterial } from "./unlit-material";
 import { nodeBlockName } from "./test-support/material-node-blocks";
-import { RENDER_QUALITY_PROFILES, type QualityLevel } from "@haptic/core";
+import { RENDER_QUALITY_PROFILES, type MaterialParameterValue, type QualityLevel } from "@haptic/core";
 import { worldDebugFingerprint } from "./world-debug";
 import { updateSceneRenderingSettings } from "./render-settings";
 
@@ -1527,6 +1528,71 @@ describe("a Material with a Quality Switch", () => {
     await vi.waitFor(() => expect(first.material).toBe(medium));
     level("ultra");
     expect(library.refreshQuality()).toBe(false);
+  });
+
+  const tinted = { kind: "color", value: [0.25, 0.5, 0.75, 1] } satisfies MaterialParameterValue;
+  /** The Engine cannot link what `mesh` draws, as a driver tells it once a draw asks for the program. */
+  async function cannotLink(mesh: Mesh): Promise<void> {
+    const log = "FRAGMENT SHADER ERROR: 0:2: syntax error";
+    mesh.material!.onError?.({ getCompilationError: () => log } as Effect, log);
+    await Promise.resolve();
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+  }
+
+  it("shows a Material again when the level goes back from one whose program cannot link, with what was set meanwhile", async () => {
+    const { scene, library, level, box } = world({ onTextureError: vi.fn() });
+    const mesh = await box("a", switched()), works = mesh.material;
+    const go = async (to: QualityLevel, changed: () => void) => { level(to); while (library.refreshQuality()); await vi.waitFor(changed); };
+    await go("low", () => expect(mesh.material).not.toBe(works));
+    await cannotLink(mesh);
+    // It is not tried again at its own level.
+    expect(library.refreshQuality()).toBe(false);
+    expect(library.setParameter(scene, "a", "Tint", tinted)).toBe(true);
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(tinted);
+    await go("high", () => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect(mesh.material).toBe(library.materialFor(scene, "a"));
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(tinted);
+    // There and back once more: what failed is known, and what worked works.
+    await go("low", () => expect(isMaterialFallback(mesh.material)).toBe(true));
+    await go("high", () => expect(isMaterialFallback(mesh.material)).toBe(false));
+    // Its one holder lets go of it, and nothing of it stays.
+    library.release(scene, "a");
+    expect(library.materialFor(scene, "a")).toBeNull();
+    level("low");
+    expect(library.refreshQuality()).toBe(false);
+  });
+
+  it("shows a Material that did not build at the level it was first asked for, once the level is one where it does", async () => {
+    const { scene, library, level } = world({ onTextureError: vi.fn() });
+    const doc = switched();
+    // Low reads the surroundings, which takes cube mip sampling, and this device has none.
+    scene.getEngine().getCaps().textureLOD = false;
+    doc.nodes.push({ id: "sky", type: "input.environmentSample", position: { x: 0, y: 0 }, properties: {} }, { id: "glow", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push({ id: "e-sky", sourceNodeId: "sky", sourcePinId: "color", targetNodeId: "glow", targetPinId: "low" }, { id: "e-glow", sourceNodeId: "glow", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
+    level("low");
+    const mesh = MeshBuilder.CreateBox("a", {}, scene);
+    mesh.material = library.resolve(scene, "a", doc, { parameters: new Map([["default", { kind: "float", value: 0.25 }]]) });
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+    expect(library.refreshQuality()).toBe(false);
+    expect(library.setParameter(scene, "a", "Tint", tinted)).toBe(true);
+    level("high");
+    expect(library.refreshQuality()).toBe(true);
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect([library.getParameter(scene, "a", "default"), library.getParameter(scene, "a", "Tint")]).toEqual([{ kind: "float", value: 0.25 }, tinted]);
+    expect(library.refreshQuality()).toBe(false);
+    library.release(scene, "a");
+    expect(library.materialFor(scene, "a")).toBeNull();
+  });
+
+  it("does not bring an older graph back where an edit of it does not build", async () => {
+    const { scene, library, level, box } = world({ onTextureError: vi.fn() });
+    const mesh = await box("a", switched()), edited = createDefaultMaterialDocument();
+    failsToBuild(edited);
+    mesh.material = library.resolve(scene, "a", edited);
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+    level("low");
+    expect(library.refreshQuality()).toBe(false);
+    expect(isMaterialFallback(mesh.material)).toBe(true);
   });
 
   it("waits for what draws a Material without a mesh to compile the next level too", async () => {
