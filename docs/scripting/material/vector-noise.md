@@ -50,3 +50,4 @@ This is the Vector Noise node of Unreal Engine.
 - **Voronoi** returns positions as they are given in Position, also when it tiles.
 - **Cellnoise** is very cheap. **Voronoi** is the most expensive.
 - The pattern is the same on every device and every time the game runs.
+- Compared with Unreal Engine: an unconnected Position reads the UV and not the world position, **Quality** is left out (Voronoi always searches 27 cells), and the patterns are of the same kinds but not the same picture.

@@ -35,12 +35,12 @@ This is the Noise node of Unreal Engine.
 | Tiling | Off | Repeats the pattern without a seam. |
 | Repeat Size | 512 | How far apart the repeats are, in units of Position × Scale. Used when **Tiling** is on. |
 
-| Function | Pattern | Cost of a level, against Value |
-| --- | --- | --- |
-| Simplex | Soft hills with no visible grid | 2 times |
-| Gradient | Soft hills, which follow the axes a little | 4 times |
-| Value | Blocky and the least even | 1 |
-| Voronoi | Cells: low at a point, high between points | 6 times |
+| Function | Pattern | Cost of a level, against Value | With Tiling |
+| --- | --- | --- | --- |
+| Simplex | Soft hills with no visible grid | 2 times | 2 times |
+| Gradient | Soft hills, which follow the axes a little | 3 times | 4 times |
+| Value | Blocky and the least even | 1 | 3 times |
+| Voronoi | Cells: low at a point, high between points | 6 times | 8 times |
 
 ## How it adds up
 
@@ -59,3 +59,10 @@ Level 0 samples the function at P = Position × Scale, and level i at P × Level
 - To tile, use a whole **Level Scale**. **Simplex** repeats at the multiple of 3 nearest to **Repeat Size**.
 - The pattern is the same on every device and every time the game runs.
 - Noise is among the most expensive nodes. For a large surface on a phone, use few levels, or a texture.
+
+## Compared with Unreal Engine
+
+- An unconnected Position reads the UV, as the other noise nodes do, where Unreal reads the world position. At Scale 1 that is less than one cell across a mesh: raise **Scale**, or connect [**World Position**](world-position.md).
+- The functions that read a noise texture, Fast Gradient among them, and the **Quality** setting are left out. Voronoi always searches 27 cells, as at Unreal's Quality 3.
+- **Scale**, **Level Scale**, **Output Min** and **Output Max** are pins, so they can change while the game runs.
+- The patterns are of the same kinds, but not the same picture.

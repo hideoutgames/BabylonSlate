@@ -23,6 +23,10 @@ describe("Noise and Vector Noise", () => {
     expect(three - one).toBeGreaterThan(0);
     expect(five - three).toBe(three - one);
     expect(weight({ function: "voronoi", levels: 1 })).toBeGreaterThan(one);
+    // Tiling costs each Level more, and Value the most: it is then no cheaper than Simplex.
+    for (const fn of ["simplex", "gradient", "value", "voronoi"]) expect(weight({ function: fn, tiling: true }), fn).toBeGreaterThan(weight({ function: fn }));
+    expect(weight({ function: "value" })).toBeLessThan(weight({ function: "simplex" }));
+    expect(weight({ function: "value", tiling: true })).toBeGreaterThan(weight({ function: "simplex", tiling: true }));
     const vector = (fn: string) => planOf(noisy("noise.vector", "w", { function: fn })).cost.weight;
     expect(vector("voronoi")).toBeGreaterThan(vector("cell"));
   });

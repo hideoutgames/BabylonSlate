@@ -42,14 +42,16 @@ export function vectorNoiseSettings({ properties }: Settings) {
 }
 
 /** The catalog's relative cost of one evaluation of each function, by GPU time; Perlin Noise, one simplex noise, is 32. */
-const LEVEL_COSTS: Readonly<Record<NoiseFunction, number>> = { simplex: 32, gradient: 64, value: 16, voronoi: 100 };
+const LEVEL_COSTS: Readonly<Record<NoiseFunction, number>> = { simplex: 32, gradient: 64, value: 18, voronoi: 105 };
+/** The same where it tiles: each cell then finds its place in the tile, which Value spends the largest share of its time on. */
+const TILING_COSTS: Readonly<Record<NoiseFunction, number>> = { simplex: 41, gradient: 82, value: 64, voronoi: 140 };
 const VECTOR_COSTS: Readonly<Record<VectorNoiseFunction, number>> = { cell: 4, perlin: 60, gradient: 40, curl: 70, voronoi: 100 };
 
 /** What a noise node costs with its settings, or null for another node, whose cost is the catalog's. */
 export function noiseCost(node: Pick<MaterialGraphNode, "properties"> & { nodeType: string }): number | null {
   if (node.nodeType === NOISE_TYPE) {
     const settings = noiseSettings(node);
-    return settings.levels * LEVEL_COSTS[settings.function];
+    return settings.levels * (settings.tiling ? TILING_COSTS : LEVEL_COSTS)[settings.function];
   }
   return node.nodeType === VECTOR_NOISE_TYPE ? VECTOR_COSTS[vectorNoiseSettings(node).function] : null;
 }
