@@ -2,6 +2,7 @@ import { humanizePropertyLabel, normalizePaletteColorValue, normalizeTag, normal
 import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry, UnboxedVector } from "./node-registry";
 import { pinRejectsStoredDefault, readPinDefaultForPin } from "./pin-defaults";
+import { storedValueLiteral, type DefaultSchemas } from "./type-default-literal";
 import { defaultValueLiteral, type PinType } from "./types";
 import { graphNodeTitle } from "./variable-references";
 
@@ -193,7 +194,7 @@ function completeLiteral(type: PinType, literal: string): string {
 
 function isObjectOrArrayLiteral(literal: string): boolean {
   const first = literal.trimStart()[0];
-  return first === "{" || first === "[" || literal === "new Map()";
+  return first === "{" || first === "[" || literal.startsWith("new Map(");
 }
 
 function shouldPoolLiteral(type: PinType, literal: string, allowMutableContainers: boolean): boolean {
@@ -223,6 +224,7 @@ export function disconnectedPinLiteral(
   fallbackLiteral?: string | (() => string),
   poolConstant?: (literal: string) => string,
   allowMutableContainers = true,
+  schemas?: DefaultSchemas,
 ): string {
   if (catalogFlag(node, dataPin, registry, "selfWhenUnwired")) return "ctx.self";
   const maybePool = (literal: string): string => {
@@ -241,10 +243,10 @@ export function disconnectedPinLiteral(
     if (dataPin.type.kind === "structRef" && dataPin.type.guid === "engine:TagContainer") {
       return maybePool(JSON.stringify(normalizeTagContainer(prop)));
     }
-    return maybePool(JSON.stringify(prop));
+    return maybePool(storedValueLiteral(dataPin.type, prop, schemas));
   }
   const catalog = catalogPinDefault(node, dataPin, registry);
-  if (catalog !== undefined) return maybePool(JSON.stringify(catalog));
+  if (catalog !== undefined) return maybePool(storedValueLiteral(dataPin.type, catalog, schemas));
   if (fallbackLiteral !== undefined) return typeof fallbackLiteral === "function" ? fallbackLiteral() : fallbackLiteral;
   return poolConstant
     ? pooledDefaultValueLiteral(dataPin.type, poolConstant, allowMutableContainers)

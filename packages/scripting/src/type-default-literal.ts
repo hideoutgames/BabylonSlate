@@ -76,6 +76,28 @@ export function typeDefaultLiteral(type: PinType, schemas?: DefaultSchemas): str
   return literalOf(type, schemas, new Set());
 }
 
+/** `value`, a default stored on a pin, as JavaScript of `type`: as JSON, but a Map's entries, here or inside it, as a Map. */
+export function storedValueLiteral(type: PinType, value: unknown, schemas?: DefaultSchemas): string {
+  const plain = JSON.stringify(value);
+  if (value === null || typeof value !== "object") return plain;
+  if (type.kind === "map") {
+    const entries = parseMapDefaultEntries(value);
+    if (entries.length === 0) return "new Map()";
+    return `new Map([${entries.map((entry) => `[${storedValueLiteral(type.key, entry.key, schemas)}, ${storedValueLiteral(type.value, entry.value, schemas)}]`).join(", ")}])`;
+  }
+  if (type.kind === "array" && Array.isArray(value)) {
+    const items = value.map((item) => storedValueLiteral(type.element, item, schemas));
+    return items.some((item) => item.includes("new Map(")) ? `[${items.join(", ")}]` : plain;
+  }
+  const fields = type.kind === "structRef" && !Array.isArray(value) ? structFields(type.guid, schemas) : undefined;
+  if (!fields) return plain;
+  const parts = Object.entries(value).map(([name, entry]) => {
+    const field = fields.find((candidate) => candidate.name === name);
+    return [name, field && entry !== undefined ? storedValueLiteral(pinTypeForVariable(field), entry, schemas) : JSON.stringify(entry) ?? "undefined"] as const;
+  });
+  return parts.some(([, literal]) => literal.includes("new Map(")) ? objectLiteral(parts) : plain;
+}
+
 /** What a value of Structure `guid` that lacks the field called `name` reads for it, or undefined for an unknown field. */
 export function structFieldDefaultLiteral(guid: string, name: string, schemas?: DefaultSchemas): string | undefined {
   const field = structFields(guid, schemas)?.find((entry) => entry.name === name);

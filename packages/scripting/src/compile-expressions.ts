@@ -110,6 +110,7 @@ function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string
     type.kind === "structRef" && type.guid !== "engine:TagContainer" ? () => pooledTypeDefault(s, type) : undefined,
     (literal) => poolFrozenConstant(s, literal),
     !s.hasExecuteScript,
+    s.options.typeSchemas,
   );
 }
 

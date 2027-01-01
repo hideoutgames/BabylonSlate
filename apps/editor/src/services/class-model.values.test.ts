@@ -17,7 +17,7 @@ import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
 import {
-  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, say, sayIn, setVar, wire, type ClassDoc,
+  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, runLogs, say, sayIn, setVar, wire, type ClassDoc,
 } from "../testing/class-model-kit";
 
 const FLOAT = { kind: "float" } as const;
@@ -149,6 +149,24 @@ describe("Class variable values by member id", () => {
     } });
     expect(await logs([holder], [placed, createActor("a1", "Gate", { classId: "Actor" }), createActor("a2", "Hero 2", { classId: "Holder" })]))
       .toEqual(['[[4,5],[["bow",3]],"Gate"]', "[[1],[],null]"]);
+  });
+
+  it.each([false, true])("Make Structure's unconnected Map input is the Map its field's default says (with a script in the graph: %s)", async (scripted) => {
+    const fields = [
+      { id: "f-bag", name: "Bag", typeId: "int", container: "map", keyTypeId: "string", defaultValue: [{ key: "a", value: 1 }] },
+      { id: "f-list", name: "List", typeId: "int", container: "array", defaultValue: [2, 3] },
+    ];
+    const structs = { rec: { guid: "rec", name: "Rec", fields } } as never, made: GraphClassMember = { id: "v-made", kind: "variable", name: "Made", typeId: "struct", typeClassId: "rec" };
+    const begin = beginPlay("b-begin"), make = node("make", "struct.make", { structGuid: "rec", fields }), set = setVar("set", made, "Holder"), script = scripted ? [say("s", "ran")] : [];
+    const holder: ClassDoc = { name: "Holder", parent: "Actor", graph: { members: [made], nodes: [begin, make, set, ...script], edges: [...chain(begin, set, ...script), wire("make", "out", "set", "value")] } };
+    const tick = node("tick", "flow.event.tick"), find = node("find", "actor.getOfClass", { "default:classId": "Holder" }), get = getVar("get", made, "Holder", { implicitSelf: false });
+    const show = node("show", "debug.executeScript", {
+      inputs: [{ name: "made", type: { kind: "structRef", guid: "rec" } }], outputs: [], body: 'ctx.log("log", "Kit", JSON.stringify([made.Bag instanceof Map && [...made.Bag], made.List]));',
+    });
+    const reader: ClassDoc = { name: "Reader", parent: "Actor", graph: {
+      members: [], nodes: [tick, find, get, show], edges: [...chain(tick, show), wire("find", "out", "get", "target"), wire("get", "value", "show", sayIn("made"))],
+    } };
+    expect((await runLogs([holder, reader], ["Holder", "Reader"], 1, { structs })).filter((line) => line !== "ran")).toEqual(['[[["a",1]],[2,3]]']);
   });
 
   it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {

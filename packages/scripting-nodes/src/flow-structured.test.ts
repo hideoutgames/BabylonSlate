@@ -235,7 +235,7 @@ describe("structured flow compile + runtime", () => {
 
   it.each([
     ["For Loop", "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 5 }],
-    ["For Each Map", "flow.forEachMap", { "default:map": [["k0", 0], ["k1", 1], ["k2", 2]] }],
+    ["For Each Map", "flow.forEachMap", { "default:map": [0, 1, 2].map((value) => ({ key: `k${value}`, value })) }],
   ])("Break leaves a %s and runs its Completed", (_title, typeId, properties) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
@@ -277,10 +277,7 @@ describe("structured flow compile + runtime", () => {
       nodes: [
         node(registry, "entry", "flow.entry"),
         node(registry, "loop", "flow.forEachMap", {
-          "default:map": [
-            ["k1", 9],
-            ["k2", 2],
-          ],
+          "default:map": [{ key: "k1", value: 9 }, { key: "k2", value: 2 }],
         }),
         node(registry, "log", "debug.log"),
         node(registry, "value", "debug.log"),
