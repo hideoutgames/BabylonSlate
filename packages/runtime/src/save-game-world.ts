@@ -170,7 +170,7 @@ export class SaveGameWorld {
   private readonly omissions = new Map<string, string>();
   private readonly reportedOmissions = new Set<string>();
   /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
-  private final: { capture(): SaveGameValue; actorIds: ReadonlySet<string> } | null = null;
+  private final: { capture(): SaveGameValue; actors: ReadonlyMap<string, string | null> } | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
@@ -206,10 +206,10 @@ export class SaveGameWorld {
    * saves store what it holds now. A state no save can hold fails them as it would have failed at their boundary.
    */
   keepFinalState(): void {
-    const actorIds = new Set(this.liveTargets().keys());
-    let capture: () => SaveGameValue;
+    let capture: () => SaveGameValue, actors: ReadonlyMap<string, string | null> = new Map();
     try {
       const state = this.captureWorld(), omissions = new Map(this.omissions);
+      actors = this.liveIdentities();
       capture = () => {
         this.reportOmissions(omissions);
         return state;
@@ -217,7 +217,7 @@ export class SaveGameWorld {
     } catch (error) {
       capture = () => { throw error; };
     }
-    this.final = { capture, actorIds };
+    this.final = { capture, actors };
   }
 
   validateDataReferences(data: object, definition: SaveGameDefinition, staged: unknown): void {
@@ -240,24 +240,35 @@ export class SaveGameWorld {
   }
 
   /**
-   * Field values to be saved: an Actor Reference field whose actor is gone (destroyed, or left behind in another Scene)
-   * is saved as empty, as a saved variable is. Nothing the player does could make it a save again otherwise.
+   * Field values to be saved: an Actor Reference field whose actor is gone (destroyed, or left behind in another Scene),
+   * or that the save does not hold (any more), is saved as empty, as a saved variable is. Nothing the player does could
+   * make it a save again otherwise. The second is reported once for each field.
    */
   clearGoneReferences(data: object, definition: SaveGameDefinition): void {
-    const live = this.final ? this.final.actorIds : new Set(this.liveTargets().keys());
-    this.clearDataReferences(data, definition, (id) => typeof id === "string" && live.has(id));
+    const live = this.final ? this.final.actors : this.liveIdentities(), omissions = new Map<string, string>();
+    this.clearDataReferences(data, definition, (id, field) => {
+      const unnamed = typeof id === "string" ? live.get(id) : undefined;
+      if (unnamed) omissions.set(`\0${field}`, `The save holds the field ${field} as empty. ${unnamed}`);
+      return unnamed === null;
+    });
+    this.reportOmissions(omissions);
+  }
+
+  /** The identities of the live actors, each with why a save cannot name it, or null. */
+  private liveIdentities(): Map<string, string | null> {
+    this.trackWorld();
+    return new Map([...this.liveTargets()].map(([id, actor]) => [id, this.nameable(actor) ? null : this.unnamedMessage(actor)]));
   }
 
   /**
    * Empties the Actor Reference fields of `data` but for the references `keep` takes. None by default, for values loaded
    * from a save of another Scene, whose fields name that Scene's actors.
    */
-  clearDataReferences(data: object, definition: SaveGameDefinition, keep: (id: SaveGameValue) => boolean = () => false): void {
+  clearDataReferences(data: object, definition: SaveGameDefinition, keep: (id: SaveGameValue, field: string) => boolean = () => false): void {
     const values = data as Record<string, SaveGameValue>;
-    const kept = (id: SaveGameValue | undefined) => id !== undefined && keep(id) ? id : null;
     for (const { name, type, container } of definition.fields) {
       if (type !== "actor") continue;
-      const value = values[name];
+      const value = values[name], kept = (id: SaveGameValue | undefined) => id !== undefined && keep(id, name) ? id : null;
       values[name] = !Array.isArray(value) ? kept(value) : value.map((entry) => container === "map"
         ? { ...(entry as Record<string, SaveGameValue>), value: kept((entry as Record<string, SaveGameValue>).value) } : kept(entry));
     }
@@ -467,9 +478,14 @@ export class SaveGameWorld {
     }
   }
 
-  private captureWorld(): SaveGameValue {
+  /** Follows every actor there is now: one may have got its Save Game component, or lost it, since it came. */
+  private trackWorld(): void {
     this.updateScene();
     for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
+  }
+
+  private captureWorld(): SaveGameValue {
+    this.trackWorld();
     // Not what a placed actor's start (`captureInitial`) or an earlier capture left out.
     this.omissions.clear();
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)

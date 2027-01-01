@@ -1060,6 +1060,24 @@ describe("runtime Save Game", () => {
 
     const bossField: SaveGameDefinition = { ...definition, fields: [...definition.fields, { id: "boss", name: "Boss", type: "actor", defaultValue: null }] };
 
+    it("saves an Actor Reference field as empty whose actor lost its Save Game component since, and warns once", async () => {
+      const storage = new MemoryStorage();
+      const scripts = [{ ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `globalThis.__guard = ctx.spawnActor("Guard"); ctx.setSaveField("boss", globalThis.__guard, "actor", "single");`),
+        { ...beginning("Saver", ""), assetGuid: "lose-asset", entryPoints: [{ name: "lose", event: "lose", isAsync: false }], source: `export function lose(ctx) { ctx.removeComponent(globalThis.__guard.components.find((entry) => entry.classId === "SaveGameComponent")); }` }];
+      const first = await level([createActor("saver", "Saver", { classId: "Saver" })], scripts, storage, bossField);
+      try {
+        expect(first.service.getSaveData().Boss).toMatch(/^spawn:/);
+        first.runtime.invokeScriptEvent("Saver", "lose", first.runtime.getWorld().findActor("saver")!, {});
+        for (let save = 0; save < 2; save++) expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        expect(first.reports()).toEqual(["warning: The save holds the field Boss as empty. A save cannot name this Guard, so no load finds it again: it was spawned during play and has no Save Game component."]);
+      } finally { first.runtime.stop(); }
+      const next = await level([createActor("saver", "Saver", { classId: "Saver" })], [scripts[0]!, beginning("Saver", "")], storage, bossField);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        expect(next.service.getSaveData().Boss).toBeNull();
+      } finally { next.runtime.stop(); }
+    });
+
     it("names an actor in Set Save that got its Save Game component by Add Component in the same event", async () => {
       const { runtime, service, reports } = await level([createActor("saver", "Saver", { classId: "Saver" })], [beginning("Enemy", ""),
         beginning("Saver", `const enemy = ctx.spawnActor("Enemy"); ctx.addComponent(enemy, "SaveGameComponent"); ctx.setSaveField("boss", enemy, "actor", "single");`)], new MemoryStorage(), bossField);
