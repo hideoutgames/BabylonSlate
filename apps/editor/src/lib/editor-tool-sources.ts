@@ -3,17 +3,31 @@
  * else, so the answer comes from comparing references: an edit replaces a document's content and a save an asset's
  * header, and the registry keeps its list while nothing in it changes.
  */
-import { isClassAssetType } from "@haptic/core";
+import { CODE_ASSET_TYPE, isClassAssetType } from "@haptic/core";
 import type { ClassAssetRef } from "./class-asset-lookup";
 import { assetHeaderDependencies } from "./asset-header-dependencies";
 
 /** A listed asset as the comparison reads it. */
-export type ToolSourceAsset = ClassAssetRef & { path: string; header: { guid: string; type: string; dependencies?: readonly string[] } };
+export type ToolSourceAsset = ClassAssetRef & { path: string; mtime?: number | null; header: { guid: string; type: string; dependencies?: readonly string[] } };
 
 /** The open tabs' content by path and the registry's list, as they are at one moment. */
 export interface ToolSourceSnapshot {
   open: ReadonlyMap<string, unknown>;
   assets: readonly ToolSourceAsset[];
+  /**
+   * When each Code asset's files were last written, by id: its source is in the `.ts` beside it, whose change alone
+   * keeps the registry's entry and only writes the new time into it. So the times are copied.
+   */
+  codeTimes: ReadonlyMap<string, number | null>;
+}
+
+/** The open tabs and the registry's list as they are now. */
+export function toolSourceSnapshot(documents: readonly { ref: { path: string }; content: unknown }[], assets: readonly ToolSourceAsset[]): ToolSourceSnapshot {
+  return {
+    open: new Map(documents.map((doc) => [doc.ref.path, doc.content])),
+    assets,
+    codeTimes: new Map(assets.flatMap((asset) => asset.header.type === CODE_ASSET_TYPE ? [[asset.header.guid, asset.mtime ?? null] as const] : [])),
+  };
 }
 
 /** Assets that declare something generated code is made from: a member, a field, a pin. */
@@ -38,7 +52,7 @@ function byId(assets: readonly ToolSourceAsset[]): ReadonlyMap<string, ToolSourc
  */
 export function editorToolSources(
   documents: readonly { path: string; content: unknown }[],
-  { open, assets }: ToolSourceSnapshot,
+  { open, assets }: Pick<ToolSourceSnapshot, "open" | "assets">,
   read: readonly string[] = [],
 ): string[] {
   const byGuid = byId(assets);
@@ -85,7 +99,8 @@ export function toolSourcesChanged(before: ToolSourceSnapshot, now: ToolSourceSn
     if (old.path !== current.path) return true;
     // A tab's content is what compiles, whatever its file's header says.
     const content = now.open.get(current.path);
-    return content !== before.open.get(old.path) || (content === undefined && old.header !== current.header);
+    return content !== before.open.get(old.path) || (content === undefined &&
+      (old.header !== current.header || before.codeTimes.get(guid) !== now.codeTimes.get(guid)));
   };
   if ((sources ?? [...is.keys()]).some(changed)) return true;
   if (before.assets === now.assets) return false;

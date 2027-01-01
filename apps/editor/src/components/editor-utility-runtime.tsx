@@ -13,7 +13,7 @@ import {
 } from "../context/document-context";
 import { useEditorTools } from "../context/editor-tools-context";
 import { usePlay, usePlayDiagnosticsActions } from "../context/play-context";
-import { toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "../lib/editor-tool-sources";
+import { toolSourcesChanged, toolSourceSnapshot, type ToolSourceAsset, type ToolSourceSnapshot } from "../lib/editor-tool-sources";
 import {
   createEditorUtilityDelays,
   createEditorUtilityObjects,
@@ -91,10 +91,7 @@ export function EditorUtilityRuntime() {
     compileScripts: compileEditorUtilityScripts,
     getOpenDocuments,
     documents,
-    snapshot: (): ToolSourceSnapshot => ({
-      open: new Map(getOpenDocuments().map((doc) => [doc.ref.path, doc.content])),
-      assets: assetRegistry?.list() ?? NO_ASSETS,
-    }),
+    snapshot: () => toolSourceSnapshot(getOpenDocuments(), assetRegistry?.list() ?? NO_ASSETS),
   };
   const latestRef = useRef(latest);
   useLayoutEffect(() => {

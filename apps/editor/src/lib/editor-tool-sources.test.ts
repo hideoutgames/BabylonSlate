@@ -1,7 +1,7 @@
 import { MemoryStorageAdapter } from "@haptic/vfs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectService } from "../services/project-service";
-import { editorToolSources, toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "./editor-tool-sources";
+import { editorToolSources, toolSourcesChanged, toolSourceSnapshot, type ToolSourceAsset, type ToolSourceSnapshot } from "./editor-tool-sources";
 
 const asset = (name: string, type: string, dependencies: string[] = [], parentClass = "Actor"): ToolSourceAsset =>
   ({ path: `assets/${name}.${type.toLowerCase()}.hasset`, header: { guid: name, type, name, dependencies, ...(type === "Class" || type === "Code" ? { parentClass } : {}), payload: {} } }) as unknown as ToolSourceAsset;
@@ -10,7 +10,8 @@ const ASSETS = [
   asset("Walker", "Class", ["Loco", "Sword", "Boots"]), asset("Loco", "AnimationGraph3D", ["Stance"]), asset("Stance", "Enum"), asset("Sword", "Class"), asset("Boots", "Structure"),
   asset("Picture", "Texture"), asset("Hero", "Class"), asset("Mood", "Enum"),
 ];
-const at = (open: Record<string, unknown> = {}, assets: readonly ToolSourceAsset[] = ASSETS): ToolSourceSnapshot => ({ open: new Map(Object.entries(open)), assets });
+const at = (open: Record<string, unknown> = {}, assets: readonly ToolSourceAsset[] = ASSETS): ToolSourceSnapshot =>
+  toolSourceSnapshot(Object.entries(open).map(([path, content]) => ({ ref: { path }, content })), assets);
 const path = (name: string) => ASSETS.find((entry) => entry.header.guid === name)!.path;
 const names = (guids: readonly string[]) => [...guids].sort();
 
@@ -43,14 +44,16 @@ it("tells an edit of one of them from every other edit", () => {
 
 describe("what the editor does to the files", () => {
   let service: ProjectService;
+  let storage: MemoryStorageAdapter;
   beforeEach(async () => {
-    const storage = new MemoryStorageAdapter("documents");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    storage = new MemoryStorageAdapter("documents");
     await storage.openDocumentsProject("Tools");
     service = new ProjectService(storage);
     await service.loadCurrentProject();
     for (const [name, parentClass] of [["Base", "EditorUtilityObject"], ["Other", "EditorUtilityObject"], ["Tool", "Base"], ["Hero", "Actor"], ["Last", "Actor"]]) await saveClass(name!, parentClass!);
   });
-  afterEach(() => service.closeProject());
+  afterEach(async () => { await service.closeProject(); vi.useRealTimers(); });
   const file = (name: string) => `assets/${name}.class.hasset`;
   let saves = 0;
   const saveClass = (name: string, parentClass: string) => {
@@ -107,5 +110,20 @@ describe("what the editor does to the files", () => {
     expect(toolSourcesChanged(before, snapshot({ ...open, [path()]: { kind: "enum" } }), sources)).toBe(true);
     expect(await counts(() => saveClass("Hero", "Actor"))).toBe(false);
     expect(await counts(() => registry.deleteAsset(colors))).toBe(true);
+  });
+
+  it("counts a closed Code tool, parent or library whose .ts alone was written outside the editor", async () => {
+    const path = "assets/Coded.code.hasset";
+    const source = (text: string) => `export default class Coded extends EditorUtilityObject {\n  override editorStartup() { this.log("${text}"); }\n}\n`;
+    await service.saveDocument("code", path, { source: source("before") }, { parentClass: "EditorUtilityObject" });
+    const before = snapshot();
+    const sources = editorToolSources([{ path, content: { source: source("before") } }], before);
+    expect(toolSourcesChanged(before, snapshot(), sources)).toBe(false);
+    // Past the time the file system keeps for the first write.
+    vi.setSystemTime(Date.now() + 5000);
+    await storage.writeText("assets/Coded.ts", source("after!"));
+    await service.remountRegistry();
+    expect(toolSourcesChanged(before, snapshot(), sources)).toBe(true);
+    expect(toolSourcesChanged(snapshot(), snapshot(), sources)).toBe(false);
   });
 });

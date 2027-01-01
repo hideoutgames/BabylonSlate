@@ -412,6 +412,24 @@ describe("EditorUtilityRuntime", () => {
       expect(await edit(TOOLS)).toBe(other + 1);
     });
 
+    it("is offered when only a closed Code tool's .ts was written, which the registry notes in the entry it keeps", async () => {
+      const { view } = await start();
+      const code = { path: "assets/Coded.code.hasset", mtime: 1, header: { guid: "coded", type: "Code", name: "Coded", dependencies: [], payload: {} } };
+      view.unmount();
+      const list = [code];
+      docs.assetRegistry.list.mockReturnValue(list);
+      docs.compileEditorUtilityScripts.mockImplementation(async () => ({ scripts: [{ classId: "Tools", source: "print(1)" }], sources: ["coded"] }));
+      const again = render(editor());
+      await settle(0);
+      expect(button()).toBeNull();
+      code.mtime = 2;
+      docs.registryEpoch += 1;
+      docs.compileEditorUtilityScripts.mockImplementation(async () => ({ scripts: [{ classId: "Tools", source: "print(2)" }], sources: ["coded"] }));
+      again.rerender(editor());
+      await settle(1000);
+      expect(button()).toBeTruthy();
+    });
+
     it("looks at an edit made while it compiles for the one before", async () => {
       const { view } = await start();
       let finish!: (compiled: { scripts: Array<{ classId: string; source: string }>; sources: string[] }) => void;
