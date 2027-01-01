@@ -11,8 +11,7 @@ import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import type { Nullable } from "@babylonjs/core/types";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
-import type { MeshoptSimplifier as Simplifier } from "meshoptimizer/simplifier";
-import { simplifyLevels, type LodLevelIndices, type LodSimplifyInput } from "./model-lod-simplify";
+import type { LodLevelIndices, LodSimplifyInput } from "./model-lod-simplify";
 import type { ModelLodWorkerReply, ModelLodWorkerRequest } from "./model-lod.worker";
 import { isPoolMember } from "./instance-pool";
 import { sceneLodDistanceScale, sceneRenderingSettings } from "./render-settings";
@@ -31,9 +30,7 @@ const AUTO_LOD_MIN_SHARED_TRIANGLES = 32;
 const AUTO_LOD_MIN_BATCH_TRIANGLES = 32_768;
 /** Screen-size band that keeps a mesh on its current level near a threshold. */
 const AUTO_LOD_HYSTERESIS = 0.1;
-/** Keep each main-thread fallback step short so views keep presenting frames. */
-const AUTO_LOD_YIELD_MS = 8;
-/** A stuck worker falls back to the main thread instead of holding model loads. */
+/** A stuck worker gives the model up, which then draws at full detail, instead of holding its load. */
 const AUTO_LOD_WORKER_TIMEOUT_MS = 30_000;
 /**
  * Generated levels are shared by every Scene (editor, Play, previews). Models
@@ -75,22 +72,6 @@ export interface ModelLodSet {
 /** Babylon's screen coverage for a projected screen size on a square viewport. */
 function autoLodCoverage(screenSize: number): number {
   return (Math.PI / 4) * screenSize * screenSize;
-}
-
-let simplifierLoad: Promise<typeof Simplifier | null> | undefined;
-
-function loadSimplifier(): Promise<typeof Simplifier | null> {
-  simplifierLoad ??= import("meshoptimizer/simplifier")
-    .then(async ({ MeshoptSimplifier }) => {
-      if (!MeshoptSimplifier.supported) throw new Error("WebAssembly is unavailable");
-      await MeshoptSimplifier.ready;
-      return MeshoptSimplifier;
-    })
-    .catch((error: unknown) => {
-      console.warn(`[render] Automatic LOD is unavailable; models render at full detail: ${String(error)}`);
-      return null;
-    });
-  return simplifierLoad;
 }
 
 function materialsOf(material: Material | null): Material[] {
@@ -212,9 +193,16 @@ function inLodTurn<T>(work: () => Promise<T>): Promise<T> {
   return turn;
 }
 
+let createLodWorker = (): Worker => new Worker(new URL("./model-lod.worker.ts", import.meta.url), { type: "module" });
+
+/** Makes the worker another way: for tests, which Node gives none. */
+export function setModelLodWorker(create: () => Worker): void {
+  createLodWorker = create;
+}
+
 function simplifyInWorker(meshes: LodSimplifyInput[]): Promise<LodLevelIndices[][]> {
   return new Promise<LodLevelIndices[][]>((resolve, reject) => {
-    const worker = lodWorker ??= new Worker(new URL("./model-lod.worker.ts", import.meta.url), { type: "module" });
+    const worker = lodWorker ??= createLodWorker();
     const finish = (settle: () => void, failed: boolean) => {
       clearTimeout(timeout);
       worker.onmessage = worker.onerror = worker.onmessageerror = null;
@@ -230,38 +218,18 @@ function simplifyInWorker(meshes: LodSimplifyInput[]): Promise<LodLevelIndices[]
     };
     worker.onerror = (event) => fail(event.message || "worker failed");
     worker.onmessageerror = () => fail("invalid worker reply");
-    // Structured cloning leaves these inputs intact for the main-thread fallback.
     worker.postMessage({ meshes } satisfies ModelLodWorkerRequest);
   });
 }
 
-const yieldToFrames = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
+/** A Model whose levels the worker could not make draws at full detail: a page holds no second copy of the simplifier. */
 async function simplifyMeshes(meshes: LodSimplifyInput[]): Promise<LodLevelIndices[][]> {
-  if (typeof Worker !== "undefined") {
-    try {
-      return await simplifyInWorker(meshes);
-    } catch (error) {
-      console.warn(`[render] Automatic LOD worker failed; simplifying on the main thread: ${String(error)}`);
-    }
+  try {
+    return await simplifyInWorker(meshes);
+  } catch (error) {
+    console.warn(`[render] Automatic LOD worker failed; the model draws at full detail: ${String(error)}`);
+    return [];
   }
-  const simplifier = await loadSimplifier();
-  if (!simplifier) return meshes.map(() => []);
-  const results: LodLevelIndices[][] = [];
-  let sliceStart = performance.now();
-  for (const mesh of meshes) {
-    if (performance.now() - sliceStart > AUTO_LOD_YIELD_MS) {
-      await yieldToFrames();
-      sliceStart = performance.now();
-    }
-    try {
-      results.push(simplifyLevels(simplifier, mesh));
-    } catch (error) {
-      console.warn(`[render] Automatic LOD skipped a mesh: ${String(error)}`);
-      results.push([]);
-    }
-  }
-  return results;
 }
 
 async function generateLevels(prepared: PreparedMesh[]): Promise<ModelLevels> {

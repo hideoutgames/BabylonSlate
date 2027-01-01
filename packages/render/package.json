@@ -51,6 +51,7 @@
     "./src/surface-tangent-block.ts",
     "./src/test-support/area-light-table-file.ts",
     "./src/test-support/light-block-engine.ts",
+    "./src/test-support/model-lod-worker-double.ts",
     "./src/test-support/node-dom-polyfills.ts",
     "./src/text-material-block.ts",
     "./src/texture-quality.ts",

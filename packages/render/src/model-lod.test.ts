@@ -292,7 +292,7 @@ describe("automatic model LOD", () => {
     expect(part.hasLODLevels).toBe(false);
   });
 
-  it("simplifies on the main thread when the worker fails", async () => {
+  it("draws a model at full detail when the worker fails, and says so", async () => {
     const terminate = vi.fn();
     class FailingWorker {
       onmessage: ((event: { data: unknown }) => void) | null = null;
@@ -306,7 +306,7 @@ describe("automatic model LOD", () => {
     vi.stubGlobal("Worker", FailingWorker);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { lods } = await sphereModel();
-    expect(lods.indexBytes).toBeGreaterThan(0);
+    expect(lods.indexBytes).toBe(0);
     expect(terminate).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("worker crashed"));
   });

@@ -67,6 +67,7 @@ Haptic simplifies eligible meshes when a model loads and switches to simpler ver
 - A mesh of at least 1024 triangles always gets simpler levels. A lighter one, down to 32 triangles, gets them when many copies draw together: [foliage](../components/foliage.md) of one Model, or placed copies with the same Material, that add up to about 33,000 triangles.
 - Levels take over when the sphere around the model's bounding box shrinks below 1/2, 1/4, 1/8, 1/16 and about 1/29, 1/57 and 1/114 of the view height. That sphere is larger than the model: 1.7 times as high for a ball. A mesh skips a level that would save too little, and one that bends (a Skeleton or morph targets) stops at 1/8. **LOD Distance Scale** moves these switch points.
 - Up close, a model always draws as it was imported.
+- The levels are made in the background. When that fails for a model, for example for want of memory, the model draws at full detail at every distance, and the console says so.
 
 Settings for every model are in the **Geometry** group of **Engine Settings > Scalability**, for this device:
 

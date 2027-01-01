@@ -11,12 +11,13 @@ export default defineConfig({
     // Every NullEngine has the engine-wide registrations a shipped Engine loads before it exists (create-engine.ts
     // imports babylon-registrations.ts), and takes the light block's path as a shipped Engine does
     // (uniform buffers, the atlas's textures). Node gets the PointerEvent and FileReader globals every shipped host has,
-    // and the rectangular lights' table a page would load.
+    // the rectangular lights' table a page would load, and a stand-in for automatic LOD's worker.
     setupFiles: [
       "./packages/render/src/babylon-registrations.ts",
       "./packages/render/src/test-support/light-block-engine.ts",
       "./packages/render/src/test-support/node-dom-polyfills.ts",
       "./packages/render/src/test-support/area-light-table-file.ts",
+      "./packages/render/src/test-support/model-lod-worker-double.ts",
     ],
     // Mock call history carries across a file's tests; a test that needs a clean history clears it itself.
     clearMocks: false,
