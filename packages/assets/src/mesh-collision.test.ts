@@ -13,6 +13,7 @@ import {
   resolveMeshSimpleColliders,
   simpleCollidersForMeshKind,
 } from "./mesh-collision";
+import { normalizeModelPayload } from "./model-payload";
 
 describe("parseMeshCollisionMode", () => {
   it("treats a missing field as Use Simple Collision", () => {
@@ -122,6 +123,17 @@ describe("complexCollisionMeshForMeshKind", () => {
     expect(box.positions).toHaveLength(8 * 3);
     expect(box.indices.length).toBeGreaterThan(0);
     expect(box.indices.length % 3).toBe(0);
+  });
+});
+
+describe("meshCollisionFingerprint", () => {
+  it("names a Model's Import Scale, which its collision is baked at, whichever collision the Mesh uses", () => {
+    const model = (importScale: number) => normalizeModelPayload({ importScale, simpleColliders: [{ id: "ball", kind: "sphere", radius: importScale }] });
+    for (const collisionMode of ["simple", "complex"]) {
+      const of = (importScale: number) => meshCollisionFingerprint({ collisionMode, assetGuid: "rock" }, model(importScale));
+      expect(of(100)).toBe(of(100));
+      expect(of(100)).not.toBe(of(50));
+    }
   });
 });
 

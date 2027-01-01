@@ -180,8 +180,17 @@ export function createDefaultSimpleCollider(
   }
 }
 
-/** The thinnest a collider dimension gets (1 mm). */
+/** The thinnest a collider dimension gets in physics (1 mm). */
 const MIN_COLLIDER_EXTENT = 0.001 * UNITS_PER_METRE;
+
+/**
+ * A stored dimension. One thinner than physics takes stays as it is ({@link simpleColliderToPhysicsShape} thickens it
+ * there), so a Model set to another Import Scale and back has the shapes it had.
+ */
+function extentOr(value: unknown, fallback: number): number {
+  const extent = numberOr(value, fallback);
+  return extent > 0 ? extent : MIN_COLLIDER_EXTENT;
+}
 
 function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
   const record = asRecord(value);
@@ -203,21 +212,21 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
   };
   switch (kind) {
     case "sphere":
-      return { ...base, kind, radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.5 * UNITS_PER_METRE)) };
+      return { ...base, kind, radius: extentOr(record.radius, 0.5 * UNITS_PER_METRE) };
     case "capsule":
       return {
         ...base,
         kind,
-        radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.25 * UNITS_PER_METRE)),
-        halfHeight: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.halfHeight, 0.5 * UNITS_PER_METRE)),
+        radius: extentOr(record.radius, 0.25 * UNITS_PER_METRE),
+        halfHeight: extentOr(record.halfHeight, 0.5 * UNITS_PER_METRE),
       };
     case "cylinder":
     case "cone":
       return {
         ...base,
         kind,
-        radius: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.radius, 0.5 * UNITS_PER_METRE)),
-        height: Math.max(MIN_COLLIDER_EXTENT, numberOr(record.height, 1 * UNITS_PER_METRE)),
+        radius: extentOr(record.radius, 0.5 * UNITS_PER_METRE),
+        height: extentOr(record.height, 1 * UNITS_PER_METRE),
       };
     case "generated":
       return { ...base, kind, points: parsePoints(record.points) };
@@ -230,13 +239,29 @@ function normalizeModelSimpleCollider(value: unknown): ModelSimpleCollider {
         ...base,
         kind: "box",
         halfExtents: {
-          x: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.x, 0.5 * UNITS_PER_METRE)),
-          y: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.y, 0.5 * UNITS_PER_METRE)),
-          z: Math.max(MIN_COLLIDER_EXTENT, numberOr(extents.z, 0.5 * UNITS_PER_METRE)),
+          x: extentOr(extents.x, 0.5 * UNITS_PER_METRE),
+          y: extentOr(extents.y, 0.5 * UNITS_PER_METRE),
+          z: extentOr(extents.z, 0.5 * UNITS_PER_METRE),
         },
       };
     }
   }
+}
+
+/** `collider` in a Model of `factor` times the size: where it is and its lengths, and not its own Scale, which has no unit. */
+export function scaledSimpleCollider(collider: ModelSimpleCollider, factor: number): ModelSimpleCollider {
+  const { halfExtents, radius, halfHeight, height, points, positions } = collider;
+  const place = (point: HullVec3): HullVec3 => ({ x: point.x * factor, y: point.y * factor, z: point.z * factor });
+  return {
+    ...collider,
+    position: [collider.position[0] * factor, collider.position[1] * factor, collider.position[2] * factor],
+    ...(halfExtents ? { halfExtents: place(halfExtents) } : {}),
+    ...(radius !== undefined ? { radius: radius * factor } : {}),
+    ...(halfHeight !== undefined ? { halfHeight: halfHeight * factor } : {}),
+    ...(height !== undefined ? { height: height * factor } : {}),
+    ...(points ? { points: points.map(place) } : {}),
+    ...(positions ? { positions: positions.map((value) => value * factor) } : {}),
+  };
 }
 
 export function normalizeModelSimpleColliders(value: unknown): ModelSimpleCollider[] {
@@ -354,28 +379,30 @@ export type SimpleColliderPhysicsShape =
   | { kind: "convex"; points: HullVec3[] }
   | ({ kind: "mesh" } & CollisionTriangleMesh);
 
+const thick = (extent: number) => Math.max(MIN_COLLIDER_EXTENT, extent);
+
 export function simpleColliderToPhysicsShape(
   collider: ModelSimpleCollider,
 ): SimpleColliderPhysicsShape {
   switch (collider.kind) {
     case "sphere":
-      return { kind: "sphere", radius: collider.radius ?? 0.5 };
+      return { kind: "sphere", radius: thick(collider.radius ?? 0.5) };
     case "capsule":
       return {
         kind: "capsule",
-        radius: collider.radius ?? 0.25,
-        halfHeight: collider.halfHeight ?? 0.5,
+        radius: thick(collider.radius ?? 0.25),
+        halfHeight: thick(collider.halfHeight ?? 0.5),
       };
     case "cylinder":
       return {
         kind: "cylinder",
-        radius: collider.radius ?? 0.5,
-        height: collider.height ?? 1,
+        radius: thick(collider.radius ?? 0.5),
+        height: thick(collider.height ?? 1),
       };
     case "cone":
       return {
         kind: "convex",
-        points: coneConvexPoints(collider.radius ?? 0.5, collider.height ?? 1),
+        points: coneConvexPoints(thick(collider.radius ?? 0.5), thick(collider.height ?? 1)),
       };
     case "generated":
       return { kind: "convex", points: collider.points ?? [] };
@@ -384,10 +411,9 @@ export function simpleColliderToPhysicsShape(
       return { kind: "mesh", positions, indices: collisionIndexArray(collider.indices ?? [], positions.length / 3) };
     }
     case "box":
-    default:
-      return {
-        kind: "box",
-        halfExtents: collider.halfExtents ?? { x: 0.5, y: 0.5, z: 0.5 },
-      };
+    default: {
+      const { x, y, z } = collider.halfExtents ?? { x: 0.5, y: 0.5, z: 0.5 };
+      return { kind: "box", halfExtents: { x: thick(x), y: thick(y), z: thick(z) } };
+    }
   }
 }

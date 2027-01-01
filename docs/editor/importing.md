@@ -50,7 +50,7 @@ Save a GLB file from another app, such as Tile3D or Blender, into your project's
 
 - Haptic looks for these files when you open the project and each time you come back to it. On Mac, Windows and Linux it also notices them while you can see the editor.
 - On iPad and iPhone, choose the folder in the other app: **On My iPad**, **Haptic**, **Projects**, your project, then `assets` or a folder inside it.
-- What you set in Haptic stays: the Model's name, folder and levels of detail, the scale it was imported with, the Materials on its slots, colliders you edited, a Texture's settings, Materials you edited, an Animation's **Duration** and events, and a Skeleton's sockets.
+- What you set in Haptic stays: the Model's name, folder and levels of detail, its **Import Scale**, the Materials on its slots, colliders you edited, a Texture's settings, Materials you edited, an Animation's **Duration** and events, and a Skeleton's sockets.
 - The rest comes from the file: the mesh, the images of its Textures, Materials nobody edited, and any new slots, clips and bones. Assets for parts the file no longer has stay in the project.
 - A Model you brought in with **Import** follows a file too, once you save one with its name beside it: `Rock.glb` next to the Model **Rock**.
 - Haptic leaves GLB files alone that were there when you first opened the project on this device, and does not bring back a Model you deleted. Save the file again to import it.
@@ -159,7 +159,7 @@ The **Compression** section shows the current state. If compression fails, the I
 
 ## Models
 
-- **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported: for another scale, change the setting and import the file again, which makes a new Model.
+- **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported: each has its own [**Import Scale**](../assets/model.md#import-scale), which you can change at any time.
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
 - Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - A glTF or GLB file can hold more than a Model does. The rest imports without it, and **Import Partially Completed** says what was left out: points and lines, [material features](../graphics/models.md#materials) such as clear coat, textures in a format Haptic cannot read (KTX2 and AVIF), and extensions it does not know. Cameras, lights and further scenes are left out too; as they change nothing about the Model, only the **Output Log** names them.
