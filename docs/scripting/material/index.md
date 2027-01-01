@@ -24,7 +24,8 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
 | [Object Orientation](object-orientation.md) | Returns the direction the mesh's own up axis (Y) points in the world. |
-| [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
+| [Object Pivot](object-pivot.md) | Returns where the object's component stands in world space, in world units (centimetres): the point it turns and scales around. |
+| [Object Position](object-position.md) | Returns the middle of the object in world space, in world units (centimetres): the centre of the box around everything its component draws. |
 | [Object Scale](object-scale.md) | Returns the scale of the mesh in the world along its own X, Y and Z axes. |
 | [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
 | [Particle Direction](particle-direction.md) | Returns the direction the particle being drawn is moving in, in world space, scaled to a length of 1. |

@@ -507,7 +507,7 @@ export function compileMaterialPlan(
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
     logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers };
-  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
+  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.objectPivot", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;
     plumbing.worldOrigin = origin.output;
@@ -2175,7 +2175,7 @@ function collectOperationIds(plan: MaterialBuildPlan, roots: readonly (MaterialO
  * is the position before World Position Offset, which only the vertex stage has.
  */
 const SAME_IN_BOTH_STAGES: ReadonlySet<string> = new Set([
-  "input.time", "input.uv", "input.vertexColor", "input.vertexPosition", "input.vertexNormal", "input.objectPosition", "input.cameraPosition",
+  "input.time", "input.uv", "input.vertexColor", "input.vertexPosition", "input.vertexNormal", "input.objectPosition", "input.objectPivot", "input.cameraPosition",
   "input.worldPosition", "landscape.height", "landscape.layers", "input.waterWaves", "input.waterSurface", MATERIAL_GLOBAL_PARAMETER_NODE_TYPE,
 ]);
 function readsAlikeInBothStages(nodeType: string): boolean {

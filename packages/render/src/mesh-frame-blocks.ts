@@ -6,6 +6,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { meshComponentBounds } from "./mesh-component-bounds";
 import { meshFileAxes, meshFileMatrix } from "./mesh-file-axes";
 import { surfaceFrontFacing } from "./surface-facing";
 
@@ -25,14 +26,16 @@ export class TwoSidedSignBlock extends NodeMaterialBlock {
 }
 
 /**
- * A mesh's component in the world, and the mesh's vertices in the component's space. In the vertex stage, where an
- * instance's own matrix is. An imported model's own nodes and Import Scale are in the mesh's matrix: they are taken out
- * of it (`meshFileAxes`) and put on the vertices (`meshFileMatrix`), so "local" is the component's space for a Model as
- * for a shape. One block serves every node of a Material that reads it, and writes only what they read.
+ * A mesh's component in the world, with the middle of what it draws, and the mesh's vertices in the component's
+ * space. In the vertex stage, where an instance's own matrix is. An imported model's own nodes and Import Scale are in
+ * the mesh's matrix: they are taken out of it (`meshFileAxes`) and put on the vertices (`meshFileMatrix`), so "local" is
+ * the component's space for a Model as for a shape. One block serves every node of a Material that reads it, and writes
+ * only what they read.
  */
 export class MeshAxesBlock extends NodeMaterialBlock {
   private axesUniform = "";
   private fileUniform = "";
+  private centerUniform = "";
   constructor(name: string) {
     super(name, NodeMaterialBlockTargets.Vertex);
     this.registerInput("world", Types.Matrix);
@@ -43,6 +46,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     this.registerOutput("localPosition", Types.Vector3);
     this.registerOutput("localNormal", Types.Vector3);
     for (const row of ["X", "Y", "Z"]) this.registerOutput(`componentRow${row}`, Types.Vector4);
+    this.registerOutput("componentOrigin", Types.Vector3);
+    this.registerOutput("boundsCenter", Types.Vector3);
   }
   get world() { return this._inputs[0]!; }
   /** The mesh's own vertex, as its file has it. */
@@ -55,23 +60,30 @@ export class MeshAxesBlock extends NodeMaterialBlock {
   get localPosition() { return this._outputs[2]!; }
   get localNormal() { return this._outputs[3]!; }
   /** The three rows that take a place in the component to the world, its origin last (`space-transform-blocks.ts`). */
-  get rows() { return this._outputs.slice(4); }
+  get rows() { return this._outputs.slice(4, 7); }
+  /** Where the component stands, from the eye's origin. */
+  get origin() { return this._outputs[7]!; }
+  /** The middle of what it draws, from there too. */
+  get center() { return this._outputs[8]!; }
   override getClassName(): string { return "MeshAxesBlock"; }
   override bind(effect: Effect, _material: NodeMaterial, mesh?: AbstractMesh): void {
     if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
     if (this.fileUniform) effect.setMatrix(this.fileUniform, mesh ? meshFileMatrix(mesh) : Matrix.IdentityReadOnly);
+    if (mesh && this.centerUniform) effect.setVector3(this.centerUniform, meshComponentBounds(mesh).center);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    const uniform = (name: string) => {
+    const uniform = (name: string, type = Types.Matrix) => {
       const own = state._getFreeVariableName(name);
-      state._emitUniformFromString(own, Types.Matrix);
+      state._emitUniformFromString(own, type);
       return own;
     };
     const rows = this.rows.filter((row) => row.hasEndpoints);
-    const inWorld = this.up.hasEndpoints || this.scale.hasEndpoints || rows.length > 0;
+    const { origin, center } = this;
+    const inWorld = [this.up, this.scale, origin, center, ...rows].some((output) => output.hasEndpoints);
     this.axesUniform = inWorld ? uniform("hapticFileAxes") : "";
     this.fileUniform = this.localPosition.hasEndpoints || this.localNormal.hasEndpoints ? uniform("hapticFileMatrix") : "";
+    this.centerUniform = center.hasEndpoints ? uniform("hapticBoundsCenter", Types.Vector3) : "";
     state.sharedData.forcedBindableBlocks.push(this);
     if (inWorld) {
       const world = state._getFreeVariableName("componentAxes");
@@ -80,6 +92,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
       if (this.scale.hasEndpoints) {
         state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0].xyz), length(${world}[1].xyz), length(${world}[2].xyz));\n`;
       }
+      if (origin.hasEndpoints) state.compilationString += `${state._declareOutput(origin)} = ${world}[3].xyz;\n`;
+      if (center.hasEndpoints) state.compilationString += `${state._declareOutput(center)} = (${world} * vec4(${this.centerUniform}, 1.0)).xyz;\n`;
       for (const row of rows) {
         const axis = "xyz"[this.rows.indexOf(row)]!;
         state.compilationString += `${state._declareOutput(row)} = vec4(${[0, 1, 2, 3].map((column) => `${world}[${column}].${axis}`).join(", ")});\n`;

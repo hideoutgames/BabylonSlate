@@ -167,7 +167,8 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "vector.split": ["break","separate","components","break vector"],
   "vector.mask": ["mask","component mask","channel"],
   "vector.swizzle": ["reorder","rearrange","channels","xzy","bgr"],
-  "input.objectPosition": ["actor position","pivot","object origin","object position ws","actor position ws"],
+  "input.objectPosition": ["object position ws","bounds center","object center"],
+  "input.objectPivot": ["actor position","pivot","object origin","actor position ws","object pivot point"],
   "input.screenUv": ["screen position","pixel position","viewport uv"],
   "texture.triplanar": ["tri-planar","world aligned texture","box mapping"],
   "vector.length": ["magnitude","length(x)"],
@@ -570,9 +571,18 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     ],
   },
   {
-    // The mesh's own origin in the scene: the same for every pixel of one mesh or instance.
+    // The middle of what the mesh's component draws, in the scene: the same for every pixel of one mesh or instance.
     type: "input.objectPosition",
     title: "Object Position",
+    category: "Input",
+    domains: ["surface", "decal"],
+    cost: 1,
+    inputs: [],
+    outputs: [{ id: "position", name: "Position", type: VEC3 }],
+  },
+  {
+    type: "input.objectPivot",
+    title: "Object Pivot",
     category: "Input",
     domains: ["surface", "decal"],
     cost: 1,

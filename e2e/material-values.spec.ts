@@ -119,9 +119,29 @@ const BUMPS: Row[] = [
   ["Bump Offset as it starts", bumped({}, { mesh: { rotation: [0, turned, 0] } }), [0.2, 0.3]],
   ["Bump Offset on a Decal over a slope", bumped(high, { decal: true, slope: turned }), [0.2 + half, 0.3]],
 ];
+/** The plane is 90 by 90, here about (2, -2, 0) of its own unless a case says otherwise. */
+const object = (type: string, pin: string, range: [number, number], options: Options = {}): MaterialValueCase => ({ ...one(`input.object${type}`, {}, range, pin), middle: [2, -2, 0], ...options });
+const OBJECTS: Row[] = [
+  ["Object Position, the middle of what is drawn", object("Position", "position", [0, 12], { mesh: stands }), [10, 9, 0]],
+  ["Object Position of an instance", object("Position", "position", [0, 12], { mesh: stands, instance: true }), [10, 9, 0]],
+  // The file turns a quarter and scales: its (0.04, -0.08, 0) is the component's (2, 2, 0).
+  ["Object Position of a Model", object("Position", "position", [-12, 12], { mesh: stands, model: true, middle: [0.04, -0.08, 0] }), [-2, 9, 0]],
+  ["Object Position that moves the surface too", object("Position", "position", [0, 12], { mesh: stands, offset: true }), [10, 9, 0]],
+  ["Object Position of a Decal", object("Position", "position", [0, 12], { decal: true, mesh: { position: [4, 5, 0] } }), [4, 5, 0]],
+  ["Object Pivot", object("Pivot", "position", [0, 12], { mesh: stands }), [4, 5, 0]],
+  ["Object Pivot of an instance", object("Pivot", "position", [0, 12], { mesh: stands, instance: true }), [4, 5, 0]],
+  ["Object Pivot of a Model", object("Pivot", "position", [0, 12], { mesh: stands, model: true }), [4, 5, 0]],
+  ["Object Pivot of a Decal", object("Pivot", "position", [0, 12], { decal: true, mesh: { position: [4, 5, 0] } }), [4, 5, 0]],
+];
 /** A kilometre out, where the eye is the origin of what is drawn. */
 const FAR: [number, number, number] = [100_000, 0, 100_000];
+/** A place less where everything stands. */
+const fromFar = (type: string, options: Options): MaterialValueCase => ({ nodes: [["place", type], ["far", "const.vec3", { value: FAR }], ["node", "math.subtract", {}]],
+  wires: [["place", "position", "node", "a"], ["far", "out", "node", "b"]], read: ["node", "out"], range: [0, 12], mesh: stands, middle: [2, -2, 0], ...options });
 const FAR_TRANSFORMS: Row[] = [
+  ["Object Position", fromFar("input.objectPosition", {}), [10, 9, 0]],
+  ["Object Position of an instance", fromFar("input.objectPosition", { instance: true }), [10, 9, 0]],
+  ["Object Pivot", fromFar("input.objectPivot", {}), [4, 5, 0]],
   ["World place to Local", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands }), [2, -2, 0]],
   ["World place to Local of a Model", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands, model: true }), [2, -2, 0]],
   ["World place to View", transform("Position", "world", "view", [FAR[0] + 10, 9, FAR[2] - 295], [0, 12]), [10, 9, 5]],
@@ -205,4 +225,5 @@ test("the maths, blend, color and object nodes give the values their pages say",
 test("Vector Transform and Position Transform lead from space to space on every kind of mesh and on Decals", ({ page }) => check(page, TRANSFORMS));
 test("a transform moves the surface by World Position Offset as far as it says", ({ page }) => check(page, MOVES));
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
-test("Vector Transform and Position Transform do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));
+test("Object Position and Object Pivot tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
+test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

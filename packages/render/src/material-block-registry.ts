@@ -1610,26 +1610,19 @@ ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
   return { blocks: [block, unit], inputs: {}, outputs: { normal: unit.output } };
 };
 
-/** The mesh's own origin in the scene: its world matrix, without its bones, applied to the local origin, the same for every pixel. */
-ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
-  if (plumbing.objectPosition) {
-    if (!plumbing.worldOrigin) return { blocks: [], inputs: {}, outputs: { position: plumbing.objectPosition } };
+/**
+ * Object Position: the middle of what the component draws. Object Pivot: where the component itself stands. Both in the
+ * scene, the same for every pixel; a Decal's are the middle of its box.
+ */
+for (const [type, place] of [["input.objectPosition", "center"], ["input.objectPivot", "origin"]] as const) {
+  ADAPTERS[type] = ({ name, plumbing }) => {
+    const { axes, blocks } = plumbing.objectPosition ? { axes: null, blocks: [] } : meshAxes(plumbing);
     const absolute = new AddBlock(`${name}_absolute`);
-    plumbing.objectPosition.connectTo(absolute.left);
-    plumbing.worldOrigin.connectTo(absolute.right);
-    return { blocks: [absolute], inputs: {}, outputs: { position: absolute.output } };
-  }
-  if (!plumbing.meshWorld) throw new Error("Object Position is only available in a Surface material");
-  const origin = createConstantBlock(`${name}_origin`, "vec3", [0, 0, 0]);
-  const world = new TransformBlock(name);
-  origin.output.connectTo(world.vector);
-  plumbing.meshWorld.connectTo(world.transform);
-  if (!plumbing.worldOrigin) return { blocks: [origin, world], inputs: {}, outputs: { position: world.xyz } };
-  const absolute = new AddBlock(`${name}_absolute`);
-  world.xyz.connectTo(absolute.left);
-  plumbing.worldOrigin.connectTo(absolute.right);
-  return { blocks: [origin, world, absolute], inputs: {}, outputs: { position: absolute.output } };
-};
+    (plumbing.objectPosition ?? axes![place]).connectTo(absolute.left);
+    plumbing.worldOrigin!.connectTo(absolute.right);
+    return { blocks: [...blocks, absolute], inputs: {}, outputs: { position: absolute.output } };
+  };
+}
 
 // World X and −Z: seen from above with +Z (north) up, U grows right and V down, as the landscape's own UVs.
 ADAPTERS["landscape.uv"] = (context) => {

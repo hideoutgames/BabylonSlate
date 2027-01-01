@@ -13,7 +13,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
-import { setMeshFileMatrix } from "./mesh-file-axes";
+import { setMeshFileMatrix, type ModelPart } from "./mesh-file-axes";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { VisualBundle } from "./visual-bundle";
@@ -562,10 +562,13 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
         }
       }
       const batchCellRecords: FoliageCellRecord[] = [];
-      for (const sourceMesh of container.meshes) {
+      const parts = container.meshes.flatMap((sourceMesh) => {
         const geometry = sourceMesh instanceof InstancedMesh ? sourceMesh.sourceMesh : sourceMesh;
-        if (!(geometry instanceof Mesh) || !geometry.getTotalVertices()) continue;
-        const modelMatrix = sourceMesh.computeWorldMatrix(true).multiply(Matrix.Scaling(scale, scale, scale));
+        if (!(geometry instanceof Mesh) || !geometry.getTotalVertices()) return [];
+        return [{ sourceMesh, geometry, modelMatrix: sourceMesh.computeWorldMatrix(true).multiply(Matrix.Scaling(scale, scale, scale)) }];
+      });
+      const plant = parts.map(({ geometry, modelMatrix }): ModelPart => ({ geometry: geometry.geometry!, file: modelMatrix }));
+      for (const { sourceMesh, geometry, modelMatrix } of parts) {
         // The loader's root mirrors a glTF model, which its meshes' winding counts on; here that mirror is in the matrix of
         // each instance, where Babylon does not look, so a cell says how its instances wind.
         const outward = modelMatrix.determinant() < 0 ? turnedOver(geometry.sideOrientation) : geometry.sideOrientation;
@@ -573,7 +576,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
           const mesh = geometry.clone(`${name}:foliage:${batchIndex}:${sourceMesh.uniqueId}:${cell}`, batchRoot, true);
           bundle.ownRenderUser(mesh);
           isolateFoliageGeometry(mesh, geometry);
-          setMeshFileMatrix(mesh, modelMatrix);
+          setMeshFileMatrix(mesh, modelMatrix, plant);
           mesh.sideOrientation = mirrored ? turnedOver(outward) : outward;
           mesh.position.setAll(0); mesh.rotation.setAll(0); mesh.rotationQuaternion = Quaternion.Identity(); mesh.scaling.setAll(1);
           mesh.skeleton = null; mesh.morphTargetManager = null;

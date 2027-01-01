@@ -6,16 +6,21 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 
 /** What a model's file puts between a mesh's vertices and its component, and the inverse of what it puts between the mesh itself and its component. */
-interface FileSpace { readonly file: Matrix; readonly axes: Matrix }
+interface FileSpace { readonly file: Matrix; readonly axes: Matrix; readonly model?: readonly ModelPart[] }
+/** One mesh of a model: its vertices, and what takes them to the component's space at rest. */
+export interface ModelPart { readonly geometry: Geometry; readonly file: Matrix }
 const NO_FILE: FileSpace = { file: Matrix.IdentityReadOnly as Matrix, axes: Matrix.IdentityReadOnly as Matrix };
 /** By the vertices a model's meshes draw, which every copy of one shares, and the Import Scale it was noted with. */
 const ofGeometry = new WeakMap<Geometry, FileSpace & { readonly importScale: number }>();
 /** Meshes with vertices of their own, told apart (foliage). */
 const ofMesh = new WeakMap<AbstractMesh, FileSpace>();
 
-/** Gives a mesh that stands apart from its model's nodes, whose instances' matrices hold them (foliage), their matrix. */
-export function setMeshFileMatrix(mesh: AbstractMesh, file: Matrix): void {
-  ofMesh.set(mesh, { file, axes: Matrix.Invert(file) });
+/**
+ * Gives a mesh that stands apart from its model's nodes, whose instances' matrices hold them (foliage), their matrix, and
+ * all the meshes of the model it is one of.
+ */
+export function setMeshFileMatrix(mesh: AbstractMesh, file: Matrix, model?: readonly ModelPart[]): void {
+  ofMesh.set(mesh, { file, axes: Matrix.Invert(file), model });
 }
 
 /**
@@ -25,19 +30,22 @@ export function setMeshFileMatrix(mesh: AbstractMesh, file: Matrix): void {
  * copy beyond a Portal, and through its master a level of detail. Meshes of one file that share their vertices read as the first of them.
  */
 export function noteModelFile(importScale: TransformNode): void {
-  const scale = importScale.scaling.x, noted = new Set<Geometry>();
-  for (const mesh of importScale.getChildMeshes(false)) {
-    const geometry = geometryOf(mesh);
-    if (!geometry || noted.has(geometry)) continue;
-    noted.add(geometry);
-    // Every other placed copy of the model is noted already.
-    if (ofGeometry.get(geometry)?.importScale === scale) continue;
-    let file = restMatrix(mesh);
+  const scale = importScale.scaling.x, meshes = importScale.getChildMeshes(false).filter((mesh) => geometryOf(mesh));
+  // Every other placed copy of the model is noted already.
+  if (meshes.every((mesh) => ofGeometry.get(geometryOf(mesh)!)?.importScale === scale)) return;
+  const model: ModelPart[] = [], noted = new Set<Geometry>();
+  for (const mesh of meshes) {
+    const geometry = geometryOf(mesh)!;
+    let axes = restMatrix(mesh);
     for (let node = mesh.parent; node instanceof TransformNode; node = node.parent) {
-      file = file.multiply(restMatrix(node));
+      axes = axes.multiply(restMatrix(node));
       if (node === importScale) break;
     }
-    ofGeometry.set(geometry, { file: skinAtRest(mesh)?.multiply(file) ?? file, axes: Matrix.Invert(file), importScale: scale });
+    const file = skinAtRest(mesh)?.multiply(axes) ?? axes;
+    model.push({ geometry, file });
+    if (noted.has(geometry)) continue;
+    noted.add(geometry);
+    ofGeometry.set(geometry, { file, axes: Matrix.Invert(axes), importScale: scale, model });
   }
 }
 
@@ -55,9 +63,22 @@ export function meshFileMatrix(mesh: AbstractMesh): Matrix {
   return fileSpace(mesh).file;
 }
 
+/** Every mesh of the model `mesh` is one of, or null for a shape. */
+export function meshModelParts(mesh: AbstractMesh): readonly ModelPart[] | null {
+  return fileSpace(mesh).model ?? null;
+}
+
+/** The vertices `mesh` stands for: a level of detail has its own, and answers as the mesh whose level it is. */
+export function meshGeometry(mesh: AbstractMesh): Geometry | null {
+  return geometryOf(masterOf(mesh));
+}
+
+function masterOf(mesh: AbstractMesh): AbstractMesh {
+  return (mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh;
+}
+
 function fileSpace(mesh: AbstractMesh): FileSpace {
-  // A level of detail has vertices of its own, and answers as the mesh it stands for.
-  const own = (mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh, geometry = geometryOf(own);
+  const own = masterOf(mesh), geometry = geometryOf(own);
   return ofMesh.get(own) ?? (geometry && ofGeometry.get(geometry)) ?? NO_FILE;
 }
 

@@ -7,7 +7,7 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { compileMaterialPlan } from "@haptic/render";
@@ -35,6 +35,8 @@ export interface MaterialValueCase {
   model?: boolean | "tilted";
   /** The plane stores tangents along its U. */
   tangents?: boolean;
+  /** The middle of the plane's vertices, away from its origin. */
+  middle?: [number, number, number];
   /** The plane is an instance of one that stands elsewhere, five times as large. */
   instance?: boolean;
   /** How far the camera is rolled about its view (radians). */
@@ -67,7 +69,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, slope = 0, offset, moves } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, instance, roll = 0, decal, slope = 0, offset, moves } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
@@ -98,6 +100,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       if (problems.length) throw new Error(JSON.stringify(problems));
       const made = MeshBuilder.CreatePlane("plane", { size: 90 }, scene);
       // Babylon's plane has U along +X.
+      if (middle) made.bakeTransformIntoVertices(Matrix.Translation(...middle));
       if (tangents) made.setVerticesData("tangent", [0, 1, 2, 3].flatMap(() => [1, 0, 0, 1]));
       if (instance) {
         made.position.set(500, 500, 0);

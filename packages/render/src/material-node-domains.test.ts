@@ -175,7 +175,7 @@ describe("every Material node", () => {
   /** Its LOD literal is kept in another uniform when both stages read it; the sample is the same. */
   const LITERAL_MOVES = "texture.sampleLod";
   /** Interpolated between vertices they keep their value: uniforms, constants and what the mesh holds per vertex. */
-  const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|waterSurface)$|^landscape\.layers$/;
+  const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|objectPivot|waterSurface)$|^landscape\.layers$/;
 
   it.each(["surface", "landscape"] as const)("runs per pixel for a %s input when World Position Offset reads it too", async (domain) => {
     let both = 0;
