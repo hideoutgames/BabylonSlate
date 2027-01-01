@@ -22,16 +22,16 @@ describe.each(WORLDS)("a body asleep at rest (%s)", (kind) => {
   const component = (actor: Actor, classId: string): ActorComponent => actor.components.find((entry) => entry.classId === classId)!;
 
   it.each<[string, () => SerializedActor[], (ctx: ScriptContext, actor: (id: string) => Actor) => void]>([
-    ["its Gravity Scale leaves 0", () => floating({ gravityScale: 0 }), (ctx, actor) => ctx.setVariableOn(component(actor("crate"), "RigidBodyComponent"), "gravityScale", 1)],
+    ["its Gravity Scale leaves 0", () => floating({ gravityScale: 0 }), (ctx, actor) => ctx.$setVariableOn(component(actor("crate"), "RigidBodyComponent"), "gravityScale", 1)],
     ["its Lock Position is freed", () => floating({ lockPositionY: true }), (ctx, actor) => ctx.setAxisLocks(actor("crate"), "position", false, false, false)],
-    ["its Friction no longer holds it on a slope", onSlope, (ctx, actor) => ctx.setVariableOn(component(actor("crate"), "ColliderComponent"), "friction", 0)],
-    ["the Friction of the slope no longer holds it", onSlope, (ctx, actor) => ctx.setVariableOn(component(actor("floor"), "ColliderComponent"), "friction", 0)],
+    ["its Friction no longer holds it on a slope", onSlope, (ctx, actor) => ctx.$setVariableOn(component(actor("crate"), "ColliderComponent"), "friction", 0)],
+    ["the Friction of the slope no longer holds it", onSlope, (ctx, actor) => ctx.$setVariableOn(component(actor("floor"), "ColliderComponent"), "friction", 0)],
     ["the floor is destroyed", () => [floor(), crate()], (ctx, actor) => ctx.destroyActor(actor("floor"))],
     ["the floor is moved away", () => [floor(), crate()], (ctx, actor) => ctx.setActorLocation(actor("floor"), { x: 0, y: -300, z: 0 })],
-    ["the floor becomes a trigger", () => [floor(), crate()], (ctx, actor) => ctx.setVariableOn(component(actor("floor"), "ColliderComponent"), "isTrigger", true)],
+    ["the floor becomes a trigger", () => [floor(), crate()], (ctx, actor) => ctx.$setVariableOn(component(actor("floor"), "ColliderComponent"), "isTrigger", true)],
     ["the floor's collision is turned off", () => [floor(), crate()], (ctx, actor) => ctx.setActorCollisionEnabled(actor("floor"), false)],
     ["what it hangs from is destroyed", hung, (ctx, actor) => ctx.destroyActor(actor("hook"))],
-    ["its Physics Constraint is turned off", hung, (ctx, actor) => ctx.setVariableOn(component(actor("crate"), "PhysicsConstraintComponent"), "enabled", false)],
+    ["its Physics Constraint is turned off", hung, (ctx, actor) => ctx.$setVariableOn(component(actor("crate"), "PhysicsConstraintComponent"), "enabled", false)],
   ])("falls once %s", async (_what, actors, change) => {
     const lab = await physicsLab(kind, actors());
     try {
