@@ -430,6 +430,23 @@ describe("EditorUtilityRuntime", () => {
       expect(button()).toBeTruthy();
     });
 
+    it("compares the tools by their id, whatever order they compile in", async () => {
+      const both = (order: string[]) => docs.compileEditorUtilityScripts.mockImplementation(async () => ({ scripts: order.map((classId) => ({ classId, source: classId })), sources: [TOOLS] }));
+      docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "More"] } };
+      const { view } = await start();
+      view.unmount();
+      both(["Tools", "More"]);
+      const again = render(editor());
+      await settle(0);
+      both(["More", "Tools"]);
+      docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === TOOLS ? { ...doc, content: {} } : doc);
+      docs.documentRevisions = { graph: 99 };
+      again.rerender(editor());
+      const before = looks();
+      await settle(1000);
+      expect([looks() - before, button()]).toEqual([1, null]);
+    });
+
     it("looks at an edit made while it compiles for the one before", async () => {
       const { view } = await start();
       let finish!: (compiled: { scripts: Array<{ classId: string; source: string }>; sources: string[] }) => void;

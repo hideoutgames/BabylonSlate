@@ -103,7 +103,9 @@ export function createEditorUtilityObjects(
  * names their authoring for diagnostics: the class, the anchors and each entry's node and title.
  */
 export function editorUtilityScriptsKey(scripts: readonly ScriptBundleEntry[]): string {
-  return JSON.stringify(scripts.map((script) => ({
+  // By id: Code assets compile in the registry's order, which a save changes.
+  const ordered = [...scripts].sort((a, b) => a.classId < b.classId ? -1 : a.classId > b.classId ? 1 : 0);
+  return JSON.stringify(ordered.map((script) => ({
     ...script, className: undefined, anchors: undefined,
     entryPoints: script.entryPoints?.map((entry) => ({ ...entry, nodeId: undefined, graphId: undefined, title: undefined })),
   })));
