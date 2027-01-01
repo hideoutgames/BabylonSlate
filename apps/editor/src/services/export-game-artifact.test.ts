@@ -6,6 +6,7 @@ import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -519,14 +520,13 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
   ];
-  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = []) {
+  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
     edit(project.settings);
     const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others, ...unsaved];
-    const document = createDefaultScene("3d");
     const projectService = {
       guid: "project-guid",
       unsavedAssetPaths: unsaved.map((asset) => asset.path),
@@ -534,7 +534,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
-      loadDocument: async () => document,
+      loadDocument: async (kind: string) => kind === "graph" ? { nodes: [], edges: [], members: [] } : document,
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
       readAssetChunk: async () => null,
     } as unknown as ProjectService;
@@ -598,6 +598,50 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Project Settings > Game Instance names Class "Boss Game" (assets/BossGame.class.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
     expect(await exportArena({ dependencies: ["crate"] }, undefined, [], [crate])).toEqual([
       'Scene "Arena" uses Texture "Crate" (assets/Crate.hasset), which the export left out: it is not saved yet. Save All to include it.']);
+  });
+
+  describe("when a Project Setting names an asset that is only unsaved", () => {
+    const stack = (materialGuid: string) => [{ id: "pass", materialGuid, enabled: true }] as unknown as ProjectSettings["sceneLayerPostProcessStack"];
+    it.each<[string, IndexedAsset, (settings: ProjectSettings) => void, string]>([
+      ["Startup Scene", indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset"), (settings) => { settings.startupSceneGuid = "new"; }, 'Scene "Cave" (assets/Cave.scene.hasset)'],
+      ["App Icon", indexedAsset("new", "Texture", "Badge", "assets/Badge.hasset"), (settings) => { settings.appIdentity.iconTextureGuid = "new"; }, 'Texture "Badge" (assets/Badge.hasset)'],
+      ["Game Instance", indexedAsset("new", "Class", "Boss Game", "assets/BossGame.class.hasset", { parentClass: "GameInstance" }), (settings) => { settings.gameInstanceClass = "BossGame"; }, 'Class "Boss Game" (assets/BossGame.class.hasset)'],
+      ["Audio Mixer", indexedAsset("new", "AudioMixer", "Mix", "assets/Mix.hasset"), (settings) => { settings.audio.audioMixerGuid = "new"; }, 'Audio Mixer "Mix" (assets/Mix.hasset)'],
+      ["Default Definition", indexedAsset("new", "SaveGame", "Progress", "assets/Progress.hasset"), (settings) => { settings.saveGame.definitionGuid = "new"; }, 'Save Game "Progress" (assets/Progress.hasset)'],
+      ["LUT Texture", indexedAsset("new", "Texture", "Warm", "assets/Warm.hasset"), (settings) => { settings.render.effects!.colorGrading = { enabled: true, lutTextureGuid: "new" }; }, 'Texture "Warm" (assets/Warm.hasset)'],
+      ["Scene Layer Post-Processing", indexedAsset("new", "Material", "Scanlines", "assets/Scanlines.hasset"), (settings) => { settings.sceneLayerPostProcessStack = stack("new"); }, 'Material "Scanlines" (assets/Scanlines.hasset)'],
+    ])("stops and says so for the %s", async (label, asset, edit, named) => {
+      expect(await exportArena({}, edit, [], [asset])).toBe(
+        `Project Settings > ${label} names ${named}, which the export leaves out: it is not saved yet. Save All to include it.`);
+    });
+
+    it("says so for the Default Font once a text needs it", async () => {
+      const font = indexedAsset("new", "Font", "Runes", "assets/Runes.hasset");
+      const text = { ...createDefaultScene("3d"), actors: [createActor("sign", "Sign", { components: [createText2DComponent("text")] })] };
+      expect(await exportArena({}, (settings) => { settings.fonts.defaultFontGuid = "new"; }, [], [font], text)).toBe(
+        'Project Settings > Default Font names Font "Runes" (assets/Runes.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    });
+
+    it("says so for the LUT Texture of a Scene that turns on Color Grading the project has off", async () => {
+      const lut = indexedAsset("new", "Texture", "Warm", "assets/Warm.hasset"), scene = createDefaultScene("3d");
+      scene.settings.effectsOverrides = { colorGrading: { enabled: true } };
+      expect(await exportArena({}, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "new" }; }, [], [lut], scene)).toBe(
+        'Project Settings > LUT Texture names Texture "Warm" (assets/Warm.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    });
+
+    it("names the Startup Scene and the App Icon together, and a Scene no save has written is not one that is gone", async () => {
+      const scene = indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset"), icon = indexedAsset("icon", "Texture", "Badge", "assets/Badge.hasset");
+      const both = (await exportArena({}, (settings) => { settings.startupSceneGuid = "new"; settings.appIdentity.iconTextureGuid = "icon"; }, [], [scene, icon])) as string;
+      expect(both.split("\n")).toEqual([expect.stringContaining('Startup Scene names Scene "Cave"'), expect.stringContaining('App Icon names Texture "Badge"')]);
+      expect(await exportArena({}, (settings) => { settings.startupSceneGuid = "gone"; }, [], [scene])).toBe(MISSING_STARTUP_SCENE_MESSAGE);
+    });
+  });
+
+  it("stops for a saved subsystem whose parent Class is only unsaved, which the game would start without", async () => {
+    const clock = indexedAsset("clock", "Class", "Clock", "assets/Clock.class.hasset", { parentClass: "BaseClock", requiredClassReferences: ["BaseClock"], classReferences: ["BaseClock"] });
+    const base = indexedAsset("base", "Class", "Base Clock", "assets/BaseClock.class.hasset", { parentClass: "GameSubsystem" });
+    expect(await exportArena({}, undefined, [clock], [base])).toBe(
+      'Class "Clock" requires Class "Base Clock" (assets/BaseClock.class.hasset), which the export could not pack: it is not saved yet. Save All to include it.');
   });
 });
 

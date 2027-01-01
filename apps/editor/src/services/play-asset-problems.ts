@@ -1,5 +1,5 @@
 import {
-  assetTypeLabel, documentId, documentKindForAssetType, humanizePropertyLabel, renderEffectsAssetGuids,
+  assetTypeLabel, documentId, documentKindForAssetType, humanizePropertyLabel,
   type ProjectDocument,
 } from "@haptic/core";
 import { AssetLoadError, sceneLayerPostProcessAssetGuids, UnreadableAssetError, type AssetRegistry } from "@haptic/assets";
@@ -322,7 +322,8 @@ export function projectSettingNaming(project: ProjectDocument, guid: string): { 
   if (settings.audio.audioMixerGuid === guid) return { label: "Audio Mixer", what: "an asset" };
   if (settings.fonts.defaultFontGuid === guid) return { label: "Default Font", what: "an asset" };
   if (settings.saveGame.definitionGuid === guid) return { label: "Default Definition", what: "an asset" };
-  if (renderEffectsAssetGuids(settings.render.effects).includes(guid)) return { label: "LUT Texture", what: "an asset" };
+  // Also with the project's Color Grading off: a Scene that turns it on takes the project's LUT.
+  if (settings.render.effects?.colorGrading.lutTextureGuid === guid) return { label: "LUT Texture", what: "an asset" };
   if (sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack).includes(guid))
     return { label: "Scene Layer Post-Processing", what: "an asset" };
   return null;

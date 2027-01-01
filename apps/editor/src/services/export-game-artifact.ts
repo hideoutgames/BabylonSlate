@@ -43,6 +43,7 @@ import {
   exportRootSettings,
   leftOutReferenceProblems,
   missingBuiltInAssetError,
+  unsavedSettingProblems,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -118,12 +119,19 @@ export async function exportProjectGameArtifact(
       ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
     };
   };
-  const parentOf = classParentLookup(list);
+  // An unsaved parent still says what a saved Class is, so the walk finds it (a subsystem ships without being named) and
+  // reports that its parent is missing.
+  const parentOf = classParentLookup(available);
   const startupSceneGuid =
     typeof options?.startupSceneGuid === "string" &&
     options.startupSceneGuid.trim() !== ""
       ? options.startupSceneGuid.trim()
       : (exportDocument?.settings.startupSceneGuid ?? null);
+  // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
+  const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
+  const unsavedSettings = unsavedSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
+    assetsFromIndexed(available.filter((asset) => unsavedPaths.has(asset.path))));
+  if (unsavedSettings.length > 0) return { ok: false as const, error: unsavedSettings.join("\n") };
   const renderSettings = resolveRenderSettings(
     exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
     packagedScalability(exportDocument?.settings.exportScalability, options.scalability),
@@ -255,8 +263,6 @@ export async function exportProjectGameArtifact(
   });
   const reverbUnsaved = await flushAudioReverbForSave(reverbScenes.scenes);
 
-  // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
-  const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
   let appIcon: AppIconImages | undefined;
   if (iconGuid) {
     try {
