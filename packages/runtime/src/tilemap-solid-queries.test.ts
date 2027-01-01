@@ -102,7 +102,8 @@ async function play(host: typeof inPage, { position, degrees, scale }: Placement
   }, [
     { type: "loadTilemaps", tilemaps: [{ guid: "block", document: blockMap() }], tilesets: [{ guid: "tiles", document: tileset }], pixelsPerUnit: 1 },
     { type: "loadScripts", scripts: [
-      { assetGuid: "map-class", classId: "Map", entryPoints: [], ...report, source: "" },
+      // As a Code class: it hears each of its actor's components.
+      { assetGuid: "map-class", classId: "Map", entryPoints: entryPoints().map((point) => ({ ...point, anyComponent: true })), ...report },
       { assetGuid: "body-class", classId: "Body", entryPoints: entryPoints("collider0"), ...report },
       { assetGuid: "lab-class", classId: "Lab", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }], source: "export function onTick(ctx) { globalThis.__solidTiles.run(ctx); }" },
     ] },
@@ -126,8 +127,9 @@ async function play(host: typeof inPage, { position, degrees, scale }: Placement
     pose: (x: number, y: number) => ({ position: at(x, y), rotation: { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) } }),
     actor: (id: string): Actor => runtime.getWorld().findActor(id)!,
     frames: (count: number) => { for (let i = 0; i < count; i++) frame(); },
-    /** What the bodies heard since the last call. */
-    events: () => { const heard = events; events = []; return heard; },
+    /** What the bodies heard since the last call, and apart from it what the Tilemap's actor did. */
+    events: () => { const heard = events.filter((event) => !event.includes(" map ")); events = events.filter((event) => event.includes(" map ")); return heard; },
+    mapEvents: () => { const heard = events.filter((event) => event.includes(" map ")); events = events.filter((event) => !event.includes(" map ")); return heard; },
   };
 }
 
@@ -253,6 +255,27 @@ describe.each([
     for (let step = 99; step <= 120; step += 3) script((ctx) => ctx.setActorLocation(actor("zone"), at(step, 20)));
     frames(3);
     expect(events().filter((event) => event.endsWith(" map"))).toEqual(["onEndOverlap zone map"]);
+  });
+
+  it("is one Tilemap to the actor that has it: one Begin at the first tile touched, and one End past the last", async () => {
+    const reference = await play(host, placement);
+    const { x, y } = reference.at(-20, 20);
+    const { frames, events, mapEvents, script, at, actor } = await play(host, placement, [trigger("zone", [x, y])]);
+    // A half tile, a shape of its own, goes on where the block ends.
+    script((ctx) => ctx.setTile(actor("map"), "", 6, 1, "tiles", 3));
+    frames(2);
+    expect([events(), mapEvents()]).toEqual([[], []]);
+    const walk = (from: number, to: number) => { for (let step = from; step <= to; step += 2) script((ctx) => ctx.setActorLocation(actor("zone"), at(step, 20))); frames(2); };
+    // Onto the outline, and off it into the inside.
+    walk(-20, 0);
+    expect([events(), mapEvents()]).toEqual([["onBeginOverlap zone map"], ["onBeginOverlap map zone"]]);
+    walk(2, 50);
+    expect([events(), mapEvents()]).toEqual([[], []]);
+    // Over the border of two chunks, the outline again and the half tile.
+    walk(52, 108);
+    expect([events(), mapEvents()]).toEqual([[], []]);
+    walk(110, 130);
+    expect([events(), mapEvents()]).toEqual([["onEndOverlap zone map"], ["onEndOverlap map zone"]]);
   });
 
   it("comes with a tile that Set Tile places and goes with one that Clear Tile takes, when the outline does", async () => {

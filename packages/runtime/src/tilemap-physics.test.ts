@@ -110,7 +110,7 @@ describe("tilemap chain colliders", () => {
     runtime.start();
     runtime.tick();
     const chains = runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:"));
+      .filter((collider) => collider.id.includes("tilemap:"));
     // A chain per chunk would leave an edge at the border for bodies to catch on.
     expect(chains).toHaveLength(1);
     runtime.stop();
@@ -139,7 +139,7 @@ describe("tilemap chain colliders", () => {
     runtime.start();
     runtime.tick();
     const backend = runtime.getPhysicsSync()!.getBackend();
-    expect(backend.listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:"))).toHaveLength(1);
+    expect(backend.listDebugColliders().filter((collider) => collider.id.includes("tilemap:"))).toHaveLength(1);
     expect(backend.sphereOverlap({ x: 0.5, y: 0.5, z: 0 }, 0.1).actorIds).toContain("ground");
     expect(backend.sphereOverlap({ x: 2.5, y: 0.5, z: 0 }, 0.1).actorIds).toEqual([]);
     // Only the Light Only cell (x 2..3, y 0..1) casts.
@@ -229,7 +229,7 @@ describe("tilemap chain colliders", () => {
     ground.attachComponent(world.createComponent({ classId: "TilemapComponent", assetGuid: "map-1", variables: { assetGuid: "map-1" } }));
     world.spawnActorNow(ground);
     const chains = () => runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:"));
+      .filter((collider) => collider.id.includes("tilemap:"));
     runtime.start();
     runtime.tick();
     // The row resolves to the solid joined piece, though the map stores the hollow single piece.

@@ -449,7 +449,7 @@ export class SpriteTileColliders {
       const number = free++;
       const { shape, local } = placedShape2DCollider(geometry, identity);
       byShape.set(geometry, { number, collider: {
-        id: `tilemap:${actor.guid}:${component.guid}:${layerId}:${number}`,
+        id: componentColliderPhysicsId(actor.guid, component.guid, `tilemap:${layerId}:${number}`),
         bodyId,
         // Tilemap-local; the caller bakes the component transform and scale.
         shape,
@@ -459,7 +459,7 @@ export class SpriteTileColliders {
     }
     for (const { layerId, inside } of tilemapPhysicsInsides(tilemap, this.tilesets, width, height, cache)) {
       insides.set(inside, kept?.insides.get(inside) ?? {
-        id: `tilemap:${actor.guid}:${component.guid}:${layerId}:inside:${inside.cx}:${inside.cy}`,
+        id: componentColliderPhysicsId(actor.guid, component.guid, `tilemap:${layerId}:inside:${inside.cx}:${inside.cy}`),
         bodyId,
         shape: { kind: "inside", rects: inside.rects },
         ...TILE_TUNING,

@@ -92,12 +92,12 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
       graphNode(registry, "othersSolid", "tilemap.getTile", { "default:x": 1, "default:y": 0 }),
     ], [...targets("solid", "empty", "clear", "place", "outside"), wire("others", "out", "othersSolid", "target")]));
     const chains = () => scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:probe:")).length;
+      .filter((collider) => collider.id.includes('"probe-tiles"')).length;
     await scenario.tick(1);
     // (0, 0), (2..3, 0) and (1, 2): the cleared cell splits the row in two, and the new tile stands alone.
     expect(chains()).toBe(3);
     expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders()
-      .filter((collider) => collider.id.startsWith("tilemap:other:"))).toHaveLength(1);
+      .filter((collider) => collider.id.includes('"other-tiles"'))).toHaveLength(1);
     scenario.stop();
     expect(printed(scenario)).toEqual(["tileset-1", "1", "true", "false", "true", "false", "true", "false", "true"]);
     expect(sentCells(scenario)).toEqual([[{ layerId: "layer-1", x: 1, y: 0, gid: 0 }, { layerId: "layer-1", x: 1, y: 2, gid: 1 }]]);
@@ -130,7 +130,7 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     const row = (y: number) => [0, 1, 2].map((x) => ({ layerId: "layer-1", x, y, gid: 1 }));
     expect(sentCells(scenario)).toEqual([row(4), row(6)]);
     // The painted row and the two written ones, each one chain.
-    expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders().filter((collider) => collider.id.startsWith("tilemap:probe:"))).toHaveLength(3);
+    expect(scenario.runtime.getPhysicsSync()!.getBackend().listDebugColliders().filter((collider) => collider.id.includes('"probe-tiles"'))).toHaveLength(3);
     scenario.stop();
   });
 
@@ -150,14 +150,14 @@ describe("Get Tile, Set Tile and Clear Tile", () => {
     for (const x of [10, 40, 60]) map = setTile(map, "layer-1", x, 0, 1);
     const scenario = await play(writeLater(20, 20, 0), map);
     const backend = scenario.runtime.getPhysicsSync()!.getBackend();
-    const ids = () => backend.listDebugColliders().map((collider) => collider.id).filter((id) => id.startsWith("tilemap:probe:"));
+    const ids = () => backend.listDebugColliders().map((collider) => collider.id).filter((id) => id.includes('"probe-tiles"'));
     await scenario.tick(1);
     const authored = ids();
     expect(authored).toHaveLength(4);
     const changes = vi.spyOn(backend, "applyColliderChanges");
     await scenario.tick(10);
     // The new block's outline, and the inside of the first chunk, which holds it: the other chunks' insides stay.
-    expect(changes.mock.calls.map(([, change]) => [change.upsert.map(({ id, shape }) => [shape.kind, id.split(":").slice(4).join(":")]), change.remove.length]))
+    expect(changes.mock.calls.map(([, change]) => [change.upsert.map(({ id, shape }) => [shape.kind, /:layer-1:(.*)"\]/.exec(id)![1]]), change.remove.length]))
       .toEqual([[[["chain", "4"], ["inside", "inside:0:0"]], 0]]);
     expect(ids()).toEqual(expect.arrayContaining(authored));
     expect(new Set(ids()).size).toBe(5);
