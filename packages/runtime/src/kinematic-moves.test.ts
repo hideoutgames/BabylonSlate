@@ -229,6 +229,27 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     } finally { game.runtime.stop(); }
   });
 
+  // Event Tick takes it up 3 m a second and turns it half round in one. Each third step, at 20 frames a second the second
+  // of each frame, Event Physics Tick writes another part of its place: what the frame has left of the rest goes on.
+  it.each([20, 60, 144].flatMap((fps) => [
+    ["moves it sideways", fps, "ctx.setActorLocation(ctx.self, { x: p.x + 1.5, y: p.y, z: p.z });", 0.3, 3, 180],
+    ["moves it up and down by turns", fps, "ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + (step % 2 ? 2 : -2), z: p.z });", 0, null, 180],
+    ["holds its turn", fps, "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll: 0 });", 0, 3, null],
+  ] as [string, number, string, number, number | null, number | null][]))("keeps the rest of its speed when a script %s between the steps of a frame, at %i frames a second", async (_what, fps, write, aside, up, turned) => {
+    const script: CompiledScript = { ...moving(""), entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
+      source: `let roll = 0, step = 0;
+export function onTick(ctx) { const p = ctx.self.transform.position; roll += 180 * ctx.deltaSeconds; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${3 * M} * ctx.deltaSeconds, z: p.z }); ctx.setActorRotation(ctx.self, { pitch: 0, yaw: 0, roll }); }
+export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (step++ % 3 === 1) { ${write} } }` };
+    const game = await play(kind, [lift()], script, fps);
+    try {
+      game.run(1);
+      const { position, rotation } = game.runtime.getWorld().findActor("lift")!.transform;
+      expect(position.x / M).toBeCloseTo(aside, 1);
+      if (up !== null) expect(position.y / M).toBeCloseTo(up, 1);
+      if (turned !== null) expect(2 * Math.acos(Math.min(1, Math.abs(rotation.w))) * 180 / Math.PI).toBeCloseTo(turned, -1);
+    } finally { game.runtime.stop(); }
+  });
+
   // At 20 frames a second the lift passes 10 cm a frame: a range that ran ahead of it and back would find the crate twice.
   // A trace or a character makes physics look at it where it goes before the step takes it there.
   it.each([[20, ""], [30, ""], [60, ""], [20, "trace"], [60, "trace"], [20, "character"], [60, "character"]])("begins and ends each overlap of a trigger attached to it once at %i frames a second %s", async (fps, seen) => {
