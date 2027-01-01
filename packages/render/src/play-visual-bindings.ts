@@ -1,4 +1,3 @@
-import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Node as BabylonNode } from "@babylonjs/core/node";
@@ -133,8 +132,8 @@ export function createPlayVisualBindings({
   const runtimeProbeActorBySlot = new Map<number, string>();
   let playStaticActors = new Set<string>();
   let probeRoots: { renderId: number; revision: number; slots: Map<BabylonNode, number> } | null = null;
-  /** The root of the actor `mesh` belongs to, when that actor is one of the Scene's static ones. */
-  const staticRootOf = (mesh: BabylonNode): { slot: number; actorGuid: string; root: BabylonNode } | null => {
+  /** The slot of the actor `mesh` belongs to, when that actor is one of the Scene's static ones. */
+  const staticSlotOf = (mesh: BabylonNode): number | null => {
     // Captures ask once per mesh; map the slot roots at most once per frame, and only in a frame after the slots changed
     // (`SlotRootMap.revision`): a steady frame keeps the map, which mapping them again would rebuild unchanged.
     const renderId = scene.getRenderId();
@@ -148,35 +147,19 @@ export function createPlayVisualBindings({
       const slot = probeRoots.slots.get(node);
       if (slot === undefined) continue;
       const actorGuid = binding.meshSorting.get(slot)?.actorGuid;
-      if (!actorGuid || !playStaticActors.has(actorGuid)) return null;
-      found.slot = slot; found.actorGuid = actorGuid; found.root = node;
-      return found;
+      return actorGuid && playStaticActors.has(actorGuid) ? slot : null;
     }
     return null;
   };
-  const found = { slot: 0, actorGuid: "", root: null as unknown as BabylonNode };
-  const playProbeStatic = (mesh: BabylonNode): boolean => staticRootOf(mesh) !== null;
-  /** Each static actor's world matrix once it was placed, and those a script or a tween has moved from there since. */
-  const placed = new Map<string, { world: Matrix; flag: number }>();
-  const movedStatics = new Set<string>();
+  const playProbeStatic = (mesh: BabylonNode): boolean => staticSlotOf(mesh) !== null;
   /**
    * What a Mirror that draws only the actors that move leaves to the probe's image, with or without a probe in the Scene:
-   * the static actors, but for one that did move, which it draws from then on. A probe still counts that one as static:
-   * it captures it where it is, when asked again.
+   * the static actors, but for one that did move (`noteStaticPose`), which it draws from then on. A probe still counts
+   * that one as static: it captures it where it is, when asked again.
    */
   const playStaysPut = (mesh: BabylonNode): boolean => {
-    const actor = staticRootOf(mesh);
-    if (!actor || movedStatics.has(actor.actorGuid)) return false;
-    const world = actor.root.getWorldMatrix(), rest = placed.get(actor.actorGuid);
-    if (!rest) {
-      if (binding.liveSlots.has(actor.slot)) placed.set(actor.actorGuid, { world: world.clone(), flag: world.updateFlag });
-      return true;
-    }
-    if (rest.flag === world.updateFlag) return true;
-    rest.flag = world.updateFlag;
-    if (rest.world.equals(world)) return true;
-    movedStatics.add(actor.actorGuid);
-    return false;
+    const slot = staticSlotOf(mesh);
+    return slot !== null && binding.staticPoses?.get(slot) !== null;
   };
   if (!options.editor) setSceneStaticMeshes(scene, playStaysPut);
   const refreshRuntimeReflectionProbes = (slotId: number) => {
@@ -338,8 +321,10 @@ export function createPlayVisualBindings({
     /** The authored Play scene's static actors, which reflection probe captures keep. */
     setStaticActors: (actors: Set<string>) => {
       playStaticActors = actors;
-      placed.clear();
-      movedStatics.clear();
+      binding.staticActors = actors;
+      // Every row is read again: which of its actors are static may have changed.
+      binding.staticPoses?.clear();
+      binding.reconciledMeshesRevision = undefined;
     },
   };
 }

@@ -8236,17 +8236,19 @@ describe("Play createEngine view", () => {
     expect([isStatic(4), isStatic(7)]).toEqual([true, true]);
   });
 
-  it("draws a static actor live in a Moving Actors Mirror from when a script moved it", () => {
+  /** Play with two static actors: a door in slot 4 and a wall in slot 5. */
+  const doorAndWall = () => {
     const engine = sharedEngine(), { handle } = playHandle(engine);
-    handle.applySceneEnvironment({ ...createDefaultScene(), actors: ["door", "wall"].map((id) =>
+    const scene = () => handle.applySceneEnvironment({ ...createDefaultScene(), actors: ["door", "wall"].map((id) =>
       createActor(id, id, { classId: "MeshActor", components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: {} }] })) });
+    scene();
     for (const [slotId, actorGuid] of [[4, "door"], [5, "wall"]] as const) {
       handle.applyCommand({ type: "spawn", slotId, actorGuid, classId: "MeshActor" });
       handle.applyCommand({ type: "assignMesh", slotId, actorGuid, meshAssetGuid: null, meshKind: "box" });
     }
     let frameId = 0;
-    /** Shows a frame with the door at each `x` in turn; whether a Mirror leaves the door and the wall out of it. */
-    const still = (...doorAt: number[]) => doorAt.map((x) => {
+    /** Shows a frame with the door at `x`. */
+    const show = (x: number) => {
       const snapshot = new Float32Array(snapshotFloatCount(8));
       frameId += 1;
       writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 2, scriptMs: 0, physicsMs: 0 });
@@ -8255,11 +8257,36 @@ describe("Play createEngine view", () => {
       handle.pushSnapshot(snapshot);
       engine._renderFrame();
       handle.scene.incrementRenderId();
+    };
+    /** Whether a Mirror leaves the door and the wall out of it, asked after a frame with the door at each `x` in turn. */
+    const still = (...doorAt: number[]) => doorAt.map((x) => {
+      show(x);
       return [4, 5].map((slotId) => isSceneStaticMesh(handle.scene, handle.scene.getMeshByName(`actor-${slotId}`)!));
     });
+    return { show, still, scene };
+  };
+
+  it("draws a static actor live in a Moving Actors Mirror from when a script moved it", () => {
+    const { still } = doorAndWall();
     expect(still(0, 0)).toEqual([[true, true], [true, true]]);
     // It moves, and stays an actor that moves once it stands again.
     expect(still(80, 80, 0)).toEqual([[false, true], [false, true], [false, true]]);
+  });
+
+  it("draws a static actor that a script moved before the Moving Actors Mirror was first looked at", () => {
+    const { show, still } = doorAndWall();
+    // No Mirror asks while the door opens: the first one that does finds it open and at rest.
+    show(0);
+    show(80);
+    expect(still(80)).toEqual([[false, true]]);
+  });
+
+  it("asks anew which actors are static when the Scene changes", () => {
+    const { show, still, scene } = doorAndWall();
+    show(0);
+    show(80);
+    scene();
+    expect(still(80, 0)).toEqual([[true, true], [false, true]]);
   });
 
   it("forgets a despawned actor's reflection probes before another actor reuses its slot", () => {
