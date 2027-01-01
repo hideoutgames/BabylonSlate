@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FilesInputStore } from "@babylonjs/core/Misc/filesInputStore";
 import { OBJFileLoader } from "@babylonjs/loaders/OBJ/objFileLoader";
@@ -40,6 +41,21 @@ describe("convertObjToGlb", () => {
     expect(new DataView(glb.buffer, glb.byteOffset, glb.byteLength).getUint32(0, true)).toBe(
       GLB_MAGIC,
     );
+  });
+
+  it("turns Flip Green Channel on for a bump map that the OBJ's material names as a DirectX normal map", async () => {
+    const engine = new NullEngine();
+    engines.push(engine);
+    const texture = new Uint8Array(readFileSync(new URL("../../../e2e/fixtures/albedo.png", import.meta.url)));
+    const glb = await convertObjToGlb(new TextEncoder().encode(`mtllib crate.mtl\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl wood\n${TRIANGLE_OBJ.replace("f 1 2 3", "f 1/1 2/2 3/3")}`), {
+      engine, fileName: "crate.obj",
+      sidecars: [
+        { name: "crate.mtl", bytes: new TextEncoder().encode("newmtl wood\nmap_Kd wood_diff.png\nmap_bump wood_nor_dx.png\n") },
+        { name: "wood_diff.png", bytes: texture }, { name: "wood_nor_dx.png", bytes: texture },
+      ],
+    });
+    const results = await importModel(glb, { fileName: "crate.glb", existingGuids: new Set() });
+    expect(results.filter(({ type }) => type === "Texture").map(({ payload }) => [payload.usage, payload.flipGreenChannel])).toEqual([["albedo", undefined], ["normal", true]]);
   });
 
   it("imports the converted GLB as a Model without Skeleton or Animation", async () => {

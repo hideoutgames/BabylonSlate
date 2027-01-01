@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MaterialDocument } from "@haptic/shader-graph";
 import { gltfByNumbers, type GltfNumbers } from "../test-support/gltf-by-numbers";
-import { splitGlbJsonBin } from "./glb-parse";
+import { CONVERTED_FROM, splitGlbJsonBin } from "./glb-parse";
 import { importModel } from "./model";
 
 const TRIANGLE: GltfNumbers = { values: [0, 0, 0, 1, 0, 0, 0, 1, 0], size: 3 };
@@ -120,6 +120,15 @@ describe("importing a glTF file", () => {
       Thing_Paint: ["albedo", "pending"], Thing_Bumps: ["normal", "pending"], Thing_Packed: ["orm", "pending"], Thing_Glow: ["albedo", "pending"], Thing_Sheen: ["orm", "pending"],
       Thing_Shared: ["albedo", "pending"], Thing_Palette: ["pixelArt", undefined], Thing_Unread: ["albedo", "pending"],
     });
+  });
+
+  it("leaves the green of a glTF's normal map alone whatever its image is called, as the format has green up", async () => {
+    const wall = { ...drawn, images: [image("Wall_nor_dx", PNG, "image/png")], textures: [{ source: 0 }], materials: [{ name: "Wall", normalTexture: { index: 0 } }] };
+    for (const [asset, turned] of [[{ version: "2.0" }, undefined], [{ version: "2.0", extras: { [CONVERTED_FROM]: "FBX" } }, true]] as const) {
+      const results = await importFile({ ...wall, asset }, [TRIANGLE]);
+      expect(results.filter(({ type }) => type === "Texture").map(({ payload }) => [payload.usage, payload.flipGreenChannel])).toEqual([["normal", turned]]);
+      expect(results.flatMap(({ notices }) => notices ?? [])).toHaveLength(turned ? 1 : 0);
+    }
   });
 
   it("keeps the texels of an image as the file stores them, without the gamma a browser would apply", async () => {
