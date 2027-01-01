@@ -323,7 +323,7 @@ export const NODE_API_HANDWRITTEN: readonly NodeApiFunction[] = [
     params: [],
     returns: "Bool",
     fields: [],
-    description: "Whether the game loads a save or a streamed Scene restores its kept state right now, as the Is Loading node tells.",
+    description: "Whether the game loads a save right now, as the Is Loading node tells.",
     async: false,
     source: "function (ctx) { return ctx.isLoading(); }",
     usesContext: true,
