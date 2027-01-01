@@ -708,6 +708,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setShadowAppearance`](class/set-shadow-appearance.md)`(settings: ShadowAppearance)` | `ScalabilityResult` | Overrides the project's shadow filter, contact hardening, bias and distance fade for the current session. |
 | [`setLightingQuality`](class/set-lighting-quality.md)`(settings: LightingQuality)` | `ScalabilityResult` | Chooses automatic or manual limits on how many local lights are drawn. |
 | [`setTextureQuality`](class/set-texture-quality.md)`(settings: TextureQuality)` | `ScalabilityResult` | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
+| [`setMaterialQuality`](class/set-material-quality.md)`(settings: MaterialQuality)` | `ScalabilityResult` | Sets which input every Quality Switch node in a Material takes. |
 | [`setGeometryQuality`](class/set-geometry-quality.md)`(settings: GeometryQuality)` | `ScalabilityResult` | Turns automatic Model level of detail on or off, scales when simpler levels take over, and caps what Mirrors draw live. |
 | [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
 | [`setWaterStyle`](class/set-water-style.md)`(style?: WaterStyle)` | `ScalabilityResult` | Changes the look of all water for the current session. |

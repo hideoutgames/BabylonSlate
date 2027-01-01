@@ -134,7 +134,7 @@ Scripts can change rendering for the current session without editing project set
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
 - [Reset Scalability to Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 
-Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md) and [Set Texture Quality](../scripting/class/set-texture-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
+Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md), [Set Texture Quality](../scripting/class/set-texture-quality.md) and [Set Material Quality](../scripting/class/set-material-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
 
 ## In this section
 
