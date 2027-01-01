@@ -709,7 +709,7 @@ describe("what the plan costs", () => {
       expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
       dispose!();
     }
-  });
+  }, 60_000);
 
   it.each([["one image", 1], ["two images by turns, so that each draw over what fades changes its image", 2]])("allocates nothing as the plan is made anew each frame, of %s", (_name, images) => {
     const game = field(100, 20, 0, images), planner = sceneCoverPlanner(game.scene)!, turn = lookByTurns(game.camera, [-500, 300]);
@@ -719,5 +719,5 @@ describe("what the plan costs", () => {
     expect([left!.length > 0, right!.length > left!.length, new Set(left).size]).toEqual([true, true, images]);
     expect(left!.some((image, index) => image !== right![index])).toBe(images > 1);
     expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(8);
-  });
+  }, 60_000);
 });

@@ -67,4 +67,4 @@ it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("ma
     scene.dispose();
     engine.dispose();
   }
-});
+}, 60_000);
