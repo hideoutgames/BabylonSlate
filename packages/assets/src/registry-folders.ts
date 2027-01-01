@@ -222,7 +222,8 @@ async function moveFolderAcrossRoots(host: RegistryHost, source: ContentRoot, ta
     if (header.guid !== asset.header.guid) {
       throw new SourceRevisionChangedError(`"${asset.header.name}" changed on disk before it could be moved. Try the move again.`);
     }
-    headers.set(asset.path, header);
+    // Indexed at once with the names its members show; the source is read again after the move.
+    headers.set(asset.path, codeHeaderWithSourceReferences(header, null));
   }
   const relocate = (path: string) => isWithinFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path;
   // Unsaved assets stay unsaved when the target root holds pending writes; otherwise the copy writes them.
