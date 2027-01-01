@@ -72,15 +72,19 @@ const received = new WeakSet<object>();
 /**
  * `value` for a body of Execute Script, which may change what it receives: each default that every use of an unconnected
  * input shares (`poolFrozenConstant` in packages/scripting freezes those), the value itself or one in it, gives way to a
- * copy of its own. Everything else is the value the graph holds.
+ * copy of its own. Everything else is the value the graph holds. `stored`, asked only then, is the variable `value` comes
+ * from: it holds the copy from now on, so what the script changes in it is the variable's, as in any other value of it.
  *
  * A value is looked through once and known by identity from then on: the script holds it too now, so a graph's node that
  * changes the variable puts a changed copy there. What Code holds has no such default in it, since nodes put copies there.
  */
-export function scriptValue(value: unknown): unknown {
+export function scriptValue(value: unknown, stored?: () => { set(value: unknown): void } | null): unknown {
   if (!isCopied(value)) return value;
   unique.delete(value);
-  return codeHolds && held.has(value) ? value : withoutDefaults(value);
+  if (codeHolds && held.has(value)) return value;
+  const own = withoutDefaults(value);
+  if (own !== value) stored?.()?.set(own);
+  return own;
 }
 
 function withoutDefaults(value: unknown): unknown {

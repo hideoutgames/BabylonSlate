@@ -73,8 +73,8 @@ describe("a default a script receives", () => {
           expect(game.held(), event).toBe(DEFAULTS);
           game.run("Writer", event);
           expect(game.problems, event).toEqual([]);
-          // By name, what the script changes is the variable's; a pin's default is the script's alone.
-          if (event === "By_Name") expect(game.held()).toBe(CHANGED);
+          // What the script changes is the variable's, whichever way it got it and however deep the default was.
+          expect(game.held(), event).toBe(CHANGED);
           game.run("Giver", "Fill");
           expect(game.held(), `${event}, set again`).toBe(DEFAULTS);
         }

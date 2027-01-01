@@ -339,6 +339,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       return result;
     });
   };
+  /** Whether a script's copy of a shared default goes into what is kept under `key`: a Class variable, no property of the engine. */
+  const storedCopies = (key: string): boolean => classVariableNameOf(key) !== null;
   /** Spawns with `values` by variable names; names a Class only has to prove once it is loaded are checked after the spawn. */
   const spawnedByName = <T>(classId: string, values: Readonly<Record<string, unknown>> | undefined, spawn: (byKey?: Record<string, unknown>) => T | Promise<T>): T | Promise<T> => {
     if (!values) return spawn();
@@ -824,10 +826,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         getVariable(name) {
           const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
           if (key === null) return undefined;
-          const held = this.$getVariable(key), own = scriptValue(held);
-          // The variable holds the copy from now on, so what the script changes in it is the variable's.
-          if (own !== held && classVariableNameOf(key) !== null) this.$setVariable(key, own);
-          return own;
+          return scriptValue(this.$getVariable(key), () => storedCopies(key) ? { set: (own) => { this.$setVariable(key, own); } } : null);
         },
         setVariable(name, value) {
           const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
@@ -836,9 +835,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         getVariableFrom(object, name) {
           const key = object ? host.variableKeyNamed(object, name) : null;
           if (!object || key === null) return undefined;
-          const held = this.$getVariableFrom(object, key), own = scriptValue(held);
-          if (own !== held && classVariableNameOf(key) !== null) object.setVariable(key, own);
-          return own;
+          return scriptValue(this.$getVariableFrom(object, key), () => storedCopies(key) ? { set: (own) => { object.setVariable(key, own); } } : null);
         },
         setVariableOn(object, name, value) {
           const key = object ? host.variableKeyNamed(object, name) : null;

@@ -33,7 +33,8 @@ died = newHealth <= 0;
 - Outputs start at their type's default value, such as 0, false or an empty string, and keep whatever you assign.
 - An early `return` ends the body; outputs keep the values assigned so far.
 - Arrays arrive as JavaScript arrays and Maps as JavaScript `Map` objects. Objects keep their identity, so you can pass them on to other pins.
-- A default value is yours to change: an array, a Map, a vector or a Structure that comes from an input with nothing connected, here or in the graph that made it, is a copy of your own, and the next use starts with the default again.
+- What you change in an array, a Map, a vector or a Structure that comes from a variable changes the variable, also while it still holds its default. A variable a [Code](code.md) class declares can give a copy instead: set it to keep a change.
+- The default of an input with nothing connected is a copy of your own. The next run starts with the default again.
 - The body runs in strict mode. Assign outputs directly. Declaring an output, an input or `ctx` again in the body's own scope, with `let`, `const`, `var`, `function` or `class`, hides it: the output keeps its default value, or the body no longer sees the input or `ctx`. This is an error, shown in **Compiler Results** with the name, and the graph doesn't compile until you fix it. A declaration inside a block or an inner function is fine, except `var`, which belongs to the whole body.
 - The body runs straight through: **Out** continues as soon as it finishes, so `await` is not available.
 
