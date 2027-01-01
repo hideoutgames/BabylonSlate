@@ -2,7 +2,7 @@
 
 **Not for merging.** This file only reports. The real commits are listed below.
 
-**State: finished.** All points of the review, the owner's five answers and the Move To pages are done. One new question for the owner is at the end.
+**State: finished, with the fix round of the independent review.** All points of the review, the owner's five answers and the Move To pages are done. One new question for the owner is at the end.
 
 Branch: `agent/gameplay-decisions-s12b`, cut from `aa82279f76`. `origin/main` (`c324aa54f6`) is merged in at `ea6d3c9ccd`, with one conflict, in `.agents/reference/architecture/physics.md`, where both sides had added to neighboring paragraphs; both are kept. All final checks ran after that merge. The earlier gameplay branch is untouched.
 
@@ -29,7 +29,7 @@ Skills used: writing-tests, babylonjs, wait-efficiently.
 
 The tests that point 9 asks for are in `kinematic-moves.test.ts`: motion type changed after a move, a write between shared steps to a lift with children, a trigger under a moved body at 20 and 30 frames a second, a jump past the limit in 3D and 2D, a crate asleep on a lift, a character's height on a lift, and a pause. The random test in `physics-deferred-placement.test.ts` compares every overlap event again.
 
-Cost: looking ahead takes about 4 microseconds for each moved body and step in 3D. With 500 moved bodies a step went from 1.8 to 3.6 ms. In 2D nothing was measurable.
+Cost: see [Fix round](#fix-round), which brought it down and corrects what stood here.
 
 ## B. The five other points
 
@@ -65,6 +65,70 @@ With several capsule Colliders and none in the pin, Move Character uses the fixe
 - Without a NavMesh, Move to does not do nothing, as the Navigation page said: On Finished runs with Failed.
 
 The rest of the pages holds, the resting places before and after the destination included.
+
+## Fix round
+
+The points of the independent review. I ran each one before changing anything, and every one of them held, S4 as well.
+
+| Commit | Point | What happens now | What its tests showed before |
+| --- | --- | --- | --- |
+| `52d7cef3c6` | B1, blocking | In 2D only what the physics engine holds counts for the speed limit: x, y and the angle in the plane. The carry and push tests run with a Z-Order of 1000 and 10, turned by 180 degrees, and both | 14 of 20 cases failed: the body had no speed, the crate stayed 58 units behind, the door went 123 units into the crate |
+| `57b4e9f92e` | B2, blocking | Between the steps of a slow frame the actor keeps its Z-Order and its yaw | A write between two steps left it at a depth of -3.3 instead of -10, and facing the other way |
+| `cf253782cf` | S1 | A write between two steps replaces only the axis, or the turn, that it changes. The rest of the way goes on. The test asserts the speed at 20, 60 and 144 frames a second | 1 m a second instead of 3 at 20 frames a second |
+| `162e2480c2` | S3 | A moved body looks ahead only for a character that walks and can meet it in this step. A Movement that is off, or whose actor a ragdoll holds, counts for nothing | 10 cases failed: every moved body looked ahead |
+| `6761af8950` | S2 | Places, origins, shares and lists are kept and used again. A test with `allocatedBytesPerCall` compares a near with a far character, and three shared steps with three frames | A near character added 555 bytes for each body and step, now 2. Three shared steps took 10.4 KB, now 5.2 |
+| `dc8ffbfa66` | S4 | It did overshoot. A body that On Landed moves stops where it was moved to | 2 of 5 cases in 3D went 2 m instead of 1, and 3 instead of 1.5 |
+| `a4466c5b0d` | S5 | Coyote Time and the ground are lost only when the location changed by more than 0.1 units | 6 cases failed: no jump over the edge at all |
+| `7c33249972` | S6 | Such a sound waits for the collection at the end of the frame that changes the Scene, which decides whether the object itself stays. The table on the page and the test are corrected | The sounds of the objects the Game Instance holds stopped |
+| `3baa7186ab` | S7 | Both pages. A test holds what Event Physics Tick reads | Page only |
+| `07d42d3561` | Note | A body that turns Dynamic in the step that turns it falls in that step | It was put back once after the step |
+| `77b84d676f` | Note | The capsules of an actor are looked for once, until one of its components changes | 10 times for 5 moves |
+| `71a6ed3873` | Found by the experiment | See below | 8 of 24 cases failed: the crate stayed up to 297 units behind in 4 seconds |
+| `af0c9f2e81` | Found by the experiment | See below | Page only |
+
+Two small follow-ups: `ff9ab79ef6` (I had pushed `162e2480c2` before I saw that three tests of Movement needed one more stand-in function) and `cfae322967`.
+
+### The experiments
+
+- **A stack or a joint on a lift.** Stacks of 1, 5 and 8 crates and fixed, hinge and distance joints do the same with and without a character near, up and down and sideways. But **one real fault showed**: in 3D a lift that moves sideways did not carry a crate while a character was near, and neither while any script made a trace each tick, which is far more common. Havok finds a moved body in its queries only after the body left its world and came back, and that drops the contacts and with them the grip. Now a stand-in body of the same shape is put there for the queries, and the lift itself keeps its contacts. A Teleport still takes the lift out and in.
+- **A character on a fast lift.** Going up it stays on at up to 60 m a second. At 80 the lift passes through it. Going down it stays on up to its Ground Snap Distance in each physics step, which is 600 units a second by default, and then falls after the lift. Unreal Engine keeps it on at any speed. The page now names the limit.
+
+### Cost
+
+Time of one physics step with 500 moved platforms, middle value of 300 steps:
+
+| | 3D before | 3D now | 2D before | 2D now |
+| --- | --- | --- | --- | --- |
+| No character | 1.75 ms | 1.66 ms | 1.70 ms | 1.60 ms |
+| One idle character far away | 3.80 ms | 1.72 ms | 2.25 ms | 1.72 ms |
+| One idle character near | 3.93 ms | 1.81 ms | 2.27 ms | 2.3 ms |
+| All 500 within reach of a character | 3.9 ms | 3.0 ms | 2.3 ms | 2.3 ms |
+
+My earlier sentence that nothing was measurable in 2D was wrong. What is left in 2D comes from the one pass over the world that Rapier needs before its queries.
+
+Memory for each body and frame, engine included, in 3D (one step; one step with a character near; three steps with one): 1.7, 3.3 and 12.7 KB before, 1.5, 2.2 and 5.9 KB now. `main` takes 1.2 KB for one step and 2.9 for three.
+
+### What I saw and did not change
+
+- **Set Physics Linear Velocity or Add Impulse in the same Movement event as Set Motion Type** is lost in 3D, when the body was moved in that step. Havok holds on to a target until its next step, whatever one does short of making the body anew.
+- **At frame rates above the Physics Rate** the steps get two and three frames of movement in turn, so a lift moved in Event Tick changes its speed from step to step. At 144 frames a second a crate on a lift that moves sideways slips by 8 units in 3D and 39 in 2D within four seconds. Giving each step the place the lift had at the step's own time would end that. I did not build it.
+- A parented body that a script moves in a slow frame still makes a few objects, to work out its place under its parent.
+
+### Merging
+
+The branch is not merged with the new `main` (39 commits since the last merge), because the round did not ask for it. **A trial merge with `main` has conflicts** in `audio.md` of the architecture reference, `docs/ai/behaviour-trees.md`, `docs/scripting/class/teleport.md`, `docs/scripting/events.md`, `e2e/save-stream-change-scene.spec.ts`, `havok-backend.ts`, `audio-service.ts` and its test, `movement-native-walk.test.ts`, `runtime-host-physics.ts` and `script-physics-members.test.ts`. With the animation branch the conflicts are `docs/scripting/class/move-to.md` and `docs/scripting/save-games.md`. I can do the merge when you say so.
+
+### Checks on `cfae322967`
+
+| Check | Result |
+| --- | --- |
+| All runtime test files, by path | 274 files, 3843 passed, 31 skipped |
+| All of physics, object model, scripting nodes, input, navigation and core, docs, the three fixed ones | 298 files, 4508 passed, 8 skipped |
+| `pnpm test:tooling` | 315 passed |
+| Browser: change of Scene with sounds, navigation, slopes (2), physics timings, ragdoll, Portals (3) | 9 of 9 |
+| Types: physics, object model, runtime, core, the player, the editor (4 projects); eslint; hygiene of files, commits and range; chunk cycles | Passed |
+
+The slowest new test is the one of the allocations with 1.8 s here. It has a limit of 60 s. The others take 5 to 110 ms. Skills used: `writing-tests`, `babylonjs`, `wait-efficiently`.
 
 ## Checks
 
