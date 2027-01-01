@@ -99,6 +99,9 @@ export interface PassEnding {
 }
 const endings = new WeakMap<object, PassEnding>();
 
+/** What the next pass that draws `list` draws last, when it is armed. */
+export const passEnding = (list: object): PassEnding | undefined => { const ending = endings.get(list); return ending?.armed ? ending : undefined; };
+
 /** Ends the next pass that draws `list` (a rendering group's alpha-tested `SmartArray`, never an empty one) with `ending`. */
 export function endSortedPass(list: object, ending: PassEnding): void {
   if (endings.get(list) === ending) return;

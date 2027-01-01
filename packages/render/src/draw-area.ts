@@ -13,7 +13,7 @@ export interface TargetArea {
  * a seamless view's), and inside that of a see-through Sprite's cut (`covered-draws.ts`). A single draw's own clip (a
  * container's, `overlay-layout-render.ts`) lies inside it and gives it back.
  */
-const areas = new WeakMap<AbstractEngine, TargetArea>();
+const areas = new WeakMap<AbstractEngine, TargetArea | null>();
 
 export function drawAreaOf(engine: AbstractEngine): TargetArea | null {
   return areas.get(engine) ?? null;
@@ -21,8 +21,7 @@ export function drawAreaOf(engine: AbstractEngine): TargetArea | null {
 
 /** Keeps the next draws to `area`, which its owner leaves as it is meanwhile; null for the whole target. */
 export function setDrawArea(engine: AbstractEngine, area: TargetArea | null): void {
-  if (area) areas.set(engine, area);
-  else areas.delete(engine);
+  areas.set(engine, area);
   endDrawClip(engine);
 }
 

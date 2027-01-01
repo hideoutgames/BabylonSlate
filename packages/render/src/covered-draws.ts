@@ -72,7 +72,8 @@ class GroupEnding implements PassEnding {
   /** The cut each is clipped to, -1 for none. */
   private readonly cuts: number[] = [];
   private count = 0;
-  private readonly run: SubMesh[] = [];
+  /** What the next call of a batcher draws; holds no submesh between them. */
+  private readonly run: (SubMesh | null)[] = [];
   private readonly area: TargetArea = { x: 0, y: 0, width: 0, height: 0 };
   private readonly owner: CoveredDraws;
   /** The plan these are of: its cuts, and which of the queue's entries draw here instead. */
@@ -119,22 +120,22 @@ class GroupEnding implements PassEnding {
         const drawOne = blends ? blended.drawOne : renderOpaque;
         // A blended draw leaves its blending on, and with it no depth written.
         if (!blends) engine.setAlphaMode(Constants.ALPHA_DISABLE);
-        run.length = 0;
+        let runs = 0;
         const outer = drawAreaOf(engine), shown = cut < 0 || this.pixelsOf(cut, outer);
         if (cut >= 0 && shown) setDrawArea(engine, this.area);
         for (let index = from; shown && index < to; index += 1) {
           const subMesh = this.subMeshes[index]!;
           if (isRetiredQueueEntry(subMesh)) continue;
-          if (batcher) run.push(subMesh);
+          if (batcher) run[runs++] = subMesh;
           else drawOne(subMesh);
         }
-        if (run.length > 0) batcher!.draw(run, run.length, blends, drawOne);
+        if (runs > 0) batcher!.draw(run as SubMesh[], runs, blends, drawOne);
+        for (let index = 0; index < runs; index += 1) run[index] = null;
         if (cut >= 0 && shown) setDrawArea(engine, outer);
       }
       from = to;
     }
     engine.setAlphaMode(Constants.ALPHA_DISABLE);
-    run.length = 0;
     this.end();
   }
 

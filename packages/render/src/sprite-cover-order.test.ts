@@ -4,11 +4,13 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import type { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type SpritePayload } from "@haptic/assets";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
+import { passEnding, setSceneDrawBatcher } from "./draw-batching";
 import { createSeededRng, DEFAULT_SORTING_LAYERS, type OverlayLayoutEntry } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -524,10 +526,10 @@ describe("the draws of batched Sprites with a see-through one among them", () =>
 
 describe("what the plan costs", () => {
   /** `opaque` Sprites in rows over the view, each overlapping its neighbours, and `glass` see-through ones under them. */
-  function field(opaque: number, glass: number, x = 0) {
+  function field(opaque: number, glass: number, x = 0, images = 1) {
     const game = world(true, []), batcher = worldSpriteBatcher(game.scene), columns = 100;
-    const texture = new RawTexture(new Uint8Array(4).fill(255), 1, 1, 5, game.scene);
-    texture.isReady = () => true;
+    const textures = Array.from({ length: images }, () => new RawTexture(new Uint8Array(4).fill(255), 1, 1, 5, game.scene));
+    for (const texture of textures) texture.isReady = () => true;
     const add = (index: number, count: number, alpha: number, order: number) => {
       const root = new Mesh(`${alpha < 1 ? "glass" : "solid"}-${index}`, game.scene), rows = Math.ceil(count / columns);
       root.position.set((index % columns) * (1600 / columns) - 790 + (alpha < 1 ? x : 0), Math.floor(index / columns) * (900 / rows) - 440, 0);
@@ -535,13 +537,13 @@ describe("what the plan costs", () => {
       root.alphaIndex = order; root.renderingGroupId = RENDERING_GROUP.world;
       const handle = batcher.attach(root, { width: 1, height: 1, pivotX: 0.5, pivotY: 0.5, shadingMode: "unlit" } as never);
       const layer = handle.primary as unknown as { texture: unknown };
-      layer.texture = texture;
+      layer.texture = textures[index % images];
       if (alpha < 1) handle.setLook({ tint: [1, 1, 1, alpha], flipX: false, flipY: false });
       return root;
     };
     const roots = [...Array.from({ length: opaque }, (_, index) => add(index, opaque, 1, 1)), ...Array.from({ length: glass }, (_, index) => add(index * Math.floor(100 / Math.max(1, glass / 1)) || index, glass, 0.5, 0))];
-    /** A frame's part of it: what the frame prepares, and the plan its pass asks for. */
-    const frame = () => { batcher.flush(); return sceneCoverPlanner(game.scene)!(game.camera) as unknown as { compared: number; drawCount: number }; };
+    /** A frame's part of it: what the frame prepares, and the plan its pass asks for. Without a new render id no Sprite moves. */
+    const frame = () => { game.scene.incrementRenderId(); batcher.flush(); return sceneCoverPlanner(game.scene)!(game.camera) as unknown as { compared: number; drawCount: number }; };
     return { ...game, batcher, roots, frame, plan: frame() };
   }
 
@@ -558,6 +560,63 @@ describe("what the plan costs", () => {
     expect(many.plan.compared).toBeLessThan(15_000);
   });
 
+  /**
+   * The part of a frame that its pass does: what its lists held is put back, arranged and drawn, each draw a call that
+   * does nothing. `batches`: the Scene hands its lists to a batcher, as a Scene Layer does.
+   */
+  async function passOf(batching: boolean, batches: boolean, visuals: Visual[]) {
+    const game = world(batching, visuals), { scene, camera } = game;
+    const system = new ParticleSystem("snow", 4, scene);
+    system.emitter = new Vector3(0, 0, 10); system.renderingGroupId = RENDERING_GROUP.world; system.isReady = () => true; system.render = () => 0;
+    system.start();
+    await game.draws();
+    const { objectRenderer: renderer } = (game.graph as unknown as { objects: FrameGraphObjectRendererTask }).objects;
+    const { _renderingGroups: groups } = (renderer as unknown as { _renderingManager: { _renderingGroups: Array<Record<string, { data: unknown[]; length: number }> | undefined> } })._renderingManager;
+    const held: Array<{ list: { data: unknown[]; length: number }; was: unknown[] }> = [], cutouts: object[] = [];
+    const arrange = renderer.onBeforeRenderingManagerRenderObservable.observers.find(({ callback }) => callback.name === "arrange")!.callback as () => void;
+    renderer.onBeforeRenderingManagerRenderObservable.add(() => {
+      held.length = cutouts.length = 0;
+      for (const group of groups) if (group) for (const key of ["_alphaTestSubMeshes", "_transparentSubMeshes", "_particleSystems"]) {
+        const list = group[key]!;
+        held.push({ list, was: list.data.slice(0, list.length) });
+        if (key === "_alphaTestSubMeshes") cutouts.push(list);
+      }
+    }, undefined, true);
+    game.now();
+    const drawn: unknown[] = [], note = { on: true };
+    const render = SubMesh.prototype.render;
+    SubMesh.prototype.render = function () { if (note.on) drawn.push(this); return this; };
+    if (batches) setSceneDrawBatcher(scene, { draw(list: readonly SubMesh[], count: number) { if (note.on) for (let index = 0; index < count; index += 1) drawn.push(list[index]); }, dispose() {} } as never);
+    scene.activeCamera = camera;
+    const pass = () => {
+      for (let index = 0; index < held.length; index += 1) {
+        const { list, was } = held[index]!;
+        for (let at = 0; at < was.length; at += 1) list.data[at] = was[at];
+        list.length = was.length;
+      }
+      arrange();
+      for (let index = 0; index < cutouts.length; index += 1) {
+        const ending = passEnding(cutouts[index]!);
+        if (!ending) continue;
+        ending.take(cutouts[index] as never);
+        ending.draw();
+      }
+    };
+    pass();
+    note.on = false;
+    return { ...game, pass, drawn, end: () => { SubMesh.prototype.render = render; setSceneDrawBatcher(scene, null); } };
+  }
+
+  it.each([["a world's batched Sprites", true, false], ["Sprites each a quad of its own", false, false], ["a Scene Layer's", false, true]])("allocates nothing as the pass draws them either: %s", async (_name, batching, batches) => {
+    const pile = Array.from({ length: 24 }, (_, index): Visual => ({ name: `s${index}`, image: index % 2 ? "a" : "b", x: (index % 6) * 70 - 180, y: Math.floor(index / 6) * 70 - 100, order: index % 3, ...(index % 4 ? {} : { alpha: 0.5 }) }));
+    const game = await passOf(batching, batches, [...pile, { name: "fog", x: 500, alpha: 0.5 }]);
+    try {
+      // What is covered, what covers it once more, and what lies behind.
+      expect(game.drawn.length).toBeGreaterThan(12);
+      expect(allocatedBytesPerCall(game.pass)).toBeLessThan(8);
+    } finally { game.end(); }
+  }, 60_000);
+
   it("allocates nothing in a frame, covered or not, still or moving", () => {
     const still = field(500, 0);
     expect(allocatedBytesPerCall(still.frame)).toBeLessThan(8);
@@ -567,6 +626,25 @@ describe("what the plan costs", () => {
     expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
     let step = 0;
     const moving = game.roots.at(-1)!;
-    expect(allocatedBytesPerCall(() => { step += 1; moving.position.x = (step % 40) * 10 - 200; game.frame(); })).toBeLessThan(64);
+    const move = () => { step += 1; moving.position.x = (step % 40) * 10 - 200; return game.frame(); };
+    expect(new Set([move().compared, move().compared, move().compared]).size).toBeGreaterThan(1);
+    /** What a frame allocates more than its flush alone, which writes the rows of what moved. */
+    const added = (each: () => void, { batcher, scene, camera }: ReturnType<typeof field>, calls?: number) => {
+      const planner = sceneCoverPlanner(scene)!, flush = allocatedBytesPerCall(() => { each(); scene.incrementRenderId(); batcher.flush(); }, calls);
+      return allocatedBytesPerCall(() => { each(); scene.incrementRenderId(); batcher.flush(); planner(camera); }, calls) - flush;
+    };
+    expect(added(() => { step += 1; moving.position.x = (step % 40) * 10 - 200; }, game)).toBeLessThan(8);
+    dispose!();
+    // Of two images by turns, a column apart: as the crowd moves by one, each draw over what fades changes its image.
+    const turns = field(200, 20, 0, 2);
+    const crowd = () => { step += 1; for (let index = 0; index < 200; index += 1) turns.roots[index]!.position.x += step % 2 ? 16 : -16; };
+    const shift = () => { crowd(); turns.frame(); };
+    const images = () => (turns.batcher as unknown as { copies: Array<{ texture: { uniqueId: number } }> }).copies.map(({ texture }) => texture.uniqueId).join();
+    shift(); shift();
+    const before = images();
+    shift();
+    expect(images()).not.toBe(before);
+    // Some eighty draws change their image, and one comes or goes.
+    expect(added(crowd, turns, 500)).toBeLessThan(1_500);
   }, 60_000);
 });

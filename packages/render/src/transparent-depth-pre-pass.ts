@@ -13,6 +13,7 @@ import { drawsInOverlayPaintOrder, overlaySortKey, quantizeOverlayDepth } from "
 import { isMeshFrameReady } from "./scene-perf";
 import { compareMeshDrawIdentity } from "./sprite-batch-handle";
 import { isSorted2DVisual, planeDepth } from "./sprite-cover-order";
+import { sortStable } from "./stable-sort";
 import { waterDebugOff } from "./water-debug";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
@@ -54,6 +55,7 @@ export class TransparentDepthPrePass {
   private readonly scene: Scene;
   /** Per frame: the transparent submeshes in draw order, cleared after drawing. */
   private readonly sorted: (SubMesh | null)[] = [];
+  private readonly room: (SubMesh | null)[] = [];
   private disposed = false;
   /** Whether the group drawing now draws pre-passes (its `disableDepthPrePass` is off). */
   private prePass = true;
@@ -158,11 +160,15 @@ export class TransparentDepthPrePass {
   /** Sorts `list`'s live entries in place as `renderTransparent` draws them. */
   sort(list: SmartArray<SubMesh>, group: RenderingGroup | undefined): void {
     const camera = this.scene.activeCamera, eye = camera ? camera.globalPosition : Vector3.ZeroReadOnly;
-    const live = list.data.slice(0, list.length).filter((subMesh) => !isRetiredQueueEntry(subMesh));
-    for (const subMesh of live) setTransparentBlendKeys(subMesh, camera, eye);
-    live.sort(blendedCompare(group));
-    for (let index = 0; index < live.length; index += 1) list.data[index] = live[index]!;
-    list.length = live.length;
+    let live = 0;
+    for (let index = 0; index < list.length; index += 1) {
+      const subMesh = list.data[index]!;
+      if (isRetiredQueueEntry(subMesh)) continue;
+      setTransparentBlendKeys(subMesh, camera, eye);
+      list.data[live++] = subMesh;
+    }
+    list.length = live;
+    sortStable(list.data, live, blendedCompare(group), this.room);
   }
 
   private drawSorted(list: object, data: readonly SubMesh[], queued: number, group: RenderingGroup | undefined): void {

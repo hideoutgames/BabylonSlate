@@ -53,7 +53,7 @@ import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
 import { isSorted2DVisual, setSceneCoverPlanner, SpriteCoverPlan, type CoverVisual, type DrawnCoverPlan } from "./sprite-cover-order";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
-import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
+import { UNLIT_TEXEL_WHOLE, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
 export { batchedSpriteOf, isBatchedSpriteRoot, worldSpriteBounds };
 export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
@@ -181,6 +181,8 @@ interface SpriteBatch {
   anchorX: number;
   anchorY: number;
   anchorZ: number;
+  /** What its mesh draws with: one object, whose texture changes. */
+  readonly binding: UnlitBinding;
   boundTexture: BaseTexture | null;
   boundLighting: Lighting | -1;
   boundBlend: boolean | null;
@@ -246,6 +248,8 @@ const scratchMatrix = new Matrix();
 /** One instance's row per stride, for single-instance uploads that allocate nothing. */
 const scratchRows: Record<number, Float32Array> = { 16: new Float32Array(16), 4: new Float32Array(4) };
 const NO_SPLITTERS: AbstractMesh[] = [];
+/** The change of a batch's `binding`; null between changes. */
+const boundTexture: { texture: BaseTexture | null } = { texture: null };
 
 function keepsUvs(texture: BaseTexture): boolean {
   const matrix = texture.getTextureMatrix();
@@ -354,10 +358,13 @@ function blends(mesh: AbstractMesh): boolean {
 export class WorldSpriteBatcher {
   readonly scene: Scene;
   private readonly handles: Handle[] = [];
-  private readonly queuedHandles: Handle[] = [];
+  /** What waits for the next flush or upload: the first `count` of each, so that a frame that empties it keeps its room. */
+  private readonly queuedHandles: (Handle | null)[] = [];
+  private queuedHandleCount = 0;
   private readonly buckets = new Map<number, Map<number, CutoutBucket>>();
   private readonly dirtyBuckets: CutoutBucket[] = [];
-  private readonly queuedBatches: SpriteBatch[] = [];
+  private readonly queuedBatches: (SpriteBatch | null)[] = [];
+  private queuedBatchCount = 0;
   private readonly freeNormal: SpriteBatch[] = [];
   private readonly freeMirrored: SpriteBatch[] = [];
   /** See-through layers, each in a batch of its own. */
@@ -782,8 +789,8 @@ export class WorldSpriteBatcher {
     this.placeAll = false;
 
     const queued = this.queuedHandles;
-    this.spritesChanged ||= queued.length > 0;
-    for (let index = 0; index < queued.length; index += 1) {
+    this.spritesChanged ||= this.queuedHandleCount > 0;
+    for (let index = 0; index < this.queuedHandleCount; index += 1) {
       const handle = queued[index]!;
       if (handle.disposed || !handle.placementDirty) continue;
       handle.placementDirty = false;
@@ -805,14 +812,15 @@ export class WorldSpriteBatcher {
     for (let index = 0; index < dirtyBuckets.length; index += 1) this.partition(dirtyBuckets[index]!);
     dirtyBuckets.length = 0;
 
-    for (let index = 0; index < queued.length; index += 1) {
+    for (let index = 0; index < this.queuedHandleCount; index += 1) {
       const handle = queued[index]!;
+      queued[index] = null;
       handle.queued = false;
       if (handle.disposed) continue;
       this.writePending(handle.primary as Layer);
       this.writePending(handle.secondary as Layer);
     }
-    queued.length = 0;
+    this.queuedHandleCount = 0;
 
     this.uploadQueued();
     // Every row and box is this frame's now, and every bucket in order, for the pass that plans by them.
@@ -823,8 +831,11 @@ export class WorldSpriteBatcher {
 
   private uploadQueued(): void {
     const batches = this.queuedBatches;
-    for (let index = 0; index < batches.length; index += 1) this.upload(batches[index]!);
-    batches.length = 0;
+    for (let index = 0; index < this.queuedBatchCount; index += 1) {
+      this.upload(batches[index]!);
+      batches[index] = null;
+    }
+    this.queuedBatchCount = 0;
   }
 
   /**
@@ -892,7 +903,7 @@ export class WorldSpriteBatcher {
     handle.placementDirty = true;
     if (!handle.queued) {
       handle.queued = true;
-      this.queuedHandles.push(handle);
+      this.queuedHandles[this.queuedHandleCount++] = handle;
     }
   }
 
@@ -903,7 +914,7 @@ export class WorldSpriteBatcher {
     const handle = layer.owner;
     if (!handle.queued) {
       handle.queued = true;
-      this.queuedHandles.push(handle);
+      this.queuedHandles[this.queuedHandleCount++] = handle;
     }
   }
 
@@ -1360,6 +1371,7 @@ export class WorldSpriteBatcher {
       anchorX: 0,
       anchorY: 0,
       anchorZ: 0,
+      binding: { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true },
       boundTexture: null,
       boundLighting: -1,
       boundBlend: null,
@@ -1381,15 +1393,11 @@ export class WorldSpriteBatcher {
     const visibility = batch.blend ? 0.5 : 1;
     if (mesh.visibility !== visibility) mesh.visibility = visibility;
     if (batch.boundTexture !== batch.texture || batch.boundLighting !== batch.lighting || batch.boundBlend !== batch.blend) {
-      const binding: UnlitBinding = {
-        texture: batch.texture,
-        color: [1, 1, 1],
-        alpha: 1,
-        cutoff: 0.4,
-        blend: false,
-        textureAlpha: true,
-      };
-      setUnlitMaterial(mesh, materialKeyFor(batch.lighting), binding);
+      if (batch.boundLighting !== batch.lighting) setUnlitMaterial(mesh, materialKeyFor(batch.lighting), batch.binding);
+      // Noted as a change of what the mesh draws, whatever it was.
+      boundTexture.texture = batch.texture;
+      updateUnlitBinding(batch.binding, boundTexture);
+      boundTexture.texture = null;
       batch.boundTexture = batch.texture;
       batch.boundLighting = batch.lighting;
       batch.boundBlend = batch.blend;
@@ -1412,7 +1420,7 @@ export class WorldSpriteBatcher {
     batch.mesh.isVisible = false;
     // A pooled batch holds no texture: its members' leases are gone, and the shared unlit Material's active textures
     // (what a scene load waits on) would otherwise keep naming a Texture its cache may dispose. Reuse rebinds.
-    if (batch.boundTexture) updateUnlitBinding(unlitBinding(batch.mesh), { texture: null });
+    if (batch.boundTexture) updateUnlitBinding(batch.binding, boundTexture);
     batch.texture = null;
     batch.boundTexture = null;
     batch.boundLighting = -1;
@@ -1423,7 +1431,7 @@ export class WorldSpriteBatcher {
   private queueBatch(batch: SpriteBatch): void {
     if (batch.queued) return;
     batch.queued = true;
-    this.queuedBatches.push(batch);
+    this.queuedBatches[this.queuedBatchCount++] = batch;
   }
 
   private writePending(layer: Layer): void {
@@ -1542,7 +1550,10 @@ export class WorldSpriteBatcher {
         if (lo > hi) continue;
         const stride = KIND_STRIDES[kind]!;
         const count = hi - lo + 1;
-        if (count === 1) {
+        if (batch.copy) {
+          // Whole, as it is small and its rows change together: a range of it would take a view each time.
+          mesh.thinInstancePartialBufferUpdate(KIND_NAMES[kind]!, batch.data[kind]!, 0);
+        } else if (count === 1) {
           // One row through a scratch copy: Babylon's ranged form allocates a view per upload.
           const row = scratchRows[stride]!;
           const source = batch.data[kind]!;
