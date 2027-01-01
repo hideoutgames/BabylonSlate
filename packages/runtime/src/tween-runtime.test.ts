@@ -143,6 +143,15 @@ describe("simulation-owned tweens", () => {
     expect(ended).toEqual([true]);
   });
 
+  // 0.1 + 0.2 - 0.3, a time left as a game computes it, is over as soon as it starts, by the tolerance.
+  it.each([-1, 0, 0.1 + 0.2 - 0.3])("writes B at once at a Duration of %d and is over in the next advance, not in the step that started it", (duration) => {
+    const runtime = new TweenRuntime(), values: unknown[] = [], ended: boolean[] = [];
+    void runtime.start({ ...floatRequest(values), duration }).then((completed) => ended.push(completed));
+    expect([values.at(-1), ended]).toEqual([10, []]);
+    runtime.advance(0);
+    expect(ended).toEqual([true]);
+  });
+
   it("cancels refused writes and rejects setter errors without poisoning other tweens", async () => {
     const runtime = new TweenRuntime(), values: unknown[] = [], request = floatRequest(values);
     const refused = runtime.start({ ...request, reference: { ...request.reference, set: () => false } });

@@ -195,7 +195,8 @@ export class TweenRuntime {
       if (finished) {
         const written = tween.reference.set(cloneTweenValue(tween.type, tween.b)) !== false;
         if (!this.active.has(tween)) return;
-        if (tween.duration > 0 && written) this.finish(tween, true);
+        // Not in the step that started it, however short it is: the graph that started it runs on there first.
+        if (delta > 0 && tween.duration > 0 && written) this.finish(tween, true);
         else if (written || tween.duration > 0) this.end(tween);
         else this.finish(tween, false);
       } else if (delta > 0) {
