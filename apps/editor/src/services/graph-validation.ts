@@ -73,7 +73,8 @@ import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "./grap
 import { withEngineClassGraphs } from "../lib/logic-graph-document";
 import { stampMemberReferences } from "./member-reference-stamp";
 import { missingSaveFieldMessage, missingSaveFieldName } from "../lib/save-game-field-nodes";
-import { CALL_PARENT_FUNCTION_NODE_ID,
+import {
+  CALL_PARENT_FUNCTION_NODE_ID,
   CREATE_OBJECT_NODE_ID,
   DATA_DEFINITION_PIN_ID,
   isGlobalEventNodeType,
