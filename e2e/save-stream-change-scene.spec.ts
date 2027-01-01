@@ -31,8 +31,8 @@ const script = (event: string, body: string, y = 0): Pick<SerializedGraph, "node
 /** Adds to the game's transcript, which the screen shows as one line. */
 const SAY = `const game = ctx.getGameInstance();
 const say = (text) => {
-  game.setVariable("Transcript", game.getVariable("Transcript") + text + "; ");
-  ctx.print(game.getVariable("Transcript"), "transcript", 300, { x: 1, y: 1, z: 1, w: 1 });
+  ctx.setVariableOn(game, "Transcript", ctx.getVariableFrom(game, "Transcript") + text + "; ");
+  ctx.print(ctx.getVariableFrom(game, "Transcript"), "transcript", 300, { x: 1, y: 1, z: 1, w: 1 });
 };
 const count = (classId) => ctx.getAllActorsOfClass(classId).length;
 const place = (actor) => ((at) => [at.x, at.y])(ctx.getActorWorldLocation(actor)).map(Math.round).join(" ");
@@ -47,12 +47,12 @@ const FLOW: SerializedGraph = {
   ...((parts) => ({ nodes: parts.flatMap((part) => part.nodes), edges: parts.flatMap((part) => part.edges) }))([
     script("flow.event.firstSceneLoaded", `${SAY}
 ctx.setGlobalVolume(0.5);
-ctx.setChannelVolume(game.getVariable("Songs"), 0.4);
-game.setVariable("Playing", ctx.playSound(game.getVariable("Music"), 1).Id);
+ctx.setChannelVolume(ctx.getVariableFrom(game, "Songs"), 0.4);
+ctx.setVariableOn(game, "Playing", ctx.playSound(ctx.getVariableFrom(game, "Music"), 1).Id);
 const loaded = await ctx.loadGame();
 if (loaded.ok) {
   say("found a save with " + ctx.getSaveData().coins + " coins, actors restored " + loaded.value.actorsRestored);
-  game.setVariable("Resuming", true);
+  ctx.setVariableOn(game, "Resuming", true);
   ctx.changeScene(loaded.value.savedScene);
   return;
 }
@@ -64,15 +64,15 @@ await ctx.loadSceneBlocking(door);
 say("streamed in " + count("Chair") + " at " + place(ctx.getActorOfClass("Chair")));
 await ctx.unloadSceneBlocking(door);
 say("streamed out " + count("Chair"));
-ctx.changeScene(game.getVariable("Cave"));
+ctx.changeScene(ctx.getVariableFrom(game, "Cave"));
 `),
     script("flow.event.sceneFinishLoading", `${SAY}
 const hero = ctx.getActorOfClass("Hero");
 if (!hero) return;
 const keeper = ctx.getActorOfClass("NightKeeper");
-say("in the Cave, keeper awake " + keeper.getVariable("Awake") + " with a " + keeper.getVariable("Lamp") + ", chairs " + count("Chair"));
-const show = (when) => say(when + ": hero at " + place(hero) + " health " + hero.getVariable("Health") + ", gems " + ctx.getAllActorsOfClass("Gem").map((gem) => gem.getVariable("Worth") + " at " + place(gem)).join(" and ") + ", coins " + ctx.getSaveData().coins);
-if (game.getVariable("Resuming")) {
+say("in the Cave, keeper awake " + ctx.getVariableFrom(keeper, "Awake") + " with a " + ctx.getVariableFrom(keeper, "Lamp") + ", chairs " + count("Chair"));
+const show = (when) => say(when + ": hero at " + place(hero) + " health " + ctx.getVariableFrom(hero, "Health") + ", gems " + ctx.getAllActorsOfClass("Gem").map((gem) => ctx.getVariableFrom(gem, "Worth") + " at " + place(gem)).join(" and ") + ", coins " + ctx.getSaveData().coins);
+if (ctx.getVariableFrom(game, "Resuming")) {
   const loaded = await ctx.loadGame();
   say("resumed " + outcome(loaded) + ", actors restored " + loaded.value?.actorsRestored);
   show("back");
@@ -81,12 +81,12 @@ if (game.getVariable("Resuming")) {
   return;
 }
 ctx.setActorLocation(hero, { x: 120, y: 40, z: 0 });
-hero.setVariable("Health", 35);
-ctx.spawnActor(game.getVariable("Gem"), { position: { x: 300, y: 0, z: 0 } }).setVariable("Worth", 9);
+ctx.setVariableOn(hero, "Health", 35);
+ctx.setVariableOn(ctx.spawnActor(ctx.getVariableFrom(game, "Gem"), { position: { x: 300, y: 0, z: 0 } }), "Worth", 9);
 ctx.getSaveData().coins = 7;
 say("saved " + outcome(await ctx.saveGame()));
 ctx.setActorLocation(hero, { x: -500, y: 0, z: 0 });
-hero.setVariable("Health", 1);
+ctx.setVariableOn(hero, "Health", 1);
 ctx.destroyActor(ctx.getActorOfClass("Gem"));
 ctx.getSaveData().coins = 0;
 say("loaded " + outcome(await ctx.loadGame()));
@@ -120,7 +120,7 @@ async function gameFiles() {
     ["Flow", "GameInstance", FLOW],
     ["Hero", "Actor", { nodes: [], edges: [], members: [variable("health", "Health", "int", 100)], components: [saved("health")] }],
     ["Gem", "Actor", { nodes: [], edges: [], members: [variable("worth", "Worth", "int", 1)], components: [saved("worth")] }],
-    ["Keeper", "Actor", { ...script("flow.event.beginPlay", `ctx.self.setVariable("Awake", true);`), members: [variable("awake", "Awake", "bool", false)] }],
+    ["Keeper", "Actor", { ...script("flow.event.beginPlay", `ctx.setVariable("Awake", true);`), members: [variable("awake", "Awake", "bool", false)] }],
     // Nothing but a variable: it runs its parent's event.
     ["NightKeeper", "Keeper", { nodes: [], edges: [], members: [variable("lamp", "Lamp", "string", "lantern")] }],
     ["Chair", "Actor", { nodes: [], edges: [] }],

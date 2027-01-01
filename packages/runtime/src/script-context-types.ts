@@ -152,9 +152,11 @@ export interface ScriptContext {
   /**
    * Create Object: a new object of a plain Object class, after its On Init
    * ran; null for any other class. It lives while a reference reaches it.
-   * `values` (its Expose on Spawn inputs, by variable name) are set before On Init.
+   * `values`, by the names of its variables, are set before On Init.
    */
   createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
+  /** Create Object's own call: its Expose on Spawn inputs by the variables' keys. */
+  $createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: a collection pass runs at the end of the current tick. */
   collectGarbage(): void;
   /**
@@ -163,7 +165,7 @@ export interface ScriptContext {
    */
   assertFailed(message: unknown, detail?: string): void;
   /** Assert Equal: reports a failure naming both values unless they are equal (`scriptValuesEqual`). */
-  assertEqual(actual: unknown, expected: unknown, message: unknown): void;
+  assertEqual(actual: unknown, expected: unknown, message: unknown, text?: (value: unknown) => unknown): void;
   print(
     message: string,
     key: string,
@@ -171,10 +173,24 @@ export interface ScriptContext {
     color: ScriptColor,
   ): void;
   drawDebug(payload: Record<string, unknown>): void;
+  /**
+   * For scripts people write: the variable of this object called `name`, as its Class, or a parent, declares it (an
+   * Animation Graph's own, in its graphs). A name that is no variable of the Class reads undefined and is reported
+   * once: the engine's own values, such as an actor's Visible, have functions of their own. Compiled graphs call
+   * `$getVariable`.
+   */
   getVariable(name: string): unknown;
-  /** `getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
-  keepVariable(name: string): unknown;
+  /** Sets the variable called `name`, as `getVariable` finds it; a name that is none stores nothing and is reported once. */
   setVariable(name: string, value: unknown): void;
+  /*
+   * What compiled graphs call. Each takes the key an object keeps the value under, a constant in the compiled code: a
+   * Class variable's (`classVariableKey`) or an engine property's own. No script calls them by hand: their names start
+   * with `$`, which also keeps them out of Code completion.
+   */
+  $getVariable(key: string): unknown;
+  /** `$getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
+  $keepVariable(key: string): unknown;
+  $setVariable(key: string, value: unknown): void;
   /**
    * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
    * (`ctx` is the call's own context) with `args`, and hands its result to the engine as `call.result` says.
@@ -185,16 +201,17 @@ export interface ScriptContext {
    * `tickInterval` seconds when above 0 (both read each step, so changes apply from the next one).
    */
   codeTick(ctx: ScriptContext): unknown;
+  /** A reference to `target`'s variable called `name` (`implicitSelf`: this object's), which `tweenValue` moves. Null, and reported once, for a name that is none. */
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
+  $variableReference(target: EngineObject | null | undefined, key: string, implicitSelf?: boolean): TweenReference | null;
   tweenValue(reference: TweenReference | null, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown): PromiseLike<boolean>;
   tweenProperty(target: unknown, property: string, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown, space?: unknown): PromiseLike<boolean>;
+  /** `getVariable` and `setVariable` on another object. */
+  getVariableFrom(target: EngineObject | null | undefined, name: string): unknown;
+  setVariableOn(target: EngineObject | null | undefined, name: string, value: unknown): void;
   /** `keeps` false: the reader only looks at the array, Map, vector or Structure, so it takes no ownership of it. */
-  getVariableFrom(target: EngineObject | null | undefined, name: string, keeps?: boolean): unknown;
-  setVariableOn(
-    target: EngineObject | null | undefined,
-    name: string,
-    value: unknown,
-  ): void;
+  $getVariableFrom(target: EngineObject | null | undefined, key: string, keeps?: boolean): unknown;
+  $setVariableOn(target: EngineObject | null | undefined, key: string, value: unknown): void;
   destroyActor(actor: EngineObject | null | undefined): void;
   /**
    * `teleport`, here and on the calls beside it: the actor's Kinematic body, and those of the actors attached to it, are
@@ -583,9 +600,12 @@ export interface ScriptContext {
   /** Remove Component: destroys the component and takes it off its actor; an object that is no component is reported. */
   removeComponent(component: unknown): void;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose on Spawn values. */
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it. `values`, by the names of its variables, are set before its Begin Play. */
   spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  /** The spawn nodes' own calls: their Expose on Spawn inputs by the variables' keys. */
+  $spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  $beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
   isA(instance: unknown, classId: string): boolean;
   getSceneLoadingProgress(): number;
@@ -1101,7 +1121,7 @@ export type LoadedScript = {
  * is a value set per call or a method reading the call from its context (`createScriptContextClass`).
  */
 export type HostContextKey =
-  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
+  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "$createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
   | "eventDelegate" | "bindDispatcher" | "unbindDispatcher" | "unbindAllDispatcher"
   | "setGlobalFloatParameter" | "setGlobalVector2Parameter" | "setGlobalVector3Parameter" | "setGlobalVector4Parameter" | "setGlobalColorParameter"
   | "getGlobalFloatParameter" | "getGlobalVector2Parameter" | "getGlobalVector3Parameter" | "getGlobalVector4Parameter" | "getGlobalColorParameter"

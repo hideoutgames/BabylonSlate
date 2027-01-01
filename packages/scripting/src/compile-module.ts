@@ -1,6 +1,6 @@
 import { declarableIdent, sourceUrlComment } from "@haptic/core";
 import type { GraphNode, LogicGraph } from "./ir";
-import { tagRuntimeSource } from "./tags";
+import { tagRuntimeSource, usesTagRuntime } from "./tags";
 import type {
   CompileAnchor,
   CompiledEntryPoint,
@@ -22,12 +22,14 @@ import { emitExecChain } from "./compile-exec-chain";
 export function modulePreamble(graph: LogicGraph, options: CompileOptions): string[] {
   const preamble = [sourceUrlComment(options.assetGuid)];
   // `var` stays valid when a document concatenates its graphs' modules.
-  if (options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true) {
-    preamble.push("var __dv = (t, node, pin, value) => (t === null ? value : t.read(node, pin, value));");
-    preamble.push("var __dw = (t, node, pin, value) => (t === null ? value : (t.write(node, pin, value), value));");
+  const traced = options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true;
+  if (traced) {
+    // `text` gives what the debugger shows for a value that holds tags (`tagTextFunction`).
+    preamble.push("var __dv = (t, node, pin, value, text) => (t === null ? value : (t.read(node, pin, text === undefined ? value : text(value)), value));");
+    preamble.push("var __dw = (t, node, pin, value, text) => (t === null ? value : (t.write(node, pin, text === undefined ? value : text(value)), value));");
     preamble.push("var __bv = (b, node, pin, value) => (b === null ? value : b.read(node, pin, value));");
   }
-  if (graph.nodes.some((node) => node.typeId.startsWith("tags."))) {
+  if (usesTagRuntime(graph, traced)) {
     preamble.push(...tagRuntimeSource(options.tagRegistry).split("\n"));
   }
   return preamble;

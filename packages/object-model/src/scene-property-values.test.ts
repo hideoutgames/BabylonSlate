@@ -8,7 +8,7 @@ import { World } from "./world";
 it("resolves cyclic scene references after identities exist without calling creation hooks", () => {
   const registry = new ClassRegistry();
   registry.register({ id: "MappedComponent", parentClassId: "ActorComponent", kind: "component", implementedInterfaces: [],
-    variables: [{ name: "Targets", type: "object", keyTypeId: "string", container: "map", defaultValue: [] }] });
+    variables: [{ id: "v-targets", name: "Targets", type: "object", keyTypeId: "string", container: "map", defaultValue: [] }] });
   const world = new World({ seed: 1, dt: 1 / 60, classRegistry: registry });
   let creations = 0;
   const first = createActorFromSerialized(world, createActor("first", "First", { properties: {
@@ -18,14 +18,14 @@ it("resolves cyclic scene references after identities exist without calling crea
   } }), () => ({ onCreation: () => { creations++; } }))!;
   const second = createActorFromSerialized(world, createActor("second", "Second", { properties: {
     target: { $sceneValue: "reference", actorId: "first" },
-  }, components: [{ id: "part", classId: "MappedComponent", properties: {
-    Targets: [{ key: "actor", value: { $sceneValue: "reference", actorId: "first" } }],
+  }, components: [{ id: "part", classId: "MappedComponent", properties: {}, variables: {
+    "v-targets": [{ key: "actor", value: { $sceneValue: "reference", actorId: "first" } }],
   } }] }))!;
   hydrateScenePropertyReferences([first, second]);
   expect(first.getVariable("target")).toBe(second);
   expect(second.getVariable("target")).toBe(first);
   expect(first.getVariable("nestedMap")).toEqual(new Map([["part", second.components[0]]]));
-  expect(second.components[0]!.getVariable("Targets")).toEqual(new Map([["actor", first]]));
+  expect(second.components[0]!.getVariable("$Targets")).toEqual(new Map([["actor", first]]));
   expect(first.variables.has("absent")).toBe(true);
   expect(first.getVariable("absent")).toBeUndefined();
   expect(creations).toBe(0);

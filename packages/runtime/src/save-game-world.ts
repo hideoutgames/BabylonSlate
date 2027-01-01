@@ -1,6 +1,6 @@
-import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
+import { classVariableNameOf, SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
 import {
-  Actor, ActorComponent, EngineObject, classVariableValuesByName, hydrateClassVariableValue, isLockedEngineClassId,
+  Actor, ActorComponent, EngineObject, classVariableValuesByKey, hydrateClassVariableValue, isLockedEngineClassId, variableKey,
   type VariableDef, type World,
 } from "@haptic/object-model";
 import { composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
@@ -144,14 +144,14 @@ function selection(actor: Actor): Selection | null {
 /**
  * The variable a selection entry or saved key names on an object of `classId`: the Class variable whose member id it is
  * (a Code field's is `code:<field>`), so a save made before a rename loads after it; else an engine-owned variable, which
- * has no member id, or an engine class's property (a Layer Component's Space), by its name. Null when the Class has no
- * such variable any more.
+ * has no member id, or an engine class's property (a Layer Component's Space), by its name. `key` is where the object
+ * keeps it. Null when the Class has no such variable any more.
  */
-function resolveEntry(world: World, classId: string, entry: string): { name: string; def?: VariableDef } | null {
+function resolveEntry(world: World, classId: string, entry: string): { name: string; key: string; def?: VariableDef } | null {
   const defs = world.classRegistry.inheritedVariables(classId);
   const def = defs.find((candidate) => candidate.id === entry) ?? defs.find((candidate) => !candidate.id && candidate.name === entry);
-  if (def) return { name: def.name, def };
-  return isLockedEngineClassId(classId) ? { name: entry } : null;
+  if (def) return { name: def.name, key: variableKey(def), def };
+  return isLockedEngineClassId(classId) ? { name: entry, key: entry } : null;
 }
 /** Whether a saved value is one its variable still takes; `null` (an unset variable) always is. */
 function variableSlot(def: VariableDef) {
@@ -160,7 +160,7 @@ function variableSlot(def: VariableDef) {
 
 function savedValueFits(def: VariableDef | undefined, value: SaveGameValue): boolean {
   if (!def?.id || value === null) return true;
-  return Object.hasOwn(classVariableValuesByName([def], { [def.id]: value }), def.name);
+  return Object.hasOwn(classVariableValuesByKey([def], { [def.id]: value }), variableKey(def));
 }
 const TYPE_LABELS: Record<string, string> = { float: "a Float", int: "an Int", bool: "a Bool", string: "a String" };
 function typeLabel(def: VariableDef): string {
@@ -415,7 +415,7 @@ export class SaveGameWorld {
       }
       const out: Record<string, SaveGameValue> = Object.create(null);
       for (const [key, child] of Object.entries(value)) {
-        if (reserved.has(key) || key === "$saveReference") throw new SaveGameError("incompatible", "Saved variable contains a reserved key.");
+        if (key === "$saveReference") throw new SaveGameError("incompatible", "Saved variable contains a reserved key.");
         out[key] = this.encode(child, seen);
       }
       return out;
@@ -468,8 +468,8 @@ export class SaveGameWorld {
     for (const entry of selected.variables) {
       const resolved = resolveEntry(world, actor.classId, entry);
       if (!resolved) continue;
-      saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.name)));
-      this.noteOmission(actor, resolved.name, `the ${resolved.name} of ${actor.classId} as empty`);
+      saved.variables[entry] = this.saved(resolved.def, this.encode(actor.getVariable(resolved.key)));
+      this.noteOmission(actor, resolved.key, `the ${resolved.name} of ${actor.classId} as empty`);
     }
     for (const [id, entries] of Object.entries(selected.components)) {
       const component = findComponent(actor, id);
@@ -478,8 +478,8 @@ export class SaveGameWorld {
       for (const entry of entries) {
         const resolved = resolveEntry(world, component.classId, entry);
         if (!resolved) continue;
-        values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.name)));
-        this.noteOmission(actor, `${id}\0${resolved.name}`, `the ${resolved.name} of ${actor.classId}'s ${component.classId} as empty`);
+        values[entry] = this.saved(resolved.def, this.encode(component.getVariable(resolved.key)));
+        this.noteOmission(actor, `${id}\0${resolved.key}`, `the ${resolved.name} of ${actor.classId}'s ${component.classId} as empty`);
       }
       saved.components[id] = values;
     }
@@ -553,8 +553,7 @@ export class SaveGameWorld {
     }
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value)) {
-      if (reserved.has(key)) throw new SaveGameError("corrupt", "Saved variable contains a reserved key.");
-      out[key] = this.decode(child as SaveGameValue, targets);
+      setOwnValue(out, key, this.decode(child as SaveGameValue, targets));
     }
     return out;
   }
@@ -697,7 +696,7 @@ export class SaveGameWorld {
         const kept = withoutGone(entry[1], targets);
         if (kept === entry[1]) continue;
         entry[1] = kept;
-        problems.push(`${label}'s ${entry[0]} named an actor or component the Scene no longer has; it is empty there.`);
+        problems.push(`${label}'s ${classVariableNameOf(entry[0]) ?? entry[0]} named an actor or component the Scene no longer has; it is empty there.`);
       }
       for (const key of Object.keys(values)) values[key] = withoutGone(values[key]!, targets);
     };
@@ -735,7 +734,7 @@ export class SaveGameWorld {
   }
 
   /**
-   * Resolve one object's saved values (`values`, keyed by member id) to the names its Class gives them now. A value whose
+   * Resolve one object's saved values (`values`, keyed by member id) to the keys the object keeps them under now. A value whose
    * variable is gone is dropped and reported, one its retyped variable no longer takes is replaced by the variable's
    * default and reported; a value of a variable the selection no longer has (unticked since the save) is dropped and
    * reported. All leave `values`, so none is checked for references nor kept as a reset point.
@@ -757,14 +756,14 @@ export class SaveGameWorld {
       }
       if (!savedValueFits(resolved.def, value)) {
         delete values[key];
-        staged.defaults.push([resolved.name, resolved.def!]);
+        staged.defaults.push([resolved.key, resolved.def!]);
         problems.push(`${label}'s ${resolved.name} saved value ${JSON.stringify(value)} is not ${typeLabel(resolved.def!)} any more; it uses the default.`);
         continue;
       }
       const loaded = resolved.def ? typedValuesFromSaved(variableSlot(resolved.def), value, this.savedValueSchemas()) : { value, missing: null, droppedFields: [], misfitFields: [] };
       if (loaded.missing !== null) {
         delete values[key];
-        staged.defaults.push([resolved.name, resolved.def!]);
+        staged.defaults.push([resolved.key, resolved.def!]);
         problems.push(`${label}'s ${resolved.name} saved value names an Enum member that no longer exists (${loaded.missing}); it uses the default.`);
         continue;
       }
@@ -774,7 +773,7 @@ export class SaveGameWorld {
       if (loaded.misfitFields.length) {
         problems.push(`${label}'s ${resolved.name} saved value has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
       }
-      staged.values.push([resolved.name, loaded.value as SaveGameValue]);
+      staged.values.push([resolved.key, loaded.value as SaveGameValue]);
     }
     return staged;
   }

@@ -1,3 +1,4 @@
+import { classVariableKey } from "@haptic/core";
 import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry } from "./node-registry";
 import type { ClassMemberSymbol } from "./type-context";
@@ -24,6 +25,17 @@ export function graphNodeTitle(node: GraphNode, registry: Pick<NodeRegistry, "ge
   if (authored) return authored;
   const variable = typeof node.properties.variableName === "string" ? node.properties.variableName.trim() : "";
   return (variable ? variableAccessTitle(node.typeId, variable) : undefined) ?? registry?.get(node.typeId)?.title ?? node.typeId;
+}
+
+/**
+ * The key a variable node reads and writes on its object: an engine property's own, else its Class variable's. Undefined
+ * for a function's local variable, which is no object's.
+ */
+export function storedVariableKey(properties: Readonly<Record<string, unknown>>): string | undefined {
+  if (properties.scope === "local") return undefined;
+  const { propertyKey, variableName } = properties;
+  if (typeof propertyKey === "string" && propertyKey.length > 0) return propertyKey;
+  return classVariableKey((typeof variableName === "string" && variableName.trim()) || "Value");
 }
 
 /** The function Input node, whose Pass-By-Reference outputs forward the caller's storage. */

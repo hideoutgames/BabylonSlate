@@ -4,6 +4,7 @@ import {
   World,
   createWorldSnapshot,
   stringifyWorldSnapshot,
+  variableKey,
   type WorldSnapshot,
 } from "@haptic/object-model";
 
@@ -88,10 +89,10 @@ export function runDeterministicScenario(
 function defaultSetup(world: World): void {
   const actor = world.createActor({
     classId: "Enemy",
-    variables: { speed: 1, n: 0 },
+    variables: { [variableKey({ name: "speed" })]: 1, n: 0 },
     hooks: {
       onTick: (self, ctx) => {
-        const speed = Number(self.getVariable("speed") ?? 1);
+        const speed = Number(self.getVariable(variableKey({ name: "speed" })) ?? 1);
         const bump = ctx.world.rngNextFloat() * speed;
         self.setVariable("n", Number(self.getVariable("n")) + bump);
         self.transform.position.x += bump;

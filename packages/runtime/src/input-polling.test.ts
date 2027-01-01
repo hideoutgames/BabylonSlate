@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, type InputAssetDefinition, type SerializedActor } from "@haptic/core";
+import { classVariableKey, createActor, createDefaultSceneSettings, type InputAssetDefinition, type SerializedActor } from "@haptic/core";
 import type { RawInputEvent } from "@haptic/input";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -52,7 +52,7 @@ async function play(graph: LogicGraph, variables: unknown[]) {
   const send = (...events: Array<Record<string, unknown>>) =>
     runtime.pushInput(events.map((event) => ({ tick: tickIndex, ...event })) as RawInputEvent[]);
   const tick = () => { runtime.tick(); tickIndex++; };
-  return { runtime, player, send, tick, v: (name: string) => player.getVariable(name) };
+  return { runtime, player, send, tick, v: (name: string) => player.getVariable(classVariableKey(name)) };
 }
 
 /** Event Input Action on `input` keeps Event Held (true from Started, false from Released); Event Tick, after it, polls Polled Held. */

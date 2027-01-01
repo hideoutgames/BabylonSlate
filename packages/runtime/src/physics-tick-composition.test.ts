@@ -258,7 +258,7 @@ describe("physics tick composition work", () => {
         { id: "box", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 2, y: 2, z: 2 } } } },
       ] }),
     ], "Aimer", {
-      Aim: "ctx.setVariable('hit', ctx.projectCursorToScene(undefined, { drawDebug: false }).actor);",
+      Aim: "ctx.$setVariable('hit', ctx.projectCursorToScene(undefined, { drawDebug: false }).actor);",
     });
     try {
       runtime.applySceneLayerResize(16, 9, 800, 600);
@@ -304,11 +304,11 @@ describe("physics tick composition work", () => {
     ], "Prober", {
       Probe: [
         "const open = ctx.sampleWater({ x: 0, y: 1, z: 0 });",
-        "ctx.setVariable('openDepth', open.depth);",
-        "ctx.setVariable('openActor', open.actor);",
-        "ctx.setVariable('cut', ctx.sampleWater({ x: 5, y: 1.5, z: 0 }).found);",
+        "ctx.$setVariable('openDepth', open.depth);",
+        "ctx.$setVariable('openActor', open.actor);",
+        "ctx.$setVariable('cut', ctx.sampleWater({ x: 5, y: 1.5, z: 0 }).found);",
         "ctx.setActorLocation(ctx.self, { x: 0, y: 3, z: 0 });",
-        "ctx.setVariable('raisedDepth', ctx.sampleWater({ x: 0, y: 1, z: 0 }, open.actor).depth);",
+        "ctx.$setVariable('raisedDepth', ctx.sampleWater({ x: 0, y: 1, z: 0 }, open.actor).depth);",
       ].join(" "),
     }, { water: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
     try {

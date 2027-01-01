@@ -4,6 +4,7 @@ import {
   beginPlay, callEvent, callFn, chain, customEvent, dispatcherNode, errors, exec, FLOAT, fnGraph, fnMember, getVar, link, node, runLogs, say,
   sayIn, validateDoc, wire, type ClassDoc, type KitNode,
 } from "../testing/class-model-kit";
+import { renameCustomEvent } from "../lib/class-members";
 
 const event = (id: string, name: string, pins: GraphClassMemberPin[] = []) => ({ id, kind: "event", name, pins }) as unknown as GraphClassMember;
 
@@ -48,6 +49,14 @@ describe("function and event names", () => {
   it("runs a parent's function named run on a child that has no events", async () => {
     const child: ClassDoc = { name: "Child", parent: "Hero", graph: { nodes: [], edges: [], components: [{ id: "light", classId: "LightComponent", properties: {} }] } };
     expect(await runLogs([hero("run"), child], ["Child"])).toEqual(["run"]);
+  });
+
+  it.each(["x2UI", "p1HP", "connect p2P", "Take Damage"])("runs an event renamed to %s from its Call", async (typed) => {
+    const open = customEvent("ev", "Open"), heard = say("heard", "opened"), begin = beginPlay(), call = callEvent("raise", "ev", "Open", "Hero");
+    const graph = renameCustomEvent({ nodes: [begin, call, open, heard], edges: [...chain(begin, call), ...chain(open, heard)], members: [event("ev", "Open")] }, "ev", typed);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph };
+    expect(errors(validateDoc(doc, [doc]))).toEqual([]);
+    expect(await runLogs([doc], ["Hero"])).toEqual(["opened"]);
   });
 
   it("refuses two functions whose names give one identifier", () => {
@@ -178,5 +187,30 @@ describe("an object in an array of its parent Class", () => {
   it("is an error the other way round", () => {
     const docs = [hero(goblins, "Actor"), goblin];
     expect(errors(validateDoc(docs[0]!, docs))).toEqual([expect.stringMatching(/^pin\.invalid_reference: "Target Array" on Append Array Item/)]);
+  });
+});
+
+describe("an Object variable nothing was set on", () => {
+  const target: GraphClassMember = { id: "v-target", kind: "variable", name: "Target", typeId: "object", typeClassId: "Actor" };
+  const actors: GraphClassMember = { id: "v-actors", kind: "variable", name: "Actors", typeId: "object", typeClassId: "Actor", container: "array", defaultValue: [] };
+  const scores: GraphClassMember = { id: "v-scores", kind: "variable", name: "Scores", typeId: "int", container: "map", keyTypeId: "object", keyTypeClassId: "Actor", defaultValue: [] };
+
+  it("is the same no object that a node without one returns, in an array, as a map key and as text", async () => {
+    const begin = beginPlay(), unset = getVar("unset", target), owner = node("owner", "actor.getOwner"), list = getVar("list", actors), map = getVar("map", scores);
+    const append = node("append", "array.append"), add = node("add", "map.set", { "default:value": 5 }), find = node("find", "array.find"), has = node("has", "array.contains"), key = node("key", "map.has"), text = node("text", "string.format");
+    const show = say("show", "found", [["index", { kind: "int" }], ["has", { kind: "bool" }], ["key", { kind: "bool" }], ["text", { kind: "string" }]]);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, unset, owner, list, map, append, add, find, has, key, text, show],
+      edges: [
+        ...chain(begin, append, add, show),
+        wire("list", "value", "append", "target"), wire("owner", "out", "append", "item"), wire("map", "value", "add", "target"), wire("owner", "out", "add", "key"),
+        wire("list", "value", "find", "array"), wire("unset", "value", "find", "item"), wire("list", "value", "has", "array"), wire("unset", "value", "has", "item"),
+        wire("map", "value", "key", "map"), wire("unset", "value", "key", "key"), wire("unset", "value", "text", "arg:input"),
+        wire("find", "out", "show", sayIn("index")), wire("has", "out", "show", sayIn("has")), wire("key", "out", "show", sayIn("key")), wire("text", "out", "show", sayIn("text")),
+      ],
+      members: [target, actors, scores],
+    } };
+    expect(errors(validateDoc(doc, [doc]))).toEqual([]);
+    expect(await runLogs([doc], ["Hero"])).toEqual(['found=[0,true,true,"null"]']);
   });
 });

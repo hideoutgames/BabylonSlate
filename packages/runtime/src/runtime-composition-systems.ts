@@ -646,7 +646,7 @@ export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
       rt.behaviourTrees.setDebugTrace(object, sink);
       rt.animGraphs.setDebugTrace(object, sink);
     },
-    animGraphVariables: (component) => rt.animGraphs.variableNames(component)?.names ?? [],
+    animGraphVariables: (component) => rt.animGraphs.declaredVariables(component),
     breakpoints: () => rt.breakpoints,
   });
 }

@@ -883,9 +883,9 @@ describe("Scene Layer layouts and scripts", () => {
       hud: [element("list", "2DVerticalBoxComponent", { widthMode: "content", heightMode: "content" }, { classId: "Probe" }),
         ...Array.from({ length: 20 }, (_, index) => label(`row${index}`, "list"))],
     }, {
-      onTick: `if (ctx.getVariable("pending")) { ctx.setVariable("pending", false); ${setAll("20")} }`,
+      onTick: `if (ctx.$getVariable("pending")) { ctx.$setVariable("pending", false); ${setAll("20")} }`,
       Fill: setAll("300"),
-      Measure: `${setAll("4000")} ctx.setVariable("width", ctx.getCanvasPosition(ctx.self).size.x);`,
+      Measure: `${setAll("4000")} ctx.$setVariable("width", ctx.getCanvasPosition(ctx.self).size.x);`,
     });
     try {
       const hud = show("hud"), before = hud.layouts().length;
@@ -917,7 +917,7 @@ describe("Scene Layer layouts and scripts", () => {
         element("gap", "2DSpacerComponent", { width: 120, height: 40 }, { parentId: "bar" }), element("icon", "2DTextureComponent", {}, { parentId: "bar" })],
     }, {
       Write: `const gap = ctx.getFirstComponentOfType("2DSpacerComponent"), icon = ctx.getFirstComponentOfType("2DTextureComponent").owner;
-        const before = ctx.getCanvasPosition(icon).position.x; ${write} ctx.setVariable("moved", ctx.getCanvasPosition(icon).position.x - before);`,
+        const before = ctx.getCanvasPosition(icon).position.x; ${write} ctx.$setVariable("moved", ctx.getCanvasPosition(icon).position.x - before);`,
     });
     try {
       const hud = show("hud");
@@ -929,7 +929,7 @@ describe("Scene Layer layouts and scripts", () => {
   it.each(["2DVirtualizedListComponent", "2DVirtualizedGridComponent"])("makes the items of a %s in the graph that sets its Item Count", async (classId) => {
     const { runtime, show } = await scripted({
       hud: [element("items", classId, { width: 300, height: 120, itemWidth: 300, itemHeight: 40, itemClassId: "Row", itemCount: 0, columns: 1, overscan: 0 }, { classId: "Probe" })],
-    }, { Fill: 'ctx.setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", 3); ctx.setVariable("rows", ctx.getAllActorsOfClass("Row").length);' });
+    }, { Fill: 'ctx.$setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", 3); ctx.$setVariable("rows", ctx.getAllActorsOfClass("Row").length);' });
     try {
       const hud = show("hud");
       hud.call("items", "Fill");
@@ -940,7 +940,7 @@ describe("Scene Layer layouts and scripts", () => {
   it("removes and adds a Virtualized List's items between ticks, naming the last pose that still lists each one", async () => {
     const { runtime, commands, show } = await scripted({
       hud: [element("items", "2DVirtualizedListComponent", { width: 300, height: 120, itemHeight: 40, itemClassId: "Row", itemCount: 3, overscan: 0 }, { classId: "Probe" })],
-    }, Object.fromEntries([1, 2].map((count) => [`Show${count}`, `ctx.setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", ${count});`])));
+    }, Object.fromEntries([1, 2].map((count) => [`Show${count}`, `ctx.$setVariableOn(ctx.getComponentById(ctx.self, "items-part"), "itemCount", ${count});`])));
     /** What a post sends now: the last pose written. */
     const pose = () => {
       const buffer = new Float32Array(snapshotFloatCount(runtime.snapshotCapacity));
@@ -988,7 +988,7 @@ describe("Scene Layer layouts and scripts", () => {
   it("lays a box stretched across the screen out at its own size again when a script scales it back", async () => {
     const { runtime, show } = await scripted({
       hud: [element("bar", "2DOverlayBoxComponent", { width: 600, height: 100 }, { classId: "Probe", canvasSlot: { anchorMinX: 0, anchorMinY: 0.5, anchorMaxX: 1, anchorMaxY: 0.5 } })],
-    }, { Scale: 'const by = ctx.getVariable("by"); ctx.setActorScale(ctx.self, { x: by, y: by, z: 1 });' });
+    }, { Scale: 'const by = ctx.$getVariable("by"); ctx.setActorScale(ctx.self, { x: by, y: by, z: 1 });' });
     try {
       runtime.applySceneLayerResize(2560, 1080);
       const hud = show("hud"), bar = hud.actor("bar");
@@ -1020,7 +1020,7 @@ describe("Scene Layer layouts and scripts", () => {
     const { runtime, show } = await scripted({
       hud: [element("list", "2DScrollBoxComponent", { width: 200, height: 100 }, { classId: "Probe" }),
         ...Array.from({ length: 10 }, (_, index) => element(`row${index}`, "2DSpacerComponent", { width: 50, height: 50 }, { parentId: "list" }))],
-    }, { Read: 'ctx.setVariable("read", ctx.getVariableFrom(ctx.getComponentById(ctx.self, "list-part"), "scrollY"));' });
+    }, { Read: 'ctx.$setVariable("read", ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "list-part"), "scrollY"));' });
     try {
       const hud = show("hud"), read = () => { hud.call("list", "Read"); return hud.actor("list").getVariable("read"); };
       runtime.applySceneLayerScroll(hud.layer.guid, hud.actor("list").guid, "list-part", 0, 10_000);

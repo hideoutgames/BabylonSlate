@@ -40,9 +40,9 @@ function onGameLoaded(body: string): CompiledScript {
 }
 /** Records on each Hero what it held when On Game Loaded ran. */
 const recordLoadedHeroes = onGameLoaded(`for (const hero of ctx.getAllActorsOfClass('Hero')) {
-  hero.setVariable('loadedHealth', hero.getVariable('health'));
+  hero.setVariable('loadedHealth', hero.getVariable('$health'));
   hero.setVariable('loadedCoins', ctx.getSaveData().coins);
-  hero.setVariable('loadedTarget', hero.getVariable('target'));
+  hero.setVariable('loadedTarget', hero.getVariable('$target'));
 }`);
 /** A Scene holding the Hero and the Door `boot` places, for a session with a Scene library. */
 function levelScene() {
@@ -178,8 +178,8 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const first = await boot(storage);
     try {
-      hero(first.runtime).setVariable("health", 42);
-      hero(first.runtime).setVariable("temporary", "not selected");
+      hero(first.runtime).setVariable("$health", 42);
+      hero(first.runtime).setVariable("$temporary", "not selected");
       hero(first.runtime).transform.position.x = 12;
       hero(first.runtime).components.find((component) => component.guid === "inventory")!.setVariable("charge", 9);
       first.service.getSaveData().coins = 7;
@@ -189,18 +189,18 @@ describe("runtime Save Game", () => {
     } finally { first.runtime.stop(); }
     const next = await boot(storage);
     try {
-      hero(next.runtime).setVariable("temporary", "keep current session value");
+      hero(next.runtime).setVariable("$temporary", "keep current session value");
       const loaded = await next.service.loadGame();
       expect(loaded.ok).toBe(true);
       expect(hero(next.runtime).transform.position.x).toBe(12);
-      expect(hero(next.runtime).getVariable("health")).toBe(42);
-      expect(hero(next.runtime).getVariable("temporary")).toBe("keep current session value");
+      expect(hero(next.runtime).getVariable("$health")).toBe(42);
+      expect(hero(next.runtime).getVariable("$temporary")).toBe("keep current session value");
       expect(hero(next.runtime).components.find((component) => component.guid === "inventory")!.getVariable("charge")).toBe(9);
       expect(next.runtime.getWorld().findActor("door")).toBeUndefined();
       expect(hero(next.runtime).getVariable("loadedCoins")).toBe(7);
       expect(hero(next.runtime).getVariable("loadedHealth")).toBe(42);
       expect((await next.service.newGame()).ok).toBe(true);
-      expect(hero(next.runtime).getVariable("health")).toBe(100);
+      expect(hero(next.runtime).getVariable("$health")).toBe(100);
       expect(hero(next.runtime).transform.position.x).toBe(0);
       expect(next.runtime.getWorld().findActor("door")).toBeDefined();
       expect(next.service.getSaveData().coins).toBe(0);
@@ -250,11 +250,11 @@ describe("runtime Save Game", () => {
     try {
       const save = hero(runtime).components.find((component) => component.classId === "SaveGameComponent")!;
       save.setVariable("actorVariables", ["m-health", "m-temporary"]);
-      hero(runtime).setVariable("temporary", "saved");
+      hero(runtime).setVariable("$temporary", "saved");
       expect((await service.saveGame()).ok).toBe(true);
-      hero(runtime).setVariable("temporary", "changed");
+      hero(runtime).setVariable("$temporary", "changed");
       expect((await service.loadGame()).ok).toBe(true);
-      expect(hero(runtime).getVariable("temporary")).toBe("saved");
+      expect(hero(runtime).getVariable("$temporary")).toBe("saved");
     } finally { runtime.stop(); }
   });
 
@@ -264,9 +264,9 @@ describe("runtime Save Game", () => {
     try {
       const companion = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
       first.runtime.registerSaveActor(companion, "companion");
-      companion.setVariable("health", 18);
-      hero(first.runtime).setVariable("target", companion);
-      hero(first.runtime).setVariable("targetComponent", companion.components.find((component) => component.sourceId === "inventory"));
+      companion.setVariable("$health", 18);
+      hero(first.runtime).setVariable("$target", companion);
+      hero(first.runtime).setVariable("$targetComponent", companion.components.find((component) => component.sourceId === "inventory"));
       hero(first.runtime).setVariable("parentId", companion.guid);
       expect((await first.service.saveGame()).ok).toBe(true);
     } finally { first.runtime.stop(); }
@@ -276,11 +276,11 @@ describe("runtime Save Game", () => {
       expect((await next.service.loadGame()).ok).toBe(true);
       const restored = next.runtime.getWorld().findActor("companion")!;
       expect(restored).toBeDefined();
-      expect(restored.getVariable("health")).toBe(18);
-      expect(hero(next.runtime).getVariable("target")).toBe(restored);
+      expect(restored.getVariable("$health")).toBe(18);
+      expect(hero(next.runtime).getVariable("$target")).toBe(restored);
       expect(hero(next.runtime).getVariable("loadedTarget")).toBe(restored);
       expect(hero(next.runtime).getVariable("parentId")).toBe("companion");
-      expect(hero(next.runtime).getVariable("targetComponent")).toBe(restored.components.find((component) => component.sourceId === "inventory"));
+      expect(hero(next.runtime).getVariable("$targetComponent")).toBe(restored.components.find((component) => component.sourceId === "inventory"));
       expect(restored.getVariable("begins")).toBeUndefined();
       expect(restored.getVariable("loadedHealth")).toBe(18);
       expect(extra.destroyed).toBe(true);
@@ -291,7 +291,7 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const first = await boot(storage);
     try {
-      first.runtime.spawnScriptedActor({ classId: "Hero" })!.setVariable("health", 18);
+      first.runtime.spawnScriptedActor({ classId: "Hero" })!.setVariable("$health", 18);
       expect((await first.service.saveGame()).ok).toBe(true);
     } finally { first.runtime.stop(); }
     const next = await boot(storage);
@@ -300,7 +300,7 @@ describe("runtime Save Game", () => {
       expect((await next.service.loadGame()).ok).toBe(true);
       expect(own.destroyed).toBe(true);
       const heroes = next.runtime.getWorld().getActors().filter((actor) => actor.classId === "Hero" && actor.guid !== "hero");
-      expect(heroes.map((actor) => actor.getVariable("health"))).toEqual([18]);
+      expect(heroes.map((actor) => actor.getVariable("$health"))).toEqual([18]);
     } finally { next.runtime.stop(); }
   });
 
@@ -343,12 +343,12 @@ describe("runtime Save Game", () => {
   it("lets a replacement take the Persistent ID of an actor that a script destroys in the same run", async () => {
     const storage = new MemoryStorage();
     const heroes = (runtime: Awaited<ReturnType<typeof boot>>["runtime"]) =>
-      runtime.getWorld().getActors().filter((actor) => actor.classId === "Hero" && actor.guid !== "hero").map((actor) => [actor.guid === "boss", actor.getVariable("health")]);
+      runtime.getWorld().getActors().filter((actor) => actor.classId === "Hero" && actor.guid !== "hero").map((actor) => [actor.guid === "boss", actor.getVariable("$health")]);
     /** Destroys the boss there is, spawns another and registers it, as one event does before the World lets go of the first. */
     const replace = (runtime: Awaited<ReturnType<typeof boot>>["runtime"], old: ReturnType<typeof hero>, health: number) => {
       runtime.getWorld().destroyActorInstance(old);
       const next = runtime.spawnScriptedActor({ classId: "Hero" })!;
-      next.setVariable("health", health);
+      next.setVariable("$health", health);
       runtime.registerSaveActor(next, "boss");
       return next;
     };
@@ -387,9 +387,9 @@ describe("runtime Save Game", () => {
       ...heroScript, assetGuid: "tick-asset", classId: "TickSaver",
       entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
       source: `export function tick(ctx) {
-        ctx.self.setVariable('health', 1);
+        ctx.self.setVariable('$health', 1);
         ctx.self.setVariable('pending', ctx.saveGame());
-        ctx.self.setVariable('health', 2);
+        ctx.self.setVariable('$health', 2);
       }`,
     };
     const { runtime, service } = await boot(new MemoryStorage(), { scripts: [ticking] });
@@ -398,10 +398,10 @@ describe("runtime Save Game", () => {
       runtime.tick();
       const result = await actor.getVariable("pending") as { ok: boolean };
       expect(result.ok).toBe(true);
-      actor.setVariable("health", 99);
+      actor.setVariable("$health", 99);
       runtime.pause();
       expect((await service.loadGame()).ok).toBe(true);
-      expect(actor.getVariable("health")).toBe(2);
+      expect(actor.getVariable("$health")).toBe(2);
       const tick = runtime.getWorld().clock.tickIndex;
       runtime.tick();
       expect(runtime.getWorld().clock.tickIndex).toBe(tick);
@@ -416,7 +416,7 @@ describe("runtime Save Game", () => {
       entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
       source: `export function tick(ctx) {
         if (ctx.self.getVariable('pending')) return;
-        ctx.self.setVariable('health', 5);
+        ctx.self.setVariable('$health', 5);
         ctx.self.setVariable('pending', ctx.saveGame());
         ctx.waitForAssetLoad(ctx.requestAssetLoad(['cold'], { priority: 'High' }), { blocking: true });
       }`,
@@ -437,9 +437,9 @@ describe("runtime Save Game", () => {
       expect(settled).toBe(false);
       runtime.notifyAssetPreloadResult({ preloadId: (request as { preloadId: string }).preloadId, success: true });
       expect(await pending).toEqual(expect.objectContaining({ ok: true }));
-      actor.setVariable("health", 99);
+      actor.setVariable("$health", 99);
       expect((await service.loadGame()).ok).toBe(true);
-      expect(actor.getVariable("health")).toBe(5);
+      expect(actor.getVariable("$health")).toBe(5);
     } finally { runtime.stop(); }
   });
 
@@ -478,7 +478,7 @@ describe("runtime Save Game", () => {
   it("saves the fields and the actors as Play left them when Event On End saves", async () => {
     const storage = new MemoryStorage();
     const ended = await boot(storage, { gameInstance: saveOnEnd });
-    hero(ended.runtime).setVariable("health", 42);
+    hero(ended.runtime).setVariable("$health", 42);
     hero(ended.runtime).transform.position.x = 300;
     ended.runtime.tick();
     ended.runtime.stop();
@@ -488,7 +488,7 @@ describe("runtime Save Game", () => {
     try {
       expect(await next.service.loadGame()).toMatchObject({ ok: true });
       expect(next.service.getSaveData()).toEqual({ coins: 7 });
-      expect(hero(next.runtime).getVariable("health")).toBe(42);
+      expect(hero(next.runtime).getVariable("$health")).toBe(42);
       expect(hero(next.runtime).transform.position.x).toBe(300);
       expect(next.runtime.getWorld().findActor("door")).toBeDefined();
     } finally { next.runtime.stop(); }
@@ -529,7 +529,7 @@ describe("runtime Save Game", () => {
     try {
       const companion = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
       first.runtime.registerSaveActor(companion, "companion");
-      hero(first.runtime).setVariable("health", 42);
+      hero(first.runtime).setVariable("$health", 42);
       hero(first.runtime).transform.position.x = 12;
       Object.assign(first.service.getSaveData(), { coins: 5, target: "reference-only", party: ["hero", "companion"], posts: [{ key: "gate", value: "hero" }] });
       first.runtime.getWorld().destroyActor("door");
@@ -541,11 +541,11 @@ describe("runtime Save Game", () => {
     const other = await boot(storage, { sceneId: "level-1", definition: refs });
     try {
       const spawned = other.runtime.spawnScriptedActor({ classId: "Hero" })!;
-      hero(other.runtime).setVariable("health", 27);
+      hero(other.runtime).setVariable("$health", 27);
       expect(await other.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: false, savedScene: "level-2" } });
       // Actor Reference fields name actors of the saved Scene, also where this Scene has an actor with the same id.
       expect(other.service.getSaveData()).toEqual({ coins: 5, target: null, party: [null, null], posts: [{ key: "gate", value: null }] });
-      expect(hero(other.runtime).getVariable("health")).toBe(27);
+      expect(hero(other.runtime).getVariable("$health")).toBe(27);
       expect(hero(other.runtime).transform.position.x).toBe(0);
       expect(other.runtime.getWorld().findActor("door")).toBeDefined();
       expect(other.runtime.getWorld().findActor("companion")).toBeUndefined();
@@ -565,7 +565,7 @@ describe("runtime Save Game", () => {
     const first = await boot(storage, { sceneId: "level-2", definition: refs });
     let file: string;
     try {
-      hero(first.runtime).setVariable("health", 42);
+      hero(first.runtime).setVariable("$health", 42);
       Object.assign(first.service.getSaveData(), { coins: 5, target: "hero" });
       expect(await first.service.saveGame()).toMatchObject({ ok: true });
       const exported = await first.service.exportSave();
@@ -575,19 +575,19 @@ describe("runtime Save Game", () => {
     const imported = new MemoryStorage();
     const other = await boot(imported, { sceneId: "level-1", definition: refs });
     try {
-      hero(other.runtime).setVariable("health", 27);
+      hero(other.runtime).setVariable("$health", 27);
       expect(await other.service.importSave(file)).toMatchObject({ ok: true });
       expect(other.service.getSaveData()).toEqual({ coins: 0, target: null });
       expect(await other.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: false, savedScene: "level-2" } });
       expect(other.service.getSaveData()).toEqual({ coins: 5, target: null });
-      expect(hero(other.runtime).getVariable("health")).toBe(27);
+      expect(hero(other.runtime).getVariable("$health")).toBe(27);
     } finally { other.runtime.stop(); }
     // The imported save kept its actors and Actor Reference field: its own Scene restores both.
     const own = await boot(imported, { sceneId: "level-2", definition: refs });
     try {
       expect(await own.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true, savedScene: "level-2" } });
       expect(own.service.getSaveData()).toEqual({ coins: 5, target: "hero" });
-      expect(hero(own.runtime).getVariable("health")).toBe(42);
+      expect(hero(own.runtime).getVariable("$health")).toBe(42);
     } finally { own.runtime.stop(); }
   });
 
@@ -598,7 +598,7 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const first = await boot(storage, { sceneId: saved });
     try {
-      hero(first.runtime).setVariable("health", 42);
+      hero(first.runtime).setVariable("$health", 42);
       first.service.getSaveData().coins = 5;
       expect((await first.service.saveGame()).ok).toBe(true);
     } finally { first.runtime.stop(); }
@@ -629,7 +629,7 @@ describe("runtime Save Game", () => {
       runtime.notifyAssetPreloadResult({ preloadId: request.preloadId, success: true });
       expect(await loading).toEqual({ ok: false, error: { code: "incompatible", message: "The scene changed while the save was loading." } });
       expect(service.getSaveData().coins).toBe(0);
-      expect(hero(runtime).getVariable("health")).toBe(100);
+      expect(hero(runtime).getVariable("$health")).toBe(100);
     } finally { runtime.stop(); }
   });
 
@@ -637,7 +637,7 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const saved = await boot(storage, { sceneId: "level-2" });
     try {
-      hero(saved.runtime).setVariable("health", 42);
+      hero(saved.runtime).setVariable("$health", 42);
       saved.service.getSaveData().coins = 5;
       expect((await saved.service.saveGame()).ok).toBe(true);
     } finally { saved.runtime.stop(); }
@@ -676,7 +676,7 @@ describe("runtime Save Game", () => {
       }
       expect(loads()).toEqual(["false", "true"]);
       expect(service.getSaveData().coins).toBe(5);
-      expect(hero(runtime).getVariable("health")).toBe(42);
+      expect(hero(runtime).getVariable("$health")).toBe(42);
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
     } finally { runtime.stop(); }
   });
@@ -690,20 +690,20 @@ describe("runtime Save Game", () => {
     try {
       const companion = runtime.spawnScriptedActor({ classId: "Hero" })!;
       runtime.registerSaveActor(companion, "companion");
-      hero(runtime).setVariable("health", 42);
+      hero(runtime).setVariable("$health", 42);
       service.getSaveData().coins = 10;
       expect((await service.saveGame()).ok).toBe(true);
       runtime.getWorld().destroyActor(companion.guid);
       runtime.getWorld().flushPending();
-      hero(runtime).setVariable("health", 11);
+      hero(runtime).setVariable("$health", 11);
       service.getSaveData().coins = 2;
       reject = true;
       expect(await service.loadGame()).toMatchObject({ ok: false, error: { code: "apply-failed" } });
-      expect(hero(runtime).getVariable("health")).toBe(11);
+      expect(hero(runtime).getVariable("$health")).toBe(11);
       expect(service.getSaveData().coins).toBe(2);
       expect(runtime.getWorld().findActor("companion")).toBeUndefined();
       expect((await service.loadGame()).ok).toBe(true);
-      expect(runtime.getWorld().findActor("companion")?.getVariable("health")).toBe(100);
+      expect(runtime.getWorld().findActor("companion")?.getVariable("$health")).toBe(100);
     } finally { runtime.stop(); }
   });
 
@@ -766,10 +766,10 @@ describe("runtime Save Game", () => {
     const warnings: string[] = [];
     const next = await boot(storage, { definition: refs, onCommand: (command) => { if (command.type === "diagnostic") warnings.push(command.message); } });
     try {
-      hero(next.runtime).setVariable("health", 23);
+      hero(next.runtime).setVariable("$health", 23);
       expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
       expect(next.service.getSaveData()).toMatchObject({ target: null, party: ["hero", null] });
-      expect(hero(next.runtime).getVariable("health")).toBe(100);
+      expect(hero(next.runtime).getVariable("$health")).toBe(100);
       expect(warnings).toEqual(["The loaded save has values the game no longer takes. The field target named an actor the Scene no longer has; it is empty. The field party named an actor the Scene no longer has; it is empty."]);
       // What loaded can be saved again.
       expect((await next.service.saveGame()).ok).toBe(true);
@@ -782,21 +782,21 @@ describe("runtime Save Game", () => {
     try {
       const companion = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
       first.runtime.registerSaveActor(companion, "companion");
-      companion.setVariable("health", 12);
-      hero(first.runtime).setVariable("health", 21);
+      companion.setVariable("$health", 12);
+      hero(first.runtime).setVariable("$health", 21);
       expect((await first.service.saveGame()).ok).toBe(true);
     } finally { first.runtime.stop(); }
     const renamed = await boot(storage, { actorScript: { ...heroScript, classId: "RenamedHero" } });
     try {
       expect((await renamed.service.loadGame()).ok).toBe(true);
-      expect(hero(renamed.runtime).getVariable("health")).toBe(21);
+      expect(hero(renamed.runtime).getVariable("$health")).toBe(21);
       expect(renamed.runtime.getWorld().findActor("companion")?.classId).toBe("RenamedHero");
-      expect(renamed.runtime.getWorld().findActor("companion")?.getVariable("health")).toBe(12);
+      expect(renamed.runtime.getWorld().findActor("companion")?.getVariable("$health")).toBe(12);
     } finally { renamed.runtime.stop(); }
     const replaced = await boot(storage, { actorScript: { ...heroScript, assetGuid: "different-asset" } });
     try {
       expect(await replaced.service.loadGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
-      expect(hero(replaced.runtime).getVariable("health")).toBe(100);
+      expect(hero(replaced.runtime).getVariable("$health")).toBe(100);
     } finally { replaced.runtime.stop(); }
   });
 
@@ -841,7 +841,7 @@ describe("runtime Save Game", () => {
       variables: [...heroScript.variables!, { id: "m-target", name: "target", type: "Actor", container: "map", keyTypeId: "string", defaultValue: [] }],
     };
     const recordLoadedMaps = onGameLoaded(`for (const hero of ctx.getAllActorsOfClass('Hero')) {
-      const map = hero.getVariable('target');
+      const map = hero.getVariable('$target');
       if (!(map instanceof Map) || !map.has(1)) continue;
       hero.setVariable('loadedMapActor', map.get(1).get('friend'));
       const component = hero.components.find(item => item.guid === 'inventory');
@@ -852,7 +852,7 @@ describe("runtime Save Game", () => {
       const companion = first.runtime.spawnScriptedActor({ classId: "Hero" })!;
       first.runtime.registerSaveActor(companion, "map-companion");
       const inventory = companion.components.find((component) => component.sourceId === "inventory")!;
-      hero(first.runtime).setVariable("target", new Map<string | number, unknown>([
+      hero(first.runtime).setVariable("$target", new Map<string | number, unknown>([
         ["1", "string key"], [1, new Map([["friend", companion]])], ["__proto__", "safe map key"],
       ]));
       hero(first.runtime).components.find((component) => component.guid === "inventory")!.setVariable("charge",
@@ -864,7 +864,7 @@ describe("runtime Save Game", () => {
       expect((await next.service.loadGame()).ok).toBe(true);
       const companion = next.runtime.getWorld().findActor("map-companion")!;
       const inventory = companion.components.find((component) => component.sourceId === "inventory")!;
-      const map = hero(next.runtime).getVariable("target") as Map<string | number, unknown>;
+      const map = hero(next.runtime).getVariable("$target") as Map<string | number, unknown>;
       expect(map).toBeInstanceOf(Map);
       expect([...map.keys()]).toEqual(["1", 1, "__proto__"]);
       expect(map.get("1")).toBe("string key");
@@ -884,16 +884,16 @@ describe("runtime Save Game", () => {
     const storage = new MemoryStorage();
     const { runtime, service } = await boot(storage);
     try {
-      hero(runtime).setVariable("target", new Map([["checkpoint", 4]]));
+      hero(runtime).setVariable("$target", new Map([["checkpoint", 4]]));
       expect((await service.saveGame()).ok).toBe(true);
       const original = [...storage.files];
       const cycle = new Map<string, unknown>();
       cycle.set("path", { back: [cycle] });
-      hero(runtime).setVariable("target", cycle);
+      hero(runtime).setVariable("$target", cycle);
       expect(await service.saveGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
       expect([...storage.files]).toEqual(original);
       expect((await service.loadGame()).ok).toBe(true);
-      expect((hero(runtime).getVariable("target") as Map<string, number>).get("checkpoint")).toBe(4);
+      expect((hero(runtime).getVariable("$target") as Map<string, number>).get("checkpoint")).toBe(4);
     } finally { runtime.stop(); }
   });
 
@@ -907,7 +907,7 @@ describe("runtime Save Game", () => {
     const { runtime, service } = await boot(storage);
     try {
       const liveMap = new Map([["checkpoint", 4]]);
-      hero(runtime).setVariable("target", liveMap);
+      hero(runtime).setVariable("$target", liveMap);
       expect((await service.saveGame()).ok).toBe(true);
       const original = [...storage.files];
       const exported = await service.exportSave();
@@ -920,7 +920,7 @@ describe("runtime Save Game", () => {
       const file = `haptic-save 1 ${Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")}\n${body}`;
       expect(await service.importSave(file)).toMatchObject({ ok: false, error: { code: "corrupt" } });
       expect([...storage.files]).toEqual(original);
-      expect(hero(runtime).getVariable("target")).toBe(liveMap);
+      expect(hero(runtime).getVariable("$target")).toBe(liveMap);
     } finally { runtime.stop(); }
   });
 
@@ -957,7 +957,7 @@ describe("runtime Save Game", () => {
         const storage = new MemoryStorage(), first = await level(before(), [guard], storage);
         try {
           const world = first.runtime.getWorld(), find = (id: string) => world.findActor(id)!;
-          for (const actor of world.getActors()) { actor.setVariable("health", 40); actor.transform.position.x += 7; }
+          for (const actor of world.getActors()) { actor.setVariable("$health", 40); actor.transform.position.x += 7; }
           prepare({ find, destroy: (id) => { world.destroyActor(id); world.flushPending(); } });
           expect(await first.service.saveGame()).toMatchObject({ ok: true });
         } finally { first.runtime.stop(); }
@@ -965,7 +965,7 @@ describe("runtime Save Game", () => {
         try {
           const result = await next.service.loadGame(), again = await next.service.saveGame();
           const find = (id: string) => next.runtime.getWorld().findActor(id);
-          const state = (id: string) => { const actor = find(id); return actor && [actor.getVariable("health"), actor.transform.position.x, actor.getVariable("parentId") ?? null]; };
+          const state = (id: string) => { const actor = find(id); return actor && [actor.getVariable("$health"), actor.transform.position.x, actor.getVariable("parentId") ?? null]; };
           return { result, again, find, state, warnings: next.reports() };
         } finally { next.runtime.stop(); }
       }
@@ -982,14 +982,14 @@ describe("runtime Save Game", () => {
       it("leaves an actor attached to one whose place is not in the save where the Scene has it", async () => {
         const storage = new MemoryStorage(), cart = createActor("cart", "cart", { transform: at(500) });
         const first = await level([cart, placed("rider", 30, { parentId: "cart" })], [guard], storage);
-        first.runtime.getWorld().findActor("rider")!.setVariable("health", 40);
+        first.runtime.getWorld().findActor("rider")!.setVariable("$health", 40);
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
         first.runtime.stop();
         const next = await level([placed("rider", 12)], [guard], storage);
         try {
           expect(await next.service.loadGame()).toMatchObject({ ok: true });
           const rider = next.runtime.getWorld().findActor("rider")!;
-          expect([rider.getVariable("health"), rider.transform.position.x, rider.getVariable("parentId") ?? null]).toEqual([40, 12, null]);
+          expect([rider.getVariable("$health"), rider.transform.position.x, rider.getVariable("parentId") ?? null]).toEqual([40, 12, null]);
           expect(next.reports()).toEqual(report("Guard (rider) was attached to an actor the Scene no longer has; it has no parent and stays where the Scene has it."));
         } finally { next.runtime.stop(); }
       });
@@ -997,29 +997,29 @@ describe("runtime Save Game", () => {
       it("empties what named the deleted actor or a deleted component, and keeps the rest of an array", async () => {
         const name = (world: { find(id: string): Actor }) => {
           const chest = world.find("chest"), holder = world.find("guard");
-          holder.setVariable("target", chest);
-          holder.setVariable("weapon", chest.components.find((component) => component.guid === "gun"));
-          holder.setVariable("seen", [chest, holder]);
+          holder.setVariable("$target", chest);
+          holder.setVariable("$weapon", chest.components.find((component) => component.guid === "gun"));
+          holder.setVariable("$seen", [chest, holder]);
         };
         const gone = await load([placed("guard", 100)], (world) => { name(world); world.destroy("rider"); });
         expect(gone.result).toMatchObject({ ok: true });
         const guardAfter = gone.find("guard")!;
-        expect([guardAfter.getVariable("target"), guardAfter.getVariable("weapon"), guardAfter.getVariable("seen")]).toEqual([null, null, [null, guardAfter]]);
+        expect([guardAfter.getVariable("$target"), guardAfter.getVariable("$weapon"), guardAfter.getVariable("$seen")]).toEqual([null, null, [null, guardAfter]]);
         expect(gone.warnings).toEqual(report("The Scene no longer has the actor chest (Guard); its saved state is ignored.",
           ...["target", "weapon", "seen"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
         // The chest is still there, without its gun.
         const unarmed = await load([placed("guard", 100), placed("chest", 200), placed("rider", 30, { parentId: "chest" })], name);
         expect(unarmed.result).toMatchObject({ ok: true });
         const holder = unarmed.find("guard")!, chest = unarmed.find("chest")!;
-        expect([holder.getVariable("target"), holder.getVariable("weapon"), holder.getVariable("seen")]).toEqual([chest, null, [chest, holder]]);
+        expect([holder.getVariable("$target"), holder.getVariable("$weapon"), holder.getVariable("$seen")]).toEqual([chest, null, [chest, holder]]);
         expect(unarmed.warnings).toEqual(report("Guard's weapon named an actor or component the Scene no longer has; it is empty there."));
       });
 
       it("leaves an actor alone that lost its Save Game component, or the choices in it", async () => {
-        const bare = await load([placed("guard", 100), placed("chest", 200, { components: [] }), placed("rider", 30, { parentId: "chest" })], ({ find }) => find("guard").setVariable("target", find("chest")));
+        const bare = await load([placed("guard", 100), placed("chest", 200, { components: [] }), placed("rider", 30, { parentId: "chest" })], ({ find }) => find("guard").setVariable("$target", find("chest")));
         expect(bare.result).toMatchObject({ ok: true });
         expect([bare.state("guard"), bare.state("chest"), bare.state("rider")]).toEqual([[40, 107, null], [100, 200, null], [40, 37, "chest"]]);
-        expect(bare.find("guard")!.getVariable("target")).toBe(bare.find("chest"));
+        expect(bare.find("guard")!.getVariable("$target")).toBe(bare.find("chest"));
         expect(bare.warnings).toEqual(report("Guard (chest) no longer has a Save Game Component; its saved state is ignored."));
         const still = await load([placed("guard", 100, { components: [saver({ ...pick, saveTransform: false })] }), placed("chest", 200), placed("rider", 30, { parentId: "chest" })]);
         expect(still.result).toMatchObject({ ok: true });
@@ -1042,7 +1042,7 @@ describe("runtime Save Game", () => {
       const { runtime, reports } = await level([createActor("boss", "Boss", { classId: "Boss" })], [turret, beginning("Enemy", ""),
         beginning("Boss", `ctx.spawnActorAsync("Turret", undefined, { target: ctx.spawnActor("Enemy") });`)]);
       const spawned = runtime.getWorld().getActors().find((actor) => actor.classId === "Turret");
-      const target = spawned?.getVariable("target") as { classId?: string } | undefined;
+      const target = spawned?.getVariable("$target") as { classId?: string } | undefined;
       runtime.stop();
       expect(reports()).toEqual([]);
       expect(target?.classId).toBe("Enemy");
@@ -1064,7 +1064,7 @@ describe("runtime Save Game", () => {
 
     it("keeps saving after Remove Component took a selected component, and ignores an older save's values for it once reported", async () => {
       const drop: CompiledScript = { ...beginning("Hiker", ""), entryPoints: [{ name: "tick", event: "onTick", isAsync: false }],
-        source: "export function tick(ctx) { if (ctx.getVariable('drop')) ctx.removeComponent(ctx.self.components.find((entry) => entry.guid === 'pack')); ctx.setVariable('drop', false); }" };
+        source: "export function tick(ctx) { if (ctx.$getVariable('drop')) ctx.removeComponent(ctx.self.components.find((entry) => entry.guid === 'pack')); ctx.$setVariable('drop', false); }" };
       const hiker = createActor("hiker", "Hiker", { classId: "Hiker", ...actorSaving({ componentVariables: { pack: ["charge"] } },
         [{ id: "pack", classId: "ActorComponent", properties: { charge: 3 } }]) });
       const { runtime, service, reports } = await level([hiker], [drop]);
@@ -1094,18 +1094,18 @@ describe("runtime Save Game", () => {
       try {
         const world = runtime.getWorld();
         const [actor, enemy] = [world.findActor("turret")!, world.findActor("enemy")!];
-        actor.setVariable("target", enemy);
-        actor.setVariable("weapon", enemy.components[0]);
-        actor.setVariable("seen", [enemy, actor]);
+        actor.setVariable("$target", enemy);
+        actor.setVariable("$weapon", enemy.components[0]);
+        actor.setVariable("$seen", [enemy, actor]);
         world.destroyActor("enemy");
         world.flushPending();
         // Script references read as empty at once; the collector clears the variables on a later pass.
-        expect((actor.getVariable("target") as Actor).destroyed).toBe(true);
+        expect((actor.getVariable("$target") as Actor).destroyed).toBe(true);
         expect(await service.saveGame()).toMatchObject({ ok: true });
         expect(await service.loadGame()).toMatchObject({ ok: true });
-        expect(actor.getVariable("target")).toBeNull();
-        expect(actor.getVariable("weapon")).toBeNull();
-        expect(actor.getVariable("seen")).toEqual([null, actor]);
+        expect(actor.getVariable("$target")).toBeNull();
+        expect(actor.getVariable("$weapon")).toBeNull();
+        expect(actor.getVariable("$seen")).toEqual([null, actor]);
       } finally { runtime.stop(); }
     });
 
@@ -1116,15 +1116,15 @@ describe("runtime Save Game", () => {
       const enemy: CompiledScript = { ...beginning("Enemy", ""), components: [{ id: "gun", classId: "ActorComponent", properties: {} }] };
       const guard: CompiledScript = { ...beginning("Guard", ""), ...actorSaving({}) };
       const saver: CompiledScript = { ...beginning("Saver", `const turret = ctx.getAllActorsOfClass("Turret")[0]; const enemy = ctx.spawnActor("Enemy"), guard = ctx.spawnActor("Guard");
-        ctx.registerSaveActor(guard, "guard"); turret.setVariable("target", enemy); turret.setVariable("weapon", enemy.components[0]); turret.setVariable("seen", [enemy, guard, turret]);`) };
+        ctx.registerSaveActor(guard, "guard"); turret.setVariable("$target", enemy); turret.setVariable("$weapon", enemy.components[0]); turret.setVariable("$seen", [enemy, guard, turret]);`) };
       const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target", "m-weapon", "m-seen"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
       const first = await level(actors(), [turret, enemy, guard, saver], storage);
       try {
-        const actor = first.runtime.getWorld().findActor("turret")!, target = actor.getVariable("target");
+        const actor = first.runtime.getWorld().findActor("turret")!, target = actor.getVariable("$target");
         expect(target).toMatchObject({ classId: "Enemy", destroyed: false });
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
         // Saving empties nothing in the running game.
-        expect(actor.getVariable("target")).toBe(target);
+        expect(actor.getVariable("$target")).toBe(target);
         // Each variable is reported once, however often the game saves.
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
         const enemy = "A save cannot name this Enemy, so no load finds it again: it was spawned during play and has no Save Game component.";
@@ -1134,9 +1134,9 @@ describe("runtime Save Game", () => {
       try {
         expect(await next.service.loadGame()).toMatchObject({ ok: true });
         const world = next.runtime.getWorld(), actor = world.findActor("turret")!;
-        expect(actor.getVariable("target")).toBeNull();
-        expect(actor.getVariable("weapon")).toBeNull();
-        expect(actor.getVariable("seen")).toEqual([null, world.getActors().find((entry) => entry.classId === "Guard"), actor]);
+        expect(actor.getVariable("$target")).toBeNull();
+        expect(actor.getVariable("$weapon")).toBeNull();
+        expect(actor.getVariable("$seen")).toEqual([null, world.getActors().find((entry) => entry.classId === "Guard"), actor]);
         expect(next.reports()).toEqual([]);
       } finally { next.runtime.stop(); }
     });
@@ -1148,17 +1148,17 @@ describe("runtime Save Game", () => {
     ])("saves %s, which no load finds again, as empty in a variable that names it", async (_what, target) => {
       const storage = new MemoryStorage();
       const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" }] };
-      const scripts = [turret, { ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `ctx.getAllActorsOfClass("Turret")[0].setVariable("target", ${target});`)];
+      const scripts = [turret, { ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `ctx.getAllActorsOfClass("Turret")[0].setVariable("$target", ${target});`)];
       const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
       const first = await level(actors(), scripts, storage);
       try {
-        expect(first.runtime.getWorld().findActor("turret")!.getVariable("target")).toMatchObject({ destroyed: false });
+        expect(first.runtime.getWorld().findActor("turret")!.getVariable("$target")).toMatchObject({ destroyed: false });
         expect(await first.service.saveGame()).toMatchObject({ ok: true });
       } finally { first.runtime.stop(); }
       const next = await level(actors(), [turret, scripts[1]!, beginning("Saver", "")], storage);
       try {
         expect(await next.service.loadGame()).toMatchObject({ ok: true });
-        expect(next.runtime.getWorld().findActor("turret")!.getVariable("target")).toBeNull();
+        expect(next.runtime.getWorld().findActor("turret")!.getVariable("$target")).toBeNull();
       } finally { next.runtime.stop(); }
     });
 
@@ -1236,9 +1236,9 @@ describe("runtime Save Game", () => {
       const { runtime, service, reports } = await level([createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-seen"] }) })], [beginning("Enemy", ""), turret]);
       try {
         const actor = runtime.getWorld().findActor("turret")!;
-        actor.setVariable("seen", [runtime.spawnScriptedActor({ classId: "Enemy" }), Number.NaN]);
+        actor.setVariable("$seen", [runtime.spawnScriptedActor({ classId: "Enemy" }), Number.NaN]);
         expect(await service.saveGame()).toMatchObject({ ok: false });
-        actor.setVariable("seen", [actor]);
+        actor.setVariable("$seen", [actor]);
         expect(await service.saveGame()).toMatchObject({ ok: true });
         expect(reports().filter((line) => line.startsWith("warning: The save holds"))).toEqual([]);
       } finally { runtime.stop(); }
@@ -1360,7 +1360,7 @@ describe("runtime Save Game", () => {
       const probe: CompiledScript = { ...beginning("Probe", ""), variables: [{ id: "m-range", name: "range", type: "float", defaultValue: Number.POSITIVE_INFINITY }] };
       const { runtime, service } = await level([createActor("probe", "Probe", { classId: "Probe", ...actorSaving({ actorVariables: ["m-range"] }) })], [probe]);
       try {
-        expect(runtime.getWorld().findActor("probe")!.getVariable("range")).toBe(Number.POSITIVE_INFINITY);
+        expect(runtime.getWorld().findActor("probe")!.getVariable("$range")).toBe(Number.POSITIVE_INFINITY);
         expect(await service.saveGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
       } finally { runtime.stop(); }
     });
@@ -1428,7 +1428,7 @@ describe("runtime Save Game", () => {
     ];
     const keeper: CompiledScript = { assetGuid: "keeper-asset", classId: "Keeper", parentClassId: "Actor", anchors: [],
       entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "write", event: "Write", isAsync: false }],
-      source: `export function read(ctx) { ctx.self.setVariable("bag", ctx.getSaveField("f-bag", "struct", "single")); }
+      source: `export function read(ctx) { ctx.self.setVariable("$bag", ctx.getSaveField("f-bag", "struct", "single")); }
         export function write(ctx) { ctx.setSaveField("f-bag", { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] }, "struct", "single"); }` };
     const start = async () => {
       const commands: CommandMessage[] = [];
@@ -1438,7 +1438,7 @@ describe("runtime Save Game", () => {
       await runtime.loadScripts([keeper]);
       await runtime.realizePlayWorld();
       runtime.start();
-      const run = (event: string) => { const actor = runtime.getWorld().findActor("keeper")!; runtime.invokeScriptEvent("Keeper", event, actor); return actor.getVariable("bag"); };
+      const run = (event: string) => { const actor = runtime.getWorld().findActor("keeper")!; runtime.invokeScriptEvent("Keeper", event, actor); return actor.getVariable("$bag"); };
       return { runtime, service, run, errors: () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
     };
     const written = { Counts: new Map([["apple", 2]]), Pouches: [{ Slots: new Map([[3, 4]]) }] };
@@ -1574,7 +1574,7 @@ describe("runtime Save Game", () => {
         runtime.tick();
         const saver = runtime.getWorld().findActor("saver")!;
         reads.forEach(([typeId, , expected], index) => {
-          const value = saver.getVariable(`value${index}`) as Record<string, unknown>;
+          const value = saver.getVariable(`$value${index}`) as Record<string, unknown>;
           expect(value, typeId).toEqual(expected);
           // `toEqual` takes a class instance for the object it looks like.
           for (const part of [value, ...Object.values(value).filter((entry) => typeof entry === "object")]) expect(Object.getPrototypeOf(part), typeId).toBe(Object.prototype);

@@ -319,7 +319,7 @@ describe("select nodes", () => {
     let reads = 0;
     for (const index of indexes) {
       onBeginPlay({
-        getVariable: () => {
+        $getVariable: () => {
           reads += 1;
           return index;
         },

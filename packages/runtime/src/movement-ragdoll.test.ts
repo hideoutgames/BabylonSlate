@@ -57,7 +57,7 @@ async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedCompo
     ],
     source: `
       export function call(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, ctx.args.on), ctx.args.name, ctx.args.values); }
-      export function enable(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", ctx.args.enabled); }
+      export function enable(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", ctx.args.enabled); }
       export function place(ctx) { ctx.setActorLocation(ctx.self, ctx.args.location); }
       export function collide(ctx) { ctx.setActorCollisionEnabled(ctx.self, ctx.args.enabled); }
       export function face(ctx) { ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ctx.args.yaw, roll: 0 }); }

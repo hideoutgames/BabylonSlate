@@ -29,7 +29,8 @@ import { isAnimCatalogNode, isOwnedGetNode } from "./class-event-catalog";
 const EDITOR_TOOL_HAS = [
   // Values, variables, calls and the log.
   "self", "args", "commandArgs", "deltaSeconds", "tickIndex", "formatValue", "print", "log", "assertFailed", "assertEqual",
-  "getVariable", "keepVariable", "setVariable", "variableReference", "getVariableFrom", "setVariableOn", "flowState", "holdFrame", "delay",
+  "getVariable", "setVariable", "variableReference", "getVariableFrom", "setVariableOn",
+  "$getVariable", "$keepVariable", "$setVariable", "$variableReference", "$getVariableFrom", "$setVariableOn", "flowState", "holdFrame", "delay",
   "invokeFunction", "invokeParentFunction", "invokeEvent", "invokeCustomEvent", "codeInvoke", "codeTick",
   "eventDelegate", "bindDispatcher", "unbindDispatcher", "unbindAllDispatcher", "callDispatcher",
   "isA", "getObjectClass", "classIsChildOf", "getDisplayName", "nullAccess", "destroyedAccess",
@@ -52,7 +53,7 @@ type NeedsGame =
   // Save Games, the game's own objects, its clock, and work the simulation or its tick finishes.
   | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "newGame" | "saveGame" | "loadGame" | "listSaves" | "deleteSave"
   | "registerSaveActor" | "registerSaveMigration" | "getSaveMigrationField" | "setSaveMigrationField"
-  | "createObject" | "collectGarbage" | "getSubsystem" | "getGameInstance" | "callInterface" | "callGlobalEvent"
+  | "createObject" | "$createObject" | "collectGarbage" | "getSubsystem" | "getGameInstance" | "callInterface" | "callGlobalEvent"
   | "getDeltaSeconds" | "getFrameCount" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "getTimeDilation" | "setTimeDilation"
   | "setGamePaused" | "isGamePaused" | "quitGame" | "getScalability" | "requestScalability" | "getThirdPartyNotices"
   | "delayOneTick" | "retriggerableDelay" | "setTimer" | "clearTimer" | "setTimerPaused" | "timerExists" | "isTimerActive" | "isTimerPaused"
@@ -61,7 +62,7 @@ type NeedsGame =
   | "paletteColor" | "isPaletteColorValid" | "makePaletteColor" | "paletteColorNames" | "paletteNames"
   | "getCurveObject" | "curveObjectValue" | "curveObjectTimeRange" | "curveObjectValueRange" | "curveObjectKeyCount" | "curveObjectCurve"
   // Actors and components.
-  | "spawnActor" | "spawnActorAsync" | "beginDeferredSpawnActorAsync" | "finishDeferredSpawnActor" | "destroyActor" | "getAllActorsOfClass"
+  | "spawnActor" | "spawnActorAsync" | "beginDeferredSpawnActorAsync" | "$spawnActorAsync" | "$beginDeferredSpawnActorAsync" | "finishDeferredSpawnActor" | "destroyActor" | "getAllActorsOfClass"
   | "getActorOfClass" | "findNearestActor" | "actorDistance" | "directionToActor" | "attachActor" | "detachActor" | "attachToBone" | "getParent"
   | "getActorName" | "setOwner" | "getOwner" | "setActorHidden" | "isActorHidden" | "getActorTags" | "setActorTags" | "getComponent" | "getComponentById"
   | "getFirstComponentOfType" | "getAllComponentsOfType" | "getOwnedActor" | "getOwnedComponent" | "getOwnedTimelineClip" | "callComponentFunction"

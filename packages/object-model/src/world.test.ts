@@ -541,8 +541,8 @@ describe("World tick", () => {
       implementedInterfaces: ["iface-damageable"],
     });
     const actor = world.createActor({ classId: "Enemy" });
-    expect(actor.getVariable("health")).toBe(100);
-    expect(actor.getVariable("speed")).toBe(1);
+    expect(actor.getVariable("$health")).toBe(100);
+    expect(actor.getVariable("$speed")).toBe(1);
     expect(actor.implementedInterfaces).toEqual(["iface-damageable"]);
   });
 
@@ -557,10 +557,10 @@ describe("World tick", () => {
     });
     const actor = world.createActor({
       classId: "Enemy",
-      variables: { health: 50, tag: "elite" },
+      variables: { $health: 50, tag: "elite" },
       implementedInterfaces: ["iface-stunned"],
     });
-    expect(actor.getVariable("health")).toBe(50);
+    expect(actor.getVariable("$health")).toBe(50);
     expect(actor.getVariable("tag")).toBe("elite");
     expect(actor.implementedInterfaces).toEqual(["iface-stunned"]);
   });
@@ -575,7 +575,7 @@ describe("World tick", () => {
       implementedInterfaces: [],
     });
     const component = world.createComponent({ classId: "HealthComponent" });
-    expect(component.getVariable("max")).toBe(10);
+    expect(component.getVariable("$max")).toBe(10);
   });
 
   it("runs GameInstance init, scene load/exit, and application end hooks", () => {
@@ -917,7 +917,7 @@ describe("World tick", () => {
     expect(names()).toBe(namesBefore);
     before = revision();
     actor.variables.set("parentId", "other");
-    actor.variables.set("health", 3);
+    actor.variables.set("$health", 3);
     expect(revision()).toBe(before);
     expect(names()).toBe(namesBefore);
     // Renaming changes no structure, so caches of what the World holds stay valid.
@@ -1498,18 +1498,18 @@ describe("World subsystems", () => {
       classRegistry: registry,
       guidFactory: () => `id-${++n}`,
     });
-    const inventory = world.createGameSubsystem({ classId: "Inventory", variables: { slots: 12 } });
+    const inventory = world.createGameSubsystem({ classId: "Inventory", variables: { $slots: 12 } });
     world.setSceneSubsystemClasses(["Weather"]);
     const scene = world.createScene({ assetGuid: "scene-1", sceneName: "L1" });
     const actor = world.createActor({ classId: "Actor" });
     const [weather] = world.getSceneSubsystems();
 
     expect(inventory.guid).toBe("subsystem:Inventory");
-    expect(inventory.getVariable("slots")).toBe(12);
-    expect(inventory.getVariable("items")).toEqual(["key"]);
+    expect(inventory.getVariable("$slots")).toBe(12);
+    expect(inventory.getVariable("$items")).toEqual(["key"]);
     expect(inventory.implementedInterfaces).toEqual(["iface-save"]);
     expect(weather?.guid).toBe("scene-subsystem:Weather:1");
-    expect(weather?.getVariable("rain")).toBe(0.5);
+    expect(weather?.getVariable("$rain")).toBe(0.5);
     expect(weather?.implementedInterfaces).toEqual(["iface-weather"]);
     expect([scene.guid, actor.guid]).toEqual(["id-1", "id-2"]);
   });

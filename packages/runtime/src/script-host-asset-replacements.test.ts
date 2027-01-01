@@ -119,7 +119,7 @@ it("releases a material preload once the mesh shows another asset, even one boun
     getAssetLoadState: () => "ready",
   })).createContext(actor, 0, 0);
   await ctx.setMeshMaterialAsync(mesh, "first");
-  ctx.setVariableOn(mesh, "materialGuid", "second");
+  ctx.$setVariableOn(mesh, "materialGuid", "second");
   ctx.setMeshMaterial(mesh, "second");
   expect(released).toEqual(["preload:first"]);
 });

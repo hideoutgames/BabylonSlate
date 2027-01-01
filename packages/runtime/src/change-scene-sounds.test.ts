@@ -12,7 +12,7 @@ const scene = (name: string, actors: SerializedActor[] = [], sceneLayers: string
 /** A class that plays the sound of its own name as it begins. */
 const plays = (classId: string, parentClassId: string, event = "onBeginPlay", extra = ""): CompiledScript => ({
   assetGuid: classId, classId, parentClassId, anchors: [], entryPoints: [{ name: event, event, isAsync: false }],
-  source: `export function ${event}(ctx) { ctx.setVariable("handle", ctx.playSound("${classId}", 1)); ${extra} }`,
+  source: `export function ${event}(ctx) { ctx.$setVariable("handle", ctx.playSound("${classId}", 1)); ${extra} }`,
 });
 const speaker = (id: string): SerializedComponent => ({ id: `${id}-speaker`, classId: "AudioComponent", properties: { audioAssetGuid: `${id}-component`, playOnStart: true } });
 
@@ -29,10 +29,10 @@ async function play() {
   });
   await runtime.loadScripts([
     // What it makes and keeps, in a variable and in what that keeps, and one that it makes and lets go of.
-    plays("Game", "GameInstance", "onInit", 'ctx.setVariable("helper", ctx.createObject("Helper")); ctx.createObject("Loose");'), plays("Helper", "Object", "onInit", 'ctx.setVariable("list", [ctx.createObject("Deputy")]);'),
+    plays("Game", "GameInstance", "onInit", 'ctx.$setVariable("helper", ctx.createObject("Helper")); ctx.createObject("Loose");'), plays("Helper", "Object", "onInit", 'ctx.$setVariable("list", [ctx.createObject("Deputy")]);'),
     plays("Deputy", "Object", "onInit"), plays("Loose", "Object", "onInit"), plays("Crew", "Object", "onInit"), plays("Weather", "SceneSubsystem", "onInit"),
     { ...plays("LevelScript", "Scene"), classId: sceneAssetClassId("level") }, { ...plays("HudScript", "SceneLayer"), classId: sceneLayerAssetClassId("hud") }, { ...plays("OwnScript", "SceneLayer"), classId: sceneLayerAssetClassId("own") },
-    plays("Radio", "GameSubsystem", "onInit"), plays("Engine", "Actor", "onBeginPlay", 'ctx.setVariable("crew", ctx.createObject("Crew"));'), plays("Part", "ActorComponent"),
+    plays("Radio", "GameSubsystem", "onInit"), plays("Engine", "Actor", "onBeginPlay", 'ctx.$setVariable("crew", ctx.createObject("Crew"));'), plays("Part", "ActorComponent"),
     plays("Badge", "SceneLayerActor"), plays("Title", "SceneLayerActor"),
   ]);
   runtime.start();

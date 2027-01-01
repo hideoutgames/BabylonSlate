@@ -46,10 +46,10 @@ async function panelRuntime() {
   await runtime.loadScripts([{
     assetGuid: "panel-owner", classId: "PanelOwner", parentClassId: "SceneLayerActor", anchors: [],
     source: [
-      'const material = (ctx) => ctx.getVariableFrom(ctx.getComponentById(ctx.self, "pp"), "materialObject");',
+      'const material = (ctx) => ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "pp"), "materialObject");',
       'export function strength(ctx) { ctx.setMaterialFloatParameter(material(ctx), "Strength", 2); }',
-      'export function off(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "pp"), "enabled", false); }',
-      'export function giveMaterial(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "pp"), "materialGuid", "wobble"); }',
+      'export function off(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "pp"), "enabled", false); }',
+      'export function giveMaterial(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "pp"), "materialGuid", "wobble"); }',
     ].join("\n"),
     entryPoints: ["strength", "off", "giveMaterial"].map((name) => ({ name, event: name, isAsync: false })),
   }]);

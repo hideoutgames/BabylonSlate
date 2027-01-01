@@ -128,7 +128,7 @@ describe("Classes first met in a later Scene", () => {
     assetGuid: `${classId}.class`, classId, parentClassId, anchors: [],
     variables: [{ name: variable, type: "float", defaultValue: classId.length }],
     source: reads.length
-      ? `export function onBeginPlay(ctx) { ctx.self.setVariable("seen", ${JSON.stringify(reads)}.map((name) => ctx.self.getVariable(name)).join()); }`
+      ? `export function onBeginPlay(ctx) { ctx.self.setVariable("seen", ${JSON.stringify(reads)}.map((name) => ctx.self.getVariable("$" + name)).join()); }`
       : `export function on${classId}(ctx) {}`,
     entryPoints: [reads.length ? { name: "onBeginPlay", event: "onBeginPlay", isAsync: false } : { name: `on${classId}`, isAsync: false }],
   });
