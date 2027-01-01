@@ -92,7 +92,7 @@ export const audioNodes: NodeDefinition[] = [
     pins: () => [
       ...execPins(),
       { ...pin("asset", "Sound", "in", assetRef("Audio")), whenEmpty: "plays nothing" },
-      pin("location", "Location", "in", VEC3),
+      { ...pin("location", "Location", "in", VEC3), requiredToRun: "play anywhere" },
       volumePin(),
       pitchPin(),
       pin("handle", "Handle", "out", SOUND_HANDLE),

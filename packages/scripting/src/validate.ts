@@ -552,10 +552,10 @@ function validatePinTyping(
           !requiresReference && authored &&
           (pinAcceptsLiteralDefault(valueType) ||
             valueType.kind === "boxedWildcard");
-        // A literal pin always has a value (stored, catalog or type default).
+        // A literal pin always has a value (stored, catalog or type default), unless the node needs one that was chosen.
         // Reference pins, which can really be empty, are the ones that warn.
         const literalPin =
-          !requiresReference &&
+          !requiresReference && !(catalogPin ?? pin).requiredToRun &&
           pinAcceptsLiteralDefault(valueType) &&
           valueType.kind !== "classRef" &&
           valueType.kind !== "assetRef";

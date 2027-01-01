@@ -4,6 +4,7 @@ import {
   type GraphNode,
   type LogicGraph,
   type NodeRegistry,
+  validateGraphs,
 } from "@haptic/scripting";
 import { audioNodes, createDefaultNodeRegistry } from "./index";
 
@@ -61,6 +62,18 @@ describe("audio nodes", () => {
       },
     });
     expect(plays).toEqual([["jump.wav", 0.5]]);
+  });
+
+  it("is an error in Play Sound at Location whose Location is neither wired nor set, and not one whose Location is the origin as typed", () => {
+    const registry = createDefaultNodeRegistry();
+    const problems = (properties: Record<string, unknown>, wired = false) => validateGraphs([{
+      id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "play", "audio.playAtLocation", { "default:asset": "shot", ...properties }), node(registry, "where", "transform.getLocation")],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "play", targetPinId: "execIn" },
+        ...(wired ? [{ id: "e2", sourceNodeId: "where", sourcePinId: "location", targetNodeId: "play", targetPinId: "location" }] : [])],
+    }], { assetGuid: "a" }, { registry }).filter((entry) => entry.nodeId === "play").map((entry) => [entry.severity, entry.message]);
+    expect(problems({})).toEqual([["error", "\"Location\" on Play Sound at Location is not set, so the node cannot play anywhere. Type a value, or wire one into it."]]);
+    expect([problems({ "default:location": { x: 0, y: 0, z: 0 } }), problems({}, true)]).toEqual([[], []]);
   });
 
   it("compiles Play Sound 2D into a play with no place", () => {

@@ -12,7 +12,7 @@ Plays an Audio asset at a fixed point in the world.
 | --- | --- | --- |
 | In | Exec |  |
 | Sound | Audio Asset | With none chosen or connected, the node plays nothing and **Handle** names no sound; **Compiler Results** shows a warning. |
-| Location | Vector3 | Where the sound is heard from. |
+| Location | Vector3 | Where the sound is heard from. Required: with nothing connected or typed in, **Compiler Results** shows an error. |
 | Volume | Float | Level from 0 to 1, multiplied with the Audio asset's own volume. Defaults to 1, and other values are clamped. |
 | Pitch Multiplier | Float | Multiplies the Audio asset's pitch, from 0.25 to 4. Defaults to 1. |
 
