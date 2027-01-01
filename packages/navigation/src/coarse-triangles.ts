@@ -35,13 +35,8 @@ class Triples {
 
   /** The number of the triple, in the order they first came; a new one's is `count` from before. */
   idOf(a: number, b: number, c: number): number {
-    const mask = this.slots.length - 1;
-    let slot = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) >>> 0;
-    slot = (slot ^ (slot >>> 15)) & mask;
-    for (let entry = this.slots[slot]!; entry !== 0; entry = this.slots[slot = (slot + 1) & mask]!) {
-      const at = (entry - 1) * 3;
-      if (this.keys[at] === a && this.keys[at + 1] === b && this.keys[at + 2] === c) return entry - 1;
-    }
+    const slot = this.slotOf(a, b, c), entry = this.slots[slot]!;
+    if (entry !== 0) return entry - 1;
     const at = this.count * 3;
     if (at === this.keys.length) {
       const grown = new Int32Array(at * 2);
@@ -54,15 +49,31 @@ class Triples {
     return this.count - 1;
   }
 
-  private grow(): void {
-    const mask = this.slots.length * 2 - 1, slots = new Int32Array(mask + 1);
-    for (let id = 0; id < this.count; id++) {
-      let slot = (Math.imul(this.keys[id * 3]!, 73856093) ^ Math.imul(this.keys[id * 3 + 1]!, 19349663) ^ Math.imul(this.keys[id * 3 + 2]!, 83492791)) >>> 0;
-      slot = (slot ^ (slot >>> 15)) & mask;
-      while (slots[slot] !== 0) slot = (slot + 1) & mask;
-      slots[slot] = id + 1;
+  has(a: number, b: number, c: number): boolean {
+    return this.slots[this.slotOf(a, b, c)] !== 0;
+  }
+
+  /** Whether the numbers of two triples lie at most 1 apart each. */
+  near(one: number, other: number): boolean {
+    const { keys } = this, a = one * 3, b = other * 3;
+    return Math.abs(keys[a]! - keys[b]!) <= 1 && Math.abs(keys[a + 1]! - keys[b + 1]!) <= 1 && Math.abs(keys[a + 2]! - keys[b + 2]!) <= 1;
+  }
+
+  /** Where the triple is, or would be. */
+  private slotOf(a: number, b: number, c: number): number {
+    const mask = this.slots.length - 1;
+    let slot = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) >>> 0;
+    slot = (slot ^ (slot >>> 15)) & mask;
+    for (let entry = this.slots[slot]!; entry !== 0; entry = this.slots[slot = (slot + 1) & mask]!) {
+      const at = (entry - 1) * 3;
+      if (this.keys[at] === a && this.keys[at + 1] === b && this.keys[at + 2] === c) break;
     }
-    this.slots = slots;
+    return slot;
+  }
+
+  private grow(): void {
+    this.slots = new Int32Array(this.slots.length * 2);
+    for (let id = 0; id < this.count; id++) this.slots[this.slotOf(this.keys[id * 3]!, this.keys[id * 3 + 1]!, this.keys[id * 3 + 2]!)] = id + 1;
   }
 }
 
@@ -122,6 +133,8 @@ export function* coarseTriangles({ positions, indices }: NavTriangles, reach: nu
       if (a === b) b = c;
       const known = covered.count;
       if (cover(a, b, side) < known) continue;
+      // Between two cubes side by side that both have such surface: nothing of it is farther from that than a cube.
+      if (a !== b && cubes.near(a, b) && covered.has(a, a, side) && covered.has(b, b, side)) continue;
       cover(a, a, side); cover(b, b, side);
       c = b;
     }

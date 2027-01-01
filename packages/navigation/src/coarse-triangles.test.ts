@@ -200,6 +200,11 @@ describe("coarseTriangles", () => {
     expect(copy.normals).toHaveLength(copy.indices.length);
   });
 
+  it("is as large as the surface in cells, not as the file", () => {
+    const sizes = [2, 4].map((fine) => finish(coarseTriangles(new Shape(fine, ([x, , z]) => [x, 75 * Math.cos(x / 130) * Math.cos(z / 130), z]).sheet([-200, 0, -200], [0, 0, 400], [400, 0, 0]).mesh, 40))!.indices.length / 3);
+    for (const size of sizes) expect(size).toBeLessThan(1000);
+  });
+
   it("passes a Model on that is coarse already, and works in steps however large it is", () => {
     expect(finish(coarseTriangles(floor(40).mesh, CELL))).toBeNull();
     const mesh = floor(2).mesh, triangles = mesh.indices.length / 3;
