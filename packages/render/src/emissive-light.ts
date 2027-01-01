@@ -125,7 +125,7 @@ async function load(scene: Scene, state: SceneState): Promise<void> {
       !isSpriteQuad(mesh) && !isTilemapChunkMesh(mesh) && !(mesh as unknown as { _masterMesh?: unknown })._masterMesh && mesh.getTotalVertices() > 0,
   });
   // A restored context holds an empty texture.
-  onContextRestored(scene, () => state.light?.restart());
+  onContextRestored(scene, () => state.light?.rebuild());
   // The editor's view has no loading screen to end: the first build is all it does at once.
   if (state.mode === "follow") scene.onAfterRenderObservable.add(() => state.light?.settle());
   setSceneEmissiveLight(scene);

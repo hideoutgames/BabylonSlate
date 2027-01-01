@@ -132,7 +132,9 @@ export class EmissiveLightVolume {
     else this.leaving.delete(emitter);
   }
   /** Has the next update build everything at once, and until `settle` every later jump and change as well: a loading screen covers it. */
-  restart(): void { this.built = false; this.job = null; this.covered = true; }
+  restart(): void { this.rebuild(); this.covered = true; }
+  /** Has the next update build and send everything once: the texture came back empty. */
+  rebuild(): void { this.built = false; this.job = null; }
   /** The Scene shows: from now on a frame's share of the work is all a change gets. */
   settle(): void { this.covered = false; }
 
@@ -384,6 +386,8 @@ export class EmissiveLight {
   /** The next frame builds the whole volume at once, for a Scene that loads. */
   restart(): void { this.volume.restart(); }
   settle(): void { this.volume.settle(); }
+  /** The graphics context was restored, its texture empty. */
+  rebuild(): void { this.volume.rebuild(); }
 
   update(camera: Camera): void {
     const { kinds } = this.host;

@@ -158,4 +158,16 @@ describe("the light volume of glowing Materials", () => {
     made.update({ x: 900 * M, y: 0, z: 0 }, ahead);
     expect(made.strength).toBe(0);
   });
+
+  it("sends the whole texture again after a lost context, and goes on with a frame's share", () => {
+    const { made, texture } = volume();
+    for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
+    settle(made, { x: 0, y: 0, z: 0 });
+    texture.fill(0);
+    made.rebuild();
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    expect(texture).toEqual(made.data);
+    made.update({ x: 900 * M, y: 0, z: 0 }, ahead);
+    expect(made.strength).toBe(0);
+  });
 });
