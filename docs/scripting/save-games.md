@@ -74,6 +74,11 @@ A save also loads after you change the level it was made in. The load restores t
 - An actor that was attached to a deleted actor has no parent. It stands where it stood when that parent's place is in the save too, and otherwise where the Scene has it.
 - With **Save Transform** turned off since, the saved position is ignored.
 
+Two changes to your Classes still stop a save from loading, with the error `incompatible`. Nothing is restored then, and the game stays as it is:
+
+- You deleted the Class of an actor that the save holds as spawned by a script.
+- An actor placed in the Scene is of another Class than in the save. If the game has destroyed it before the load, it is left out instead, as a deleted one is.
+
 ## Games with several levels
 
 [Load Game](class/load-game.md) works in every scene. The Save Game's fields always load. The saved actors are restored only when the current scene is the one the save was made in; otherwise they are skipped and the current scene's actors stay as they are. Load Game tells you which happened:
