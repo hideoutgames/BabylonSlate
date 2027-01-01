@@ -8,7 +8,7 @@ const usageOf = async (name: string, nearestTextures = false) =>
 
 it.each([
   ["Rock_roughness", "Rock", "roughness"], ["rock-rough", "rock", "roughness"], ["Rock.rgh", "Rock", "roughness"], ["RockRoughness", "Rock", "roughness"],
-  ["Rock_metallic", "Rock", "metallic"], ["Rock metalness", "Rock", "metallic"], ["Rock_metal", "Rock", "metallic"], ["Rock_MTL", "Rock", "metallic"],
+  ["Rock_metallic", "Rock", "metallic"], ["Rock metalness", "Rock", "metallic"], ["Rock_MTL", "Rock", "metallic"],
   ["Rock_AO", "Rock", "ao"], ["RockAO", "Rock", "ao"], ["Rock_occlusion", "Rock", "ao"], ["Rock_ambient_occlusion", "Rock", "ao"], ["RockAmbientOcclusion", "Rock", "ao"],
   // A name that is only the word says it too.
   ["roughness", "", "roughness"], ["AO", "", "ao"],
@@ -28,7 +28,7 @@ it.each([["Rock_albedo", "Rock", "baseColor"], ["RockBaseColor", "Rock", "baseCo
   expect(await usageOf(name)).toBe("albedo");
 });
 
-it.each(["metal_plate", "Metal", "rough_wood_01", "chao", "gunmetal", "watercolor", "through"])("keeps %s, a picture that only mentions such a word, as Albedo", async (name) => {
+it.each(["metal_plate", "Metal", "brushed_metal", "RustyMetal", "rough_wood_01", "chao", "gunmetal", "watercolor", "through"])("keeps %s, a picture that only mentions such a word, as Albedo", async (name) => {
   expect(textureMapName(name)).toBeNull();
   expect(await usageOf(name)).toBe("albedo");
 });
