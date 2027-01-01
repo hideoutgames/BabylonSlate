@@ -477,6 +477,8 @@ describe("an IDE reads Code assets without errors", () => {
     for (const line of [
       "  getVariable(name: string): any;", "  setVariable(name: string, value: unknown): void;", "  getVariableFrom(object: object | null, name: string): any;",
       "  setVariableOn(object: object | null, name: string, value: unknown): void;", "  createObject(classId: string, values?: Record<string, unknown>): any;",
+      "  spawnActorAsync(classId: string, transform?: unknown, values?: Record<string, unknown>): any;",
+      "  beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Record<string, unknown>): any;",
     ]) expect(context.split("\n")).toContain(line);
     expect(context).not.toContain("$");
   });

@@ -44,7 +44,7 @@ import { createHostMembers } from "./script-host-members";
 import { DispatcherBindings, type EventDelegate } from "./script-dispatchers";
 import { forwardedComponentEvent } from "./default-actor-forwarding";
 import { GLOBAL_EVENT_MAX_DEPTH, GlobalEventReceivers, type GlobalEventReceiverSpec } from "./script-global-events";
-import type { ScriptHostServices } from "./script-host-services";
+import type { ScriptNodeLocation, ScriptHostServices } from "./script-host-services";
 import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
@@ -258,9 +258,9 @@ export class ScriptHost {
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
-  /** The names of the variables each Class, its parents included, declares, kept as scripts ask for them by name. */
+  /** What scripts reach by name on each Class's objects (`variableKeys`), kept as they ask; cleared with the lineage. */
   private readonly keysByName = new Map<string, ReadonlyMap<string, string>>();
-  /** Names scripts asked for that are no variable of the object's Class, reported once for each Class and place. */
+  /** Names scripts asked for that are no variable of the object's Class, each reported once for a Class. */
   private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
   private objectCallables = new WeakMap<EngineObject, Map<string, (...args: unknown[]) => unknown>>();
@@ -1387,23 +1387,29 @@ export class ScriptHost {
     return null;
   }
 
-  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown> {
-    // A Class that is not loaded yet keeps every name: the spawn loads it, and a stray value reaches nothing.
+  /**
+   * `values`, by variable names, by key. A Class that is not loaded yet keeps every name, since a stray value reaches
+   * nothing: `checkLater` then reports the wrong ones, at the script that gave them, once the spawn has loaded it.
+   */
+  private variablesByKey(classId: string, values: Readonly<Record<string, unknown>>, location?: ScriptNodeLocation | null): { values: Record<string, unknown>; checkLater?: () => void } {
     const keys = this.byClassId.has(classId) ? this.variableKeys(classId) : null;
     const byKey: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(values)) {
       const key = keys === null ? classVariableKey(name) : keys.get(name);
       if (key !== undefined) byKey[key] = value;
-      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name);
+      else this.reportUnknownVariable(this.classDisplayName(classId) ?? classId, classId, name, false, location);
     }
-    return byKey;
+    if (keys !== null || location !== undefined) return { values: byKey };
+    const caller = this.services.locateScriptNode?.() ?? null;
+    return { values: byKey, checkLater: () => { this.variablesByKey(classId, values, caller); } };
   }
 
-  private reportUnknownVariable(className: string, classId: string, name: string, component = false): void {
-    const location = this.services.locateScriptNode?.() ?? null;
-    const key = [classId, name, location?.assetGuid, location?.graphId, location?.nodeId, location?.bodyLine].join("|");
+  private reportUnknownVariable(className: string, classId: string, name: string, component = false, known?: ScriptNodeLocation | null): void {
+    // Once for each Class and name, asked first: finding the calling node takes a stack trace.
+    const key = `${classId}|${name}`;
     if (this.unknownVariables.has(key)) return;
     this.unknownVariables.add(key);
+    const location = known !== undefined ? known : this.services.locateScriptNode?.() ?? null;
     const message = component
       ? `${className} has no variable or property called "${name}", so the call read or set nothing. A script reaches a component's properties by the names their Get nodes show.`
       : `${className} has no variable called "${name}", so the call read or set nothing. A script reaches the variables a Class declares by their names; the engine's own values of an object have functions of their own.`;

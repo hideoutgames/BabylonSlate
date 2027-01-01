@@ -352,11 +352,12 @@ export interface CodeIdeSection {
 const CONTEXT_VARIABLE_CALLS: Readonly<Record<string, readonly string[]>> = {
   getVariable: ["/** The variable of this object called `name`, as graphs show it (`\"Max Health\"` for a field `maxHealth`); undefined for a name that is none. */", "getVariable(name: string): any;"],
   setVariable: ["/** Sets the variable of this object called `name`. A name that is none sets nothing. */", "setVariable(name: string, value: unknown): void;"],
-  getVariableFrom: ["/** `object`'s variable called `name`, as `getVariable` reads this object's. */", "getVariableFrom(object: object | null, name: string): any;"],
-  setVariableOn: ["/** Sets `object`'s variable called `name`. */", "setVariableOn(object: object | null, name: string, value: unknown): void;"],
+  getVariableFrom: ["/** `object`'s variable called `name`, as `getVariable` reads this object's; on a component also a property, by the name its Get node shows. */", "getVariableFrom(object: object | null, name: string): any;"],
+  setVariableOn: ["/** Sets `object`'s variable called `name`, or a component's property. */", "setVariableOn(object: object | null, name: string, value: unknown): void;"],
   variableReference: ["/** `object`'s variable called `name` for `tweenValue` to move; `own`: this object's. Null for a name that is none. */", "variableReference(object: object | null, name: string, own?: boolean): any;"],
   createObject: ["/** A new object of Class `classId`; `values` set its variables by their names before On Init. */", "createObject(classId: string, values?: Record<string, unknown>): any;"],
   spawnActorAsync: ["/** Spawns an actor of Class `classId`, loading it first if it must; `values` set its variables by their names before its Begin Play. */", "spawnActorAsync(classId: string, transform?: unknown, values?: Record<string, unknown>): any;"],
+  beginDeferredSpawnActorAsync: ["/** As `spawnActorAsync`, but the actor begins play only when it is given to `finishDeferredSpawnActor`. */", "beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Record<string, unknown>): any;"],
 };
 
 export const CODE_IDE_SECTIONS: readonly CodeIdeSection[] = [

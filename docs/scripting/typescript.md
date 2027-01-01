@@ -53,7 +53,9 @@ These calls read and set variables by the names you see in the **Class** window:
 | `ctx.setVariable("Health", 5)` | Sets it. |
 | `ctx.getVariableFrom(enemy, "Health")` | Reads a variable of another object. |
 | `ctx.setVariableOn(enemy, "Health", 5)` | Sets it. |
+| `await ctx.tweenValue(ctx.variableReference(enemy, "Health"), "float", 0, 50, 2, "linear")` | Moves it from 0 to 50 in two seconds. |
 | `await ctx.spawnActorAsync("Enemy", transform, { Health: 50 })` | Spawns an actor whose variables start at these values. |
+| `await ctx.beginDeferredSpawnActorAsync("Enemy", transform, { Health: 50 })` | The same, but the actor begins play only when you pass it to `ctx.finishDeferredSpawnActor`. |
 | `ctx.createObject("Item", { Count: 3 })` | Creates an object whose variables start at these values. |
 
 - They reach the variables a Class or its parent declares, whatever they are called. A name that is none of them reads `undefined` and sets nothing, and the **Output Log** warns once.

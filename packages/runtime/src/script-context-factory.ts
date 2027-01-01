@@ -167,7 +167,7 @@ export interface ScriptContextHost extends ComponentFunctionHost {
    */
   variableKeyNamed(object: VariableStore, name: string): string | null;
   /** `values`, by the names of Class `classId`'s variables, by their keys; a name that is none is left out, and reported once when the Class is loaded. */
-  variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): Record<string, unknown>;
+  variablesByKey(classId: string, values: Readonly<Record<string, unknown>>): { values: Record<string, unknown>; checkLater?: () => void };
   /** Call Global <Name> (`ScriptHost.dispatchGlobalEvent`): every receiver of Global Event `guid`, in the caller's frame. */
   dispatchGlobalEvent(guid: unknown, args: Record<string, unknown>, deltaSeconds: number, tickIndex: number): void;
   /** A function Code passed for an Event (`ScriptHost.invokeCodeDelegate`): runs with `values` as a call on its object. */
@@ -338,6 +338,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       if (owner?.destroyed) throw new LatentCallAborted("The spawn caller was destroyed");
       return result;
     });
+  };
+  /** Spawns with `values` by variable names; names a Class only has to prove once it is loaded are checked after the spawn. */
+  const spawnedByName = <T>(classId: string, values: Readonly<Record<string, unknown>> | undefined, spawn: (byKey?: Record<string, unknown>) => T | Promise<T>): T | Promise<T> => {
+    if (!values) return spawn();
+    const named = host.variablesByKey(String(classId), values), actor = spawn(named.values);
+    if (!named.checkLater) return actor;
+    if (actor instanceof Promise) return actor.then((result) => { named.checkLater!(); return result; });
+    named.checkLater();
+    return actor;
   };
   const screenProjection = (hit: ReturnType<NonNullable<ScriptHostServices["projectCursorToScene"]>> | undefined): ScreenProjection => ({
     hit: hit?.hit === true,
@@ -841,10 +850,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return key === null ? null : this.$variableReference(target, key, implicitSelf);
         },
         spawnActorAsync(classId, transform, values) {
-          return this.$spawnActorAsync(classId, transform, values && host.variablesByKey(String(classId), values));
+          return spawnedByName(classId, values, (byKey) => this.$spawnActorAsync(classId, transform, byKey));
         },
         beginDeferredSpawnActorAsync(classId, transform, values) {
-          return this.$beginDeferredSpawnActorAsync(classId, transform, values && host.variablesByKey(String(classId), values));
+          return spawnedByName(classId, values, (byKey) => this.$beginDeferredSpawnActorAsync(classId, transform, byKey));
         },
         // Get Layer Camera on Self (a Scene Layer or Scene Layer Actor) is read live, unless the class declares its own.
         $getVariable(name) {

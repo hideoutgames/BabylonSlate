@@ -109,6 +109,37 @@ say(ctx.getVariableFrom(fog, "Density"));
     expect(result.reported.filter((message) => message.includes("has no variable or property called"))).toHaveLength(2);
   });
 
+  it("warns once about a name that a Class it has to load first does not have", async () => {
+    const begin = beginPlay(), body = `await ctx.spawnActorAsync("Target", undefined, { Helth: 1, Health: 9 });`;
+    const script = node("script", "debug.executeScript", { async: true, inputs: [], outputs: [], body });
+    const writer: ClassDoc = { name: "Writer", parent: "Actor", graph: { members: [], nodes: [begin, script], edges: chain(begin, script) } };
+    const late = compileDocs([reporting("Target", "Actor")]), commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "names", classAssetGuids: { Target: "target-class" }, onCommand: (command) => commands.push(command),
+      playScene: { ...createDefaultScene(), actors: [createActor("writer", "Writer", { classId: "Writer" })] },
+    });
+    await runtime.loadScripts(compileDocs([writer]));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    const spawned = () => runtime.getWorld().getActors().filter((actor) => actor.classId === "Target").map((actor) => actor.getVariable("$Health"));
+    const answered = new Set<string>();
+    for (let frame = 0; frame < 40 && spawned().length < 1; frame++) {
+      runtime.tick();
+      for (let turn = 0; turn < 12; turn++) await Promise.resolve();
+      for (const command of commands.slice()) {
+        if (command.type !== "assetPreload" || answered.has(command.preloadId)) continue;
+        answered.add(command.preloadId);
+        await runtime.loadScripts(late.map((script) => ({ ...script, assetGuid: "target-class" })));
+        runtime.setAssetLoadStates([{ guid: "target-class", state: "ready" }]);
+        runtime.notifyAssetPreloadResult({ preloadId: command.preloadId, success: true });
+      }
+    }
+    const healths = spawned(), messages = commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
+    runtime.stop();
+    expect(healths).toEqual([9]);
+    expect(messages.filter((message) => message.includes('called "Helth"'))).toHaveLength(1);
+  });
+
   it("Code does, a public field by the name graphs show", async () => {
     const { bundles, diagnostics } = await compileCodeDocumentsWith(await loadCodeTools(), [{ path: "assets/Writer.code.hasset", parentClassId: "Actor", content: { source: `export default class Writer extends Actor {
   own = 5;

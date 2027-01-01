@@ -109,6 +109,19 @@ describe("ScriptContext members", () => {
     expect(b.getVariable("hp")).toBe(9);
   });
 
+  it("finds the script that asked for a missing variable once, however often it asks", () => {
+    let located = 0;
+    const messages: string[] = [];
+    const host = new ScriptHost({ ...services(), locateScriptNode: () => { located++; return null; }, log: (_severity: string, _category: string, message: string) => messages.push(message) });
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    for (let time = 0; time < 50; time++) context.getVariable("Helth");
+    context.setVariable("Helth", 1);
+
+    expect(messages).toEqual([expect.stringContaining('no variable called "Helth"')]);
+    expect(located).toBe(1);
+  });
+
   it("gives each dispatch its own self, delta, tick index and arguments", async () => {
     const host = new ScriptHost(services());
     await host.load(script("Hero", [
