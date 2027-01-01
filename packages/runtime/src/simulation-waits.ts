@@ -1,3 +1,4 @@
+import { EndedWait } from "@haptic/core";
 import type { EngineObject } from "@haptic/object-model";
 import type { SceneStreams } from "./scene-streams";
 import type { SessionBoundaries } from "./session-boundaries";
@@ -35,7 +36,7 @@ const CONTINUATION_CANCELLED: Record<RuntimeContinuationCancelReason, string> = 
  * it waited. The driver drops it after Stop, and ScriptHost ends a destroyed
  * owner's own graph on `ownerDestroyed` without a diagnostic.
  */
-export class RuntimeContinuationCancelled extends Error {
+export class RuntimeContinuationCancelled extends EndedWait {
   readonly reason: RuntimeContinuationCancelReason;
   /** The run that called the Retriggerable Delay again, null when no waiting graph did; undefined for every other reason. */
   readonly replacedBy: ScriptRun | null | undefined;
@@ -48,28 +49,23 @@ export class RuntimeContinuationCancelled extends Error {
 }
 
 /**
- * A latent call that ends without a result: a later call replaced it (Set Material Instance on
- * the same mesh), or its caller or target was destroyed while it loaded. It ends the calling
- * graph like `RuntimeContinuationCancelled` does and is never reported as a script error.
+ * A latent call that ends without a result: its caller was destroyed while it waited, or the engine function was
+ * cancelled. It ends the calling graph like `RuntimeContinuationCancelled` does and is never reported as a script error.
  */
-export class LatentCallAborted extends Error {
-  /** The run whose later call replaced it, null when no waiting graph did; undefined when nothing replaced it. */
-  readonly replacedBy: ScriptRun | null | undefined;
-  constructor(message: string, replacedBy?: ScriptRun | null) {
+export class LatentCallAborted extends EndedWait {
+  constructor(message: string) {
     super(message);
     this.name = "AbortError";
-    this.replacedBy = replacedBy;
   }
 }
 
 /**
- * Whether a function whose wait ended with `error` ends what called it too: a later call replaced the wait, Stop or an
- * unloaded Scene ended it, or the Code it waited for failed. A caller that went on could start the same wait again at once,
+ * Whether a function whose wait ended with `error` ends what called it too: a later Retriggerable Delay replaced the
+ * wait, Stop or an unloaded Scene ended it, or the Code it waited for failed. A caller that went on could start the same wait again at once,
  * and two runs would replace each other without end. After the end of the function's own object, or an error, it goes on.
  */
 export function endsCaller(error: unknown): boolean {
-  if (error instanceof RuntimeContinuationCancelled) return error.reason !== "ownerDestroyed" && error.reason !== "chainFailed";
-  return error instanceof LatentCallAborted && error.replacedBy !== undefined;
+  return error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed";
 }
 
 interface SimulationWaitsHost {
