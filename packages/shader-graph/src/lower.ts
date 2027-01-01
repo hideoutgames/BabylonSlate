@@ -15,6 +15,7 @@ import {
 } from "./catalog";
 import type {
   MaterialDocument,
+  MaterialEmitLight,
   MaterialFunctionDocument,
   MaterialGraphEdge,
   MaterialGraphNode,
@@ -165,6 +166,8 @@ export interface MaterialBuildPlan {
   defaultNormals: MaterialDocument["defaultNormals"];
   alphaCutoff: number;
   boundsPadding?: number;
+  /** Set only while Emit Light is on. */
+  emitLight?: Omit<MaterialEmitLight, "enabled">;
   /** Topologically ordered: every operand refers to an earlier operation. */
   operations: MaterialOperation[];
   /** Terminal channel operands, keyed by output pin id. */
@@ -200,7 +203,7 @@ export interface MaterialBuildPlan {
   programHash: string;
   /**
    * What a plan binds rather than compiles: its parameters' names and default values, its hoisted literals, its
-   * texture guids and filters, its Global Parameter selections and its bounds padding. Two plans that differ only here
+   * texture guids and filters, its Global Parameter selections, its bounds padding and its light. Two plans that differ only here
    * share one program.
    */
   valueHash: string;
@@ -452,6 +455,7 @@ function compileFingerprint(document: MaterialDocument): string {
     defaultNormals: document.defaultNormals,
     alphaCutoff: document.alphaCutoff,
     boundsPadding: document.boundsPadding ?? 0,
+    ...(document.emitLight ? { emitLight: document.emitLight } : {}),
     nodes: document.nodes.map((node) => ({
       id: node.id,
       type: node.type,
@@ -870,6 +874,10 @@ function lowerWithinBudget(
     ...(RECORD_DOMAINS.has(doc.domain) ? [JSON.stringify(outputFlags)] : []),
   ].join("|");
   const hoistedConstants = hoistMaterialLiterals(doc.domain, operations, outputs, cost.customBlocks, outputFlags);
+  const { enabled: emitsLight = false, ...light } = doc.domain === "surface" && doc.emitLight || {};
+  const emitLight = emitsLight ? light as Omit<MaterialEmitLight, "enabled"> : undefined;
+  /** What the plan holds beside its graph and none of its code reads. */
+  const bound = `${doc.boundsPadding ?? 0}${emitLight ? `|light:${JSON.stringify([emitLight.source, emitLight.color, emitLight.intensity, emitLight.range])}` : ""}`;
   const header = [
     doc.domain,
     doc.shadingModel,
@@ -877,7 +885,7 @@ function lowerWithinBudget(
     doc.twoSided ? "two-sided" : "one-sided",
     doc.defaultNormals,
     String(doc.alphaCutoff),
-    String(doc.boundsPadding ?? 0),
+    bound,
   ].join("|");
 
   return {
@@ -891,6 +899,7 @@ function lowerWithinBudget(
       defaultNormals: doc.defaultNormals,
       alphaCutoff: doc.alphaCutoff,
       boundsPadding: doc.boundsPadding ?? 0,
+      ...(emitLight ? { emitLight } : {}),
       operations,
       outputs,
       textures,
@@ -904,7 +913,7 @@ function lowerWithinBudget(
       hash: hashPlan(operations, outputs, header),
       hoistedConstants,
       outputFlags,
-      ...hashPlanParts(operations, outputs, textures, hoistedConstants, shapeHeader, String(doc.boundsPadding ?? 0)),
+      ...hashPlanParts(operations, outputs, textures, hoistedConstants, shapeHeader, bound),
     },
   };
 }
