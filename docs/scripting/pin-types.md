@@ -61,6 +61,8 @@ When you connect a wire to an input of a type it does not fit, and one of the no
 | Vector4 | String | [To String (Vector4)](class/to-string-vector4.md) |
 | Rotator | String | [To String (Rotator)](class/to-string-rotator.md) |
 | Color | String | [To String (Color)](class/to-string-color.md) |
+| Tag | String | [To String (Tag)](class/to-string-tag.md), which gives the tag's path |
+| Enum | String | [To String (Enum)](class/to-string-enum.md), set to that Enum |
 | Vector2 | Vector3 | [Vector2 to Vector3](class/vector2-to-vector3.md), with Z 0 |
 | Vector3 | Vector2 | [Vector3 to Vector2](class/vector3-to-vector2.md), which drops Z |
 | Palette Color | Color | [Get Palette Color](class/get-palette-color.md), which reads the color |
