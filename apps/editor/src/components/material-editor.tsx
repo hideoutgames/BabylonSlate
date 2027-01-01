@@ -67,6 +67,14 @@ import {
   vectorMaskChannels,
   swizzleComponents,
   isSpaceTransformType,
+  NOISE_FUNCTION_LABELS,
+  NOISE_MAX_LEVELS,
+  NOISE_MAX_REPEAT,
+  NOISE_TYPE,
+  noiseSettings,
+  VECTOR_NOISE_FUNCTION_LABELS,
+  VECTOR_NOISE_TYPE,
+  vectorNoiseSettings,
   materialSpaceLabel,
   materialSpacesOf,
   spaceTransform,
@@ -1241,6 +1249,29 @@ function materialNodeRows<T extends MaterialGraphDocument>(
       options: materialSpacesOf(node.type).filter((space) => offered.includes(space) || space === spaces[id]).map((value) => ({ value, label: materialSpaceLabel(value) })),
       onChange: (space) => setProperties({ [id]: space }),
     });
+  }
+  if (node.type === NOISE_TYPE || node.type === VECTOR_NOISE_TYPE) {
+    const choice = (value: string, labels: Readonly<Record<string, string>>) => rows.push({
+      id: "function", kind: "enum", label: "Function", value,
+      options: Object.entries(labels).map(([value, label]) => ({ value, label })), onChange: (next) => setProperties({ function: next }),
+    });
+    const repeat = (id: string, label: string, { tiling, value }: { tiling: boolean; value: number }) => rows.push(
+      { id: "tiling", kind: "boolean", label: "Tiling", value: tiling, onChange: (next) => setProperties({ tiling: next }) },
+      { id, kind: "number", label, value, min: 1, max: NOISE_MAX_REPEAT, precision: 0, commitOnEnd: true, disabled: !tiling, onChange: (next) => setProperties({ [id]: Math.round(next) }) },
+    );
+    if (node.type === NOISE_TYPE) {
+      const settings = noiseSettings(node);
+      choice(settings.function, NOISE_FUNCTION_LABELS);
+      rows.push(
+        { id: "levels", kind: "number", label: "Levels", value: settings.levels, min: 1, max: NOISE_MAX_LEVELS, precision: 0, commitOnEnd: true, onChange: (next) => setProperties({ levels: Math.round(next) }) },
+        { id: "turbulence", kind: "boolean", label: "Turbulence", value: settings.turbulence, onChange: (next) => setProperties({ turbulence: next }) },
+      );
+      repeat("repeatSize", "Repeat Size", { tiling: settings.tiling, value: settings.repeatSize });
+    } else {
+      const settings = vectorNoiseSettings(node);
+      choice(settings.function, VECTOR_NOISE_FUNCTION_LABELS);
+      repeat("tileSize", "Tile Size", { tiling: settings.tiling, value: settings.tileSize });
+    }
   }
   if (node.type === "texture.sample" || node.type === "texture.sampleLod" || node.type === "texture.triplanar") rows.push({
     id: "colorSpace", kind: "enum", label: "Color Space", value: String(node.properties.colorSpace ?? "color"),

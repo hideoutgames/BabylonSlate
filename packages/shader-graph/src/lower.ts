@@ -18,6 +18,7 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
+import { noiseCost } from "./noise-settings";
 import { materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
 import { isCompileTimeSwitch, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
@@ -897,7 +898,7 @@ function costOf(operations: readonly MaterialOperation[]): MaterialCostFeatures 
   let customBlocks = 0;
   for (const operation of operations) {
     const definition = materialNodeDefinition(operation.nodeType);
-    weight += definition?.cost ?? 1;
+    weight += noiseCost(operation) ?? definition?.cost ?? 1;
     textureSamples += definition?.samples ?? 0;
     if (definition?.requires?.includes("sceneDepth")) usesSceneDepth = true;
     if (definition?.requires?.includes("sceneNormal")) usesSceneNormal = true;

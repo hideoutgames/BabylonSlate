@@ -188,7 +188,9 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Noise](noise.md) | Returns 3D noise for a position, built from several levels of detail, with a choice of patterns. |
 | [Perlin Noise](perlin-noise.md) | Returns smooth 3D noise for a position, with values from about -1 to 1. |
+| [Vector Noise](vector-noise.md) | Returns 3D noise with three channels: random colors, slopes, flow directions or the nearest cell point. |
 | [Voronoi Noise](voronoi-noise.md) | Returns a cell pattern: the distance to the nearest cell point and a random value for each cell. |
 | [Worley Noise](worley-noise.md) | Returns 3D cell noise as distances to the nearest and second-nearest feature points. |
 

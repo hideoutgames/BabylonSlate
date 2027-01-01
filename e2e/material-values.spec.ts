@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialValueCase, runMaterialValuesProof } from "../apps/editor/src/testing/material-values-proof";
+import { cellNoise, noise, simplexCurl, simplexGradient, simplexNoise, voronoiNoise } from "./noise-reference";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -265,6 +266,56 @@ const SIZES: Row[] = [
   }, [1 / 3, 1, 0]],
 ];
 
+type NoiseOptions = NonNullable<Parameters<typeof noise>[2]>;
+const spot: [number, number, number] = [1.3, -2.7, 0.45];
+/** A Noise node at `spot`, with what the node then has on its pins and in its settings. */
+const noisy = (kind: Parameters<typeof noise>[0], { levels, turbulence, tile, ...pins }: NoiseOptions = {}, range: [number, number] = [-1, 1]): Row => {
+  const value = noise(kind, spot, { levels, turbulence, tile, ...pins });
+  return [`Noise, ${kind} ${JSON.stringify({ levels, turbulence, tile, ...pins })}`, { nodes: [["node", "noise.levels", {
+    position: spot, ...Object.fromEntries(Object.entries(pins).map(([pin, number]) => [pin, [number]])), function: kind, ...(levels ? { levels } : {}), ...(turbulence === undefined ? {} : { turbulence }), ...(tile ? { tiling: true, repeatSize: tile } : {}),
+  } as never]], read: ["node", "out"], range }, [value, value, value]];
+};
+const vectorNoise = (kind: string, pin: string, range: [number, number], expected: number[], tile = 0): Row =>
+  [`Vector Noise, ${kind} ${pin}${tile && ` tiling at ${tile}`}`, { nodes: [["node", "noise.vector", { position: spot, function: kind, ...(tile ? { tiling: true, tileSize: tile } : {}) } as never]], read: ["node", pin], range }, expected];
+/** The same number for every channel. */
+const gray = (value: number) => [value, value, value];
+/** `amount` of a noise's place on a slanted plane, so that all three axes run over it: about five cells to a side. */
+const SLANTED: Options = { mesh: { rotation: [0.7, 0.5, 0.3] }, every: true };
+const PLACE: MaterialValueCase["nodes"] = [["world", "input.worldPosition"], ["at", "math.multiply", { b: [0.25] }]];
+const PLACED: NonNullable<MaterialValueCase["wires"]> = [["world", "position", "at", "a"]];
+/** A noise at each place of the plane, less the same noise `apart` from it: 0 everywhere where that is a tile. */
+const repeated = (type: string, pin: string, settings: Record<string, string | boolean>, apart: [number, number, number], sizes: Record<string, number>): MaterialValueCase => ({
+  nodes: [...PLACE, ["next", "math.add"], ["far", "const.vec3", { value: apart }], ["one", type, { ...settings, ...sizes } as never], ["other", type, { ...settings, ...sizes } as never], ["node", "math.subtract"]],
+  wires: [...PLACED, ["at", "out", "next", "a"], ["far", "out", "next", "b"], ["at", "out", "one", "position"], ["next", "out", "other", "position"], ["one", pin, "node", "a"], ["other", pin, "node", "b"]],
+  read: ["node", "out"], range: [-1, 1], ...SLANTED,
+});
+const nowhere = [0, 0, 0, 0, 0, 0];
+const NOISES: Row[] = [
+  ...(["simplex", "gradient", "value", "voronoi"] as const).flatMap((kind) => [noisy(kind, { levels: 1, turbulence: false }), noisy(kind, { levels: 1 }, [-1, 2]), noisy(kind, { turbulence: false }, [-3, 3]), noisy(kind, {}, [-1, 4])]),
+  noisy("gradient", { levels: 3, turbulence: false, scale: 1.7, levelScale: 3, outputMin: 2, outputMax: -4 }, [-6, 4]),
+  noisy("value", { levels: 4, turbulence: false, filterWidth: 0.3 }, [-2, 2]),
+  noisy("value", { levels: 10, turbulence: false }, [-3, 3]),
+  ...(["simplex", "gradient", "value", "voronoi"] as const).map((kind) => noisy(kind, { levels: 2, turbulence: false, tile: 2 }, [-3, 3])),
+  vectorNoise("cell", "xyz", [0, 1], cellNoise(spot)),
+  vectorNoise("cell", "w", [0, 2], gray(1)),
+  vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot)),
+  vectorNoise("gradient", "xyz", [-4, 4], simplexGradient(spot)),
+  vectorNoise("gradient", "w", [-1, 1], gray(simplexNoise(spot)[0])),
+  vectorNoise("curl", "xyz", [-10, 10], simplexCurl(spot)),
+  vectorNoise("voronoi", "xyz", [-5, 5], voronoiNoise(spot).point),
+  vectorNoise("voronoi", "w", [0, 1], gray(voronoiNoise(spot).distance)),
+  vectorNoise("cell", "xyz", [0, 1], cellNoise(spot, 2), 2),
+  vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot, 3), 3),
+  ["Noise a kilometre out", { nodes: [["node", "noise.levels", { position: [100_000.25, 3.5, -99_999.25], function: "gradient", levels: 1, turbulence: false } as never]], read: ["node", "out"], range: [-1, 1] }, gray(noise("gradient", [100_000.25, 3.5, -99_999.25], { levels: 1, turbulence: false }))],
+  ["A surface moved by Vector Noise", { nodes: [["cells", "noise.vector", { position: spot }], ["by", "math.multiply", { b: [10] }], ["node", "input.vertexPosition"]], wires: [["cells", "xyz", "by", "a"]], read: ["node", "position"], range: [-11, 11], moves: ["by", "out"] },
+    cellNoise(spot).map((value, axis) => (axis < 2 ? PIXEL - value * 10 : 0))],
+  // Not a multiple of three, which a lattice of tetrahedra needs: the nearest one.
+  vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot, 6), 5),
+  // A tile further on along each axis, over a whole plane, the pattern is the same one.
+  ...(["simplex", "gradient", "value", "voronoi"] as const).map((kind): Row => [`Noise, ${kind}, a tile further on`, repeated("noise.levels", "out", { function: kind, tiling: true, turbulence: false }, [3, -6, 9], { levels: 3, repeatSize: 3 }), nowhere]),
+  ...["cell", "perlin", "gradient", "curl"].map((kind): Row => [`Vector Noise, ${kind}, a tile further on`, repeated("noise.vector", "xyz", { function: kind, tiling: true }, [6, 3, -3], { tileSize: 3 }), nowhere]),
+];
+
 /** Draws each row's value and holds it to what is expected. */
 async function check(page: Page, rows: readonly Row[], at?: [number, number, number]): Promise<void> {
   test.setTimeout(180_000);
@@ -284,5 +335,6 @@ test("a transform moves the surface by World Position Offset as far as it says",
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
 test("Texture Size gives the size of the texture wired into it in every kind of Material, and the way to the next texel", ({ page }) => check(page, SIZES));
+test("Noise and Vector Noise give the values their pages say, and tile without a seam", ({ page }) => check(page, NOISES));
 test("a Static Switch and a Quality Switch draw the one input they take", ({ page }) => check(page, SWITCHES));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

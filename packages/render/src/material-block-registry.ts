@@ -1,5 +1,6 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
+import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
@@ -80,7 +81,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, materialGradientStops, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -542,9 +543,9 @@ const blendOverlayAdapter = componentwise(({ name }) => {
 });
 
 /** A node that is one formula over `pins`, each of the type given for it. */
-function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helper?: FormulaHelper): BlockRealization {
+function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helpers?: FormulaHelper | readonly FormulaHelper[]): BlockRealization {
   const types = Object.fromEntries(Object.entries(pins).map(([pin, type]) => [pin, babylonTypeFor(type)]));
-  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helper);
+  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helpers);
   return single(block, Object.fromEntries(Object.keys(pins).map((pin) => [pin, block.getInputByName(pin)!])), { out: block.output });
 }
 
@@ -696,7 +697,7 @@ const sphereMaskAdapter: BlockAdapter = (context) => {
 };
 
 /**
- * A 3D noise block's realisation. With Coordinates unwired it exposes a `uv` input instead, which
+ * A 3D noise block's realisation. With its place (`pin`) unwired it exposes a `uv` input instead, which
  * the compiler feeds the mesh or screen UV like any unwired UV: the noise then shows its pattern
  * at once, as Voronoi does, where a constant coordinate would give one flat value.
  */
@@ -707,8 +708,9 @@ function noiseCoordinates(
   unwired: boolean,
   inputs: Record<string, NodeMaterialConnectionPoint>,
   outputs: Record<string, NodeMaterialConnectionPoint>,
+  pin = "coordinates",
 ): BlockRealization {
-  if (!unwired) return single(block, { coordinates: seed, ...inputs }, outputs);
+  if (!unwired) return single(block, { [pin]: seed, ...inputs }, outputs);
   // (u, v, 0): what wiring the UV node into Coordinates gives, by the vector widening rule.
   const flat = new VectorMergerBlock(`${name}_uv`);
   const depth = createConstantBlock(`${name}_uvDepth`, "float", [0]);
@@ -806,6 +808,20 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "noise.perlin": ({ name, operation }) => {
     const block = new SimplexPerlin3DBlock(name);
     return noiseCoordinates(name, block, block.seed, operation.inputs.coordinates === undefined, {}, { out: block.output });
+  },
+  "noise.levels": ({ name, operation }) => {
+    const helpers = noiseHelpers(noiseSettings(operation)), { name: own } = helpers.at(-1)!;
+    const { blocks, inputs, outputs } = formulaBlock(name, NOISE_PINS, "float", (...pins) => `${own}(${pins.join(", ")})`, helpers);
+    const { position, ...rest } = inputs;
+    return noiseCoordinates(name, blocks[0]!, position!, operation.inputs.position === undefined, rest, outputs, "position");
+  },
+  "noise.vector": ({ name, operation }) => {
+    const helpers = vectorNoiseHelpers(vectorNoiseSettings(operation)), { name: own } = helpers.at(-1)!;
+    const { blocks, inputs, outputs } = formulaBlock(name, { position: "vec3" }, "vec4", (position) => `${own}(${position})`, helpers);
+    const split = new VectorSplitterBlock(`${name}_split`);
+    outputs.out!.connectTo(split.xyzw);
+    const made = noiseCoordinates(name, blocks[0]!, inputs.position!, operation.inputs.position === undefined, {}, { xyz: split.xyzOut, w: split.w }, "position");
+    return { ...made, blocks: [...made.blocks, split] };
   },
   "noise.voronoi": ({ name }) => {
     const block = new HapticVoronoiNoiseBlock(name);

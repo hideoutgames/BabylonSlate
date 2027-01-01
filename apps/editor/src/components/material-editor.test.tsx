@@ -756,6 +756,36 @@ describe("Material details panel", () => {
     expect(await options("destination")).toEqual(["World", "View"]);
   });
 
+  it("sets a noise's function, levels and tile, and a tile size only where it tiles", async () => {
+    const show = (type: string, properties: Record<string, unknown> = {}) => {
+      const doc = createDefaultMaterialDocument("Rock");
+      doc.nodes.push({ id: "noise", type, position: { x: 0, y: 0 }, properties });
+      harness.content = doc as unknown as Record<string, unknown>;
+      harness.selectedNodeId = "noise";
+      return render(<MaterialDetailsPanel {...panelProps} />);
+    };
+    const properties = () => lastCommit().nodes.find((node) => node.id === "noise")?.properties;
+    const type = (row: string, value: string) => { const field = screen.getByTestId(`property-${row}`); fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+    let view = show("noise.levels");
+    expect((screen.getByTestId("property-repeatSize") as HTMLInputElement).disabled).toBe(true);
+    // A typed number compiles once, where the edit ends.
+    type("levels", "3");
+    expect(harness.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    expect(properties()).toEqual({ levels: 3 });
+    fireEvent.click(screen.getByTestId("property-turbulence"));
+    expect(properties()).toMatchObject({ turbulence: false });
+    view.unmount();
+    view = show("noise.vector", { tiling: true });
+    type("tileSize", "48");
+    expect(properties()).toEqual({ tiling: true, tileSize: 48 });
+    fireEvent.click(screen.getByTestId("property-function"));
+    const curl = await screen.findByRole("option", { name: "Perlin Curl" });
+    fireEvent.pointerDown(curl, { pointerType: "mouse" });
+    fireEvent.click(curl);
+    expect(properties()).toMatchObject({ function: "curl" });
+    view.unmount();
+  });
+
   it("names Component Mask toggles X, Y, Z and W, as the other Vector nodes name components", () => {
     const doc = createDefaultMaterialDocument("Rock");
     doc.nodes.push({ id: "mask", type: "vector.mask", position: { x: 0, y: 0 }, properties: {} });

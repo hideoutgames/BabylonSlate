@@ -21,7 +21,7 @@ const UNREAL_NAMES: Record<string, string> = {
   TwoSidedSign: "input.twoSidedSign", ScreenPosition: "input.screenUv", ViewSize: "input.screenSize", PixelDepth: "input.pixelDepth", SceneDepth: "input.sceneDepth",
   VertexColor: "input.vertexColor", DepthFade: "input.depthFade", Panner: "texture.panner", Rotator: "texture.rotator", FlipBook: "texture.flipbook", BumpOffset: "texture.bumpOffset", "Parallax Mapping": "texture.bumpOffset",
   WorldAlignedTexture: "texture.triplanar", TextureProperty: "texture.size", "Texel Size": "texture.size", Fresnel: "shading.fresnel", BlendAngleCorrectedNormals: "shading.normalBlend", Desaturation: "color.desaturate",
-  HueShift: "color.hueShift", BlackBody: "color.blackBody", CheapContrast: "color.contrast", CheapContrast_RGB: "color.contrast", Noise: "noise.perlin",
+  HueShift: "color.hueShift", BlackBody: "color.blackBody", CheapContrast: "color.contrast", CheapContrast_RGB: "color.contrast", Noise: "noise.levels", VectorNoise: "noise.vector",
   DDX: "derivative.ddx", DDY: "derivative.ddy", Custom: "custom.glsl", MaterialFunctionCall: "function.call",
   Blend_Screen: "color.blendScreen", Blend_Overlay: "color.blendOverlay", Blend_ColorBurn: "color.blendColorBurn", Blend_ColorDodge: "color.blendColorDodge",
   Blend_Difference: "color.blendDifference", Blend_Exclusion: "color.blendExclusion", Blend_HardLight: "color.blendHardLight", Blend_SoftLight: "color.blendSoftLight",

@@ -139,6 +139,7 @@ export { materialGradientStops, type MaterialGradientStop } from "./gradient";
 export * from "./vector-mask";
 export * from "./static-switch";
 export * from "./space-transform";
+export * from "./noise-settings";
 export * from "./global-parameter";
 
 export { ignoredMaterialOutputPins } from "./output-pin-use";

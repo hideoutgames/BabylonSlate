@@ -66,6 +66,8 @@ export interface MaterialValueCase {
   textures?: Readonly<Record<string, readonly [width: number, height: number]>>;
   /** A Post-Process Material's value, as the one pass over a black plane. */
   pass?: boolean;
+  /** Reads every pixel: the lowest of each channel and then the highest. */
+  every?: boolean;
 }
 
 /** `at`: where the camera and everything drawn stand, with Large World Rendering on if it is given. */
@@ -86,7 +88,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves, textures = {}, pass } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves, textures = {}, pass, every } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : pass ? "postProcess" : "surface");
       doc.shadingModel = "unlit";
@@ -178,8 +180,9 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         made.updateVerticesData("position", made.getVerticesData("position")!.map((value, index) => value + swung[index % 3]!), false);
         await settle();
       }
-      const pixels = await engine.readPixels(SIZE / 2, SIZE / 2, 1, 1), bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, 3);
-      read.push(Array.from(bytes, (byte) => {
+      const pixels = await (every ? engine.readPixels(0, 0, SIZE, SIZE) : engine.readPixels(SIZE / 2, SIZE / 2, 1, 1)), all = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+      const bytes = every ? [Math.min, Math.max].flatMap((most) => [0, 1, 2].map((channel) => most(...all.filter((_, index) => index % 4 === channel)))) : [...all.subarray(0, 3)];
+      read.push(bytes.map((byte) => {
         const encoded = byte / 255;
         // A pass writes display values: what its graph gives is what shows.
         return low + (pass ? encoded : encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * (high - low);

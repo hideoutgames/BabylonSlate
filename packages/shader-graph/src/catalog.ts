@@ -983,6 +983,36 @@ const MATH_NODES: MaterialNodeDefinition[] = [
 
 const NOISE_NODES: MaterialNodeDefinition[] = [
   {
+    type: "noise.levels",
+    title: "Noise",
+    category: "Noise",
+    searchAliases: ["fractal noise", "fbm", "turbulence", "octaves", "value noise", "clouds"],
+    // For one level of Simplex; `noiseCost` gives it for the settings, as for Vector Noise.
+    cost: 32,
+    inputs: [
+      // No default: unwired, the compiler feeds it the mesh or screen UV, as the other noises.
+      { id: "position", name: "Position", type: VEC3 },
+      { id: "scale", name: "Scale", type: FLOAT, defaultValue: [1] },
+      { id: "levelScale", name: "Level Scale", type: FLOAT, defaultValue: [2] },
+      { id: "outputMin", name: "Output Min", type: FLOAT, defaultValue: [-1] },
+      { id: "outputMax", name: "Output Max", type: FLOAT, defaultValue: [1] },
+      { id: "filterWidth", name: "Filter Width", type: FLOAT, defaultValue: [0] },
+    ],
+    outputs: [{ id: "out", name: "Value", type: FLOAT }],
+  },
+  {
+    type: "noise.vector",
+    title: "Vector Noise",
+    category: "Noise",
+    searchAliases: ["curl noise", "cell noise", "cellnoise", "random color", "noise gradient", "flow"],
+    cost: 4,
+    inputs: [{ id: "position", name: "Position", type: VEC3 }],
+    outputs: [
+      { id: "xyz", name: "XYZ", type: VEC3 },
+      { id: "w", name: "W", type: FLOAT },
+    ],
+  },
+  {
     type: "noise.perlin",
     title: "Perlin Noise",
     category: "Noise",
