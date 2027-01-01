@@ -49,4 +49,4 @@ The tab's toolbar has:
 | **Open in New Tab** | Show this page in another **Documentation** tab. |
 | **Open in Browser** | Open this page on the published documentation site in your browser. |
 
-**Open Documentation** shows its page in the **Documentation** tab you used last. Links to other sites, such as source files on GitHub, open in your browser. A <kbd>Mod</kbd>+click or middle-click on a link opens it in another tab. Editor shortcuts, such as Save All, keep working while you read.
+**Open Documentation** shows its page in the **Documentation** tab you used last. Links to other sites, such as source files on GitHub, open in your browser. A <kbd>Mod</kbd>+click or middle-click on a link opens it in another tab. Editor shortcuts, such as Save All, keep working while you read, but <kbd>Mod</kbd>+<kbd>K</kbd> searches the documentation there.
