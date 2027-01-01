@@ -37,14 +37,14 @@ test("the groups a project sets in Packaged Scalability replace this device's in
   // One changed value makes its whole group the project's.
   await section.getByLabel("Resolution Scale", { exact: true }).fill("0.5");
   await section.getByLabel("Resolution Scale", { exact: true }).press("Enter");
-  await expect(status).toHaveText("Overall Quality Custom, Resolution Scale 50% (Medium Resolution Quality sets 85%). Follows this device: Shadows, Textures, Geometry, Water, Post-Processing, Lighting.");
+  await expect(status).toHaveText("Overall Quality Custom, Resolution Scale 50% (Medium Resolution Quality sets 85%). Follows this device: Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting.");
   await expect(row("Resolution Quality")).not.toHaveAttribute("data-inherited");
   await expect(row("Texture Anisotropy")).toHaveAttribute("data-inherited", "true");
   await page.screenshot({ path: testInfo.outputPath("resolution-own.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("settings-modal")).toHaveCount(0);
   shown = await openPackaging(page);
-  expect([await shown("Scalability From"), await shown("Follows This Device")]).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting"]);
+  expect([await shown("Scalability From"), await shown("Follows This Device")]).toEqual(["Project Override", "Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting"]);
   await expect(warning).toContainText("Project Settings > Export > Packaged Scalability");
   await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("resolution-own-packaging.png"), animations: "disabled" });
 
