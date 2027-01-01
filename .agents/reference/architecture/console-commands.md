@@ -74,6 +74,8 @@ Built-in Play/export console command catalog, its principles, host wiring and us
 | `behaviourtreedebug`, `showaudiodebug` | Live BT inspector; DOM voice overlay (not Babylon GUI) that keeps drawing while paused |
 | `dumpactors`, `inspect [name\|guid]`, `possess`, `destroyactor`, `dumplog`, `snapshot start\|stop` | Inspect data; inspect/possess/destroy resolve the same way (`RuntimeConsole.resolveActor`: GUID or unique exact name; no match, an ambiguous name and no name fail). Bare `inspect` gets the Play Inspector's selection from the editor (`applyInspectSelectionToConsoleLine`) before it reaches the runtime; trace recording |
 
+What a command changes lasts for the session. `framesinflight`, `discardsamples`, `gpuload`, `gpuprobe` and `gpubusy` act on the Engine, which the editor shares with Play, so the Play view puts them back as it is disposed (`engineDebugUndo` in [`create-engine.ts`](../../../packages/render/src/create-engine.ts)), as it does the Engine savings of `gpudebug` (`restoreGlCallSavings`). `preservebuffer` alone is kept.
+
 The visualization commands stay off the Debug menu; the console arms them.
 
 ## Worker → main commands

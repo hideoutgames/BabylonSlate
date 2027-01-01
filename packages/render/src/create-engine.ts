@@ -78,7 +78,7 @@ import { installPlayViewCulling } from "./play-view-culling";
 import { openFirstDrawStats, programInventory, trackFirstDraws } from "./first-draw-stats";
 import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-savings";
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
-import { engineFrameBackpressure } from "./frame-backpressure";
+import { DEFAULT_FRAMES_IN_FLIGHT, engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
 import { engineFramePhase, engineFrameRequests, playFramePhase, viewFramePacing } from "./engine-frame-phase";
 import { ViewFrames } from "./view-frames";
@@ -1058,6 +1058,11 @@ function initializeEngine(
   const hasReadyContent = () => !worldLoading || (sceneLayerCompositor?.layers().some((layer) => layerLoads.get(layer.layerId)?.ready !== false) ?? false);
   // renderLoop passes the loading permit it already evaluated for this frame.
   const frameBackpressure = engineFrameBackpressure(engine);
+  /**
+   * What a debug command of this view changed on the Engine, by command, with its way back: the Engine is the project's
+   * and outlives Play, and what the console changes lasts for the session.
+   */
+  const engineDebugUndo = new Map<string, () => void>();
   /** Work that needs this view's frames at its full cap (Half Rate When Idle): loading, recordings, captures, readbacks. */
   const noteFrameDemand = () => {
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
@@ -3885,6 +3890,7 @@ function initializeEngine(
       engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
+      for (const undo of engineDebugUndo.values()) undo();
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));
       runtimeMaterialEdits.dispose();
       performanceFeed.dispose();
@@ -4615,8 +4621,14 @@ function initializeEngine(
       }
       if (command.type === "setPostProcessingDebug") setPostProcessingEnabled(command.enabled);
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
-      if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
-      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setFramesInFlightDebug") {
+        frameBackpressure.setMode(command.mode);
+        engineDebugUndo.set(command.type, () => frameBackpressure.setMode(DEFAULT_FRAMES_IN_FLIGHT));
+      }
+      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) {
+        engineDebugUndo.set(command.type, () => setDiscardSamples(engine, true));
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
       if (command.type === "resetRenderingDebug") {
         if (command.what === "graph") worldRenderer.rebuildGraph();
@@ -4633,6 +4645,7 @@ function initializeEngine(
         // Measured per rendered frame: a capped, held or skipped Engine frame submitted nothing of its own.
         const probe = engineGpuBusyProbe(engine, () => frameBackpressure.renderedThisFrame());
         if (command.enabled) probe?.start(); else probe?.stop();
+        engineDebugUndo.set(command.type, () => probe?.stop());
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
         const key = command.part === "clears" ? "depthClears" : "skipClears";
@@ -4649,12 +4662,14 @@ function initializeEngine(
       }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
+        engineDebugUndo.set(command.type, () => existingGpuProbe(engine)?.setLoad(0));
         scheduler.invalidate("asset");
       }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {
           const probe = engineGpuProbe(engine);
+          engineDebugUndo.set(command.type, () => probe.off());
           // The shadow counters read the Scene of the view the command reached.
           probe.setShadowSource(() => {
             if (scene.isDisposed) return null;

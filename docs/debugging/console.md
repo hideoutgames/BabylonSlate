@@ -22,7 +22,8 @@ The command field is ready to type in when the console opens. On touch devices i
 - You can also name arguments: `slomo rate=0.5`.
 - On/off commands accept `on` or `off` (also `true`, `false`, `1`, `0`, `yes`, `no`). With no argument they mean `on`. The on/off settings of `quality`, such as `quality shadows enabled`, take the same words but always need one.
 - Commands that set a value print the current value when you leave the value out: `volume` prints the master volume, or says it follows the Audio Mixer when nothing in the session has set it.
-- Quality, frame cap and volume changes last for the session, and `reset` returns to the values the session started with: `quality reset`, `framecap reset` and `volume reset` each reset their own setting. The next Play starts again from this device's **Engine Settings > Scalability** and your project settings; a packaged game starts from the Scalability baked in when it was packaged.
+- What a command changes lasts for the session: nothing of it stays in the editor or in the next Play. Only `preservebuffer` is stored.
+- For quality, frame cap and volume, `reset` returns to the values the session started with: `quality reset`, `framecap reset` and `volume reset` each reset their own setting. The next Play starts again from this device's **Engine Settings > Scalability** and your project settings; a packaged game starts from the Scalability baked in when it was packaged.
 
 ## Commands
 
