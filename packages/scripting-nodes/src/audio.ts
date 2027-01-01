@@ -7,7 +7,10 @@ import {
   FLOAT,
   VEC3,
   assetRef,
+  enumRef,
+  objectRef,
   structRef,
+  ENGINE_ATTACH_LOCATION_TYPE_ENUM_ID,
   ENGINE_SOUND_HANDLE_STRUCT_ID,
 } from "@haptic/scripting";
 import { withPick } from "./picked-input";
@@ -46,20 +49,24 @@ function soundRead(id: string, title: string, output: GraphPin, member: string):
 
 export const audioNodes: NodeDefinition[] = [
   {
-    id: "audio.play",
-    title: "Play Sound",
+    id: "audio.playAttached",
+    title: "Play Sound Attached",
     category: "audio",
+    searchAliases: ["attach sound", "follow"],
     pins: () => [
-      pin("execIn", "exec", "in", EXEC),
-      pin("execOut", "then", "out", EXEC),
-      { ...pin("asset", "Asset", "in", assetRef("Audio")), whenEmpty: "plays nothing" },
+      ...execPins(),
+      { ...pin("asset", "Sound", "in", assetRef("Audio")), whenEmpty: "plays nothing" },
+      pin("attachTo", "Attach to Component", "in", objectRef("ActorComponent"), "data", true),
+      pin("location", "Location", "in", VEC3, "data", true, { x: 0, y: 0, z: 0 }),
+      pin("locationType", "Location Type", "in", enumRef(ENGINE_ATTACH_LOCATION_TYPE_ENUM_ID), "data", true, "Keep Relative Offset"),
+      pin("stopWithTarget", "Stop When Attached to Destroyed", "in", BOOL, "data", true, true),
       volumePin(),
       pitchPin(),
       pin("handle", "Handle", "out", SOUND_HANDLE),
     ],
     codegen: (ctx) => {
       ctx.emit(
-        `${ctx.output("handle")} = ctx.playSound(${ctx.input("asset")}, ${volumeExpr(ctx)}, ${ctx.input("pitch")});`,
+        `${ctx.output("handle")} = ctx.playSoundAttached(${ctx.input("asset")}, ${ctx.input("attachTo")}, ${ctx.input("location")}, ${ctx.input("locationType")}, ${ctx.input("stopWithTarget")}, ${volumeExpr(ctx)}, ${ctx.input("pitch")});`,
       );
     },
   },

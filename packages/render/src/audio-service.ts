@@ -29,8 +29,8 @@ import {
   type ResolvedSoundAttenuation,
   type SoundAttenuationLibraryEntry,
 } from "@haptic/assets";
-import type { CommandMessage } from "@haptic/bridge";
-import { UNITS_PER_METRE } from "@haptic/core";
+import type { CommandMessage, VoiceOffset } from "@haptic/bridge";
+import { multiplyQuatsRaw, rotateVectorRawInto, UNITS_PER_METRE } from "@haptic/core";
 import type { AudioDebugVoiceSnapshot } from "./audio-debug";
 import { AudioBufferCache } from "./audio-buffer-cache";
 import { assetMessageLabel, reasonSuffix } from "./asset-message-label";
@@ -126,6 +126,7 @@ type QueuedCommand = Extract<
   | { type: "stopSound" }
   | { type: "setVoiceGain" }
   | { type: "setVoicePitch" }
+  | { type: "setVoiceOffset" }
   | { type: "setVoicePaused" }
   | { type: "setChannelVolume" }
   | { type: "setGlobalVolume" }
@@ -152,6 +153,10 @@ type LiveVoice = {
   assetPitch: number;
   /** Play Sound at Location: the fixed spatial position used instead of the emitter's pose. */
   fixedPose: AudioPose | null;
+  /** Play Sound Attached: where the voice is on its emitter, null at the emitter itself. */
+  offset: VoiceOffset | null;
+  /** Where that puts the voice now: scratch of `voiceEmitterPose`. */
+  offsetPose: AudioPose | null;
   reverbSend: boolean;
   muffleThroughWalls: boolean;
   previousPose: AudioPose | null;
@@ -237,6 +242,7 @@ function isAudioCommand(command: CommandMessage): command is QueuedCommand {
     command.type === "stopSound" ||
     command.type === "setVoiceGain" ||
     command.type === "setVoicePitch" ||
+    command.type === "setVoiceOffset" ||
     command.type === "setVoicePaused" ||
     command.type === "setChannelVolume" ||
     command.type === "setGlobalVolume"
@@ -262,6 +268,11 @@ type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   if (!location || ![location.x, location.y, location.z].every(Number.isFinite)) return null;
   return { x: location.x, y: location.y, z: location.z };
+}
+
+/** Play Sound Attached's offset, or null (the emitter itself) when absent or not finite. */
+function finiteOffset(offset: VoiceOffset | undefined): VoiceOffset | null {
+  return offset && [offset.x, offset.y, offset.z, offset.qx, offset.qy, offset.qz, offset.qw].every(Number.isFinite) ? offset : null;
 }
 
 /** What the voice cap ranks a voice by, and the queue a play that waits for the first gesture. */
@@ -1096,6 +1107,17 @@ export class AudioService {
       this.sendVoiceRate(voice, voice.pitch);
       return;
     }
+    if (command.type === "setVoiceOffset") {
+      const voice = this.voices.get(command.voiceId);
+      if (!voice) return;
+      // Let go of its emitter, it stays in the world where that and the last offset had it.
+      if (command.offset === null) {
+        const place = this.voiceEmitterPose(voice);
+        if (place) voice.fixedPose = { ...place };
+        else voice.emitterActorGuid = null;
+      } else voice.offset = finiteOffset(command.offset);
+      return;
+    }
     let ticket: StartTicket | void = undefined;
     try {
       if (!this.stoppedPlays.has(command)) ticket = await this.play(command, generation);
@@ -1313,6 +1335,8 @@ export class AudioService {
       pitch,
       assetPitch,
       fixedPose,
+      offset: finiteOffset(command.emitterOffset),
+      offsetPose: null,
       reverbSend: resolved.environmentReverb,
       muffleThroughWalls: resolved.muffleThroughWalls,
       previousPose: null,
@@ -1597,12 +1621,7 @@ export class AudioService {
         this.sendVoiceMuffle(voice, 0);
         continue;
       }
-      const slotId =
-        voice.emitterActorGuid !== null
-          ? this.actorSlots.get(voice.emitterActorGuid)
-          : undefined;
-      const placed =
-        voice.fixedPose ?? (slotId !== undefined ? this.slotPoses.get(slotId) : undefined);
+      const placed = this.voiceEmitterPose(voice);
       if (!placed) {
         this.lastDistance = null;
         this.sendVoiceMuffle(voice, 0);
@@ -1720,7 +1739,16 @@ export class AudioService {
     if (voice.emitterActorGuid === null) return undefined;
     const slotId = this.actorSlots.get(voice.emitterActorGuid);
     if (slotId === undefined) return undefined;
-    return this.slotPoses.get(slotId);
+    const emitter = this.slotPoses.get(slotId);
+    const { offset } = voice;
+    if (!emitter || !offset) return emitter;
+    const turn = { x: emitter.qx ?? 0, y: emitter.qy ?? 0, z: emitter.qz ?? 0, w: emitter.qw ?? 1 };
+    const at = rotateVectorRawInto(turn, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
+    const facing = multiplyQuatsRaw(turn, { x: offset.qx, y: offset.qy, z: offset.qz, w: offset.qw });
+    const pose = (voice.offsetPose ??= { x: 0, y: 0, z: 0 });
+    pose.x = emitter.x + at.x; pose.y = emitter.y + at.y; pose.z = emitter.z + at.z;
+    pose.qx = facing.x; pose.qy = facing.y; pose.qz = facing.z; pose.qw = facing.w;
+    return pose;
   }
 
   private collectDebugVoices(): AudioDebugVoiceSnapshot[] {

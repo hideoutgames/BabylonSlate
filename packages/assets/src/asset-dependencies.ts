@@ -177,7 +177,7 @@ const BUILTIN_ASSET_PINS: Readonly<Record<string, string>> = {
   ...Object.fromEntries(["set", "get"].flatMap((action) => ["Float", "Vector", "Color"].map((kind) =>
     [`globalParameters.${action}${kind}Parameter`, "collection"]))),
   "timeline.fromAsset": "timelineAsset",
-  "audio.play": "asset",
+  "audio.playAttached": "asset",
   "audio.play2D": "asset",
   "audio.playAtLocation": "asset",
   "camera.playShake": "shake",

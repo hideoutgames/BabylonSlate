@@ -15,6 +15,7 @@ import type {
   WaterSample,
 } from "@haptic/core";
 import type { MaterialParameterValue } from "@haptic/bridge";
+import type { SoundAttachment } from "./runtime-attached-sounds";
 import type { DestroyedAccess, CodeMistake, NullAccess } from "./destroyed-access";
 import type { AnchorEntry } from "./stack-map";
 import type {
@@ -558,6 +559,8 @@ export interface ScriptHostServices {
       unplaced?: boolean;
       /** Play Sound 2D: no place and no attenuation. */
       nonSpatial?: boolean;
+      /** Play Sound Attached: what the sound follows, on the emitter. */
+      attach?: SoundAttachment;
       loop?: boolean;
       voiceId?: string;
       /** Play Sound at Location's fixed spatial position. */

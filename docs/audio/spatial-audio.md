@@ -14,7 +14,7 @@ Every sound that uses this Audio asset is now spatial. One Sound Attenuation ass
 
 - The **listener** is the camera in view: the possessed camera actor, otherwise the scene's [Layer Camera](../graphics/cameras.md#layer-camera), which hears from the centre of its view on the X/Y plane.
 - A sound from an **Audio** component plays at its actor and follows it as it moves.
-- [Play Sound](../scripting/class/play-sound.md) plays at the actor running the graph.
+- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays at a component or an actor, by default the actor running the graph, and follows it as it moves.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays at a fixed point and stays there.
 - [Play Sound 2D](../scripting/class/play-sound-2d.md) is never spatial, whatever Sound Attenuation the Audio asset uses.
 - Select an actor with an Audio component to see its range in the viewport: a green sphere for **Inner Radius** and a yellow sphere for **Max Radius**.
@@ -40,7 +40,7 @@ In a 3D scene all three axes count.
 | Max Radius | Beyond this distance the sound is silent. Default 25,000 (250 m). |
 | Falloff | How volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential**, or **Custom** to follow a [Float Curve](../assets/curve.md) you pick as **Falloff Curve**. See [Falloff](../assets/sound-attenuation.md#falloff). |
 | Spatialisation | **Equal Power** (default) pans between left and right. **HRTF** models how sound reaches each ear, which works best on headphones. |
-| Cone | Makes the sound directional, aimed along the actor's forward (+Z) axis. Rotate the actor to aim it. |
+| Cone | Makes the sound directional, aimed along the forward (+Z) axis of the actor, or of the component the sound is attached to. Rotate that to aim it. |
 | Inner Angle, Outer Angle | Cone only. Full volume inside the inner angle, fading to **Outer Gain** at the outer angle, in degrees. Defaults 90 and 120. |
 | Outer Gain | Cone only. Volume outside the outer angle, from 0 to 1. Default 0. |
 | Doppler | Raises the pitch of sounds moving towards the listener and lowers it as they move away. |

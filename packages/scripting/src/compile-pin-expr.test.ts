@@ -147,8 +147,8 @@ describe("compile pinExpr defaults", () => {
   it("compiles an assetRef default to a guid string", () => {
     const nodes = registry();
     nodes.register({
-      id: "audio.play",
-      title: "Play Sound",
+      id: "audio.playAttached",
+      title: "Play Sound Attached",
       category: "audio",
       pins: () => [
         pin("execIn", "exec", "in", EXEC),
@@ -156,7 +156,7 @@ describe("compile pinExpr defaults", () => {
         pin("asset", "asset", "in", assetRef("Audio")),
       ],
       codegen: (ctx) => {
-        ctx.emit(`ctx.playSound(${ctx.input("asset")});`);
+        ctx.emit(`ctx.playSoundAttached(${ctx.input("asset")});`);
       },
     });
     const graph: LogicGraph = {
@@ -172,7 +172,7 @@ describe("compile pinExpr defaults", () => {
         },
         {
           id: "play",
-          typeId: "audio.play",
+          typeId: "audio.playAttached",
           position: { x: 0, y: 0 },
           pins: [
             pin("execIn", "exec", "in", EXEC),
@@ -193,7 +193,7 @@ describe("compile pinExpr defaults", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry: nodes });
-    expect(compiled.source).toContain('ctx.playSound("audio-1")');
+    expect(compiled.source).toContain('ctx.playSoundAttached("audio-1")');
   });
 
   it("still compiles a stored boxedWildcard Print value", () => {

@@ -20,6 +20,9 @@ export interface SceneLayerPostProcessPanelPayload {
   parentSlotId: number | null;
 }
 
+/** A place and turn on a voice's emitter, in the emitter's axes and not scaled with it. */
+export type VoiceOffset = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
+
 export type GameSessionMode = "play" | "simulate" | "preview";
 /** `rendering`: the view holds its last image while shaders it needs compile. */
 export type SessionPauseReason = "user" | "lifecycle" | "loading" | "rendering";
@@ -1580,6 +1583,8 @@ export type CommandMessage =
       unplaced?: true;
       /** Play Sound 2D: played with no place and no attenuation, whatever Sound Attenuation the Audio asset has. */
       nonSpatial?: true;
+      /** Play Sound Attached: where the sound is on its emitter; at the emitter itself when omitted. */
+      emitterOffset?: VoiceOffset;
       loop?: boolean;
       voiceId?: string;
       /**
@@ -1606,6 +1611,8 @@ export type CommandMessage =
     }
   /** Set Sound Pitch: replaces the voice's play-call pitch multiplier. */
   | { type: "setVoicePitch"; voiceId: string; pitch: number }
+  /** Play Sound Attached: the voice is now there on its emitter; null leaves it in the world where it is, its emitter no longer followed. */
+  | { type: "setVoiceOffset"; voiceId: string; offset: VoiceOffset | null }
   /** Game pause: hold or release one voice whose owner does not tick while the game is paused. */
   | { type: "setVoicePaused"; voiceId: string; paused: boolean }
   | { type: "setChannelVolume"; channelGuid: string; volume: number }

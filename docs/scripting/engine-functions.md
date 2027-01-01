@@ -105,7 +105,8 @@ This page is generated from the engine's nodes, so it always matches the engine.
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`playSound`](class/play-sound.md)`(asset: Asset<Audio>, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
+| [`playSoundAttached`](class/play-sound-attached.md)`(sound: Asset<Audio>, attachToComponent?: ActorComponent, location?: Vector3, locationType?: AttachLocationType, stopWhenAttachedToDestroyed?: Bool, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset on a component or an actor, and keeps the sound there as it moves. |
+| [`playSound2d`](class/play-sound-2d.md)`(sound: Asset<Audio>, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset with no place in the world, at the same level wherever the listener is. |
 | [`playSoundAtLocation`](class/play-sound-at-location.md)`(sound: Asset<Audio>, location: Vector3, volume?: Float, pitchMultiplier?: Float)` | `SoundHandle` | Plays an Audio asset at a fixed point in the world. |
 | [`stopSound`](class/stop-sound.md)`(handle: SoundHandle)` | `void` | Stops a playing sound at once. |
 | [`setSoundVolume`](class/set-sound-volume.md)`(handle: SoundHandle, volume?: Float)` | `void` | Changes the volume of a playing sound. |

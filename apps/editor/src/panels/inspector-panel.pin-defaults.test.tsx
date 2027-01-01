@@ -99,13 +99,13 @@ vi.mock("../context/document-context", async () => {
             },
           } : {
             id: "play-1",
-            type: fixture.kind === "asset" ? "audio.play" : "actor.getAllOfClass",
+            type: fixture.kind === "asset" ? "audio.playAttached" : "actor.getAllOfClass",
             position: { x: 80, y: 80 },
             data: fixture.kind === "asset" ? {
-              title: "Play Sound",
-              __nodeType: "audio.play",
+              title: "Play Sound Attached",
+              __nodeType: "audio.playAttached",
               __pins: [
-                pin("asset", "Asset", "in", assetRef("Audio")),
+                pin("asset", "Sound", "in", assetRef("Audio")),
               ],
               "default:asset": "audio-1",
             } : {

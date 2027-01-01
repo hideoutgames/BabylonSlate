@@ -51,7 +51,7 @@ function after<T extends CommandMessage["type"]>(scenario: GraphScenario, from: 
 async function play(): Promise<GraphScenario> {
   const player = graphOf(
     chain("b", "flow.event.beginPlay", [
-      graphNode(registry, "music", "audio.play", { "default:asset": "music" }),
+      graphNode(registry, "music", "audio.playAttached", { "default:asset": "music" }),
       graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }),
       { print: "player waited" },
     ]),
@@ -61,7 +61,7 @@ async function play(): Promise<GraphScenario> {
     chain("b", "flow.event.beginPlay", [
       graphNode(registry, "pause", "system.setGamePaused"),
       { printOf: ["paused", "paused"] },
-      graphNode(registry, "click", "audio.play", { "default:asset": "click" }),
+      graphNode(registry, "click", "audio.playAttached", { "default:asset": "click" }),
       graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }),
       { print: "menu waited" },
     ], [graphNode(registry, "paused", "system.isGamePaused")]),
