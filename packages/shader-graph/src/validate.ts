@@ -2,6 +2,7 @@ import { findGraphCycle, findPin, humanizePropertyLabel, materialDomainLabel, ty
 import {
   materialNodeDefinition,
   materialNodeNeedsSeeThrough,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   nodeIsLegalInDomain,
   nodeIsLegalInStage,
@@ -53,7 +54,7 @@ import { isSpaceTransformType, spaceTransformDefinition, spaceTransformError } f
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
-import { readMaterialPinDefault } from "./pin-defaults";
+import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
 import {
@@ -82,7 +83,7 @@ export interface MaterialValidationContext {
   /** Material Function documents by asset guid. */
   functions?: Record<string, MaterialFunctionDocument>;
   /** Registry lookup so a deleted texture is reported at the node. */
-  textureExists?: (guid: string) => boolean;
+  textureExists?: (guid: string, cube: boolean) => boolean;
   capabilities?: MaterialCapabilities;
   /** Surface the iPad fill-rate warning (project baseline setting). */
   warnPostProcessCost?: boolean;
@@ -337,7 +338,7 @@ function validateGraph(
       typeof textureGuid === "string" &&
       textureGuid !== "" &&
       options.textureExists &&
-      !options.textureExists(textureGuid)
+      !options.textureExists(textureGuid, materialNodeTakesCubeTexture(node.type))
     ) {
       diagnostics.push({
         code: "material.missingTexture",
@@ -493,13 +494,19 @@ function validateGraph(
   for (const node of graph.nodes) {
     const definition = definitions.get(node.id);
     if (!definition) continue;
+    if (materialNodeTakesCubeTexture(node.type) && !node.properties.textureGuid) diagnostics.push({
+      code: "material.missingInput",
+      message: `"${definition.title}" has no cube Texture, so the graph cannot compile. Pick one on the node.`,
+      severity: "error",
+      nodeId: node.id,
+    });
     for (const pin of definition.inputs) {
       const required = pin.required ?? pin.type.kind === "texture";
       if (!required) continue;
       const wired = wiredInputs.get(node.id)?.has(pin.id) ?? false;
       // Only a wire, or a texture picked on a node that takes one (`materialNodeTakesTextureAsset`), satisfies a
       // Texture pin; a numeric default cannot.
-      if (wired || (pin.defaultValue && pin.type.kind !== "texture")) continue;
+      if (wired || (pin.type.kind !== "texture" && resolveMaterialPinDefault(node, pin) !== undefined)) continue;
       if (pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type)) {
         const guid = node.properties.textureGuid;
         if (typeof guid === "string" && guid !== "") continue;

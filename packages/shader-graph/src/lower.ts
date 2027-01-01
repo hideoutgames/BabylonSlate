@@ -4,6 +4,7 @@ import {
   isNamedRerouteDeclarationType,
   isNamedRerouteUsageType,
   materialNodeDefinition,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   namedRerouteDeclarationId,
   terminalNodeTypeFor,
@@ -70,14 +71,17 @@ export interface MaterialOperation {
   source: MaterialOperationSource;
 }
 
-/** How a Texture Sample filters the texture picked on it: smooth by default, or each texel as a hard square. */
-export type MaterialTextureFilter = "linear" | "nearest";
+/**
+ * How a Material reads a texture: as a picture, smooth by default or each texel as a hard square by the Filter of the
+ * Texture Sample it is picked on, or as the cube of a Cube Texture Sample.
+ */
+export type MaterialTextureFilter = "linear" | "nearest" | "cube";
 
 export interface MaterialTextureBinding {
   operationId: string;
   textureGuid: string;
   /** Set only when not linear. */
-  filter?: "nearest";
+  filter?: Exclude<MaterialTextureFilter, "linear">;
 }
 
 export interface MaterialCostFeatures {
@@ -769,7 +773,8 @@ function lowerWithinBudget(
       materialNodeTakesTextureAsset(node.type) && typeof textureGuid === "string" && textureGuid !== ""
       && lookup.incoming(node.id, "texture") === undefined
     ) {
-      textures.push({ operationId: id, textureGuid, ...(node.properties.filter === "nearest" ? { filter: "nearest" as const } : {}) });
+      const filter = materialNodeTakesCubeTexture(node.type) ? "cube" as const : node.properties.filter === "nearest" ? "nearest" as const : undefined;
+      textures.push({ operationId: id, textureGuid, ...(filter ? { filter } : {}) });
     }
     return operation;
   }

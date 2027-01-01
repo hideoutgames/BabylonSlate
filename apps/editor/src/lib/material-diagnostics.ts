@@ -11,11 +11,11 @@ import {
 import { isMaterialSamplerTextureAsset } from "./material-asset-filters";
 import { materialInstanceOverrideDiagnostics } from "./material-instance-rows";
 
-/** Whether a guid names a texture of `registry` a Material can sample. */
-export function registryTextureExists(registry: Pick<AssetRegistry, "getByGuid"> | null | undefined): (guid: string) => boolean {
-  return (guid) => {
+/** Whether a guid names a texture of `registry` a Material can sample, as a picture or as a cube. */
+export function registryTextureExists(registry: Pick<AssetRegistry, "getByGuid"> | null | undefined): (guid: string, cube: boolean) => boolean {
+  return (guid, cube) => {
     const header = registry?.getByGuid(guid)?.header;
-    return header ? isMaterialSamplerTextureAsset(header) : false;
+    return header ? isMaterialSamplerTextureAsset(header, cube) : false;
   };
 }
 

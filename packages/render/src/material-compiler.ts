@@ -76,6 +76,7 @@ import { createMaterialParameterBindings, graphParameterStore } from "./material
 import { MaterialGraphCopy } from "./material-graph-copy";
 import { syncSceneLighting } from "./scene-lighting";
 import { retainEnvironmentSample } from "./environment-lighting";
+import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
@@ -429,7 +430,7 @@ let batchBindings: ReadonlyArray<abstract new (...parameters: never[]) => NodeMa
 function bindsAsABatchDoes(block: NodeMaterialBlock): boolean {
   batchBindings ??= [
     BonesBlock, MorphTargetsBlock, LatticeDeformerBlock, OverlayStyleBlock, FragmentOutputBlock, HapticLightingBlock,
-    ImageProcessingBlock, TextureBlock, ImageSourceBlock, SceneFogBlock, EnvironmentSampleBlock, TextMaterialBlock,
+    ImageProcessingBlock, TextureBlock, ImageSourceBlock, SceneFogBlock, EnvironmentSampleBlock, CubeTextureSampleBlock, TextMaterialBlock,
     ScreenSizeBlock, LayerMultiplyBlock, MaterialRecordReadBlock, MeshAxesBlock,
   ];
   return block.bind === NodeMaterialBlock.prototype.bind || batchBindings.some((known) => block instanceof known);
@@ -809,8 +810,8 @@ export function compileMaterialPlan(
     realized.set(operation.id, realization);
 
     if (
-      (operation.nodeType === "texture.sample" ||
-      operation.nodeType === "texture.sampleLod") && !operation.inputs.texture
+      (operation.nodeType === "texture.sample" || operation.nodeType === "texture.sampleLod" ||
+      operation.nodeType === "texture.sampleCube") && !operation.inputs.texture
     ) {
       if (
         !bindTexture(
@@ -2118,7 +2119,7 @@ function bindTexture(
     return true;
   }
   const texture = options.resolveTexture?.(binding.textureGuid, binding.filter) ?? null;
-  if (!texture || isDisposedGpuTexture(texture)) {
+  if (!texture || isDisposedGpuTexture(texture) || texture.isCube !== (binding.filter === "cube")) {
     diagnostics.push({
       code: "material.missingTexture",
       message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,

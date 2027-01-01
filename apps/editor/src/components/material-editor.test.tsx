@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { IDockviewPanelProps } from "dockview-react";
 import type { ReactNode } from "react";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
-import { materialDocumentDiagnostics } from "../lib/material-diagnostics";
+import { materialDocumentDiagnostics, registryTextureExists } from "../lib/material-diagnostics";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { GraphInteractionSettingsContext } from "@haptic/graph-ui";
 import { AssetRegistry, projectContentRoot } from "@haptic/assets";
@@ -644,6 +644,25 @@ describe("Material details panel", () => {
     expect(screen.queryByRole("option", { name: /Bark/ })).toBeNull();
     fireEvent.click(screen.getByRole("option", { name: /Capture Output/ }));
     expect(lastCommit()).toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ id: "sample", properties: expect.objectContaining({ textureGuid: "rtt-1" }) })]) });
+  });
+
+  it("offers cubes alone on a Cube Texture Sample, and says what is wrong with a picture on one", async () => {
+    const doc = createDefaultMaterialDocument("Rock"), position = { x: 0, y: 0 };
+    doc.nodes.push({ id: "cube", type: "texture.sampleCube", position, properties: { textureGuid: "tex-1", "default:direction": [0, 1, 0] } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "cube";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    fireEvent.click(screen.getByTestId("material-node-texture"));
+    expect(await screen.findByRole("heading", { name: "Pick Cube Texture" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Bark/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /Capture Output/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("option", { name: /Studio Cube/ }));
+    expect(lastCommit().nodes.find((node) => node.id === "cube")?.properties.textureGuid).toBe("env-1");
+    const problems = (document: MaterialDocument) =>
+      materialDocumentDiagnostics({ material: document, materialFunction: null, instance: null }, { textureExists: registryTextureExists(assetRegistry) })
+        .filter(({ nodeId }) => nodeId === "cube").map(({ code }) => code);
+    expect(problems(doc)).toEqual(["material.missingTexture"]);
+    expect(problems(lastCommit())).toEqual([]);
   });
 
   it.each([

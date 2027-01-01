@@ -98,6 +98,7 @@ import {
   NAMED_REROUTE_DECLARATION_TYPE,
   type MaterialPaletteNode,
   materialNodePreviewOutputs,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   materialNodeTitle,
   materialPinDefaultPropertyKey,
@@ -1333,18 +1334,19 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
   const [pickOpen, setPickOpen] = useState(false);
   const node = document.nodes.find((entry) => entry.id === selectedNodeId);
   const isTextureNode = node ? materialNodeTakesTextureAsset(node.type) : false;
+  const takesCube = node ? materialNodeTakesCubeTexture(node.type) : false;
   const textureAssets = useMemo(() => {
     void registryEpoch; // Registry contents mutate without replacing its instance.
     if (!pickOpen || !isTextureNode) return [];
     return (assetRegistry?.list() ?? [])
-      .filter((asset) => isMaterialSamplerTextureAsset(asset.header))
+      .filter((asset) => isMaterialSamplerTextureAsset(asset.header, takesCube))
       .map((asset) => ({
         guid: asset.header.guid,
         name: asset.header.name,
         type: asset.header.type,
         path: asset.path,
       }));
-  }, [assetRegistry, registryEpoch, pickOpen, isTextureNode]);
+  }, [assetRegistry, registryEpoch, pickOpen, isTextureNode, takesCube]);
   if (!node) return null;
   const edit = documentBatch(document, commit);
   const setProperties = (properties: Record<string, unknown>) =>
@@ -1400,7 +1402,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
                       : undefined;
                   })(),
                 ),
-                "Pick Texture",
+                takesCube ? "Pick Cube Texture" : "Pick Texture",
               )}
             </Button>
           </AssetPickerControl>
@@ -1409,7 +1411,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
             onOpenChange={setPickOpen}
             assets={textureAssets}
             allowedTypes={["Texture", "RenderTargetTexture"]}
-            title="Pick Texture"
+            title={takesCube ? "Pick Cube Texture" : "Pick Texture"}
             allowNone
             onPick={(guid) => {
               setProperties({ textureGuid: guid ?? null });

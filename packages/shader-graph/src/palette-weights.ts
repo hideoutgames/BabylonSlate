@@ -122,6 +122,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "texture.bumpOffset": 3,
   "texture.triplanar": 3,
   "texture.sampleLod": 3,
+  "texture.sampleCube": 3,
   "texture.size": 2,
   "color.desaturate": 3,
   "color.luminance": 3,

@@ -27,7 +27,7 @@ async function read(page: Page, options: ParticleValuesCase) {
 }
 
 for (const gpu of [true, false]) {
-  test(`a Material reads a particle's position, direction, speed, relative time, size and Dynamic Parameters, and a texture's size, on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
+  test(`a Material reads a particle's position, direction, speed, relative time, size and Dynamic Parameters, a texture's size and a cube's color, on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/?test=1&particleValuesProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __particleValuesProof?: unknown }).__particleValuesProof === "function");
@@ -35,7 +35,7 @@ for (const gpu of [true, false]) {
       const { drawn, told, glError } = await read(page, { gpu, ...options });
       expect(glError, label).toBe(0);
       // One step of 256, encoded for the display, is under a hundredth of a value's range.
-      for (const [value, range] of [["position", 400], ["direction", 2], ["speed", 400], ["time", 1], ["size", 200], ["texelSize", 1], ["params", 4], ["param4", 4]] as const) {
+      for (const [value, range] of [["position", 400], ["direction", 2], ["speed", 400], ["time", 1], ["size", 200], ["texelSize", 1], ["rgb", 8], ["params", 4], ["param4", 4]] as const) {
         told[value].forEach((expected, channel) => expect(Math.abs(drawn[value][channel]! - expected), `${label}: ${value} ${JSON.stringify(drawn[value])} for ${JSON.stringify(told[value])}`).toBeLessThan(range * 0.01));
       }
       // The records themselves: it left along the emitter's own up, and what was asked of it holds.

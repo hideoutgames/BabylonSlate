@@ -226,6 +226,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "texture.transformUv": ["tiling","offset","scale uv","tile"],
   "texture.sample": ["texture 2d","sample texture","tex2d","texture2d"],
   "texture.sampleLod": ["texture 2d lod","sample level","mip"],
+  "texture.sampleCube": ["cubemap","cube map","texture cube","texcube","texture sample parameter cube","environment map","reflection map","skybox","hdri"],
   "input.uv": ["texcoord","texture coordinate","uv0","uv1"],
   "input.viewDirection": ["camera vector","view vector","eye","camera vector ws"],
   "input.worldPosition": ["absolute world position","position ws"],
@@ -1347,6 +1348,25 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     ],
   },
   {
+    type: "texture.sampleCube",
+    title: "Cube Texture Sample",
+    category: "Texture",
+    cost: 8,
+    samples: 1,
+    inputs: [
+      { id: "direction", name: "Direction", type: VEC3, required: true },
+      { id: "lod", name: "LOD", type: FLOAT },
+    ],
+    outputs: [
+      { id: "rgba", name: "RGBA", type: VEC4, colorHint: true },
+      { id: "rgb", name: "RGB", type: VEC3, colorHint: true },
+      { id: "r", name: "R", type: FLOAT },
+      { id: "g", name: "G", type: FLOAT },
+      { id: "b", name: "B", type: FLOAT },
+      { id: "a", name: "A", type: FLOAT },
+    ],
+  },
+  {
     type: "texture.size",
     title: "Texture Size",
     category: "Texture",
@@ -2050,15 +2070,21 @@ export function materialNodeDefinition(
 }
 
 /**
- * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, and what
- * Texture Sample and Texture Sample LOD sample while their Texture pin is unwired. Every other Texture input (Triplanar,
+ * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, what
+ * Texture Sample and Texture Sample LOD sample while their Texture pin is unwired, and the cube of a Cube Texture Sample,
+ * which has no such pin. Every other Texture input (Triplanar,
  * Texture Size, a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
  * dependency.
  */
-const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", "texture.sample", "texture.sampleLod"]);
+const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", "texture.sample", "texture.sampleLod", "texture.sampleCube"]);
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);
+}
+
+/** Whether the texture of such a node is a cube, which no other node can read, and which it needs to compile. */
+export function materialNodeTakesCubeTexture(type: string): boolean {
+  return type === "texture.sampleCube";
 }
 
 /** Whether a node shows what lies behind the surface: an Opaque or Masked one is itself part of that (`material.sceneColorBlend`). */

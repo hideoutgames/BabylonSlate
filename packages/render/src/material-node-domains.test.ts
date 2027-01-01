@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Scene } from "@babylonjs/core/scene";
 import {
@@ -8,6 +9,7 @@ import {
   createDefaultMaterialFunctionDocument,
   lowerMaterialDocument,
   materialNodeNeedsSeeThrough,
+  materialNodeTakesCubeTexture,
   materialPaletteNodes,
   newCustomGlslProperties,
   type MaterialDocument,
@@ -23,13 +25,14 @@ const PLUMBING = /^(output|function|reroute|global)\./;
 type Definition = MaterialNodeDefinition;
 type Graph = Pick<MaterialDocument, "nodes" | "edges">;
 
-let engine: NullEngine, scene: Scene, image: Texture;
+let engine: NullEngine, scene: Scene, image: Texture, cube: CubeTexture;
 beforeAll(() => {
   engine = new NullEngine();
   engine.getCaps().textureLOD = true;
   scene = new Scene(engine);
   image = new Texture(null, scene);
-  vi.spyOn(image, "isReady").mockReturnValue(true);
+  cube = new CubeTexture("", scene);
+  for (const texture of [image, cube]) vi.spyOn(texture, "isReady").mockReturnValue(true);
 });
 afterAll(() => { scene.dispose(); engine.dispose(); });
 
@@ -49,9 +52,10 @@ function outputs(definition: Definition): { id: string; type: "float" | "vec2" |
   return definition.outputs.map(({ id, type }) => ({ id, type: type.kind === "generic" || type.kind === "wildcard" ? "float" : type.kind }));
 }
 
-/** The node with its inputs unwired, but for a Texture it cannot pick itself. */
+/** The node with its inputs unwired, but for a Texture it cannot pick itself. One that reads a cube has that, and a direction. */
 function place(graph: Graph, definition: Definition, added: Record<string, unknown> = {}): void {
   const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
+  if (materialNodeTakesCubeTexture(definition.type)) added = { textureGuid: "cube", "default:direction": [0, 1, 0] };
   node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe", ...added });
   if (!texture) return;
   node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
@@ -91,7 +95,7 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
 async function shader(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}): Promise<string> {
   const lowered = lowerMaterialDocument(doc, { functions });
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "node", resolveTexture: () => image });
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "node", resolveTexture: (_guid, filter) => filter === "cube" ? cube as never : image });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   try {
     const errors = await compiled.ready;

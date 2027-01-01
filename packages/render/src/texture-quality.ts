@@ -6,6 +6,7 @@ import {
   NodeMaterialBlockConnectionPointTypes,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
+import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialModes";
 import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { PBRBaseMaterial } from "@babylonjs/core/Materials/PBR/pbrBaseMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
@@ -46,6 +47,11 @@ export class QualityImageSourceBlock extends ImageSourceBlock {
     if (variant && variant.of === this.texture) effect.setTexture(this.samplerName, variant.resource);
     else super.bind(effect, material);
   }
+}
+
+/** The mip levels a sample of `material` that leaves its level to the GPU is biased by. The passes of an effect are not. */
+export function materialTextureLodBias(material: NodeMaterial): number {
+  return material.mode === NodeMaterialModes.Material ? sceneTextureLodBias(material.getScene()) : 0;
 }
 
 export class QualityTextureBlock extends TextureBlock {
@@ -128,10 +134,7 @@ export class QualityTextureBlock extends TextureBlock {
       const variant = this.qualityLease?.resource ?? null;
       if (imageSource.sampleAs(source!, variant)) effect.setTexture(this.samplerName, variant ?? source!);
     } else if (this.hasImageSource && this.qualityLease) effect.setTexture(this.samplerName, this.qualityLease.resource);
-    effect.setFloat(
-      "hapticTextureLodBias",
-      settings && material?.mode === 0 ? settings.textureLodBias + settings.pixelArtTextureLodBias : 0,
-    );
+    effect.setFloat("hapticTextureLodBias", material ? materialTextureLodBias(material) : 0);
   }
   protected override _buildBlock(
     state: NodeMaterialBuildState,

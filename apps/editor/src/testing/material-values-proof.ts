@@ -20,6 +20,7 @@ import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator"
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import "@haptic/render/babylon-registrations";
+import { acquireProofCube, PROOF_CUBE } from "./proof-cube";
 
 const SIZE = 32;
 
@@ -114,6 +115,8 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       const lowered = lowerMaterialDocument(doc, { quality });
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
       const ramps = new Map(Object.entries(textures).map(([guid, size]) => [guid, ramp(scene, size)]));
+      const cube = lowered.plan.textures.some(({ textureGuid }) => textureGuid === PROOF_CUBE) ? acquireProofCube(engine) : null;
+      if (cube) ramps.set(PROOF_CUBE, cube.resource);
       const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value", resolveTexture: (guid) => ramps.get(guid) ?? null });
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
       const problems = await compiled.ready;
@@ -193,6 +196,8 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       made.dispose();
       clearDecals(scene);
       compiled.dispose();
+      cube?.release();
+      ramps.delete(PROOF_CUBE);
       for (const texture of ramps.values()) texture.dispose();
     }
     return read;

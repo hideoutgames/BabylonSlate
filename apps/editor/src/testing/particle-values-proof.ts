@@ -15,6 +15,7 @@ import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan, sampleScalarC
 import { applyBasicEmitterPlan, bindParticleMaterial, compileMaterialPlan, createBabylonParticleSystem } from "@haptic/render";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, newCustomGlslProperties } from "@haptic/shader-graph";
 import { readParticles, withGpuScene, type ParticleBufferInternals } from "./particle-launch-proof";
+import { acquireProofCube, PROOF_CUBE } from "./proof-cube";
 import "@haptic/render/babylon-registrations";
 
 const SIZE = 64;
@@ -37,6 +38,7 @@ const READS = [
   // Param 1 to 3, then Param 4.
   ["input.dynamicParameter", "params", -2, 2], ["input.dynamicParameter", "param4", -2, 2],
   ["texture.size", "texelSize", 0, 1],
+  ["texture.sampleCube", "rgb", 0, 8],
 ] as const;
 /** What the Material reads of an emitter that sets no Dynamic Parameters. */
 const DEFAULTS = [0.25, -0.5, 1, 1.5];
@@ -54,6 +56,10 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
     doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
     add("read", type, type === "input.dynamicParameter" ? { default: DEFAULTS } : {});
     add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
+    if (type === "texture.sampleCube") {
+      const read = doc.nodes.find((node) => node.id === "read")!;
+      read.properties = { textureGuid: PROOF_CUBE, [materialPinDefaultPropertyKey("direction")]: [0, 1, 0], [materialPinDefaultPropertyKey("lod")]: [2] };
+    }
     if (type === "texture.size") {
       doc.nodes.push({ id: "map", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Map", textureGuid: "map" } });
       wire("map", "out", "read", "texture");
@@ -86,11 +92,11 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
       wire("white", "out", "three", "a");
       wire("shown", "out", "three", "b");
     }
-    wire(pin === "position" || pin === "direction" || pin === "params" ? "shown" : "three", "out", "output", "color");
+    wire(pin === "position" || pin === "direction" || pin === "params" || pin === "rgb" ? "shown" : "three", "out", "output", "color");
   }
   const lowered = lowerMaterialDocument(doc);
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const resolveTexture = () => RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 2), 4, 2, scene);
+  const resolveTexture = (guid: string) => guid === PROOF_CUBE ? acquireProofCube(scene.getEngine() as Engine).resource : RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 2), 4, 2, scene);
   const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain", resolveTexture });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   return compiled;
@@ -228,7 +234,7 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
       drawn[pin] = Array.from(bytes.subarray(0, pin === "size" || pin === "texelSize" ? 2 : 3), (byte) => low + (byte / 255) ** 2.2 * (high - low));
       const speed = velocity.length(), parameters = plan.dynamicParameters?.map(({ keys, spread }, index) => sampleScalarCurve(keys, after.age / after.life) + (spread && spread * after.randoms[index]!)) ?? DEFAULTS;
       told[pin] = { position: after.position.subtract(origin).asArray(), direction: velocity.scale(1 / Math.max(speed, 1e-6)).asArray(), speed: [speed, speed, speed],
-        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[], texelSize: [1 / 4, 1 / 2], params: parameters.slice(0, 3), param4: [3, 3, 3].map((index) => parameters[index]!) }[pin];
+        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[], texelSize: [1 / 4, 1 / 2], rgb: [3, 2, 0.25], params: parameters.slice(0, 3), param4: [3, 3, 3].map((index) => parameters[index]!) }[pin];
     }
     return { drawn, told, glError: engine._gl.getError() };
   } finally {

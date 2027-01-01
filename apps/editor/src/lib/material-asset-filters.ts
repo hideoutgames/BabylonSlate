@@ -28,9 +28,10 @@ export function materialHeaderMeta(
   };
 }
 
-export function isMaterialSamplerTextureAsset(header: { type: string; payload?: unknown }): boolean {
+/** Whether a Material's texture nodes can read the asset: as a picture, or with `cube` as the cube of a Cube Texture Sample. */
+export function isMaterialSamplerTextureAsset(header: { type: string; payload?: unknown }, cube = false): boolean {
   return isMaterialTextureAssetType(header.type) &&
-    (header.type !== "Texture" || !isEnvironmentTexturePayload(header.payload));
+    (header.type === "Texture" && isEnvironmentTexturePayload(header.payload)) === cube;
 }
 
 /** Assets a Material slot accepts: authored Materials and their instances. */

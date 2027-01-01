@@ -4,6 +4,7 @@ import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
 import { SurfaceSceneColorBlock } from "./scene-color-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
+import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
@@ -1565,6 +1566,10 @@ ADAPTERS["ui.radialProgress"] = ({ name }) => {
 
 ADAPTERS["texture.sample"] = textureSampleAdapter(false);
 ADAPTERS["texture.sampleLod"] = textureSampleAdapter(true);
+ADAPTERS["texture.sampleCube"] = ({ name, vertex }) => {
+  const block = new CubeTextureSampleBlock(name, vertex === true);
+  return { blocks: [block], inputs: { direction: block.direction, lod: block.lod }, outputs: Object.fromEntries(block.outputs.map((output) => [output.name, output])) };
+};
 
 /** World-space geometry comes from the compiler's transform chain. */
 ADAPTERS["input.worldPosition"] = ({ name, plumbing }) => {

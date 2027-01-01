@@ -266,6 +266,31 @@ const SIZES: Row[] = [
   }, [1 / 3, 1, 0]],
 ];
 
+/** Cube Texture Sample of `PROOF_CUBE` along `direction`. */
+const cubed = (direction: [number, number, number], pins: Record<string, readonly number[]> = {}, options: Options = {}): MaterialValueCase =>
+  ({ nodes: [["node", "texture.sampleCube", { textureGuid: "cube", direction, ...pins }]], read: ["node", "rgb"], range: [0, 8], ...options });
+const along = (face: number, level = 0) => [face, level, 0.25];
+const CUBES: Row[] = [
+  ["+X", cubed([3, 0.5, -0.5]), along(1)], ["-X", cubed([-3, 0.5, -0.5]), along(2)], ["+Y", cubed([0.5, 3, -0.5]), along(3)],
+  ["-Y", cubed([0.5, -3, -0.5]), along(4)], ["+Z", cubed([0.5, -0.5, 3]), along(5)], ["-Z", cubed([0.5, -0.5, -3]), along(6)],
+  ["No direction", cubed([0, 0, 0]), along(5)],
+  ["LOD 2", cubed([0, 1, 0], { lod: [2] }), along(3, 2)], ["LOD 0.5", cubed([0, 1, 0], { lod: [0.5] }), along(3, 0.5)],
+  // A pixel is 0.625 to a side, which 0.8 makes half a unit of the face's two: two of its eight texels, so the GPU takes
+  // level 1. Along one side alone it would filter by anisotropy and stay sharp.
+  ["A direction two texels further in each pixel", {
+    nodes: [["world", "input.worldPosition"], ["turn", "math.multiply", { b: [0.8] }], ["ahead", "const.vec3", { value: [0, 0, 1] }], ["toward", "math.add"], ["node", "texture.sampleCube", { textureGuid: "cube" }]],
+    wires: [["world", "position", "turn", "a"], ["turn", "out", "toward", "a"], ["ahead", "out", "toward", "b"], ["toward", "out", "node", "direction"]], read: ["node", "rgb"], range: [0, 16],
+  }, along(5, 1)],
+  ["Alpha", { ...cubed([0, 1, 0]), nodes: [...cubed([0, 1, 0]).nodes, ["white", "const.vec3", { value: [1, 1, 1] }], ["alpha", "math.multiply"]], wires: [["white", "out", "alpha", "a"], ["node", "a", "alpha", "b"]], read: ["alpha", "out"], range: [0, 1] }, [0.5, 0.5, 0.5]],
+  ["On an instance", cubed([0, 1, 0], {}, { instance: true }), along(3)],
+  ["On a Model", cubed([0, 1, 0], {}, { model: true }), along(3)],
+  ["On a Decal", cubed([0, 1, 0], {}, { decal: true }), along(3)],
+  ["In a Post-Process Material", cubed([0, 1, 0], {}, { pass: true }), along(3)],
+  ["Where World Position Offset reads it too", cubed([0, 1, 0], {}, { offset: true }), along(3)],
+  // The pixel read lies half a pixel, 0.3125, right of and above the middle.
+  ["A surface moved by a cube's color", { ...cubed([0, 1, 0], { lod: [1] }, { moves: ["node", "rgb"] }), nodes: [...cubed([0, 1, 0], { lod: [1] }).nodes, ["place", "input.vertexPosition"]], read: ["place", "position"], range: [-3, 5] }, [-2.6875, -0.6875, 0]],
+];
+
 /** `tile`: after how many cells the pattern must repeat, for a Repeat Size of `repeatSize`, or of the same. */
 type NoiseOptions = NonNullable<Parameters<typeof noise>[2]> & { repeatSize?: number };
 /** Where no two channels of any function come out alike. */
@@ -359,6 +384,7 @@ test("a transform moves the surface by World Position Offset as far as it says",
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
 test("Texture Size gives the size of the texture wired into it in every kind of Material, and the way to the next texel", ({ page }) => check(page, SIZES));
+test("Cube Texture Sample gives the face a direction points at and the mip level it asks for, in every kind of Material", ({ page }) => check(page, CUBES));
 test("Noise and Vector Noise give the values their pages say, and tile without a seam", ({ page }) => check(page, NOISES));
 test("a Static Switch and a Quality Switch draw the one input they take", ({ page }) => check(page, SWITCHES));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

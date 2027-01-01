@@ -472,7 +472,7 @@ export class MaterialLibrary {
     const { acquireTexture, textureIdentity } = this.options;
     return materialTextureBindings(acquireTexture && ((guid, filter) => {
       const lease = acquireTexture(guid, scene, filter);
-      return lease && plan.blendMode === "masked" ? cutoutLease(scene.getEngine(), lease) : lease;
+      return lease && plan.blendMode === "masked" && filter !== "cube" ? cutoutLease(scene.getEngine(), lease) : lease;
     }), textureIdentity);
   }
 
