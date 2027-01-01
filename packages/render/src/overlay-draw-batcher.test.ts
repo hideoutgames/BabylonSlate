@@ -465,6 +465,24 @@ describe("Scene Layer draw batching", () => {
     expect((await bytes(110) - await bytes(10)) / 100).toBeLessThan(600);
   }, 60_000);
 
+  it("reads the pose alone of a visual that only moves, and draws it on its own in the frame its pose mirrors it", async () => {
+    const { engine, compositor, scene } = await resting(6);
+    const moving = scene.getMeshByName("quad3") as Mesh, buffers = vi.spyOn(moving, "getVertexBuffer");
+    const drawnAt = () => drawnMeshes(() => layerDraws(engine, compositor, 1));
+    for (let frame = 1; frame <= 8; frame += 1) {
+      moving.position.x = frame * 0.5;
+      const drawn = drawnAt();
+      expect(drawn).toHaveLength(1);
+      expect(Object.keys(carried(drawn[0]!, "batchClip"))).toContain(String(frame * 0.5));
+    }
+    // Its vertices, as what else was read of it, are read again by the check of some members in each frame alone.
+    expect(buffers.mock.calls.length).toBeLessThan(4);
+    moving.scaling.x = -1;
+    expect(drawnAt()).toContain(moving);
+    moving.scaling.x = 1;
+    expect(drawnAt()).not.toContain(moving);
+  });
+
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
     // A list's rows scrolled out of its box, and one off the target.
     const context = host();

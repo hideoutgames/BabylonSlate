@@ -517,6 +517,19 @@ function bakeInto(bake: Bake, mesh: Mesh, eye: Eye): boolean {
   return true;
 }
 
+/**
+ * Reads the pose alone of a draw that may batch, which is all that moved: what else was read of it holds. False for one
+ * that draws on its own, before or from now on (a pose that mirrors).
+ */
+function reposed(entry: Entry, eye: Eye): boolean {
+  const { mesh, bake } = entry;
+  if (!mesh || !bake) return false;
+  const world = worldRows(mesh.getWorldMatrix(), eye, bake.rows);
+  if (!world) return false;
+  bake.world = world;
+  return true;
+}
+
 /** Floats of a world matrix a batch carries per vertex: three rows. */
 const WORLD_FLOATS = 12;
 /** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, its texel grid, its alpha rule, then its clip. */
@@ -1367,9 +1380,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /**
    * Reads `entry` anew for the record (classification, polls) and keeps its tally. Its readiness is asked again unless
-   * `named` and only changes that keep the gate's answer (`KEEPS_READINESS`) named it since its last reading.
+   * `named` and only changes that keep the gate's answer (`KEEPS_READINESS`) named it since its last reading. One that
+   * moved alone, as a HUD's animated visuals do in every frame, has its pose read and nothing else.
    */
   private reread(record: PassRecord, entry: Entry, eye: Eye, named = false): void {
+    if (named && (entry.changes & ~RenderChange.Transform) === 0 && reposed(entry, eye)) {
+      entry.changes = 0;
+      return;
+    }
     const was = entry.alone;
     const alone = (entry.alone = this.classify(entry, eye));
     if (was) record.tally[was] -= 1;
