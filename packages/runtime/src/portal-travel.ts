@@ -2,11 +2,11 @@ import type { CommandMessage } from "@haptic/bridge";
 import {
   mapPortalPoint, mapPortalRotation, mapPortalVector, multiplyQuats, normalizeQuat, PORTAL_CLASS_ID, portalEntry, portalLocalPoint, portalMap, portalPath,
   quatRotateVector, UNITS_PER_METRE,
-  type PortalMap, type Quat, type Vec3,
+  type PortalMap, type Quat, type Transform, type Vec3,
 } from "@haptic/core";
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import type { CharacterOpening } from "@haptic/physics";
-import { actorParentGuid } from "./actor-world-transform";
+import { actorParentGuid, composeTransformChain, copyTransform } from "./actor-world-transform";
 import { livePortals, nearOpening, PORTAL_NEAR, portalLinks, type LivePortal } from "./portal-links";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ProbeLeg } from "./spring-arm-probe";
@@ -30,16 +30,21 @@ interface PortalTravelHost {
   eligible(actor: Actor): boolean;
   /** The render slot this actor's commands target. */
   slot(actor: Actor): number | undefined;
-  /** Moves the actor, its step history and its body by `map`; the body's velocity too when `turnsVelocity`. */
-  carry(actor: Actor, map: PortalMap, turnsVelocity: boolean): void;
+  /** The Scene Streaming actor whose copy the actor belongs to. */
+  streamedBy(actor: Actor): Actor | undefined;
+  /**
+   * Moves the actor, its step history and its body by `map`; the body's velocity too when `turnsVelocity`. `parent` is
+   * the world pose its transform is relative to, null for one without a parent.
+   */
+  carry(actor: Actor, map: PortalMap, parent: Transform | null, turnsVelocity: boolean): void;
   /** What characters may walk into from now on (`PhysicsBackend.setCharacterOpenings`). */
   open(openings: readonly CharacterOpening[]): void;
   /** Whether something else moves the actor by poses of its own (a ragdoll's bones). */
   heldElsewhere(actor: Actor): boolean;
-  /** The middle of the actor's collision in its own axes: what goes through first counts, whatever its origin is. */
-  middle(actor: Actor): Vec3;
+  /** The middle of the actor's collision in its own axes at a world scale: what goes through first counts, whatever its origin is. */
+  middle(actor: Actor, scale: Vec3): Vec3;
   /** Turns what steers the actor (Movement's velocity and input, its Nav Agent, its tweens) by the passage. */
-  steer(actor: Actor, map: PortalMap, yaw: number): void;
+  steer(actor: Actor, map: PortalMap, parent: Transform | null, yaw: number): void;
   /** The actor whose camera the game looks through. */
   viewActor(): Actor | null;
   traveled(actor: Actor, into: ActorComponent, out: ActorComponent, yaw: number): void;
@@ -63,12 +68,16 @@ type Stood = { position: Vec3; rotation: Quat; placedIn: number };
 type SentTravelers = Extract<CommandMessage, { type: "portalTravelers" }>["travelers"];
 
 /**
- * Actors going through Portals in Play. Once per frame, after physics shows its poses, every actor without a parent
- * that moved is followed from where its middle was to where it is, relative to portals that move too: where that path
- * enters an opening from its front, the actor continues out of the portal it links to. Whatever moved it (Movement,
- * a Rigid Body, a Nav Agent, a script, a tween) goes on: its pose, step history, velocity and steering turn with it in
- * the same frame, and what is attached to it follows. Teleport puts an actor elsewhere, so it is no path, and neither is
- * what scripts write in the frame that spawned an actor or changed its parent; what physics moves it by in that frame is.
+ * Actors going through Portals in Play. Once per frame, after physics shows its poses, every actor that nothing carries
+ * (without a parent, or right below the Scene Streaming actor that holds its copy) and that moved is followed from where
+ * its middle was to where it is in the world, relative to portals that move too: where that path enters an opening from
+ * its front, the actor continues out of the portal it links to. Whatever moved it (Movement, a Rigid Body, a Nav Agent,
+ * a script, a tween) goes on: its pose, step history, velocity and steering turn with it in the same frame, and what is
+ * attached to it follows. Teleport puts an actor elsewhere, so it is no path, and neither is what scripts write in the
+ * frame that spawned an actor or changed its parent; what physics moves it by in that frame is.
+ *
+ * A streamed actor keeps its parent: its transform is as before relative to the Scene Streaming actor, of whose copy it
+ * stays a part. Where that actor alone is moved, put or carried through a portal, its copy goes along and takes no path.
  *
  * An actor with Movement stands upright: out of a portal that turned it over, it rights itself about its middle.
  *
@@ -138,18 +147,22 @@ export class PortalTravel implements RuntimeSubsystem {
     }
     this.watch(true);
     for (const actor of this.moved) if (!this.travelers.has(actor) && this.follows(actor)) {
-      this.travelers.set(actor, { at: this.middleOf(actor, this.stood.get(actor)), arrival: null, trail: new Map(), righting: null });
+      this.travelers.set(actor, { at: this.middleOf(actor, this.worldOf(actor, this.stoodPose)), arrival: null, trail: new Map(), righting: null });
     }
     const portalMoved = portals.some(({ component, frame }) => !sameFrame(this.last.get(component), frame));
     for (const [actor, traveler] of this.travelers) {
       if (!this.follows(actor)) { this.travelers.delete(actor); continue; }
-      if (this.jumped.has(actor)) {
+      const put = this.jumped.has(actor);
+      if (put || this.isUnder(actor, this.jumped)) {
         traveler.at = this.middleOf(actor);
-        traveler.arrival = traveler.righting = null;
+        traveler.arrival = null;
+        if (put) traveler.righting = null;
         continue;
       }
       if (traveler.righting) this.right(actor, traveler, dt);
       if (portalMoved || this.moved.has(actor)) this.follow(actor, traveler, portals, frameId);
+      // Its streamed Scene took it along: no way of its own.
+      else if (this.isUnder(actor, this.moved)) traveler.at = this.middleOf(actor);
     }
     this.open(portals);
     this.settle();
@@ -236,12 +249,49 @@ export class PortalTravel implements RuntimeSubsystem {
 
   private rootOf(actor: Actor): Actor {
     let root = actor;
-    for (let guid = actorParentGuid(root); guid; guid = actorParentGuid(root)) {
-      const parent = this.host.world.findActor(guid);
+    while (!this.isStreamRoot(root)) {
+      const parent = this.parentOf(root);
       if (!parent || parent === actor) break;
       root = parent;
     }
     return root;
+  }
+
+  private parentOf(actor: Actor): Actor | undefined {
+    const guid = actorParentGuid(actor);
+    return guid ? this.host.world.findActor(guid) : undefined;
+  }
+
+  /** Whether only the Scene Streaming actor that holds its copy is above the actor: that one does not carry it. */
+  private isStreamRoot(actor: Actor): boolean {
+    const guid = actorParentGuid(actor);
+    return !!guid && this.host.streamedBy(actor)?.guid === guid;
+  }
+
+  /** Whether an actor above this one is in `actors`. */
+  private isUnder(actor: Actor, actors: ReadonlySet<Actor>): boolean {
+    for (let parent = this.parentOf(actor); parent && parent !== actor; parent = this.parentOf(parent)) if (actors.has(parent)) return true;
+    return false;
+  }
+
+  /** The actor's pose in the world, from each pose `poseOf` gives it and those above it. */
+  private worldOf(actor: Actor, poseOf: (actor: Actor) => Transform = ownPose): Transform {
+    if (!actorParentGuid(actor)) return poseOf(actor);
+    const chain = new Set<Actor>();
+    for (let next: Actor | undefined = actor; next && !chain.has(next); next = this.parentOf(next)) chain.add(next);
+    return composeTransformChain(Array.from(chain, poseOf));
+  }
+
+  /** The actor's own pose as the last frame ended. */
+  private readonly stoodPose = (actor: Actor): Transform => {
+    const stood = this.stood.get(actor);
+    return stood ? { position: stood.position, rotation: stood.rotation, scale: actor.transform.scale } : actor.transform;
+  };
+
+  /** The world pose the actor's transform is relative to, null without a parent. A copy: passages are kept with it. */
+  private frameOf(actor: Actor): Transform | null {
+    const parent = this.parentOf(actor);
+    return parent ? copyTransform(this.worldOf(parent)) : null;
   }
 
   /** Portals on solid walls: who may go through one walks into it, and who came out of one walks out of it. */
@@ -279,15 +329,15 @@ export class PortalTravel implements RuntimeSubsystem {
     this.resetForSceneLoad();
   }
 
-  /** Whether an actor goes through portals by itself: what is attached goes with its parent, and a portal never enters one. */
+  /** Whether an actor goes through portals by itself: what is attached goes with what carries it, and a portal never enters one. */
   private follows(actor: Actor): boolean {
-    return !actor.destroyed && !actor.sceneLayerId && !actorParentGuid(actor) && this.host.eligible(actor) && !this.host.heldElsewhere(actor) &&
+    return !actor.destroyed && !actor.sceneLayerId && (!actorParentGuid(actor) || this.isStreamRoot(actor)) && this.host.eligible(actor) && !this.host.heldElsewhere(actor) &&
       !actor.components.some((component) => component.classId === PORTAL_CLASS_ID && !component.destroyed);
   }
 
-  /** The middle of the actor's collision in the world, at its own pose or at `pose`. */
-  private middleOf(actor: Actor, { position, rotation }: { position: Vec3; rotation: Quat } = actor.transform): Vec3 {
-    const middle = this.host.middle(actor);
+  /** The middle of the actor's collision in the world, where it is or at the world pose `world`. */
+  private middleOf(actor: Actor, { position, rotation, scale }: Transform = this.worldOf(actor)): Vec3 {
+    const middle = this.host.middle(actor, scale);
     const turned = quatRotateVector(rotation, middle);
     return { x: position.x + turned.x, y: position.y + turned.y, z: position.z + turned.z };
   }
@@ -332,13 +382,16 @@ export class PortalTravel implements RuntimeSubsystem {
   }
 
   private pass(actor: Actor, traveler: Traveler, into: LivePortal, out: LivePortal, map: PortalMap, frameId: number): void {
-    const before = actor.transform.rotation;
+    const before = this.worldOf(actor).rotation, parent = this.frameOf(actor);
     const upright = actor.components.some((component) => component.classId === "MovementComponent" && !component.destroyed);
     const after = mapPortalRotation(map, before);
     const heading = headingOf(after);
     const yaw = wrapDegrees((heading - headingOf(before)) * 180 / Math.PI);
-    this.host.carry(actor, map, true);
-    this.host.steer(actor, map, yaw);
+    this.host.carry(actor, map, parent, true);
+    this.host.steer(actor, map, parent, yaw);
+    // A Scene Streaming actor that goes through takes its copy along: that is no way of its actors.
+    const gone = new Set([actor]);
+    for (const [other, at] of this.travelers) if (this.isUnder(other, gone)) at.at = mapPortalPoint(map, at.at);
     traveler.righting = upright ? rightingFrom(after, heading) : null;
     const slotId = this.host.slot(actor);
     if (slotId !== undefined) {
@@ -359,7 +412,7 @@ export class PortalTravel implements RuntimeSubsystem {
     this.turnAbout(actor, turn);
     if (righting.angle > UPRIGHT) return;
     // A script that turned it meanwhile may have left it a little off.
-    const up = quatRotateVector(actor.transform.rotation, { x: 0, y: 1, z: 0 });
+    const up = quatRotateVector(this.worldOf(actor).rotation, { x: 0, y: 1, z: 0 });
     const tilt = Math.acos(Math.min(1, Math.max(-1, up.y))), across = Math.hypot(up.x, up.z);
     if (tilt > 1e-6 && across > 1e-9) this.turnAbout(actor, axisAngle({ x: -up.z / across, y: 0, z: up.x / across }, tilt));
     traveler.righting = null;
@@ -367,7 +420,7 @@ export class PortalTravel implements RuntimeSubsystem {
 
   private turnAbout(actor: Actor, rotation: Quat): void {
     const middle = this.middleOf(actor), carried = quatRotateVector(rotation, middle);
-    this.host.carry(actor, { rotation, translation: { x: middle.x - carried.x, y: middle.y - carried.y, z: middle.z - carried.z } }, false);
+    this.host.carry(actor, { rotation, translation: { x: middle.x - carried.x, y: middle.y - carried.y, z: middle.z - carried.z } }, this.frameOf(actor), false);
   }
 
   /** The actor's own render slot, then those of everything attached to it. */
@@ -398,7 +451,7 @@ export class PortalTravel implements RuntimeSubsystem {
         const near = this.follows(actor) && portals.some(({ frame, link }) => link >= 0 && nearOpening(frame, at, PORTAL_NEAR));
         if (actor === viewer) view = slotId;
         else if (!near) continue;
-        const { x, y, z } = this.host.middle(actor);
+        const { x, y, z } = this.host.middle(actor, this.worldOf(actor).scale);
         travelers.push({ slotId, middle: [x, y, z], slots: near ? this.slotsOf(actor) : [slotId], near });
       }
     }
@@ -408,6 +461,8 @@ export class PortalTravel implements RuntimeSubsystem {
     this.host.emit({ type: "portalTravelers", frameId, view, travelers });
   }
 }
+
+const ownPose = (actor: Actor): Transform => actor.transform;
 
 function sameFrame(a: LivePortal["frame"] | undefined, b: LivePortal["frame"]): boolean {
   if (!a) return true;

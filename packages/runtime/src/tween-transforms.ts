@@ -1,5 +1,5 @@
 import {
-  cloneTweenValue, identityTransform, mapPortalPoint, mapPortalRotation, multiplyQuatsRaw, normalizeQuat, quatToRotator, rotatorToQuat,
+  cloneTweenValue, identityTransform, multiplyQuatsRaw, normalizeQuat, quatToRotator, rotatorToQuat,
   type PortalMap, type Transform, type TweenTransformSpace, type TweenValue,
 } from "@haptic/core";
 import { Actor, ActorComponent, writeObservedTransform } from "@haptic/object-model";
@@ -7,6 +7,7 @@ import {
   actorChainWorldTransform, actorParentGuid, composeParentChildTransform, copyTransform,
   inverseQuaternion, relativeTransform, rotateVector,
 } from "./actor-world-transform";
+import { carriedLocalPose } from "./physics-readback";
 import { componentChildFrame } from "./spring-arm-socket";
 
 export type TweenTransformTarget = Actor | ActorComponent;
@@ -93,15 +94,18 @@ export function componentWorldTransform(component: ActorComponent, findActor: Ac
   return parent ? composeParentChildTransform(parent, component.transform) : null;
 }
 
-/** A tween sample of an actor without a parent, as it is on the other side of the Portals it went through (`map`). */
-export function carriedTweenSample(channel: TweenTransformChannel, value: TweenValue, map: PortalMap): TweenValue {
+/**
+ * A tween sample of an actor as it is on the other side of the Portals it went through (`map`). `parent` is the world
+ * pose the sample is relative to, null for one in the world; `current` completes a sample of one channel.
+ */
+export function carriedTweenSample(
+  channel: TweenTransformChannel, value: TweenValue, map: PortalMap, parent: Transform | null, current: Transform,
+): TweenValue {
+  const { position, rotation, scale } = current;
   switch (channel) {
-    case "position": return mapPortalPoint(map, value as Transform["position"]);
-    case "rotation": return quatToRotator(mapPortalRotation(map, rotatorToQuat(value as Parameters<typeof rotatorToQuat>[0])));
-    case "transform": {
-      const { position, rotation, scale } = value as Transform;
-      return { position: mapPortalPoint(map, position), rotation: mapPortalRotation(map, rotation), scale };
-    }
+    case "position": return carriedLocalPose(map, { position: value as Transform["position"], rotation, scale }, parent).position;
+    case "rotation": return quatToRotator(carriedLocalPose(map, { position, rotation: rotatorToQuat(value as Parameters<typeof rotatorToQuat>[0]), scale }, parent).rotation);
+    case "transform": return { ...carriedLocalPose(map, value as Transform, parent), scale: (value as Transform).scale };
     case "scale": return value;
   }
 }
