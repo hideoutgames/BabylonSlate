@@ -30,7 +30,7 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 - Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
 - An actor that a script moves, with **Set Actor Location**, **Teleport** or **Move Character**, is drawn at its new place at once; its body is blended again from there once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.
-- A small, fast body, such as a thrown ball, stops at a thin wall rather than passing through it between two steps: both physics worlds look ahead along a body's motion. No setting is needed.
+- A small, fast body, such as a thrown ball, stops at a thin wall rather than passing through it between two steps: both physics worlds look ahead along a body's motion. No setting is needed. Triggers differ: a 3D body overlaps a thin trigger it flies through, and a 2D body only one it is in at the end of a step. Make a 2D trigger at least as thick as the way a body goes in a step: its speed divided by the **Physics Rate**.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before each step, so it too runs several times in some frames and not at all in others. It reads where the last step left each body, not the blended pose.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
