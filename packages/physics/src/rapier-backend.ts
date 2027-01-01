@@ -37,6 +37,7 @@ import { colliderPairResponse } from "./collision-response";
 import { KeptRotation, KeptVector, UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
 import { characterLimits, CharacterSolver, keptFooting, TELEPORT_EPS, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { bodiesJoinedTo } from "./joined-bodies";
 import { RapierCharacterQueries, shapeReach } from "./rapier-characters";
 
 type RapierEventQueue = {
@@ -301,6 +302,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly characters = new Map<string, CharacterRecord>();
   private readonly characterQueries: RapierCharacterQueries;
   private readonly characterSolver = new CharacterSolver();
+  /** The bodies joined to the character being moved (`bodiesJoinedTo`). */
+  private readonly joined = new Set<string>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; joint: ImpulseJoint }>();
   private readonly bodyIdByHandle = new Map<number, string>();
   private readonly colliderIdByHandle = new Map<number, string>();
@@ -1154,9 +1157,13 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const start = startPose ? normalizedPhysicsPose(startPose) : undefined;
     const position = start?.position ?? { ...body.translation(), z: 0 };
     const rotation = start ? quatToPlanarAngle(start.rotation) : body.rotation();
+    const { joined } = this;
+    bodiesJoinedTo(bodyRecord.desc.id, this.constraints, joined);
     this.characterQueries.begin(collider.collider, self.shape, body, rotation, dt, (candidate) => {
       const other = this.colliders.get(this.colliderIdByHandle.get(candidate.handle) ?? "")?.desc;
+      // A dynamic body that a joint hangs on it is not in its way. A static or kinematic one may be its ground.
       return other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
+        !(joined.has(other.bodyId) && candidate.parent()?.isDynamic()) &&
         (other.layer & self.mask) !== 0 && (self.layer & other.mask) !== 0 ? other : null;
     });
     const solver = this.characterSolver;

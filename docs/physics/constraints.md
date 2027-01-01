@@ -22,7 +22,7 @@ At least one of the two bodies must be dynamic, or nothing moves. Leave **Target
 | Setting | Description |
 | --- | --- |
 | Enabled | Creates the joint during Play. On by default. |
-| Collide Connected | Lets the two connected bodies collide. Off by default. |
+| Collide Connected | Lets the two connected bodies collide. Off by default, so they pass through each other, also a walking character and [what it carries](../components/physics-constraint.md#notes). |
 | Local Anchor | Connection point in this actor's local space, in world units. |
 | Target Local Anchor | Connection point in the target actor's local space. |
 | Local Frame Rotation, Target Frame Rotation | Fixed only. The locked relative orientation, in degrees. |

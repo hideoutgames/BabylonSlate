@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptContext } from "./script-context-types";
 import type { Actor } from "@haptic/object-model";
+import { createActor } from "@haptic/core";
 import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
 
 // What the physics pages say, on both native engines.
@@ -105,5 +106,46 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
         expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
       } finally { lab.stop(); }
     }
+  });
+
+  describe("a character with Movement that carries a body by a Physics Constraint", () => {
+    /** A standing character, and a ball that a joint holds at its right side, a part of it inside the capsule. */
+    const carrying = () => {
+      const ballast = body("ballast", [50, 100], ball(kind, 20), { linearDamping: 1, angularDamping: 1 });
+      ballast.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero", anchorA: { x: 0, y: 30, z: 0 }, anchorB: { x: 50, y: 39, z: 0 } } });
+      const hero = createActor("hero", "hero", { transform: { position: [0, 91, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "motor", classId: "MovementComponent", properties: { maxSpeed: 400 } }] });
+      return [floor(), hero, ballast];
+    };
+
+    it("stays where it stands: Collide Connected is off, so what it carries does not push it", async () => {
+      const lab = await physicsLab(kind, carrying());
+      try {
+        lab.run(2);
+        expect(Math.hypot(lab.at("hero").x, lab.at("hero").z)).toBeLessThan(1);
+        expect(Math.abs(lab.at("ballast").x - 50)).toBeLessThan(5);
+      } finally { lab.stop(); }
+    });
+
+    it("walks through it at full speed", async () => {
+      const lab = await physicsLab(kind, carrying());
+      try {
+        lab.run(0.2);
+        const from = lab.at("hero").x;
+        for (let frame = 0; frame < 60; frame++) lab.script((ctx) => {
+          ctx.callComponentFunction(lab.actor("hero").components.find(({ guid }) => guid === "motor"), "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
+        });
+        expect(lab.at("hero").x - from).toBeGreaterThan(300);
+      } finally { lab.stop(); }
+    });
+
+    it("stands on the Static body it is joined to, which no joint moves", async () => {
+      const ground = floor();
+      ground.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero" } });
+      const lab = await physicsLab(kind, [ground, carrying()[1]!]);
+      try {
+        lab.run(1);
+        expect(lab.at("hero").y).toBeGreaterThan(85);
+      } finally { lab.stop(); }
+    });
   });
 });
