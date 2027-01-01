@@ -1161,8 +1161,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.contacts.recordTouch(other, this.touchingHpBodyId, point, normal);
 
   /** A held pair that did not move still overlaps: a body that re-enters the world is held anew. */
-  private readonly stillOverlap = (a: BodyRecord, b: BodyRecord, entry: boolean): boolean =>
-    (!entry && !a.movedLastStep && !b.movedLastStep) || this.queries.overlap(a, b, entry ? MISSED_OVERLAP_DEPTH : 0);
+  private readonly stillOverlap = (a: BodyRecord, colliderA: ColliderRecord, b: BodyRecord, colliderB: ColliderRecord): boolean =>
+    (!a.movedLastStep && !b.movedLastStep) || this.queries.overlap(a, colliderA, b, colliderB, 0);
 
   /**
    * Havok raises no trigger event for bodies that overlap from the moment one of them enters the world while the other
@@ -1185,9 +1185,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
             ? looseNear ??= this.placed(triggers.filter(({ desc }) => desc.motionType !== "static"))
             : near ??= this.placed(triggers));
         } else if (fixed) this.holdMissedNear(record, loose ??= this.placed([...this.activeMotionBodies]));
-        else this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (other) => {
-          if (!this.contacts.overlapOpen(record, other)) this.contacts.holdOverlap(record, other);
-        });
+        else this.holdMissed(record);
       }
     }
     entered.clear();
@@ -1203,8 +1201,20 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   private holdMissedNear(record: BodyRecord, others: PlacedBodies<BodyRecord>): void {
     others.forEachNear(record.pose.position, this.queries.reach(record), (other) => {
-      if (!this.contacts.overlapOpen(record, other) && this.queries.overlap(record, other, MISSED_OVERLAP_DEPTH))
-        this.contacts.holdOverlap(record, other);
+      // The one with fewer shapes asks fewer times, and the smaller one meets fewer others.
+      const ownFirst = (record.colliders.size - other.colliders.size || this.queries.reach(record) - this.queries.reach(other)) <= 0;
+      this.holdMissed(ownFirst ? record : other, ownFirst ? other : record);
+    });
+  }
+
+  /** Holds the overlaps of `record`, with `other` alone when given, that no native entry opened. */
+  private holdMissed(record: BodyRecord, other?: BodyRecord): void {
+    if (other && record.colliders.size === 1 && other.colliders.size === 1) {
+      const [own] = record.colliders.values(), [met] = other.colliders.values();
+      if (this.contacts.overlapOpen(own!, met!)) return;
+    }
+    this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (own, found, met) => {
+      if ((!other || found === other) && !this.contacts.overlapOpen(own, met)) this.contacts.holdOverlap(record, own, found, met);
     });
   }
 

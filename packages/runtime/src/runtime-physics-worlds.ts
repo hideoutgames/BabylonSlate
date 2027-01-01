@@ -92,6 +92,9 @@ const CONTACT_EVENTS = new Set(["onHit", "onBeginOverlap", "onEndOverlap"]);
 /** Key of an overlap's pair, which its End names as its Begin did. */
 const overlapPair = ({ actorAId, colliderAId, actorBId, colliderBId }: PhysicsContactEvent) =>
   `${actorAId}\t${colliderAId ?? ""}\t${actorBId}\t${colliderBId ?? ""}`;
+/** Key of one side of an overlap: the component whose events it raises, and the other actor. */
+const overlapSide = (self: string, colliderId: string | undefined, other: string) =>
+  `${self}\t${componentIdFromColliderPhysicsId(colliderId) ?? ""}\t${other}`;
 /** Explicit physics components that need their layer's Enable Physics. */
 const LAYER_PHYSICS_COMPONENTS = new Set(["RigidBodyComponent", "ColliderComponent", "BlockingVolumeComponent"]);
 
@@ -338,6 +341,7 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.layerWorlds.clear();
     this.emptyDebugLayers.clear();
     this.openOverlaps.clear();
+    this.overlapSides.clear();
   }
 
   /**
@@ -710,7 +714,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     }
     // A destroyed actor's overlaps end in its world's first poll after its body retired; after that they are forgotten.
     if (this.openOverlaps.size > 0) {
-      for (const [pair, [actorA, actorB]] of this.openOverlaps) if (actorA.destroyed || actorB.destroyed) this.openOverlaps.delete(pair);
+      for (const [pair, { actors, sides }] of this.openOverlaps) {
+        if (!actors[0].destroyed && !actors[1].destroyed) continue;
+        this.openOverlaps.delete(pair);
+        for (const side of sides) this.overlapSides.delete(side);
+      }
     }
   }
 
@@ -814,15 +822,18 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     }
   }
 
-  /** The actors of every overlap whose Begin was dispatched, by pair: only those End, whatever became of a side since. */
-  private readonly openOverlaps = new Map<string, readonly [Actor, Actor]>();
+  /** The actors of every overlap whose Begin was dispatched, by pair of colliders: only those End, whatever became of a side since. */
+  private readonly openOverlaps = new Map<string, { actors: readonly [Actor, Actor]; sides: readonly [string, string] }>();
+  /** How many of another actor's colliders each component overlaps (`overlapSide`): its first begins the overlap, its last ends it. */
+  private readonly overlapSides = new Map<string, number>();
 
   private dispatchContacts(sync: PhysicsWorldSync): void {
     const events = sync.getBackend().pollContacts();
     const world = this.host.world();
-    for (const event of events) {
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i]!;
       if (event.kind === "overlapEnd") {
-        this.dispatchOverlapEnd(event);
+        this.dispatchOverlapEnd(event, events, i);
         continue;
       }
       const actorA = world.findActor(event.actorAId);
@@ -843,9 +854,10 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
           z: -event.normal.z,
         }, event.colliderBId);
       } else if (event.kind === "overlapBegin") {
-        this.openOverlaps.set(overlapPair(event), [actorA, actorB]);
-        this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
-        this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
+        const sides = [overlapSide(actorA.guid, event.colliderAId, actorB.guid), overlapSide(actorB.guid, event.colliderBId, actorA.guid)] as const;
+        this.openOverlaps.set(overlapPair(event), { actors: [actorA, actorB], sides });
+        if (this.beginOverlapSide(sides[0])) this.dispatchOverlap(actorA, actorB, "onBeginOverlap", event.colliderAId);
+        if (this.beginOverlapSide(sides[1])) this.dispatchOverlap(actorB, actorA, "onBeginOverlap", event.colliderBId);
       }
     }
   }
@@ -854,16 +866,41 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
    * End Overlap reaches every side that stays; one that left while overlapping, destroyed or still unloading with its
    * streamed Scene (whose bodies retire first), is the other's Instigator, so Begin and End stay paired.
    */
-  private dispatchOverlapEnd(event: PhysicsContactEvent): void {
+  private dispatchOverlapEnd(event: PhysicsContactEvent, events: readonly PhysicsContactEvent[], index: number): void {
     const pair = overlapPair(event);
-    const actors = this.openOverlaps.get(pair);
-    if (!actors) return;
+    const open = this.openOverlaps.get(pair);
+    if (!open) return;
     this.openOverlaps.delete(pair);
-    const [actorA, actorB] = actors;
+    const [actorA, actorB] = open.actors;
     const liveA = !actorA.destroyed && this.host.canTickActor(actorA);
     const liveB = !actorB.destroyed && this.host.canTickActor(actorB);
-    if (liveA) this.dispatchOverlap(actorA, actorB, "onEndOverlap", event.colliderAId);
-    if (liveB) this.dispatchOverlap(actorB, actorA, "onEndOverlap", event.colliderBId);
+    const goesOn = liveA && liveB ? events.slice(index + 1).filter((next) => next.kind === "overlapBegin" && overlapPair(next) !== pair) : [];
+    const endsA = this.endOverlapSide(open.sides[0], goesOn);
+    const endsB = this.endOverlapSide(open.sides[1], goesOn);
+    if (liveA && endsA) this.dispatchOverlap(actorA, actorB, "onEndOverlap", event.colliderAId);
+    if (liveB && endsB) this.dispatchOverlap(actorB, actorA, "onEndOverlap", event.colliderBId);
+  }
+
+  /** Whether the component's overlap with the other actor begins: none of its colliders was inside. */
+  private beginOverlapSide(side: string): boolean {
+    const count = this.overlapSides.get(side);
+    this.overlapSides.set(side, (count ?? 0) + 1);
+    return count === undefined;
+  }
+
+  /**
+   * Whether the component's overlap with the other actor ends: none of its colliders is left inside, and none of
+   * `later`, the overlaps that the same poll still begins, is of the two, as when a body passes from one shape of an
+   * actor to the next. The same colliders beginning again do not count: their overlap restarts, as after a change of
+   * their collision settings.
+   */
+  private endOverlapSide(side: string, later: readonly PhysicsContactEvent[]): boolean {
+    const left = (this.overlapSides.get(side) ?? 1) - 1;
+    const goesOn = left > 0 || later.some((next) =>
+      overlapSide(next.actorAId, next.colliderAId, next.actorBId) === side || overlapSide(next.actorBId, next.colliderBId, next.actorAId) === side);
+    if (goesOn) this.overlapSides.set(side, left);
+    else this.overlapSides.delete(side);
+    return !goesOn;
   }
 
   private dispatchHit(
