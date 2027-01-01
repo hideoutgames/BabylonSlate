@@ -237,6 +237,15 @@ export class ReflectionProbes {
   }
 
   /**
+   * `mesh` draws something else from here on, as the copy of another Sprite batch does: the cube it took is not its own
+   * any more, so the next one is no change. A change has every mesh asked anew whether it is ready, and inside a draw it
+   * leaves that frame unshown. Only for a mesh with a Node Material, which works out at each draw what it compiles for.
+   */
+  forget(mesh: AbstractMesh): void {
+    this.assignments.delete(mesh);
+  }
+
+  /**
    * Editor scenes: probes and static actors from the authored document. Any
    * document change recaptures once the editing settles.
    */

@@ -20,6 +20,7 @@ import { createHeadlessEngine } from "./large-world";
 import { REFLECTION_PROBE_RECAPTURE_DELAY_MS, sceneReflectionProbes } from "./reflection-probes";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
+import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { RENDERING_GROUP } from "./sorting";
 import { sceneCoverPlanner } from "./sprite-cover-order";
 import { batchedSpriteOf, setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
@@ -101,6 +102,9 @@ async function rooms() {
   const frame = () => {
     scene.incrementRenderId();
     batcher.flush();
+    return drawn();
+  };
+  const drawn = () => {
     const plan = sceneCoverPlanner(scene)!(camera)! as unknown as { drawCount: number; drawMeshes: AbstractMesh[]; drawCopies: boolean[] };
     const { copies } = batcher as unknown as { copies: Array<{ mesh: AbstractMesh; members: Array<{ batch: { mesh: AbstractMesh } }>; texture: unknown }> };
     return plan.drawMeshes.slice(0, plan.drawCount).flatMap((mesh) => {
@@ -110,7 +114,7 @@ async function rooms() {
   };
   /** The room whose probe lights the batch that `root` is in. */
   const lit = (root: Mesh) => { scene.incrementRenderId(); batcher.flush(); return roomOf((batchedSpriteOf(root)!.primary as unknown as { batch: { mesh: AbstractMesh } }).batch.mesh); };
-  return { scene, add, frame, lit };
+  return { scene, add, frame, drawn, lit };
 }
 const told = (draws: Array<{ image: string; light: string; batch: string }>) => draws.map(({ image, light, batch }) => [image, light, batch]);
 
@@ -156,4 +160,28 @@ it("keeps each one's probe as others come before it and go, which would have eve
   }
   expect(marked.mock.calls.filter(([reason]) => reason === "reflectionProbes")).toEqual([]);
   off();
+});
+
+it("shows every frame in which a cover draws from another batch, or comes back after none was covered", async () => {
+  const { scene, add, drawn } = await rooms();
+  const light = { red: "left", blue: "right", green: "the Scene's own" } as const, images = ["red", "blue", "green"] as const;
+  const glasses = [add("glass a", "glass", -400, 0, 0.5), add("glass b", "glass", 400, 0, 0.5), add("glass c", "glass", 0, 0, 0.5)];
+  add("cover a", "red", -370, 1); add("beside a", "red", -250, 1);
+  add("cover b", "blue", 430, 2); add("beside b", "blue", 550, 2);
+  add("cover c", "green", 30, 3); add("beside c", "green", -30, 3).position.y = -200;
+  const renderer = new SceneRenderCoordinator(scene);
+  /** Whether a frame is shown in which the cover of `image` lies over its glass, and no other. */
+  const shows = (image?: typeof images[number]) => {
+    glasses.forEach((glass, index) => { glass.position.y = images[index] === image ? 0 : 200; });
+    return renderer.render(false).rendered;
+  };
+  await vi.waitFor(async () => { await renderer.prepare(); expect([shows(), shows()]).toEqual([true, true]); });
+  const marked = vi.fn(), off = onSceneReadinessDirty(scene, marked);
+  for (const image of ["red", "red", "blue", "blue", "green", "red", undefined, "blue", undefined, undefined, "red", "green", undefined, "blue"] as const) {
+    // A mark inside the draw leaves the frame unshown.
+    expect([image, shows(image), ...told(drawn())]).toEqual([image, true, ...(image ? [[image, light[image], light[image]]] : [])]);
+  }
+  expect(marked.mock.calls.filter(([reason]) => reason === "reflectionProbes")).toEqual([]);
+  off();
+  renderer.dispose();
 });

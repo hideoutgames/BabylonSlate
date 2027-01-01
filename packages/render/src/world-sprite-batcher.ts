@@ -21,6 +21,7 @@ import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
 import { cutoutLease } from "./nearest-textures";
+import { findSceneReflectionProbes } from "./reflection-probes";
 import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { sceneShadowController } from "./shadow-controller";
@@ -1236,16 +1237,19 @@ export class WorldSpriteBatcher {
   }
 
   /**
-   * A copy for sprites of `source`, its own of the last plan if it had one: a mesh that changes the Reflection Probe it is
-   * lit by has every mesh of the Scene asked anew whether it is ready.
+   * A copy for sprites of `source`, its own of the last plan if it had one. One of another batch, or of the pool, is
+   * forgotten by the Reflection Probes: a mesh that changes the probe it is lit by has every mesh of the Scene asked anew
+   * whether it is ready, which inside the draw leaves the frame unshown.
    */
   private takeCopy(source: SpriteBatch): SpriteBatch {
     let copy = source.firstCopy;
     if (copy) source.firstCopy = copy.nextCopy;
     else {
       copy = this.spareCopy;
-      if (copy && copy.mirrored === source.mirrored) this.spareCopy = copy.nextCopy;
-      else {
+      if (copy && copy.mirrored === source.mirrored) {
+        this.spareCopy = copy.nextCopy;
+        findSceneReflectionProbes(this.scene)?.forget(copy.mesh);
+      } else {
         copy = this.acquireBatch(source.mirrored);
         copy.copy = true;
         // What its mesh has is of another use.
@@ -1530,6 +1534,7 @@ export class WorldSpriteBatcher {
     batch.boundTexture = null;
     batch.boundLighting = -1;
     batch.boundBlend = null;
+    findSceneReflectionProbes(this.scene)?.forget(batch.mesh);
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
   }
 
