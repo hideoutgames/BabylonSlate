@@ -29,6 +29,15 @@ describe("a Play Slot Animation without a Target", () => {
     }
   });
 
+  it.each([["until the game goes on", false, ["5 LATE CUT"]], ["and runs in the next tick where its object ticks on pause", true, ["1 LATE CUT"]]] as const)("holds during a game pause as a Delay does, %s", async (_what, tickOnPause, lines) => {
+    const doc = main(["begin seq", "seq:0 slot", "slot:onInterrupted CUT", "seq:1 d1 LATE", "seq:2 pause"], [slot(), node("pause", "system.setGamePaused", { "default:paused": true })]);
+    const run = await ticks([doc], 7, {}, (tick, runtime) => {
+      if (tick === 1) runtime.getWorld().findActor("main")!.tickOnPause = tickOnPause;
+      if (tick === 5) runtime.setGamePaused(false);
+    });
+    expect(run.lines).toEqual(lines);
+  });
+
   it("is passed through when it is skipped, as one that played: On Blend Out, then On Completed", async () => {
     const skipped = { ...slot(), data: withNodeEnabledState("anim.actor.playSlotAnimation", {}, "disabled") as KitNode["data"] };
     expect((await ticks([main(["begin slot", "slot:onBlendOut OUT", "slot:onCompleted DONE", "slot:onInterrupted CUT"], [skipped])], 2)).lines).toEqual(["0 OUT DONE"]);

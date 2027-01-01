@@ -28,6 +28,7 @@ import {
 import { ANIM_NOTIFY_EVENT, isCustomEasingCurveEnumValue } from "@haptic/scripting";
 import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode, classVariableKey } from "@haptic/core";
 import { animGraphGuidOf } from "./component-assets";
+import { ticksWhilePaused } from "./runtime-game-pause";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace, ScriptGraphRecorder } from "./script-debug";
@@ -87,7 +88,7 @@ interface SlotPlay {
   ended?: "completed" | "interrupted";
   /** Ticks since it ended: a handle nothing waited on goes after `ENDED_SLOT_PLAY_TICKS`. */
   endedTicks?: number;
-  waits: Array<{ phase: "blendOut" | "completed"; resolve: (value: boolean) => void }>;
+  waits: Array<{ phase: "blendOut" | "completed"; resolve: (value: boolean) => void; waiter: EngineObject | null }>;
 }
 
 /** What a transition rule that is missing or throws decides: its transition stays shut, as in the editor's Preview. */
@@ -211,9 +212,10 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly loadingSlotPlays = new Map<string, Map<string, number>>();
   /**
    * `completed` waits of plays that never started or whose component left, with the world tick that ended them: they
-   * answer false in a later one, so a graph that plays again at once goes on tick by tick.
+   * answer false in a later one, so a graph that plays again at once goes on tick by tick. While the game is paused
+   * they hold as a Delay does, unless the object that waits (`waiter`) ticks on pause.
    */
-  private overSlotWaits: Array<{ tick: number; resolve: (value: boolean) => void }> = [];
+  private overSlotWaits: Array<{ tick: number; resolve: (value: boolean) => void; waiter: EngineObject | null }> = [];
   private nextSlotPlayId = 1;
   /** Animations and Sprite Animations by guid, which Play Slot Animation plays. */
   private readonly clipCatalog = new Map<string, AnimClipCatalogEntry>();
@@ -290,38 +292,46 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /**
    * Waits for a Play Slot Animation to reach `phase`: true once it begins blending out, or (for `completed`) once
    * it has played through. False for a `blendOut` that never comes, and for `completed` as soon as something stops or
-   * replaces the play, or in the next tick when it never started (handle 0: nothing could play).
+   * replaces the play, or in the next tick when it never started (handle 0: nothing could play). `waiter`: whose graph it is.
    */
-  waitSlot(handle: number, phase: "blendOut" | "completed"): PromiseLike<boolean> | boolean {
+  waitSlot(handle: number, phase: "blendOut" | "completed", waiter: EngineObject | null = null): PromiseLike<boolean> | boolean {
     const play = this.slotPlays.get(handle);
-    if (!play) return handle === 0 && phase === "completed" && !this.host.stopped() ? this.slotOver() : false;
+    if (!play) return handle === 0 && phase === "completed" && !this.host.stopped() ? this.slotOver(waiter) : false;
     if (phase === "blendOut" && (play.blendedOut || play.ended)) return play.blendedOut;
     if (phase === "completed" && (play.ended || play.stopped)) {
       if (play.ended) this.slotPlays.delete(handle);
-      return play.ended === "completed" || this.slotOver();
+      return play.ended === "completed" || this.slotOver(waiter);
     }
     return TickWait.start<boolean>((resolve) => {
-      play.waits.push({ phase, resolve });
+      play.waits.push({ phase, resolve, waiter });
     });
   }
 
   /** A `completed` wait that answers false in the next tick. */
-  private slotOver(): PromiseLike<boolean> {
-    return TickWait.start<boolean>((resolve) => { this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve }); });
+  private slotOver(waiter: EngineObject | null): PromiseLike<boolean> {
+    return TickWait.start<boolean>((resolve) => { this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve, waiter }); });
   }
 
-  /** Answers the waits that ended in an earlier tick, or `all`. */
+  /** Whether the game is paused and `waiter` waits for it to go on; what a destroyed one waits for ends at once. */
+  private heldByPause(waiter: EngineObject | null): boolean {
+    const world = this.host.world();
+    return world.gamePaused && waiter?.destroyed !== true && !ticksWhilePaused(world, waiter);
+  }
+
+  /** Answers the waits that ended in an earlier tick, but those a pause holds; or `all`. */
   private settleOverSlotWaits(all = false): void {
     if (this.overSlotWaits.length === 0) return;
     const tick = this.host.world().clock.tickIndex, waits = this.overSlotWaits;
-    this.overSlotWaits = all ? [] : waits.filter((wait) => wait.tick >= tick);
-    for (const wait of waits) if (all || wait.tick < tick) wait.resolve(false);
+    const stays = (wait: (typeof waits)[number]) => !all && (wait.tick >= tick || this.heldByPause(wait.waiter));
+    const over = waits.filter((wait) => !stays(wait));
+    this.overSlotWaits = waits.filter(stays);
+    for (const wait of over) wait.resolve(false);
   }
 
   /**
    * A play's blend out, stop or end: resolves its waits; an ended play's handle is dropped once nothing waits on it.
    * `later`: outside the play's own evaluation, in whatever step ended it, so what waits for its completion answers in
-   * the next tick.
+   * the next tick. So does one that a pause holds, whose play went on as its own actor ticks on pause.
    */
   private settleSlotEvent(event: AnimSlotEvent, later = false): void {
     const play = this.slotPlays.get(event.id);
@@ -332,7 +342,9 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const waits = play.waits.splice(0);
     for (const wait of waits) {
       if (wait.phase === "blendOut" && play.blendedOut) wait.resolve(true);
-      else if (wait.phase === "completed" && later && play.ended) this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve: wait.resolve });
+      else if (wait.phase === "completed" && (play.ended === "interrupted" || play.stopped) && (later || this.heldByPause(wait.waiter))) {
+        this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve: wait.resolve, waiter: wait.waiter });
+      }
       else if (wait.phase === "completed" && (play.ended || play.stopped)) wait.resolve(play.ended === "completed");
       else if (wait.phase === "blendOut" && play.ended) wait.resolve(false);
       else play.waits.push(wait);

@@ -59,7 +59,7 @@ function setup(document: AnimGraphDocument, count = 1, breakpoints = new ScriptB
   runtime.register("graph", document);
   /** One tick of the world, with its animation tick. */
   const tick = (dtSeconds = 0.1) => { world.tick(); runtime.tick(dtSeconds); };
-  return { tick, actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles, warnActor };
+  return { tick, world, actors, applyRootMotion, emitted, gate, invokeAnimEvent, invokeAnimRule, playEventSound, runtime, setSpriteClip, spawnEventParticles, warnActor };
 }
 
 describe("AnimGraphRuntime", () => {
@@ -560,6 +560,24 @@ describe("AnimGraphRuntime slots", () => {
     expect(order).toEqual(["blendOut:true", "completed:false"]);
     for (let count = 0; count < 9; count++) tick();
     expect(order).toHaveLength(2);
+  });
+
+  it("holds the end of a play that runs on pause for an object that does not, until the game goes on", () => {
+    const { actors, runtime, tick, world } = setup(slottedGraph(), 2);
+    runtime.replaceAnimClipCatalog(catalog);
+    const [dancer, waiter] = actors as [Actor, Actor], control = runtime.control(dancer.components[0]!)!, order: string[] = [];
+    dancer.tickOnPause = true;
+    const handle = control.playSlotAnimation({ ...request, loopCount: 0 });
+    tick();
+    for (const actor of [dancer, waiter]) settle(runtime.waitSlot(handle, "completed", actor), (value) => order.push(`${actor === dancer ? "dancer" : "waiter"}:${value}`));
+    world.gamePaused = true;
+    control.stopSlotAnimation("DefaultSlot", 0.1);
+    const onPause = (actor: Actor) => world.ticksWhilePaused(actor);
+    for (let count = 0; count < 4; count++) { world.tick(); runtime.tick(0.1, onPause); }
+    expect(order).toEqual(["dancer:false"]);
+    world.gamePaused = false;
+    tick();
+    expect(order).toEqual(["dancer:false", "waiter:false"]);
   });
 
   it("ends a destroyed actor's plays, so their waits answer false in the next tick", () => {
