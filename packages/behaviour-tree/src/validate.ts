@@ -9,6 +9,11 @@ export interface BehaviourTreeClasses {
   has(classId: string): boolean;
   /** What the editor shows a node, decorator or service of the Class by. */
   title(classId: string): string;
+  /**
+   * For a Class that is not based on `base`: its name and folder, and those of the Class called `classId` that is, which
+   * a tree that holds a name in place of an id means. Null for one that is based on it.
+   */
+  misplaced(classId: string, base: "BTTask" | "BTDecorator" | "BTService"): { name: string; meant?: string } | null;
 }
 
 export type BehaviourTreeValidateContext = Pick<TypeContext, "assetGuid"> & {
@@ -84,16 +89,19 @@ function missingAssetRows(node: BtNode): string[] {
     .map((field) => field.label);
 }
 
-/** What is wrong with the custom Classes of the node, its decorators and its services: gone. */
+/** What is wrong with the custom Classes of the node, its decorators and its services: gone, or none of their kind. */
 function classProblems(node: BtNode, classes: BehaviourTreeClasses): string[] {
   return [
-    ...(node.kind === "task" ? [{ classId: node.classId, suffix: "" }] : []),
-    ...node.decorators.map(({ classId }) => ({ classId, suffix: " (decorator)" })),
-    ...node.services.map(({ classId }) => ({ classId, suffix: " (service)" })),
-  ].flatMap(({ classId, suffix }) => {
+    ...(node.kind === "task" ? [{ classId: node.classId, base: "BTTask" as const, suffix: "" }] : []),
+    ...node.decorators.map(({ classId }) => ({ classId, base: "BTDecorator" as const, suffix: " (decorator)" })),
+    ...node.services.map(({ classId }) => ({ classId, base: "BTService" as const, suffix: " (service)" })),
+  ].flatMap(({ classId, base, suffix }) => {
     if (isBuiltinBehaviourTreeClassId(classId)) return [];
     const title = `${classes.title(classId)}${suffix}`;
-    return classes.has(classId) ? [] : [`The Class of ${title} is no longer in the project. Delete it from the tree, or choose another Class.`];
+    if (!classes.has(classId)) return [`The Class of ${title} is no longer in the project. Delete it from the tree, or choose another Class.`];
+    const misplaced = classes.misplaced(classId, base);
+    if (!misplaced) return [];
+    return [`The Class of ${title} is ${misplaced.name}, which is not based on ${base}. ${misplaced.meant ? `Choose ${misplaced.meant} instead.` : "Delete it from the tree, or choose another Class."}`];
   });
 }
 

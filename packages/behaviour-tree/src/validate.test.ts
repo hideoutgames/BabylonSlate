@@ -183,7 +183,7 @@ describe("validateBehaviourTree messages", () => {
     const row = ["error", "bt.missing_class", root.id, "My Brain is a custom composite, and composites cannot be custom. Choose Selector, Sequence or Parallel as its Class."];
     expect(messages(doc)).toEqual([row]);
     for (const has of [() => true, () => false]) {
-      expect(validateBehaviourTree(doc, { assetGuid: "tree", classes: { has, title: titleForBtClassId } }).filter((entry) => entry.nodeId === root.id)
+      expect(validateBehaviourTree(doc, { assetGuid: "tree", classes: { has, title: titleForBtClassId, misplaced: () => null } }).filter((entry) => entry.nodeId === root.id)
         .map((entry) => [entry.severity, entry.code, entry.nodeId, entry.message])).toEqual([row]);
     }
   });
@@ -197,7 +197,7 @@ describe("validateBehaviourTree messages", () => {
       { id: "d2", classId: "bt.decorator.loop", abortMode: "none", properties: { numLoops: 2 } },
     );
     task.services.push({ id: "s", classId: "BTService_Look", intervalMs: 500, randomDeviationMs: 0, properties: {} });
-    const rows = (known: string[]) => validateBehaviourTree(doc, { assetGuid: "tree", classes: { has: (id) => known.includes(id), title: titleForBtClassId } })
+    const rows = (known: string[]) => validateBehaviourTree(doc, { assetGuid: "tree", classes: { has: (id) => known.includes(id), title: titleForBtClassId, misplaced: () => null } })
       .map((row) => [row.severity, row.code, row.nodeId, row.message.slice(0, row.message.indexOf(" is no longer"))]);
     expect(rows([])).toEqual([
       ["error", "bt.missing_class", "task", "The Class of Dig"],

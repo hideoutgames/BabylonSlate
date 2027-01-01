@@ -67,4 +67,18 @@ describe("behaviourTreeGameDiagnostics", () => {
       ["Gate_c477a4", "Night_2", "Look"]);
     expect(messages).toEqual([expect.stringMatching(/^日本 Gate is a task, so it cannot have children/), expect.stringMatching(/^日本 Gate lists a child that no longer exists/)]);
   });
+
+  it("reports a node, decorator or service whose Class is of another kind, and names the one of that name that fits", async () => {
+    const classes = [
+      classAsset("assets/Enemy.class.hasset", "Enemy", "Actor"), classAsset("assets/tasks/Enemy_2.class.hasset", "Enemy", "Chase"), classAsset("assets/tasks/Chase.class.hasset", "Chase", "BTTask"),
+      classAsset("assets/Look.class.hasset", "Look", "BTService"),
+    ];
+    // The tree holds a name: it is the ID of the Actor, which runs as no task.
+    expect((await messagesFor(classes, ["Enemy", "Look", "Actor"])).filter((message) => message.startsWith("The Class of"))).toEqual([
+      "The Class of Enemy is Enemy (Content), which is not based on BTTask. Choose Enemy (Content/tasks) instead.",
+      "The Class of Look (decorator) is Look (Content), which is not based on BTDecorator. Delete it from the tree, or choose another Class.",
+      "The Class of Actor (service) is Actor, which is not based on BTService. Delete it from the tree, or choose another Class.",
+    ]);
+    expect((await messagesFor([...classes, classAsset("assets/Night.class.hasset", "Night", "BTDecorator")], ["Enemy_2", "Night", "Look"])).filter((message) => message.startsWith("The Class of"))).toEqual([]);
+  });
 });
