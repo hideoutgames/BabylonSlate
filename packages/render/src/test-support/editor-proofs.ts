@@ -31,7 +31,7 @@ export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
 export { createLandscapeMesh } from "../landscape-mesh";
 export { sceneInstancePool, setSceneInstancing } from "../instance-pool";
 export { isForwardLightExcluded, setAuthoredLightEnabled } from "../light-policy";
-export { add2DLight, add2DOccluder } from "../lights-2d";
+export { add2DLight, add2DOccluder, setScene2DLighting } from "../lights-2d";
 export { compileMaterialPlan } from "../material-compiler";
 export { ownedVisualTexturePreparation } from "../mesh-assets";
 export { createMirrorSurfaceMesh, mirrorDiagnostics } from "../mirrors";

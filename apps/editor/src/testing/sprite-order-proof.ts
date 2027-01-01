@@ -1,0 +1,202 @@
+/**
+ * Test-build-only proof of the order see-through Sprites and Tilemaps draw in among opaque ones of their Z-Order
+ * (`sprite-cover-order.ts`, `covered-draws.ts`): one picture of small piles, drawn with every visual on one Z-Order, where
+ * the draw order alone decides what shows, and with each on a Z-Order of its own, the later in the order the nearer, where
+ * the depth test and the distance do. Under an orthographic camera the two must be the same picture. Drawn batched and
+ * with each sprite a quad of its own, unlit, lit by 2D lights, lit with shadows, and as Pixel Art.
+ *
+ * With `layer`, a Scene Layer's see-through sprite lies over an opaque one of the world, whatever their orders say.
+ */
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import type { Light } from "@babylonjs/core/Lights/light";
+import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Scene } from "@babylonjs/core/scene";
+import { createDefaultSpriteAnimationSheet, createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type SpriteAnimationPayload, type SpritePayload } from "@haptic/assets";
+import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
+import { normalizePixelArtSettings, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings, parseLight2DProperties } from "@haptic/core";
+import { applyAuthoredLightProperties, configureEditorRenderingGroups } from "@haptic/render";
+import "@haptic/render/babylon-registrations";
+import {
+  add2DLight, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, encodeRgbaPng, ownedVisualTexturePreparation,
+  pendingDriverEffects, readEngineDrawCalls, ResourceCache, sceneAnimHostFromBinding, SceneLayerCompositor, setScene2DLighting, setSceneRenderSettings, setSceneWorldSpriteBatching,
+} from "@haptic/render/editor-proofs";
+import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
+
+const WIDTH = 320, HEIGHT = 200;
+/** World units a pixel, and how far apart the piles' Z-Orders are where each visual has its own. */
+const UNITS = 5, STEP = 1 / 512;
+
+export type SpriteOrderLook = "unlit" | "lights2d" | "shadows" | "pixelArt";
+/** `roll`: the camera turned about its line of sight, in radians. */
+export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; layer?: { alpha: number } }
+
+/** A 16 px image: two shades in squares, a hole the cutout drops and a ramp of alpha. */
+function image(red: number, green: number, blue: number, width = 16): Uint8Array {
+  const pixels = new Uint8Array(width * 16 * 4);
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < width; x += 1) {
+    const shade = ((x >> 2) + (y >> 2)) % 2 ? 1 : 0.7;
+    pixels.set([red * shade, green * shade, blue * shade, x % 16 > 5 && x % 16 < 9 && y > 5 && y < 9 ? 0 : y > 12 ? (x % 16) * 16 : 255], (y * width + x) * 4);
+  }
+  return encodeRgbaPng(width, 16, pixels);
+}
+
+interface Visual { actor: string; order: number; x: number; y: number; image?: string; alpha?: number; map?: boolean; crossfade?: boolean }
+
+/** The piles, in rows of five. Each goes down and to the right, so that each visual shows beside what covers it. */
+function piles(): Visual[] {
+  const result: Visual[] = [];
+  const pile = (column: number, row: number, name: string, visuals: Array<Omit<Visual, "actor" | "x" | "y"> & { actor?: string; x?: number; y?: number }>) => visuals.forEach((visual, index) =>
+    result.push({ ...visual, actor: `${name}-${visual.actor ?? index}`, x: -680 + column * 320 + (visual.x ?? index * 45), y: 170 - row * 330 + (visual.y ?? -index * 35) }));
+  // A see-through one between opaque ones, one over them too, and two with an opaque one between them.
+  pile(0, 0, "between", [{ order: 0, image: "red" }, { order: 1, image: "green", alpha: 0.5 }, { order: 2, image: "blue" }]);
+  pile(1, 0, "two", [{ order: 0, image: "red", alpha: 0.5 }, { order: 1, image: "green" }, { order: 2, image: "blue", alpha: 0.5 }]);
+  // The same order: the actors decide, and the cover has another opaque one over it that does not reach what it covers.
+  pile(2, 0, "ties", [{ order: 0, actor: "a", image: "green", alpha: 0.5 }, { order: 0, actor: "b", image: "red" }, { order: 0, actor: "c", image: "blue", x: 130 }, { order: 0, actor: "d", image: "red", x: 190, y: -20 }]);
+  // A see-through Tilemap between opaque Sprites.
+  pile(3, 0, "map", [{ order: 0, image: "red" }, { order: 1, map: true, alpha: 0.5, x: -40, y: 20 }, { order: 2, image: "blue" }]);
+  // The two halves of a transition between two others.
+  pile(4, 0, "halves", [{ order: 0, image: "red" }, { order: 1, crossfade: true }, { order: 2, image: "blue" }]);
+  // Half out of the view.
+  pile(0, 1, "edge", [{ order: 1, image: "green", alpha: 0.5, x: -130 }, { order: 2, image: "blue", x: -110, y: -40 }, { order: 0, image: "red", x: -90, y: 40 }]);
+  // Covers of several images and orders, which batches hold in turns.
+  pile(1, 1, "images", [{ order: 0, image: "green", alpha: 0.6, x: 60, y: -40 }, ...["red", "blue", "red", "blue", "red"].map((image, index) => ({ order: index < 2 ? 1 : 2, image, x: index * 40, y: -index * 18 }))]);
+  // See-through ones that lie on each other, one of them covered, and one nothing covers.
+  pile(3, 1, "chain", [{ order: 0, image: "red", alpha: 0.5 }, { order: 1, image: "blue", alpha: 0.5 }, { order: 2, image: "green", alpha: 0.5 }, { order: 3, image: "red", x: 150, y: -110 }, { order: 1, image: "green", alpha: 0.5, x: 260, y: 40 }]);
+  return result;
+}
+
+export async function runSpriteOrderProof({ batching, planes, look, roll = 0, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH; canvas.height = HEIGHT;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(WIDTH, HEIGHT);
+  const scene = new Scene(engine), resourceCache = new ResourceCache(), binding = createSnapshotSceneBinding(), layerBinding = createSnapshotSceneBinding();
+  const compositor = layer ? new SceneLayerCompositor({ engine }) : null;
+  try {
+    scene.clearColor = new Color4(0.1, 0.1, 0.12, 1);
+    configureEditorRenderingGroups(scene);
+    setSceneRenderSettings(scene, {
+      mode: "pbr", effects: normalizeRenderEffectsSettings({}), quality: normalizeRenderingQuality({ postprocessing: { profile: "high", preset: "high" } }),
+      shadows: normalizeShadowSettings({ cascades: 1, mapSize: 1024, distance: 4000 }),
+      ...(look === "pixelArt" ? { pixelArt: normalizePixelArtSettings({ enabled: true, height: HEIGHT / 2 }) } : {}),
+    });
+    const camera = new FreeCamera("Main Camera", new Vector3(0, 0, -1000), scene);
+    camera.setTarget(Vector3.Zero());
+    camera.rotation.z = roll;
+    camera.minZ = 10; camera.maxZ = 2000;
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = -WIDTH * UNITS / 2; camera.orthoRight = WIDTH * UNITS / 2; camera.orthoTop = HEIGHT * UNITS / 2; camera.orthoBottom = -HEIGHT * UNITS / 2;
+    scene.activeCamera = camera;
+    setSceneWorldSpriteBatching(scene, batching);
+    const lights: Light[] = [];
+    if (look === "shadows") {
+      const fill = new HemisphericLight("fill", Vector3.Up(), scene);
+      applyAuthoredLightProperties(fill, { color: [0.6, 0.65, 0.8], intensity: 0.4, castShadows: false, range: 1200, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
+      const sun = new DirectionalLight("sun", new Vector3(0.5, -0.4, 1).normalize(), scene);
+      applyAuthoredLightProperties(sun, { color: [1, 0.95, 0.85], intensity: 2.5, castShadows: true, range: 1200, outerAngle: 70, innerAngle: 40, groundColor: [0.2, 0.2, 0.2] });
+      lights.push(fill, sun);
+    }
+    if (look === "lights2d") {
+      setScene2DLighting(scene, true);
+      for (const [x, y] of [[-500, 200], [300, -100]] as const) add2DLight(scene, { properties: parseLight2DProperties({ radius: 700 }), x, y, directionX: 0, directionY: 1 });
+      add2DLight(scene, { properties: parseLight2DProperties({ lightKind: "global", intensity: 0.2 }), x: 0, y: 0, directionX: 0, directionY: 1 });
+    }
+
+    const sprite = (textureGuid: string): SpritePayload => ({ textureGuid, pixelsPerUnit: 0.1, pivot: { x: 0.5, y: 0.5 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 16, height: 16 });
+    const images = new Map([["red", image(230, 60, 50)], ["green", image(60, 220, 80)], ["blue", image(60, 90, 240)], ["sheet", image(230, 200, 60, 32)]]);
+    for (const target of [binding, layerBinding]) {
+      target.resourceCache = resourceCache;
+      target.pixelsPerUnit = 0.1;
+      target.textureBytes = images;
+      target.spritePayloads = new Map([...images.keys()].map((name) => [name, sprite(name)]));
+    }
+    const cell = (index: number) => ({
+      textureGuid: "sheet", cell: index, durationMs: 100, pivot: { x: 0.5, y: 0.5 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }],
+      width: 16, height: 16, uv: { u0: index * 0.5, v0: 0, u1: index * 0.5 + 0.5, v1: 1 },
+    });
+    const walk: SpriteAnimationPayload = { frameDurationMs: 100, source: "sheet", sheet: { ...createDefaultSpriteAnimationSheet(), textureGuid: "sheet", cellWidth: 16, cellHeight: 16 }, frames: [cell(0), cell(1)] };
+    binding.spriteAnimations = new Map([["walk", walk]]);
+    binding.tilemaps = new Map([["map", { ...setTile(createDefaultTilemapPayload(), "layer-1", 0, 0, 1), tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 2 }] }]]);
+    binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "sheet", atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16 })]]);
+
+    const visuals = layer ? [{ actor: "cover", order: 5, x: 0, y: 0, image: "blue" }] : piles();
+    // The place of each in the one order: by Order in Layer, then by actor.
+    const ranks = [...visuals].sort((a, b) => a.order - b.order || (a.actor < b.actor ? -1 : 1));
+    const shadingMode = look === "shadows" ? "3d" : look === "lights2d" ? "2d" : "unlit";
+    visuals.forEach((visual: Visual, slotId) => {
+      applyAssignMesh(scene, binding, {
+        type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ? "map" : visual.crossfade ? "sheet" : visual.image!, actorGuid: visual.actor,
+        sortingLayer: "Default", orderInLayer: visual.order, castShadows: false, receiveShadows: true, shadingMode,
+        ...(visual.alpha !== undefined && !visual.map ? { primaryComponentId: "sprite", spriteLook: { tint: [1, 1, 1, visual.alpha], flipX: false, flipY: false } } : {}),
+      } as Parameters<typeof applyAssignMesh>[2]);
+    });
+    if (look === "shadows") applyAssignMesh(scene, binding, { type: "assignMesh", slotId: visuals.length, meshKind: "sprite", meshAssetGuid: "red", actorGuid: "caster", sortingLayer: "Default", orderInLayer: 0, castShadows: true, receiveShadows: true, shadingMode: "3d" } as Parameters<typeof applyAssignMesh>[2]);
+    const pose = (slotId: number, x: number, y: number, z: number, scale = 1) => ({ slotId, flags: SNAPSHOT_FLAG_VISIBLE, position: new Vector3(x, y, z), rotation: Quaternion.Identity(), scale: new Vector3(scale, scale, 1) });
+    const actors = visuals.map((visual: Visual, slotId) => pose(slotId, visual.x, visual.y, planes ? -ranks.indexOf(visual as never) * STEP : 0));
+    if (look === "shadows") actors.push(pose(visuals.length, -380, 260, -300, 3));
+    applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: actors.length, actors });
+    visuals.forEach((visual: Visual, slotId) => {
+      if (visual.map) for (const mesh of scene.meshes) if (new RegExp(`^actor-${slotId}\\b`).test(mesh.name)) mesh.visibility = visual.alpha!;
+      if (visual.crossfade) applyAnimStateToScene(sceneAnimHostFromBinding(binding, { spritePayloads: binding.spritePayloads, spriteAnimations: binding.spriteAnimations }), {
+        type: "animState", slotId, stateId: "walk", normalisedTime: 0.1, blendWeights: { walk: 0.6, idle: 0.4 },
+        layers: [
+          { stateId: "walk", clipAssetGuid: "walk", clipName: "Walk", clipKind: "sprite", normalisedTime: 0.1, weight: 0.6 },
+          { stateId: "idle", clipAssetGuid: "walk", clipName: "Idle", clipKind: "sprite", normalisedTime: 0.9, weight: 0.4 },
+        ],
+      });
+    });
+
+    if (compositor) {
+      const design = { width: WIDTH * UNITS, height: HEIGHT * UNITS };
+      const hud = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
+        canvas: { design: { sizeMode: "custom", customSizePx: design, rootAnchor: "center", scaling: "fitToScreen" }, rect: { ...design, center: [0, 0] } } });
+      applyAssignMesh(hud.scene, layerBinding, { type: "assignMesh", slotId: 0, sceneLayerId: "hud", meshKind: "sprite", meshAssetGuid: "red", actorGuid: "ghost", sortingLayer: "Default", orderInLayer: -5,
+        castShadows: false, receiveShadows: false, shadingMode: "unlit", primaryComponentId: "sprite", spriteLook: { tint: [1, 1, 1, layer!.alpha], flipX: false, flipY: false } } as Parameters<typeof applyAssignMesh>[2]);
+      applySnapshotToScene(hud.scene, layerBinding, { frameId: 1, tickIndex: 1, actorCount: 1, actors: [pose(0, 40, 0, 0)] });
+    }
+    await Promise.all([...binding.meshes.values(), ...layerBinding.meshes.values()].map((root) => ownedVisualTexturePreparation(root)));
+
+    const view = new SceneRenderCoordinator(scene, { leanPreparation: true });
+    const presenting: ReadonlySet<string> = new Set(["hud"]);
+    let layerPresented = !compositor;
+    const frame = () => {
+      engine.beginFrame();
+      try {
+        const result = view.render();
+        compositor?.render(presenting, (_id, render) => { layerPresented = render(); });
+        return result;
+      } finally { engine.endFrame(); }
+    };
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 16));
+    const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
+    const deadline = performance.now() + 90_000;
+    let draws = 0;
+    for (let settled = 0; settled < 5;) {
+      await compositor?.prepare("hud", () => {});
+      const before = drawCalls(), result = frame();
+      draws = drawCalls() - before;
+      const shadowsDrawn = lights.every((light) => !light.shadowEnabled || (light.getShadowGenerator() as ShadowGenerator | null)?.getDarkness() !== 1);
+      settled = result.rendered && result.readyForPresentation && shadowsDrawn && layerPresented && !pendingDriverEffects(engine).length ? settled + 1 : 0;
+      if (performance.now() > deadline) throw new Error("The piles did not settle");
+      await tick();
+    }
+    const pixels = await engine.readPixels(0, 0, WIDTH, HEIGHT);
+    view.dispose();
+    return { width: WIDTH, height: HEIGHT, pixels: Array.from(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)), draws, renderer: engine.getGlInfo().renderer };
+  } finally {
+    await compositor?.dispose();
+    disposeSnapshotBinding(layerBinding);
+    disposeSnapshotBinding(binding);
+    resourceCache.dispose();
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}

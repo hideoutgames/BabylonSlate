@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { runSpriteOrderProof, SpriteOrderLook, SpriteOrderRequest } from "../apps/editor/src/testing/sprite-order-proof";
 import type { runWorldSpriteBatchingProof } from "../apps/editor/src/testing/world-sprite-batching-proof";
 import { encodeRgbaPng } from "../packages/render/src/png-encode";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
@@ -7,13 +8,13 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
 type Proof = typeof runWorldSpriteBatchingProof;
 
-/** Pixels whose channels differ at all, and the first few of them. */
-function differences(a: number[], b: number[], width: number) {
+/** Pixels with a channel that differs by more than `by`, and the first few of them. */
+function differences(a: number[], b: number[], width: number, by = 0) {
   const first: string[] = [];
   let count = 0;
   for (let pixel = 0; pixel < a.length / 4; pixel += 1) {
     let same = true;
-    for (let channel = 0; channel < 4; channel += 1) if (a[pixel * 4 + channel] !== b[pixel * 4 + channel]) same = false;
+    for (let channel = 0; channel < 4; channel += 1) if (Math.abs(a[pixel * 4 + channel]! - b[pixel * 4 + channel]!) > by) same = false;
     if (same) continue;
     count += 1;
     if (first.length < 8) first.push(`(${pixel % width}, ${Math.floor(pixel / width)}): ${a.slice(pixel * 4, pixel * 4 + 4)} vs ${b.slice(pixel * 4, pixel * 4 + 4)}`);
@@ -84,6 +85,43 @@ test("a see-through sprite right under an opaque one of its Z-Order does not sho
   }
   await testInfo.attach("draws", { body: JSON.stringify(draws, null, 2), contentType: "application/json" });
   expect(errors).toEqual([]);
+});
+
+for (const look of ["unlit", "lights2d", "shadows", "pixelArt"] as SpriteOrderLook[]) {
+  test(`see-through sprites and tilemaps show among opaque ones of their Z-Order as if each had its own: ${look}`, async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/?test=1&spriteOrderProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __spriteOrderProof?: unknown }).__spriteOrderProof === "function");
+    const run = (request: SpriteOrderRequest) => page.evaluate((request) => (window as unknown as { __spriteOrderProof: typeof runSpriteOrderProof }).__spriteOrderProof(request), request);
+    for (const [batching, roll] of [[true, 0], [false, 0], ...(look === "unlit" ? [[true, 0.2], [false, 0.2]] as const : [])] as Array<[boolean, number]>) {
+      const apart = await run({ batching, planes: true, look, roll }), together = await run({ batching, planes: false, look, roll });
+      for (const [name, result] of [["apart", apart], ["together", together]] as const) await testInfo.attach(`${look}-${batching ? "batched" : "unbatched"}-${name}-${roll}-roll-${result.draws}-draws.png`, {
+        body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result.pixels))), contentType: "image/png",
+      });
+      // Each pile shows: its colours are in the picture.
+      expect(new Set(together.pixels.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(20);
+      // The sun's shadow asks for each Z-Order's own depth, which is a rounding apart.
+      expect(differences(apart.pixels, together.pixels, apart.width, look === "shadows" ? 1 : 0), `batching ${batching}, roll ${roll}`).toEqual({ count: 0, first: [] });
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
+test("a see-through sprite of a Scene Layer shows over an opaque one of the world, whatever their orders say", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto("/?test=1&spriteOrderProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __spriteOrderProof?: unknown }).__spriteOrderProof === "function");
+  const middle = (alpha: number) => page.evaluate(async (alpha) => {
+    const { pixels, width, height } = await (window as unknown as { __spriteOrderProof: typeof runSpriteOrderProof }).__spriteOrderProof({ batching: true, planes: false, look: "unlit", layer: { alpha } });
+    // In both sprites, clear of the hole in their image.
+    const at = ((height / 2 + 12) * width + width / 2 + 4) * 4;
+    return pixels.slice(at, at + 3);
+  }, alpha);
+  const world = await middle(0), solid = await middle(1), half = await middle(0.5);
+  expect(Math.max(...world.map((value, channel) => Math.abs(value - solid[channel]!)))).toBeGreaterThan(80);
+  half.forEach((value, channel) => expect(Math.abs(value - (world[channel]! + solid[channel]!) / 2)).toBeLessThanOrEqual(2));
 });
 
 test("a restored graphics context draws the batched sprites and the lit wall as before", async ({ page }, testInfo) => {
