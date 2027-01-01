@@ -72,7 +72,7 @@ export function navMeshPropertyRows(
         { value: "static", label: "Static" },
         { value: "dynamicObstacles", label: "Dynamic Obstacles" },
       ],
-      description: "Dynamic Obstacles lets NavMesh Blockers and Add Obstacle cut holes in the baked mesh while the game runs.",
+      description: "Takes effect at the next bake: with Dynamic Obstacles, NavMesh Blockers and Add Obstacle cut holes in the mesh while the game runs.",
       onChange: (next) => update("type", next),
     },
     {
