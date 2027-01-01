@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { unitTestTimeout } from "./vitest.environments.ts";
 
 /**
  * Babylon-touching tests run through NullEngine, which needs no canvas and so
@@ -19,5 +20,6 @@ export default defineConfig({
     clearMocks: false,
     fileParallelism: true,
     maxWorkers: Number(process.env.VITEST_MAX_WORKERS ?? 1),
+    testTimeout: unitTestTimeout(),
   },
 });
