@@ -2,7 +2,7 @@
 
 **Not for merging.** This file only reports. The real commits are listed below.
 
-**State: finished, with the fix round of the independent review.** All points of the review, the owner's five answers and the Move To pages are done. One new question for the owner is at the end.
+**State: finished, with the fix rounds of both independent reviews.** Take `agent/gameplay-decisions-clean-s13d`. All points of the review, the owner's five answers and the Move To pages are done. One new question for the owner is at the end.
 
 Branch: `agent/gameplay-decisions-s12b`, cut from `aa82279f76`. `origin/main` (`c324aa54f6`) is merged in at `ea6d3c9ccd`, with one conflict, in `.agents/reference/architecture/physics.md`, where both sides had added to neighboring paragraphs; both are kept. All final checks ran after that merge. The earlier gameplay branch is untouched.
 
@@ -66,6 +66,49 @@ With several capsule Colliders and none in the pin, Move Character uses the fixe
 
 The rest of the pages holds, the resting places before and after the destination included.
 
+## Second review, and the clean branch
+
+**The branch to take is `agent/gameplay-decisions-clean-s13d`, head `8c2247a333`.** It starts at `main` as of batch 19 (`42ab8b9c89`) and holds 39 commits: `12882ff418`, everything after `aa82279f76` that is no merge and no report, both fix rounds and this one, in their order. `9acfb992a2` was left out because batch 19 holds the same change already. There is no report in its history and no file under `handoff/`.
+
+Picking them one by one met only two conflicts, both in pages: one sentence of `docs/ai/behaviour-trees.md` (both changes kept) and one line of the physics reference. To be sure, I compared the result with a trial merge of this branch and `main`. All files are the same but for the conflict texts of that merge and two functions that the merge had doubled.
+
+| Here | On the clean branch | Point | What happens now | What its tests showed before |
+| --- | --- | --- | --- | --- |
+| `0e4b4eccc0` | `4ec56f4051` | B1, blocking | A write is told from the place each step left, never from the share the body was sent. The tests move a lift that does not turn by 10, 14.7 and 15 units in a twentieth of a second, from 0, 500 and 20,000 units, at 20, 60 and 144 frames a second, in both worlds, with a write of its place, its turn or its scale, and a 2D lift with a yaw | 26 cases failed, with the numbers of the review: 120 and 100 units of 300, 87 of 200, 98 of 294. The 2D lift with a yaw stood 18 degrees short |
+| `b251c53775` | `f255a35676` | S1 | Tables, records and engine buffers are kept from step to step. The test bounds the bytes on both real engines. The reference says what is left | See the table below |
+| `efd0aa1325` | `999c32a8f4` | S2 | The page says that it keeps the speed. 48 cases hold it in 3D and 2D. 2D did it already | 10 cases fail on the commit before `71a6ed3873`: speed 0 in 3D |
+| `93be693e82` | `8c2247a333` | S3 | The sentence is right | Page only |
+
+Along the axis that a script does write, the frame's way ends where the write says. So a lift that Event Physics Tick nudges up and down in the second step of a slow frame rises at 1 m a second at 20 frames a second, and at 3 at 60. The test asserts both numbers, and the page says it. I kept that, because a script that sets a lift to the exact top and stops it must not see it go on.
+
+Bytes for each moved body and frame, with 20 bodies, engine and bindings included:
+
+| | Before this round | Now | Bound in the test |
+| --- | --- | --- | --- |
+| 3D, one step | 1,940 | 634 | 800 |
+| 3D, one step, a character near | 2,251 | 844 | 1,050 |
+| 3D, three steps, a character near | 6,392 | 2,608 | 3,100 |
+| 2D, one step | 1,577 | 752 | 900 |
+| 2D, one step, a character near | 2,926 | 1,165 | 1,400 |
+| 2D, three steps, a character near | 8,449 | 3,605 | 4,300 |
+
+Each includes a fixed part of every step. What one more body adds in 3D is 356 bytes for one step, where `main` takes 1,238.
+
+**Seen, not changed:** a body that is moving, and that one event puts elsewhere with Teleport (Reset Velocity off) and turns Dynamic, falls from rest in 3D and keeps its speed in 2D.
+
+**With the animation branch:** its commits were not in `main` yet when I finished. Only `docs/scripting/class/move-to.md` will conflict, in the one place your text settles. `save-games.md` and `save-game-world.ts` merge by themselves, because that branch has `main` in it now. Once they are in `main` I merge it into the clean branch.
+
+Complete checks on the clean branch:
+
+| Check | Result |
+| --- | --- |
+| All runtime test files, by path | 274 files, 3998 passed, 31 skipped |
+| Physics, scripting nodes, scripting, input, object model, core, navigation, audio in the renderer and the assets, docs, the three fixed ones | 340 files, 5188 passed, 8 skipped |
+| The editor's changed tests, Feature Test, the player | 38 files, 519 passed, 13 skipped |
+| `pnpm test:tooling` | 315 passed |
+| The nine browser tests | 9 of 9 |
+| Types: 15 packages, the player, the editor (4 projects); eslint on every changed file; hygiene of files, commits and range; chunk cycles | Passed |
+
 ## Fix round
 
 The points of the independent review. I ran each one before changing anything, and every one of them held, S4 as well.
@@ -116,7 +159,7 @@ Memory for each body and frame, engine included, in 3D (one step; one step with 
 
 ### Merging
 
-The branch is not merged with the new `main` (39 commits since the last merge), because the round did not ask for it. **A trial merge with `main` has conflicts** in `audio.md` of the architecture reference, `docs/ai/behaviour-trees.md`, `docs/scripting/class/teleport.md`, `docs/scripting/events.md`, `e2e/save-stream-change-scene.spec.ts`, `havok-backend.ts`, `audio-service.ts` and its test, `movement-native-walk.test.ts`, `runtime-host-physics.ts` and `script-physics-members.test.ts`. With the animation branch the conflicts are `docs/scripting/class/move-to.md` and `docs/scripting/save-games.md`. I can do the merge when you say so.
+Settled by [the clean branch](#second-review-and-the-clean-branch).
 
 ### Checks on `cfae322967`
 
