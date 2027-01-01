@@ -3,7 +3,7 @@ export type NavPoint = { x: number; y: number; z: number };
 export type NavObstacleKind = "box" | "cylinder";
 
 /**
- * Why a navmesh takes no obstacle: it was baked without Support Dynamic Obstacles, the obstacle has no size (or one or a
+ * Why a navmesh takes no obstacle: it was not baked as Dynamic Obstacles, the obstacle has no size (or one or a
  * place that is no number), it needs more places than its tile cache has left, or more than 8 of its layers overlap at
  * one height where the obstacle is.
  */
@@ -17,6 +17,12 @@ export type NavObstacleRefused = (reason: NavObstacleRefusal, places: number) =>
  * and everything that reads them follows it, never the Scene's Viewport or Physics World.
  */
 export type NavMeshPlane = "xz" | "xy";
+
+/**
+ * A NavMesh's Type: `static` is baked in the editor and never changes in play, `dynamicObstacles` is baked with a tile
+ * cache, which NavMesh Blockers and Add Obstacle cut holes in while the game runs.
+ */
+export type NavMeshType = "static" | "dynamicObstacles";
 
 /** `pose` is the volume center; `size` is its full extent (a cylinder's X/Z are diameters). */
 export type NavCostVolume = {
@@ -156,10 +162,10 @@ export type NavMeshSettings = {
 };
 
 export type NavMeshGenerateSettings = Partial<NavMeshSettings> & {
-  /** Split a solo navmesh into tiles (ignored when the tile cache is on). */
+  /** Static when missing. Dynamic Obstacles bakes a tile cache, which is always tiled. */
+  type?: NavMeshType;
+  /** Split a Static navmesh into tiles; Dynamic Obstacles ignores it. */
   tiled?: boolean;
-  /** Bake a tile cache, which runtime obstacles need; always tiled. */
-  supportDynamicObstacles?: boolean;
 };
 
 export type NavMeshGenerateInput = {

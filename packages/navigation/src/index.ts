@@ -6,6 +6,7 @@ export type {
   NavMeshGenerateSettings,
   NavMeshPlane,
   NavMeshSettings,
+  NavMeshType,
   NavObstacleKind,
   NavObstacleRefusal,
   NavObstacleRefused,

@@ -47,7 +47,7 @@ describe("Navigation nodes in a graph", () => {
     await initNavigation();
     floor = await generateNavMesh({
       positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
-      settings: { supportDynamicObstacles: true },
+      settings: { type: "dynamicObstacles" },
     });
   });
   const across = { from: at(-5 * M), to: at(5 * M) };
