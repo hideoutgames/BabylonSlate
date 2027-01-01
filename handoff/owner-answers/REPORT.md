@@ -295,4 +295,83 @@ Not run: a full check of the saves branch by itself. Its tests ran there, and ev
    - *Recommended:* yes, in the same way, with Is Loading on False. An enemy that equips itself in Begin Play is then armed after New Game too.
    - No. A game that wants a clean start uses Change Scene.
 
+# 11. The chain with the batch in CI merged in
+
+The batch at `4c92432b9e` is merged from the bottom up. **These heads replace the ones in sections 9 and 10.** Take them in this order, after the Begin Play order (`7877b83600`):
+
+| Order | Work | Branch | Head |
+| --- | --- | --- | --- |
+| 1 | Saves | `agent/saves-skip-class-s15x` | `d6315fb2ee` |
+| 2 | Is Loading and Begin Play on Load | `agent/is-loading-game-s15ag` | `e59aebbfa4` |
+| 3 | Shared state code (P1) | `agent/persistent-state-p1-s15ah` | `e1b5c8adcb` |
+| 4 | Persistent State (P2) | `agent/persistent-state-p2-s15al` | `8bde10919c` |
+
+One conflict, `e2e/four-hosts.ts`, for which I took the batch's file. In P1, the code from sections 9 and 10 moved into the shared module. P1 also has one addition there: writing the values a second time after Begin Play, which Load Game and P2 both use.
+
+Checked at `e1b5c8adcb`, which contains the first three: changed tests 108 files, 3,829 passed; runtime 292 files, 4,420 passed, 32 skipped; other packages 383 files, 6,132 passed, 8 skipped; editor and player 162 files, 2,600 passed, 13 skipped; tooling 316 of 316; browser 6 of 6; types, eslint, hygiene and import cycles clean. Not run: the first two by themselves after the merge.
+
+# 12. A Class named only by text fails in Play too
+
+**State: done and can be reviewed.** Branch `agent/play-class-by-text-s15ak`, head `12ba33e7b8`, from `main` at `1e8a23896c` with the batch merged in. One commit of its own.
+
+- Play already worked out what a package would hold, for the Asset Registry nodes. A Class named by text now has to be in that set. So the error and its moment are the same in all hosts: "Class Crate is missing from the asset catalog".
+- The Scene that Play starts from counts as part of the game, also when the package's startup Scene does not lead to it. Changes that are not saved yet count too.
+- The Publishing page and the Code reference say how to make the Class part of the game.
+- **Please watch this when you merge.** The clean hosts branch (section 8) adds its own paragraph on the same subject to the Publishing page, and it says that Play finds the Class. Git merges the two **without a conflict**, so both would stay. Delete that one, which begins "The same goes for a Class that a script names only by text".
+
+The runtime test failed first. The browser test `e2e/hosts-class-by-text.spec.ts` passed in all four hosts, 5 of 5 runs in a row before the batch was merged in, and once after. At the head: changed tests 94 files, 3,421 passed; runtime 288 files, 4,379 passed, 32 skipped; other packages 383 files, 6,131 passed, 8 skipped; editor and player 162 files, 2,598 passed, 13 skipped; tooling 316 of 316; types, eslint, hygiene, import cycles and the documentation site clean.
+
+# 13. Persistent State, step P2
+
+**State: done and can be reviewed. I stop here, as ordered.** Branch `agent/persistent-state-p2-s15al`, head `8bde10919c`. It holds Auto Load at exactly `7af8bbcc05`, without the commit above it. No file of the Auto Load code is changed, and I need nothing changed there.
+
+## What it does
+
+**Persistent State** is a setting of the Scene Streaming component, off by default. It works for Load Scene and Unload Scene, async and blocking, and for Auto Load. Off is as before, ids included.
+
+**Order when a kept Scene loads again:** the kept state goes in, Event Begin Play runs with Is Loading on True, the state goes in again, **Event On State Restored** runs on each actor and the Scene Script, then Event On Streamed Scene Loaded. While the host holds the game, all of it waits.
+
+| Comes back | Does not |
+| --- | --- |
+| Places, parents, variables, and the component settings that a script can set | Speed, Delays, timers, tweens, Timeline Clips |
+| Destroyed actors stay gone, removed components stay off | Animation Graphs, Behaviour Trees, particles and sounds start again |
+| Actors that scripts spawned, with the same id | Components added and objects made in play: one warning a Scene |
+| References within the Scene, and from it to the rest of the game | References from the rest of the game to it |
+
+**Forgotten by:** Change Scene, Stop, New Game, the setting turned off, the end of the Scene Streaming actor, and the new node **Clear Persistent State**. Stats shows the size as **Kept Scenes** under Memory.
+
+## Where I went beyond the brief, or chose
+
+1. **The state also goes in before Begin Play.** The brief has it only after. I followed the later review point for Load Game, so both work alike.
+2. **Begin Play on Load does not count here:** in a streamed Scene every actor begins play each time. See the question.
+3. **Two Target Scenes on one actor keep two states.** Going back to the first finds its state again.
+4. **A spawned actor whose Class cannot load again** is left out with a warning.
+
+## Cost
+
+Measured once on this machine, without drawing: for a room of 1,000 actors with a mesh each, writing it down takes about 18 ms, in one piece as the unload begins. It keeps about 0.6 MB. For 3,000 actors it is 39 ms and 1.8 MB. On a phone this can be a visible hitch in a very large room. It can be spread over frames later if that matters.
+
+## Tests
+
+Thirteen in the runtime, for each point of the brief that belongs to P2: off, one and two reloads, the order of events, async and blocking, Auto Load, two doors, a room in a room, an actor outside its room, a falling body, a held game, each way to forget, what is left out, a Class that fails to load, and a late message. The browser test `e2e/hosts-persistent-state.spec.ts` covers all four hosts: 5 of 5 runs in a row. **Feature Test:** the Streamed Room is unloaded once and comes back, and the gate requires its line.
+
+| Check at `d6cca37213`, one commit below the head, which adds only a test | Result |
+| --- | --- |
+| Tests of every changed file, Auto Load and the batch included | 122 files, 4,282 passed |
+| All tests of the runtime | 294 files, 4,454 passed, 32 skipped |
+| Other packages, or the parts of them that concern games | 383 files, 6,134 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 162 files, 2,600 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: this one and scene streaming | 3 of 3 |
+| Browser, one commit earlier: also the first frame, Is Loading, Begin Play on Load, saves | 20 of 20 |
+| Types, eslint, public hygiene, import cycles, documentation site | Clean |
+
+**Not tested:** Auto Load and Persistent State together in a browser. Nothing was tried on a phone or tablet. Saves do not hold kept Scenes yet; that is P3, and the page says so.
+
+## Question for the owner
+
+1. **Should Begin Play on Load, turned off, also keep an actor of a kept room from beginning play?**
+   - *Recommended:* no. The name speaks of loading a save, and in a room every actor is new each time.
+   - Yes: one setting for both ways of coming back.
+
 Skills used: writing-tests, wait-efficiently.
