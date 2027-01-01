@@ -1,6 +1,6 @@
 # Audit of physics, Scenes and projects at run time
 
-**State: both parts are done. Part 1 (physics) is reviewed, and its fixes are on the clean branch `agent/physics-audit-clean-s15g`. Part 2 (Scenes and projects) is at the end of this report and can be reviewed. Its checks are there too.**
+**State: both parts are reviewed. Part 1 (physics) is on the clean branch `agent/physics-audit-clean-s15g`. Part 2 (Scenes and projects), the follow-ups to both reviews and the fix for a destroyed parent are on the clean branch `agent/scenes-audit-clean-s15h`, which comes after it: see "After the review of Part 2".**
 
 Branch: `agent/feature-audit-physics-scenes-s15a`, cut from `main` at `f78f036949`. It touches nothing that `agent/gameplay-audio-clean-s15b` fixes.
 
@@ -124,6 +124,8 @@ On `agent/feature-audit-physics-scenes-s15a`, after the physics commits:
 
 **Begin Play after Change Scene.** At the start of the game each actor begins, then its components, then the next actor. After a script's Change Scene all actors began first and all components after them. So an actor that asks another one's component in its Begin Play found it ready on the first play and not ready once the level was loaded again. Now it is the order of the start, always. The test failed before. Unreal Engine also begins each actor together with its components.
 
+**Players should not have seen it:** the fault needs a runtime without a Scene loader, and Play, a Preview Build and an export all have one. The commit message does not say so.
+
 ## Ledger
 
 How I measured the life cycle: two Scenes, a streamed one, a Game Instance, two Game Subsystems, a Scene Subsystem, Scene Scripts, actors with components and an attached actor, each writing down its events.
@@ -132,14 +134,14 @@ How I measured the life cycle: two Scenes, a streamed one, a Game Instance, two 
 | --- | --- |
 | Start | Game Subsystems' On Init, the Game Instance's, Scene Start Loading, the Scene Subsystem's On Init, the Scene Script's Begin Play, then each actor with its components. Then Finish Loading, First Scene Loaded and the Scene Subsystem's On Scene Loaded |
 | Change Scene | The Scene Subsystem's On End, the Scene Script's Destroyed, On Scene Exit, then each actor's components and the actor. The Game Instance goes on, and First Scene Loaded does not run again. The same for the Scene one is in |
-| Two changes in one tick | Both run in full, in order |
+| Two changes in one tick | In Play, a Preview Build and an export the latest wins: Scenes load on demand there. (I had measured a runtime without a Scene loader, where both run.) |
 | Stop | The Scene ends as for a change, then the Game Instance's On End, then the Game Subsystems' in reverse. Actors run no Event On Actor Destroyed, components do |
 | What a change keeps | The Game Instance with its Delays, a pause, the time dilation. Gone: every actor, also spawned ones |
 | Scene Streaming | The actors appear and begin together, then On Streamed Scene Loaded. Unloading removes only them. Destroying the streaming actor unloads its Scene |
 | Spawn Actor | From Event Tick the actor enters after the running ticks, in the same frame, and from Begin Play at once. Spawned and destroyed in one tick, it begins once and is destroyed once |
 | Destroy Actor | Components first, then the actor, once, also when asked twice. In its own Begin Play too. What it spawns in its Destroyed event begins as usual |
 | Deferred spawn | Not found before it is finished. Finished twice: one error |
-| References and attached actors | A child of a destroyed actor has no parent any more, and Get Parent says so |
+| References and attached actors | A child of a destroyed actor has no parent any more, and Get Parent says so. It keeps its place since `44eadf3aa3` |
 | Project settings | 18 settings at other values than their defaults reach a package and a Preview Build as Play takes them: frame cap, physics, collision presets, 2D, audio, palettes, focus, fonts, loop detection and touch size |
 | Scene settings | By reading: Play and the player give each Scene to the same function of the renderer and to the same runtime. What starts a game is one typed list in which every host has to name every field |
 | Preview Build against export | By reading: one player and one exporter. They differ only in the debug tools |
@@ -163,14 +165,55 @@ The test that failed is the one that expects a Collider to begin twice for an ac
 
 **To take Part 2:** its four commits (`4e3bc70363`, `096c1ee71a`, `dc27bbeba6`, `fdde98b903`) apply without a conflict on `agent/physics-audit-clean-s15g` at `7f3435719f`. I tried it: the tests of Begin Play, Change Scene, streaming, the export and Code events pass there, 114 of 114, the one above among them.
 
+## After the review of Part 2
+
+Branch to take: `agent/scenes-audit-clean-s15h`, head `ef7eebcdf4`. It is cut from `agent/physics-audit-clean-s15g` and merges `main` at `5ab9b56261`. It can be merged whole, after that one. `347590769b` is not on it: the physics branch has the same commit as `7a8ca43832`.
+
+| Commit | What |
+| --- | --- |
+| `6ea4fddb0a`, `35c3380ba5`, `0a6e301650`, `5ad94a31eb` | Part 2's four commits |
+| `44eadf3aa3` | An actor keeps its location, rotation and scale in the world when its parent is destroyed |
+| `22493fccc5` | A1: a lost End, with a fault that its test found |
+| `83bb94afef` | A2: what hit events cost |
+| `a1e4c48a90` | A3: the cache for hit paths |
+| `ef7eebcdf4` | The settings test covers the rendering settings |
+
+**The destroyed parent.** 12 of its 16 tests failed before: a child at a turned and scaled parent, a child of a child, both destroyed in one tick in either order, a move of the child or the parent in the same tick, and bodies in both physics worlds. A browser test runs the same game in Play, a Preview Build and an export.
+- The child is still attached while the parent's Event On Actor Destroyed runs, and what that event does to it stays.
+- A Dynamic child goes on from where its body is, with its speed.
+- **Not covered:** an actor on a bone. Only the renderer knows where a bone is, so such an actor is left at the destroyed actor's own place, not at the bone. The page says so.
+- Actors in a Scene Layer are left out, since their parent lays them out.
+
+**A1.** The test found one more fault: in 3D, an actor that left in the middle of a step's events was forgotten before the step that would report its End, so the trigger never heard it. It is forgotten one step later now. The test fails without either half: in 2D without the one, in 3D without the other. **Destroy Actor** cannot bring it about, as before.
+
+**A2.** For 100 tables asleep on four legs the test counts 100 questions whether a body sleeps and 500 hits in a step. The Collision page and the page of Event On Hit say what bodies at rest cost.
+
+**A3.** The cache is used: while a body on four Colliders slides for a second, all five of its contacts are reported and the engine is not asked once. Without the cache the test fails.
+
+**The settings test** now compares 20 game settings and 12 rendering settings. The rendering settings are compared with what Play's own function gives. The others are compared with a list written after what Play passes on, and the test's name says which they are. The Scene Layers' Post Process stack is the only one left at its default there; another test has it.
+
+`change-scene.md` has the bullet on the pause and `main`'s bullet on sounds.
+
+### Checks at `ef7eebcdf4`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 281 files, 4,176 passed, 31 skipped |
+| Physics, animation graph, core, nodes, compiler, object model, bridge, input, and the renderer's audio and animation | 342 files, 5,341 passed, 8 skipped |
+| Editor, Feature Test, docs, player | 147 files, 2,207 passed, 1 skipped |
+| Tooling | 315 of 315 |
+| Browser: the destroyed parent in all three hosts, Preview Build, saves and Change Scene, settings in an export | 15 of 15 |
+| Types of nine packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
 ## Questions for the owner
 
 4. **Should Change Scene end a pause and a time dilation?** Both stay today, and a test holds the pause on purpose. So a "Main Menu" button in a pause menu leads to a Scene that stands still, until the game ends the pause itself. The page says so now.
    - *Recommended:* both start afresh with the new Scene, as in Unreal Engine, where they belong to the level.
    - Only the pause ends.
    - Leave it at the page.
-5. **Should an actor stay where it is when its parent is destroyed?** Its location now counts from the world's origin, so it can jump. Our page says so and advises to detach it first, which moves it the same way.
-   - *Recommended:* it keeps its place in the world, as in Unreal Engine.
+5. Answered: an actor keeps its place when its parent is destroyed, as in Unreal Engine. Built in `44eadf3aa3`.
+6. **Should an actor's components begin before the actor does?** In Unreal Engine they do, so an actor's own Begin Play finds its components ready. In Haptic the actor begins first and its components right after it, at the start and after Change Scene alike.
+   - *Recommended:* as in Unreal Engine. It is a small change, but a game may rely on today's order.
    - Leave it.
 
 Skills used: writing-tests, babylonjs, wait-efficiently.
