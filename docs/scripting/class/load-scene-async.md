@@ -26,4 +26,4 @@ Starts loading a Scene Streaming Actor's Scene while the game keeps running.
 - A Scene that is already loading or loaded is not loaded again. While it still unloads, the load fails with an error: wait until [**Get Scene State**](get-scene-state.md) reads Unloaded, or unload with [**Unload Scene (Blocking)**](unload-scene-blocking.md).
 - A load that fails logs an error and the graph continues.
 - The streamed Scene must use the same Physics World as the Scene that loads it.
-- With [**Auto Load**](../../scenes/streaming.md#load-by-itself) on, the Scene then stays loaded until a script unloads it.
+- With [**Auto Load**](../../scenes/streaming.md#load-by-itself) on, the Scene then stays loaded until a script unloads it. If Auto Load is unloading it at that moment, the load follows the unload.

@@ -91,6 +91,7 @@ export function createAutoStreams(rt: RuntimeComposition): SceneAutoStreams {
       return camera ? { x: camera.x, y: camera.y, z: 0 } : null;
     },
     flat: () => rt.physics.kind === "2d",
+    hold: (operation) => rt.blocks.hold(operation),
     reportError: (error) => { rt.reportError(error); },
   });
 }

@@ -18,20 +18,23 @@ The viewport shows only the actor's icon and the target scene's name. The stream
 Turn on **Auto Load** in the **Inspector** of a Scene Streaming actor to have its scene load when the player comes near and unload when they have gone. It is off by default, so you choose for each streaming actor.
 
 1. Turn on **Auto Load**.
-2. Set **Bounds Center** and **Bounds Size** so that the box in the viewport holds the streamed scene.
+2. Check the box in the viewport: it must hold the streamed scene. Choosing a **Target Scene** fits it to what that scene's actors show and collide with, until you change **Bounds Center** or **Bounds Size** yourself. After you have changed the streamed scene, choose **Fit Bounds to Target Scene**.
 3. Set **Load Distance** far enough that the scene is ready when the player gets there, and **Unload Distance** farther, so that a player who walks to and fro doesn't load it again and again.
 
-The player is the actor the game looks through: the possessed camera's actor or the one that carries it, whichever is nearer. In a 2D scene without a possessed camera it is the Layer Camera. In a 3D scene without one, nothing loads by itself.
+The player is the actor the game looks through: the possessed camera's actor or the one that carries it, whichever is nearer. In a 2D scene without a possessed camera it is the Layer Camera. In a 3D scene without one, nothing loads by itself, and the **Inspector** says so when the scene has no camera actor. While the player is gone, such as before a respawn, every scene stays as it is.
+
+Distances count from the box. If it is too small, a player deep inside a large room can be beyond **Unload Distance**, and the room unloads around them. With a size of 0 they count from its center.
 
 - The game never waits. A player who is faster than the load sees the scene appear, and can fall where its floor is still missing: keep such floors in the parent scene, or raise **Load Distance**.
 - Scenes that are near the start camera when the parent scene begins load behind its loading screen, before any **Event Begin Play**.
 - Scenes load one after another, the nearest first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
 - A scene unloads once the player has been beyond **Unload Distance** for **Unload Delay** seconds, and starts fresh the next time.
 - A scene is never unloaded while the player belongs to it, such as a character placed in the streamed scene, even after it left through a door or a Portal. Every other actor of the scene goes with it, wherever it stands.
-- A scene also stays while another one with **Auto Load** that it streams in itself is near the player.
+- A scene also stays while another one that it streams in itself is near the player with **Auto Load** on, or was loaded by a script.
+- The free camera of the console is not the player, nor is the editor's view while you simulate: scenes load around the game's own camera.
 - A scene that fails to load logs an error, and is tried again the next time the player comes near.
 
-Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**. The events and the nodes that check on a load work as for a script's load.
+Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. When **Auto Load** is just unloading it, the load follows at once. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**. The events and the nodes that check on a load work as for a script's load.
 
 ## Load and unload from scripts
 
@@ -59,7 +62,7 @@ Unloading removes only that actor's copy, including anything it streamed in itse
 ## Things to know
 
 - The streamed scene enters the game all at once. While it loads, its actors are not drawn, their events do not run, and nodes that search the game, such as [Get All Actors of Class](../scripting/class/get-all-actors-of-class.md), do not find them. Once it has loaded, its actors appear and their **Event Begin Play** runs.
-- Its actors go through [Portals](../components/portal.md) as those of the parent scene do, one by one. The streaming actor itself never does, whatever moves it: a streamed scene stays on its side. One that has gone through still belongs to its streamed scene: its transform stays relative to the streaming actor, and it is removed when that scene unloads. Keep the scale of such a streaming actor even on all axes: under an uneven one, an actor that comes out of a Portal a quarter turn round is stretched along another of its sides.
+- Its actors go through [Portals](../components/portal.md) as those of the parent scene do, one by one. The streaming actor itself never does, whatever moves it, and neither does an actor it is attached to: a streamed scene stays on its side. One that has gone through still belongs to its streamed scene: its transform stays relative to the streaming actor, and it is removed when that scene unloads. Keep the scale of such a streaming actor even on all axes: under an uneven one, an actor that comes out of a Portal a quarter turn round is stretched along another of its sides.
 - The streamed scene must use the same **Physics World** (3D or 2D) as the parent. Otherwise the load fails with an error in the **Output Log**.
 - A scene cannot stream in itself, the scene that contains it, or any scene above it, up to the scene you play. Such a load fails with an error in the **Output Log**.
 - Scene Streaming works in world scenes only, not in Scene Layers.

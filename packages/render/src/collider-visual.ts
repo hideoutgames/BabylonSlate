@@ -341,6 +341,11 @@ function bendEdges({ positions, indices }: Extract<ColliderShape, { kind: "mesh"
   return edges;
 }
 
+/** Points on a shape's outline that reach as far as it does on each axis. */
+export function colliderShapePoints(shape: ColliderShape): Vector3[] {
+  return shapeEdges(shape).flat();
+}
+
 function shapeEdges(shape: ColliderShape): Array<[Vector3, Vector3]> {
   switch (shape.kind) {
     case "box":

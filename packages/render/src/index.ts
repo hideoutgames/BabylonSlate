@@ -1,3 +1,4 @@
+export { sceneContentBounds, type SceneContentSizes } from "./scene-content-bounds";
 export { authoredActorTransformUnder, authoredActorWorldTransform } from "./authored-transform-matrices";
 export * from "./editor-clear-color";
 export * from "./create-engine";

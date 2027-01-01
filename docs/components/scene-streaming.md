@@ -25,7 +25,9 @@ The new actor holds a Scene Streaming component and a 3D Text label that shows t
 | Unload Delay | Seconds of game time the Scene stays once the player is farther than that. Default 10. |
 | Transform | Position, rotation and scale of the streamed Scene's origin, relative to the actor. |
 
-The bounds and distances show only with **Auto Load** on, and the viewport then draws the bounds of the selected actor. You set the bounds by hand: they don't follow the Scene's content.
+The bounds and distances show only with **Auto Load** on, and the viewport then draws the bounds of the selected actor.
+
+Choosing a **Target Scene** fits the bounds to its content, until you change them yourself. **Fit Bounds to Target Scene** fits them again, over your own values too. Skies, open water, lights and what only scripts create don't count. The bounds don't follow later changes to the Target Scene.
 
 ## Notes
 

@@ -475,7 +475,17 @@ describe("componentPropertyRows", () => {
     const size = rows.find((row) => row.label === "Bounds Size");
     if (size?.kind !== "vector3") throw new Error("Missing Bounds Size");
     size.onChange([10, -20, 30]);
-    expect(update).toHaveBeenLastCalledWith("boundsSize", [10, 0, 30]);
+    expect(update).toHaveBeenLastCalledWith("boundsSize", [10, 0, 30], { boundsEdited: true });
+  });
+
+  it("says what Auto Load still waits for: a Target Scene, and a camera actor in a 3D Scene without one", () => {
+    const status = (properties: Record<string, unknown>, sceneHasCamera?: boolean) => {
+      const row = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties }, { sceneHasCamera }).rows.find((entry) => entry.label === "Auto Load");
+      return row?.kind === "boolean" ? row.status : null;
+    };
+    expect(status({ autoLoad: true })).toBe("Needs a Target Scene.");
+    expect(status({ autoLoad: true, sceneGuid: "cave" }, false)).toBe("Waits for a camera actor to look through. This scene has none.");
+    for (const quiet of [status({ autoLoad: false }, false), status({ autoLoad: true, sceneGuid: "cave" }, true), status({ autoLoad: true, sceneGuid: "cave" })]) expect(quiet).toBeUndefined();
   });
 
   it("authors fog shape independently and keeps size, density and edge falloff in valid ranges", () => {

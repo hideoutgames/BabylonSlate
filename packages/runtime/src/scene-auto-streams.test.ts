@@ -151,6 +151,22 @@ describe("Auto Load", () => {
 });
 
 describe("Auto Load at the start of a Scene", () => {
+  it("changes nothing for a game without it: no hold, no load, and Begin Play has run as realization returns", async () => {
+    const began: string[] = (globalThis as { __began?: string[] }).__began = [], commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playSceneGuid: "main", sceneLibrary: { room: sceneOf([]) },
+      playScene: sceneOf([marker("main"), player(0), stream("a", 0, { autoLoad: false })]), onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([MARKER]);
+      // In the same call: nothing is awaited.
+      expect(runtime.realizePlayWorld()).toBeUndefined();
+      expect(began).toEqual(["main"]);
+      runtime.start();
+      for (let tick = 0; tick < 5; tick++) runtime.tick();
+      expect(commands.filter(({ type }) => type === "sceneBeginHeld" || type === "sceneStreamLoading")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
+
   it("has what is near loaded before the game begins, whose actors begin first", async () => {
     await play([marker("main"), player(0), stream("far", 5000), stream("near", 100), stream("nearest", 0)], async ({ state, loads, began, run, holds }) => {
       expect([state("nearest"), state("near"), state("far")]).toEqual(["Loaded", "Loaded", "Unloaded"]);
@@ -177,7 +193,75 @@ describe("Auto Load at the start of a Scene", () => {
   });
 });
 
+describe("Auto Load while no player is known", () => {
+  it("leaves every Scene as it is, until there is a player again", async () => {
+    const next = createActor("next", "Next", { transform: at([1000, 0, 0]), components: [{ id: "next-camera", classId: "CameraComponent", properties: {} }] });
+    await play([player(0), next, stream("here", 0), stream("there", 1000), stream("closed", 0)], async ({ run, rt, world, actor, runtime, state }) => {
+      await runtime.unloadSceneStream(actor("closed"));
+      const states = () => ["here", "there", "closed"].map(state);
+      expect(states()).toEqual(["Loaded", "Unloaded", "Unloaded"]);
+      for (const gone of [() => rt.camera.possess(null), () => { world.destroyActor("player"); }]) {
+        gone();
+        await run(30);
+        expect(states()).toEqual(["Loaded", "Unloaded", "Unloaded"]);
+        if (actor("player")) rt.camera.possess(actor("player"));
+        await run(3);
+        expect(states()).toEqual(["Loaded", "Unloaded", "Unloaded"]);
+      }
+      // As after a respawn: another actor.
+      rt.camera.possess(actor("next"));
+      await run(1);
+      expect(states()).toEqual(["Loaded", "Loaded", "Unloaded"]);
+      await run(12);
+      expect(states()).toEqual(["Unloaded", "Loaded", "Unloaded"]);
+    });
+  });
+
+  it("does not take a 2D Scene's Layer Camera for a player that is gone", async () => {
+    await play([player(1000), stream("a", 1000)], async ({ run, rt, state }) => {
+      await run(1);
+      expect(state("a")).toBe("Loaded");
+      rt.camera.possess(null);
+      await run(30);
+      expect(state("a")).toBe("Loaded");
+    }, {}, { twoD: true });
+  });
+});
+
 describe("Auto Load and scripts", () => {
+  it.each([false, true])("gives a script the Scene it loads while Auto Load unloads it (blocking: %s)", async (blocking) => {
+    await play([player(0), stream("a", 0, { unloadDelay: 0 })], async ({ runtime, rt, actor, state, move, run, settled, began, errors }) => {
+      await run(1);
+      move(1000);
+      runtime.tick();
+      expect(state("a")).toBe("Unloading");
+      const loading = runtime.loadSceneStream(actor("a"), blocking);
+      expect(rt.blocks.active).toBe(blocking);
+      // Another call joins it.
+      await Promise.all([loading, runtime.loadSceneStream(actor("a"))]);
+      await settled();
+      expect([state("a"), rt.blocks.active, errors()]).toEqual(["Loaded", false, 0]);
+      await run(30);
+      expect(state("a")).toBe("Loaded");
+      expect(began).toEqual(["in-room", "in-room"]);
+    });
+  });
+
+  it("lets a script's Unload Scene end a load that waits for Auto Load's unload", async () => {
+    await play([player(0), stream("a", 0, { unloadDelay: 0 })], async ({ runtime, actor, state, move, run, settled, loads }) => {
+      await run(1);
+      move(1000);
+      runtime.tick();
+      const loading = runtime.loadSceneStream(actor("a"));
+      const unloading = runtime.unloadSceneStream(actor("a"));
+      await expect(loading).rejects.toMatchObject({ name: "AbortError" });
+      await unloading;
+      await settled();
+      expect([state("a"), loads().length]).toEqual(["Unloaded", 1]);
+    });
+  });
+
+
   it("never unloads what a script loaded, until the script unloads it", async () => {
     await play([player(1000), stream("a", 0)], async ({ run, move, runtime, actor, state, loads }) => {
       await runtime.loadSceneStream(actor("a"));
@@ -254,6 +338,19 @@ describe("what keeps a Scene loaded however far the player is from its bounds", 
         expect([view.destroyed, other.destroyed]).toEqual([true, true]);
       }, withCamera([marker("in-room"), ...(carried ? [createActor("horse", "horse")] : []), hero]));
     }
+  });
+
+  it("is a Scene in it that a script holds, with Auto Load off, until the script unloads that", async () => {
+    const closet = stream("closet", 5000, { sceneGuid: "shelf", autoLoad: false });
+    await play([player(0), stream("a", 0)], async ({ run, world, state, move, runtime }) => {
+      const inner = world.getActors().find((entry) => entry.getVariable("name") === "closet")!;
+      await runtime.loadSceneStream(inner);
+      move(5000); await run(30);
+      expect([state("a"), runtime.getSceneState(inner)]).toEqual(["Loaded", "Loaded"]);
+      await runtime.unloadSceneStream(inner);
+      await run(12);
+      expect(state("a")).toBe("Unloaded");
+    }, { room: sceneOf([closet]), shelf: sceneOf([]) });
   });
 
   it("is a Scene it streams itself that is still wanted", async () => {

@@ -25,4 +25,4 @@ Loads a Scene Streaming Actor's Scene and waits until it is ready, pausing the g
 - A Scene that is already loading or loaded is not loaded again: the node waits for the load under way, or goes on at once. While it still unloads, the load fails with an error: wait until [**Get Scene State**](get-scene-state.md) reads Unloaded, or unload with [**Unload Scene (Blocking)**](unload-scene-blocking.md).
 - If the load fails, an error is logged and the graph stops at this node without running **Then**.
 - Latent: the nodes after it run once the Scene has loaded.
-- With [**Auto Load**](../../scenes/streaming.md#load-by-itself) on, the Scene then stays loaded until a script unloads it.
+- With [**Auto Load**](../../scenes/streaming.md#load-by-itself) on, the Scene then stays loaded until a script unloads it. If Auto Load is unloading it at that moment, the load follows the unload.

@@ -30,9 +30,11 @@ export type SceneStreamingProperties = {
   sceneName: string;
   /** Loads the Scene while the player is near its bounds, and unloads it after. */
   autoLoad: boolean;
-  /** The box the streamed Scene takes up, in that Scene's own space. Set by hand: a Scene document has no bounds. */
+  /** The box the streamed Scene takes up, in that Scene's own space. The editor fits it to the Scene's content; the game only reads it. */
   boundsCenter: [number, number, number];
   boundsSize: [number, number, number];
+  /** The author set the box: choosing another Target Scene no longer fits it. */
+  boundsEdited: boolean;
   /** How near the box the player is when the Scene loads, in the world. */
   loadDistance: number;
   /** How far from it a loaded Scene is kept; one below Load Distance counts as that (`sceneStreamingKeepDistance`). */
@@ -56,6 +58,7 @@ export function normalizeSceneStreamingProperties(value: unknown): SceneStreamin
     autoLoad: source.autoLoad === true,
     boundsCenter: tripleOr(source.boundsCenter, [0, 0, 0]),
     boundsSize: tripleOr(source.boundsSize, [10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE], SCENE_STREAMING_RANGES.boundsSize),
+    boundsEdited: source.boundsEdited === true,
     loadDistance: numberInRange(source.loadDistance, 20 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.loadDistance),
     unloadDistance: numberInRange(source.unloadDistance, 30 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.unloadDistance),
     unloadDelay: numberInRange(source.unloadDelay, 10, SCENE_STREAMING_RANGES.unloadDelay),
