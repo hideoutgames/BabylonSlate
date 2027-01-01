@@ -58,8 +58,8 @@ export interface CoverVisual<Sprite = unknown> {
   sprite: Sprite | null;
   seeThrough: boolean;
   renderingGroupId: number;
-  depth: number;
-  alphaIndex: number;
+  /** Where its list keeps its sort key (`alphaIndex`). */
+  number: number;
   sortGroup: string;
   sortLayer: number;
   ordinal: number;
@@ -79,7 +79,7 @@ export interface CoverVisual<Sprite = unknown> {
 
 function createVisual<Sprite>(): CoverVisual<Sprite> {
   return {
-    mesh: null, sprite: null, seeThrough: false, renderingGroupId: 0, depth: 0, alphaIndex: 0, sortGroup: "", sortLayer: 0, ordinal: 0, name: "", id: 0,
+    mesh: null, sprite: null, seeThrough: false, renderingGroupId: 0, number: 0, sortGroup: "", sortLayer: 0, ordinal: 0, name: "", id: 0,
     place: -1, plane: 0, rect: 0, cut: 0, covered: false, moved: false,
   };
 }
@@ -88,41 +88,36 @@ function compareIdentity(a: CoverVisual, b: CoverVisual): number {
   return compareDrawIdentity(a.sortGroup, a.sortLayer, a.ordinal, a.name, a.id, b.sortGroup, b.sortLayer, b.ordinal, b.name, b.id);
 }
 
-/** The one order of the sorted 2D visuals, see-through and opaque, cut by cut in a plane: negative when `a` draws first. */
-function compareCover(a: CoverVisual, b: CoverVisual): number {
-  return a.renderingGroupId - b.renderingGroupId || b.depth - a.depth || a.cut - b.cut || a.alphaIndex - b.alphaIndex ||
-    (a.place >= 0 && b.place >= 0 ? a.place - b.place : compareIdentity(a, b));
-}
+/** The order of planes: by rendering group, then the farthest first. */
+const comparePlanes = (a: CoverPlane, b: CoverPlane): number => a.renderingGroupId - b.renderingGroupId || (a.depth > b.depth ? -1 : a.depth < b.depth ? 1 : 0);
 
-/** Whether two visuals are of one Tilemap layer (or of one sprite: the two halves of a transition), which move together. */
-function sameSurface(a: CoverVisual, b: CoverVisual): boolean {
-  return a.plane === b.plane && a.alphaIndex === b.alphaIndex && a.sortGroup === b.sortGroup && a.sortLayer === b.sortLayer && a.ordinal === b.ordinal;
-}
-
-/** Sorts the first `count` of `items` in place: a heap sort, which needs no second array as `Array.sort` does. */
-function sortInPlace<T>(items: T[], count: number, compare: (a: T, b: T) => number): void {
-  let sorted = true;
-  for (let index = 1; sorted && index < count; index += 1) sorted = compare(items[index - 1]!, items[index]!) <= 0;
-  if (sorted) return;
-  for (let from = (count >> 1) - 1; from >= 0; from -= 1) sink(items, from, count, compare);
+/** Sorts the first `count` of `items` in place, a heap sort, which needs no second array as `Array.sort` does; how many it compared. */
+function sortInPlace<T>(items: T[], count: number, compare: (a: T, b: T) => number): number {
+  let sorted = true, compared = 0;
+  for (let index = 1; sorted && index < count; index += 1, compared += 1) sorted = compare(items[index - 1]!, items[index]!) <= 0;
+  if (sorted) return compared;
+  for (let from = (count >> 1) - 1; from >= 0; from -= 1) compared += sink(items, from, count, compare);
   for (let end = count - 1; end > 0; end -= 1) {
     const last = items[end]!;
     items[end] = items[0]!;
     items[0] = last;
-    sink(items, 0, end, compare);
+    compared += sink(items, 0, end, compare);
   }
+  return compared;
 }
 
-function sink<T>(items: T[], from: number, end: number, compare: (a: T, b: T) => number): void {
+function sink<T>(items: T[], from: number, end: number, compare: (a: T, b: T) => number): number {
   const item = items[from]!;
-  let at = from;
+  let at = from, compared = 0;
   for (let child = at * 2 + 1; child < end; child = at * 2 + 1) {
+    compared += 2;
     if (child + 1 < end && compare(items[child]!, items[child + 1]!) < 0) child += 1;
     if (compare(item, items[child]!) >= 0) break;
     items[at] = items[child]!;
     at = child;
   }
   items[at] = item;
+  return compared;
 }
 
 /** Rectangles of the view, 0 to 1 each way: left, bottom, right and top of each from its offset on. */
@@ -136,12 +131,16 @@ class VisualList<Sprite> {
   readonly items: CoverVisual<Sprite>[] = [];
   count = 0;
   rects: Rects = new Float64Array(64);
+  /** Their sort keys. */
+  alphas = new Float64Array(16);
 
   next(): CoverVisual<Sprite> {
     if (this.count === this.items.length) this.items.push(createVisual());
     const at = this.count++, visual = this.items[at]!;
     visual.rect = at * 4;
+    visual.number = at;
     if (visual.rect === this.rects.length) this.rects = grown(this.rects, new Float64Array(visual.rect * 2));
+    if (at === this.alphas.length) this.alphas = grown(this.alphas, new Float64Array(at * 2));
     return visual;
   }
 
@@ -160,9 +159,12 @@ function grown<T extends Float64Array | Int32Array | Uint8Array>(from: T, to: T)
 const CUT_MARGIN = 1 / 128;
 /** From this many on, the see-through visuals of a plane that move share one cut: which of them touch is not worth asking. */
 const CUTS_LIMIT = 64;
+/** Up to this many see-through visuals or cuts of a plane are asked one by one, and are in no cell's list: those of other planes are walked past there. */
+const FEW = 8;
 
 const CELLS = 32;
-const cellOf = (at: number): number => Math.min(CELLS - 1, Math.floor(at * CELLS));
+/** The column or row of a place in the view, 0 to 1. By `| 0`, a whole number to V8 too: a rounded fraction it may keep as an object. */
+const cellOf = (at: number): number => Math.min(CELLS - 1, (at * CELLS) | 0);
 
 /** What each of 32 × 32 parts of the view holds: lists of numbers, the one added last first. */
 class CellLists {
@@ -205,6 +207,8 @@ class CellLists {
 interface CoverPlane {
   renderingGroupId: number;
   depth: number;
+  /** Its place among the planes (`comparePlanes`). */
+  rank: number;
   /** Where the view shows a place of it: across it at `x * perX + atX` of its width, 0 to 1, and up it likewise. */
   perX: number;
   atX: number;
@@ -216,14 +220,16 @@ interface CoverPlane {
   bottom: number;
   right: number;
   top: number;
-  /** Its see-through visuals, `[from, to)` in the order. */
+  /** Its see-through visuals, `[from, to)` in the order, and its cuts. */
   from: number;
   to: number;
+  cutFrom: number;
+  cutTo: number;
   /** Whether one of them is covered. */
   covers: boolean;
 }
 
-const createPlane = (): CoverPlane => ({ renderingGroupId: 0, depth: 0, perX: 0, atX: 0, perY: 0, atY: 0, z: 0, left: 0, bottom: 0, right: 0, top: 0, from: 0, to: 0, covers: false });
+const createPlane = (): CoverPlane => ({ renderingGroupId: 0, depth: 0, rank: 0, perX: 0, atX: 0, perY: 0, atY: 0, z: 0, left: 0, bottom: 0, right: 0, top: 0, from: 0, to: 0, cutFrom: 0, cutTo: 0, covers: false });
 
 /**
  * One frame's plan for one camera. `begin` it, add the see-through visuals, `seal` them, add the opaque ones, and
@@ -247,7 +253,7 @@ export class SpriteCoverPlan<Sprite = never> {
   /** Each cut's part of the view, 0 to 1 each way: left, bottom, right and top. */
   cuts: Float64Array = new Float64Array(64);
   drawCount = 0;
-  /** Rectangles and places compared by the last plan, for tests of its cost. */
+  /** What the last plan looked at, for tests of its cost: each place in a list it passed, and each two visuals it compared. */
   compared = 0;
 
   private readonly ordered: CoverVisual<Sprite>[] = [];
@@ -270,6 +276,7 @@ export class SpriteCoverPlan<Sprite = never> {
   /** Its depth, which `planeAt` looks up. */
   private readonly key = new Float64Array(1);
   private readonly planes: CoverPlane[] = [];
+  private readonly ranked: CoverPlane[] = [];
   private planeCount = 0;
   /** An open-addressed table of `planes` by rendering group and depth, `index + 1` or 0. */
   private planeTable = new Int32Array(64);
@@ -300,6 +307,20 @@ export class SpriteCoverPlan<Sprite = never> {
 
   constructor(describe: (visual: CoverVisual<Sprite>, sprite: Sprite) => void = () => {}) {
     this.describe = describe;
+  }
+
+  /** The one order of the sorted 2D visuals, see-through and opaque, cut by cut in a plane: negative when `a` draws first. */
+  private readonly compareCover = (a: CoverVisual<Sprite>, b: CoverVisual<Sprite>): number => {
+    if (a.plane !== b.plane) return this.planes[a.plane]!.rank - this.planes[b.plane]!.rank;
+    if (a.cut !== b.cut) return a.cut - b.cut;
+    const left = (a.seeThrough ? this.seeThrough.alphas : this.opaqueAlphas)[a.number]!, right = (b.seeThrough ? this.seeThrough.alphas : this.opaqueAlphas)[b.number]!;
+    return left < right ? -1 : left > right ? 1 : a.place >= 0 && b.place >= 0 ? a.place - b.place : compareIdentity(a, b);
+  };
+
+  /** Whether two see-through visuals are of one Tilemap layer (or of one sprite: the two halves of a transition), which move together. */
+  private sameSurface(a: CoverVisual, b: CoverVisual): boolean {
+    const { alphas } = this.seeThrough;
+    return a.plane === b.plane && alphas[a.number] === alphas[b.number] && a.sortGroup === b.sortGroup && a.sortLayer === b.sortLayer && a.ordinal === b.ordinal;
   }
 
   /** Starts a frame seen by `camera`; false in a view at an angle, which has no plan. */
@@ -337,7 +358,7 @@ export class SpriteCoverPlan<Sprite = never> {
     const visual = this.enter(mesh.renderingGroupId, this.boxOf(mesh));
     if (!visual) return;
     visual.mesh = mesh;
-    visual.alphaIndex = mesh.alphaIndex;
+    this.seeThrough.alphas[visual.number] = mesh.alphaIndex;
     describeMesh(visual, mesh);
   }
 
@@ -347,7 +368,7 @@ export class SpriteCoverPlan<Sprite = never> {
     if (!visual) return;
     visual.mesh = mesh;
     visual.sprite = sprite;
-    visual.alphaIndex = mesh.alphaIndex;
+    this.seeThrough.alphas[visual.number] = mesh.alphaIndex;
     this.describe(visual, sprite);
   }
 
@@ -395,7 +416,7 @@ export class SpriteCoverPlan<Sprite = never> {
       if (!this.measure(plane, box)) return null;
       plane.renderingGroupId = renderingGroupId;
       plane.depth = this.key[0]!;
-      plane.from = plane.to = 0;
+      plane.from = plane.to = plane.cutFrom = plane.cutTo = 0;
       plane.covers = false;
       plane.left = plane.bottom = Number.POSITIVE_INFINITY;
       plane.right = plane.top = Number.NEGATIVE_INFINITY;
@@ -412,7 +433,6 @@ export class SpriteCoverPlan<Sprite = never> {
     plane.bottom = Math.min(plane.bottom, box[1]! - marginY); plane.top = Math.max(plane.top, box[4]! + marginY);
     visual.seeThrough = true;
     visual.renderingGroupId = renderingGroupId;
-    visual.depth = plane.depth;
     visual.place = -1;
     visual.plane = at;
     visual.cut = 0;
@@ -424,7 +444,11 @@ export class SpriteCoverPlan<Sprite = never> {
   seal(): boolean {
     const { items, count, rects } = this.seeThrough;
     if (count === 0) return false;
-    sortInPlace(items, count, compareCover);
+    const { ranked } = this;
+    for (let index = 0; index < this.planeCount; index += 1) ranked[index] = this.planes[index]!;
+    this.compared += sortInPlace(ranked, this.planeCount, comparePlanes);
+    for (let index = 0; index < this.planeCount; index += 1) ranked[index]!.rank = index;
+    this.compared += sortInPlace(items, count, this.compareCover);
     for (let index = 0; index < count; index += 1) {
       const plane = this.planes[items[index]!.plane]!;
       if (plane.to === 0) plane.from = index;
@@ -432,7 +456,8 @@ export class SpriteCoverPlan<Sprite = never> {
     }
     // Backwards, as each cell gives the one added last first.
     for (let index = count - 1; index >= 0; index -= 1) {
-      this.open.add(index, rects, items[index]!.rect);
+      const { plane, rect } = items[index]!, { from, to } = this.planes[plane]!;
+      if (to - from > FEW) this.open.add(index, rects, rect);
     }
     return true;
   }
@@ -478,16 +503,26 @@ export class SpriteCoverPlan<Sprite = never> {
     this.knownAfter = plane.to;
     this.described = false;
     let found = false;
+    if (plane.to - plane.from <= FEW) {
+      for (let at = plane.from; at < plane.to; at += 1) {
+        const visual = items[at]!;
+        this.compared += 1;
+        if (visual.covered) continue;
+        if (!this.drawsBefore(at, index)) break;
+        if (touches(others, visual.rect, rects, at4)) visual.covered = found = true;
+      }
+      return found;
+    }
     for (let y = cellOf(rects[at4 + BOTTOM]!); y <= top; y += 1) for (let x = cellOf(rects[at4 + LEFT]!); x <= right; x += 1) {
       const cell = y * CELLS + x;
       for (let node = open.heads[cell]!, previous = -1; node >= 0;) {
+        this.compared += 1;
         const at = open.items[node]!, next = open.next[node]!, visual = items[at]!;
         if (at >= plane.to) break;
         if (visual.covered) open.unlink(cell, previous, node);
         else {
           if (at >= plane.from) {
             if (!this.drawsBefore(at, index)) break;
-            this.compared += 1;
             if (touches(others, visual.rect, rects, at4)) {
               visual.covered = found = true;
               open.unlink(cell, previous, node);
@@ -516,8 +551,8 @@ export class SpriteCoverPlan<Sprite = never> {
   /** Whether opaque visual `index` draws after see-through one `at` of its plane. */
   private isAfter(index: number, at: number): boolean {
     this.compared += 1;
-    const visual = this.seeThrough.items[at]!, alpha = this.opaqueAlphas[index]!;
-    if (visual.alphaIndex !== alpha) return visual.alphaIndex < alpha;
+    const visual = this.seeThrough.items[at]!, own = this.seeThrough.alphas[visual.number]!, alpha = this.opaqueAlphas[index]!;
+    if (own !== alpha) return own < alpha;
     if (!this.described) this.describeOpaque(this.probe, index);
     this.described = true;
     return compareIdentity(visual, this.probe) < 0;
@@ -534,7 +569,7 @@ export class SpriteCoverPlan<Sprite = never> {
     let used = 0;
     for (let index = 0; index < count; index += 1) if (items[index]!.moved) ordered[used++] = items[index]!;
     for (let index = 0; index < this.opaqueCount; index += 1) used = this.addCovers(index, used);
-    sortInPlace(ordered, used, compareCover);
+    this.compared += sortInPlace(ordered, used, this.compareCover);
     this.orderCount = used;
     return true;
   }
@@ -563,7 +598,9 @@ export class SpriteCoverPlan<Sprite = never> {
         joined = true;
       }
     }
-    for (let cut = start; cut < this.cutCount; cut += 1) if (this.cutCovers[cut]) this.cutCells.add(cut, this.reaches, cut * 4);
+    this.planes[plane]!.cutFrom = start;
+    this.planes[plane]!.cutTo = this.cutCount;
+    if (this.cutCount - start > FEW) for (let cut = start; cut < this.cutCount; cut += 1) if (this.cutCovers[cut]) this.cutCells.add(cut, this.reaches, cut * 4);
   }
 
   private openCut(plane: number, first: number): void {
@@ -616,31 +653,43 @@ export class SpriteCoverPlan<Sprite = never> {
 
   /** Puts opaque visual `index` in the order once for each cut it is drawn again in, past the `used` there; how many there are then. */
   private addCovers(index: number, used: number): number {
-    const planeIndex = this.opaquePlanes[index]!;
-    if (!this.planes[planeIndex]!.covers) return used;
+    const planeIndex = this.opaquePlanes[index]!, { covers, cutFrom, cutTo } = this.planes[planeIndex]!;
+    if (!covers) return used;
+    this.described = false;
+    if (cutTo - cutFrom <= FEW) {
+      for (let cut = cutFrom; cut < cutTo; cut += 1) if (this.cutCovers[cut]) used = this.addCover(index, cut, used);
+      return used;
+    }
     const { cutCells: cells, opaqueRects: rects, reaches } = this, at = index * 4;
     const left = cellOf(rects[at + LEFT]!), bottom = cellOf(rects[at + BOTTOM]!), right = cellOf(rects[at + RIGHT]!), top = cellOf(rects[at + TOP]!);
-    this.described = false;
     for (let y = bottom; y <= top; y += 1) for (let x = left; x <= right; x += 1) for (let node = cells.heads[y * CELLS + x]!; node >= 0; node = cells.next[node]!) {
+      this.compared += 1;
       const cut = cells.items[node]!;
       // Each pair is asked once: in the first cell the two share.
       if (this.cutPlane[cut] !== planeIndex || x !== Math.max(left, cellOf(reaches[cut * 4 + LEFT]!)) || y !== Math.max(bottom, cellOf(reaches[cut * 4 + BOTTOM]!))) continue;
-      this.compared += 1;
-      if (!touches(rects, at, reaches, cut * 4) || !this.isAfter(index, this.cutFirst[cut]!)) continue;
-      const visual = this.covering.next();
-      visual.mesh = this.opaqueMeshes[index]!;
-      visual.sprite = this.opaqueSprites[index]!;
-      visual.seeThrough = false;
-      visual.renderingGroupId = this.planes[planeIndex]!.renderingGroupId;
-      visual.depth = this.planes[planeIndex]!.depth;
-      visual.alphaIndex = this.opaqueAlphas[index]!;
-      visual.place = this.opaquePlaces[index]!;
-      visual.cut = cut;
-      visual.rect = at;
-      this.describeOpaque(visual, index);
-      this.ordered[used++] = visual;
+      used = this.addCover(index, cut, used);
     }
     return used;
+  }
+
+  /** The same for one cut of its plane. */
+  private addCover(index: number, cut: number, used: number): number {
+    const at = index * 4, plane = this.planes[this.opaquePlanes[index]!]!;
+    this.compared += 1;
+    if (!touches(this.opaqueRects, at, this.reaches, cut * 4) || !this.isAfter(index, this.cutFirst[cut]!)) return used;
+    const visual = this.covering.next();
+    visual.mesh = this.opaqueMeshes[index]!;
+    visual.sprite = this.opaqueSprites[index]!;
+    visual.seeThrough = false;
+    visual.renderingGroupId = plane.renderingGroupId;
+    visual.plane = this.opaquePlanes[index]!;
+    visual.number = index;
+    visual.place = this.opaquePlaces[index]!;
+    visual.cut = cut;
+    visual.rect = at;
+    this.describeOpaque(visual, index);
+    this.ordered[used] = visual;
+    return used + 1;
   }
 
   /** Whether a cut holds all that the opaque `visual` of `order` shows in the view. */
@@ -654,7 +703,7 @@ export class SpriteCoverPlan<Sprite = never> {
     const { items, count, rects } = this.seeThrough;
     for (let end = count; end > 0;) {
       let from = end - 1, moves = false;
-      while (from > 0 && sameSurface(items[from - 1]!, items[end - 1]!)) from -= 1;
+      while (from > 0 && this.sameSurface(items[from - 1]!, items[end - 1]!)) from -= 1;
       for (let index = from; !moves && index < end; index += 1) moves = items[index]!.covered || this.touchesMoved(items[index]!);
       for (let index = from; moves && index < end; index += 1) {
         const visual = items[index]!;
@@ -687,7 +736,7 @@ export class SpriteCoverPlan<Sprite = never> {
     this.drawMeshes[index] = mesh;
     this.drawBlends[index] = visual.seeThrough;
     this.drawGroups[index] = visual.renderingGroupId;
-    this.drawDepths[index] = visual.depth;
+    this.drawDepths[index] = this.planes[visual.plane]!.depth;
     this.drawCopies[index] = copy;
     this.drawCuts[index] = moved ? -1 : visual.cut;
     this.ranks.set(mesh, index);

@@ -617,6 +617,23 @@ describe("what the plan costs", () => {
     } finally { game.end(); }
   }, 60_000);
 
+  it("does not grow with the Z-Orders that have something see-through, each over the whole view", () => {
+    /** 2,000 opaque Sprites on `planes` Z-Orders, and on each a see-through one as large as the view. */
+    const compared = (planes: number) => {
+      const game = field(2_000, planes);
+      game.roots.forEach((root, index) => {
+        const glass = index - 2_000;
+        root.position.z = (glass < 0 ? index % planes : glass) * 10;
+        if (glass >= 0) { root.position.x = root.position.y = 0; root.scaling.set(1_600, 900, 1); }
+      });
+      const plan = game.frame();
+      expect(plan.drawCount).toBeGreaterThan(planes);
+      dispose!();
+      return plan.compared;
+    };
+    expect(compared(40)).toBeLessThan(compared(1) * 1.5);
+  });
+
   it("allocates nothing in a frame, covered or not, still or moving", () => {
     const still = field(500, 0);
     expect(allocatedBytesPerCall(still.frame)).toBeLessThan(8);
