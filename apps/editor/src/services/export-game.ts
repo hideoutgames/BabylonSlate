@@ -125,14 +125,14 @@ export function exportRootSettings(settings: {
   renderSettings: RenderProjectSettings;
   sceneLayerPostProcessStack?: readonly SceneLayerPostProcessEntry[];
   alwaysPackageFolders?: readonly string[];
-}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "projectLutGuid" | "defaultFontGuid" | "alwaysPackageFolders"> {
+}): Pick<ExportRootInput, "saveGameDefinitionGuid" | "gameInstanceClass" | "audioMixerGuid" | "renderAssetGuids" | "colorGrading" | "defaultFontGuid" | "alwaysPackageFolders"> {
   return {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
     renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
       ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
-    projectLutGuid: settings.renderSettings.effects?.colorGrading.lutTextureGuid ?? null,
+    colorGrading: settings.renderSettings.effects?.colorGrading,
     // Not a root: an export ships it only when a reached text may draw with it.
     defaultFontGuid: settings.defaultFontGuid ?? null,
     alwaysPackageFolders: settings.alwaysPackageFolders,
@@ -247,19 +247,32 @@ function namedAsset(asset: ExportIndexedAsset): string {
 /** Why an export leaves out a new asset no save has written, and what includes it. */
 const NOT_SAVED = "it is not saved yet. Save All to include it";
 
-function settingNamesLeftOut(label: string, asset: ExportIndexedAsset, why: string): string {
+/** In place of a Project Settings row: the Scene that Start in Open Scene plays. */
+export const OPEN_SCENE = Symbol("open Scene");
+
+function settingNamesLeftOut(label: string | typeof OPEN_SCENE, asset: ExportIndexedAsset, why: string): string {
+  if (label === OPEN_SCENE) return `The open ${namedAsset(asset)} is left out: ${why}.`;
   return `Project Settings > ${label} names ${namedAsset(asset)}, which the export leaves out: ${why}.`;
 }
 
+type LeftOutFrom = { unsavedPaths: ReadonlySet<string>; plugins: readonly ExportPluginDescriptor[] };
+
+/** Why an export leaves out `asset`: no save has written it, or its plugin is disabled. */
+function leftOutReason(asset: ExportIndexedAsset, { unsavedPaths, plugins }: LeftOutFrom): string {
+  if (asset.path && unsavedPaths.has(asset.path)) return NOT_SAVED;
+  const plugin = plugins.find((entry) => asset.rootId === `plugin:${entry.pluginGuid}`);
+  return `its plugin "${plugin?.settings.displayName ?? "Plugin"}" is disabled`;
+}
+
 /**
- * The Project Settings (their row's label and the guid they hold) that name one of `unsaved`, the new assets no save has
- * written. For those `leftOutReferenceProblems` never sees: without its Startup Scene nothing is walked, and the App
- * Icon is not part of what the game loads.
+ * The Project Settings (their row's label and the guid they hold; `OPEN_SCENE`: the open Scene, which no row names) that
+ * name one of `leftOut`, the assets the export leaves out. For those `leftOutReferenceProblems` never sees: without its
+ * Startup Scene nothing is walked, and the App Icon is not part of what the game loads.
  */
-export function unsavedSettingProblems(settings: ReadonlyArray<readonly [label: string, guid: string | null]>, unsaved: readonly ExportIndexedAsset[]): string[] {
+export function leftOutSettingProblems(settings: ReadonlyArray<readonly [label: string | typeof OPEN_SCENE, guid: string | null]>, leftOut: readonly ExportIndexedAsset[], from: LeftOutFrom): string[] {
   return settings.flatMap(([label, guid]) => {
-    const asset = unsaved.find((entry) => entry.guid === guid);
-    return asset ? [settingNamesLeftOut(label, asset, NOT_SAVED)] : [];
+    const asset = leftOut.find((entry) => entry.guid === guid);
+    return asset ? [settingNamesLeftOut(label, asset, leftOutReason(asset, from))] : [];
   });
 }
 
@@ -292,11 +305,7 @@ export function leftOutReferenceProblems(options: {
     leftOut.set(asset.guid, asset);
     if (isClassAssetType(asset.type) && asset.path) leftOut.set(classIdForAssetPath(asset.path), asset);
   }
-  const reason = (asset: ExportIndexedAsset) => {
-    if (asset.path && options.unsavedPaths.has(asset.path)) return NOT_SAVED;
-    const plugin = options.plugins.find((entry) => asset.rootId === `plugin:${entry.pluginGuid}`);
-    return `its plugin "${plugin?.settings.displayName ?? "Plugin"}" is disabled`;
-  };
+  const reason = (asset: ExportIndexedAsset) => leftOutReason(asset, options);
   const errors = new Set<string>();
   const warnings: string[] = [];
   const required = new Set<string>();

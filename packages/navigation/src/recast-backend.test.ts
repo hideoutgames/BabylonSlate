@@ -245,7 +245,7 @@ describe("recast generate / import round-trip", () => {
       indices.push(base, base + 3, base + 2, base, base + 2, base + 1);
     }
     const nav = createNavigationBackend();
-    nav.importNavMesh(await generateNavMesh({ positions, indices, settings: { supportDynamicObstacles: true } }));
+    nav.importNavMesh(await generateNavMesh({ positions, indices, settings: { type: "dynamicObstacles" } }));
     try {
       for (let floor = 0; floor < 10; floor++) {
         expect(nav.closestPoint({ x: 0, y: (floor * 3 + 0.5) * M, z: 0 })?.y).toBeCloseTo(floor * 3 * M, -2);

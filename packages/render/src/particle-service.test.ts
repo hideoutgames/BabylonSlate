@@ -926,6 +926,34 @@ describe("ParticleService", () => {
     expect(leases.released).toBe(leases.acquired);
   });
 
+  it("draws a running system with the Material it has until another's Textures have loaded, which are black before", async () => {
+    const loads = new Map<string, () => void>();
+    const { service, leases, bound, assign, scene } = host({ ready: (guid) => guid === "mat" ? undefined : new Promise<void>((resolve) => { loads.set(guid, resolve); }) });
+    const source = (materialGuid: string) => library({ "fx-graph": graph(materialGuid) });
+    service.updateLibrary(source("mat"));
+    assign();
+    await vi.waitFor(() => expect(started(scene.particleSystems[0])).toBe(true));
+    const [system] = scene.particleSystems, drawn = () => [...new Set(bound)];
+    service.updateLibrary(source("mat-slow"));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([drawn(), leases.released, started(system)]).toEqual([["mat"], 0, true]);
+    // A third before the second is there: that one is never drawn, and the first stays until the third is.
+    service.updateLibrary(source("mat-third"));
+    loads.get("mat-slow")!();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([drawn(), leases.released]).toEqual([["mat"], 0]);
+    loads.get("mat-third")!();
+    await vi.waitFor(() => expect(leases.released).toBe(2));
+    expect([drawn(), scene.particleSystems]).toEqual([["mat", "mat-third"], [system]]);
+    // One that goes while its next Material loads gives back both.
+    service.updateLibrary(source("mat-late"));
+    service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "fx" });
+    loads.get("mat-late")!();
+    await vi.waitFor(() => expect(leases.released).toBe(leases.acquired));
+    expect(drawn()).toEqual(["mat", "mat-third"]);
+    service.dispose();
+  });
+
   it("keeps the drawn Material leased until the rebind that supersedes a pending one binds", async () => {
     const { scene, service, leases, bound, assign } = host();
     service.updateLibrary(library({ "fx-graph": graph("mat") }));

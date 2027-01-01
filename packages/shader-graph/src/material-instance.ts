@@ -8,7 +8,7 @@ import {
   type MaterialDocument,
   type MaterialPreviewSettings,
 } from "./document";
-import { isMaterialParameterNode, materialParameterName } from "./parameters";
+import { isMaterialParameterNode, materialParameterKind, materialParameterName } from "./parameters";
 
 /** Parent chains deeper than this are rejected as authoring mistakes. */
 export const MATERIAL_INSTANCE_MAX_DEPTH = 16;
@@ -139,7 +139,7 @@ export function resolveMaterialInstance(
 }
 
 function sameKind(node: { type: string }, value: MaterialInstanceOverride): boolean {
-  return node.type === `param.${value.kind}`;
+  return materialParameterKind(node.type) === value.kind;
 }
 
 /**

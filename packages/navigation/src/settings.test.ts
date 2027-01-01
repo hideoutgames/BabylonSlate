@@ -7,15 +7,15 @@ import {
   parseNavMeshActorSettings,
   parseNavMeshBlockerProperties,
   navMeshGenerateSettings,
-  navMeshRecastConfig,
 } from "./settings";
+import { navMeshRecastConfig } from "./recast-config";
 
 describe("nav mesh settings", () => {
   it("fills Recast defaults and host toggles", () => {
     expect(defaultNavMeshComponentProperties()).toMatchObject({
       ...DEFAULT_NAV_MESH_SETTINGS,
       tiled: false,
-      supportDynamicObstacles: false,
+      type: "static",
       autoBakeOnSave: false,
       bakeBoundsEnabled: false,
       bakeBoundsMin: { x: -50 * M, y: -10 * M, z: -50 * M },
@@ -35,12 +35,12 @@ describe("nav mesh settings", () => {
     const parsed = parseNavMeshActorSettings({
       cellSize: 0.4,
       tiled: true,
-      supportDynamicObstacles: true,
+      type: "dynamicObstacles",
     });
     expect(parsed.cellSize).toBe(0.4);
     expect(parsed.walkableRadius).toBe(DEFAULT_NAV_MESH_SETTINGS.walkableRadius);
     expect(parsed.tiled).toBe(true);
-    expect(parsed.supportDynamicObstacles).toBe(true);
+    expect(parsed.type).toBe("dynamicObstacles");
     expect(parsed.autoBakeOnSave).toBe(false);
   });
 
@@ -96,6 +96,11 @@ describe("nav mesh settings", () => {
     expect(parseNavMeshActorSettings({ plane: "xy" }).plane).toBe("xy");
     expect(navMeshGenerateSettings({ plane: "xy" }).plane).toBe("xy");
     for (const plane of [undefined, "2d", 1]) expect(parseNavMeshActorSettings({ plane }).plane).toBe("xz");
+  });
+
+  it("reads the Type, and Static when it is missing or unknown, and bakes with it", () => {
+    expect(navMeshGenerateSettings({ type: "dynamicObstacles" }).type).toBe("dynamicObstacles");
+    for (const type of [undefined, "baked", true]) expect(navMeshGenerateSettings({ type }).type).toBe("static");
   });
 
   it("parses bake bounds vectors when enabled", () => {

@@ -8,6 +8,8 @@ import {
   parseMaterialDomain,
   terminalNodeTypeFor,
 } from "./catalog";
+import { OUTPUT_ATTRIBUTES_PIN, takesMaterialAttributes } from "./material-attributes";
+import { setUseMaterialAttributes } from "./use-material-attributes";
 import type { MaterialValueType } from "./types";
 import { materialPinTypePropertyKey, storedMaterialPinType } from "./pin-type";
 
@@ -127,7 +129,9 @@ function asValueType(value: unknown): MaterialValueType {
   return value === "vec2" ||
     value === "vec3" ||
     value === "vec4" ||
-    value === "texture"
+    value === "texture" ||
+    value === "textureCube" ||
+    value === "attributes"
     ? value
     : "float";
 }
@@ -406,13 +410,17 @@ export function createDefaultMaterialDocument(
  * any other switch replaces the terminal with an unwired one. Switching to
  * Particle also wires Particle Color into the new Particle Output; switching
  * to User Interface keeps the wires into the old terminal's color and Opacity.
+ * Use Material Attributes is turned off first where the new output does not
+ * take them, so those wires are there to keep; `functions` are for that.
  */
 export function setMaterialDomain(
   doc: MaterialDocument,
   domain: MaterialDomain,
+  functions: Record<string, MaterialFunctionDocument> = {},
 ): MaterialDocument {
   if (doc.domain === domain) return doc;
   const terminalType = terminalNodeTypeFor(domain);
+  if (!takesMaterialAttributes(terminalType)) doc = setUseMaterialAttributes(doc, false, functions);
   const previousTerminal = terminalNodeTypeFor(doc.domain);
   const keepsTerminal = previousTerminal === terminalType;
   // Material Output and Decal Output share their pin ids: a switch between them retypes the output node, keeping the
@@ -459,7 +467,7 @@ export function setMaterialDomain(
         const targetPinId = edge.targetPinId === "baseColor" ? "color" : edge.targetPinId;
         return terminalPins.has(targetPinId) ? [{ ...edge, targetPinId }] : [];
       }
-      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) ? [edge] : [];
+      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) || edge.targetPinId === OUTPUT_ATTRIBUTES_PIN ? [edge] : [];
     }),
   });
   return domain === "particle" ? withParticleColorWired(switched) : switched;

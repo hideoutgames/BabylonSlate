@@ -36,10 +36,13 @@ export function DebugBehaviourTreeDialog({
   open,
   onOpenChange,
   trees,
+  classTitle = titleForBtClassId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   trees: readonly DebugBehaviourTree[];
+  /** What the tree's editor shows a custom task, decorator or service by. */
+  classTitle?: (classId: string) => string;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const key = (tree: DebugBehaviourTree) =>
@@ -70,10 +73,10 @@ export function DebugBehaviourTreeDialog({
     const map = new Map<string, string>();
     if (!open || !treeNodes) return map;
     for (const node of treeNodes) {
-      map.set(node.id, titleForBtClassId(node.classId || node.kind));
+      map.set(node.id, classTitle(node.classId || node.kind));
     }
     return map;
-  }, [open, treeNodes]);
+  }, [classTitle, open, treeNodes]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -161,7 +164,7 @@ export function DebugBehaviourTreeDialog({
                         node.decorators.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Decorator: {titleForBtClassId(item.classId)},{" "}
+                              Decorator: {classTitle(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}
@@ -172,7 +175,7 @@ export function DebugBehaviourTreeDialog({
                         node.services.map((item) => (
                           <p key={item.id} className="mt-1 text-muted-foreground">
                             <SelectableText>
-                              Service: {titleForBtClassId(item.classId)},{" "}
+                              Service: {classTitle(item.classId)},{" "}
                               {humanizePropertyLabel(
                                 tree.lastResults[item.id] ?? "idle",
                               )}

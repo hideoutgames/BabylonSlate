@@ -1,6 +1,7 @@
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeParticleEmitterPayload } from "@haptic/assets";
 import { createDefaultMaterialDocument } from "@haptic/shader-graph";
@@ -12,7 +13,7 @@ import { ParticleService, type ParticleMaterialOwner } from "./particle-service"
 import type { ResourceLease } from "./resource-cache";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => { while (cleanups.length) cleanups.pop()?.(); });
+afterEach(() => { while (cleanups.length) cleanups.pop()?.(); vi.restoreAllMocks(); });
 
 const emitter = { kind: "basic" as const, payload: normalizeParticleEmitterPayload({ render: { materialGuid: "graph" } }) };
 const system = (guid: string) => ({ emitterGuids: [guid], space: "world" as const, previewSkybox: true });
@@ -87,6 +88,31 @@ describe("scene and emitter material ownership", () => {
     expect(particleMaterials()).toEqual([material]);
     service.handleCommand({ type: "despawn", slotId: 3, actorGuid: "c" });
     expect(particleMaterials()).toEqual([]);
+  });
+
+  it("starts no effect before the Textures of its Material have loaded, whether the Scene begins with it or it is spawned later", async () => {
+    const host = createTestEngine();
+    const loads: (() => void)[] = [];
+    const texture = new Texture(null, host.scene);
+    const library = new MaterialLibrary({ acquireTexture: () => ({ key: "flame", resource: texture, ready: new Promise<void>((resolve) => { loads.push(resolve); }), release: () => {} }) });
+    const document = createDefaultMaterialDocument("Flame", "particle"), position = { x: 0, y: 0 };
+    document.nodes.push({ id: "read", type: "texture.sample", position, properties: { textureGuid: "flame" } });
+    document.edges = [...document.edges.filter(({ targetPinId }) => targetPinId !== "color"), { id: "shown", sourceNodeId: "read", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "color" }];
+    const service = new ParticleService({ scene: host.scene, gpuSupported: false,
+      acquireMaterial: (guid, owner) => acquireParticleMaterial(library, guid, document, owner) });
+    cleanups.push(() => { service.dispose(); library.dispose(); host.scene.dispose(); host.engine.dispose(); });
+    vi.spyOn(ParticleSystem.prototype, "isReady").mockReturnValue(true);
+    service.setLibrary({ emitters: new Map([["flash", emitter]]), systems: new Map([["flash", system("flash")]]) });
+    for (const [slot, actor] of ["first", "later"].entries()) {
+      service.handleCommand({ type: "assignParticle", slotId: slot + 1, actorGuid: actor, componentId: "particle", particleSystemGuid: "flash" });
+      // The graph is built long before.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const started = (host.scene.particleSystems[slot] as ParticleSystem).isStarted();
+      // The second finds the Material of the first, with its Textures.
+      expect(started).toBe(actor === "later");
+      for (const load of loads.splice(0)) load();
+      await vi.waitFor(() => expect((host.scene.particleSystems[slot] as ParticleSystem).isStarted()).toBe(true));
+    }
   });
 
   it.each(["at once", "while it prepares"] as const)("plays with the checkerboard when its Material turns out not to compile %s", async (found) => {

@@ -1,10 +1,11 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
+import { FlatNormalBlock } from "./flat-normal-block";
 import { SurfaceSceneColorBlock } from "./scene-color-block";
 import { QualityImageSourceBlock, QualityTextureBlock, TEXTURE_MIP_PINS, type TextureMips } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
-import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
+import { CubeTextureSampleBlock, CubeTextureSourceBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
@@ -83,7 +84,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, MATERIAL_COLOR_TEXTURE_PIN, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, MATERIAL_COLOR_TEXTURE_PIN, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings, type CustomGlslPin } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -107,7 +108,7 @@ export interface BlockRealization {
   fanIn?: Record<string, NodeMaterialConnectionPoint[]>;
   outputs: Record<string, NodeMaterialConnectionPoint>;
   /** What a texture's source draws from: one for each way it is read (`materialTextureReads`), in that order. */
-  textureSources?: (QualityImageSourceBlock | CubeTextureSampleBlock)[];
+  textureSources?: (QualityImageSourceBlock | CubeTextureSourceBlock)[];
 }
 
 /** The blocks a texture's source draws from, and its texture outputs at `pin` (`MaterialOperation.colorTexture`). */
@@ -125,7 +126,7 @@ export function textureSourceBlocks(operation: MaterialOperation, name: string, 
  */
 export interface MaterialPlumbing {
   logicalSceneBuffers?: boolean;
-  /** The scene's fog takes the finished surface toward the fog's color, and not toward white as a Multiply one. */
+  /** The scene's fog takes the finished surface toward the fog's color (`fogTarget`). */
   fogsTowardFog?: boolean;
   particlePreview?: boolean;
   localNormal?: NodeMaterialConnectionPoint;
@@ -1579,9 +1580,18 @@ ADAPTERS["texture.sample"] = textureSampleAdapter("automatic");
 ADAPTERS["texture.sampleLod"] = textureSampleAdapter("level");
 ADAPTERS["texture.sampleBias"] = textureSampleAdapter("bias");
 ADAPTERS["texture.sampleDerivatives"] = textureSampleAdapter("derivatives");
-ADAPTERS["texture.sampleCube"] = ({ name, vertex }) => {
+ADAPTERS["texture.sampleCube"] = ({ name, operation, vertex }) => {
   const block = new CubeTextureSampleBlock(name, vertex === true);
-  return { blocks: [block], inputs: { direction: block.direction, lod: block.lod }, outputs: Object.fromEntries(block.outputs.map((output) => [output.name, output])), textureSources: [block] };
+  const outputs: Record<string, NodeMaterialConnectionPoint> = Object.fromEntries(block.outputs.map((output) => [output.name, output]));
+  const blocks: NodeMaterialBlock[] = [block], textureSources: CubeTextureSourceBlock[] = [];
+  if (!operation.inputs.texture) {
+    const picked = new CubeTextureSourceBlock(`${name}_texture`);
+    picked.source.connectTo(block.source);
+    outputs.textureOut = picked.source;
+    blocks.push(picked);
+    textureSources.push(picked);
+  }
+  return { blocks, inputs: { texture: block.source, direction: block.direction, lod: block.lod }, outputs, textureSources };
 };
 
 /** World-space geometry comes from the compiler's transform chain. */
@@ -1648,7 +1658,14 @@ for (const [type, pin, output] of [["input.vertexPosition", "position", "localPo
 }
 
 /** The surface's world normal at unit length, whatever the mesh's scale and wherever it is read. */
-ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
+ADAPTERS["input.worldNormal"] = ({ name, operation, plumbing, vertex }) => {
+  // Default Normals: Flat, where a blend of Material Attributes reads a surface that sets no Normal. A vertex has no face.
+  if (operation.properties.flat && !vertex && plumbing.worldPosition && plumbing.worldNormal) {
+    const flat = new FlatNormalBlock(name);
+    plumbing.worldPosition.connectTo(flat.worldPosition);
+    plumbing.worldNormal.connectTo(flat.modelNormal);
+    return { blocks: [flat], inputs: {}, outputs: { normal: flat.output } };
+  }
   const unit = new NormalizeBlock(name);
   if (plumbing.worldNormal) {
     plumbing.worldNormal.connectTo(unit.input);
@@ -1851,7 +1868,7 @@ ADAPTERS["custom.glsl"] = ({ name, operation }) => {
   const helper = `${functionName}_body`;
   const block = new CustomBlock(name);
   const blockType = { float: "Float", vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", texture: "sampler2D" };
-  const glslType = (type: MaterialValueType) => type === "texture" ? "sampler2D" : type;
+  const glslType = (type: CustomGlslPin["type"]) => type === "texture" ? "sampler2D" : type;
   const parameters = [...pins.inputs.map((pin) => `${glslType(pin.type)} ${pin.name}`), ...additional.map((pin) => `out ${pin.type} ${pin.name}`)];
   const wrapperParameters = [...pins.inputs.map((pin, i) => `${glslType(pin.type)} input${i}`), ...pins.outputs.map((pin, i) => `out ${pin.type} output${i}`)];
   block.options = {

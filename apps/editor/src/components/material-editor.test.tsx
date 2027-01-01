@@ -647,9 +647,38 @@ describe("Material details panel", () => {
     expect(lastCommit()).toMatchObject({ nodes: expect.arrayContaining([expect.objectContaining({ id: "sample", properties: expect.objectContaining({ textureGuid: "rtt-1" }) })]) });
   });
 
-  it("offers cubes alone on a Cube Texture Sample, and says what is wrong with a picture on one", async () => {
+  it.each([["surface", true], ["landscape", true], ["decal", true], ["ui", false], ["postProcess", false]] as const)("offers Use Material Attributes on a %s Material: %s", (domain, offered) => {
+    harness.content = createDefaultMaterialDocument("Rock", domain) as unknown as Record<string, unknown>;
+    render(<MaterialDetailsPanel {...panelProps} />);
+    const row = screen.queryByTestId("property-useMaterialAttributes");
+    expect(row !== null).toBe(offered);
+    if (!row) return;
+    fireEvent.click(row);
+    const { nodes, edges } = lastCommit(), made = nodes.find(({ type }) => type === "attributes.make")!;
+    expect(edges.filter(({ targetNodeId }) => targetNodeId === "output")).toMatchObject([{ sourceNodeId: made.id, targetPinId: "attributes" }]);
+    expect(edges.some(({ targetNodeId, targetPinId }) => targetNodeId === made.id && targetPinId === "baseColor")).toBe(true);
+  });
+
+  it("sets how a Blend Material Attributes blends the pixels' channels and the vertices'", async () => {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push({ id: "blend", type: "attributes.blend", position: { x: 0, y: 0 }, properties: {} });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "blend";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    for (const property of ["pixelBlend", "vertexBlend"]) {
+      const field = screen.getByTestId(`property-${property}`);
+      expect(field.textContent).toContain("Blend");
+      fireEvent.click(field);
+      const option = await screen.findByRole("option", { name: "Use B" });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+      expect(lastCommit().nodes.find((node) => node.id === "blend")!.properties[property]).toBe("useB");
+    }
+  });
+
+  it.each(["texture.sampleCube", "param.textureCube"])("offers cubes alone on a %s, and says what is wrong with a picture on one", async (type) => {
     const doc = createDefaultMaterialDocument("Rock"), position = { x: 0, y: 0 };
-    doc.nodes.push({ id: "cube", type: "texture.sampleCube", position, properties: { textureGuid: "tex-1", "default:direction": [0, 1, 0] } });
+    doc.nodes.push({ id: "cube", type, position, properties: { name: "Sky", textureGuid: "tex-1", "default:direction": [0, 1, 0] } });
     harness.content = doc as unknown as Record<string, unknown>;
     harness.selectedNodeId = "cube";
     render(<MaterialDetailsPanel {...panelProps} />);
@@ -1035,13 +1064,18 @@ describe("Material function interface", () => {
     expect(screen.getByTestId("material-function-outputs")).toBeTruthy();
   });
 
-  it.each([["input", true], ["output", false]] as const)("lists Texture among the types of a new %s: %s", (list, offered) => {
+  it.each([["input", true], ["output", false]] as const)("lists Texture and Cube Texture among the types of a new %s: %s", (list, offered) => {
     harness.kind = "material-function";
     harness.content = createDefaultMaterialFunctionDocument("Tint") as unknown as Record<string, unknown>;
     render(<MaterialFunctionInterfacePanel {...panelProps} />);
     fireEvent.click(screen.getByTestId(`material-function-${list}-add`));
     expect(screen.getByRole("menuitem", { name: "Vector3" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Texture" }) !== null).toBe(offered);
+    for (const name of ["Texture", "Cube Texture"]) expect(screen.queryByRole("menuitem", { name }) !== null).toBe(offered);
+    // A function takes a surface and returns one.
+    expect(screen.getByRole("menuitem", { name: "Material Attributes" })).toBeTruthy();
+    if (!offered) return;
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cube Texture" }));
+    expect((harness.applyAssetDocumentChange.mock.lastCall![1] as { inputs: unknown[] }).inputs.at(-1)).toMatchObject({ type: "textureCube" });
   });
 
   it("refuses an input or output name another one in its list has", () => {

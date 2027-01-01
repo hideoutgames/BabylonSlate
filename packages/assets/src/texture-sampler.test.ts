@@ -11,6 +11,13 @@ describe("a Texture's sampler settings", () => {
     }
   });
 
+  it("turns the green round on a Normal alone: another Usage keeps the setting and is read as it is", () => {
+    expect(textureSampler({ usage: "normal", flipGreenChannel: true })).toEqual({ flipGreenChannel: true });
+    for (const payload of [{ usage: "normal" }, { usage: "normal", flipGreenChannel: false }, { usage: "albedo", flipGreenChannel: true }]) expect(textureSampler(payload)).toBeNull();
+    // A game's manifest has the settings alone.
+    expect(textureSampler({ flipGreenChannel: true })).toEqual({ flipGreenChannel: true });
+  });
+
   it("lists the Textures that have any, and no other asset", () => {
     const asset = (guid: string, type: string, payload: Record<string, unknown>) => ({ header: { guid, type, payload } });
     expect([...textureSamplers([
