@@ -405,6 +405,8 @@ export class SaveGameWorld {
 
   private captureActor(entry: TrackedActor, realizing = false): SavedActor {
     const { actor, id, spawned, selection: selected } = entry;
+    // A capture that failed on a later part of a value leaves behind what it had left out of that.
+    this.leftOut = null;
     const saved: SavedActor = { id, classId: actor.classId, spawned, destroyed: actor.destroyed, variables: {}, components: {} };
     const assetGuid = this.host.classAssetGuid(actor.classId);
     if (assetGuid) saved.classAssetGuid = assetGuid;

@@ -1074,6 +1074,19 @@ describe("runtime Save Game", () => {
       } finally { runtime.stop(); }
     });
 
+    it("warns of nothing for a variable it saves whole after a save that failed beside an actor it leaves out", async () => {
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const { runtime, service, reports } = await level([createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-seen"] }) })], [beginning("Enemy", ""), turret]);
+      try {
+        const actor = runtime.getWorld().findActor("turret")!;
+        actor.setVariable("seen", [runtime.spawnScriptedActor({ classId: "Enemy" }), Number.NaN]);
+        expect(await service.saveGame()).toMatchObject({ ok: false });
+        actor.setVariable("seen", [actor]);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(reports().filter((line) => line.startsWith("warning: The save holds"))).toEqual([]);
+      } finally { runtime.stop(); }
+    });
+
     it("saves a child of a spawned actor without a Save Game component where it stands, without a parent", async () => {
       const storage = new MemoryStorage();
       const scripts = [beginning("Player", ""), beginning("Saver", `const player = ctx.spawnActor("Player"); ctx.attachActor(ctx.getAllActorsOfClass("Sword")[0], player);`)];
