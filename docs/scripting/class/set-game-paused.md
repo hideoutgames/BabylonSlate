@@ -32,4 +32,5 @@ Pauses or resumes the game.
 - A mouse [locked to the view](../../input/index.md#mouse-lock) stays locked, so what ticks on pause can still look around. Show the menu's cursor with [**Show Cursor**](show-cursor.md), which lets the mouse go.
 - Taps, clicks and other UI events still reach every actor, so a pause menu button can resume the game.
 - [**Get Game Time in Seconds**](get-game-time-in-seconds.md) stops while the game is paused. [**Get Real Time in Seconds**](get-real-time-in-seconds.md) keeps counting.
+- [**Change Scene**](change-scene.md) ends the pause: the new Scene runs. While its files load, the current Scene stays paused. A level that [streams in or out](../../scenes/streaming.md) leaves the pause as it is.
 - This is separate from the editor's **Pause** button, which stops everything.
