@@ -98,6 +98,8 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   preview?: boolean;
   defaultProfile?: string;
   defaultSlot?: string;
+  /** A save was written, before the next one begins. */
+  onSaved?: () => void;
   /** A Save Game failed. Its caller hears of it from the result, unless the game that asked has ended. */
   onSaveFailed?: (error: SaveGameFailure) => void;
   /** Run capture/apply while simulation is suspended at its next boundary. */

@@ -157,7 +157,10 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
         const state = cloneSaveGameValue(await this.options.captureState?.(data) ?? null);
         return { fields: Object.fromEntries(this.definition.fields.map((field) => [field.id, (data as Record<string, SaveGameValue>)[field.name]!])), state };
       });
-      return this.commit(address, captured, existing);
+      const info = await this.commit(address, captured, existing);
+      // A failed notice must not report a written save as failed.
+      try { this.options.onSaved?.(); } catch { /* Reporting is the host's. */ }
+      return info;
     });
     if (!result.ok) this.options.onSaveFailed?.(result.error);
     return result;

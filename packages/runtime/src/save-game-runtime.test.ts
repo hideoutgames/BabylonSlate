@@ -1102,7 +1102,7 @@ describe("runtime Save Game", () => {
 
     const bossField: SaveGameDefinition = { ...definition, fields: [...definition.fields, { id: "boss", name: "Boss", type: "actor", defaultValue: null }] };
 
-    it("saves an Actor Reference field as empty whose actor lost its Save Game component since, and warns once", async () => {
+    it("saves an Actor Reference field as empty whose actor lost its Save Game component since, and warns once, when it is written", async () => {
       const storage = new MemoryStorage();
       const scripts = [{ ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `globalThis.__guard = ctx.spawnActor("Guard"); ctx.setSaveField("boss", globalThis.__guard, "actor", "single");`),
         { ...beginning("Saver", ""), assetGuid: "lose-asset", entryPoints: [{ name: "lose", event: "lose", isAsync: false }], source: `export function lose(ctx) { ctx.removeComponent(globalThis.__guard.components.find((entry) => entry.classId === "SaveGameComponent")); }` }];
@@ -1110,6 +1110,12 @@ describe("runtime Save Game", () => {
       try {
         expect(first.service.getSaveData().Boss).toMatch(/^spawn:/);
         first.runtime.invokeScriptEvent("Saver", "lose", first.runtime.getWorld().findActor("saver")!, {});
+        // A save that fails warns of nothing it would have left out.
+        const write = storage.write.bind(storage);
+        storage.write = async () => { throw new Error("The disk is full."); };
+        expect(await first.service.saveGame()).toMatchObject({ ok: false });
+        expect(first.reports()).toEqual([]);
+        storage.write = write;
         for (let save = 0; save < 2; save++) expect(await first.service.saveGame()).toMatchObject({ ok: true });
         expect(first.reports()).toEqual(["warning: The save holds the field Boss as empty. A save cannot name this Guard, so no load finds it again: it was spawned during play and has no Save Game component."]);
       } finally { first.runtime.stop(); }

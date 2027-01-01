@@ -169,6 +169,8 @@ export class SaveGameWorld {
   /** What the last capture left out, by actor and variable, and what saves have reported of it. */
   private readonly omissions = new Map<string, string>();
   private readonly reportedOmissions = new Set<string>();
+  /** What the save under way leaves out, reported once it is written (`reportLeftOut`): a failed save says nothing. */
+  private unreported = new Map<string, string>();
   /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
   private final: { capture(): SaveGameValue; actors: ReadonlyMap<string, string | null> } | null = null;
 
@@ -211,7 +213,7 @@ export class SaveGameWorld {
       const state = this.captureWorld(), omissions = new Map(this.omissions);
       actors = this.liveIdentities();
       capture = () => {
-        this.reportOmissions(omissions);
+        this.keepForReport(omissions);
         return state;
       };
     } catch (error) {
@@ -246,12 +248,14 @@ export class SaveGameWorld {
    */
   clearGoneReferences(data: object, definition: SaveGameDefinition): void {
     const live = this.final ? this.final.actors : this.liveIdentities(), omissions = new Map<string, string>();
+    // A save begins; one before it that failed has nothing to report.
+    this.unreported = new Map();
     this.clearDataReferences(data, definition, (id, field) => {
       const unnamed = typeof id === "string" ? live.get(id) : undefined;
       if (unnamed) omissions.set(`\0${field}`, `The save holds the field ${field} as empty. ${unnamed}`);
       return unnamed === null;
     });
-    this.reportOmissions(omissions);
+    this.keepForReport(omissions);
   }
 
   /** The identities of the live actors, each with why a save cannot name it, or null. */
@@ -471,11 +475,18 @@ export class SaveGameWorld {
   capture(): SaveGameValue {
     if (this.final) return this.final.capture();
     const state = this.captureWorld();
-    this.reportOmissions(this.omissions);
+    this.keepForReport(this.omissions);
     return state;
   }
 
-  private reportOmissions(omissions: ReadonlyMap<string, string>): void {
+  private keepForReport(omissions: ReadonlyMap<string, string>): void {
+    for (const [key, message] of omissions) this.unreported.set(key, message);
+  }
+
+  /** The save is written: what it left out is reported, once for each. */
+  reportLeftOut(): void {
+    const omissions = this.unreported;
+    this.unreported = new Map();
     for (const [key, message] of omissions) {
       if (this.reportedOmissions.has(key)) continue;
       this.reportedOmissions.add(key);
