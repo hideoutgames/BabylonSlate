@@ -4,7 +4,7 @@ import { engineFrameMarkers, type FrameMarker } from "./gpu-busy-probe";
 /** How many rendered frames may be queued on the GPU at once (`framesinflight`); "off" renders every admitted frame. */
 type FramesInFlight = "off" | 2 | 3;
 
-const DEFAULT_FRAMES_IN_FLIGHT: FramesInFlight = 2;
+export const DEFAULT_FRAMES_IN_FLIGHT: FramesInFlight = 2;
 
 export interface FrameBackpressureStats {
   mode: FramesInFlight;

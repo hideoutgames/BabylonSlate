@@ -11,7 +11,7 @@ const floor = (y: number, minX: number, maxX: number, minZ: number, maxZ: number
 const live: NavigationBackend[] = [];
 async function bakeWith(parts: readonly NavBakeMeshPart[], settings: NavMeshGenerateSettings): Promise<NavigationBackend> {
   const nav = createNavigationBackend();
-  nav.importNavMesh(await generateNavMesh({ ...mergeNavBakeMeshes(parts), settings: { supportDynamicObstacles: true, ...settings } }));
+  nav.importNavMesh(await generateNavMesh({ ...mergeNavBakeMeshes(parts), settings: { type: "dynamicObstacles", ...settings } }));
   live.push(nav);
   return nav;
 }
@@ -189,7 +189,7 @@ describe("dynamic obstacles over many tiles", () => {
 
   it("says why a mesh takes no obstacle: a bake without them, or more ground at one height than Detour keeps", async () => {
     const reasons: NavObstacleRefusal[] = [];
-    const solo = await bakeWith([floor(0, -500, 500, -500, 500)], { supportDynamicObstacles: false });
+    const solo = await bakeWith([floor(0, -500, 500, -500, 500)], { type: "static" });
     expect(solo.addObstacle(...args(box(0, 0, 200, 200)), (reason) => { reasons.push(reason); })).toBe("");
     // Nine ramps in one tile, 60 apart: each climbs past all others, and an agent of 15 walks between them.
     const ramps = Array.from({ length: 9 }, (_, index): NavBakeMeshPart => ({

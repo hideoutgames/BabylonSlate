@@ -11,6 +11,7 @@ const FEATURE_NAMES = {
   ambientOcclusion: "Ambient Occlusion",
   outlines: "Outlines",
   waterSceneCopy: "Water Refraction and Screen-Space Water Reflections",
+  sceneColor: "Scene Color in Surface Materials",
   sceneDepth: "Scene Depth and Depth Fade in Surface Materials",
   pixelArt: "Pixel Art",
 } as const;

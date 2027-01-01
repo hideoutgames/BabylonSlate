@@ -7,13 +7,17 @@ export type BeforeDocumentTransition = (transition: DocumentTransition) => boole
 
 /** Parent document ownership stays headless; mounted session owners register holds. */
 export class DocumentTransitionGate {
-  private readonly handlers = new Set<BeforeDocumentTransition>();
-  register(handler: BeforeDocumentTransition): () => void {
-    this.handlers.add(handler);
+  private readonly handlers = new Map<BeforeDocumentTransition, ((transition: DocumentTransition) => boolean) | undefined>();
+  /** `ends`: whether the handler would end its session for a transition, asked without running it. */
+  register(handler: BeforeDocumentTransition, ends?: (transition: DocumentTransition) => boolean): () => void {
+    this.handlers.set(handler, ends);
     return () => { this.handlers.delete(handler); };
   }
+  endsSession(transition: DocumentTransition): boolean {
+    return [...this.handlers.values()].some((ends) => ends?.(transition) === true);
+  }
   check(transition: DocumentTransition): boolean | Promise<boolean> {
-    const handlers = [...this.handlers];
+    const handlers = [...this.handlers.keys()];
     const next = (index: number): boolean | Promise<boolean> => {
       for (let cursor = index; cursor < handlers.length; cursor++) {
         const result = handlers[cursor]!(transition);

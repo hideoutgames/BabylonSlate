@@ -6,7 +6,7 @@ import {
   IMPORT_IMAGE_MAX_PIXELS,
   importLimitError,
 } from "../import-limits";
-import { shouldCompressTexture } from "../texture-compression";
+import { shouldCompressTexture, type TextureUsage } from "../texture-compression";
 import { nameWords, textureMapName, type TextureMap } from "../texture-map-name";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
@@ -24,7 +24,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const PIXEL_ART_WORDS = new Set(["pixel", "pixels", "pixelart", "sprite", "sprites", "spritesheet", "tileset", "tilesets"]);
 const UI_WORDS = new Set(["ui", "gui", "hud", "button", "buttons"]);
 /** The Usage of each map of a surface; one of colors names none of its own. */
-const MAP_USAGE: Partial<Record<TextureMap, string>> = { normal: "normal", roughness: "mask", metallic: "mask", ao: "mask" };
+const MAP_USAGE: Partial<Record<TextureMap, TextureUsage>> = { normal: "normal", roughness: "orm", metallic: "orm", ao: "orm" };
 
 /**
  * Usage from whole words of the name, so `abnormal` or `buttonhole` stay Albedo: those of Pixel Art, Color Grading and
@@ -38,8 +38,12 @@ function usageFromFileName(fileName: string, fallback: "albedo" | "pixelArt"): s
   if (words.includes("lut") || words.includes("colorgrading") || joined.includes(" color grading ")) return "colorGrading";
   if (words.some((word) => UI_WORDS.has(word))) return "ui";
   const map = textureMapName(baseName(fileName))?.map;
+  if (map === "orm") return "orm";
   return (map && MAP_USAGE[map]) ?? fallback;
 }
+
+/** Said of a normal map marked `dx`. */
+const GREEN_DOWN_NOTICE = "Imported as a DirectX normal map (dx), whose green points down. Flip Green Channel is on in this Texture, so its bumps look right.";
 
 const startsWith = (bytes: Uint8Array, signature: readonly number[], at = 0) =>
   bytes.length >= at + signature.length && signature.every((byte, index) => bytes[at + index] === byte);
@@ -96,6 +100,8 @@ export async function importImage(
   if (shouldCompressTexture(usage)) {
     payload.compressionState = "pending";
   }
+  const greenDown = usage === "normal" && textureMapName(baseName(options.fileName))?.greenDown === true;
+  if (greenDown) payload.flipGreenChannel = true;
 
   return [
     {
@@ -107,6 +113,7 @@ export async function importImage(
       parentClass: null,
       payload,
       chunks: [{ id: "pixels", kind: "pixels", mime, data: bytes }],
+      ...(greenDown ? { notices: [{ message: GREEN_DOWN_NOTICE }] } : {}),
     },
   ];
 }

@@ -102,6 +102,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     noteAssetsCreated,
     setBusy,
     setOperationError,
+    setCreateNotice,
     folderAssetCount,
     runCopySteps,
     startRename: startGridRename,
@@ -157,6 +158,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       noteAssetsCreated,
       setBusy,
       setOperationError,
+      setCreateNotice,
       folderAssetCount,
       runCopySteps,
       startRename,
@@ -200,6 +202,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       setImportProgress,
       setBusy,
       setOperationError,
+      setCreateNotice,
       startRename,
       setRetargetPickerOpen,
       setAssignSkeletonPickerOpen,
@@ -343,6 +346,11 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       return places.map((path) => contentBrowserFolderOps(path, browserRoots)).find((root) => root.readOnly)?.pathPrefix ?? null;
     },
     [assetRegistry, browserRoots],
+  );
+  /** Whether the selection holds something of a read-only root: Delete in the toolbar is off for it as in the menu. */
+  const selectionReadOnly = useMemo(
+    () => readOnlyRootOf([...selectedGuids], [...selectedFolderPaths]) !== null,
+    [readOnlyRootOf, selectedFolderPaths, selectedGuids],
   );
 
   const docs = useDocumentation();
@@ -504,5 +512,6 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     openFolderMenu,
     openTreeRowMenu,
     runSelectionAction,
+    selectionReadOnly,
   };
 }

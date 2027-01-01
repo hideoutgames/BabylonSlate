@@ -26,11 +26,13 @@ import {
 } from "@haptic/behaviour-tree";
 import type { IndexedAsset } from "@haptic/assets";
 import { CODE_ASSET_TYPE, documentId, isClassAssetType } from "@haptic/core";
-import { walkAncestry } from "@haptic/editor-kit";
+import { classListLabels, walkAncestry } from "@haptic/editor-kit";
 import type { PaletteNode } from "@haptic/graph-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { asTree } from "../lib/behaviour-tree-graph-commit";
-import { classIdFromClassAsset, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classIdFromClassAsset, classParentLookup } from "../lib/class-asset-lookup";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import {
   useDocumentActions,
   useOpenDocument,
@@ -75,6 +77,8 @@ export interface BehaviourTreeDocumentContextValue {
   paletteNodes: PaletteNode[];
   decoratorCatalog: BtCatalogEntry[];
   serviceCatalog: BtCatalogEntry[];
+  /** What the tree shows a node, decorator or service by: its Class's name. */
+  classTitle: (classId: string) => string;
   assets: BehaviourTreeAssetSummary[];
   assetsByGuid: ReadonlyMap<string, BehaviourTreeAssetSummary>;
   parentOf: (id: string) => string | null;
@@ -125,7 +129,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
   const treeGuid = treeAsset?.guid;
   const treeName = treeAsset?.name ?? doc.name;
   // Registry headers mutate without replacing the registry; the epoch tracks them.
-  const { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog } = useMemo(() => {
+  const { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog, classTitles } = useMemo(() => {
     void registryEpoch;
     const list = assetRegistry?.list() ?? [];
     const assetsByGuid = new Map<string, BehaviourTreeAssetSummary>();
@@ -146,50 +150,45 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       return summary;
     });
     const parentOf = classParentLookup(list);
-    const customEntries = (
-      kind: "BTTask" | "BTDecorator" | "BTService",
-    ) =>
-      assets.filter((asset) => {
-        if (!isClassAssetType(asset.type)) return false;
-        const chain = walkAncestry(asset.parentClass ?? asset.name, parentOf);
-        return chain.includes(kind) || asset.parentClass === kind || asset.name === kind;
+    const titles = new Map<string, string>();
+    /** The project's Classes based on `kind`, by class id, each titled by its name, with its folder where two share it. */
+    const customEntries = (kind: "BTTask" | "BTDecorator" | "BTService") => {
+      const classes = list.filter((asset) => isClassAssetType(asset.header.type) && walkAncestry(classIdFromClassAsset(asset), parentOf).includes(kind));
+      const names = classes.map((asset) => titleForBtClassId(asset.header.name));
+      const labels = classListLabels(classes.map((asset, index) => ({ name: names[index]!, path: folderPathLabel(asset.path) })));
+      return classes.map((asset, index) => {
+        const classId = classIdFromClassAsset(asset);
+        titles.set(classId, names[index]!);
+        return { classId, title: labels[index]! };
       });
+    };
     const paletteNodes: PaletteNode[] = [
       ...catalogPalette(BT_COMPOSITE_CATALOG),
       ...catalogPalette(BT_TASK_CATALOG),
-      ...customEntries("BTTask").map((asset) => ({
-        id: asset.name,
-        title: titleForBtClassId(asset.name),
+      ...customEntries("BTTask").map(({ classId, title }) => ({
+        id: classId,
+        title,
         category: "Tasks",
         nodeType: BT_NODE_TYPE,
         pins: pinsForBtKind("task"),
-        defaultData: {
-          title: titleForBtClassId(asset.name),
-          classId: asset.name,
-          kind: "task" as const,
-        },
+        defaultData: { title: titles.get(classId)!, classId, kind: "task" as const },
       })),
     ];
     const decoratorCatalog: BtCatalogEntry[] = [
       ...BT_DECORATOR_CATALOG,
-      ...customEntries("BTDecorator").map((asset) => ({
-        classId: asset.name,
-        title: titleForBtClassId(asset.name),
-        category: "Decorators" as const,
-        kind: "decorator" as const,
-      })),
+      ...customEntries("BTDecorator").map((entry) => ({ ...entry, category: "Decorators" as const, kind: "decorator" as const })),
     ];
     const serviceCatalog: BtCatalogEntry[] = [
       ...BT_SERVICE_CATALOG,
-      ...customEntries("BTService").map((asset) => ({
-        classId: asset.name,
-        title: titleForBtClassId(asset.name),
-        category: "Services" as const,
-        kind: "service" as const,
-      })),
+      ...customEntries("BTService").map((entry) => ({ ...entry, category: "Services" as const, kind: "service" as const })),
     ];
-    return { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog };
+    return { assets, assetsByGuid, parentOf, paletteNodes, decoratorCatalog, serviceCatalog, classTitles: JSON.stringify([...titles]) };
   }, [assetRegistry, registryEpoch]);
+  // Made anew only as a Class is added, renamed or removed: the canvas reads the tree again with it, and the registry changes with every save.
+  const classTitle = useMemo(() => {
+    const titles = new Map(JSON.parse(classTitles) as Array<[classId: string, title: string]>);
+    return (classId: string) => titles.get(classId) ?? titleForBtClassId(classId);
+  }, [classTitles]);
   const blackboardAsset = useMemo(() => {
     void registryEpoch;
     return doc.blackboardGuid ? assetRegistry?.getByGuid(doc.blackboardGuid) : undefined;
@@ -244,9 +243,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
   );
   // A new object per render would re-render every node through the graph context.
   const diagnostics = useShownGraphRows(workspaceDocumentId, documentPath);
-  const hasClass = useMemo(() => {
+  const classes = useMemo(() => {
     void registryEpoch;
-    return assetRegistry ? knownClassLookup(assetRegistry.list()) : undefined;
+    return assetRegistry ? behaviourTreeClasses(assetRegistry.list()) : undefined;
   }, [assetRegistry, registryEpoch]);
   const found = useMemo(
     () =>
@@ -256,9 +255,9 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
         graphId: workspaceDocumentId,
         blackboardKeys: blackboardKeys.length > 0 ? blackboardKeys : undefined,
         blackboardKeyEntries: blackboardDocument?.keys,
-        hasClass,
+        classes,
       }),
-    [blackboardDocument, blackboardKeys, doc, documentPath, hasClass, workspaceDocumentId],
+    [blackboardDocument, blackboardKeys, classes, doc, documentPath, workspaceDocumentId],
   );
   const openClass = useCallback(
     (classId: string) => {
@@ -285,6 +284,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       paletteNodes,
       decoratorCatalog,
       serviceCatalog,
+      classTitle,
       assets,
       assetsByGuid,
       parentOf,
@@ -309,6 +309,7 @@ function useBehaviourTreeDocumentState(): BehaviourTreeDocumentContextValue {
       blackboardLoading,
       blackboardKeyEntries,
       blackboardKeys,
+      classTitle,
       commit,
       decoratorCatalog,
       diagnostics,

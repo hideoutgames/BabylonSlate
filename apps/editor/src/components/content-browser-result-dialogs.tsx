@@ -17,6 +17,9 @@ interface ContentBrowserResultDialogsProps {
   importErrors: string[] | null;
   setImportErrors: (errors: string[] | null) => void;
   importedFileCount: number;
+  /** What to know of the assets a Create made; the tab of what it made may hide the Content Browser already. */
+  createNotice: string | null;
+  setCreateNotice: (notice: string | null) => void;
   openError: string | null;
   setOpenError: (error: string | null) => void;
 }
@@ -28,6 +31,8 @@ export function ContentBrowserResultDialogs({
   importErrors,
   setImportErrors,
   importedFileCount,
+  createNotice,
+  setCreateNotice,
   openError,
   setOpenError,
 }: ContentBrowserResultDialogsProps) {
@@ -51,8 +56,17 @@ export function ContentBrowserResultDialogs({
         descriptionTestId="import-result-summary"
         description={<>
           {importedFileCount > 0 ? `${importedFileCount} file${importedFileCount === 1 ? "" : "s"} imported successfully. ` : ""}
-          {importErrors?.length} {importErrors?.length === 1 ? "issue needs" : "issues need"} attention. Successfully imported assets remain in the project.
+          {importErrors?.length} {importErrors?.length === 1 ? "issue needs" : "issues need"} attention.
+          {importedFileCount > 0 ? " Successfully imported assets remain in the project." : ""}
         </>}
+      />
+      <ErrorListDialog
+        errors={createNotice === null ? null : [createNotice]}
+        onClose={() => setCreateNotice(null)}
+        testId="content-browser-create-notice"
+        dismissTestId="content-browser-create-notice-dismiss"
+        title="Check the New Material"
+        description="The Material was created, but it does not look right yet."
       />
       <DocumentOpenErrorDialog
         error={openError}

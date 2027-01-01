@@ -5,6 +5,7 @@ import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { setMeshRenderingGroup } from "./instance-pool";
 import { sortPooledLeaf } from "./pooled-visuals";
+import { drawAmongCutouts } from "./sorted-cutouts";
 import { tilemapLayerMeshes } from "./tilemap-chunk-parent";
 import { batchedSpriteOf, compareMeshDrawIdentity, markSceneSortingChanged } from "./sprite-batch-handle";
 import { SCENE_LAYER_3D_COMPONENT_CLASS_IDS, SCENE_LAYER_EXCLUSIVE_COMPONENT_CLASS_IDS, sortingLayerSortKey } from "@haptic/core";
@@ -114,6 +115,7 @@ export function applyComponentSorting(
       sortingGroupId: groupId,
       sortingLayerKey,
     };
+    drawAmongCutouts(mesh);
     // World sprite batches keep the cutout order of the meshes drawn among them (`world-sprite-batcher.ts`).
     if (before.alphaIndex !== mesh.alphaIndex || before.group !== mesh.renderingGroupId || before.id !== groupId || before.key !== sortingLayerKey) {
       markSceneSortingChanged(mesh.getScene());

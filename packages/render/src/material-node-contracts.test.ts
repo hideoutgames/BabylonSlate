@@ -266,13 +266,13 @@ describe("material node contracts", () => {
     expect(block.colorSteps[1]!.color.r).toBeCloseTo(1, 6);
     expect(block.colorSteps[1]!.color.g).toBe(0);
   });
-  it.each(["noise.perlin", "noise.worley"])("feeds an unwired %s the mesh UV, so it shows a pattern instead of one flat value", async (type) => {
+  it.each([["noise.perlin", "out", "seed"], ["noise.worley", "f1", "seed"], ["noise.levels", "out", "position"], ["noise.vector", "xyz", "position"]])("feeds an unwired %s the mesh UV, so it shows a pattern instead of one flat value", async (type, output, pin) => {
     const doc = createDefaultMaterialDocument();
     node(doc, "noise", type);
-    wire(doc, "noise", type === "noise.perlin" ? "out" : "f1", "output", "emissive");
+    wire(doc, "noise", output, "output", "emissive");
     const result = await compile(doc);
     const noise = result.material.getBlockByName(nodeBlockName(doc, "noise"))!;
-    const seed = noise.getInputByName("seed")!.connectedPoint!.ownerBlock as VectorMergerBlock;
+    const seed = noise.getInputByName(pin)!.connectedPoint!.ownerBlock as VectorMergerBlock;
     expect(seed).toBeInstanceOf(VectorMergerBlock);
     // The compiler wired its UV into the pair of channels the noise reads.
     expect(seed.xyIn.isConnected).toBe(true);
@@ -693,7 +693,9 @@ describe("material node contracts", () => {
         // Screen Position reads too, to count its rows from the top.
         expect(shaders.includes("dFdx(")).toBe(pin === "elementSize" || pin === "elementPosition");
         expect(/uniform vec2 \w*screenSize/.test(shaders)).toBe(pin === "screenSize" || pin === "screenUv" || pin === "screenPosition");
-        expect(shaders.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
+        // A draw batch's clip reads the pixel too, under the batch's define alone (`DrawBatchClipBlock`).
+        const own = shaders.replace(/#ifdef HAPTIC_BATCH\n[^#]*#endif/g, "");
+        expect(own.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
       },
     );
     it.each([

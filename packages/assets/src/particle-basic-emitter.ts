@@ -26,6 +26,7 @@ import { stableStringify } from "./bytes";
 import type { ParticleBurst } from "./particle-schedule";
 import {
   PARTICLE_COLOR_SPEC,
+  PARTICLE_DYNAMIC_PARAMETER_IDS,
   PARTICLE_VALUE_SPECS,
   normalizeColorValue,
   normalizeScalarValue,
@@ -33,6 +34,7 @@ import {
   scalarValueBounds,
   type ParticleColorTuple,
   type ParticleColorValue,
+  type ParticleDynamicParameterId,
   type ParticleScalarKey,
   type ParticleScalarValue,
   type ParticleVec3Tuple,
@@ -162,6 +164,8 @@ export type ParticleEmitterPayload = {
       damping: number;
     };
     drag: { enabled: boolean; amount: ParticleScalarValue };
+    /** What the Material's Dynamic Parameter node reads of each particle. */
+    dynamicParameters: { enabled: boolean } & Record<ParticleDynamicParameterId, ParticleScalarValue>;
   };
   forces: {
     gravity: {
@@ -396,6 +400,8 @@ export function normalizeParticleEmitterPayload(
   const velocity = asRecord(overLife.velocity);
   const speedLimit = asRecord(overLife.speedLimit);
   const drag = asRecord(overLife.drag);
+  const dynamic = asRecord(overLife.dynamicParameters);
+  const dynamicParameter = (id: ParticleDynamicParameterId) => normalizeScalarValue(dynamic[id], PARTICLE_VALUE_SPECS[`overLife.dynamicParameters.${id}`]);
   const gravity = asRecord(asRecord(rec.forces).gravity);
   const render = asRecord(rec.render);
   const specs = PARTICLE_VALUE_SPECS;
@@ -462,6 +468,13 @@ export function normalizeParticleEmitterPayload(
         enabled: drag.enabled === true,
         amount: normalizeScalarValue(drag.amount, specs["overLife.drag.amount"]),
       },
+      dynamicParameters: {
+        enabled: dynamic.enabled === true,
+        param1: dynamicParameter("param1"),
+        param2: dynamicParameter("param2"),
+        param3: dynamicParameter("param3"),
+        param4: dynamicParameter("param4"),
+      },
     },
     forces: {
       gravity: {
@@ -508,6 +521,9 @@ export type BasicPlanColorKey = {
   color2: ParticleColorTuple | null;
 };
 
+/** One Dynamic Parameter: its keys over a particle's life, and what a random number of the particle's own adds of `spread`. */
+export type BasicPlanDynamicParameter = { keys: ParticleScalarKey[]; spread: number };
+
 /** Emitter-time state the owner drives each frame; never lowered to Babylon gradients. */
 export type BasicEmissionSchedule = {
   loop: ParticleLoopMode;
@@ -553,6 +569,8 @@ export type BasicEmitterPlan = {
     limitVelocity: BasicPlanFactorKey[] | null;
     drag: BasicPlanFactorKey[] | null;
   };
+  /** All four, or null while the module is off: the Material then reads its own defaults. */
+  dynamicParameters: BasicPlanDynamicParameter[] | null;
   shape: ParticleEmitterShape;
   blendMode: ParticleBlendMode;
   billboard: ParticleBillboardMode;
@@ -579,6 +597,12 @@ function overLifeKeys(value: ParticleScalarValue): BasicPlanFactorKey[] {
   return value.mode === "curve"
     ? factorKeys(value.keys)
     : [{ t: 0, factor: startRange(value).max }];
+}
+
+function dynamicParameter(value: ParticleScalarValue): BasicPlanDynamicParameter {
+  if (value.mode === "curve") return { keys: value.keys.map((key) => ({ ...key })), spread: 0 };
+  const { min, max } = scalarValueBounds(value);
+  return { keys: [{ t: 0, value: min }], spread: max - min };
 }
 
 /**
@@ -709,6 +733,9 @@ export function resolveBasicEmitterPlan(
         : null,
       drag: overLife.drag.enabled ? overLifeKeys(overLife.drag.amount) : null,
     },
+    dynamicParameters: overLife.dynamicParameters.enabled
+      ? PARTICLE_DYNAMIC_PARAMETER_IDS.map((id) => dynamicParameter(overLife.dynamicParameters[id]))
+      : null,
     shape: structuredClone(shape),
     blendMode: render.blendMode,
     billboard: render.billboard,
@@ -758,8 +785,8 @@ function shapeClass(shape: ParticleEmitterShape): string {
  * - `live`: uniforms, owner-driven curves, bursts and same-count gradient keys; particles survive.
  * - `respawn`: shape class, gradient key counts, or a blend change into or out of Multiply
  *   (WebGL2 records its vertex arrays per program); GPU particles restart.
- * - `rebuild`: capacity, loop, prewarm, a `once` duration, material, billboard, or a
- *   gradient appearing, disappearing or gaining `color2`; the emitter is recreated.
+ * - `rebuild`: capacity, loop, prewarm, a `once` duration, material, billboard, Dynamic Parameters
+ *   switched on or off, or a gradient appearing, disappearing or gaining `color2`; the emitter is recreated.
  */
 export function particleEmitterChangeTier(
   prev: ParticleEmitterPayload,
@@ -776,6 +803,7 @@ export function particleEmitterChangeTier(
     a.preWarmStepOffset !== b.preWarmStepOffset ||
     prev.render.materialGuid !== next.render.materialGuid ||
     prev.render.billboard !== next.render.billboard ||
+    !a.dynamicParameters !== !b.dynamicParameters ||
     gradientSignature(a) !== gradientSignature(b)
   ) {
     return "rebuild";

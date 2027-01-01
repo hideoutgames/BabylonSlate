@@ -250,6 +250,8 @@ function ContentBrowserWorkspaceBody({
   const [referenceGuid, setReferenceGuid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
+  /** What to know of the assets the last Create made, such as a Material whose bumps look upside down. */
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
   const [forceUnlockTarget, setForceUnlockTarget] = useState<FileLock | null>(null);
   // Open tabs mutate in place, so the dialogs that read their unsaved content
   // follow the document revisions, but only while one of them is showing.
@@ -304,6 +306,7 @@ function ContentBrowserWorkspaceBody({
     referenceAssets,
     assetsByGuid,
     classParentOf,
+    typeNameFor,
     typeVisualFor,
     gridSearch,
     searchPending,
@@ -532,6 +535,7 @@ function ContentBrowserWorkspaceBody({
 
   const openOrFocusDocument = useCallback(
     async (asset: IndexedAsset) => {
+      setSelecting(false);
       try {
         await openOrFocusAssetDocument({
           guid: asset.header.guid,
@@ -724,14 +728,14 @@ function ContentBrowserWorkspaceBody({
 
   // A new asset is selected; a Filter or search that would hide it clears, as Find in Content Browser does.
   const revealCreatedAsset = useCallback((asset: IndexedAsset) => {
-    if (filterAssets([asset], { folderGuids: null, typeFilters, search }).length === 0) {
+    if (filterAssets([asset], { folderGuids: null, typeFilters, search, typeName: typeNameFor }).length === 0) {
       setTypeFilters([]);
       setSearch("");
     }
     setSelectedGuids(new Set([asset.header.guid]));
     revealGuidRef.current = asset.header.guid;
     setSelectedFolderPaths(new Set());
-  }, [search, typeFilters]);
+  }, [search, typeFilters, typeNameFor]);
 
   const {
     openNewAssetMenu,
@@ -848,6 +852,7 @@ function ContentBrowserWorkspaceBody({
     openFolderMenu,
     openTreeRowMenu,
     runSelectionAction,
+    selectionReadOnly,
   } = useContentBrowserContextMenus({
     menuTargetGuidsRef,
     menuTargetFoldersRef,
@@ -870,6 +875,7 @@ function ContentBrowserWorkspaceBody({
     noteAssetsCreated,
     setBusy,
     setOperationError,
+    setCreateNotice,
     folderAssetCount,
     runCopySteps,
     startRename,
@@ -938,7 +944,8 @@ function ContentBrowserWorkspaceBody({
   const searchRef = useRef<HTMLInputElement>(null);
   // The Open Documentation click on an asset opens its asset type's page.
   useDocumentationGesture(workspaceRef, (element) => {
-    const guid = element.closest("[data-asset-guid]")?.getAttribute("data-asset-guid");
+    const rowId = element.closest("[data-row-id]")?.getAttribute("data-row-id");
+    const guid = rowId ? browserRows.find((row) => row.id === rowId)?.guid : element.closest("[data-asset-guid]")?.getAttribute("data-asset-guid");
     const type = guid ? assetRegistry?.getByGuid(guid)?.header.type : undefined;
     return type ? { kind: "assetType", type } : null;
   });
@@ -946,7 +953,6 @@ function ContentBrowserWorkspaceBody({
   useKeybindCommand("edit.duplicate", () => runSelectionAction("duplicate"), selectionKeys);
   useKeybindCommand("edit.rename", () => runSelectionAction("rename"), selectionKeys);
   useKeybindCommand("edit.delete", () => runSelectionAction("delete"), selectionKeys);
-  useKeybindCommand("browser.references", () => runSelectionAction("show-references"), selectionKeys);
   useKeybindCommand("edit.selectAll", () => {
     setSelectedGuids(new Set(orderedTileHits.flatMap((hit) => hit.kind === "asset" ? [hit.guid] : [])));
     setSelectedFolderPaths(new Set(orderedTileHits.flatMap((hit) => hit.kind === "folder" ? [hit.path] : [])));
@@ -955,10 +961,13 @@ function ContentBrowserWorkspaceBody({
     searchRef.current?.focus();
     searchRef.current?.select();
   }, selectionKeys);
-  const creationKeys = { ...selectionKeys, enabled: !busy && selectedRootWritable };
+  useKeybindCommand("edit.newFolder", newFolderInGrid, { ...selectionKeys, enabled: !busy && selectedRootWritable });
+  // Its own commands, which no other surface has, work wherever the focus is while the Content Browser shows.
+  const browserKeys = { enabled: !busy, scopeRef: workspaceRef };
+  const creationKeys = { ...browserKeys, enabled: !busy && selectedRootWritable };
+  useKeybindCommand("browser.references", () => runSelectionAction("show-references"), browserKeys);
   useKeybindCommand("browser.newAsset", () => openNewAssetMenu(), creationKeys);
   useKeybindCommand("browser.import", () => void handleImport(), creationKeys);
-  useKeybindCommand("edit.newFolder", newFolderInGrid, creationKeys);
 
   if (!projectDocument) {
     return (
@@ -1122,6 +1131,7 @@ function ContentBrowserWorkspaceBody({
           setSelectedFolderPaths(new Set());
         }}
         onRequestDelete={requestDeleteSelection}
+        selectionReadOnly={selectionReadOnly}
         selecting={selecting}
         onToggleSelecting={() => (selecting ? endSelectMode() : setSelecting(true))}
         selectAll={selectAll}
@@ -1240,6 +1250,7 @@ function ContentBrowserWorkspaceBody({
               setSelectedFolderPaths(new Set());
             }}
             onRequestDelete={() => requestDeleteSelection()}
+            readOnly={selectionReadOnly}
             selectAll={selecting ? selectAll : undefined}
           />
         </div>
@@ -1332,6 +1343,8 @@ function ContentBrowserWorkspaceBody({
         importErrors={importErrors}
         setImportErrors={setImportErrors}
         importedFileCount={importedFileCount}
+        createNotice={createNotice}
+        setCreateNotice={setCreateNotice}
         openError={openError}
         setOpenError={setOpenError}
       />

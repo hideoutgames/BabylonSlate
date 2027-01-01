@@ -24,7 +24,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { SphericalHarmonics, type SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { areaEmissionTexture } from "./area-emission-array";
-import { areaLightLtcTexture } from "./area-light-resources";
+import { areaLightLtcTexture, awaitsAreaLightTable } from "./area-light-resources";
 import { CEL_UNIFORMS, bindCelSettings, celFunctions } from "./cel-shader";
 import { onContextRestored } from "./context-restore";
 import { HAPTIC_CLUSTERS_GLSL, HAPTIC_LIGHTS_GLSL, bindHapticClusters, bindHapticLights } from "./haptic-lights";
@@ -392,6 +392,8 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     this.registerInput("specular", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
     // The unit view vector toward the viewer (`ViewVectorBlock`, or the decal projection's): the one the graph reads.
     this.registerInput("viewDirection", NodeMaterialBlockConnectionPointTypes.Vector3, false, NodeMaterialBlockTargets.Fragment);
+    // How much of the light from all around reaches the surface (`HAPTIC_MATERIAL_OCCLUSION`); all of it unconnected.
+    this.registerInput("ambientOcclusion", NodeMaterialBlockConnectionPointTypes.Float, true, NodeMaterialBlockTargets.Fragment);
     for (const name of ["diffuseDirect", "specularDirect", "diffuseIndirect", "specularIndirect"])
       this.registerOutput(name, NodeMaterialBlockConnectionPointTypes.Color3, NodeMaterialBlockTargets.Fragment);
   }
@@ -410,6 +412,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
   get environmentInfluence() { return this._inputs[7]!; }
   get specular() { return this._inputs[8]!; }
   get viewDirection() { return this._inputs[9]!; }
+  get ambientOcclusion() { return this._inputs[10]!; }
   get diffuseDirect() { return this._outputs[0]!; }
   get specularDirect() { return this._outputs[1]!; }
   get diffuseIndirect() { return this._outputs[2]!; }
@@ -446,6 +449,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // CEL reads no split-sum table.
     defines.setValue("HAPTIC_BRDF_RGBD", !cel && !!GetEnvironmentBRDFTexture(scene)?.isRGBD, true);
     defines.setValue("HAPTIC_EXACT_SRGB", scene.getEngine().useExactSrgbConversions, true);
+    defines.setValue("HAPTIC_MATERIAL_OCCLUSION", this.ambientOcclusion.isConnected, true);
     defines.setValue("HAPTIC_TWO_SIDED", !nodeMaterial.backFaceCulling, true);
     defines.setValue("HAPTIC_LIGHT_LOOP_PROOF", lightLoopProofScenes.has(scene), true);
     defines.setValue("HAPTIC_SCREEN_SHADOWS", screenShadows(scene, nodeMaterial, mesh, this.unlit), true);
@@ -453,6 +457,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
 
   override isReady(mesh: AbstractMesh): boolean {
     const scene = mesh.getScene();
+    if (awaitsAreaLightTable(scene)) return false;
     // CEL reads neither the split-sum table nor the cube; a Material without environment light ignores the cube.
     if (celMode(scene)) return true;
     const brdf = GetEnvironmentBRDFTexture(scene);
@@ -577,6 +582,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
       specular: this.specular.isConnected ? this.specular.associatedVariableName : "0.5",
       roughness: this.roughness.associatedVariableName,
       environmentInfluence: this.environmentInfluence.isConnected ? this.environmentInfluence.associatedVariableName : "1.0",
+      ambientOcclusion: this.ambientOcclusion.isConnected ? this.ambientOcclusion.associatedVariableName : "1.0",
       frontFacing: surfaceFrontFacing(state),
     }, {
       diffuseDirect: this.diffuseDirect.associatedVariableName,

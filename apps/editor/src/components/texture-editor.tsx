@@ -51,6 +51,7 @@ import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   applyTextureCompressionQualityChange,
   applyTextureDownsampleChange,
+  patchTextureFlipGreenChannel,
   patchTextureSampler,
   patchTextureSmoothFiltering,
   applyTextureUsageChange,
@@ -570,6 +571,16 @@ export function TextureDetails({
       description: "Materials blend this Texture's pixels, even where their Filter or Nearest Texture Filtering keeps them sharp.",
       value: sampler.smoothFiltering === true,
       onChange: (on) => onChange(patchTextureSmoothFiltering(payload, on)),
+    });
+  }
+  if (usage === "normal") {
+    importRows.push({
+      id: "flipGreenChannel",
+      kind: "boolean",
+      label: "Flip Green Channel",
+      description: "For a normal map made for DirectX, whose bumps look upside down without it.",
+      value: sampler.flipGreenChannel === true,
+      onChange: (on) => onChange(patchTextureFlipGreenChannel(payload, on)),
     });
   }
   if (compressed) {

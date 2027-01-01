@@ -329,6 +329,7 @@ async function textureDiff(baseSide: Side, compareSide: Side): Promise<TextureDi
     sampler("wrapV", "Wrap V", ({ wrapV }) => TEXTURE_WRAP_LABELS[wrapV ?? "repeat"]),
     sampler("mipmaps", "Mipmaps", ({ mipmaps }) => TEXTURE_MIPMAP_LABELS[mipmaps ?? "auto"]),
     sampler("smoothFiltering", "Smooth Filtering", ({ smoothFiltering }) => (smoothFiltering ? "On" : "Off")),
+    sampler("flipGreenChannel", "Flip Green Channel", ({ flipGreenChannel }) => (flipGreenChannel ? "On" : "Off")),
   ];
   const raster = async (side: Side, entry: ChunkEntry | undefined): Promise<TextureRaster | null> => {
     const bytes = entry ? await side.version.chunk(entry.id, side.source) : null;

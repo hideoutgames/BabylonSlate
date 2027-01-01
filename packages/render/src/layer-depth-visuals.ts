@@ -1,4 +1,5 @@
 import type { Node } from "@babylonjs/core/node";
+import { ObjectMarks } from "./object-table";
 
 /**
  * The meshes Play builds as 3D visuals (`finishPlayWorldMesh` in `snapshot-visual-factory.ts`: MeshComponent
@@ -8,7 +9,7 @@ import type { Node } from "@babylonjs/core/node";
  * so 3D meshes in a layer occlude each other (`material-compiler.ts`). Marked on the visual's root; a model's parts,
  * which load after it, are found through their parents.
  */
-const visuals = new WeakSet<Node>();
+const visuals = new ObjectMarks<Node>();
 
 export function markLayerDepthVisual(root: Node): void {
   visuals.add(root);

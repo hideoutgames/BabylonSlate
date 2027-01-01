@@ -39,6 +39,7 @@ Unloading removes only that actor's copy, including anything it streamed in itse
 ## Things to know
 
 - The streamed scene enters the game all at once. While it loads, its actors are not drawn, their events do not run, and nodes that search the game, such as [Get All Actors of Class](../scripting/class/get-all-actors-of-class.md), do not find them. Once it has loaded, its actors appear and their **Event Begin Play** runs.
+- Its actors go through [Portals](../components/portal.md) as those of the parent scene do, one by one. The streaming actor itself never does, whatever moves it: a streamed scene stays on its side. One that has gone through still belongs to its streamed scene: its transform stays relative to the streaming actor, and it is removed when that scene unloads. Keep the scale of such a streaming actor even on all axes: under an uneven one, an actor that comes out of a Portal a quarter turn round is stretched along another of its sides.
 - The streamed scene must use the same **Physics World** (3D or 2D) as the parent. Otherwise the load fails with an error in the **Output Log**.
 - A scene cannot stream in itself, the scene that contains it, or any scene above it, up to the scene you play. Such a load fails with an error in the **Output Log**.
 - Scene Streaming works in world scenes only, not in Scene Layers.

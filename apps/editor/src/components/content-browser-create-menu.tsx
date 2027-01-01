@@ -24,6 +24,7 @@ import {
   type AssetRegistry,
   type ImportResult,
   type IndexedAsset,
+  textureSampler,
 } from "@haptic/assets";
 import { CLASS_ASSET_TYPES, CODE_ASSET_TYPE, createDataTreeAsset, isClassAssetType } from "@haptic/core";
 
@@ -49,6 +50,7 @@ import {
   buildTilemapAssetResult,
   componentsForAssets,
   dataDefinitionFromStructure,
+  greenDownNotice,
   materialTextureGroups,
 } from "../lib/content-browser-create-actions";
 import { createProjectAsset, uniqueNewAssetName } from "../lib/create-project-asset";
@@ -67,6 +69,8 @@ export interface ContentBrowserCreateMenuDeps {
   busy: boolean;
   setBusy: (busy: boolean) => void;
   setOperationError: (error: string | null) => void;
+  /** Says what the user should know of what a Create made; null clears it. */
+  setCreateNotice: (notice: string | null) => void;
   noteAssetsCreated: () => void;
   /** Draws the thumbnails of what was created that draw without the Engine (Tilesets). */
   queueCreatedThumbnails: (guids: readonly string[]) => void;
@@ -123,6 +127,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     busy,
     setBusy,
     setOperationError,
+    setCreateNotice,
     noteAssetsCreated,
     queueCreatedThumbnails,
     openOrFocusDocument,
@@ -209,6 +214,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
     void (async () => {
       setBusy(true);
       setOperationError(null);
+      setCreateNotice(null);
       const created: IndexedAsset[] = [];
       try {
         created.push(...(await work(registry)));
@@ -258,10 +264,10 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
       label: "Create Sheet Animation",
       icon: <TablerMovieIcon />,
       onSelect: () => run(async (registry) => {
-        // One Sheet animation per Texture, each beside its Texture, cutting a frame from each of its cells.
+        // One Sheet animation per Texture, each beside its Texture and named as it, cutting a frame from each of its cells.
         const created: IndexedAsset[] = [];
         for (const texture of targets("Texture")) {
-          created.push(await writeBeside(registry, texture, "SpriteAnimation", spriteAnimationNameFor(texture.header.name), (guid, name) =>
+          created.push(await writeBeside(registry, texture, "SpriteAnimation", texture.header.name, (guid, name) =>
             buildSheetSpriteAnimationAssetResult({ guid: texture.header.guid, payload: texture.header.payload }, guid, name)));
         }
         return created;
@@ -299,11 +305,13 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
         // Textures sharing a name before a map suffix make one Material.
         const textures = targets("Texture");
         const created: IndexedAsset[] = [];
-        for (const group of materialTextureGroups(textures.map((asset) => ({ guid: asset.header.guid, name: asset.header.name })))) {
+        const groups = materialTextureGroups(textures.map(({ header }) => ({ guid: header.guid, name: header.name, flipGreenChannel: textureSampler(header.payload)?.flipGreenChannel })));
+        for (const group of groups) {
           const source = textures.find((asset) => asset.header.guid === group.firstGuid)!;
           created.push(await writeBeside(registry, source, "Material", group.name, (guid, name) =>
             buildTextureMaterialAssetResult(group, guid, name)));
         }
+        setCreateNotice(greenDownNotice(groups.map((group, index) => ({ ...group, name: created[index]!.header.name }))));
         return created;
       }),
     },

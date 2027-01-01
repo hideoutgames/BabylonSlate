@@ -28,6 +28,7 @@ import {
   ensureEnginePluginLibrary,
   type EnginePluginEntry,
 } from "../lib/engine-plugin-library";
+import { savedFileNotice } from "../lib/file-export";
 import { savePluginArchive } from "../lib/plugin-download";
 
 export function PluginExportDialog({
@@ -36,9 +37,12 @@ export function PluginExportDialog({
   exportPlugin,
 }: {
   plugin: PluginDescriptor;
-  onClose: () => void;
+  /** `notice` says what the export did; absent when the dialog closes without one. */
+  onClose: (notice?: string) => void;
   exportPlugin: (guid: string) => Promise<Uint8Array>;
 }) {
+  // Engine Plugins holds those that come with Haptic, and replaces none of them.
+  const bundled = plugin.source === "engine";
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +74,7 @@ export function PluginExportDialog({
       return;
     }
     setConflict(null);
-    onClose();
+    onClose(`${plugin.settings.displayName} added to Engine Plugins.`);
   };
 
   return (
@@ -85,8 +89,9 @@ export function PluginExportDialog({
           <DialogHeader>
             <DialogTitle>Export Plugin</DialogTitle>
             <DialogDescription>
-              Save {plugin.settings.displayName} as a file or add it to Engine
-              Plugins for new projects.
+              {bundled
+                ? `Save ${plugin.settings.displayName} as a file.`
+                : `Save ${plugin.settings.displayName} as a file or add it to Engine Plugins for new projects.`}
             </DialogDescription>
           </DialogHeader>
           {error ? (
@@ -105,24 +110,27 @@ export function PluginExportDialog({
                 void run(async () => {
                   const bytes = await exportPlugin(plugin.pluginGuid);
                   // A cancelled share sheet or save dialog keeps the choice open.
-                  if ((await savePluginArchive(bytes, plugin.settings.displayName)) !== "cancelled") onClose();
+                  const notice = savedFileNotice(plugin.settings.displayName, await savePluginArchive(bytes, plugin.settings.displayName));
+                  if (notice) onClose(notice);
                 })
               }
             >
               Export to File
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await install(await exportPlugin(plugin.pluginGuid));
-                })
-              }
-            >
-              Export to Engine Plugins
-            </Button>
+            {bundled ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await install(await exportPlugin(plugin.pluginGuid));
+                  })
+                }
+              >
+                Export to Engine Plugins
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

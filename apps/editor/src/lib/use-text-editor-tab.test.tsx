@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MultilineTextField } from "@haptic/editor-kit";
-import { MAIN_CLASS_FILE, documentId, type SerializedGraph } from "@haptic/core";
+import { documentId, type SerializedGraph } from "@haptic/core";
 import { TextEditorWorkspace } from "../components/text-editor-workspace";
 import {
   DocumentProvider,
@@ -16,6 +16,7 @@ import { getTextEditorSession, listTextEditorSessions } from "../services/text-e
 import { LOGIC_GRAPH_LOCATION } from "./graph-location";
 import { useTextEditorTab } from "./use-text-editor-tab";
 import { tabCloseRequest } from "./tab-close-request";
+import { BASIC_2D_CLASS_FILE } from "../services/project-scaffold";
 
 // Stand-ins shared by real-provider tests: see ../testing/real-document-provider.
 const provider = vi.hoisted(() => () => import("../testing/real-document-provider"));
@@ -40,7 +41,7 @@ vi.mock("@haptic/render/scene-load-readiness", async (importOriginal) => ({
   waitForSceneLoadingPaint: async () => {},
 }));
 
-const CLASS_REF = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+const CLASS_REF = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
 const CLASS_ID = documentId(CLASS_REF);
 const SESSION = `${CLASS_ID}#node:mx:formula`;
 const TAB = `text-editor:${SESSION}`;

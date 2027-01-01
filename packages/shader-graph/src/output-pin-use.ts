@@ -7,9 +7,10 @@ import type { MaterialDocument } from "./document";
  *
  * - Surface and Landscape: Opacity is read only by the blending modes (Translucent, Additive, Multiply) and by Masked
  *   as its clip mask while Alpha Clip is unset; a Surface drawn on a Scene Layer reads it in every mode. Alpha Clip is
- *   read only by Masked. Unlit reads no Metallic, Specular, Roughness or Environment Influence (Normal still feeds the
- *   geometry buffers).
- * - Decal: Opaque reads no Opacity (it clips by the decal's fade); Unlit reads no Metallic, Roughness or Normal.
+ *   read only by Masked. Unlit reads no Metallic, Specular, Roughness, Environment Influence or Ambient Occlusion (Normal
+ *   still feeds the geometry buffers).
+ * - Decal: Opaque reads no Opacity (it clips by the decal's fade); Unlit reads no Metallic, Roughness, Normal or Ambient
+ *   Occlusion.
  * - Portal: Opaque reads no Mask.
  * - Every other domain reads all of its output's inputs.
  *
@@ -30,14 +31,14 @@ export function ignoredMaterialOutputPins(
     }
     if (blendMode !== "masked") ignored.set("alphaClip", "Alpha Clip is used only when Blend Mode is Masked. Disconnect or reset it, or change the Blend Mode.");
     if (unlit) {
-      for (const [pinId, name] of [["metallic", "Metallic"], ["specular", "Specular"], ["roughness", "Roughness"], ["environmentInfluence", "Environment Influence"]]) {
+      for (const [pinId, name] of [["metallic", "Metallic"], ["specular", "Specular"], ["roughness", "Roughness"], ["environmentInfluence", "Environment Influence"], ["ambientOcclusion", "Ambient Occlusion"]]) {
         ignored.set(pinId!, `${name} is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model.`);
       }
     }
   } else if (domain === "decal") {
     if (blendMode === "opaque") ignored.set("opacity", "Opacity is not used when Blend Mode is Opaque. Disconnect or reset it, or change the Blend Mode.");
     if (unlit) {
-      for (const [pinId, name] of [["metallic", "Metallic"], ["roughness", "Roughness"], ["normal", "Normal"]]) {
+      for (const [pinId, name] of [["metallic", "Metallic"], ["roughness", "Roughness"], ["normal", "Normal"], ["ambientOcclusion", "Ambient Occlusion"]]) {
         ignored.set(pinId!, `${name} is not used by an Unlit Material. Disconnect or reset it, or change the Shading Model.`);
       }
     }

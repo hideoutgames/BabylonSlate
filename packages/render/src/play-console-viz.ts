@@ -2,6 +2,7 @@ import type { Material } from "@babylonjs/core/Materials/material";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
@@ -16,6 +17,7 @@ import type { CommandMessage, DebugColliderPrimitive, DebugNavBlocker } from "@h
 import { convexHullEdges } from "@haptic/assets";
 import { createNavDebugBlockerMesh } from "./editor-volume";
 import { NavMeshDebugOverlay, type NavDebugBlockerPose } from "./nav-debug-overlay";
+import { isInstancePoolSource } from "./instance-pool";
 import { isPlayConsoleVizSkipMesh } from "./snapshot-apply";
 import { createPlayNavigationOverlay } from "./play-navigation-overlay";
 import { markPlayDebugOverlay } from "./play-debug-overlay";
@@ -26,10 +28,12 @@ const COLLISION_MATERIAL: UnlitMaterialKey = { textured: false, backFaceCulling:
 const DEBUG_OVERLAY_PREFIX = "playConsoleViz:";
 const wireframeRestore = new WeakMap<Scene, Map<Material, boolean>>();
 
-// Refresh runs per applied snapshot; callers walk scene.meshes in place.
-function isPlayMesh(mesh: AbstractMesh): mesh is Mesh {
+// Refresh runs per applied snapshot; callers walk scene.meshes in place. Most placed meshes are instances that draw with
+// their source's Material (`instance-pool.ts`); the sources themselves stand nowhere.
+function isPlayMesh(mesh: AbstractMesh): boolean {
   return (
-    mesh instanceof Mesh &&
+    (mesh instanceof Mesh || mesh instanceof InstancedMesh) &&
+    !isInstancePoolSource(mesh) &&
     !mesh.name.startsWith(DEBUG_OVERLAY_PREFIX) &&
     !isPlayConsoleVizSkipMesh(mesh)
   );
@@ -51,8 +55,9 @@ export function applyPlayWireframe(scene: Scene, enabled: boolean): void {
   }
   for (const mesh of scene.meshes) {
     if (!isPlayMesh(mesh)) continue;
-    const material = mesh.material;
-    if (!material || typeof material.wireframe !== "boolean") continue;
+    // None draws with the Scene's default one.
+    const material = mesh.material ?? scene.defaultMaterial;
+    if (typeof material.wireframe !== "boolean") continue;
     if (!originals.has(material)) originals.set(material, material.wireframe);
     material.wireframe = true;
   }

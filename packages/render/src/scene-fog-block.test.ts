@@ -5,7 +5,9 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
-import { bindSceneFog } from "./scene-fog-block";
+import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { compileMaterialPlan } from "./material-compiler";
+import { bindSceneFog, SceneFogBlock } from "./scene-fog-block";
 import { createWorldLayerCamera } from "./world-layer-camera";
 
 const engines: NullEngine[] = [];
@@ -35,4 +37,19 @@ it("fogs by a camera's distance, and never in the Layer Camera's view, which sta
   expect(fogOf(scene)).toEqual(fogged);
   scene.activeCamera = createWorldLayerCamera(scene).camera;
   expect(fogOf(scene)).toEqual([Scene.FOGMODE_NONE, 0, 0, 0]);
+});
+
+it.each(["pbr", "unlit"] as const)("takes a %s surface toward what its Blend Mode leaves the scene as it is with, and toward the fog's color where that is none", (shadingModel) => {
+  const engine = new NullEngine();
+  engines.push(engine);
+  const scene = new Scene(engine);
+  const toward = (["opaque", "masked", "translucent", "additive", "multiply"] as const).map((blendMode) => {
+    const document = { ...createDefaultMaterialDocument(blendMode), blendMode, shadingModel };
+    const lowered = lowerMaterialDocument(document);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name: blendMode });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    return compiled.material.attachedBlocks.find((block): block is SceneFogBlock => block instanceof SceneFogBlock)?.toward;
+  });
+  expect(toward).toEqual(["fog", "fog", "fog", "black", "white"]);
 });

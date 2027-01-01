@@ -1,5 +1,5 @@
 import { createEngineSession, type EngineSession } from "@haptic/render";
-import { editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "./public-engine-assets";
+import { editorAreaLightsPublicBase, editorDracoPublicBase, editorKtx2PublicBase, editorMeshoptPublicBase } from "./public-engine-assets";
 import { isUsableEngine } from "./shared-engine-generation";
 
 export type ProjectEngineSession = EngineSession;
@@ -38,6 +38,7 @@ export async function createProjectEngineSession(signal: AbortSignal, largeWorld
       ktx2BasePath: editorKtx2PublicBase(),
       dracoBasePath: editorDracoPublicBase(),
       meshoptBasePath: editorMeshoptPublicBase(),
+      areaLightsBasePath: editorAreaLightsPublicBase(),
     },
     createCanvas() {
       const canvas = document.createElement("canvas");

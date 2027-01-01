@@ -1,3 +1,5 @@
+import { existingGpuProbe } from "./gpu-probe-engine";
+import { discardsSamples } from "./sample-discard";
 import { ktx2HeaderBytes, mockCubeTextureIO } from "./texture-test-fixtures";
 import { isRevealPending } from "./reveal-pending";
 import { overlayHardCutouts } from "./overlay-paint-order";
@@ -301,6 +303,25 @@ describe("Play createEngine view", () => {
     while (engines.length > 0) {
       engines.pop()?.dispose();
     }
+  });
+
+  it.each([["before it", ["off", "burst"]], ["while it runs", ["burst", "off"]], ["between two", ["burst", "off", "burst"]]] as const)("gives the Engine its frame limit back when the game ends in the middle of a burst, set %s", (_when, lines) => {
+    const engine = sharedEngine(), handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    for (const line of lines) handle.applyCommand(line === "burst" ? { type: "setGpuProbeDebug", action: "burst" } : { type: "setFramesInFlightDebug", mode: line });
+    handle.dispose();
+    expect(engineFrameBackpressure(engine).stats().mode).toBe(2);
+  });
+
+  it("leaves the project's Engine as it was when the game ends: what the console changed on it lasts for the session", () => {
+    const engine = sharedEngine(), handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    const state = () => ({ framesInFlight: engineFrameBackpressure(engine).stats().mode, discards: discardsSamples(engine), probing: existingGpuProbe(engine)?.active ?? false });
+    const before = state();
+    for (const command of [
+      { type: "setFramesInFlightDebug", mode: "off" }, { type: "setDiscardSamplesDebug", enabled: false }, { type: "setGpuLoadDebug", units: 8 },
+    ] satisfies CommandMessage[]) handle.applyCommand(command);
+    expect(state()).toEqual({ framesInFlight: "off", discards: false, probing: true });
+    handle.dispose();
+    expect(state()).toEqual(before);
   });
 
   it("shares prepared models, textures and environment cubes until the final source scope releases", async () => {
@@ -6263,7 +6284,7 @@ describe("Play createEngine view", () => {
     const stack = [{ id: "pass", materialGuid: "grade", enabled: true }];
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
       sharedEngine: engine, playMode: true, materialDocuments: new Map([["screen", screen()], ["grade", screen("postProcess")]]), postProcessStack: stack,
-      textureBytes: new Map([["wood", encodeRgbaPng(1, 1, new Uint8Array([90, 60, 30, 255]))], ["steel", encodeRgbaPng(1, 1, new Uint8Array([90, 90, 90, 255]))]]),
+      textureBytes: new Map([["wood", encodeRgbaPng(1, 1, new Uint8Array([90, 60, 30, 255]))], ["steel", encodeRgbaPng(1, 1, new Uint8Array([90, 90, 90, 255]))], ["sky", buildFloatDdsCubeFixture()]]),
       renderTargets: new Map([["camera", { mode: "SceneColor" as const, width: 16, height: 8 }]]),
       renderTargetTextures: new Map([["feed", { renderTargetGuid: "camera" }]]),
     });
@@ -6310,13 +6331,57 @@ describe("Play createEngine view", () => {
     await show("feed");
     expect(shown(feed)).toEqual([true, true, true]);
     expect(surfaces()).toEqual([[feed], [feed]]);
-    // One that no asset has leaves what is shown.
-    await show("ghost");
-    expect(shown(feed)).toEqual([true, true, true]);
-    expect(surfaces()).toEqual([[feed], [feed]]);
+    // One that no asset has leaves what is shown, and so does a cube.
+    for (const other of ["ghost", "sky"]) {
+      await show(other);
+      expect(shown(feed)).toEqual([true, true, true]);
+      expect(surfaces()).toEqual([[feed], [feed]]);
+    }
     await show("wood");
     expect(shown(wood!)).toEqual([true, true, true]);
     expect(surfaces()).toEqual([[wood], [wood]]);
+  });
+
+  it("puts a cube a script sets on a Cube Texture Parameter, and leaves the cube there when it sets a picture or nothing that exists", async () => {
+    const engine = sharedEngine();
+    vi.spyOn(engine, "createPrefilteredCubeTexture").mockImplementation((url) => {
+      const texture = engine.createTexture(url, false, false, null);
+      texture.isCube = true;
+      return texture;
+    });
+    const document = createDefaultMaterialDocument("Glass"), position = { x: 0, y: 0 };
+    document.shadingModel = "unlit";
+    document.nodes.push({ id: "sky", type: "param.textureCube", position, properties: { name: "Sky", textureGuid: "day" } }, { id: "sample", type: "texture.sampleCube", position, properties: { "default:direction": [0, 1, 0] } });
+    document.edges.push({ id: "sky-sample", sourceNodeId: "sky", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" }, { id: "sample-output", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "emissive" });
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine, playMode: true, materialDocuments: new Map([["glass", document]]),
+      textureBytes: new Map([["day", buildFloatDdsCubeFixture()], ["night", buildFloatDdsCubeFixture({ size: 4 })], ["wood", encodeRgbaPng(1, 1, new Uint8Array([90, 60, 30, 255]))]]),
+    });
+    handles.push(handle);
+    handle.applyCommand({ type: "spawn", slotId: 3, actorGuid: "window", classId: "Actor" });
+    handle.applyCommand({ type: "assignMesh", slotId: 3, meshKind: "box", meshAssetGuid: null, primaryComponentId: "mesh" });
+    handle.applyCommand({ type: "assignMaterial", slotId: 3, componentId: "mesh", materialAssetGuid: "glass" });
+    const shown = async () => {
+      await handle.whenEditorModelsReady();
+      await handle.prewarmSceneMaterials();
+      const textures = visualMeshes(handle.scene.getMeshByName("actor-3")!)[0]!.material!.getActiveTextures();
+      expect(textures.map(({ isCube }) => isCube)).toEqual([true]);
+      return textures[0];
+    };
+    const set = (textureAssetGuid: string) => handle.applyCommand({ type: "setMaterialParameter", slotId: 3, componentId: "mesh", materialAssetGuid: "glass", parameterName: "Sky", parameter: { kind: "texture", textureAssetGuid } });
+    const day = await shown();
+    // Before the actor has a Material of its own, and after.
+    set("wood");
+    expect(await shown()).toBe(day);
+    set("night");
+    const night = await shown();
+    expect(night).not.toBe(day);
+    for (const guid of ["wood", "ghost"]) {
+      set(guid);
+      expect(await shown()).toBe(night);
+    }
+    set("day");
+    expect(await shown()).toBe(day);
   });
 
   it("attaches an authored post-process stack when the local gate is on", async () => {

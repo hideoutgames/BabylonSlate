@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Scene } from "@babylonjs/core/scene";
 import {
@@ -7,13 +8,14 @@ import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
   lowerMaterialDocument,
+  materialNodeNeedsSeeThrough,
+  materialNodeTakesCubeTexture,
   materialPaletteNodes,
   newCustomGlslProperties,
   type MaterialDocument,
   type MaterialDomain,
   type MaterialFunctionDocument,
-  type MaterialNodeDefinition,
-} from "@haptic/shader-graph";
+  type MaterialNodeDefinition, isNumericType, type MaterialValueType } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
 
 const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui", "portal"] as const satisfies readonly MaterialDomain[];
@@ -22,13 +24,14 @@ const PLUMBING = /^(output|function|reroute|global)\./;
 type Definition = MaterialNodeDefinition;
 type Graph = Pick<MaterialDocument, "nodes" | "edges">;
 
-let engine: NullEngine, scene: Scene, image: Texture;
+let engine: NullEngine, scene: Scene, image: Texture, cube: CubeTexture;
 beforeAll(() => {
   engine = new NullEngine();
   engine.getCaps().textureLOD = true;
   scene = new Scene(engine);
   image = new Texture(null, scene);
-  vi.spyOn(image, "isReady").mockReturnValue(true);
+  cube = new CubeTexture("", scene);
+  for (const texture of [image, cube]) vi.spyOn(texture, "isReady").mockReturnValue(true);
 });
 afterAll(() => { scene.dispose(); engine.dispose(); });
 
@@ -40,7 +43,7 @@ function wire(graph: Graph, source: string, sourcePin: string, target: string, t
 }
 
 /** The first output's pin id and type; Custom GLSL's come from its own interface. */
-function outputs(definition: Definition): { id: string; type: "float" | "vec2" | "vec3" | "vec4" | "texture" }[] {
+function outputs(definition: Definition): { id: string; type: MaterialValueType }[] {
   if (definition.type === "custom.glsl") return [{ id: "out", type: "float" }];
   // Two unwired Floats together.
   if (definition.type === "vector.append") return [{ id: "out", type: "vec2" }];
@@ -48,17 +51,23 @@ function outputs(definition: Definition): { id: string; type: "float" | "vec2" |
   return definition.outputs.map(({ id, type }) => ({ id, type: type.kind === "generic" || type.kind === "wildcard" ? "float" : type.kind }));
 }
 
-/** The node with its inputs unwired, but for a Texture it cannot pick itself. */
-function place(graph: Graph, definition: Definition): void {
+/** The node with its inputs unwired, but for a Texture it cannot pick itself. What it needs is typed in, and a cube picked. */
+function place(graph: Graph, definition: Definition, added: Record<string, unknown> = {}): void {
   const texture = definition.inputs.find((pin) => pin.type.kind === "texture");
-  node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe" });
+  const typed = definition.inputs.filter(({ required, type }) => required && isNumericType(type.kind)).map(({ id, type }) => [`default:${id}`, Array(type.kind === "vec3" ? 3 : 2).fill(0.5)]);
+  added = { ...added, ...Object.fromEntries(typed), ...(materialNodeTakesCubeTexture(definition.type) ? { textureGuid: "cube" } : {}) };
+  node(graph, "probe", definition.type, definition.type === "custom.glsl" ? newCustomGlslProperties() : definition.type === "param.texture" ? { name: "Probe", textureGuid: "image" } : { name: "Probe", ...added });
+  const surfaces = definition.inputs.filter((pin) => pin.type.kind === "attributes");
+  if (surfaces.length) node(graph, "surface", "attributes.make", { "default:baseColor": [0.2, 0.4, 0.6], "default:roughness": [0.3] });
+  for (const { id } of surfaces) wire(graph, "surface", "out", "probe", id);
   if (!texture) return;
   node(graph, "image", "param.texture", { name: "Image", textureGuid: "image" });
   wire(graph, "image", "out", "probe", texture.id);
 }
 
-function empty(domain: MaterialDomain): MaterialDocument {
+function empty(domain: MaterialDomain, definition: Definition): MaterialDocument {
   const doc = createDefaultMaterialDocument("Node", domain);
+  if (domain === "surface" && materialNodeNeedsSeeThrough(definition.type)) doc.blendMode = "translucent";
   doc.nodes = doc.nodes.filter((entry) => entry.type.startsWith("output."));
   doc.edges = [];
   return doc;
@@ -71,6 +80,14 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
     let value: [string, string] = [source, pin];
     if (type === "texture") {
       node(doc, `sample${index}`, "texture.sample");
+      wire(doc, source, pin, `sample${index}`, "texture");
+      value = [`sample${index}`, "rgb"];
+    } else if (type === "attributes") {
+      node(doc, `channels${index}`, "attributes.break");
+      wire(doc, source, pin, `channels${index}`, "in");
+      value = [`channels${index}`, "baseColor"];
+    } else if (type === "textureCube") {
+      node(doc, `sample${index}`, "texture.sampleCube", { "default:direction": [0, 1, 0] });
       wire(doc, source, pin, `sample${index}`, "texture");
       value = [`sample${index}`, "rgb"];
     }
@@ -89,7 +106,7 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
 async function shader(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}): Promise<string> {
   const lowered = lowerMaterialDocument(doc, { functions });
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "node", resolveTexture: () => image });
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "node", resolveTexture: (_guid, filter) => filter === "cube" ? cube as never : image });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   try {
     const errors = await compiled.ready;
@@ -120,8 +137,8 @@ describe("every Material node", () => {
     const definitions = offered(domain);
     expect(definitions.length).toBeGreaterThan(90);
     expect(await failures(definitions, async (definition) => {
-      const doc = empty(domain);
-      place(doc, definition);
+      const doc = empty(domain, definition);
+      place(doc, definition, materialPaletteNodes(domain).find(({ id }) => id === definition.type)!.defaultData);
       read(doc, domain, outputs(definition).map(({ id, type }) => ({ node: "probe", pin: id, type })));
       await shader(doc);
       return null;
@@ -135,13 +152,13 @@ describe("every Material node", () => {
   it("compiles to the same shader inside a Material Function and through a Named Reroute", async () => {
     expect(await failures(once.map(({ definition }) => definition), async (definition) => {
       const domain = domainOf.get(definition.type)!;
-      const pins = outputs(definition).filter(({ type }) => type !== "texture");
+      const pins = outputs(definition).filter(({ type }) => isNumericType(type));
       if (!pins.length) return null;
-      const direct = empty(domain);
+      const direct = empty(domain, definition);
       place(direct, definition);
       read(direct, domain, pins.map(({ id, type }) => ({ node: "probe", pin: id, type })));
 
-      const rerouted = empty(domain);
+      const rerouted = empty(domain, definition);
       place(rerouted, definition);
       for (const { id } of pins) {
         node(rerouted, `declare_${id}`, "reroute.declaration", { name: `Named ${id}` });
@@ -157,7 +174,7 @@ describe("every Material node", () => {
       place(body, definition);
       node(body, "result", "function.output");
       for (const { id } of pins) wire(body, "probe", id, "result", id);
-      const called = empty(domain);
+      const called = empty(domain, definition);
       node(called, "call", "function.call", { functionGuid: "body" });
       read(called, domain, pins.map(({ id, type }) => ({ node: "call", pin: id, type })));
 
@@ -172,17 +189,17 @@ describe("every Material node", () => {
 
   /** Read at the position before World Position Offset, which only the vertex stage has: carried to the pixels from it. */
   const BEFORE_THE_OFFSET = new Set(["input.worldPosition", "landscape.uv", "landscape.height"]);
-  /** Its LOD literal is kept in another uniform when both stages read it; the sample is the same. */
-  const LITERAL_MOVES = "texture.sampleLod";
+  /** The level or steps typed in are kept in another uniform when both stages read them; the sample is the same. */
+  const LITERAL_MOVES = new Set(["texture.sampleLod", "texture.sampleDerivatives"]);
   /** Interpolated between vertices they keep their value: uniforms, constants and what the mesh holds per vertex. */
-  const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|waterSurface)$|^landscape\.layers$/;
+  const SAME_INTERPOLATED = /^(const|param)\.|^input\.(time|uv|vertexColor|cameraPosition|objectPosition|objectPivot|waterSurface)$|^landscape\.layers$/;
 
   it.each(["surface", "landscape"] as const)("runs per pixel for a %s input when World Position Offset reads it too", async (domain) => {
     let both = 0;
     expect(await failures(offered(domain), async (definition) => {
-      const pin = outputs(definition).find(({ type }) => type !== "texture");
+      const pin = outputs(definition).find(({ type }) => isNumericType(type));
       if (!pin) return null;
-      const alone = empty(domain);
+      const alone = empty(domain, definition);
       place(alone, definition);
       read(alone, domain, [{ node: "probe", pin: pin.id, type: pin.type }]);
       const shared = structuredClone(alone);
@@ -196,7 +213,7 @@ describe("every Material node", () => {
         return text.slice(text.indexOf("void main")).replace(/([A-Za-z_])\d+\b/g, "$1");
       };
       const [expected, actual] = [body(await shader(alone)), body(await shader(shared))];
-      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || definition.type === LITERAL_MOVES || actual === expected ? null : "reads another value in the pixel stage";
+      return BEFORE_THE_OFFSET.has(definition.type) || SAME_INTERPOLATED.test(definition.type) || LITERAL_MOVES.has(definition.type) || actual === expected ? null : "reads another value in the pixel stage";
     })).toEqual({});
     expect(both).toBeGreaterThan(70);
   });

@@ -1,13 +1,13 @@
-import { materialParameterDefaults } from "@haptic/shader-graph";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import {
   normalizePostProcessStack,
   type AttachedPostProcessStack, type AttachPostProcessStackOptions,
 } from "./post-process-material";
+import type { ScenePostProcessGraph } from "./scene-post-process-graph";
 import { prepareScenePostProcessPlan, type ScenePostProcessPlan } from "./scene-post-process-plan";
 
 export type ScenePostProcessParameters = Pick<AttachedPostProcessStack,
-  "setParameter" | "getParameter" | "resetParameter">;
+  "setParameter" | "getParameter" | "resetParameter"> & Partial<Pick<ScenePostProcessGraph, "fits" | "refreshMaterials">>;
 
 /** One authored owner; the prepared graph holds its GPU instances. */
 export class ScenePostProcessOwner {
@@ -23,12 +23,25 @@ export class ScenePostProcessOwner {
   }
 
   plan(): ScenePostProcessPlan {
-    return prepareScenePostProcessPlan(this.options.library, this.options.stack, this.options.documentFor);
+    return prepareScenePostProcessPlan(this.options.scene, this.options.library, this.options.stack, this.options.documentFor);
   }
 
   useGraph(parameters?: ScenePostProcessParameters): void {
     this.graphParameters = parameters;
     if (parameters) this.applyReplay(parameters);
+  }
+
+  /**
+   * Has the passes' Materials follow the quality level of the Scene (Quality Switch) in the graph that draws them. False
+   * where that level reads other scene buffers, which takes another graph.
+   */
+  refreshMaterials(): boolean {
+    const graph = this.graphParameters;
+    // The next graph reads the level as it is made.
+    if (this.disposed || !graph?.fits) return true;
+    if (!graph.fits(this.plan())) return false;
+    graph.refreshMaterials?.();
+    return true;
   }
 
   setParameter(entryId: string, name: string, value: MaterialParameterValue): boolean {
@@ -63,9 +76,7 @@ export class ScenePostProcessOwner {
     const entry = this.options.stack.find((candidate) => candidate.id === entryId);
     const document = entry && this.options.documentFor(entry.materialGuid);
     if (!entry || !document) return null;
-    const lowered = this.options.library.planFor(document);
-    if (lowered.ok === false) return null;
-    const compiled = materialParameterDefaults(lowered.plan)[name];
+    const compiled = this.options.library.parameterDefaults(document)[name];
     if (!compiled) return null;
     const authored = entry.parameters?.[name];
     for (const value of [authored, compiled])

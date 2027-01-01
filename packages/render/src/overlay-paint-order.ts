@@ -103,11 +103,16 @@ const orderedScenes = new WeakMap<Scene, OrderedScene>();
 
 /**
  * Draws `scene`'s rendering group `group` in 2D paint order from `order`'s keys: its blended draws sort by depth, then
- * paint key (`compareOverlayPaintDraws`), and the unlit Material blends every mesh in the group.
+ * paint key (`compareOverlayPaintDraws`), and the unlit Material blends every mesh in the group. Configured otherwise
+ * than it was, it notes each mesh: which list a mesh draws in, and its place there, are read again. A frame graph
+ * recorded before sorts its groups as it did (`configureRendererOverlayPaintOrder`) until it records again.
  */
 export function configureOverlayPaintOrder(scene: Scene, order: OverlayPaintOrder, group: number): void {
+  const was = orderedScenes.get(scene);
   orderedScenes.set(scene, { order, group, hardCutouts: false });
   scene.setRenderingOrder(group, compareOpaqueDraws, compareAlphaTestDraws, compareOverlayPaintDraws);
+  if (was?.order === order && was.group === group && !was.hardCutouts) return;
+  for (const mesh of scene.meshes) noteRenderChange(mesh);
 }
 
 /**
@@ -177,6 +182,14 @@ export function overlaySortKey(mesh: AbstractMesh): number {
 /** Depth along the camera's axis as an ordered Scene compares it: equal Z-Orders compare equal. */
 export function quantizeOverlayDepth(depth: number): number {
   return Math.round(depth / DEPTH_QUANTUM) * DEPTH_QUANTUM;
+}
+
+/**
+ * Writes `quantizeOverlayDepth(from[at] * sign)` to `to[slot]`, `sign` being 1 or -1: for a path that runs for each visual,
+ * as V8 makes an object of each fraction that crosses a call it does not inline.
+ */
+export function writeOverlayDepth(from: Float64Array, at: number, sign: number, to: Float64Array, slot: number): void {
+  to[slot] = Math.round((from[at]! * sign) / DEPTH_QUANTUM) * DEPTH_QUANTUM;
 }
 
 /**

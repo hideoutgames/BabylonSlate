@@ -16,6 +16,7 @@ import { useKeybindChord } from "../context/keybind-context";
 import { usePlay } from "../context/play-context";
 import { IconActionButton } from "../components/icon-action-button";
 import { describeBreakpointSettings } from "../lib/breakpoint-settings";
+import { useDebugEntryAssetName } from "../lib/debug-entry-asset-name";
 import type { BreakpointEntry } from "../services/breakpoint-store";
 
 const NO_BREAKPOINTS: readonly BreakpointEntry[] = [];
@@ -30,6 +31,7 @@ export function BreakpointsPanel() {
   const store = useBreakpointStore();
   const breakpoints = useSyncExternalStore(store?.subscribe ?? unsubscribed, store?.list ?? noBreakpoints);
   const { openSessionSource } = usePlay();
+  const assetNameOf = useDebugEntryAssetName();
   const rowHeight = useListRowHeight();
   const toggleChord = useKeybindChord("graph.toggleBreakpoint");
   const anyEnabled = breakpoints.some((entry) => entry.enabled);
@@ -67,7 +69,8 @@ export function BreakpointsPanel() {
           <WindowedList itemCount={breakpoints.length} rowHeight={rowHeight}>
             {(index) => {
               const entry = breakpoints[index]!;
-              const { className, graphName, nodeTitle, pinName } = entry.label;
+              const { graphName, nodeTitle, pinName } = entry.label;
+              const assetName = assetNameOf(entry);
               const settings = describeBreakpointSettings(entry, pinName);
               return (
                 <div className="flex h-full items-center gap-1 border-b border-border px-2" data-testid="breakpoint-row">
@@ -80,7 +83,7 @@ export function BreakpointsPanel() {
                     variant="ghost"
                     size="touch"
                     className="min-w-0 flex-1 justify-start gap-2 px-1.5 font-normal"
-                    title={`${className} › ${graphName} › ${nodeTitle}${settings ? ` (${settings})` : ""}`}
+                    title={`${assetName} › ${graphName} › ${nodeTitle}${settings ? ` (${settings})` : ""}`}
                     onClick={() => void openSessionSource({
                       severity: "info",
                       code: BREAKPOINT_PAUSE_CODE,
@@ -92,7 +95,7 @@ export function BreakpointsPanel() {
                   >
                     <span className="truncate">{nodeTitle}</span>
                     {settings ? <span className="max-w-48 shrink-0 truncate text-xs" data-testid="breakpoint-row-settings">{settings}</span> : null}
-                    <span className="truncate text-xs text-muted-foreground">{className} › {graphName}</span>
+                    <span className="truncate text-xs text-muted-foreground">{assetName} › {graphName}</span>
                   </Button>
                   <IconActionButton
                     label="Remove Breakpoint"

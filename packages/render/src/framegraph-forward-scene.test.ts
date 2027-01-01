@@ -55,7 +55,7 @@ import {
   parseSkyboxProperties,
 } from "@haptic/core";
 import { upsertFogVolumes } from "./fog-volumes";
-import { noteVariantSwap, probeVariantSwaps } from "./variant-swaps";
+import { noteVariantSwap, probeVariantSwaps, toleratedInSteadyFrames } from "./variant-swaps";
 import { isRevealPending } from "./reveal-pending";
 import { verifyScopedReadinessProbes } from "./readiness-scope";
 import { generateModelLods, provideTemplateLods } from "./model-lod";
@@ -1376,7 +1376,7 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(steadyProbe()).toBe(true);
     expect(askedKept).not.toHaveBeenCalled();
     expect(askedSpawned).not.toHaveBeenCalled();
-    expect(scoped()).toBe(settled + 1);
+    expect(scoped()).toBe(settled);
 
     // Another Material on one mesh asks that mesh alone, before it draws with it.
     const swapped = new StandardMaterial("swapped", scene);
@@ -1406,6 +1406,106 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(askedKept).toHaveBeenCalled();
     expect(scoped()).toBe(named);
   } finally {
+    graph.dispose();
+  }
+});
+
+it("walks no pass in a steady frame for a particle effect that began or ended its preparation", async () => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene).material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    const steadyProbe = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
+    const walks = graph.strictReadinessChecks, scoped = graph.diagnostics().scopedReadinessProbes;
+    // An effect that prepares: a steady frame passes over its own check, and draws.
+    const preparing = toleratedInSteadyFrames({ isReady: () => false });
+    scene.addIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePreparation", []);
+    expect(steadyProbe()).toBe(true);
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    scene.removeIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePrepared", []);
+    expect(steadyProbe()).toBe(true);
+    expect(graph.strictReadinessChecks).toBe(walks);
+    // Nor is one counted: reports print the scoped probes as a part of the strict ones.
+    expect(graph.diagnostics().scopedReadinessProbes).toBe(scoped);
+    // Anyone else's check still holds the frame until it is ready.
+    let ready = false;
+    const other = { isReady: () => ready };
+    scene.addIsReadyCheck(other);
+    expect(steadyProbe()).toBe(false);
+    ready = true;
+    expect(steadyProbe()).toBe(true);
+    // A load waits for the effect, so it asks every pass.
+    scene.addIsReadyCheck(preparing);
+    graph.markReadinessDirty("particlePreparation", []);
+    const before = graph.strictReadinessChecks;
+    expect(graph.sceneStrictlyReady(camera)).toBe(false);
+    expect(graph.strictReadinessChecks).toBe(before + 1);
+  } finally {
+    graph.dispose();
+  }
+});
+
+// The walk a starting effect caused waited for whatever the Scene was still loading. Verification still runs it, so both
+// ways are held here: to have the frames held again, `asksNothing` asks `getWaitingItemsCount` too and `draws` is false.
+it.each([
+  { walk: "leaves out", verify: false, draws: true },
+  { walk: "runs", verify: true, draws: false },
+])("with a Model still being read as an effect starts, draws on: $draws, in a view that $walk the walk", async ({ verify, draws }) => {
+  const { scene, camera } = host();
+  MeshBuilder.CreateBox("kept", {}, scene).material = new StandardMaterial("kept", scene);
+  const graph = new ForwardSceneFrameGraph(scene);
+  verifyScopedReadinessProbes(verify);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    const steadyFrame = () => probeVariantSwaps(true, () => graph.render(camera)).rendered !== false;
+    expect(steadyFrame()).toBe(true);
+    // As Babylon's loader notes a file it reads into the live Scene: pending data, and no mark.
+    const reading = {};
+    scene.addPendingData(reading);
+    expect(steadyFrame()).toBe(true);
+    graph.markReadinessDirty("particlePreparation", []);
+    // Not one frame but every one, until the file is read.
+    expect([steadyFrame(), steadyFrame(), steadyFrame()]).toEqual([draws, draws, draws]);
+    // A load waits for the file either way.
+    graph.markReadinessDirty("particlePrepared", []);
+    expect(graph.sceneStrictlyReady(camera)).toBe(false);
+    scene.removePendingData(reading);
+    expect(steadyFrame()).toBe(true);
+    expect(graph.sceneStrictlyReady(camera)).toBe(true);
+  } finally {
+    verifyScopedReadinessProbes(false);
+    graph.dispose();
+  }
+});
+
+it("keeps what a view knows of a mesh in one weak entry", async () => {
+  const { scene, camera } = host();
+  const graph = new ForwardSceneFrameGraph(scene);
+  const meshes = ["first", "second", "third"].map((name) => MeshBuilder.CreateBox(name, {}, scene));
+  const tables = new Map<object, Set<object>>();
+  const note = (table: object, key: object) => { if (meshes.includes(key as typeof meshes[number])) tables.set(key, (tables.get(key) ?? new Set()).add(table)); };
+  const set = WeakMap.prototype.set, add = WeakSet.prototype.add;
+  vi.spyOn(WeakMap.prototype, "set").mockImplementation(function (this: WeakMap<WeakKey, unknown>, key, value) { note(this, key as object); return set.call(this, key, value); });
+  vi.spyOn(WeakSet.prototype, "add").mockImplementation(function (this: WeakSet<WeakKey>, key) { note(this, key as object); return add.call(this, key); });
+  const second = new ForwardSceneFrameGraph(scene);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    // Hidden and shown again, so that every fact a view keeps of a mesh is written.
+    meshes[0]!.isVisible = false;
+    graph.render(camera);
+    meshes[0]!.isVisible = true;
+    graph.render(camera);
+    // WebKit walks every weak entry at each collection, so each table of its own for a mesh makes them all longer: one
+    // that the modules share, and one for each of the two views.
+    for (const mesh of meshes) expect(tables.get(mesh)!.size).toBeLessThanOrEqual(3);
+  } finally {
+    vi.restoreAllMocks();
+    second.dispose();
     graph.dispose();
   }
 });

@@ -72,7 +72,8 @@ import {
 import { createAppSettingsStore } from "@haptic/vfs";
 import { collectAreaEmissions } from "../lib/collect-area-emissions";
 import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "../lib/collect-gpu-texture-bytes";
-import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classAssetLabels, registryClassParentLookup } from "../lib/class-asset-lookup";
 import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
@@ -772,7 +773,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     // Behaviour Trees are checked as their editor checks them. Play checks its closure's trees in `checkPlayContent`:
     // these scripts stay cached while a tree changes.
     const treeDiagnostics = requiredGuids ? [] : await behaviourTreeGameDiagnostics(projectService.registry?.list() ?? [], async (kind, path) =>
-      openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path), knownClassLookup(projectService.registry?.list() ?? []));
+      openDocuments.find((document) => document.id === documentId({ kind, path }))?.content ?? projectService.loadDocument(kind, path), behaviourTreeClasses(projectService.registry?.list() ?? []));
     if (documents.length === 0 && animDocuments.length === 0 && codeDocuments.length === 0) {
       return { bundles: [], diagnostics: treeDiagnostics };
     }
@@ -861,7 +862,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
     // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
     // the warnings about components that need each other stay in the editor.
-    const { classAssetLabels, scriptGraphRows } = await scriptDiagnosticsModule();
+    const { scriptGraphRows } = await scriptDiagnosticsModule();
     const catalogs = {
       parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,
@@ -1435,7 +1436,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const key = fnv1a64(contentDiagnosticContextKey(context, assets.flatMap((asset) => asset.header.type === "Timeline" ? [[asset.header.guid, asset.header.name] as const] : [])));
     const payloads = new Map(documents.map((document) => [document.path, document.payload]));
     const treeDiagnostics = await behaviourTreeGameDiagnostics(
-      documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), knownClassLookup(assets));
+      documents.map(({ guid, type, path }) => ({ path, header: { guid, type } })), async (_kind, path) => payloads.get(path), behaviourTreeClasses(assets));
     return [...treeDiagnostics, ...checked.flatMap((document) => {
       const cached = contentCache.get(document.payload);
       const rowsKey = () => `${key}\0${document.path}\0${document.name}\0${dataTreeKeyOfRows(document.payload, values)}`;

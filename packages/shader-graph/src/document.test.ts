@@ -355,6 +355,8 @@ describe("switching material domain", () => {
     expect(
       surface.nodes.some((node) => node.type === "input.sceneColor"),
     ).toBe(false);
+    // Nothing shows through an Opaque surface; through a see-through one Scene Color reads, and it stays.
+    expect(setMaterialDomain({ ...post, blendMode: "translucent" }, "surface").nodes.some((node) => node.type === "input.sceneColor")).toBe(true);
     // Screen UV is legal in every domain, so it stays.
     expect(
       surface.nodes.some((node) => node.type === "input.screenUv"),

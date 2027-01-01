@@ -712,9 +712,15 @@ describe("@haptic/physics", () => {
     expect(() =>
       parseColliderProperties({ shape: { kind: "unknown" } }, "2d"),
     ).toThrow("Unsupported");
-    expect(() =>
-      parseColliderProperties({ shape: { kind: "capsule", radius: 0.5, halfHeight: 1 } }, "2d"),
-    ).toThrow("Unsupported");
+    // A shape of the other Physics World says so, and what to do: the message is all a stopped Play shows.
+    for (const [kind, world, message] of [
+      ["capsule", "2d", "Capsule is a 3D shape, but physics is 2D here. Choose another Shape Kind."],
+      ["circle", "3d", "Circle is a 2D shape, but physics is 3D here. Choose another Shape Kind."],
+      ["capsule2d", "3d", "Capsule 2D is a 2D shape, but physics is 3D here. Choose another Shape Kind."],
+      ["sprite", "3d", "Sprite Collision is a 2D shape, but physics is 3D here. Choose another Shape Kind."],
+    ] as const) {
+      expect(() => parseColliderProperties({ shape: { kind } }, world)).toThrow(message);
+    }
     expect(() =>
       parseColliderProperties({ shape: { kind: "sphere", radius: NaN } }, "3d"),
     ).toThrow("finite numbers");

@@ -3,6 +3,7 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "#lib/utils"
 import { Button } from "#components/button"
+import { DialogNesting, DialogShield } from "#components/dialog-nesting"
 import { XIcon } from "lucide-react"
 
 // Local change: see dialog.tsx. Modal sheets are marked aria-modal; nonmodal
@@ -12,7 +13,9 @@ const SheetModalContext = React.createContext(true)
 function Sheet({ modal = true, ...props }: SheetPrimitive.Root.Props) {
   return (
     <SheetModalContext.Provider value={modal === true}>
-      <SheetPrimitive.Root data-slot="sheet" modal={modal} {...props} />
+      <DialogNesting>
+        <SheetPrimitive.Root data-slot="sheet" modal={modal} {...props} />
+      </DialogNesting>
     </SheetModalContext.Provider>
   )
 }
@@ -69,7 +72,11 @@ function SheetContent({
   const modal = React.useContext(SheetModalContext)
   return (
     <SheetPortal>
-      {showOverlay && <SheetOverlay />}
+      {showOverlay && (
+        <DialogShield>
+          <SheetOverlay />
+        </DialogShield>
+      )}
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         aria-modal={modal ? true : undefined}

@@ -82,6 +82,8 @@ export function NamePromptDialog({
             id="name-prompt-input"
             className="min-h-[var(--chrome-row,28px)]"
             value={draft}
+            // The dialog focuses it as it opens: typing replaces an existing name, as renaming in place does.
+            onFocus={(event) => event.currentTarget.select()}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "name-prompt-error" : undefined}
             onChange={(event) => {

@@ -32,7 +32,9 @@ A collider on a preset uses the preset's Layer and responses, so editing the pre
 
 Layers are stored by position: removing or reordering a layer in the list changes which layer a preset's responses refer to, as it does for every collider's Layer.
 
-A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom. A layer in both masks is blocked.
+A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom. A layer in both masks is blocked. Reading them gives what the component uses, so those of its preset while it is on one.
+
+In scripts each layer is a number: 1 for the first in the list, 2 for the second, 4 for the third, 8 for the fourth, and so on, twice the one before. **Layer** is one of them. **Mask** and **Overlap Mask** are the sum of theirs: 5 is the first and the third layer, 0 is none and -1 is every layer. The [bitwise nodes](../scripting/class/bitwise-and.md) test and change them.
 
 ## Hits and overlaps
 

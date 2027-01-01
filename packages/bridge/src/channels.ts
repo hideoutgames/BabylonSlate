@@ -275,6 +275,7 @@ export interface RuntimeSceneContent {
   /** Every Global Parameter Collection's parameters by collection guid; values set earlier in the session are kept. */
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   materialTextureAssetGuids?: string[];
+  materialCubeTextureAssetGuids?: string[];
   renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
   animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string }>;
@@ -410,8 +411,9 @@ export type ControlMessage =
       particleParameterCatalog?: import("@haptic/core").ParticleParameterCatalog;
       /** Every Global Parameter Collection's parameters by collection guid; values start at their defaults. */
       globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
-      /** Loaded 2D Texture assets; environment containers are excluded. */
+      /** Loaded 2D Texture assets, and the loaded cubes: what a Material's texture parameters can be set to (`materialParameterTextures`). */
       materialTextureAssetGuids?: string[];
+      materialCubeTextureAssetGuids?: string[];
       renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
       renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
       /** Animation / Sprite Animation clip metadata for BT Play Animation. */
@@ -1274,8 +1276,10 @@ export type CommandMessage =
        * then; a host-paced game's host knows its own and leaves this unset.
        */
       frameIntervalMs?: number;
-      /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
+      /** Mean milliseconds per timed phase and game frame since the last command, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
+      /** The tick since the last command whose script and physics together took longest: a mean hides a single slow one. */
+      worstTick?: { scriptMs: number; physicsMs: number };
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */
       publishMs?: number;
       /** Published frames that differed from a whole-World pass; only while snapshot verification is on, and must stay 0. */
@@ -1715,7 +1719,7 @@ export type CommandMessage =
    */
   | { type: "setFsrDebug"; output: "device" | "view" }
   /** Debug: whether a Scene Layer drawn over the world clears depth and stencil before it draws (the `layerdebug` console command). */
-  | { type: "setLayerDebug"; part: "clears" | "skipclears"; enabled: boolean }
+  | { type: "setLayerDebug"; part: "clears" | "skipclears" | "mixtextures"; enabled: boolean }
   /** Debug: rebuild the view's frame graph, reallocate its shadow maps, or render nothing for 3 s (the `renderreset` console command). */
   | { type: "resetRenderingDebug"; what: "graph" | "shadows" | "idle" }
   /** Debug: start (restart) or stop measuring GPU-busy time per Engine frame (the `gpubusy` console command). */

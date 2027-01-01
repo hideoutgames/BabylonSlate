@@ -1,4 +1,4 @@
-import { installedAssetIdentity, type IndexedAsset } from "@haptic/assets";
+import { installedAssetIdentity, normalizeModelPayload, type IndexedAsset } from "@haptic/assets";
 import { encodeRgbaPng, installTextureBytes } from "@haptic/render";
 import {
   createContext,
@@ -35,7 +35,8 @@ import {
   createMaterialPreviewState,
   lowerMaterialDocument,
   materialCompileKeyFromLowering,
-  materialParameterDefaults,
+  materialGraphParameters,
+  materializeMaterialInstance,
   materialDependencies,
   materialPreviewReducer,
   normalizeMaterialDocument,
@@ -54,7 +55,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import { DEFAULT_RENDER_EFFECTS, resolvePlayFrameCap, type MaterialParameterValue } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, mergeRenderingQualityOverrides, normalizeRenderingQuality, qualityPresetPatch, resolvePlayFrameCap, resolveRenderingQuality } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -73,6 +74,7 @@ import { useOptionalValidation } from "./validation-context";
 import { useAssetGraphDiagnostics, type ShownGraphRow } from "../lib/document-diagnostics";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import { materialDocumentDiagnostics, registryTextureExists } from "../lib/material-diagnostics";
+import { materialInstanceParameters, type HiddenMaterialParameter, type MaterialInstanceParameter } from "../lib/material-instance-rows";
 import { useNodeSelection } from "../lib/node-selection";
 import { useNodeFocus } from "../lib/use-node-focus";
 import { useRenderSettings } from "../lib/device-render-settings";
@@ -98,12 +100,6 @@ const TIME_DRIVEN_NODE_TYPES: ReadonlySet<string> = new Set(["input.time", "inpu
 const IDLE_DEBOUNCE_MS = 220;
 export const MANUAL_RENDER_COOLDOWN_MS = 3_000;
 
-/** A parameter the root Material exposes, with the value this instance inherits. */
-export interface MaterialInstanceParameter {
-  name: string;
-  inherited: MaterialParameterValue;
-}
-
 export interface MaterialInstanceEditing {
   document: MaterialInstanceDocument;
   status: "loading" | "ready" | "error";
@@ -111,6 +107,7 @@ export interface MaterialInstanceEditing {
   rootGuid: string | null;
   domain: MaterialDomain | null;
   parameters: MaterialInstanceParameter[];
+  hidden: HiddenMaterialParameter[];
 }
 
 export interface MaterialEditingValue {
@@ -262,14 +259,15 @@ export function MaterialEditingProvider({
     return resolveMaterialInstance(documentId, (guid) =>
       guid === documentId ? { kind: "instance", document: instanceDocument } : instanceSources.get(guid) ?? null);
   }, [documentId, instanceDocument, instanceSources]);
-  // An instance compiles its root graph once; its own and inherited overrides
-  // are uniform writes on that material, so value edits never recompile.
+  // An instance compiles its root graph at the choices it makes of its Static Switch Parameters. Its other overrides, own
+  // and inherited, are uniform writes on that material, so value edits never recompile.
   const sourceDocument = useMemo<MaterialDocument | null>(() => {
     if (isFunctionDocument || content == null) return null;
     if (isInstanceDocument) {
-      return instanceResolution?.ok
-        ? { ...instanceResolution.root, preview: instanceDocument!.preview, instanceOf: instanceResolution.rootGuid }
-        : null;
+      if (!instanceResolution?.ok) return null;
+      const { root, rootGuid, overrides } = instanceResolution;
+      const choices = Object.fromEntries(Object.entries(overrides).filter(([, value]) => value.kind === "staticSwitch"));
+      return materializeMaterialInstance(root, rootGuid, choices, { name: root.name, preview: instanceDocument!.preview });
     }
     return normalizeMaterialDocument(content ?? {});
   }, [content, instanceDocument, instanceResolution, isFunctionDocument, isInstanceDocument]);
@@ -359,14 +357,20 @@ export function MaterialEditingProvider({
   }, [functionsReady, previewNode, previewedDocument]);
   const document = previewedDocument ?? sourceDocument;
   const drawsOnLayer = document?.domain === "ui";
+  // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements, and it always
+  // draws at full quality.
+  const previewSettings = useMemo(() => drawsOnLayer
+    ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS, quality: normalizeRenderingQuality(mergeRenderingQualityOverrides(renderSettings?.quality ?? {}, qualityPresetPatch("ultra", "materials"))) }
+    : renderSettings ?? {}, [drawsOnLayer, renderSettings]);
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements.
-      setSceneRenderSettings(host.scene, drawsOnLayer ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS } : renderSettings ?? {});
+      setSceneRenderSettings(host.scene, previewSettings);
       if (!frozen) presenterRef.current?.present({ force: true });
     }
-  }, [renderSettings, drawsOnLayer, previewSceneEpoch, frozen]);
+  }, [previewSettings, previewSceneEpoch, frozen]);
+  // The level the preview's library compiles at (`sceneMaterialQuality`): a change of it compiles a Quality Switch anew.
+  const quality = useMemo(() => resolveRenderingQuality(previewSettings).materials.qualitySwitch, [previewSettings]);
 
   useEffect(() => {
     setSharedEngine(hasContent ? play?.ensureSharedEngine() ?? null : null);
@@ -490,15 +494,16 @@ export function MaterialEditingProvider({
     const guid = document.preview.customMeshGuid;
     let cancelled = false;
     void (async () => {
-      let bytes: Uint8Array | null = null;
+      let bytes: Uint8Array | null = null, importScale: number | undefined;
       if (mesh === "custom" && guid) {
         const asset = assetRegistry?.getByGuid(guid);
         if (asset && readAssetChunk) {
+          importScale = normalizeModelPayload(asset.header.payload).importScale;
           bytes = await readAssetChunk(asset.path, "source", { ownerDocumentId: documentId });
         }
       }
       if (cancelled) return;
-      await host.setMesh(mesh, bytes);
+      await host.setMesh(mesh, bytes, importScale);
       redraw();
     })();
     return () => {
@@ -517,13 +522,13 @@ export function MaterialEditingProvider({
   // One lowering per document and function set feeds the cost class, texture
   // keys and an instance's root parameters.
   const lowering = useMemo(
-    () => (document ? lowerMaterialDocument(document, { functions }) : null),
-    [document, functions],
+    () => (document ? lowerMaterialDocument(document, { functions, quality }) : null),
+    [document, functions, quality],
   );
   // While a node is previewed, panels still describe the Material itself.
   const materialLowering = useMemo(
-    () => (previewedDocument && sourceDocument ? lowerMaterialDocument(sourceDocument, { functions }) : lowering),
-    [functions, lowering, previewedDocument, sourceDocument],
+    () => (previewedDocument && sourceDocument ? lowerMaterialDocument(sourceDocument, { functions, quality }) : lowering),
+    [functions, lowering, previewedDocument, quality, sourceDocument],
   );
 
   // Static previews redraw only on change. A Particle or Text preview animates itself, and a
@@ -627,8 +632,8 @@ export function MaterialEditingProvider({
 
   const rootLowering = isInstanceDocument ? lowering : null;
   const rootParameters = useMemo(
-    () => rootLowering?.ok ? materialParameterDefaults(rootLowering.plan) : null,
-    [rootLowering],
+    () => rootLowering?.ok && sourceDocument ? materialGraphParameters(sourceDocument, functions) : null,
+    [functions, rootLowering, sourceDocument],
   );
   // Until the root's Material Functions load, a failed lowering is not final.
   const rootLoweringError = functionsReady && rootLowering && !rootLowering.ok
@@ -640,7 +645,7 @@ export function MaterialEditingProvider({
     const host = hostRef.current;
     const library = libraryRef.current;
     if (!host || !library || !rootParameters || !instanceOverrides) return;
-    for (const [name, fallback] of Object.entries(rootParameters)) {
+    for (const [name, fallback] of Object.entries(rootParameters.values)) {
       const value = instanceOverrides[name];
       const override = value?.kind === fallback.kind ? value : null;
       if (override) library.setParameter(host.scene, documentId, name, override);
@@ -824,10 +829,7 @@ export function MaterialEditingProvider({
         : instanceResolution?.ok === false ? instanceResolution.message : rootLoweringError,
       rootGuid: instanceResolution?.ok ? instanceResolution.rootGuid : null,
       domain: document?.domain ?? null,
-      parameters: Object.entries(rootParameters ?? {}).map(([name, fallback]) => ({
-        name,
-        inherited: inherited[name]?.kind === fallback.kind ? inherited[name]! : fallback,
-      })),
+      ...(instanceResolution?.ok && rootParameters ? materialInstanceParameters(instanceResolution.root, rootParameters, inherited) : { parameters: [], hidden: [] }),
     };
   }, [document?.domain, instanceDocument, instanceResolution, instanceSources, rootLoweringError, rootParameters]);
 

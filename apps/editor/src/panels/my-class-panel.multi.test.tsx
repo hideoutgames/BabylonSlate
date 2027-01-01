@@ -1029,6 +1029,27 @@ describe("Events add menu", () => {
   });
 });
 
+it("names the Class an event or function comes from by its name in the override menus", () => {
+  const child = "assets/Child.class.hasset", level = "assets/Level_c477a4.class.hasset";
+  harness.path = child;
+  harness.graphs = { [child]: { nodes: [], edges: [] } };
+  const jump = addClassMember({ nodes: [], edges: [] }, "function", "Jump", () => "jump");
+  const parent = addClassMember({ ...jump, members: jump.members!.map((member) => ({ ...member, overridable: true })) }, "event", "Alarm", () => "alarm");
+  harness.others = [{ path: level, label: "日本 Level", graph: parent }];
+  harness.assets = [
+    { path: child, header: { type: "Class", name: "Child", guid: "child", parentClass: "Level_c477a4" } },
+    { path: level, header: { type: "Class", name: "日本 Level", guid: "level", parentClass: "Actor" } },
+  ];
+  render(panel());
+  const seen = ([["class-add-functions", "add-function-menu"], ["class-add-events", "add-event-menu"]] as const).map(([button, menu]) => {
+    fireEvent.click(screen.getByTestId(button));
+    const groups = screen.getByTestId(menu).textContent!.match(/Parent: (?:日本 )?[A-Za-z0-9_]+/g);
+    fireEvent.keyDown(screen.getByTestId(menu), { key: "Escape" });
+    return groups;
+  });
+  expect(seen).toEqual([["Parent: 日本 LevelJump"], ["Parent: 日本 LevelAlarm"]]);
+});
+
 it("takes no edit of a read-only Class's members, which can still be selected and copied", async () => {
   harness.path = "assets/Hero.class.hasset";
   harness.graphs = { "assets/Hero.class.hasset": heroGraph(), "assets/Enemy.class.hasset": enemyGraph() };
@@ -1039,3 +1060,11 @@ it("takes no edit of a read-only Class's members, which can still be selected an
   expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
   expect(selected()).toHaveLength(1);
 }, 15_000);
+
+it("says the Class's name at the top of its Class window, with its id in the tooltip", () => {
+  harness.path = "assets/Level_c477a4.class.hasset";
+  harness.graphs = { [harness.path]: heroGraph() };
+  harness.assets = [{ path: harness.path, header: { type: "Class", name: "日本 Level", guid: "level", parentClass: "Actor" } }];
+  render(panel());
+  expect(screen.getByText("日本 Level").title).toBe("日本 Level (Level_c477a4)");
+});

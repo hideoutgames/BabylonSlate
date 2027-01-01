@@ -397,6 +397,7 @@ export function EditorChromeBar({
     playing,
     preparing,
     canPlay,
+    startupSceneAdvice,
     sceneViewportLoading,
     previewBuild,
     setPreviewBuild,
@@ -1181,7 +1182,7 @@ export function EditorChromeBar({
                         : !canPlay
                         ? playFromScene && !previewBuild
                           ? "Open a scene to play"
-                          : "Set Startup Scene in Project Settings."
+                          : startupSceneAdvice
                         : sceneViewportLoading
                           ? "Wait for the scene to finish loading"
                           : undefined

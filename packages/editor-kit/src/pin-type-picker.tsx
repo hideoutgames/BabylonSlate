@@ -3,7 +3,7 @@ import { cn } from "@haptic/ui/lib/utils";
 import { useEditorReadOnly } from "./editor-read-only";
 import { TypeColorMark } from "./type-color-mark";
 import type { ClassPickerEntry } from "./class-picker";
-import { classSearchItem } from "./class-search-item";
+import { classSearchItems } from "./class-search-item";
 import { SearchDropdown } from "./search-dropdown";
 import { ValueButton } from "./value-button";
 import {
@@ -61,7 +61,7 @@ export function PinTypeMenu({
   "data-testid": testId,
 }: PinTypeMenuProps) {
   const classItems = useMemo(
-    () => classes.map((entry) => ({ ...classSearchItem(entry), id: `${CLASS_ROW_PREFIX}${entry.id}`, group: "Object of Class", searchOnly: true })),
+    () => classSearchItems(classes).map((item) => ({ ...item, id: `${CLASS_ROW_PREFIX}${item.id}`, group: "Object of Class", searchOnly: true })),
     [classes],
   );
   return (

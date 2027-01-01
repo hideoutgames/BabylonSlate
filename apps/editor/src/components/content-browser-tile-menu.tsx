@@ -82,6 +82,7 @@ export interface ContentBrowserTileMenuDeps {
   noteAssetsCreated: () => void;
   setBusy: (busy: boolean) => void;
   setOperationError: (error: string | null) => void;
+  setCreateNotice: (notice: string | null) => void;
   folderAssetCount: (path: string) => number;
   runCopySteps: (operation: ContentBrowserCopyProgress["operation"], steps: readonly CopyStep[]) => Promise<boolean>;
   /** Renames a folder or asset inline in its tile, or in the name dialog. */
@@ -124,6 +125,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
     noteAssetsCreated,
     setBusy,
     setOperationError,
+    setCreateNotice,
     folderAssetCount,
     runCopySteps,
     startRename,
@@ -266,6 +268,7 @@ export function contentBrowserTileMenuItems(deps: ContentBrowserTileMenuDeps) {
       busy,
       setBusy,
       setOperationError,
+      setCreateNotice,
       noteAssetsCreated,
       queueCreatedThumbnails: (guids) => {
         if (!assetRegistry || !projectGuid || !thumbnailsEnabled) return;

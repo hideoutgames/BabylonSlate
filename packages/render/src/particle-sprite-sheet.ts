@@ -34,7 +34,9 @@ export function animatedSpriteCell(sheet: ParticleSpriteSheetSettings, firstCell
   return sheet.startCell + (sheet.loop ? index % count : Math.min(index, count - 1));
 }
 
-function appendUpdate(system: SheetSystem, process: QueueItem["process"]): void {
+/** Adds a step to the end of a graph system's update. */
+export function appendParticleUpdate(built: object, process: QueueItem["process"]): void {
+  const system = built as SheetSystem;
   const item: QueueItem = { process, previousItem: null, nextItem: null };
   if (!system._updateQueueStart) {
     system._updateQueueStart = item;
@@ -128,7 +130,7 @@ export class HapticSpriteAnimateBlock extends NodeParticleBlock {
   override _build(state: NodeParticleBuildState): void {
     const built = this.particle.getConnectedValue(state) as ParticleSystem;
     const system = sheetSystem(built);
-    appendUpdate(system, (particle) => {
+    appendParticleUpdate(system, (particle) => {
       const sheet = system._hapticSpriteSheet;
       if (!sheet) return;
       state.particleContext = particle;
@@ -168,7 +170,7 @@ export class HapticSpriteCellBlock extends NodeParticleBlock {
   override _build(state: NodeParticleBuildState): void {
     const built = this.particle.getConnectedValue(state) as ParticleSystem;
     const system = sheetSystem(built);
-    appendUpdate(system, (particle) => {
+    appendParticleUpdate(system, (particle) => {
       const sheet = system._hapticSpriteSheet;
       if (!sheet) return;
       state.particleContext = particle;

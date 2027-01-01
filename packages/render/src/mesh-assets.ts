@@ -19,6 +19,7 @@ import { authoredMaterialInstancePreparation } from "./authored-material-instanc
 import { setUnlitMaterial, unlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
 import { resolvePixelsPerUnit, SCENE_LAYER_PIXELS_PER_UNIT, type SurfaceShadingMode } from "@haptic/core";
+import { ObjectTable } from "./object-table";
 
 /** Bytes and payloads the editor / Play mesh builders use for authored content. */
 export interface MeshAssetContext {
@@ -331,7 +332,7 @@ interface AlbedoBinding {
   pending?: ResourceLease<Texture | CubeTexture>;
   preparation?: Promise<void>;
 }
-const albedoBindings = new WeakMap<AbstractMesh, AlbedoBinding>();
+const albedoBindings = new ObjectTable<AbstractMesh, AlbedoBinding>();
 
 type BatchedSpriteTextureHooks = {
   preparation: (mesh: AbstractMesh) => Promise<void> | undefined;
@@ -472,6 +473,12 @@ export function albedo2DTextureGuids(assets: MeshAssetContext | undefined): Set<
   return guids;
 }
 
+/** Whether a call without a texture would leave `binding` as it is: it draws, holds, awaits and remembers none, and blends so already. */
+function holdsNoAlbedo(binding: AlbedoBinding, alwaysBlend: boolean): boolean {
+  return !binding.material && !binding.lease && !binding.pending && !binding.preparation && !binding.cutout && binding.source === undefined && binding.guid === undefined &&
+    binding.identity === undefined && binding.failed === undefined && binding.alwaysBlend === alwaysBlend && binding.unlit.blend === alwaysBlend;
+}
+
 export function applyAlbedoTexture(
   mesh: AbstractMesh,
   _scene: Scene,
@@ -479,8 +486,10 @@ export function applyAlbedoTexture(
   assets?: MeshAssetContext,
   options: { alwaysBlend?: boolean; tilemap?: boolean; shadingMode?: SurfaceShadingMode } = {},
 ): void {
-  const scene = mesh.getScene();
   let binding = albedoBindings.get(mesh);
+  // Without a texture before and now: nothing of it is left to end.
+  if (!textureGuid && binding && !options.tilemap && !options.shadingMode && holdsNoAlbedo(binding, options.alwaysBlend === true)) return;
+  const scene = mesh.getScene();
   if (!binding) {
     binding = { material: null, key: SPRITE_MATERIAL, unlit: albedoUnlitBinding(null, false) };
     albedoBindings.set(mesh, binding);

@@ -89,7 +89,7 @@ export type ConsoleCommandHost = {
   /** `fsrdebug output`: end Play's upscale at the output (device) or at the view's own size (view). */
   setFsrOutput?(output: "device" | "view"): void;
   /** `layerdebug clears`: clear depth and stencil before each Scene Layer drawn over the world (on), or leave them (off). */
-  setLayerDebug?(part: "clears" | "skipclears", enabled: boolean): void;
+  setLayerDebug?(part: "clears" | "skipclears" | "mixtextures", enabled: boolean): void;
   /** `renderreset`: rebuild the Play view's frame graph, reallocate its shadow maps, or render nothing for 3 s. */
   resetRendering?(what: "graph" | "shadows" | "idle"): void;
   /** Start (restart) or stop measuring GPU-busy time per frame; the Play view's diagnostics report it. */
@@ -101,6 +101,8 @@ export type ConsoleCommandHost = {
   setGpuProbe?(action: "on" | "off" | "serial" | "timers" | "burst"): void;
   /** `gpuload`: units of a fixed GPU load drawn in every rendered frame; 0 stops it. */
   setGpuLoad?(units: number): void;
+  /** `gpuload`: the units drawn now. */
+  getGpuLoad?(): number;
   /** `framephase`: when Play's Engine runs its frames; null returns to Play's own. */
   setFramePhase?(phase: "animationFrame" | "afterUpdate" | null): void;
   /** `framephase`: when Play's Engine runs its frames now. */
@@ -111,6 +113,8 @@ export type ConsoleCommandHost = {
   getFramePacing?(): "timer" | "everyFrame";
   /** How many rendered frames the Engine may queue on the GPU; "off" lifts the limit (`framesinflight`). */
   setFramesInFlight?(mode: "off" | 2 | 3): void;
+  /** `framesinflight`: the limit now. */
+  getFramesInFlight?(): "off" | 2 | 3;
   /** Store whether the next project Engine keeps its drawing buffer (applies after an editor reload). */
   setPreserveDrawingBuffer?(enabled: boolean): void;
   dumpActors?(): string;
@@ -129,7 +133,7 @@ export type ConsoleCommandHost = {
   garbageStats?(): string;
   dumpLog?(): string;
   startSnapshot?(): void | CommandResult;
-  stopSnapshot?(): void;
+  stopSnapshot?(): void | CommandResult;
 };
 
 export type RegisteredCommand = {

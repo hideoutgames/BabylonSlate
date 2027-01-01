@@ -5,6 +5,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { meshFileMatrix } from "./mesh-file-axes";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -392,6 +393,77 @@ describe("material preview scene", () => {
     for (const part of visuals) {
       expect(part.material).toBe(preview);
     }
+  });
+
+  /** How high and wide of the view the corners of what the mesh draws reach, 1 being its edge, and the depth planes they lie between, 0 to 1. */
+  function inView(host: ReturnType<typeof createMaterialPreviewScene>) {
+    host.camera.computeWorldMatrix();
+    const transform = host.camera.getViewMatrix(true).multiply(host.camera.getProjectionMatrix(true));
+    const corners = visualMeshes(host.mesh).flatMap((part) => {
+      part.computeWorldMatrix(true);
+      return part.getBoundingInfo().boundingBox.vectorsWorld.map((corner) => Vector3.TransformCoordinates(corner, transform));
+    });
+    return { edge: Math.max(...corners.flatMap(({ x, y }) => [Math.abs(x), Math.abs(y)])), near: Math.min(...corners.map(({ z }) => z)), far: Math.max(...corners.map(({ z }) => z)) };
+  }
+
+  it.each([["3 cm", 3], ["1 m", 100], ["30 m", 3000], ["300 m", 30_000]] as const)("shows a custom Model of %s whole, in the size it has in a game, and gives the camera back with the next mesh", async (_, height) => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(() => host.dispose());
+    const held = () => [host.camera.radius, host.camera.lowerRadiusLimit, host.camera.upperRadiusLimit, host.camera.minZ, host.camera.maxZ];
+    const before = held();
+    // The file's triangle is 1 by 1, in metres: its Import Scale makes it as large as the Model asked for.
+    await host.setMesh("custom", encodeTriangleGlb(), height);
+    const [part] = visualMeshes(host.mesh) as [Mesh], box = part.getBoundingInfo().boundingBox;
+    part.computeWorldMatrix(true);
+    expect(box.maximumWorld.y - box.minimumWorld.y).toBeCloseTo(height, 2);
+    expect(Vector3.TransformCoordinates(Vector3.Up(), meshFileMatrix(part)).y).toBeCloseTo(height, 2);
+    expect(host.camera.radius / box.maximumWorld.subtract(box.minimumWorld).length()).toBeCloseTo(1.5, 5);
+    // A frame keeps the distance: no limit pulls the camera back in.
+    host.scene.render();
+    for (const zoom of [1, host.camera.upperRadiusLimit! / host.camera.radius, host.camera.lowerRadiusLimit! / host.camera.radius]) {
+      const fitted = host.camera.radius;
+      host.camera.radius = fitted * zoom;
+      const { edge, near, far } = inView(host);
+      if (zoom >= 1) expect(edge).toBeLessThan(0.95);
+      expect(near).toBeGreaterThan(0);
+      expect(far).toBeLessThan(1);
+      host.camera.radius = fitted;
+    }
+    expect(inView(host).edge).toBeGreaterThan(0.3);
+    await host.setMesh("sphere");
+    expect(held()).toEqual(before);
+  });
+
+  it("keeps a zoom made by hand while the same custom Model is set again, and fits another", async () => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(() => host.dispose());
+    await host.setMesh("custom", encodeTriangleGlb(), 3000);
+    const fitted = host.camera.radius;
+    host.camera.radius = fitted * 0.6;
+    await host.setMesh("custom", encodeTriangleGlb(), 3000);
+    expect(host.camera.radius).toBe(fitted * 0.6);
+    await host.setMesh("custom", encodeTriangleGlb(), 6000);
+    expect(host.camera.radius).toBeCloseTo(fitted * 2, 3);
+  });
+
+  it("fits a custom Model that is set while a Decal's stage shows, and gives the camera back to a shape set there", async () => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(() => host.dispose());
+    const before = host.camera.radius, stage = [420, 1200];
+    const surface = new StandardMaterial("surface", host.scene), decal = new StandardMaterial("decal", host.scene);
+    decal.metadata = { materialDomain: "decal" };
+    host.applyMaterial(decal);
+    await host.setMesh("custom", encodeTriangleGlb(), 3000);
+    expect([host.camera.radius, host.camera.upperRadiusLimit]).toEqual(stage);
+    host.applyMaterial(surface);
+    expect(inView(host).edge).toBeLessThan(0.95);
+    expect(host.camera.radius).toBeCloseTo(1.5 * 3000 * Math.SQRT2, 2);
+    // Back to the stage, which a camera 64 m away would not show.
+    host.applyMaterial(decal);
+    expect([host.camera.radius, host.camera.upperRadiusLimit]).toEqual(stage);
+    await host.setMesh("sphere");
+    host.applyMaterial(surface);
+    expect([host.camera.radius, host.camera.upperRadiusLimit]).toEqual([before, 1200]);
   });
 
   it("loads a custom Model nested in a larger ArrayBuffer", async () => {

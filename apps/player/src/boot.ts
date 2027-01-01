@@ -2,11 +2,11 @@ import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveSt
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetSchedulerPriority } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
-import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextures } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
-import { createMessageRateMeter } from "@haptic/debugger";
+import { createMessageRateMeter, type PageMemoryCounters, type StatsGraphSample } from "@haptic/debugger";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
@@ -23,6 +23,7 @@ import {
   diagnosticSourceKey,
   readinessToRuntime,
   runtimePort,
+  tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
   type RuntimeDriver,
@@ -49,6 +50,7 @@ import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSour
 import { pageFileUrl } from "./build-id";
 import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
 import { browserConsoleWriter } from "./browser-log";
+import { loadDebugMemory } from "./debug-memory-loader";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -214,6 +216,9 @@ export function startPlayer(options: PlayerBootOptions): PlayerBootHandle {
   }
 }
 
+/** What the runtime sends for `allocations` and `collections`. */
+const MEMORY_COMMANDS: ReadonlySet<string> = new Set(["setAllocationAccountDebug", "allocationReport", "setCollectionCountDebug", "collectionCount", "nudgeCollectionsDebug"]);
+
 function initializePlayer(
   { onConsoleEvent: tellHost, ...given }: PlayerBootOptions,
   own: (cleanup: () => void) => () => void,
@@ -230,11 +235,24 @@ function initializePlayer(
     ? browserConsoleWriter({ assets: manifest.assets, actorName: (slotId) => actorName(slotId) }) : null;
   const options: PlayerBootOptions = {
     ...given,
-    onConsoleEvent: (command) => {
+    onConsoleEvent: manifest.bundleDebugger ? (command) => {
       tellHost?.(command);
       toBrowserConsole?.(command);
-    },
+      countMemory(command);
+    } : tellHost,
   };
+  /** `allocations` and `collections` of a game with the debugger: the page counts from the first of them on. */
+  let memoryCounters: Promise<PageMemoryCounters> | undefined, memoryEnded = false;
+  const countMemory = (command: { type: string }) => {
+    if (!MEMORY_COMMANDS.has(command.type)) return;
+    memoryCounters ??= loadDebugMemory().then(({ createPageMemoryCounters }) =>
+      createPageMemoryCounters((message) => options.onConsoleEvent?.({ type: "log", message, severity: "log" })));
+    memoryCounters.then((counters) => { if (!memoryEnded) counters.receive(command); }, (error: unknown) => console.warn("The memory counters could not load.", error));
+  };
+  own(() => {
+    memoryEnded = true;
+    void memoryCounters?.then((counters) => counters.stop(), () => {});
+  });
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
@@ -469,8 +487,8 @@ function initializePlayer(
       severity: "error",
       native: true,
     });
-  const onRejection = (event: PromiseRejectionEvent) =>
-    options.onConsoleEvent?.({
+  const onRejection = (event: PromiseRejectionEvent) => {
+    if (tellsRejection(event)) options.onConsoleEvent?.({
       type: "log",
       message:
         event.reason instanceof Error
@@ -479,6 +497,7 @@ function initializePlayer(
       severity: "error",
       native: true,
     });
+  };
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   const releaseConsole = () => {
@@ -591,7 +610,7 @@ function initializePlayer(
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
     materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
     particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+    ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
     renderTargets: Object.fromEntries(content.renderTargets),
     renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
@@ -1221,6 +1240,7 @@ function initializePlayer(
           ...(typeof command.physicsStepMs === "number" ? { physicsStepMs: command.physicsStepMs } : {}),
           publishMs: Number(command.publishMs ?? 0),
           ...(Array.isArray(command.phaseMs) ? { phaseMs: command.phaseMs.map(Number) } : {}),
+          ...(command.worstTick ? { worstTick: command.worstTick as StatsGraphSample } : {}),
           liveActors: Number(command.liveActors ?? 0),
           snapshotCapacity: Number(command.snapshotCapacity ?? 0),
           ...(typeof command.collectableObjects === "number" ? { collectableObjects: command.collectableObjects } : {}),

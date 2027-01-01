@@ -108,10 +108,15 @@ describe("layer drawable meshes", () => {
     unheard(label);
     engine.endFrame();
     expect(names(layerDrawableMeshes(scene))).toEqual(["label", "icon"]);
-    for (let frame = 0; frame < 32; frame += 1) {
-      engine.endFrame();
-      layerDrawableMeshes(scene);
-    }
+    const frames = (count: number) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        engine.endFrame();
+        layerDrawableMeshes(scene);
+      }
+    };
+    frames(24);
+    expect(names(layerDrawableMeshes(scene))).toEqual(["label", "icon"]);
+    frames(8);
     expect(names(layerDrawableMeshes(scene))).toEqual(["icon"]);
     expect(layerDrawableMeshWork(scene)).toMatchObject({ mismatches: 1, extraMembers: 1, missingMembers: 0, misordered: 0 });
 

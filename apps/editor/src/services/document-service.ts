@@ -173,7 +173,7 @@ function sameLayout(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** `changed`: a tab opened, closed or moved, or an editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
+/** `changed`: a tab opened, closed or moved, a document's windows were arranged, or an editor camera moved; `released`: a viewport let go of its camera (tab closed, remount). */
 export type LayoutActivity = "changed" | "released";
 
 /** The tabs of an order that a reopened project restores: chrome tabs are always there. */
@@ -183,6 +183,15 @@ function assetTabs(tabOrder: readonly string[]): string[] {
 
 function editorCameraSnapshot(layout: Record<string, unknown> | undefined): Map<string, string> {
   return new Map(Object.entries(layout ?? {}).map(([guid, pose]) => [guid, JSON.stringify(pose)]));
+}
+
+/**
+ * Each document's window arrangement by id, JSON per document: its dock layouts, without the window that has the focus,
+ * which a press in any of them changes, and the places of its hidden windows.
+ */
+function arrangementSnapshot({ documents, panelPlacements }: Pick<ProjectLayouts, "documents" | "panelPlacements">): Map<string, string> {
+  const arranged = (key: string, value: unknown) => key === "activeGroup" ? undefined : value;
+  return new Map(Object.entries(documents).map(([id, layout]) => [id, JSON.stringify([layout, panelPlacements?.[id] ?? {}], arranged)]));
 }
 
 /** One reading of a file into a tab (`DocumentService.tabOrigin`). */
@@ -278,10 +287,15 @@ export class DocumentService {
     if (this.authoringLock.readOnly) throw new Error(this.authoringLock.reason!);
   }
 
-  /** Navigation may close a clean asset tab; source-scene/dirty closure needs Stop. */
-  assertDocumentCanClose(id: string): void {
+  /** Why a tab cannot close now: navigation may close a clean asset tab; source-scene/dirty closure needs Stop. */
+  documentCloseRefusal(id: string): string | null {
     const document = this.state.openDocuments.get(id);
-    if (document && (document.ref.kind === "scene" || document.dirty)) this.assertAuthoringWritable();
+    return document && (document.ref.kind === "scene" || document.dirty) && this.authoringLock.readOnly ? this.authoringLock.reason : null;
+  }
+
+  assertDocumentCanClose(id: string): void {
+    const refusal = this.documentCloseRefusal(id);
+    if (refusal !== null) throw new Error(refusal);
   }
 
   private publishAuthoringLock(): void {
@@ -355,6 +369,8 @@ export class DocumentService {
   private tabsWritten: readonly string[] = [];
   /** Each remembered camera as `layout.json` last held it, by guid (JSON per pose, so order never matters). */
   private editorCamerasWritten: ReadonlyMap<string, string> = new Map();
+  /** Each document's window arrangement as `layout.json` last held it (`arrangementSnapshot`). */
+  private arrangementsWritten: ReadonlyMap<string, string> = new Map();
   private readonly layoutActivityListeners = new Set<(activity: LayoutActivity) => void>();
 
   /** Called where a tab opens, closes, moves (`pinStickyTabs`) or a background document becomes one. */
@@ -367,9 +383,10 @@ export class DocumentService {
     return tabs.length !== this.tabsWritten.length || tabs.some((id, index) => id !== this.tabsWritten[index]);
   }
 
-  /** Whether the open asset tabs or a remembered camera differ from what `layout.json` last held. */
+  /** Whether the open asset tabs, their window arrangements or a remembered camera differ from what `layout.json` last held. */
   layoutUnwritten(): boolean {
     if (this.tabsUnwritten()) return true;
+    for (const [id, arrangement] of arrangementSnapshot(this.buildLayouts())) if (this.arrangementsWritten.get(id) !== arrangement) return true;
     const current = editorCameraSnapshot(this.editorCameras.toLayout());
     if (current.size !== this.editorCamerasWritten.size) return true;
     for (const [guid, pose] of current) if (this.editorCamerasWritten.get(guid) !== pose) return true;
@@ -380,11 +397,12 @@ export class DocumentService {
   markLayoutWritten(layouts: ProjectLayouts): void {
     this.tabsWritten = assetTabs(layouts.tabOrder);
     this.editorCamerasWritten = editorCameraSnapshot(layouts.editorCameras);
+    this.arrangementsWritten = arrangementSnapshot(layouts);
     // A tab opened or closed while the file was being written may have looked like no change until now.
     this.noteTabChange();
   }
 
-  /** Tab changes and camera moves and releases, for the writer that keeps `layout.json` current. */
+  /** Tab changes, window arrangements, and camera moves and releases, for the writer that keeps `layout.json` current. */
   onLayoutActivity(listener: (activity: LayoutActivity) => void): () => void {
     this.layoutActivityListeners.add(listener);
     return () => this.layoutActivityListeners.delete(listener);
@@ -554,6 +572,7 @@ export class DocumentService {
     };
     this.editorCameras = new EditorCameraMemory(layouts.editorCameras);
     this.editorCamerasWritten = editorCameraSnapshot(this.editorCameras.toLayout());
+    this.arrangementsWritten = arrangementSnapshot(layouts);
     this.tabsWritten = assetTabs(layouts.tabOrder);
     // Every previous tab closed; each restored one advances its kind on open.
     this.advanceKinds(closedKinds);

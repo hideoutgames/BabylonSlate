@@ -24,6 +24,7 @@ import {
   type TreeViewNode,
   useEditorReadOnly,
   readOnlyMenuItems,
+  classTooltip,
 } from "@haptic/editor-kit";
 import {
   carriesLoadingPolicy,
@@ -108,6 +109,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { IconActionButton } from "../components/icon-action-button";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { subclassClassEntries } from "../lib/component-property-rows";
+import { classAssetLabels } from "../lib/class-asset-lookup";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import {
   collectScriptInterfacesForPalette,
@@ -221,6 +223,8 @@ export type MembersForGraphOptions = {
   parentGraphs?: Record<string, SerializedGraph>;
   assetType?: string | null;
   classId?: string;
+  /** A project Class's name (`classAssetLabels`), for the rows that say which Class a member comes from. */
+  classNameOf?: (classId: string) => string | undefined;
   scriptInterfaces?: import("../lib/logic-graph-document").ScriptInterfaceCatalogEntry[];
 };
 
@@ -636,7 +640,7 @@ function ClassMembersView({
   classId?: string;
   /** The path of the script's asset: with it, a variable's menu adds or removes a watch. */
   classPath?: string;
-  /** The Scene or Scene Layer a script is named by, in a watch; a Class goes by its class id. */
+  /** The name a watch gives this script: its asset's. */
   scriptName?: string;
   canvasDropApi?: GraphDropPoint | null;
   onOpenInherited?: (member: MyClassMember) => void;
@@ -806,6 +810,7 @@ function ClassMembersView({
         parentClass: membersOptions?.parentClass,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         assetType: membersOptions?.assetType,
       }),
     [classId, graph, membersOptions],
@@ -817,6 +822,7 @@ function ClassMembersView({
         classId,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         scriptInterfaces: membersOptions?.scriptInterfaces,
       }),
     [classId, graph, membersOptions],
@@ -1700,6 +1706,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
       parentClass: host.parentClass,
       parentOf,
       parentGraphs: classGraphs,
+      classNameOf: classAssetLabels(assets),
       assetType: indexed?.header.type,
       scriptInterfaces: collectScriptInterfacesForPalette({
         assets,
@@ -1735,8 +1742,11 @@ export function MyClassPanel(props: MyClassPanelProps) {
     <PanelFrame data-testid="my-class-panel">
       <div className="flex h-full min-h-0 flex-col">
       {className ? (
-        <p className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground">
-          {embedded ? `${embedded.className} ${embedded.parentClass === "Scene" ? "Scene Script" : "Scene Layer Script"}` : className}
+        <p
+          className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground"
+          title={embedded ? undefined : classTooltip(indexed?.header.name ?? className, className)}
+        >
+          {embedded ? `${embedded.className} ${embedded.parentClass === "Scene" ? "Scene Script" : "Scene Layer Script"}` : indexed?.header.name ?? className}
         </p>
       ) : null}
       <div className="relative min-h-0 flex-1">
@@ -1746,7 +1756,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
         activeFunctionId={activeFunctionId}
         classId={className ?? undefined}
         classPath={docPath}
-        scriptName={embedded?.className}
+        scriptName={embedded?.className ?? indexed?.header.name}
         canvasDropApi={canvasDropApi}
         interfaceAssets={pickerInterfaceAssets}
         objectClasses={objectClasses}

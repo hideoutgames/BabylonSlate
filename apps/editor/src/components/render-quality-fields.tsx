@@ -25,6 +25,7 @@ import {
   ANTI_ALIASING_QUALITIES,
   DEFAULT_ANTI_ALIASING_METHOD,
   isAntiAliasingQuality,
+  isQualityLevel,
   type AntiAliasingMethod,
   type AntiAliasingQuality,
   WATER_SHADING_DETAILS,
@@ -305,6 +306,31 @@ export function RenderQualityFields({
               edit("textures", { byteBudget: Math.round(mib) * 1024 ** 2 })
             }
           />
+        </SettingsField>
+        <h4 className="settings-group-heading">Materials</h4>
+        <SettingsField name="Quality Switch" reset={fieldReset("materials", "qualitySwitch")}>
+          <LabelHint hint="The input that Quality Switch nodes take in every Material.">
+            <FieldLabel htmlFor="quality-materials-switch">Quality Switch</FieldLabel>
+          </LabelHint>
+          <Select
+            value={effective.materials.qualitySwitch}
+            onValueChange={(qualitySwitch) => {
+              if (isQualityLevel(qualitySwitch)) edit("materials", { qualitySwitch });
+            }}
+          >
+            <SelectTrigger id="quality-materials-switch">
+              <SelectValue>{displayLabel(effective.materials.qualitySwitch)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {QUALITY_LEVELS.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {displayLabel(level)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </SettingsField>
         <h4 className="settings-group-heading">Geometry</h4>
         <SettingsField name="Auto LOD" reset={fieldReset("geometry", "autoLod")}>

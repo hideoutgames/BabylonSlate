@@ -46,10 +46,11 @@ import {
 } from "./unlit-material-blocks";
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
-import { drawBatchWorld } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, drawBatchWorld, markMixesBatchTextures } from "./draw-batch-world-block";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 import { ViewVectorBlock } from "./view-vector-block";
+import { ObjectTable } from "./object-table";
 
 export type { UnlitBinding } from "./unlit-material-blocks";
 
@@ -133,6 +134,11 @@ function surfaceKind(key: UnlitMaterialKey): SurfaceKind {
   return { textured: key.textured, msdf: key.textured && key.msdf === true, premultiplied: key.textured && key.premultiplied === true, lighting: key.lighting ?? null };
 }
 
+/** Whether a batch samples its members' own textures: an MSDF glyph's coverage reads the size of its one atlas, and 3D lighting needs the samplers. */
+function mixesTextures({ textured, msdf, lighting }: Omit<SurfaceKind, "premultiplied">): boolean {
+  return textured && !msdf && lighting !== "3d";
+}
+
 /**
  * The surface's colour graph: position, UV and colour; lattice-deformable through a constant normal, or, lit in 3D,
  * through the mesh's own.
@@ -185,6 +191,7 @@ function buildSurface(material: NodeMaterial, { textured, msdf, premultiplied, l
   surface.textured = textured;
   surface.msdf = msdf;
   surface.premultiplied = premultiplied;
+  surface.mixes = mixesTextures({ textured, msdf, lighting });
   if (textured) {
     const uv = new InputBlock(`${NAME}_uv`, undefined, Types.Vector2);
     uv.setAsAttribute("uv");
@@ -229,9 +236,11 @@ function buildSurface(material: NodeMaterial, { textured, msdf, premultiplied, l
   const camera = new InputBlock(`${NAME}_camera`);
   camera.setAsSystemValue(NodeMaterialSystemValues.CameraParameters);
   camera.output.connectTo(output.geometryCamera);
-  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera);
+  const batchClip = new DrawBatchClipBlock(`${NAME}_batchClip`);
+  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera, batchClip);
   material.addOutputNode(vertexOutput);
   material.addOutputNode(output);
+  material.addOutputNode(batchClip);
 }
 
 /**
@@ -419,6 +428,13 @@ function instanceId(key: UnlitMaterialKey): string {
   return JSON.stringify([key.textured, key.msdf === true, key.premultiplied === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
 }
 
+/** Whether two keys have one `instanceId`. */
+function sameKey(a: UnlitMaterialKey, b: UnlitMaterialKey): boolean {
+  return a.textured === b.textured && (a.msdf === true) === (b.msdf === true) && (a.premultiplied === true) === (b.premultiplied === true) &&
+    a.backFaceCulling === b.backFaceCulling && a.fog === b.fog && a.role === b.role && (a.imageProcessing ?? "scene") === (b.imageProcessing ?? "scene") &&
+    (a.wireframe === true) === (b.wireframe === true) && (a.lighting ?? null) === (b.lighting ?? null);
+}
+
 function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): UnlitInstance {
   const material = createNodeMaterial(scene, `unlit:${key.role}${key.msdf ? ":msdf" : key.textured ? ":textured" : ""}${key.fog ? "" : ":noFog"}${key.backFaceCulling ? "" : ":twoSided"}${key.lighting ? `:lit${key.lighting.toUpperCase()}` : ""}`);
   const instance: UnlitInstance = { material, key: { ...key }, meshes: new Set() };
@@ -437,7 +453,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   material.needAlphaBlending = () => false;
   material.needAlphaTesting = () => false;
   // A Scene Layer's 2D visual blends whatever it draws, so it sorts with every other in its paint order (`overlay-paint-order.ts`).
-  material.needAlphaBlendingForMesh = (mesh) => unlitNeedsBlending(mesh) || drawsInOverlayPaintOrder(mesh);
+  material.needAlphaBlendingForMesh = (mesh) => drawsInOverlayPaintOrder(mesh) || unlitNeedsBlending(mesh);
   material.needAlphaTestingForMesh = (mesh) => {
     const binding = unlitBinding(mesh);
     return binding.cutoff > 0 && !binding.blend && !drawsInOverlayPaintOrder(mesh);
@@ -501,6 +517,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   });
   instanceOf.set(material, instance);
   markPerMeshBindingMaterial(material);
+  if (mixesTextures(kind)) markMixesBatchTextures(material);
   return instance;
 }
 
@@ -529,18 +546,35 @@ export function isUnlitMaterial(material: Material | null | undefined): material
   return !!material && instanceOf.has(material);
 }
 
+/** Whether `material` is an unlit Material instance that draws MSDF glyphs (`UnlitMaterialKey.msdf`). */
+export function isMsdfUnlitMaterial(material: Material): boolean {
+  const key = instanceOf.get(material)?.key;
+  return key !== undefined && surfaceKind(key).msdf;
+}
+
+/**
+ * Whether `material` blends every mesh it draws in its Scene's 2D paint order (`drawsInOverlayPaintOrder`), whatever the
+ * mesh's or its own state: its answer for such a mesh need not be asked again.
+ */
+export function blendsWholePaintOrder(material: Material): boolean {
+  return isUnlitMaterial(material);
+}
+
 /**
  * The instance whose `meshes` lists each mesh `setUnlitMaterial` bound, kept apart from the mesh's Material: a mesh
  * given another Material since (a 2D Material's fallback until its own Material loads) still leaves the list when it
  * is disposed, instead of keeping the disposed mesh, and everything it holds, for the rest of the session.
  */
-const memberOf = new WeakMap<AbstractMesh, UnlitInstance>();
+const memberOf = new ObjectTable<AbstractMesh, UnlitInstance>();
 
 /**
  * Draws `mesh` with the unlit Material for `key`, bound to `binding`: what it samples and its colour, alpha and cutoff.
  * The caller keeps any texture's lease; a later call rebinds the same mesh (a new texture, colour or key).
  */
 export function setUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, binding: UnlitBinding): NodeMaterial {
+  // Asked again with what it draws, as a control's parts are at each value a game gives it: nothing to write or make.
+  const drawn = memberOf.get(mesh);
+  if (drawn && mesh.material === drawn.material && hasUnlitBinding(mesh) && unlitBinding(mesh) === binding && sameKey(drawn.key, key)) return drawn.material;
   const material = unlitMaterial(mesh.getScene(), key);
   const instance = instanceOf.get(material)!;
   const previous = memberOf.get(mesh);

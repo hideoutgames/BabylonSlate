@@ -26,6 +26,8 @@ export interface SessionReportLocationSources {
   openContent(asset: SessionReportAsset): unknown;
   /** Saved document payload of an asset that is not open. */
   readContent(asset: SessionReportAsset): Promise<unknown>;
+  /** What a Behaviour Tree shows a custom task, decorator or service by (`behaviourTreeClassTitles`); its id, without this. */
+  classTitle?(classId: string): string;
 }
 
 /** Display names resolved for one report; missing keys fall back to raw ids. */
@@ -224,15 +226,15 @@ function graphNodeTitle(
   return graphNodeLocation(content, nodeId)?.title ?? null;
 }
 
-function behaviourTreeNodeTitle(content: unknown, nodeId: string): string | null {
+function behaviourTreeNodeTitle(content: unknown, nodeId: string, classTitle: (classId: string) => string = titleForBtClassId): string | null {
   const tree = parseBehaviourTreeDocument(content);
   if (!tree) return null;
   for (const node of tree.nodes) {
-    if (node.id === nodeId) return titleForBtClassId(node.classId);
+    if (node.id === nodeId) return classTitle(node.classId);
     const row =
       node.decorators.find((entry) => entry.id === nodeId) ??
       node.services.find((entry) => entry.id === nodeId);
-    if (row) return titleForBtClassId(row.classId);
+    if (row) return classTitle(row.classId);
   }
   return null;
 }
@@ -242,8 +244,9 @@ export function sessionReportNodeTitle(
   assetType: string,
   content: unknown,
   nodeId: string,
+  classTitle?: (classId: string) => string,
 ): string | null {
-  if (assetType === "BehaviourTree") return behaviourTreeNodeTitle(content, nodeId);
+  if (assetType === "BehaviourTree") return behaviourTreeNodeTitle(content, nodeId, classTitle);
   const row = record(content);
   return row ? graphNodeTitle(row, nodeId) : null;
 }
@@ -303,7 +306,7 @@ export async function resolveSessionReportLabels(
     if (!nodeId || found.content == null) continue;
     const key = sessionReportNodeKey(ref, nodeId);
     if (nodes.has(key)) continue;
-    const title = sessionReportNodeTitle(found.asset.type, found.content, nodeId);
+    const title = sessionReportNodeTitle(found.asset.type, found.content, nodeId, sources.classTitle);
     if (title) nodes.set(key, title);
   }
   return { assets, nodes };
@@ -319,11 +322,12 @@ export function diagnosticLocationLabel(
   content: unknown,
   assetType: string,
   d: { nodeId?: string; pinId?: string },
+  classTitle?: (classId: string) => string,
 ): string | undefined {
   const row = record(content);
   const node: { title: string; pin?: string } | null = d.nodeId && row
     ? assetType === "BehaviourTree"
-      ? (() => { const title = behaviourTreeNodeTitle(row, d.nodeId!); return title ? { title } : null; })()
+      ? (() => { const title = behaviourTreeNodeTitle(row, d.nodeId!, classTitle); return title ? { title } : null; })()
       : graphNodeLocation(row, d.nodeId, d.pinId)
     : null;
   return diagnosticLocation(documentName, node?.title, node?.pin);

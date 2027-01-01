@@ -329,6 +329,17 @@ describe("3D Text mesh", () => {
     expect(rightBox.minimum.y).toBeCloseTo(centerBox.minimum.y, 4);
   });
 
+  it.each([["left", [[0, 0.5], [0, 1.1]]], ["center", [[-0.25, 0.25], [-0.55, 0.55]]], ["right", [[-0.5, 0], [-1.1, 0]]]] as const)("aligns every line of a block by itself: %s", (alignment, expected) => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    // A T draws 0.5 wide and advances 0.6; an empty line and one of spaces draw nothing.
+    const mesh = createText3DMesh(handle.scene, "lines", { text: "T\n\n  \nTT", size: 1, fontAssetGuid: "font-t", alignment },
+      { fontFacetypeBytes: new Map([["font-t", new TextEncoder().encode(JSON.stringify(TEXT3D_TEST_FONTFACE_T))]]) });
+    const at = mesh.getVerticesData(VertexBuffer.PositionKind)!, middle = Math.max(...at.filter((_, i) => i % 3 === 1)) / 2;
+    const extent = (upper: boolean) => { const xs: number[] = []; for (let i = 0; i < at.length; i += 3) if (at[i + 1]! > middle === upper) xs.push(at[i]!); return [Math.min(...xs), Math.max(...xs)].map((x) => Number(x.toFixed(4)) + 0); };
+    expect([extent(true), extent(false)]).toEqual(expected);
+  });
+
   // Zone labels: once every letter of every text was triangulated as a mesh of its own, with buffers on the GPU, then merged.
   it("triangulates each character once per font and makes no mesh but the text's own", () => {
     const handle = createTestEngine();

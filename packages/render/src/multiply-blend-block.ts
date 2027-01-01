@@ -10,6 +10,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { isTargetedLayerScene } from "./layer-composite";
+import { encodeOutputFromZero } from "./color-encoding-block";
 import { emitSceneColorLimit } from "./scene-color-limit";
 
 /**
@@ -88,7 +89,9 @@ export class LayerMultiplyBlock extends NodeMaterialBlock {
 export class MultiplyFactorOutputBlock extends FragmentOutputBlock {
   override getClassName(): string { return "MultiplyFactorOutputBlock"; }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
+    const start = state.compilationString.length;
     super._buildBlock(state);
+    encodeOutputFromZero(state, start);
     emitSceneColorLimit(state);
     return this;
   }

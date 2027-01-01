@@ -24,7 +24,7 @@ import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type 
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
-import { nextStatGroups, STAT_GROUPS, type StatGroup, type TracePayload } from "@haptic/debugger";
+import { nextGraphHistory, nextStatGroups, STAT_GROUPS, type StatGroup, type StatsGraphHistory, type TracePayload } from "@haptic/debugger";
 import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -127,6 +127,8 @@ import { usePlay } from "../context/play-context";
 /** Play without a project's settings (tests, a closed project): the defaults with the default Scalability. */
 const DEFAULT_PLAY_RENDER_SETTINGS = normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS);
 export interface PlayOverlayProps {
+  /** What the Behaviour Tree Debugger calls a custom task, decorator or service, as the tree's editor does. */
+  treeClassTitle?: (classId: string) => string;
   sessionOwner?: GameSessionOwner<PlaySessionResult>;
   sessionTicket?: GameSessionTicket;
   embedded?: boolean;
@@ -293,8 +295,9 @@ function polledValues() {
 }
 
 /** The Stats HUD's streamed and polled values, apart from its rendering diagnostics. */
-type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups" | "visible">;
+type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups">;
 
+const EMPTY_GRAPH: StatsGraphHistory = { samples: [] };
 const EMPTY_HUD_READOUT: PlayHudReadout = {
   fps: 0, scriptMs: 0, physicsMs: 0, publishMs: 0, memoryBytes: 0, hostMemory: null,
   geometryBytes: 0, meshCount: 0, textureCount: 0, draws: 0, bridgeMessagesPerSec: 0,
@@ -320,7 +323,6 @@ function LiveStatsHud({ hud, rendering, ...props }: {
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
   onDetailsToggle: (open: boolean) => void;
-  visible: boolean;
 }) {
   const { statsExpanded } = usePlayTools();
   return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...props} />;
@@ -428,6 +430,7 @@ function emptyPlayResult(): PlaySessionResult {
 }
 
 function PlayOverlayView({
+  treeClassTitle,
   sessionOwner,
   sessionTicket,
   embedded = false,
@@ -1275,7 +1278,7 @@ function PlayOverlayView({
             setFreeCamEnabled(enabled);
           },
           onStatHighlight: (name, enabled) => {
-            setStatsOpen(true);
+            if (enabled) setStatsOpen(true);
             setStatGroups((groups) => nextStatGroups(groups, name, enabled));
           },
           onStats: (stats) => {
@@ -1287,7 +1290,7 @@ function PlayOverlayView({
                 fps: stats.fps, scriptMs: stats.scriptMs, physicsMs: stats.physicsMs, publishMs: stats.publishMs,
                 frameIntervalMs: stats.frameIntervalMs, framesPerSecond: stats.framesPerSecond,
                 physicsStepsPerSecond: stats.physicsStepsPerSecond, physicsStepMs: stats.physicsStepMs,
-                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs,
+                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs, graph: nextGraphHistory(hudReadout.get().graph ?? EMPTY_GRAPH, stats),
                 collectableObjects: stats.collectableObjects, garbageCollectionMs: stats.garbageCollectionMs,
               });
             }
@@ -1811,7 +1814,6 @@ function PlayOverlayView({
             rendering={renderingReadout}
             groups={statGroups}
             onDetailsToggle={toggleStatDetails}
-            visible={statsOpen}
           />
         }
         extras={
@@ -1884,6 +1886,7 @@ function PlayOverlayView({
             );
         }}
         trees={trees}
+        classTitle={treeClassTitle}
       />
       <ConnectedDebugInspectDialog
         open={inspectorOpen}

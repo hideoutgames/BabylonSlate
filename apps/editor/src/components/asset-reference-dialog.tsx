@@ -20,6 +20,8 @@ const referenceEdges = {
   focusable: false,
 };
 
+const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 /** Edge ids are `JSON.stringify([source, target])`, so prefix/suffix selectors find a node's wires. */
 function selectedEdgeStyles(guid: string | null): string {
   if (!guid) return "";
@@ -104,7 +106,7 @@ export function AssetReferenceDialog({
               </SelectableText>
             </span>
             <span className="text-muted-foreground tabular-nums">
-              {graph.nodes.length} Assets, {graph.edges.length} Links
+              {counted(graph.nodes.length, "Asset")}, {counted(graph.edges.length, "Link")}
             </span>
           </div>
           <div className="flex shrink-0 gap-2">
