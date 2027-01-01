@@ -77,6 +77,8 @@ const ENDED_SLOT_PLAY_TICKS = 600;
 /** A Play Slot Animation's handle while scripts may wait on it. */
 interface SlotPlay {
   component: string;
+  /** The component's actor. */
+  actor: Actor;
   /** Its clip is still loading: it has not started, so ending it now runs neither output. */
   loading?: boolean;
   blendedOut: boolean;
@@ -567,14 +569,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       playRate: request.playRate, loopCount: request.loopCount, startSeconds: request.startSeconds,
     });
     const asset = request.animation.trim();
-    if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(component, guid, slot, asset, clips, queue);
+    if (asset && clips?.needsLoad(asset)) return this.loadSlotPlay(resolved.owner, component, guid, slot, asset, clips, queue);
     const clip = this.slotClip(asset, document);
     if (!clip) return 0;
     this.bindGraph(evalKey, guid);
     // The latest request on a slot wins: one still waiting for its clip never starts.
     this.endLoadingSlotPlay(evalKey, slot);
     const id = this.nextSlotPlayId++;
-    this.slotPlays.set(id, { component: evalKey, blendedOut: false, waits: [] });
+    this.slotPlays.set(id, { component: evalKey, actor: resolved.owner, blendedOut: false, waits: [] });
     queue(id, clip);
     return id;
   }
@@ -636,14 +638,14 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
    * load ends it unstarted, so its waits answer false.
    */
   private loadSlotPlay(
-    component: ActorComponent, graphGuid: string, slot: string, asset: string, clips: SlotClipLoader,
+    actor: Actor, component: ActorComponent, graphGuid: string, slot: string, asset: string, clips: SlotClipLoader,
     queue: (id: number, clip: AnimSlotClip) => void,
   ): number {
     const evalKey = component.guid;
     this.bindGraph(evalKey, graphGuid);
     this.endLoadingSlotPlay(evalKey, slot);
     const id = this.nextSlotPlayId++;
-    this.slotPlays.set(id, { component: evalKey, loading: true, blendedOut: false, waits: [] });
+    this.slotPlays.set(id, { component: evalKey, actor, loading: true, blendedOut: false, waits: [] });
     let loading = this.loadingSlotPlays.get(evalKey);
     if (!loading) this.loadingSlotPlays.set(evalKey, loading = new Map());
     loading.set(slot, id);
@@ -796,7 +798,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (this.slotPlays.size > 0) {
       for (const [handle, play] of this.slotPlays) {
         if (!live.has(play.component)) this.dropSlotPlays(play.component);
-        else if (!ticksOnPause && play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
+        // A pause holds the script of an actor it stops, which still asks once the game goes on.
+        else if ((!ticksOnPause || ticksOnPause(play.actor)) && play.ended && play.waits.length === 0 && (play.endedTicks = (play.endedTicks ?? 0) + 1) > ENDED_SLOT_PLAY_TICKS) {
           this.slotPlays.delete(handle);
         }
       }
