@@ -107,32 +107,30 @@ export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "nam
   return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down. Haptic reads green as up, so ${their} bumps look upside down: use the surface's gl map, or turn ${their} green round before the Normal Map node.`;
 }
 
-/** The maps a Material has an input for: one of occlusion only joins its group. */
-type WiredMap = Exclude<TextureMap, "ao">;
-
-const SLOT_LABEL: Record<WiredMap, string> = {
+const SLOT_LABEL: Record<TextureMap, string> = {
   baseColor: "Base Color",
   normal: "Normal",
   roughness: "Roughness",
   metallic: "Metallic",
   emissive: "Emissive",
-  orm: "Roughness and Metallic",
+  ao: "Ambient Occlusion",
+  orm: "Ambient Occlusion, Roughness and Metallic",
   rm: "Roughness and Metallic",
 };
 
 /**
  * The sample's outputs each slot wires, and to which inputs of Material Output; Normal goes through a Normal Map node.
- * An input takes the first slot that has it, so a map of its own wins over one packed with others.
- * The occlusion in an `orm`'s red has no input. `data`: the image holds directions or amounts, which are read as stored
- * instead of converted from sRGB as colors are.
+ * An input takes the first slot that has it, so a map of its own wins over one packed with others. `data`: the image holds
+ * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
  */
-const SLOT_WIRING: Record<WiredMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
+const SLOT_WIRING: Record<TextureMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
   baseColor: { wires: [["rgb", "baseColor"]] },
   normal: { wires: [["rgb", "normal"]], data: true },
   roughness: { wires: [["r", "roughness"]], data: true },
   metallic: { wires: [["r", "metallic"]], data: true },
   emissive: { wires: [["rgb", "emissive"]] },
-  orm: { wires: [["g", "roughness"], ["b", "metallic"]], data: true },
+  ao: { wires: [["r", "ambientOcclusion"]], data: true },
+  orm: { wires: [["r", "ambientOcclusion"], ["g", "roughness"], ["b", "metallic"]], data: true },
   rm: { wires: [["g", "roughness"], ["b", "metallic"]], data: true },
 };
 
@@ -147,7 +145,7 @@ export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDo
     edges.push(...base.edges);
   }
   const taken = new Set<string>();
-  const wiresOf = (Object.keys(SLOT_WIRING) as WiredMap[]).filter((slot) => group.maps[slot]).map((slot) => {
+  const wiresOf = (Object.keys(SLOT_WIRING) as TextureMap[]).filter((slot) => group.maps[slot]).map((slot) => {
     const wires = SLOT_WIRING[slot].wires.filter(([, input]) => !taken.has(input));
     for (const [, input] of wires) taken.add(input);
     return { slot, wires };

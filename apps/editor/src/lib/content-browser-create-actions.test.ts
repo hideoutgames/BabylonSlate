@@ -118,6 +118,7 @@ describe("Content Browser Create actions", () => {
     });
     expect(validateMaterialDocument(rock).filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
     expect(outputWiring(rock)).toEqual([
+      "ambientOcclusion ← texture.sample",
       "baseColor ← texture.sample",
       "emissive ← texture.sample",
       "metallic ← texture.sample",
@@ -126,11 +127,10 @@ describe("Content Browser Create actions", () => {
     ]);
     // Directions and amounts are read as they are stored; only colors convert from sRGB.
     expect(Object.fromEntries(rock.nodes.filter((node) => node.type === "texture.sample").map((node) => [node.id, node.properties.colorSpace ?? "color"]))).toEqual({
-      "baseColor-sample": "color", "normal-sample": "data", "roughness-sample": "data", "metallic-sample": "data", "emissive-sample": "color",
+      "baseColor-sample": "color", "normal-sample": "data", "roughness-sample": "data", "metallic-sample": "data", "ao-sample": "data", "emissive-sample": "color",
     });
-    // Materials have no occlusion input: the AO Texture is not sampled.
     expect(rock.nodes.filter((node) => node.type === "param.texture").map((node) => node.properties.textureGuid).sort())
-      .toEqual(["ra", "re", "rm", "rn", "rr"]);
+      .toEqual(["ra", "rao", "re", "rm", "rn", "rr"]);
 
     const door = textureMaterialDocument({ name: "Door", maps: { normal: "dn" }, firstGuid: "dn" });
     expect(validateMaterialDocument(door).filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
@@ -140,7 +140,7 @@ describe("Content Browser Create actions", () => {
       .toMatchObject({ type: "Material", name: "Rock", dependencies: expect.arrayContaining(["ra", "rn"]), payload: { name: "Rock" } });
   });
 
-  it("wires the green and blue of occlusion, roughness and metalness in one image, where the surface has no map of its own for them", () => {
+  it("wires the red, green and blue of occlusion, roughness and metalness in one image, where the surface has no map of its own for them", () => {
     /** Each input of Material Output that a Texture's sample reaches, as `pin ← Texture.output`, and how the samples read. */
     const wired = (maps: MaterialTextureGroup["maps"]) => {
       const document = textureMaterialDocument({ name: "Rock", maps, firstGuid: "c" });
@@ -155,11 +155,17 @@ describe("Content Browser Create actions", () => {
         samples: document.nodes.filter((node) => node.type === "texture.sample").map((node) => `${textureOf(node.id)} ${node.properties.colorSpace ?? "color"}`),
       };
     };
-    expect(wired({ baseColor: "c", orm: "arm" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← arm.g"], samples: ["c color", "arm data"] });
-    expect(wired({ baseColor: "c", orm: "arm", roughness: "r" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← r.r"], samples: ["c color", "r data", "arm data"] });
-    expect(wired({ baseColor: "c", rm: "mr", metallic: "m" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← m.r", "roughness ← mr.g"], samples: ["c color", "m data", "mr data"] });
-    // With a map of its own for both, the packed one is not sampled: nothing takes its occlusion.
-    expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data"] });
+    const color = "baseColor ← c.rgb";
+    expect(wired({ baseColor: "c", ao: "o" })).toEqual({ inputs: ["ambientOcclusion ← o.r", color], samples: ["c color", "o data"] });
+    expect(wired({ baseColor: "c", orm: "arm" })).toEqual({ inputs: ["ambientOcclusion ← arm.r", color, "metallic ← arm.b", "roughness ← arm.g"], samples: ["c color", "arm data"] });
+    // A map of its own wins for its own input, and only there.
+    expect(wired({ baseColor: "c", orm: "arm", roughness: "r" })).toEqual({ inputs: ["ambientOcclusion ← arm.r", color, "metallic ← arm.b", "roughness ← r.r"], samples: ["c color", "r data", "arm data"] });
+    expect(wired({ baseColor: "c", orm: "arm", ao: "o" })).toEqual({ inputs: ["ambientOcclusion ← o.r", color, "metallic ← arm.b", "roughness ← arm.g"], samples: ["c color", "o data", "arm data"] });
+    // The red of roughness and metalness without occlusion says nothing.
+    expect(wired({ baseColor: "c", rm: "mr", metallic: "m" })).toEqual({ inputs: [color, "metallic ← m.r", "roughness ← mr.g"], samples: ["c color", "m data", "mr data"] });
+    expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["ambientOcclusion ← arm.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "arm data"] });
+    // With a map of its own for all three, the packed one is not sampled.
+    expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m", ao: "o" })).toEqual({ inputs: ["ambientOcclusion ← o.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "o data"] });
   });
 
   it("makes the component each asset gets when placed, skipping other types", () => {
