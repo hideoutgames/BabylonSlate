@@ -53,8 +53,9 @@ describe("SceneLayer focus runtime integration", () => {
       expect(told).toEqual([]);
       const live = runtime.createSceneLayer("menu", 1)!;
       runtime.tick(); runtime.tick();
+      // Each Tab is answered, also one that does nothing: the host takes the focus as held until then.
       runtime.applySceneLayerFocusNavigate(false); runtime.tick();
-      expect(told).toEqual([]);
+      expect(told.splice(0)).toEqual([false]);
       runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:resume`, componentId: "button", event: "onPressStart" });
       runtime.tick(); runtime.tick();
       expect(told).toEqual([true]);

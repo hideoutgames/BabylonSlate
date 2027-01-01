@@ -1313,7 +1313,7 @@ export type CommandMessage =
    * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
    */
   | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
-  /** Whether something on a Scene Layer has the focus, so the host knows whose Tab is. Sent on a change only; false until then. */
+  /** Whether something on a Scene Layer has the focus, so the host knows whose Tab is: on a change, and as the answer to each `sceneLayerFocusNavigate`; false until then. */
   | { type: "sceneLayerFocusHeld"; held: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }

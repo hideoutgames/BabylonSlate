@@ -542,6 +542,8 @@ export class UIControls2DInput {
       // withholding local edits until its authoritative focus response arrives.
       this.focused = null; this.holdsFocus = false;
       this.canvas?.focus({ preventScroll: true });
+      // Until the answer says otherwise (`sceneLayerFocusHeld`): a second Tab on its heels steps on.
+      this.focusHeld = true;
       this.navigate(event.shiftKey);
     } else {
       const target = this.focused;

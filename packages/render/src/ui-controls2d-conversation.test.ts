@@ -108,6 +108,21 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     } finally { window.removeEventListener("keydown", listen); }
   });
 
+  it("steps on with a second Tab that comes before the game has answered the first, and leaves it Tab again once the focus is gone", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [NUMBER], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    window.addEventListener("keydown", listen);
+    try {
+      // All three at once, right after the press that gave the field the focus. The number is the last in order.
+      game.tap(60); game.key("Escape"); game.key("Tab"); game.key("Tab");
+      game.deliver(); game.tick();
+      expect([heard, ...game.focus("number")]).toEqual([[], true, true]);
+      game.run("FocusSlider"); game.tick(); game.run("Clear"); game.tick();
+      game.key("Tab"); game.deliver(); game.tick();
+      expect([heard, ...game.focus("field"), ...game.focus("slider"), ...game.focus("number")]).toEqual([["Tab"], false, false, false, false, false, false]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
   it.each([["Scene Only", "SceneOnly"], ["a script that focuses another control", "FocusSlider"], ["a script that hides the field", "Hide"]])("gives the page's focus back to the game when %s ends an edit", async (_name, event) => {
     const game = await conversation(SCRIPT, [], [], atOnce);
     const canvas = document.querySelector("canvas");

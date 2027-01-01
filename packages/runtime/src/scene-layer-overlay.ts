@@ -604,8 +604,15 @@ export class SceneLayerOverlay {
     this.host.syncOverlayPhysics();
   }
 
+  /** The host hears whose Tab is: on a change, and as the answer to each Tab it sent, after which it takes the focus as held. */
+  tellFocusHeld(): void {
+    this.sentFocusHeld = this.focus.hasFocus;
+    this.host.emit({ type: "sceneLayerFocusHeld", held: this.sentFocusHeld });
+  }
+
   focusNavigate(reverse: boolean): void {
     const focused = this.focus.advance(reverse);
+    this.tellFocusHeld();
     const actor = focused?.owner;
     const slotId = actor ? this.host.slot(actor) : undefined;
     // A single remaining target may not transition. Acknowledge it so the host
@@ -697,10 +704,7 @@ export class SceneLayerOverlay {
   tickFocus(events: readonly RawInputEvent[], device: InputResolver, dt: number): void {
     // Scene Only: the focused control loses focus (and a held activation ends without a Click), and nothing navigates.
     this.focus.tick(events, device, dt, this.deps.layersTakeInput());
-    if (this.focus.hasFocus !== this.sentFocusHeld) {
-      this.sentFocusHeld = this.focus.hasFocus;
-      this.host.emit({ type: "sceneLayerFocusHeld", held: this.sentFocusHeld });
-    }
+    if (this.focus.hasFocus !== this.sentFocusHeld) this.tellFocusHeld();
     // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
     this.buttons.tick();
   }

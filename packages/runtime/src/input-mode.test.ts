@@ -271,8 +271,10 @@ describe("Set Input Mode", () => {
       // The button loses its focus, press and hover; the layer's script still holds Jump.
       expect(run.lines()).toEqual([]);
       expect([run.button.getVariable("focused"), run.button.getVariable("hovered"), run.button.getVariable("pressed")]).toEqual([false, false, false]);
-      // Nothing gives the controls input back while Scene Only lasts: navigation or pointer events.
+      // Nothing gives the controls input back while Scene Only lasts: navigation or pointer events. A Tab is still answered.
+      const heard = run.commands.length;
       run.runtime.applySceneLayerFocusNavigate(false);
+      expect(run.commands.slice(heard)).toEqual([{ type: "sceneLayerFocusHeld", held: false }]);
       run.runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: run.layer.guid, actorGuid: run.menuActor.guid, componentId: "button", event: "onPressStart" });
       run.step(space("up"));
       run.step(space("down"));
