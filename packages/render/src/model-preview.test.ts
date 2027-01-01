@@ -327,6 +327,15 @@ describe("loadModelPreviewSource", () => {
     expect(host.camera.target.subtract(aim.scale(0.5)).length()).toBeLessThan(1e-3);
     // Materials that read local positions count in the centimetres of the size it has now.
     expect(meshFileMatrix(parts[0]!).determinant() / file).toBeCloseTo(0.5 ** 3, 6);
+    // A size too small or too large for the camera to follow holds it, and the next one brings the same view back.
+    for (const scale of [0.0001, 1_000_000, 50]) loaded.setImportScale(scale);
+    expect(host.camera.radius).toBeCloseTo(radius / 2, 4);
+    // But not once somebody has moved the camera there.
+    loaded.setImportScale(0.0001);
+    host.camera.radius *= 2;
+    const moved = host.camera.radius;
+    loaded.setImportScale(0.0002);
+    expect(host.camera.radius).toBeCloseTo(moved * 2, 4);
     loaded.dispose();
     host.dispose();
   });

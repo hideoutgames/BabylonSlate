@@ -92,7 +92,9 @@ A new Model starts with the **Model Import Default Scale** of [Engine Settings](
 - The mesh, its levels of detail, its bones and its clips take the new size, with the [Root Motion](animation.md#root-motion) they have. So do **Use Complex Collision** and the shapes under **Colliders**, those you added or edited too.
 - Materials see the Model in its new size: [Vertex Position (Local)](../scripting/material/vertex-position-local.md) counts in centimetres of it.
 - A [Skeleton](skeleton.md)'s sockets stay where their centimetres say, because every Model on the Skeleton shares them. Move them under **Sockets** if they no longer sit in the hand.
-- What you sized on an actor by hand stays as it is, such as the capsule of a character, a camera's place or the actor's own **Scale**.
+- Clips from another file have that file's Import Scale. Give its Model the same number, or their Root Motion travels too far or too short for the character.
+- What you sized by hand in centimetres stays as it is, such as the capsule of a character, the **Bone Radius** of a [Ragdoll](../components/ragdoll.md), the **Radius** of [Spring Bones](../scripting/animation/spring-bones.md) or a camera's place.
+- An actor keeps its own **Scale**. Set it back to 1 on an actor that you had scaled to fit.
 - Bake a [NavMesh](../ai/navigation.md) again when the Model is part of it.
 
 ## Use it

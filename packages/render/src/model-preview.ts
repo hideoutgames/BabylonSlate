@@ -163,6 +163,8 @@ export async function loadModelPreviewSource(
     const observer = host.mesh.onDisposeObservable.addOnce(() => bundle.dispose());
     bundle.cancelWith(() => host.mesh.onDisposeObservable.remove(observer));
     previous?.dispose();
+    /** Where the last scale left the camera and how far off it belongs, which its limits may not allow. */
+    let held: { at: number; distance: number } | null = null;
     return {
       dispose: () => bundle.dispose(),
       setImportScale: (next) => {
@@ -171,7 +173,9 @@ export async function loadModelPreviewSource(
         wrapper.scaling.setAll(to);
         noteModelFile(wrapper);
         retargetPreviewCamera(camera, camera.target.scale(to / from));
-        camera.radius = Math.min(camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS, Math.max(camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS, camera.radius * to / from));
+        const distance = (held?.at === camera.radius ? held.distance : camera.radius) * to / from;
+        camera.radius = Math.min(camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS, Math.max(camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS, distance));
+        held = { at: camera.radius, distance };
       },
       size: () => hasMesh ? extent.max.subtract(extent.min).scaleInPlace(wrapper.scaling.x / scale) : null,
       animationGroups: container.animationGroups,
