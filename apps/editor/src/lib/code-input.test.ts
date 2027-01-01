@@ -247,6 +247,22 @@ describe("Engine.Input.bindAction and bindAxis", () => {
     expect(code).toEqual(expected);
   });
 
+  it("give Started the value that started it and Released the value at rest, also when both come in one tick", async () => {
+    // A tap between two ticks; then a press, and in a later tick a release and a press the other way.
+    const play2 = async (name: string, type: "input.actionEvent" | "input.axisEvent", input: { Name: string; Asset: string }, bind: "bindAction" | "bindAxis", reference: string, valueType: "1d" | "2d" | undefined, press: string, other: string) => {
+      const sequence = [[key(press, "down"), key(press, "up")], [], [key(press, "down")], [key(press, "up"), key(other, "down")]];
+      const phases = (logs: string[]) => logs.flatMap((_, i) => i % 4 === 0 ? [`${logs[i]} ${logs[i + 1]}`] : []);
+      const graph = phases(await play([graphInputClass(`Graph${name}`, type, input, valueType)], `Graph${name}`, sequence));
+      const code = phases(await play(await codeBundles([{ name: `Code${name}`, source: codeInputSource(`Code${name}`, bind, reference) }]), `Code${name}`, sequence));
+      expect(code).toEqual(graph);
+      return graph;
+    };
+    const tapped = (on: string, off: string, then: string) => [`started ${on}`, `released ${off}`, `started ${on}`, `held ${on}`, `released ${off}`, `started ${then}`, `held ${then}`];
+    expect(await play2("TapJump", "input.actionEvent", { Name: "Jump", Asset: "jump" }, "bindAction", JUMP, undefined, "Space", "Space")).toEqual(tapped("true", "false", "true"));
+    expect(await play2("TapSteer", "input.axisEvent", { Name: "Steer", Asset: "steer" }, "bindAxis", STEER, "1d", "KeyD", "KeyA")).toEqual(tapped("1", "0", "-1"));
+    expect(await play2("TapMove", "input.axisEvent", { Name: "Move", Asset: "move" }, "bindAxis", MOVE, "2d", "KeyW", "KeyD")).toEqual(tapped("{x: 0, y: 1}", "{x: 0, y: 0}", "{x: 1, y: 0}"));
+  });
+
   it("receive nothing while the actor does not tick or the game is paused, as graph input events, unless it ticks on pause", async () => {
     const sequence = [[key("Space", "down")], [], [key("Space", "up")], []];
     const rules = (run: Session, actor: Actor) => {
