@@ -74,7 +74,8 @@ for (const [level, cappedSkip] of [["low", false], ["medium", false], ["high", f
       const between = Object.keys(band.between).map(Number);
       expect(between, `${where}, at an edge`).toContain(edge);
       expect(between.filter((count) => count !== edge && !(readsBoth && count === clear)), `${where}, at an edge`).toEqual([]);
-      if (readsBoth && level === "medium") expect(between, `${where}, the rim`).toContain(clear);
+      // Low's filter falls so little short that its rim may be thinner than a pixel.
+      if (readsBoth && level !== "low") expect(band.between[clear], `${where}, the rim`).toBeGreaterThan(0);
       // The first taps may disagree over a texel the box does not cover: then the cascade's own others are read too, never the next one's.
       const own = (edge === 13 || edge === 20) && !readsBoth ? edge - 4 : edge;
       for (const [kind, tally] of [["lit", band.lit], ["shadowed", band.shadowed]] as const) {
