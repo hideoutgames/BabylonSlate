@@ -217,6 +217,7 @@ type RapierRigidBody = {
   setNextKinematicTranslation(t: { x: number; y: number }): void;
   setNextKinematicRotation(angle: number): void;
   setGravityScale(scale: number, wakeUp: boolean): void;
+  wakeUp(): void;
   setLinearDamping(damping: number): void;
   setAngularDamping(damping: number): void;
   setAdditionalMass(mass: number, wakeUp: boolean): void;
@@ -716,6 +717,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     ) {
       record.desc.gravityScale = tuning.gravityScale;
       record.body.setGravityScale(tuning.gravityScale, true);
+      // Rapier 0.21 leaves a sleeping body asleep whatever that says.
+      record.body.wakeUp();
     }
     this.markBodyAwake(record);
   }

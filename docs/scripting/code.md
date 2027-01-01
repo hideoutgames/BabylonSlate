@@ -147,6 +147,7 @@ export default class Sensor extends Actor {
 | `uiSelectionChanged` | `index: number, value: string` | 2D Dropdown |
 
 - The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, such as [`this.play`](#components-by-name), or read its name with `Engine.Object.getDisplayName(component)`.
+- `hit`, `beginOverlap` and `endOverlap` run once for each Collider of the actor that touches or overlaps, with that Collider as `component`. An actor that stands on three of its Colliders runs `hit` three times a physics step. To react once, compare `component` with the one you mean.
 - They run when the graph event would, with the same values: not at all while the actor's **Generate Hit Events** or **Generate Overlap Events** is off, and never after the actor is destroyed. A component that is gone by then is passed as `null`.
 - A pointer on a Scene Layer actor with several 2D Buttons that does not say which one reaches the actor itself, as it reaches an event node set to no component in a graph: `mouseEnter`, `mouseLeave`, `click`, `pressStart` and `pressEnd` then run with `component` `null`, on the actor's own class only.
 - An Actor Component class (and a [Code Component](../components/code-component.md)) has the same methods: they run for the events of the components of the actor it is on, with `this.self` the component and `this.owner` the actor. The actor's own method runs first, then each component's, in the actor's component order.
