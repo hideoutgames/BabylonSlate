@@ -20,5 +20,5 @@ Subtract it from [**World Position**](world-position.md) for a position that mov
 
 - The same for every pixel of one mesh, and separate for each instance and each plant of a [Foliage](../../components/foliage.md).
 - For the middle of the object, use [**Object Position**](object-position.md).
-- All meshes of an imported Model give the same place, wherever they stand in its file.
+- All meshes of an imported Model give the same place, wherever they stand in its file. So do all sections of a Landscape: the place of its actor, which is in the middle of the Landscape.
 - Only in Surface, Landscape and Decal materials. In a Decal material, it is the decal's own centre.
