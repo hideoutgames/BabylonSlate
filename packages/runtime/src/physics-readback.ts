@@ -1,4 +1,4 @@
-import { multiplyQuatsRaw, FrameMap, KeptRotation, KeptVector, namePlaces, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, KeptRotation, KeptVector, mapPortalPoint, mapPortalRotation, namePlaces, type PortalMap, type Transform } from "@haptic/core";
 import { isFlatScale, type PhysicsBackend, type PhysicsTransform } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import {
@@ -267,6 +267,16 @@ export function actorLocalPhysicsTransform(
   const parentId = actorParentGuid(actor);
   const parentWorld = parentId ? transforms.get(parentId) : undefined;
   return parentWorld ? localPhysicsTransform(world, parentWorld, actor.transform) : world;
+}
+
+/**
+ * Where a local pose under the world pose `parent` (null for none) is once `map` moved it in the world, relative to that
+ * same parent; its scale stays its own.
+ */
+export function carriedLocalPose(map: PortalMap, local: Transform, parent: Transform | null): PhysicsTransform {
+  const world = parent ? composeParentChildTransform(parent, local) : local;
+  const carried = { position: mapPortalPoint(map, world.position), rotation: mapPortalRotation(map, world.rotation) };
+  return parent ? localPhysicsTransform(carried, parent, local) : carried;
 }
 
 /**
