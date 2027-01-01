@@ -50,7 +50,7 @@ import {
 } from "@haptic/object-model";
 import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
-import { createUnavailableEditorDataApi } from "@haptic/scripting";
+import { createUnavailableEditorDataApi, TICK_EVENTS } from "@haptic/scripting";
 import { actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid } from "./actor-world-transform";
 import { shareValue } from "./code-values";
 import { RuntimeDataCatalog } from "./data-catalog";
@@ -1272,7 +1272,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const loaded = host.eventScriptsFor(classId.trim(), eventName, self);
           if (!loaded) return;
           // A tick's Delta Seconds is the run's own, not one of the event's arguments: one connected to Call Parent goes with it.
-          const replaced = eventArgs?.deltaSeconds;
+          const replaced = TICK_EVENTS.has(eventName) ? eventArgs?.deltaSeconds : undefined;
           host.dispatchEvent(
             loaded, eventName, self, typeof replaced === "number" ? replaced : deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
