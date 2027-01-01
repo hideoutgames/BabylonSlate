@@ -2280,7 +2280,7 @@ describe("ContentBrowserWorkspace grid window", () => {
       folderTree: (id: string) => id === "project" ? { name: "assets", path: "assets", children: [], assets: [] }
         : { name: "assets", path: plugin.contentPath, children: [{ name: "Props", path: `${plugin.contentPath}/Props`, children: [], assets: [] }], assets: ["crate"] },
     };
-    render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    const { rerender } = render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
     tapTreeRow(screen.getByTestId("tree-row-plugins/starter/assets"));
     const items = (tile: HTMLElement) => {
       fireEvent.contextMenu(tile);
@@ -2308,6 +2308,13 @@ describe("ContentBrowserWorkspace grid window", () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
       expect(screen.queryByText("plugins/starter/assets is read-only.")).toBeNull();
     }
+
+    // A phone has Delete under the grid, off as well.
+    layout.phone = true;
+    rerender(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    const bar = within(screen.getByTestId("content-browser-phone-selection"));
+    expect(bar.getByTestId<HTMLButtonElement>("content-browser-delete-selected").disabled).toBe(true);
+    expect(bar.getByTestId<HTMLButtonElement>("content-browser-deselect-all").disabled).toBe(false);
   });
 
   it("searches every sub-folder from the top folder, and only the open folder anywhere else", async () => {
