@@ -45,15 +45,28 @@ export class GroundWalks {
   private readonly point: NavPoint = { x: 0, y: 0, z: 0 };
   /** Ground was being built, or is still to be counted, in the last tick. */
   private busy = true;
-  /** Nothing is being built any more, since this tick. */
-  finished: () => void = () => {};
+  /** Building came to rest in this tick. */
+  private finished = false;
+  /** The level's changes (`DynamicNavMesh.changes`) when it last did. */
+  private restedAt = -1;
 
   constructor(host: GroundWalksHost) {
     this.host = host;
   }
 
   /** Some ground of the level is not built, or not even counted, yet. */
-  get building(): boolean { return this.host.ground.gathering || this.host.ground.mesh.building; }
+  get building(): boolean {
+    const { gathering, mesh } = this.host.ground;
+    // In a level larger than the mesh tiles also come and go as the player moves, which is no news of the level.
+    return gathering || (mesh.building && mesh.changes !== this.restedAt);
+  }
+
+  /** Whether building came to rest since this was last asked. */
+  takeFinished(): boolean {
+    const { finished } = this;
+    this.finished = false;
+    return finished;
+  }
 
   /** Names the places to build before the Scene is shown: under and around `agents` and the player. */
   *start(agents: Iterable<NavPoint>, player: NavPoint | null): Generator<void, void, unknown> {
@@ -76,7 +89,10 @@ export class GroundWalks {
     // In its turn too: a walk may have lost its patience with nothing built.
     if (this.waits.size > 0 && (turn || built > 0 || !ground.gathering)) this.resume();
     const { building } = this;
-    if (this.busy && !building) this.finished();
+    if (this.busy && !building) {
+      this.finished = true;
+      this.restedAt = mesh.changes;
+    }
     this.busy = building;
   }
 

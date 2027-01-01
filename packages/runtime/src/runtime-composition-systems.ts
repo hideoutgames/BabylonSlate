@@ -95,6 +95,11 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
     viewActor: () => rt.camera.cameraActor(),
     startViewActor: () => rt.camera.startViewActor(),
     streamOf: (actor) => rt.streams.actorInstance(actor) ?? null,
+    navigationFinished: () => {
+      for (const owner of [rt.world.gameInstance, ...rt.world.getGameSubsystems(), ...rt.world.getSceneSubsystems(), ...rt.world.getActors()]) {
+        if (owner && !owner.destroyed) rt.admission.run(owner, () => { rt.scriptHost.invokeEvent(owner.classId, "onNavigationGenerationFinished", owner); });
+      }
+    },
     solidShapes2D: (actor, component) => rt.physics.main.solidShapes2D(actor, component),
   }, nowMs);
 }

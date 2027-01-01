@@ -67,6 +67,8 @@ interface RuntimeNavigationHost {
   startViewActor(): Actor | null;
   /** A Session Report warning: Scene `sceneGuid`'s stored navmesh cannot be imported, so it plays without navigation. */
   navMeshUnreadable(sceneGuid: string, cause: unknown): void;
+  /** A Dynamic NavMesh came to rest: On Navigation Generation Finished runs. */
+  navigationFinished(): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
   /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
@@ -280,6 +282,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** A navmesh is loaded for the current Scene. */
   get active(): boolean {
     return this.nav !== null;
+  }
+
+  /** A Dynamic NavMesh is being built, for the first time or after the level changed. */
+  get building(): boolean {
+    return this.groundWalks?.building ?? false;
   }
 
   /** The plane the loaded navmesh was baked on (`NavigationBackend.plane`), which every conversion here follows. */
@@ -718,6 +725,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       if (walk.ended && outcome === "Failed") nav.stopAgent(this.navAgentByActor.get(actorGuid)!);
       this.endMove(actorGuid, outcome);
     }
+    if (this.groundWalks?.takeFinished()) this.host.navigationFinished();
     if (this.moveRequests.size === 0) return;
     const tick = this.host.tickIndex();
     for (const [handle, request] of this.moveRequests) {

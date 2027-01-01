@@ -542,6 +542,24 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.runtime.stop();
   });
 
+  it("tells scripts whether it is being built, and everyone once when it comes to rest and again after each change", async () => {
+    const game = await play([...level(), createActor("listener", "listener", { classId: "Listener" })], "3d");
+    await game.runtime.loadScripts([{ classId: "Listener", parentClassId: "Actor", assetGuid: "listener-script", anchors: [],
+      source: `export function finished(ctx) { ctx.self.setVariable("heard", Number(ctx.self.getVariable("heard") ?? 0) + 1); ctx.self.setVariable("building", ctx.isNavigationBeingBuilt()); }`,
+      entryPoints: [{ name: "finished", event: "onNavigationGenerationFinished", isAsync: false }] }]);
+    const heard = () => game.actor("listener").getVariable("heard") ?? 0;
+    expect([game.navigation.building, heard()]).toEqual([true, 0]);
+    game.settle();
+    game.tick(40);
+    expect([game.navigation.building, heard(), game.actor("listener").getVariable("building")]).toEqual([false, 1, false]);
+    spawn(game, "late", [-1000, 75, -1000]);
+    game.tick(1);
+    expect(game.navigation.building).toBe(true);
+    game.tick(40);
+    expect([game.navigation.building, heard()]).toEqual([false, 2]);
+    game.runtime.stop();
+  });
+
   it("takes and removes obstacles that a script adds", async () => {
     const game = await play(level());
     game.settle();
@@ -634,6 +652,22 @@ describe("the Models of a Dynamic NavMesh", () => {
     world.destroyActor("large");
     game.tick(1);
     expect(groundModels.bytes).toBe(kept);
+    game.runtime.stop();
+  });
+
+  it("gives no tile of a room with 200 dense Models more triangles than it can build in a tick", async () => {
+    // 20,000 triangles, 1.6 m wide: four million in all.
+    const n = 100, positions = new Float32Array((n + 1) ** 2 * 3), indices: number[] = [];
+    for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) positions.set([x * 1.6 - 80, 30 * Math.cos((x - 50) / 32) * Math.cos((z - 50) / 32), z * 1.6 - 80], (z * (n + 1) + x) * 3);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const a = z * (n + 1) + x; indices.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); }
+    const game = await play([navMesh(), floor("floor", 0, 0, 40 * M, 40 * M), ...Array.from({ length: 200 }, (_, i) => model(`rock${i}`, [(i * 370) % 3600 - 1800, 0, (i * 230) % 3600 - 1800], "rock"))], "3d",
+      { models: { rock: { positions, indices: new Uint32Array(indices) } } });
+    const { builder } = game.ground().mesh as unknown as { builder: { build(input: { triangleCount: number }, ...rest: unknown[]): unknown } };
+    const counts: number[] = [], built = builder.build.bind(builder);
+    builder.build = (input, ...rest) => { counts.push(input.triangleCount); return built(input, ...rest); };
+    game.settle();
+    expect(counts.length).toBeGreaterThan(30);
+    expect(Math.max(...counts)).toBeLessThan(15_000);
     game.runtime.stop();
   });
 

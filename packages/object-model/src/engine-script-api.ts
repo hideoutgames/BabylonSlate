@@ -368,8 +368,15 @@ const PORTAL_EVENTS: readonly EngineScriptEvent[] = [
     params: [{ name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }, ...PORTAL_EXIT_ARGS],
   },
 ];
-/** What the actor that went through a portal hears, whatever moves it. */
+/** A Dynamic NavMesh came to rest: everyone that lives in a running Scene, and the Game Instance, hears it. */
+const NAVIGATION_FINISHED_EVENT: EngineScriptEvent = {
+  name: "On Navigation Generation Finished",
+  eventType: "flow.event.navigationGenerationFinished",
+  exportName: "onNavigationGenerationFinished",
+};
 const ACTOR_EVENTS: readonly EngineScriptEvent[] = [
+  NAVIGATION_FINISHED_EVENT,
+  // What the actor that went through a portal hears, whatever moves it.
   {
     name: "On Portal Traveled",
     eventType: "flow.event.portalTraveled",
@@ -438,6 +445,7 @@ const GAME_INSTANCE_EVENTS: readonly EngineScriptEvent[] = [
     exportName: "onSceneExit",
     params: [SCENE_NAME_ARG],
   },
+  NAVIGATION_FINISHED_EVENT,
 ];
 
 const SCENE_SUBSYSTEM_EVENTS: readonly EngineScriptEvent[] = [
@@ -486,6 +494,7 @@ const SCENE_SUBSYSTEM_EVENTS: readonly EngineScriptEvent[] = [
     exportName: "onSceneActorDestroyed",
     params: SCENE_ACTOR_ARGS,
   },
+  NAVIGATION_FINISHED_EVENT,
 ];
 
 const GET_SCENE_LOADING_PROGRESS: EngineScriptFunction = {

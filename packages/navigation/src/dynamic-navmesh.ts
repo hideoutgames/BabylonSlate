@@ -33,6 +33,8 @@ export class DynamicNavMesh {
   readonly demand = new NavTileDemand();
   /** Tiles built so far. */
   built = 0;
+  /** Sources that came and went so far. */
+  changes = 0;
   private readonly grid: NavTileGrid;
   private readonly builder: NavTileBuilder;
   private readonly input = new NavTileInput();
@@ -134,10 +136,13 @@ export class DynamicNavMesh {
   }
 
   add(source: NavTileSource): void {
-    if (this.withinHeights(source)) this.grid.add(source);
+    if (!this.withinHeights(source)) return;
+    this.changes++;
+    this.grid.add(source);
   }
 
   remove(source: NavTileSource): void {
+    this.changes++;
     this.grid.remove(source);
   }
 
