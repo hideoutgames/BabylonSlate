@@ -21,7 +21,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Draw Size | The canvas in design pixels: the content lays out on it as in a Scene Layer whose canvas is that size. Whole pixels, 1 to 16,384 a side. Default 500 × 500. |
 | Pivot | The point of the canvas placed at the component: 0, 0 is the top left, 1, 1 the bottom right. Default 0.5, 0.5 (the centre). |
 | Pixels per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. 0.01 or more. Default 1. |
-| Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** shows what is at least half solid as fully solid, in its own color, and hides the rest. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn, whatever **Background Opacity** is. Default Translucent. |
+| Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** shows what is at least half solid as fully solid, in its own color, and hides the rest. An Additive element over a see-through one comes out brighter there than elsewhere, at most twice as bright. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn, whatever **Background Opacity** is. Default Translucent. |
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
 | Background Color, Background Opacity | What the canvas shows where nothing is drawn, beneath the content. Default fully transparent. |
 | Receive Input | Taps, clicks and hover reach Buttons and other controls in the content. Default on. |
