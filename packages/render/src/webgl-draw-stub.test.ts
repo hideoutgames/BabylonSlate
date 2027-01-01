@@ -12,6 +12,7 @@ class RecordingContext {
   drawArraysInstanced(): void { this.calls.push("drawArraysInstanced"); }
   clear(): void { this.calls.push("clear"); }
   blitFramebuffer(): void { this.calls.push("blitFramebuffer"); }
+  copyTexSubImage2D(): void { this.calls.push("copyTexSubImage2D"); }
   uniform4f(): void { this.calls.push("uniform4f"); }
   uniformMatrix4fv(): void { this.calls.push("uniformMatrix4fv"); }
   uniform1i(): void { this.calls.push("uniform1i"); }
@@ -20,7 +21,7 @@ class RecordingContext {
   bufferSubData(): void { this.calls.push("bufferSubData"); }
   texSubImage2D(): void { this.calls.push("texSubImage2D"); }
 }
-const EVERY_CALL = ["drawElements", "drawArraysInstanced", "clear", "blitFramebuffer", "uniform4f", "uniformMatrix4fv", "uniform1i",
+const EVERY_CALL = ["drawElements", "drawArraysInstanced", "clear", "blitFramebuffer", "copyTexSubImage2D", "uniform4f", "uniformMatrix4fv", "uniform1i",
   "uniformBlockBinding", "bindTexture", "bufferSubData", "texSubImage2D"] as const;
 
 function host() {

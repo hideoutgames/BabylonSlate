@@ -56,6 +56,8 @@ export type ComponentPropertyContext = {
   /** The Pixel Size 2D Text draws a Font with (the project default Font's for an empty guid); 0 for an ordinary font. */
   fontPixelSize?: (guid: string | null | undefined) => number;
   physicsWorld: "3d" | "2d";
+  /** Whether an actor of the open 3D Scene has a Camera component; undefined where that says nothing (a 2D Scene, a Class). */
+  sceneHasCamera?: boolean;
   onPickAsset: (request: AssetPickRequest) => void;
   actorLabel?: (actorId: string) => string | undefined;
   actorComponents?: (actorId: string) => readonly SerializedComponent[];

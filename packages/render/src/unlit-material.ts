@@ -428,6 +428,13 @@ function instanceId(key: UnlitMaterialKey): string {
   return JSON.stringify([key.textured, key.msdf === true, key.premultiplied === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
 }
 
+/** Whether two keys have one `instanceId`. */
+function sameKey(a: UnlitMaterialKey, b: UnlitMaterialKey): boolean {
+  return a.textured === b.textured && (a.msdf === true) === (b.msdf === true) && (a.premultiplied === true) === (b.premultiplied === true) &&
+    a.backFaceCulling === b.backFaceCulling && a.fog === b.fog && a.role === b.role && (a.imageProcessing ?? "scene") === (b.imageProcessing ?? "scene") &&
+    (a.wireframe === true) === (b.wireframe === true) && (a.lighting ?? null) === (b.lighting ?? null);
+}
+
 function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): UnlitInstance {
   const material = createNodeMaterial(scene, `unlit:${key.role}${key.msdf ? ":msdf" : key.textured ? ":textured" : ""}${key.fog ? "" : ":noFog"}${key.backFaceCulling ? "" : ":twoSided"}${key.lighting ? `:lit${key.lighting.toUpperCase()}` : ""}`);
   const instance: UnlitInstance = { material, key: { ...key }, meshes: new Set() };
@@ -565,6 +572,9 @@ const memberOf = new ObjectTable<AbstractMesh, UnlitInstance>();
  * The caller keeps any texture's lease; a later call rebinds the same mesh (a new texture, colour or key).
  */
 export function setUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, binding: UnlitBinding): NodeMaterial {
+  // Asked again with what it draws, as a control's parts are at each value a game gives it: nothing to write or make.
+  const drawn = memberOf.get(mesh);
+  if (drawn && mesh.material === drawn.material && hasUnlitBinding(mesh) && unlitBinding(mesh) === binding && sameKey(drawn.key, key)) return drawn.material;
   const material = unlitMaterial(mesh.getScene(), key);
   const instance = instanceOf.get(material)!;
   const previous = memberOf.get(mesh);

@@ -565,10 +565,11 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
-    carry: (actor, map, turnsVelocity) => {
+    streamedBy: (actor) => rt.streams.actorInstance(actor)?.actor,
+    carry: (actor, map, parent, turnsVelocity) => {
       const physics = rt.physics.forActor(actor);
       const velocity = turnsVelocity && physics?.bodyMotionType(actor.guid) === "dynamic" ? physics.actorBodyVelocity(actor.guid) : null;
-      rt.physicsInterpolation.carry(actor, map);
+      rt.physicsInterpolation.carry(actor, map, parent);
       // Its true pose, not the blend: what the next step starts from (`PhysicsWorldSync.liveTransforms`).
       physics?.teleportActor(actor, rt.world, { velocity: "preserve" });
       if (!velocity || !physics) return;
@@ -578,11 +579,11 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     },
     open: (openings) => rt.physics.main.getBackend().setCharacterOpenings?.(openings),
     heldElsewhere: (actor) => rt.ragdolls.isActive(actor),
-    middle: (actor) => rt.physics.forActor(actor)?.actorMiddle(actor) ?? { x: 0, y: 0, z: 0 },
-    steer: (actor, map, yaw) => {
+    middle: (actor, scale) => rt.physics.forActor(actor)?.actorMiddle(actor, scale) ?? { x: 0, y: 0, z: 0 },
+    steer: (actor, map, parent, yaw) => {
       rt.movement.carry(actor, map, yaw);
       rt.navigation.placeAgent(actor);
-      rt.tweens.carry(actor, map);
+      rt.tweens.carry(actor, map, parent);
     },
     viewActor: () => rt.camera.cameraActor(),
     traveled: (actor, into, out, yaw) => {

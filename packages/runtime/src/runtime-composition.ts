@@ -56,6 +56,7 @@ import type { SceneLayers } from "./scene-layers";
 import type { CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { SceneRealizer } from "./scene-realizer";
 import type { AcquireRuntimeScene } from "./scene-source";
+import type { SceneAutoStreams } from "./scene-auto-streams";
 import type { SceneStreams } from "./scene-streams";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugObserver } from "./script-debug";
@@ -198,6 +199,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly cameraShakes: CameraShakes;
   readonly navigation: RuntimeNavigation;
   readonly streams: SceneStreams;
+  readonly autoStreams: SceneAutoStreams;
   readonly sceneRealizer: SceneRealizer;
   readonly boundaries: SessionBoundaries;
   readonly animGraphs: AnimGraphRuntime;
@@ -280,6 +282,7 @@ export function registerRuntimeSubsystems(rt: RuntimeComposition): void {
   rt.subsystems.register(rt.timers);
   rt.subsystems.register(rt.cameraShakes);
   rt.subsystems.register(rt.streams);
+  rt.subsystems.register(rt.autoStreams);
   rt.subsystems.register(rt.ragdolls);
   rt.subsystems.register(rt.cables);
   rt.subsystems.register(rt.springArmProbes);

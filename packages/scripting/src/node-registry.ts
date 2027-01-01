@@ -64,6 +64,8 @@ export type CodegenContext = {
    * node's own statements, when `expression` is true. Once a node runs an output this way, nothing runs after it.
    */
   runOutputIf?(expression: string, pinId: string): void;
+  /** As `runOutputIf`: runs `truePin`'s chain when `expression` is true, else `falsePin`'s. Where both lead to the same node, it is written once. */
+  runOneOutput?(expression: string, truePin: string, falsePin: string): void;
   /**
    * A latent node with an output that waits while its other outputs go on (Move to's On Finished): starts output
    * `pinId`'s chain here as its own wait, which runs it once `expression` (it may `yield`) is true, and returns its name

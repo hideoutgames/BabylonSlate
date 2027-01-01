@@ -91,7 +91,7 @@ describe("HapticLightingBlock bindings", () => {
   it("lights with the view vector it is given, never one of its own from the camera position", () => {
     const glsl = hapticLightingGlsl({
       worldPosition: "P4", worldNormal: "N4", normal: "N", cameraPosition: "EYE", viewDirection: "VIEW",
-      baseColor: "C", metallic: "M", specular: "S", roughness: "R", environmentInfluence: "E", frontFacing: "FRONT",
+      baseColor: "C", metallic: "M", specular: "S", roughness: "R", environmentInfluence: "E", ambientOcclusion: "A", frontFacing: "FRONT",
     }, { diffuseDirect: "dd", specularDirect: "sd", diffuseIndirect: "di", specularIndirect: "si" });
     // The graph's View Direction and Fresnel read the same vector: parallel under an orthographic camera.
     expect(glsl).toContain("vec3 hapticV = normalize(VIEW);");

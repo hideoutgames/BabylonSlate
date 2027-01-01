@@ -561,7 +561,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       if (guid && services.prepareAssets && services.getAssetLoadState?.(guid) !== "ready") {
         throw new Error(`Material ${guid} is not prepared; use Set Material Instance (ctx.setMeshMaterialAsync), or load the Material first with Load Asset (Async)`);
       }
-      host.materials.beginMaterialReplacement(target, "material");
+      host.materials.settleReplacement(host.materials.beginMaterialReplacement(target, "material"));
       // Re-applying the asset a preload holds keeps that preload; re-applying the current asset keeps its runtime parameter values.
       host.materials.releaseMaterialPreloadUnlessHolding(target, "material", guid);
       if (target.getVariable("materialGuid") !== guid) {
@@ -610,9 +610,10 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
         throw new Error(`Texture ${value} is not prepared; use Set Material Texture Parameter (ctx.setMaterialTextureParameterAsync), or load the Texture first with Load Asset (Async)`);
       }
       const textureAssetGuid = value?.trim() || null;
+      if (textureAssetGuid) host.materials.refuseWrongTextureKind(material, name, textureAssetGuid);
       if (material instanceof MaterialObject || material instanceof PostProcessMaterialObject) {
         const key = `texture:${name.trim()}`;
-        host.materials.beginMaterialReplacement(material, key);
+        host.materials.settleReplacement(host.materials.beginMaterialReplacement(material, key));
         // Binding the texture a preload holds keeps that preload.
         host.materials.releaseMaterialPreloadUnlessHolding(material, key, textureAssetGuid ?? "");
       }

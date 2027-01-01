@@ -50,12 +50,13 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition, materialNodeSamplesTexture } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isMaterialTextureParameter, isPerInstanceParameter, materialNodeDefinition, materialNodeHandsTextureOn, materialNodeTakesCubeTexture } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, INSTANCE_RANDOM, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
 import { materialDoesNotCompile } from "./material-failures";
 import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
+import { QualityTextureBlock } from "./texture-quality";
 import {
   blockAdapterFor,
   babylonTypeFor,
@@ -76,7 +77,8 @@ import { createMaterialParameterBindings, graphParameterStore } from "./material
 import { MaterialGraphCopy } from "./material-graph-copy";
 import { syncSceneLighting } from "./scene-lighting";
 import { retainEnvironmentSample } from "./environment-lighting";
-import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
+import { whiteCube } from "./engine-shared-textures";
+import { CubeTextureSampleBlock, CubeTextureSourceBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
@@ -104,7 +106,7 @@ import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
 import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial, markMixesBatchTextures } from "./draw-batch-world-block";
 import { OverlayStyleBlock } from "./overlay-style-block";
-import { SceneFogBlock } from "./scene-fog-block";
+import { SceneFogBlock, fogTarget } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
 import {
   MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, materialRecordHoldsParameters, planMaterialRecord, setCopyRecord, type MaterialRecordValue,
@@ -335,9 +337,12 @@ function isEngineErrorSampler(texture: Texture): boolean {
   return internal === engine.emptyTexture;
 }
 
-/** Every texture a block of `material` draws, the cubes too, which Babylon's `getAllTextureBlocks` leaves out: it goes by class name. */
+/**
+ * Every texture a block of `material` was given, the cubes too, which Babylon's `getAllTextureBlocks` leaves out: it goes
+ * by class name. Not the anisotropy variant a sample draws with, which can be of a texture that was just replaced.
+ */
 export function nodeMaterialTextures(material: NodeMaterial): Texture[] {
-  return material.attachedBlocks.flatMap((block) => (block as { texture?: Texture | null }).texture ?? []);
+  return material.attachedBlocks.flatMap((block) => (block instanceof QualityTextureBlock ? block.sourceTexture : (block as { texture?: Texture | null }).texture) ?? []);
 }
 
 /** True when a TextureBlock can sample authored texels, not Babylon's error sampler. */
@@ -518,7 +523,7 @@ export function compileMaterialPlan(
   const diagnostics: MaterialDiagnostic[] = [];
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
-    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers, fogsTowardFog: plan.blendMode !== "multiply" };
+    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers, fogsTowardFog: fogTarget(plan.blendMode) === "fog" };
   if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.objectPivot", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;
@@ -724,10 +729,11 @@ export function compileMaterialPlan(
       operation.nodeType.startsWith("const.") ||
       operation.nodeType.startsWith("param.");
     if (isConstant) {
-      if (operation.nodeType === "param.texture") {
-        const { sources, outputs } = textureSourceBlocks(operation, blockNameOf(operation), "out");
+      if (isMaterialTextureParameter(operation.nodeType)) {
+        const cube = materialNodeTakesCubeTexture(operation.nodeType) ? new CubeTextureSourceBlock(blockNameOf(operation)) : null;
+        const { sources, outputs } = cube ? { sources: [cube], outputs: { out: cube.source } } : textureSourceBlocks(operation, blockNameOf(operation), "out");
         created.push(...sources);
-        const realization = { blocks: sources, inputs: {}, outputs, textureSources: sources };
+        const realization: BlockRealization = { blocks: sources, inputs: {}, outputs, textureSources: sources };
         realized.set(operation.id, realization);
         return bindTexture(operation, plan, realization, options, diagnostics, pendingTextures);
       }
@@ -830,7 +836,7 @@ export function compileMaterialPlan(
     realized.set(operation.id, realization);
 
     if (
-      (materialNodeSamplesTexture(operation.nodeType) || operation.nodeType === "texture.sampleCube") && !operation.inputs.texture
+      materialNodeHandsTextureOn(operation.nodeType) && !operation.inputs.texture
     ) {
       if (
         !bindTexture(
@@ -858,7 +864,7 @@ export function compileMaterialPlan(
         if (!point) continue;
         point.connectTo(target);
         for (const further of realization.fanIn?.[pinId] ?? []) point.connectTo(further);
-        if (pinId === "texture" && materialNodeSamplesTexture(operation.nodeType)) {
+        if (pinId === "texture" && materialNodeHandsTextureOn(operation.nodeType)) {
           realization.outputs.textureOut = point;
         }
       } catch (error) {
@@ -1938,10 +1944,10 @@ function shareNamedProgram(material: NodeMaterial, key: string, everyBuild: bool
 /** Drop ResourceCache textures so NodeMaterial.dispose cannot free engine-owned GPU wrappers. */
 function detachEngineOwnedTextures(material: NodeMaterial): void {
   for (const block of material.attachedBlocks) {
-    // A connected sample's getter forwards its ImageSourceBlock texture, while
+    // A connected sample's getter forwards its ImageSourceBlock's texture (a cube sample's always its source's), while
     // its setter addresses separate, possibly uninitialized storage. Clear the
     // source owner instead so Babylon never scans materials with an undefined texture.
-    if (block instanceof TextureBlock && block.hasImageSource) continue;
+    if ((block instanceof TextureBlock && block.hasImageSource) || block instanceof CubeTextureSampleBlock) continue;
     const textured = block as { texture?: Texture | null };
     if (!textured.texture || !isEngineOwnedGpuTexture(textured.texture)) {
       continue;
@@ -2094,7 +2100,7 @@ export function drawsLayer3DWithDepth(material: Material, plan: Pick<MaterialBui
 const neutralParamTextures = new WeakMap<AbstractEngine, RawTexture>();
 
 /**
- * Shared Engine-owned 1×1 white fallback for an unset `param.texture` node: ensures bound and unbound texture
+ * Shared Engine-owned 1×1 white fallback for an unset Texture Parameter (`whiteCube` for a Cube Texture Parameter): ensures bound and unbound texture
  * parameter instances compile to one GPU program and assigning a texture at runtime triggers no shader recompile.
  */
 function neutralParamTexture(engine: AbstractEngine): RawTexture {
@@ -2137,7 +2143,9 @@ function bindTexture(
   for (const [index, source] of (realization.textureSources ?? []).entries()) {
     const binding = bindings?.[index];
     if (!binding) {
-      if (operation.nodeType === "param.texture") source.texture = neutralParamTexture(options.scene.getEngine());
+      const engine = options.scene.getEngine();
+      if (isMaterialTextureParameter(operation.nodeType))
+        source.texture = materialNodeTakesCubeTexture(operation.nodeType) ? whiteCube(engine) as Texture : neutralParamTexture(engine);
       continue;
     }
     const texture = options.resolveTexture?.(binding.textureGuid, binding.read) ?? null;
@@ -2491,7 +2499,7 @@ function attachSurfaceShading(
   const applyFog = (color: NodeMaterialConnectionPoint) => {
     if (options.overlay || !plumbing.worldPosition || !plumbing.view) return color;
     const fog = new SceneFogBlock(`${MATERIAL_BLOCK_PREFIX}_fog`);
-    if (multiply) fog.toward = "white";
+    fog.toward = fogTarget(plan.blendMode);
     color.connectTo(fog.input);
     plumbing.worldPosition.connectTo(fog.worldPosition);
     plumbing.view.connectTo(fog.view);
@@ -2588,6 +2596,7 @@ function attachSurfaceShading(
   const influence = environmentOperand && !plan.outputFlags.environmentInfluenceOne
     ? outputPoint("environmentInfluence", `${MATERIAL_BLOCK_PREFIX}_environmentInfluence`, false)
     : null;
+  const occlusion = plan.outputFlags.ambientOcclusionOne ? null : outputPoint("ambientOcclusion", `${MATERIAL_BLOCK_PREFIX}_ambientOcclusion`, false);
   // A non-metal's reflectance, F0 = 0.08 x Specular; the blocks' own default is 0.5 (F0 0.04).
   const specularOperand = plan.outputs.specular;
   const specular = specularOperand && !plan.outputFlags.specularDefault
@@ -2615,6 +2624,7 @@ function attachSurfaceShading(
   (roughness ?? constant(0.5, "roughnessDefault")).connectTo(lighting.roughness);
   normal?.connectTo(lighting.normal);
   influence?.connectTo(lighting.environmentInfluence);
+  occlusion?.connectTo(lighting.ambientOcclusion);
   specular?.connectTo(lighting.specular);
   const alpha = opacity;
   const lit = addColor(lighting.diffuseDirect, lighting.specularDirect, "litColor");
@@ -2719,6 +2729,7 @@ function attachDecalShading(
     (outputPoint("metallic", `${name}_metallic`, false) ?? constant("float", [0], "metallicDefault")).connectTo(lighting.metallic);
     (outputPoint("roughness", `${name}_roughness`, false) ?? constant("float", [0.5], "roughnessDefault")).connectTo(lighting.roughness);
     outputPoint("normal", `${name}_normalInput`, false)?.connectTo(lighting.normal);
+    if (!plan.outputFlags.ambientOcclusionOne) outputPoint("ambientOcclusion", `${name}_ambientOcclusion`, false)?.connectTo(lighting.ambientOcclusion);
     color = add(add(lighting.diffuseDirect, lighting.specularDirect, "litColor"), add(lighting.diffuseIndirect, lighting.specularIndirect, "environmentColor"), "totalLighting");
   }
   if (emissive) color = add(color, multiply(emissive, projection.tint, "tintedEmissive"), "decalEmission");
@@ -2727,7 +2738,7 @@ function attachDecalShading(
   const alpha = multiply(multiply(opacity, projection.opacity, "decalOpacity"), projection.fade, "decalAlpha");
 
   const fog = new SceneFogBlock(`${name}_fog`);
-  fog.toward = plan.blendMode === "additive" ? "black" : plan.blendMode === "multiply" ? "white" : "fog";
+  fog.toward = fogTarget(plan.blendMode);
   created.push(fog);
   color.connectTo(fog.input);
   plumbing.worldPosition.connectTo(fog.worldPosition);

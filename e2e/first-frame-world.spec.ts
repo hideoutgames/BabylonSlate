@@ -38,9 +38,10 @@ interface GameAsset { path: string; type: string; guid: string; name: string; pa
 
 /**
  * The loading screen a game shows: none, its Game Instance's while it changes to the level, or that one while an actor of
- * the level also streams a room in with a blocking load in Begin Play.
+ * the level also streams a room in with a blocking load in Begin Play, or while Auto Load brings the room that holds the
+ * level's whole world before the level begins.
  */
-type LoadingScreen = "none" | "change" | "blockingLoad";
+type LoadingScreen = "none" | "change" | "blockingLoad" | "autoLoad";
 
 const box = (name: string, materialGuid: string) => {
   const mesh = createMeshComponent(`${name}-mesh`, "box");
@@ -142,12 +143,22 @@ function withBlockingLoad(level: GameAsset): GameAsset[] {
   ];
 }
 
+/** Takes the level's box into a room of its own, which a Scene Streaming actor with Auto Load brings. */
+function withAutoLoad(level: GameAsset): GameAsset[] {
+  const payload = level.payload as ReturnType<typeof createDefaultScene>, room = scene("assets/Room.scene.hasset", ROOM, "Room", true);
+  const box = payload.actors.pop()!, streaming = createSceneStreamingActor("room", ROOM, "Room");
+  Object.assign(streaming.components[0]!.properties, { autoLoad: true });
+  (room.payload as typeof payload).actors = [box];
+  payload.actors.push(streaming);
+  return [{ ...level, dependencies: [...level.dependencies!, ROOM] }, { ...room, dependencies: [MATERIALS.world.guid] }];
+}
+
 function gameAssets(loadingScreen: LoadingScreen): GameAsset[] {
   const shared = [material("world"), material("hud"), layer("hud", HUD, -1200)];
   if (loadingScreen === "none") return [...shared, scene(MAIN_SCENE_FILE, FIRST, "Main", false)];
   const level = scene("assets/Level.scene.hasset", LEVEL, "Level", false);
   return [...shared, material("cover"), layer("cover", COVER, 1200), scene(MAIN_SCENE_FILE, FIRST, "Main", true),
-    ...(loadingScreen === "blockingLoad" ? withBlockingLoad(level) : [level]),
+    ...(loadingScreen === "blockingLoad" ? withBlockingLoad(level) : loadingScreen === "autoLoad" ? withAutoLoad(level) : [level]),
     { path: "assets/Game.class.hasset", type: "Class", guid: GAME, name: "Game", payload: loadingScreenGraph(), dependencies: [COVER, LEVEL], parentClass: "GameInstance" }];
 }
 
@@ -295,7 +306,8 @@ for (const host of HOSTS) {
     expect(showsHud(shown.at(-1)!), describe(shown)).toBe(true);
   });
 
-  for (const [name, loadingScreen] of [["the loading screen", "change"], ["the loading screen, also through a blocking load in Begin Play,", "blockingLoad"]] as const) {
+  for (const [name, loadingScreen] of [["the loading screen", "change"], ["the loading screen, also through a blocking load in Begin Play,", "blockingLoad"],
+    ["the loading screen, also while Auto Load brings what the level shows,", "autoLoad"]] as const) {
     // A Preview Build runs the exported game's player.
     if (loadingScreen === "blockingLoad" && host === "a Preview Build") continue;
     test(`${host} shows ${name} until the world takes its place`, async ({ page, baseURL }) => {

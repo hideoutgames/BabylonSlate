@@ -26,6 +26,7 @@ import { journalFollows } from "./render-change-journal";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
 import { unlitMaterial } from "./unlit-material";
+import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const engines: NullEngine[] = [];
@@ -174,12 +175,27 @@ it("binds a draw batch's textures and measures a clip a pass without allocating"
   const names = new Set<string>(), effect = { setTexture: (name: string) => { names.add(name); } } as unknown as Effect, textures = [own, null, own, own];
   expect(allocatedBytesPerCall(() => { bindDrawBatchTextures(effect, "sampler", textures, own, own); })).toBeLessThan(4);
   expect([...names]).toEqual(["sampler", "samplerBatch1", "samplerBatch2", "samplerBatch3"]);
-  const clips = new PassClipPixels(), clip = { x: 0, y: 0, width: 2, height: 2 };
+  const clips = new PassClipPixels(), clip = { x: 0.3, y: 0.7, width: 2.3, height: 1.1 };
   const measured = clips.of(scene, clip, 100, 100);
-  // Beyond what measuring one into a rectangle at hand does, whose numbers V8 keeps off the heap only once it optimises it.
+  // By itself and in a pass alike: no fraction goes through a call or a field on the way, which V8 makes an object of where it does not inline the call.
   const into = { x: 0, y: 0, width: 0, height: 0 };
-  allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
-  const measuring = allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
-  expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); }) - measuring).toBeLessThan(4);
+  expect(allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); })).toBeLessThan(4);
+  expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); })).toBeLessThan(4);
   expect(clips.of(scene, clip, 100, 100)).toBe(measured);
+});
+
+it("gives a control another value, as a game may in every tick, without making its parts' names, options and keys again", () => {
+  const classId = "2DProgressBarComponent", sources = Array.from({ length: 50 }, (_, at) => ({ classId, properties: { value: at / 50 } }));
+  const mesh = createUIControl2DMesh(sceneOf(), "meter", sources[0]!), fill = mesh.getChildMeshes().find(({ name }) => name === "meter:fill")!;
+  // Counted: with coverage on, V8 puts half as much again on the heap for the same work.
+  const made = [vi.spyOn(JSON, "stringify"), vi.spyOn(Object, "fromEntries")];
+  for (const source of sources) uiControl2DMesh(mesh)!.update(source);
+  const calls = made.map((spy) => spy.mock.calls.length);
+  for (const spy of made) spy.mockRestore();
+  expect(calls).toEqual([0, 0]);
+  // And in bytes, far above what its own properties take in any V8, for what another route would make: it was 12,000.
+  let at = 0;
+  expect(allocatedBytesPerCall(() => { uiControl2DMesh(mesh)!.update(sources[at++ % 50]!); }, 500)).toBeLessThan(8_000);
+  uiControl2DMesh(mesh)!.update(sources[25]!);
+  expect(fill.scaling.x).toBeCloseTo(200);
 });

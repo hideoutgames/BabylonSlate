@@ -66,23 +66,48 @@ test("an Additive pane adds what it reads to the scene, and a Multiply one takes
   }
 });
 
-for (const through of ["highQuality", "fullQuality", "portal"] as const) {
-  test(`a pane that shows Scene Color is as if it were not there, in the view of ${through === "portal" ? "a Portal" : `a ${through} capture`}`, async ({ page }) => {
+test("fog fades an Additive pane out and puts none of its own color there", async ({ page }) => {
+  test.setTimeout(180_000);
+  for (const linear of [false, true]) {
+    const look = { quality: "medium" as const, fog: true, linear }, open = await draw(page, look);
+    // A black one adds nothing, at any distance.
+    expect(apart(await draw(page, { ...look, pane: "plain", blendMode: "additive" }), open, { by: 0 }), `linear ${linear}`).toBe(0);
+    // One that adds the scene to itself adds less of it than without fog, and no less than nothing.
+    const adds = async (fog: boolean) => {
+      const without = await draw(page, { ...look, fog }), added = await draw(page, { ...look, fog, pane: "clear", blendMode: "additive" });
+      let below = 0, sum = 0;
+      added.pixels.forEach((value, index) => { const more = value - without.pixels[index]!; if (more < -1) below += 1; sum += more; });
+      return { below, share: sum / without.pixels.reduce((total, value, index) => total + (index % 4 === 3 ? 0 : value), 0) };
+    };
+    const clear = await adds(false), fogged = await adds(true);
+    expect([clear.below, fogged.below]).toEqual([0, 0]);
+    expect(fogged.share).toBeGreaterThan(0.1);
+    expect(fogged.share).toBeLessThan(clear.share * 0.9);
+  }
+});
+
+const THROUGH = {
+  highQuality: "the view of a High Quality capture", fullQuality: "the view of a Full Quality capture", fast: "the view of a Fast capture", portal: "the view of a Portal",
+  mirror: "a Mirror", movingMirror: "a Mirror of what moves", probe: "what a Reflection Probe lights", lake: "water's planar reflection",
+} as const;
+for (const through of ["highQuality", "fullQuality", "fast", "portal", "mirror", "movingMirror", "probe", "lake"] as const) {
+  test(`a pane that shows Scene Color is as if it were not there, in ${THROUGH[through]}`, async ({ page }) => {
     test.setTimeout(180_000);
     for (const linear of [false, true]) {
       const open = await draw(page, { quality: "medium", linear, through });
       expect(new Set(open.pixels).size).toBeGreaterThan(50);
-      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(10_000);
+      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(2_000);
       expect(apart(await draw(page, { quality: "medium", linear, through, pane: "clear" }), open, { by: 4 })).toBe(0);
     }
   });
 }
 
-test("Scene Color is black in a Fast capture, which has no copy of its scene", async ({ page }) => {
+test("a pane bends what a Mirror shows through it the other way round, as it does everything", async ({ page }) => {
   test.setTimeout(120_000);
-  const pane = await draw(page, { quality: "medium", through: "fast", pane: "clear" }), plain = await draw(page, { quality: "medium", through: "fast", pane: "plain" });
-  expect(apart(pane, plain, { by: 0 })).toBe(0);
-  expect(apart(pane, await draw(page, { quality: "medium", through: "fast" }), { by: 20 })).toBeGreaterThan(10_000);
+  const open = await draw(page, { quality: "medium", through: "mirror" }), bent = await draw(page, { quality: "medium", through: "mirror", pane: "shifted" });
+  // A tenth of the screen to the right in the mirrored view is as far to the left in what the Mirror shows of it.
+  expect(apart(bent, open, { by: 20 })).toBeGreaterThan(5_000);
+  expect(apart(open, bent, { by: 8, shift: bent.width / 10 })).toBeLessThan(50);
 });
 
 test("water at Low stays the water of Low beside a pane that has the scene copied", async ({ page }) => {

@@ -2214,12 +2214,12 @@ export class PhysicsWorldSync {
   }
 
   /**
-   * The middle of the actor's collision in its own axes (its origin without any): Movement's capsule, else its Colliders,
-   * without one that is left out of this world.
+   * The middle of the actor's collision in its own axes at its world `scale` (its origin without any): Movement's
+   * capsule, else its Colliders, without one that is left out of this world.
    */
-  actorMiddle(actor: Actor): Vec3 {
+  actorMiddle(actor: Actor, scale: Vec3 = actor.transform.scale): Vec3 {
     const drive = this.classifier.movementDrive(actor);
-    if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, actor.transform.scale).center;
+    if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, scale).center;
     let count = 0, x = 0, y = 0, z = 0;
     for (const component of actor.components) {
       if (component.classId !== "ColliderComponent" || component.destroyed || component.getVariable("isTrigger") === true ||
@@ -2227,7 +2227,6 @@ export class PhysicsWorldSync {
       const { position } = componentActorTransform(component);
       count++; x += position.x; y += position.y; z += position.z;
     }
-    const { scale } = actor.transform;
     return count ? { x: x / count * scale.x, y: y / count * scale.y, z: z / count * scale.z } : { x: 0, y: 0, z: 0 };
   }
 

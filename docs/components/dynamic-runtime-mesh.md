@@ -39,7 +39,7 @@ To change its Material's parameters, read the component's **Material Object** va
 ## Notes
 
 - World scenes only.
-- Positions are in the component's local space. Each list is flat numbers: x, y, z for each position, and three indices for each triangle.
+- Positions are in the component's local space. Each list is flat numbers: x, y, z for each position, and three indices for each triangle. A triangle is drawn on the side from which its three corners run counter-clockwise. Give the indices in the other order to turn it over, or use a Material with **Two Sided** on to draw both sides.
 - A mesh holds up to 1,000,000 vertices and 6,000,000 indices. A call with invalid data returns false and changes nothing.
 - With Enable Collision on, an actor without a Rigid Body gets a static body. Edits to positions or triangles rebuild the collision on the next physics step, so leave it off for meshes that change every frame.
 - Generated geometry is not saved. It is discarded on Stop.

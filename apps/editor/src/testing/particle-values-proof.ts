@@ -96,10 +96,28 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
   }
   const lowered = lowerMaterialDocument(doc);
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const resolveTexture = (guid: string) => guid === PROOF_CUBE ? acquireProofCube(scene.getEngine() as Engine).resource : RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 2), 4, 2, scene);
+  // The cube loads from its bytes after it is asked for. A particle system draws without waiting for its Material's
+  // textures, so what reads a pixel here waits for the cube itself: a slower machine drew it empty, which is black.
+  const loads: Promise<void>[] = [];
+  const resolveTexture = (guid: string) => {
+    if (guid !== PROOF_CUBE) return RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 2), 4, 2, scene);
+    const lease = acquireProofCube(scene.getEngine() as Engine);
+    loads.push(loaded(lease.resource, lease.ready));
+    return lease.resource;
+  };
   const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain", resolveTexture });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
-  return compiled;
+  const ready = compiled.ready.then(async (problems) => { await Promise.all(loads); return problems; });
+  return { material: compiled.material, ready };
+}
+
+/** Resolves once a texture can be sampled: after what its lease waits for, and then when the texture itself says so. */
+async function loaded(texture: { isReady(): boolean }, ready: Promise<void> | undefined) {
+  await ready;
+  for (const deadline = performance.now() + 30_000; !texture.isReady();) {
+    if (performance.now() > deadline) throw new Error("The cube never loaded.");
+    await new Promise<void>((resolve) => setTimeout(resolve, 4));
+  }
 }
 
 /** A system whose Param 1 is a Random Range, and how to read the number behind it for each of its particles. */
@@ -177,7 +195,7 @@ export function runParticleBirthsProof(): Promise<number[][][][]> {
           } while (Array.from({ length: plan.capacity }, (_, slot) => slot * stride).some((at) => data[at + 3] !== 0 || data[at + 7] === 0));
           generations.push(Array.from({ length: plan.capacity }, (_, slot) => {
             const particle = data.subarray(slot * stride, (slot + 1) * stride), velocity = Vector3.FromArray(particle, 12);
-            return [particle[7]!, particle[4]!, particle[5]!, particle[6]!, particle[15]!, velocity.length(), particle[0]!, particle[1]!, Math.atan2(velocity.x, velocity.z), particle[8]!, particle[10]!];
+            return [particle[7]!, particle[4]!, particle[5]!, particle[6]!, particle[15]!, velocity.length(), particle[0]!, particle[1]!, Math.atan2(velocity.x, velocity.z), particle[8]!, particle[16]!];
           }));
         }
       } finally { Math.random = random; }

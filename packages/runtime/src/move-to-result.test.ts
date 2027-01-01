@@ -330,15 +330,15 @@ export function onTick(ctx) {
     expect(await run([node("stop", "flow.break")], [edge("move-finished", "execOut", "stop", "execIn")])).toEqual(["Then: None", "Finished: Failed", "Done: loop"]);
   });
 
-  it("goes on with a commander's loop when a unit it sent is destroyed on its way", async () => {
+  it("finishes a commander's Move to with Aborted when the unit it sent is destroyed on its way, and goes on with its loop", async () => {
     const commands: CommandMessage[] = [];
     const compiled = compileGraph({
       id: "events", kind: "event",
       nodes: [node("begin", "flow.event.beginPlay"), node("all", "actor.getAllOfClass", { "default:classId": "Unit" }), node("each", "flow.forEach"),
         node("move", "navigation.moveTo", { "default:destination": at(4 * M) }), node("sent", "debug.log", { category: "Squad", "default:message": "sent" }),
-        node("there", "debug.log", { category: "Squad", "default:message": "there" }), node("done", "debug.log", { category: "Squad", "default:message": "done" })],
+        node("there", "debug.log", { category: "Squad" }), node("done", "debug.log", { category: "Squad", "default:message": "done" })],
       edges: [edge("begin", "execOut", "each", "execIn"), edge("all", "out", "each", "array"), edge("each", "loopBody", "move", "execIn"), edge("each", "element", "move", "target"),
-        edge("move", "execOut", "sent", "execIn"), edge("move", "onFinished", "there", "execIn"), edge("each", "completed", "done", "execIn")],
+        edge("move", "execOut", "sent", "execIn"), edge("move", "onFinished", "there", "execIn"), edge("move", "result", "there", "message"), edge("each", "completed", "done", "execIn")],
     }, { assetGuid: "commander-graph", registry });
     const unit = (id: string, z: number) => createActor(id, id, {
       classId: "Unit", transform: { position: [-4 * M, 0, z * M], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
@@ -359,7 +359,55 @@ export function onTick(ctx) {
       runtime.tick();
     }
     runtime.stop();
-    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["sent", "sent", "there", "done"]);
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual(["sent", "Aborted", "sent", "Success", "done"]);
+  });
+
+  it.each([
+    // The commander's own variable, never set.
+    ["an empty Target", [node("unit", "variables.get", { variableName: "Unit", typeId: "object" })], "value", "Failed"],
+    ["a unit it spawned and destroyed in the same step", [node("unit", "actor.spawn", { "default:classId": "Unit" }), node("gone", "actor.destroy"), node("later", "timers.delay", { "default:duration": 0.01 })], "out", "Aborted"],
+  ] as const)("finishes one frame later each time in a loop that sends %s", async (_what, nodes, out, result) => {
+    const spawns = nodes.length > 1, commands: CommandMessage[] = [], ticks: number[] = [];
+    let tick = 0;
+    const compiled = compileGraph({
+      id: "events", kind: "event",
+      nodes: [node("begin", "flow.event.beginPlay"), node("loop", "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": 3 }), ...nodes,
+        node("move", "navigation.moveTo", { "default:destination": at(4 * M) }), node("ended", "debug.log", { category: "Squad" })],
+      edges: [edge("begin", "execOut", "loop", "execIn"), edge("unit", out, "move", "target"), edge("move", "onFinished", "ended", "execIn"), edge("move", "result", "ended", "message"),
+        ...(spawns ? [edge("loop", "loopBody", "later", "execIn"), edge("later", "execOut", "unit", "execIn"), edge("unit", "execOut", "move", "execIn"), edge("move", "execOut", "gone", "execIn"), edge("unit", out, "gone", "target")] : [edge("loop", "loopBody", "move", "execIn")])],
+    }, { assetGuid: "commander-graph", registry });
+    const runtime = createInProcessRuntime({ seed: 1, playScene: { name: "Squad", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [createActor("commander", "Commander", { classId: "Commander" })] },
+      onCommand: (command) => { commands.push(command); if (command.type === "log" && command.category === "Squad") ticks.push(tick); } });
+    await runtime.loadScripts([
+      { assetGuid: "unit-graph", classId: "Unit", parentClassId: "Actor", source: "", anchors: [], entryPoints: [], components: [{ id: "nav", classId: "NavAgentComponent", properties: {} }] },
+      { assetGuid: "commander-graph", classId: "Commander", parentClassId: "Actor", source: compiled.source, anchors: compiled.anchors, entryPoints: compiled.entryPoints },
+    ]);
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    for (tick = 1; tick <= 12; tick++) runtime.tick();
+    runtime.stop();
+    expect(commands.flatMap((command) => command.type === "log" && command.category === "Squad" ? [command.message] : [])).toEqual([result, result, result]);
+    expect(new Set(ticks).size).toBe(3);
+  });
+
+  it.each([["the Scene it walks in is left", "scene"], ["the NavMesh is replaced", "navmesh"]])("finishes with Aborted for a graph that outlives the move when %s", async (_what, by) => {
+    const runtime = createInProcessRuntime({ seed: 1, playScene: { name: "Squad", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+      createActor("unit", "Unit", { transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "nav", classId: "NavAgentComponent", properties: {} }] }),
+    ] } });
+    await runtime.loadNavMesh(ground);
+    runtime.start();
+    runtime.realizePlayWorld();
+    runtime.tick();
+    const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation, heard: string[] = [];
+    (navigation.waitMove(navigation.beginMove("unit", at(4 * M), true), "game-instance") as PromiseLike<string>).then((result) => heard.push(result));
+    runtime.tick();
+    if (by === "scene") navigation.resetForSceneLoad();
+    else await runtime.loadNavMesh(ground);
+    expect(heard).toEqual([]);
+    for (let tick = 0; tick < 3; tick++) runtime.tick();
+    runtime.stop();
+    expect(heard).toEqual(["Aborted"]);
   });
 
   it("takes one pass a frame, not all at once, in a loop that keeps sending a destroyed actor", async () => {

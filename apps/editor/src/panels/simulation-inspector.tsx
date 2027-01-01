@@ -21,6 +21,7 @@ import { spatialTransformPropertyRows } from "../lib/transform-property-rows";
 import { scaleLinkKey, useLinkedScale } from "../lib/linked-scale";
 import {
   componentMaterialDomain,
+  isMaterialSamplerTextureAsset,
   materialDomainsFromAssets,
   materialSlotPickerAssets,
   materialSlotRowState,
@@ -100,8 +101,10 @@ function RuntimeTransformFields({ store, target, transform, mode, disabled, reas
   </div>;
 }
 
-function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, authored, materialDomain, domainOf }: {
+function RuntimePropertyField({ descriptor, target, store, materialGuid, assets, cubeTextures, authored, materialDomain, domainOf }: {
   descriptor: RuntimePropertyDescriptor; target: RuntimeObjectIdentity; store: SimulationInspectionStore; materialGuid?: string; assets: AssetPickerEntry[];
+  /** The Textures among `assets` that are cubes: a Cube Texture Parameter's row lists those, and a Texture Parameter's the others. */
+  cubeTextures: ReadonlySet<string>;
   /** The property's row in the authoring Inspector, when that shows a choice or On and Off; it holds the default of an unset one. */
   authored?: NamedValueRow;
   /** The domain the selected component's Material field draws, as its Inspector row; undefined takes any Material. */
@@ -145,7 +148,7 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     ? materialValue.kind === "texture" ? { kind: "texture", textureAssetGuid: next } : { kind: materialValue.kind!, value: next }
     : next;
   const base = { id: `simulation-${descriptor.key}`, label: descriptor.name, disabled: !writable, description };
-  const assetType = descriptor.key === "materialGuid" ? "Material" : descriptor.typeId === "material:texture" ? "Texture" : null;
+  const assetType = descriptor.key === "materialGuid" ? "Material" : descriptor.typeId === "material:texture" || descriptor.typeId === "material:textureCube" ? "Texture" : null;
   // A Material field lists, pastes and accepts only Materials of the domain it draws, as in the Inspector.
   const slotDomain = assetType === "Material" ? materialDomain : undefined;
   let row: PropertyRow;
@@ -210,8 +213,8 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
     {canExpand ? <Button size="sm" variant="ghost" onClick={() => { if (expandedValue) setExpandedValue(null); else void expand(); }}>{expandedValue ? "Close Value" : "Inspect Value"}</Button> : null}
     {expandedValue ? <div className="px-2"><pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(expandedValue, null, 2)}</pre><p className="text-xs text-muted-foreground">Last requested value; it does not poll while expanded.</p>{nextOffset !== undefined ? <Button size="sm" variant="outline" onClick={() => void expand(nextOffset)}>Next Value Page</Button> : null}</div> : null}
     {valueError ? <p role="status" className="px-2 text-xs text-destructive">{valueError}</p> : null}
-    {assetType ? <AssetPicker open={picker} onOpenChange={setPicker} assets={materialSlotPickerAssets(slotDomain, assets, domainOf)}
-      allowedTypes={assetType === "Material" ? MATERIAL_ASSET_TYPES : TEXTURE_ASSET_TYPES} createTypes={[]} title={`Pick ${assetTypeLabel(assetType)}`}
+    {assetType ? <AssetPicker open={picker} onOpenChange={setPicker} assets={assetType === "Texture" ? assets.filter(({ guid }) => cubeTextures.has(guid) === (descriptor.typeId === "material:textureCube")) : materialSlotPickerAssets(slotDomain, assets, domainOf)}
+      allowedTypes={assetType === "Material" ? MATERIAL_ASSET_TYPES : TEXTURE_ASSET_TYPES} createTypes={[]} title={descriptor.typeId === "material:textureCube" ? "Pick Cube Texture" : `Pick ${assetTypeLabel(assetType)}`}
       onPick={guid => { if (!materialSlotTakes(slotDomain, guid, domainOf)) return; send(wrap(guid)); setPicker(false); }} /> : null}
   </div>;
 }
@@ -227,6 +230,10 @@ export function SimulationInspector({ store, panel, scrollView }: {
   const assets = useMemo(() => {
     void registryEpoch;
     return (assetRegistry?.list() ?? []).map(asset => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }));
+  }, [assetRegistry, registryEpoch]);
+  const cubeTextures = useMemo(() => {
+    void registryEpoch;
+    return new Set((assetRegistry?.list() ?? []).filter(({ header }) => isMaterialSamplerTextureAsset(header, true)).map(({ header }) => header.guid));
   }, [assetRegistry, registryEpoch]);
   // An open Material tab's unsaved domain wins over its saved header.
   const materialDocuments = useOpenDocumentsOfKinds(MATERIAL_DOCUMENT_KINDS);
@@ -264,7 +271,7 @@ export function SimulationInspector({ store, panel, scrollView }: {
       </DocumentationOwnerContext.Provider> : null}
       <DocumentationOwnerContext.Provider value={propertyDocumentation}>
       {selection.properties.filter(property => holdsSearchWords(`${property.name} ${property.typeId}`.toLowerCase(), searchWords(search))).map(descriptor =>
-        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets} authored={authoredRows?.get(descriptor.key)}
+        <RuntimePropertyField key={descriptor.key} descriptor={descriptor} target={selection.target} store={store} assets={assets} cubeTextures={cubeTextures} authored={authoredRows?.get(descriptor.key)}
           materialGuid={typeof materialGuid === "string" ? materialGuid : undefined} materialDomain={componentMaterialDomain(selection.classId)} domainOf={domainOf} />)}
       </DocumentationOwnerContext.Provider>
       {selection.nextOffset !== undefined ? <Button size="sm" variant="outline" className="mx-2" onClick={store.loadMoreProperties}>Next Property Page</Button> : null}

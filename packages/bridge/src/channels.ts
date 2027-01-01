@@ -275,6 +275,7 @@ export interface RuntimeSceneContent {
   /** Every Global Parameter Collection's parameters by collection guid; values set earlier in the session are kept. */
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   materialTextureAssetGuids?: string[];
+  materialCubeTextureAssetGuids?: string[];
   renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
   animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string }>;
@@ -410,8 +411,9 @@ export type ControlMessage =
       particleParameterCatalog?: import("@haptic/core").ParticleParameterCatalog;
       /** Every Global Parameter Collection's parameters by collection guid; values start at their defaults. */
       globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
-      /** Loaded 2D Texture assets; environment containers are excluded. */
+      /** Loaded 2D Texture assets, and the loaded cubes: what a Material's texture parameters can be set to (`materialParameterTextures`). */
       materialTextureAssetGuids?: string[];
+      materialCubeTextureAssetGuids?: string[];
       renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
       renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
       /** Animation / Sprite Animation clip metadata for BT Play Animation. */
@@ -1203,6 +1205,8 @@ export type CommandMessage =
       sceneAssetGuid: string;
       sceneLoadId: number;
     }
+  /** The presented Scene begins only once the Scenes its Auto Load wants from the start have streamed in (`held`), or may now. */
+  | { type: "sceneBeginHeld"; sceneLoadId: number; held: boolean }
   | {
       /**
        * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game

@@ -5,6 +5,7 @@ import {
   type SerializedComponent,
   type SerializedTransform,
 } from "./scene";
+import { normalizeSceneStreamingProperties } from "./scene-streaming";
 import { createText3DComponent } from "./text3d";
 import { UNITS_PER_METRE } from "./world-units";
 
@@ -36,7 +37,7 @@ export function createSceneStreamingActor(
       {
         id: streamingId,
         classId: "SceneStreamingComponent",
-        properties: { sceneGuid, sceneName },
+        properties: { ...normalizeSceneStreamingProperties({ sceneGuid, sceneName }) },
         parentId: null,
         transform: identitySerializedTransform(),
       },

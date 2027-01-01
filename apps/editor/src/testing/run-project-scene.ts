@@ -1,5 +1,5 @@
 import { resolvePixelsPerUnit } from "@haptic/core";
-import { buildParticleParameterCatalog, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { buildParticleParameterCatalog, materialParameterTextures } from "@haptic/assets";
 import { selectedAudioMixerVolumes } from "@haptic/render";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import type { CommandMessage } from "@haptic/bridge";
@@ -149,7 +149,7 @@ export async function runProjectScene(options: {
       // The selected Audio Mixer's volumes and the Material parameters scripts read and set, as Play sends them.
       audioMixer: selectedAudioMixerVolumes(content.audioLibrary),
       materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
-      materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+      ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
       particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
       animClipCatalog: playAnimClipCatalog(registry.list(), content.animClipCatalog),
     });
