@@ -63,16 +63,76 @@ export interface MaterialOperation {
   inputs: Record<string, MaterialOperand>;
   properties: Record<string, unknown>;
   source: MaterialOperationSource;
+  /**
+   * Set on a texture's source (a Texture Parameter, or a sample with a texture picked on it) that a sample reads as
+   * Color: `only` where every reader does, `too` where others read its numbers as Data or in Custom GLSL. A `too` source
+   * gives Color readers a texture of their own, at its Texture pin's id with `MATERIAL_COLOR_TEXTURE_PIN` after it.
+   */
+  colorTexture?: "only" | "too";
 }
 
-/** How a Texture Sample filters the texture picked on it: smooth by default, or each texel as a hard square. */
-export type MaterialTextureFilter = "linear" | "nearest";
+/** See `MaterialOperation.colorTexture`. */
+export const MATERIAL_COLOR_TEXTURE_PIN = ":color";
+
+/**
+ * How a Material reads a texture: by the Filter of the Texture Sample it is picked on, smooth or each texel as a hard
+ * square, and as the numbers it stores or as the colors they stand for, which the GPU then makes linear before it blends.
+ */
+export type MaterialTextureRead = "linear" | "nearest" | "linearColor" | "nearestColor";
 
 export interface MaterialTextureBinding {
   operationId: string;
   textureGuid: string;
-  /** Set only when not linear. */
-  filter?: "nearest";
+  /** Set only when not `linear`. */
+  read?: MaterialTextureRead;
+}
+
+/** The ways the readers of `operation`, a texture's source, take it. */
+export function materialTextureReads({ colorTexture, properties }: MaterialOperation): MaterialTextureRead[] {
+  const filter = properties.filter === "nearest" ? "nearest" : "linear";
+  return [...(colorTexture === "only" ? [] : [filter] as const), ...(colorTexture ? [`${filter}Color`] as const : [])];
+}
+
+/** The nodes that hand a texture on, and the pin they do it at. */
+const TEXTURE_PINS: Readonly<Record<string, string>> = { "param.texture": "out", "texture.sample": "textureOut", "texture.sampleLod": "textureOut" };
+
+/** Whether a node reads its texture as Color. Custom GLSL takes the numbers as they are stored. */
+const readsColor = ({ nodeType, properties }: MaterialOperation) =>
+  (nodeType === "texture.sample" || nodeType === "texture.sampleLod" || nodeType === "texture.triplanar") && properties.colorSpace !== "data";
+
+/**
+ * Finds how each texture's source is read (`colorTexture`), and wires every reader to the source itself, past the
+ * samples that hand its texture on, at the texture it reads.
+ */
+function resolveTextureReads(operations: readonly MaterialOperation[]): void {
+  const byId = new Map(operations.map((operation) => [operation.id, operation]));
+  const readers = new Map<MaterialOperation, MaterialOperation[]>();
+  const reads = (source: MaterialOperation, reader: MaterialOperation) => readers.set(source, [...readers.get(source) ?? [], reader]);
+  /** The source of the texture `operand` carries, if it carries one. */
+  const sourceOf = (operand: MaterialOperand | undefined): MaterialOperation | undefined => {
+    const producer = operand?.kind === "operation" ? byId.get(operand.operationId) : undefined;
+    if (!producer || operand?.kind !== "operation" || TEXTURE_PINS[producer.nodeType] !== operand.pinId) return undefined;
+    return producer.inputs.texture ? sourceOf(producer.inputs.texture) : producer;
+  };
+  for (const operation of operations) {
+    if (operation.nodeType !== "param.texture" && TEXTURE_PINS[operation.nodeType] && !operation.inputs.texture) reads(operation, operation);
+    for (const [pinId, operand] of Object.entries(operation.inputs)) {
+      const source = sourceOf(operand);
+      if (!source) continue;
+      operation.inputs[pinId] = { ...operand, operationId: source.id, pinId: TEXTURE_PINS[source.nodeType]! } as MaterialOperand;
+      reads(source, operation);
+    }
+  }
+  for (const [source, reading] of readers) {
+    const colors = reading.filter(readsColor);
+    if (colors.length) source.colorTexture = colors.length === reading.length ? "only" : "too";
+    if (source.colorTexture !== "too") continue;
+    const pin = TEXTURE_PINS[source.nodeType]!;
+    for (const reader of colors) for (const [pinId, input] of Object.entries(reader.inputs)) {
+      if (input.kind === "operation" && input.operationId === source.id && input.pinId === pin)
+        reader.inputs[pinId] = { ...input, pinId: pin + MATERIAL_COLOR_TEXTURE_PIN };
+    }
+  }
 }
 
 export interface MaterialCostFeatures {
@@ -331,7 +391,8 @@ function hashPlanParts(
     }`;
   };
   const property = (operation: MaterialOperation, key: string) => `${key}:${JSON.stringify(operation.properties[key])}`;
-  const bound = new Map(textures.map((binding) => [binding.operationId, binding]));
+  const bound = new Map<string, MaterialTextureBinding[]>();
+  for (const binding of textures) bound.set(binding.operationId, [...bound.get(binding.operationId) ?? [], binding]);
   const program: string[] = [programHeader];
   const values: string[] = [valueHeader];
   operations.forEach((operation, index) => {
@@ -348,8 +409,7 @@ function hashPlanParts(
       const input = operation.inputs[pinId]!;
       if (input.kind === "constant" && isHoisted(input)) value.push(`${pinId}=${input.value.join("/")}`);
     }
-    const binding = bound.get(operation.id);
-    if (binding) value.push(`binding:${binding.textureGuid}:${binding.filter ?? "linear"}`);
+    for (const binding of bound.get(operation.id) ?? []) value.push(`binding:${binding.textureGuid}:${binding.read ?? "linear"}`);
     if (value.length) values.push(`${index}|${value.join(",")}`);
   });
   for (const key of Object.keys(outputs).sort()) {
@@ -446,7 +506,7 @@ function lowerWithinBudget(
   const emitting = new Set<string>();
   /** Named Reroute usages being followed to their source, by frame prefix and node id. */
   const readingUsages = new Set<string>();
-  const textures: MaterialTextureBinding[] = [];
+  const picked: { operation: MaterialOperation; textureGuid: string }[] = [];
 
   const rootFrame: Frame = {
     graph: doc,
@@ -661,7 +721,7 @@ function lowerWithinBudget(
       materialNodeTakesTextureAsset(node.type) && typeof textureGuid === "string" && textureGuid !== ""
       && lookup.incoming(node.id, "texture") === undefined
     ) {
-      textures.push({ operationId: id, textureGuid, ...(node.properties.filter === "nearest" ? { filter: "nearest" as const } : {}) });
+      picked.push({ operation, textureGuid });
     }
     return operation;
   }
@@ -681,6 +741,10 @@ function lowerWithinBudget(
       outputs[pin.id] = operandForInput(rootFrame, terminal, pin.id);
     }
   }
+
+  resolveTextureReads(operations);
+  const textures = picked.flatMap(({ operation, textureGuid }) => materialTextureReads(operation).map((read): MaterialTextureBinding =>
+    ({ operationId: operation.id, textureGuid, ...(read === "linear" ? {} : { read }) })));
 
   const cost = costOf(operations);
   const outputFlags = materialOutputFlags(outputs, operations);
