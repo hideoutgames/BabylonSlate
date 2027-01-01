@@ -95,7 +95,8 @@ describe("Content Browser Create actions", () => {
     expect(materialTextureGroups(textures("Rock_albedo_01", "Rock_Normal_01", "Rock_rough_01", "Rock_rough_02", "slate_nor_dx_1k"))).toEqual([
       { name: "Rock_01", maps: { baseColor: "Rock_albedo_01", normal: "Rock_Normal_01", roughness: "Rock_rough_01" }, firstGuid: "Rock_albedo_01" },
       { name: "Rock_02", maps: { roughness: "Rock_rough_02" }, firstGuid: "Rock_rough_02" },
-      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
+      // The only normal map of its surface is the one whose green points down: the Material is marked.
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k", greenDown: true },
     ]);
     // Occlusion, roughness and metalness in one image join their surface, and are no picture of it.
     expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm"))).toEqual([

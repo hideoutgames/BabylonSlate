@@ -3456,6 +3456,37 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(tileset.header.dependencies).toEqual(["tex-Run_2"]);
   });
 
+  it("says of a Material made from a dx normal map that its bumps look upside down, until dismissed or the next Create", async () => {
+    const registry = await mountProject();
+    for (const name of ["Rock_albedo", "Rock_nor_dx", "Slate_nor_gl"]) {
+      await registry.createAsset("project", `${name}.texture.hasset`, {
+        guid: `tex-${name}`, name, type: "Texture", version: 1, dependencies: [], payload: { width: 64, height: 64 }, chunks: [],
+      });
+    }
+    // Made in the window, so that it lists the Textures too.
+    await createAsset("Sprite", "Dot");
+    const tile = (name: string) => screen.findByTestId(`content-item-assets/${name}.texture.hasset`);
+    const create = async (...names: string[]) => {
+      const made = () => registry.list().filter((asset) => asset.header.type === "Material").length, before = made();
+      for (const [index, name] of names.entries()) {
+        fireEvent.pointerDown(await tile(name));
+        fireEvent.click(await tile(name), index ? { ctrlKey: true } : {});
+      }
+      fireEvent.contextMenu(await tile(names[0]!));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Create Material" }));
+      await waitFor(() => expect(made()).toBe(before + 1));
+    };
+    await create("Rock_albedo", "Rock_nor_dx");
+    expect((await screen.findByTestId("content-browser-create-notice")).textContent).toMatch(/Rock has a DirectX normal map.*upside down/);
+    // No failure: the Material is there.
+    expect(screen.queryByText("Asset Action Failed")).toBeNull();
+    await create("Slate_nor_gl");
+    await waitFor(() => expect(screen.queryByTestId("content-browser-create-notice")).toBeNull());
+    await create("Rock_nor_dx");
+    fireEvent.click(within(await screen.findByTestId("content-browser-create-notice")).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("content-browser-create-notice")).toBeNull();
+  });
+
   /** A press then a tap, as a pointer makes: a menu's hold on the next click ends with the press. */
   function tapTile(path: string, init: { ctrlKey?: boolean } = {}) {
     const tile = screen.getByTestId(`content-item-${path}`);

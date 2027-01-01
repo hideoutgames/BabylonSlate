@@ -43,6 +43,12 @@ it.each([
   expect(await usageOf(name, true)).toBe("orm");
 });
 
+it("says of a dx normal map that its bumps are turned, and nothing of any other", async () => {
+  const noticesOf = async (name: string) => (await importImage(PNG, { fileName: `${name}.png`, existingGuids: new Set() }))[0]!.notices;
+  expect(await noticesOf("brick_nor_dx_2k")).toEqual([{ message: expect.stringMatching(/green points down/) }]);
+  for (const name of ["brick_nor_gl_2k", "brick_normal", "brick_rough_dx", "brick"]) expect(await noticesOf(name)).toBeUndefined();
+});
+
 it.each([["brick_nor_dx_2k", "brick_2k"], ["brick_nor_2k_dx", "brick_2k"], ["Bricks001_2K_NormalDX", "Bricks001_2K"], ["Rock_Normal_DX_01", "Rock_01"]] as const)("reads %s as a normal map whose green points down, which imports as Normal too", async (name, stem) => {
   expect(textureMapName(name)).toEqual({ name: stem, map: "normal", greenDown: true });
   expect(await usageOf(name)).toBe("normal");

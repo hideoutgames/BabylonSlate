@@ -69,6 +69,8 @@ export interface MaterialTextureGroup {
   maps: Partial<Record<TextureMap, string>>;
   /** The group's first Texture, which the Material is written beside. */
   firstGuid: string;
+  /** Its normal map's green points down (`dx`), so the Material shows the bumps upside down. */
+  greenDown?: true;
 }
 
 /**
@@ -93,7 +95,16 @@ export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTe
     group.maps[slot] = texture.guid;
     if (map?.greenDown) greenDown.add(texture.guid);
   }
+  for (const group of groups.values()) if (group.maps.normal && greenDown.has(group.maps.normal)) group.greenDown = true;
   return [...groups.values()];
+}
+
+/** What Create Material says of the Materials it made from a normal map whose green points down; null without one. */
+export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "name" | "greenDown">[]): string | null {
+  const names = groups.filter((group) => group.greenDown).map((group) => group.name);
+  if (names.length === 0) return null;
+  const [have, their] = names.length === 1 ? ["has", "its"] : ["have", "their"];
+  return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down. Haptic reads green as up, so ${their} bumps look upside down: use the surface's gl map, or turn ${their} green round before the Normal Map node.`;
 }
 
 /** The maps a Material has an input for: one of occlusion, alone or packed with others, only joins its group. */

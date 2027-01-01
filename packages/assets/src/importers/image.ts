@@ -42,6 +42,9 @@ function usageFromFileName(fileName: string, fallback: "albedo" | "pixelArt"): s
   return (map && MAP_USAGE[map]) ?? fallback;
 }
 
+/** Said of a normal map marked `dx`, which no setting of a Texture turns round. */
+const GREEN_DOWN_NOTICE = "Imported as a DirectX normal map (dx), whose green points down. Haptic reads green as up, so its bumps look upside down: use the surface's gl map, or turn its green round in the Material.";
+
 const startsWith = (bytes: Uint8Array, signature: readonly number[], at = 0) =>
   bytes.length >= at + signature.length && signature.every((byte, index) => bytes[at + index] === byte);
 const ascii = (text: string) => Array.from(text, (character) => character.charCodeAt(0));
@@ -108,6 +111,7 @@ export async function importImage(
       parentClass: null,
       payload,
       chunks: [{ id: "pixels", kind: "pixels", mime, data: bytes }],
+      ...(usage === "normal" && textureMapName(baseName(options.fileName))?.greenDown ? { notices: [{ message: GREEN_DOWN_NOTICE }] } : {}),
     },
   ];
 }
