@@ -1,5 +1,5 @@
 import { APPEND_VECTOR_TYPE } from "./append-vector";
-import { fnv1a } from "@haptic/core";
+import { fnv1a, type QualityLevel } from "@haptic/core";
 import {
   isNamedRerouteDeclarationType,
   isNamedRerouteUsageType,
@@ -20,7 +20,7 @@ import type {
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
 import { materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
-import { isCompileTimeSwitch, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
+import { isCompileTimeSwitch, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
 import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
 import { conversionFor, convertMaterialValue, isNumericType, type MaterialConversion, type MaterialValueType } from "./types";
 import {
@@ -118,6 +118,8 @@ export interface MaterialBuildPlan {
   bufferRequirements: MaterialBufferRequirements;
   /** The Material's own Static Switch Parameters that the plan passed through, with the choice each was lowered with. */
   staticSwitches: { name: string; value: boolean }[];
+  /** A Quality Switch is in the way of what the Material shows: another level may lower to another plan. */
+  followsQuality: boolean;
   /** Stable content hash. Node positions and names are deliberately excluded. */
   hash: string;
   /**
@@ -407,6 +409,8 @@ export function materialCompileKeyFromLowering(
 
 export interface MaterialLowerContext extends MaterialValidationContext {
   functions?: Record<string, MaterialFunctionDocument>;
+  /** The level a Quality Switch takes; without one it takes its Default. */
+  quality?: QualityLevel | null;
 }
 
 /**
@@ -478,6 +482,7 @@ function lowerWithinBudget(
   const readingUsages = new Set<string>();
   const textures: MaterialTextureBinding[] = [];
   const staticSwitches = new Map<string, boolean>();
+  let followsQuality = false;
 
   const rootFrame: Frame = {
     graph: doc,
@@ -635,7 +640,7 @@ function lowerWithinBudget(
     return { kind: "operation", operationId: operation.id, pinId };
   }
 
-  /** A choice that cannot be made is an error in a branch nothing takes now, too: an Instance may. */
+  /** A choice that cannot be made is an error in a branch nothing takes now, too: an Instance or another level may. */
   function checkStaticValues(frame: Frame, node: MaterialGraphNode, seen: Set<string>): void {
     const key = `${frame.prefix}${node.id}`;
     if (seen.has(key)) return;
@@ -656,6 +661,12 @@ function lowerWithinBudget(
 
   /** The input a compile-time switch takes. */
   function chosenPin(frame: Frame, node: MaterialGraphNode): string {
+    if (node.type === QUALITY_SWITCH_TYPE) {
+      followsQuality = true;
+      const level = context.quality;
+      const pin = level && frame.resolver.definitionOf(node.id)?.inputs.find((entry) => entry.id === level);
+      return pin && (lookupOf(frame).incoming(node.id, pin.id) || resolveMaterialPinDefault(node, pin) !== undefined) ? pin.id : "default";
+    }
     const value = node.type === STATIC_SWITCH_PARAMETER_TYPE ? staticSwitchValue(node.properties) : staticInput(frame, node, "value");
     if (value === null) throw new StaticValueUnknown(frame, node);
     return (typeof value === "number" ? value > 0.5 : value) ? "whenTrue" : "whenFalse";
@@ -817,6 +828,7 @@ function lowerWithinBudget(
       },
       bufferRequirements: bufferRequirementsOf(operations),
       staticSwitches: [...staticSwitches].map(([name, value]) => ({ name, value })),
+      followsQuality,
       hash: hashPlan(operations, outputs, header),
       hoistedConstants,
       outputFlags,

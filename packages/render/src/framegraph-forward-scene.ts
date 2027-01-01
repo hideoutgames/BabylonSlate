@@ -890,6 +890,7 @@ export class ForwardSceneFrameGraph {
       setParameter: (id, name, value) => current() && owner.setParameter(id, name, value),
       getParameter: (id, name) => current() ? owner.getParameter(id, name) : null,
       resetParameter: (id, name) => current() && owner.resetParameter(id, name),
+      refreshMaterials: () => !current() || owner.refreshMaterials(),
       dispose: () => {
         if (!current()) return;
         this.releasePostProcessOwner();

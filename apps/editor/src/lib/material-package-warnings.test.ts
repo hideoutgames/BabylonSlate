@@ -18,8 +18,8 @@ function switched(type: string, pins: readonly string[]): MaterialDocument {
   });
   return doc;
 }
-function fails(doc: MaterialDocument) {
-  const lowered = lowerMaterialDocument(doc);
+function fails(doc: MaterialDocument, quality?: "low") {
+  const lowered = lowerMaterialDocument(doc, { quality });
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
   noteMaterialProgramFailure(lowered.plan, [{ code: "material.compile.failed", message: "It does not link.", severity: "error" }]);
   noted.push(lowered.plan);
@@ -39,5 +39,12 @@ describe("materialPackageWarnings", () => {
     expect(named(documents)).toEqual(['Material Instance "wet"']);
     fails(rock);
     expect(named({ rock, dry: documents.dry })).toEqual(['Material "rock"']);
+  });
+
+  it("names a Material whose program fails at one quality level only", () => {
+    const rock = switched("logic.qualitySwitch", ["default", "low"]);
+    expect(named({ rock })).toEqual([]);
+    fails(rock, "low");
+    expect(named({ rock })).toEqual(['Material "rock"']);
   });
 });

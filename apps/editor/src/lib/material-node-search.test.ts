@@ -16,7 +16,7 @@ const UNREAL_NAMES: Record<string, string> = {
   Transform: "space.transformVector", TransformVector: "space.transformVector", TransformPosition: "space.transformPosition",
   VertexNormalWS: "input.worldNormal", PixelNormalWS: "input.worldNormal", VertexTangentWS: "input.worldTangent", AbsoluteWorldPosition: "input.worldPosition",
   CameraPositionWS: "input.cameraPosition", CameraVectorWS: "input.viewDirection", CameraVector: "input.viewDirection", ReflectionVectorWS: "input.reflectionVector",
-  ObjectPositionWS: "input.objectPosition", ActorPositionWS: "input.objectPivot", ObjectPivotPoint: "input.objectPivot", StaticSwitch: "logic.staticSwitch", StaticSwitchParameter: "param.staticSwitch", StaticBoolParameter: "param.staticSwitch",
+  ObjectPositionWS: "input.objectPosition", ActorPositionWS: "input.objectPivot", ObjectPivotPoint: "input.objectPivot", StaticSwitch: "logic.staticSwitch", StaticSwitchParameter: "param.staticSwitch", StaticBoolParameter: "param.staticSwitch", QualitySwitch: "logic.qualitySwitch",
   ObjectBounds: "input.objectBounds", ObjectRadius: "input.objectRadius", ObjectOrientation: "input.objectOrientation", ObjectScale: "input.objectScale",
   TwoSidedSign: "input.twoSidedSign", ScreenPosition: "input.screenUv", ViewSize: "input.screenSize", PixelDepth: "input.pixelDepth", SceneDepth: "input.sceneDepth",
   VertexColor: "input.vertexColor", DepthFade: "input.depthFade", Panner: "texture.panner", Rotator: "texture.rotator", FlipBook: "texture.flipbook", BumpOffset: "texture.bumpOffset", "Parallax Mapping": "texture.bumpOffset",

@@ -16,7 +16,9 @@ import {
   createDefaultMaterialFunctionDocument,
   type MaterialDocument,
 } from "@haptic/shader-graph";
+import { RENDER_QUALITY_PROFILES } from "@haptic/core";
 import { MaterialLibrary } from "./material-library";
+import { updateSceneRenderingSettings } from "./render-settings";
 import { AuthoredPostProcessTask } from "./framegraph-post-process";
 import type { PostProcessStackDiagnostic } from "./post-process-material";
 import { nodeBlockName } from "./test-support/material-node-blocks";
@@ -382,6 +384,55 @@ it("hot rebuilds without retaining old apply callbacks and ignores queued update
   expect(
     scene.materials.filter((entry) => entry instanceof NodeMaterial),
   ).toHaveLength(0);
+});
+
+it("draws a pass's Material of the level before until the next level's is ready, and carries its values over", async () => {
+  const document = gainDocument();
+  // Low multiplies by Gain, held to 0 to 1, every other level by Bright: each compiles a program of its own.
+  document.nodes.push({ id: "switch", type: "logic.qualitySwitch", properties: {}, position: { x: 0, y: 0 } },
+    { id: "bright", type: "param.float", properties: { name: "Bright", value: [2] }, position: { x: 0, y: 0 } },
+    { id: "held", type: "math.saturate", properties: {}, position: { x: 0, y: 0 } });
+  document.edges = document.edges.filter((edge) => edge.id !== "gain-mul");
+  for (const [source, target, pin] of [["gain", "held", "value"], ["held", "switch", "low"], ["bright", "switch", "default"], ["switch", "multiply", "b"]] as const)
+    document.edges.push({ id: `${source}-${target}`, sourceNodeId: source, sourcePinId: "out", targetNodeId: target, targetPinId: pin });
+  const { graph, tasks: [task], engine, scene, diagnostics } = host([document], {}, [], [{ Gain: { kind: "float", value: 0.25 } }]);
+  await graph.buildAsync();
+  expect(diagnostics).toEqual([]);
+  expect(task!.setParameter("Bright", { kind: "float", value: 3 })).toBe(true);
+  // What only another level reads is kept for it.
+  expect(task!.setParameter("Gain", { kind: "float", value: 0.75 })).toBe(true);
+  expect(task!.getParameter("Gain")).toEqual({ kind: "float", value: 0.75 });
+  const [before] = engine.postProcesses, drawn = vi.fn();
+  before!.onApplyObservable.add(drawn);
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.low });
+  task!.refreshMaterial();
+  task!.refreshMaterial();
+  await vi.waitFor(() => expect(engine.postProcesses).toHaveLength(2));
+  const next = engine.postProcesses[1]!, ready = vi.spyOn(next.getEffect(), "isReady").mockReturnValue(false);
+  const frame = async () => { graph.execute(); await new Promise((resolve) => setTimeout(resolve, 0)); };
+  await frame();
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(2);
+  expect(graph.isReady()).toBe(true);
+  ready.mockRestore();
+  // The frame that finds it ready still draws the one before, whole.
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(3);
+  const write = vi.spyOn(next.getEffect(), "setFloat");
+  await frame();
+  expect(drawn).toHaveBeenCalledTimes(3);
+  expect(write.mock.calls.some(([, value]) => value === 0.75)).toBe(true);
+  await vi.waitFor(() => expect(engine.postProcesses).toEqual([next]));
+  expect(task!.getParameter("Bright")).toEqual({ kind: "float", value: 3 });
+  // Back to the level drawn before the next one is ready: nothing changes.
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.high });
+  task!.refreshMaterial();
+  updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES.low });
+  task!.refreshMaterial();
+  await frame();
+  await frame();
+  expect(engine.postProcesses).toEqual([next]);
+  expect(diagnostics).toEqual([]);
 });
 
 it("keeps a Material build's shader source while a newer pass compiles from it, and removes it with the last pass", async () => {

@@ -1,3 +1,4 @@
+import { QUALITY_LEVELS } from "@haptic/core";
 import { materialFailureMessage, materialProgramFailure } from "@haptic/render/material-failures";
 import {
   lowerMaterialDocumentCached, materializeMaterialInstance, normalizeMaterialDocument, normalizeMaterialFunctionDocument, normalizeMaterialInstanceDocument,
@@ -5,8 +6,9 @@ import {
 } from "@haptic/shader-graph";
 
 /**
- * Packaged Materials that cannot compile: their graph does not lower, or this session already saw their program fail (the
- * viewport, a preview or Play). Packaging compiles nothing itself, so a Material nothing has drawn yet is not known to fail. A Material Instance is named only for a program of its own, which it has where it turns a
+ * Packaged Materials that cannot compile, at any quality level: their graph does not lower, or this session already saw
+ * their program fail (the viewport, a preview or Play). Packaging compiles nothing itself, so a Material nothing has drawn
+ * yet is not known to fail. A Material Instance is named only for a program of its own, which it has where it turns a
  * Static Switch: it shares every other with its Material.
  */
 export function materialPackageWarnings(
@@ -29,12 +31,17 @@ export function materialPackageWarnings(
   /** The first failure of `document` among its variants, leaving out programs in `known` and adding those it meets. */
   const failureOf = (document: MaterialDocument, known: Set<string>) => {
     for (const unlit of [false, true]) {
-      const lowered = lowerMaterialDocumentCached(document, functions, unlit);
-      if (!lowered.ok) return known.size ? undefined : lowered.diagnostics.filter((entry) => entry.severity === "error");
-      if (known.has(lowered.plan.programHash)) continue;
-      known.add(lowered.plan.programHash);
-      const failure = materialProgramFailure(lowered.plan);
-      if (failure?.length) return failure;
+      const base = lowerMaterialDocumentCached(document, functions, unlit);
+      if (!base.ok) return known.size ? undefined : base.diagnostics.filter((entry) => entry.severity === "error");
+      const plans = base.plan.followsQuality
+        ? QUALITY_LEVELS.flatMap((level) => { const lowered = lowerMaterialDocumentCached(document, functions, unlit, level); return lowered.ok ? [lowered.plan] : []; })
+        : [base.plan];
+      for (const plan of plans) {
+        if (known.has(plan.programHash)) continue;
+        known.add(plan.programHash);
+        const failure = materialProgramFailure(plan);
+        if (failure?.length) return failure;
+      }
     }
     return undefined;
   };

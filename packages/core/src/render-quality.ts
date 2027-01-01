@@ -637,6 +637,14 @@ function qualityValueLabel(
   return "custom";
 }
 
+/**
+ * The level a Material's Quality Switch takes: that of the Textures group, whose budget the textures of a branch not taken
+ * never use. A Custom group keeps the level it was last set to.
+ */
+export function materialQualityLevel({ textures }: Pick<RenderingQuality, "textures">): QualityLevel {
+  return isQualityLevel(textures.preset) ? textures.preset : textures.profile ?? "medium";
+}
+
 /** Explicit manual edits keep Custom provenance even if they match another tier. */
 export function qualitySettingPatch<G extends QualityGroup>(
   group: G,

@@ -10,6 +10,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import type { QualityLevel } from "@haptic/core";
 import { compileMaterialPlan } from "@haptic/render";
 import { clearDecals, noteModelFile, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
 import "@babylonjs/core/Meshes/instancedMesh";
@@ -39,6 +40,8 @@ export interface MaterialValueCase {
   middle?: [number, number, number];
   /** The plane is an instance of one that stands elsewhere, five times as large. */
   instance?: boolean;
+  /** The level the Material is compiled for. */
+  quality?: QualityLevel;
   /** How far the camera is rolled about its view (radians). */
   roll?: number;
   /** A Decal Material's value, on a black plane: `mesh` places the decal's box, 40 wide, whose up faces the camera. */
@@ -69,7 +72,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, instance, roll = 0, decal, slope = 0, offset, moves } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, instance, quality, roll = 0, decal, slope = 0, offset, moves } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
@@ -92,7 +95,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         wire("still", "out", "output", "worldPositionOffset");
       }
       if (moves) wire(moves[0], moves[1], "output", "worldPositionOffset");
-      const lowered = lowerMaterialDocument(doc);
+      const lowered = lowerMaterialDocument(doc, { quality });
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
       const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value" });
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));

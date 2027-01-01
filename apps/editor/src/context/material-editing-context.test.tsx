@@ -12,7 +12,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { RefreshCwIcon } from "lucide-react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { ActionFeedbackButton } from "../components/action-feedback-button";
-import { DEFAULT_RENDER_EFFECTS } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, qualityPresetPatch, type QualityLevel, type RenderSettings } from "@haptic/core";
 import { createDefaultMaterialDocument, materialPreviewError, setMaterialDomain, validateMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import {
   MaterialEditingProvider,
@@ -134,6 +134,8 @@ const harness = vi.hoisted(() => ({
   },
   cachedTextures: [] as Array<{ guid: string; bytes: Blob }>,
   instanceContent: null as Record<string, unknown> | null,
+  /** What the project renders with on this device. */
+  renderSettings: undefined as Pick<RenderSettings, "quality"> | undefined,
   rootMaterialAsset: null as { path: string; header: { guid: string; type: string; name: string; payload: unknown } } | null,
 }));
 
@@ -143,6 +145,11 @@ const playValue = {
   },
   ensureSharedEngine: () => harness.engine,
 };
+
+vi.mock("../lib/device-render-settings", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/device-render-settings")>(),
+  useRenderSettings: () => harness.renderSettings,
+}));
 
 vi.mock("./play-context", () => ({
   usePlay: () => playValue,
@@ -332,6 +339,7 @@ describe("MaterialEditingProvider preview isolation", () => {
     harness.cachedTextures = [];
     harness.instanceContent = null;
     harness.rootMaterialAsset = null;
+    harness.renderSettings = undefined;
     harness.content = createDefaultMaterialDocument("Rock");
     harness.textureAsset = {
       path: "assets/albedo.hasset",
@@ -1138,5 +1146,23 @@ describe("MaterialEditingProvider preview isolation", () => {
     // The values stay writes on it: the compiled graph holds the root's own. What waited behind the switch is written now.
     await waitFor(() => expect(harness.parameterWrites.at(-1)).toEqual(["whenTrue", { kind: "float", value: 0.4 }]));
     expect(harness.acquiredDocuments[1]!.nodes.find((node) => node.id === "whenTrue")!.properties.value).toEqual([0.1]);
+  });
+
+  it("compiles the level of the project's Textures quality, again when it changes, and the highest for a Scene Layer", async () => {
+    harness.content = switchedRock("logic.qualitySwitch", { low: 0.1, high: 0.5, ultra: 0.9 });
+    const level = (textures: QualityLevel) => { harness.renderSettings = { quality: normalizeRenderingQuality(qualityPresetPatch(textures)) }; };
+    level("low");
+    const tree = () => materialTree(true, <><AttachCanvas /><LoweredProbe /></>);
+    const view = render(tree());
+    await waitFor(() => expect(harness.acquireCalls).toBe(1));
+    expect(screen.getByTestId("lowered").textContent).toBe("low");
+    level("high");
+    view.rerender(tree());
+    await waitFor(() => expect(harness.acquireCalls).toBe(2));
+    expect(screen.getByTestId("lowered").textContent).toBe("high");
+    harness.content = setMaterialDomain(harness.content!, "ui");
+    harness.content.edges.push({ id: "opacity", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "opacity" });
+    view.rerender(tree());
+    await waitFor(() => expect(screen.getByTestId("lowered").textContent).toBe("ultra"));
   });
 });

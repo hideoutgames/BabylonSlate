@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { MaterialParameterValue } from "@haptic/bridge";
+import { copyMaterialParameterValue } from "@haptic/core";
 import {
   type MaterialBuildPlan,
   type MaterialDiagnostic,
@@ -19,9 +20,11 @@ import {
   type MaterialLowerResult,
   type MaterialTextureFilter,
   lowerMaterialDocumentCached,
+  materialGraphParameters,
 } from "@haptic/shader-graph";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { validMaterialParameterValue } from "./material-parameters";
+import { sceneMaterialQuality } from "./render-settings";
 import { applyMaterialBounds } from "./material-bounds";
 import { isInstancePoolSource } from "./instance-pool";
 import { setDrawnMaterial } from "./pooled-visuals";
@@ -214,8 +217,17 @@ interface MaterialLibraryOptions {
    * `ready`. A Scene host leaves it off, because its warm-up compiles under the Scene's final lighting and fog.
    */
   warmFirstAcquisition?: boolean;
+  /** Compiles a replacement for what draws it without a mesh in the Scene (the Decals), before it takes its predecessor's place. */
+  warmReplacement?: (scene: Scene, material: NodeMaterial) => Promise<unknown>;
   /** What Global Parameter nodes read; the editor's defaults when omitted. */
   globalParameters?: GlobalParameterValueSource;
+}
+
+interface QualitySource {
+  document: MaterialDocument;
+  options: MaterialAcquireOptions | undefined;
+  /** Every value set since the Material was acquired, also of a parameter that the level now drawn leaves out. */
+  written: Map<string, MaterialParameterValue>;
 }
 
 interface CacheEntry {
@@ -230,6 +242,8 @@ interface CacheEntry {
   getParameter: (name: string) => MaterialParameterValue | null;
   resetParameter: (name: string) => boolean;
   instanceKey?: string;
+  /** Of a Material that holds a Quality Switch: what builds it again at another level (`refreshQuality`). */
+  quality?: QualitySource;
   ready: Promise<readonly MaterialDiagnostic[]>;
   preparation: () => Promise<readonly MaterialDiagnostic[]>;
 }
@@ -351,17 +365,17 @@ export class MaterialLibrary {
 
   /** Resolve the same function-aware plan as acquire, without taking GPU ownership, through the realm's shared
    * lowering memo (`lowerMaterialDocumentCached`): documents are replaced, never edited in place. Callers must not
-   * change the result. */
-  planFor(doc: MaterialDocument, unlit?: boolean): MaterialLowerResult {
-    return lowerMaterialDocumentCached(doc, this.options.functions?.() ?? NO_FUNCTIONS, unlit === true);
+   * change the result. A Quality Switch takes the level `scene` is at. */
+  planFor(scene: Scene, doc: MaterialDocument, unlit?: boolean): MaterialLowerResult {
+    return lowerMaterialDocumentCached(doc, this.options.functions?.() ?? NO_FUNCTIONS, unlit === true, sceneMaterialQuality(scene));
   }
 
   /**
    * The identity of the generation `acquire` would build for `doc` (its plan and its textures' identities), or null
    * when the document does not lower. A holder that shares one Material per generation keys its instance by it.
    */
-  generationOf(doc: MaterialDocument, unlit?: boolean): string | null {
-    const lowered = this.planFor(doc, unlit === true);
+  generationOf(scene: Scene, doc: MaterialDocument, unlit?: boolean): string | null {
+    const lowered = this.planFor(scene, doc, unlit === true);
     return lowered.ok ? this.generationHash(lowered.plan) : null;
   }
 
@@ -371,7 +385,7 @@ export class MaterialLibrary {
     doc: MaterialDocument,
     options?: MaterialAcquireOptions,
   ): boolean {
-    return this.isCompiledPlan(scene, assetGuid, this.planFor(doc, options?.unlit), options);
+    return this.isCompiledPlan(scene, assetGuid, this.planFor(scene, doc, options?.unlit), options);
   }
 
   private isCompiledPlan(scene: Scene, assetGuid: string, lowered: MaterialLowerResult, options?: MaterialAcquireOptions): boolean {
@@ -398,7 +412,7 @@ export class MaterialLibrary {
     doc: MaterialDocument,
     options?: MaterialAcquireOptions,
   ): boolean {
-    const lowered = this.planFor(doc, options?.unlit);
+    const lowered = this.planFor(scene, doc, options?.unlit);
     if (this.isCompiledPlan(scene, assetGuid, lowered, options)) return true;
     if (!lowered.ok || scene.isDisposed) return false;
     const key = preparedGenerationKey(options?.unlit === true, options?.logicalSceneBuffers, this.generationHash(lowered.plan));
@@ -423,7 +437,7 @@ export class MaterialLibrary {
     doc: MaterialDocument,
     options?: MaterialAcquireOptions,
   ): MaterialAcquireResult {
-    return this.acquirePlan(scene, assetGuid, doc, this.planFor(doc, options?.unlit === true), options);
+    return this.acquirePlan(scene, assetGuid, doc, this.planFor(scene, doc, options?.unlit === true), options);
   }
 
   /** The textures of one generation of `plan`. What a Masked one samples, in any domain and pass, cuts at its cutoff. */
@@ -635,6 +649,7 @@ export class MaterialLibrary {
             if (warmedWater) await prewarmDrawnMaterial(warmedWater.compiled.material, mesh);
           } else await prewarmDrawnMaterial(compiled.material, mesh);
         }
+        if (existing && !retired && !scene.isDisposed) await this.options.warmReplacement?.(scene, compiled.material);
         return retired || scene.isDisposed ? [cancelledDiagnostic()] : [];
       } catch (error) {
         // Babylon rejects a failed compile with the shader log itself, a string.
@@ -769,11 +784,19 @@ export class MaterialLibrary {
         return accepted;
       },
       instanceKey: options?.instanceKey,
+      // What holds a particle's Material or a pass's asks again itself (`ParticleService.refreshMaterials`, the pass stack).
+      ...(lowered.plan.followsQuality && doc.domain !== "particle" && doc.domain !== "postProcess" ? { quality: { document: doc, options, written: new Map() } } : {}),
       ready,
       preparation: () => Promise.all([ready, prepareParameters()]).then((results) => results.flat()),
     };
     ownedPreparations.set(candidate.material, () => (pending.get(key) ?? candidate).preparation());
     if (existing) ownedPreparations.set(existing.material, () => (pending.get(key) ?? existing).preparation());
+    // Another quality level of the same graph, whoever asks for it first: the values set since stay.
+    const before = (waiting ?? existing)?.quality;
+    if (candidate.quality && before?.document === doc) for (const [name, value] of before.written) {
+      setParameter(name, value);
+      candidate.quality.written.set(name, value);
+    }
     const publish = () => {
       if (existing) {
         // Runtime assignments can already point at the previous generation.
@@ -905,7 +928,7 @@ export class MaterialLibrary {
     options?: MaterialResolveOptions,
   ): NodeMaterial | null {
     let material = this.materialFor(scene, assetGuid, options);
-    const lowered = this.planFor(doc, options?.unlit);
+    const lowered = this.planFor(scene, doc, options?.unlit);
     if (!material || !this.isCompiledPlan(scene, assetGuid, lowered, options)) {
       const acquired = this.acquirePlan(scene, assetGuid, doc, lowered, options);
       if (materialAvailable(acquired)) {
@@ -1000,19 +1023,25 @@ export class MaterialLibrary {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
     if (!entry || isRetired(entry, scene)) return false;
-    return entry.setParameter(name, parameter);
+    const accepted = entry.setParameter(name, parameter);
+    // A parameter only another quality level reads keeps its value for when that level draws.
+    if (!entry.quality || !(accepted || this.acceptsParameter(entry.quality.document, name, parameter))) return accepted;
+    entry.quality.written.set(name, copyMaterialParameterValue(parameter));
+    return true;
   }
 
   getParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): MaterialParameterValue | null {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    return entry && !isRetired(entry, scene) ? entry.getParameter(name) : null;
+    return entry && !isRetired(entry, scene) ? entry.getParameter(name) ?? entry.quality?.written.get(name) ?? null : null;
   }
 
   resetParameter(scene: Scene, assetGuid: string, name: string, options?: MaterialAcquireOptions): boolean {
     const key = cacheKey(assetGuid, options?.unlit, options?.instanceKey, options?.logicalSceneBuffers);
     const entry = this.pending.get(scene)?.get(key) ?? this.scenes.get(scene)?.get(key);
-    return !!entry && !isRetired(entry, scene) && entry.resetParameter(name);
+    if (!entry || isRetired(entry, scene)) return false;
+    const left = entry.quality?.written.delete(name) === true;
+    return entry.resetParameter(name) || left;
   }
 
   /**
@@ -1021,6 +1050,43 @@ export class MaterialLibrary {
    */
   invalidate(): void {
     for (const scene of [...this.tracked]) this.releaseScene(scene);
+  }
+
+  /** The values the parameters of `doc` start with, at any quality level. */
+  parameterDefaults(doc: MaterialDocument): Record<string, MaterialParameterValue> {
+    return materialGraphParameters(doc, this.options.functions?.() ?? NO_FUNCTIONS)?.values ?? {};
+  }
+
+  /** Whether `doc` shows something else at another quality level (`sceneMaterialQuality`). */
+  followsQuality(scene: Scene, doc: MaterialDocument): boolean {
+    const lowered = this.planFor(scene, doc);
+    return lowered.ok && lowered.plan.followsQuality;
+  }
+
+  /**
+   * Builds one Material that holds a Quality Switch for the level its Scene is at now, and returns whether there was one:
+   * call it again, a frame later, until there is none, so that no frame builds more than one. As with an edited graph,
+   * what draws the Material keeps the generation it has until the next one is compiled for it, and the values set since
+   * stay.
+   */
+  refreshQuality(): boolean {
+    for (const scene of this.tracked) if (!scene.isDisposed && this.refreshQualityIn(scene)) return true;
+    return false;
+  }
+
+  private refreshQualityIn(scene: Scene): boolean {
+    for (const entry of [...this.pending.get(scene)?.values() ?? [], ...this.scenes.get(scene)?.values() ?? []]) {
+      if (!entry.quality || isRetired(entry, scene)) continue;
+      const { document } = entry.quality, options = { ...entry.quality.options, instanceKey: entry.instanceKey };
+      const lowered = this.planFor(scene, document, options.unlit);
+      if (!lowered.ok || this.isCompiledPlan(scene, entry.assetGuid, lowered, options)) continue;
+      const acquired = this.acquirePlan(scene, entry.assetGuid, document, lowered, options);
+      // A level whose graph does not compile draws the checkerboard, as an edit that does not; it is not built again.
+      if (!materialAvailable(acquired)) continue;
+      this.release(scene, entry.assetGuid, options);
+      return true;
+    }
+    return false;
   }
 
   /** Recompile changed dependencies while retaining the last usable generation. */

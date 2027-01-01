@@ -172,6 +172,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Not](not.md) | Returns 0 where Value is true and 1 where it is not. |
 | [Not Equal](not-equal.md) | Returns 1 where A differs from B and 0 where it is equal. |
 | [Or](or.md) | Returns 1 where A or B is true and 0 where neither is. |
+| [Quality Switch](quality-switch.md) | Gives another input at each quality level, so that one material can be cheap on a phone and detailed on a desktop. |
 | [Select](select.md) | Chooses between When True and When False using Condition. |
 | [Static Switch](static-switch.md) | Chooses between True and False while the material compiles, so the input it does not take costs nothing. |
 

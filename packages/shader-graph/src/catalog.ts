@@ -1,5 +1,5 @@
 import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
-import { STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE } from "./static-switch";
+import { QUALITY_SWITCH_PINS, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE } from "./static-switch";
 import { isNumericType, type MaterialValueType } from "./types";
 
 /**
@@ -190,6 +190,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "input.twoSidedSign": ["front face","back face","two sided","inside"],
   "logic.if": ["compare","branch","switch","a > b","a = b","a < b"],
   "logic.staticSwitch": ["switch","branch","compile time","static bool"],
+  "logic.qualitySwitch": ["quality level","scalability","material quality level","low","medium","high","ultra"],
   "param.staticSwitch": ["switch parameter","static bool parameter","feature toggle","variant","permutation"],
   "logic.equal": ["=","==","===","a == b","compare"],
   "logic.notEqual": ["!=","!==","≠","a != b","compare"],
@@ -1203,6 +1204,15 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
       { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
       { id: "value", name: "Value", type: FLOAT, defaultValue: [0] },
     ],
+    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+  },
+  {
+    type: QUALITY_SWITCH_TYPE,
+    title: "Quality Switch",
+    category: "Logic",
+    cost: 0,
+    // No default but Default's: a level without a wire or a value of its own takes that one.
+    inputs: QUALITY_SWITCH_PINS.map(({ id, name }) => ({ id, name, type: GENERIC, ...(id === "default" ? { defaultValue: [0] } : {}) })),
     outputs: [{ id: "out", name: "Out", type: GENERIC }],
   },
   {

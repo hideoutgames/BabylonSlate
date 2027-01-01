@@ -1,6 +1,7 @@
-import type {
-  MaterialParameterCatalog,
-  MaterialParameterValue,
+import {
+  QUALITY_LEVELS,
+  type MaterialParameterCatalog,
+  type MaterialParameterValue,
 } from "@haptic/core";
 import type { MaterialDocument, MaterialFunctionDocument } from "./document";
 import type { MaterialBuildPlan } from "./lower";
@@ -36,8 +37,8 @@ function functionsRecord(functions: ReadonlyMap<string, MaterialFunctionDocument
 }
 
 /**
- * The values a Material's reachable parameters start with and the choices at its Static Switch Parameters. Null when it
- * does not lower.
+ * The values a Material's reachable parameters start with and the choices at its Static Switch Parameters, at any quality
+ * level: the level changes while the game runs, so what only another one shows can be set too. Null when it does not lower.
  */
 export function materialGraphParameters(document: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): {
   values: Record<string, MaterialParameterValue>;
@@ -47,11 +48,12 @@ export function materialGraphParameters(document: MaterialDocument, functions: R
 } | null {
   const lowered = lowerMaterialDocumentCached(document, functions);
   if (!lowered.ok) return null;
-  const { staticSwitches } = lowered.plan;
+  const levels = lowered.plan.followsQuality ? QUALITY_LEVELS.map((level) => lowerMaterialDocumentCached(document, functions, false, level)) : [];
+  const plans = [lowered, ...levels].flatMap((level) => level.ok ? [level.plan] : []);
   return {
-    values: materialParameterDefaults(lowered.plan),
-    staticSwitches: Object.fromEntries(staticSwitches.map(({ name, value }) => [name, value])),
-    switched: staticSwitches.length > 0,
+    values: Object.assign({}, ...plans.map(materialParameterDefaults)),
+    staticSwitches: Object.fromEntries(plans.flatMap((plan) => plan.staticSwitches.map(({ name, value }) => [name, value]))),
+    switched: plans.some((plan) => plan.followsQuality || plan.staticSwitches.length > 0),
   };
 }
 
@@ -73,7 +75,7 @@ export function buildMaterialParameterCatalog(
       {
         domain: lowered.plan.domain,
         planHash: lowered.plan.hash,
-        parameters: materialParameterDefaults(lowered.plan),
+        parameters: materialGraphParameters(document, record)!.values,
       },
     ]);
   }

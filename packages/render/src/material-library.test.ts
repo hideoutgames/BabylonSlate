@@ -31,7 +31,9 @@ import { setTestTextureBudget } from "./test-support/resource-cache-budget";
 import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { isUnlitMaterial } from "./unlit-material";
 import { nodeBlockName } from "./test-support/material-node-blocks";
+import { RENDER_QUALITY_PROFILES, type QualityLevel } from "@haptic/core";
 import { worldDebugFingerprint } from "./world-debug";
+import { updateSceneRenderingSettings } from "./render-settings";
 
 const disposers: Array<() => void> = [];
 
@@ -956,7 +958,7 @@ describe("material library", () => {
       ...doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor")),
       { id: "e-tint-out", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
     ] };
-    const plan = library.planFor(edited);
+    const plan = library.planFor(scene, edited);
     expect(plan.ok && first.ok && plan.plan.hash !== first.plan.hash).toBe(true);
     expect(library.isCompiled(scene, "mat-1", edited)).toBe(false);
     const second = library.acquire(scene, "mat-1", edited);
@@ -1423,21 +1425,21 @@ describe("shared material plans", () => {
   it("shares one lowering of equal content across libraries, documents and functions records", () => {
     const editor = libraryWith(() => ({ tint: createDefaultMaterialFunctionDocument("Tint") }));
     const play = libraryWith(() => ({ tint: createDefaultMaterialFunctionDocument("Tint") }));
-    const first = editor.planFor(callingDocument("shared-equal"));
+    const first = editor.planFor(host(), callingDocument("shared-equal"));
     expect(first.ok).toBe(true);
-    expect(play.planFor(callingDocument("shared-equal"))).toBe(first);
+    expect(play.planFor(host(), callingDocument("shared-equal"))).toBe(first);
   });
 
   it("looks up an unchanged document without serializing it, though its host builds a new functions record each time", () => {
     const tint = boostedTint();
     const library = libraryWith(() => ({ tint }));
-    const doc = callingDocument("shared-steady");
-    const first = library.planFor(doc);
+    const doc = callingDocument("shared-steady"), scene = host();
+    const first = library.planFor(scene, doc);
     const stringify = vi.spyOn(JSON, "stringify");
     const parse = vi.spyOn(JSON, "parse");
     try {
-      expect(library.planFor(doc)).toBe(first);
-      expect(library.planFor(doc)).toBe(first);
+      expect(library.planFor(scene, doc)).toBe(first);
+      expect(library.planFor(scene, doc)).toBe(first);
       expect(stringify).not.toHaveBeenCalled();
       expect(parse).not.toHaveBeenCalled();
     } finally {
@@ -1465,5 +1467,108 @@ describe("shared material plans", () => {
     expect(play.plan).toBe(editor.plan);
     await Promise.all([editor.ready, play.ready]);
     expect(editor.plan).toEqual(pristine.ok && pristine.plan);
+  });
+});
+
+describe("a Material with a Quality Switch", () => {
+  /** Roughness from a parameter of each level's own, and a Base Color every level reads. */
+  function switched(name = "Switched"): MaterialDocument {
+    const doc = createDefaultMaterialDocument(name);
+    doc.nodes.push(
+      { id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 1, 1, 1] } },
+      { id: "switch", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: {} },
+      ...["default", "low"].map((pin) => ({ id: pin, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pin, value: [0.5] } })),
+    );
+    doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
+    doc.edges.push(
+      { id: "e-tint", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
+      { id: "e-switch", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" },
+      ...["default", "low"].map((pin) => ({ id: `e-${pin}`, sourceNodeId: pin, sourcePinId: "out", targetNodeId: "switch", targetPinId: pin })),
+    );
+    return doc;
+  }
+  function world(options?: ConstructorParameters<typeof MaterialLibrary>[0]) {
+    const scene = host(), library = new MaterialLibrary(options);
+    disposers.push(() => library.dispose());
+    const level = (textures: QualityLevel) => updateSceneRenderingSettings(scene, { quality: RENDER_QUALITY_PROFILES[textures] });
+    level("high");
+    const box = async (guid: string, doc: MaterialDocument) => {
+      const mesh = MeshBuilder.CreateBox(guid, {}, scene), acquired = library.acquire(scene, guid, doc);
+      if (!acquired.ok) throw new Error("Expected a compiled material");
+      mesh.material = acquired.material;
+      await acquired.ready;
+      return mesh;
+    };
+    return { scene, library, level, box };
+  }
+
+  it("keeps drawing the level it has until the next one is ready, then moves every mesh to it, one Material a call", async () => {
+    const { scene, library, level, box } = world();
+    const [first, second, plain] = [await box("a", switched("A")), await box("b", switched("B")), await box("c", createDefaultMaterialDocument())];
+    const before = [first.material, second.material, plain.material];
+    expect(library.refreshQuality()).toBe(false);
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    for (const [index, mesh] of [first, second].entries()) expect(mesh.material).toBe(before[index]);
+    await vi.waitFor(() => expect(first.material).not.toBe(before[0]));
+    expect(second.material).toBe(before[1]);
+    expect(first.isEnabled() && first.isVisible).toBe(true);
+    expect(library.refreshQuality()).toBe(true);
+    expect(library.refreshQuality()).toBe(false);
+    await vi.waitFor(() => expect(second.material).not.toBe(before[1]));
+    expect(plain.material).toBe(before[2]);
+    // The level before went: nothing keeps it.
+    expect(scene.materials).not.toContain(before[0]);
+    expect(library.isCompiled(scene, "a", switched("A"))).toBe(true);
+    // A level that builds the same as the one drawn builds nothing.
+    level("medium");
+    while (library.refreshQuality());
+    const medium = library.materialFor(scene, "a");
+    await vi.waitFor(() => expect(first.material).toBe(medium));
+    level("ultra");
+    expect(library.refreshQuality()).toBe(false);
+  });
+
+  it("waits for what draws a Material without a mesh to compile the next level too", async () => {
+    let warmed!: () => void;
+    const warming: NodeMaterial[] = [];
+    const { library, level, box } = world({ warmReplacement: (_, next) => { warming.push(next); return new Promise<void>((resolve) => { warmed = resolve; }); } });
+    const mesh = await box("a", switched()), drawn = mesh.material;
+    // A first build takes no one's place.
+    expect(warming).toEqual([]);
+    level("low");
+    library.refreshQuality();
+    await vi.waitFor(() => expect(warming).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mesh.material).toBe(drawn);
+    warmed();
+    await vi.waitFor(() => expect(mesh.material).toBe(warming[0]));
+  });
+
+  it("carries what was set to the next level, also of a parameter only that one reads", async () => {
+    const { scene, library, level, box } = world();
+    const doc = switched(), mesh = await box("a", doc), drawn = mesh.material;
+    const color = { kind: "color", value: [0.25, 0.5, 0.75, 1] } as const, low = { kind: "float", value: 0.125 } as const;
+    expect(library.setParameter(scene, "a", "Tint", { ...color, value: [...color.value] })).toBe(true);
+    expect(library.setParameter(scene, "a", "low", low)).toBe(true);
+    expect(library.setParameter(scene, "a", "absent", low)).toBe(false);
+    expect(library.getParameter(scene, "a", "low")).toEqual(low);
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    await vi.waitFor(() => expect(mesh.material).not.toBe(drawn));
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(color);
+    expect(library.getParameter(scene, "a", "low")).toEqual(low);
+    // As it does where a spawn asks for the Material first.
+    level("high");
+    await vi.waitFor(() => expect(library.resolve(scene, "a", doc)).toBe(mesh.material));
+    expect([library.refreshQuality(), library.getParameter(scene, "a", "Tint"), library.getParameter(scene, "a", "low")]).toEqual([false, color, low]);
+    level("low");
+    library.refreshQuality();
+    // One taken back is not carried any further.
+    library.resetParameter(scene, "a", "low");
+    level("high");
+    expect(library.refreshQuality()).toBe(true);
+    expect(library.getParameter(scene, "a", "low")).toBeNull();
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(color);
   });
 });

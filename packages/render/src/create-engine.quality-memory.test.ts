@@ -10,7 +10,7 @@ import {
   applyScalabilityPatch, createDefaultScene, DEFAULT_RENDER_EFFECTS, normalizeRenderingQuality, normalizeRenderSettings,
   qualityPresetPatch, QUALITY_GROUPS, ScalabilitySession, type QualityGroup, type RenderSettings, type WorldDebugPart,
 } from "@haptic/core";
-import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { createEngine } from "./editor-engine";
 import { keptEffectCount, releaseBridgedEffects, releaseKeptEffects } from "./effect-bridge";
 import { setSceneReflectiveMaterials } from "./render-settings";
@@ -98,13 +98,13 @@ describe("Play quality changes", () => {
   const POST_STACK = [{ id: "grade", materialGuid: "grade", enabled: true }];
 
   /** A Play session at High: a lit crate under a shadowed sun, its view prepared and drawing. */
-  async function startPlay(engine = sharedEngine(), postProcess = false) {
+  async function startPlay(engine = sharedEngine(), postProcess = false, documents?: Map<string, MaterialDocument>) {
     // The session submits to the view and the view acknowledges to the session, as Play wires them.
     const session = new ScalabilitySession(HIGH, FRAME_CAP, {}, (transaction) => play.applyCommand({ type: "setScalability", transaction }));
     const play = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
       sharedEngine: engine, playMode: true, renderSettings: HIGH, frameCap: FRAME_CAP,
       onScalabilityApplied: (acknowledgement) => session.acknowledge(acknowledgement),
-      ...(postProcess ? { materialDocuments: new Map([["grade", createDefaultMaterialDocument("Grade", "postProcess")]]), postProcessStack: POST_STACK } : {}),
+      ...(postProcess ? { materialDocuments: documents ?? new Map([["grade", createDefaultMaterialDocument("Grade", "postProcess")]]), postProcessStack: POST_STACK } : {}),
     });
     handles.push(play);
     // The Feature Test main scene has metals: its plan holds Real-Time Reflections.
@@ -233,6 +233,63 @@ describe("Play quality changes", () => {
     await frames(30);
     expect(work().drawn).toBeGreaterThan(before);
     expect(session.snapshot()).toMatchObject({ result: { message: "Rendering settings presented." }, effective: { render: { effects: { reflections: { enabled: true } } } } });
+  }, 30_000);
+
+  it("moves every Material with a Quality Switch to the new level, one a frame, its post-process ones too, and holds no frame for it", async () => {
+    /** A Material whose `pin` is brighter at High than at Low. */
+    const switched = (name: string, domain: "surface" | "postProcess", pin: string) => {
+      const doc = createDefaultMaterialDocument(name, domain);
+      doc.nodes.push({ id: "switch", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: { "default:low": [0.25] } },
+        { id: "high", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [0.75, 0.5, 0.25] } });
+      doc.edges = [...doc.edges.filter((edge) => edge.targetPinId !== pin),
+        { id: "e-high", sourceNodeId: "high", sourcePinId: "out", targetNodeId: "switch", targetPinId: "high" },
+        { id: "e-switch", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: pin }];
+      return doc;
+    };
+    const { play, frames, run, work } = await startPlay(undefined, true, new Map([
+      ["grade", switched("Grade", "postProcess", "color")], ["a", switched("A", "surface", "emissive")], ["b", switched("B", "surface", "emissive")],
+      ["plain", createDefaultMaterialDocument("Plain")],
+    ]));
+    const guids = ["a", "b", "plain"];
+    guids.forEach((materialAssetGuid, index) => {
+      const slotId = index + 4;
+      play.applyCommand({ type: "spawn", slotId, actorGuid: `box ${materialAssetGuid}`, classId: "Actor" });
+      play.applyCommand({ type: "assignMesh", slotId, actorGuid: `box ${materialAssetGuid}`, meshAssetGuid: null, meshKind: "box" });
+      play.applyCommand({ type: "assignMaterial", slotId, materialAssetGuid });
+    });
+    const placed = new Float32Array(snapshotFloatCount(8));
+    writeSnapshotHeader(placed, { frameId: 2, tickIndex: 2, actorCount: 6, scriptMs: 0, physicsMs: 0 });
+    [[0, 1, 0], [5, 8, -5], [0, 3, -10], [-2, 1, 2], [0, 1, 2], [2, 1, 2]].forEach(([x, y, z], index) => writeActorSlot(placed, index, {
+      slotId: index + 1, position: { x: x!, y: y!, z: z! }, rotation: index === 1 ? { x: 0.3827, y: 0, z: 0, w: 0.9239 } : { x: 0, y: 0, z: 0, w: 1 },
+      scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE }));
+    play.pushSnapshot(placed);
+    await frames(20);
+    const meshes = guids.map((guid) => play.scene.meshes.find((mesh) => mesh.material?.name === `material:${guid}`)!);
+    const graded = () => play.scene.materials.filter((material) => material.name.startsWith("material:grade"));
+    const before = meshes.map((mesh) => mesh.material), grade = graded(), { drawn, graphBuilds } = work();
+    expect([before.every(Boolean), grade.length]).toEqual([true, 1]);
+    const moved: string[] = [], built: number[] = [];
+    let added = 0;
+    play.scene.onNewMaterialAddedObservable.add((material) => { if (/^material:(a|b|plain)/.test(material.name)) added += 1; });
+    run("quality textures low");
+    for (let frame = 0; frame < 20; frame++) {
+      added = 0;
+      await frames(1);
+      built.push(added);
+      moved.push(meshes.map((mesh, index) => mesh.isEnabled() && mesh.isVisible ? mesh.material === before[index] ? "0" : "1" : "-").join(""));
+    }
+    // Each goes over once, one after the other, and is never hidden for it; what follows no quality stays.
+    expect([...new Set(moved)]).toEqual(["100", "110"]);
+    expect([Math.max(...built), built.reduce((sum, count) => sum + count, 0)]).toEqual([1, 2]);
+    expect(graded()).toHaveLength(1);
+    expect(graded()[0]).not.toBe(grade[0]);
+    // The pass drew its Material of the level before meanwhile, so no graph was built; any change of a level checks one frame more.
+    expect([work().graphBuilds - graphBuilds, 20 - (work().drawn - drawn)]).toEqual([0, 1]);
+    // Another group's level changes none of them.
+    const low = meshes.map((mesh) => mesh.material);
+    run("quality lighting low");
+    await frames(10);
+    expect(meshes.map((mesh) => mesh.material)).toEqual(low);
   }, 30_000);
 
   it("applies a change that changes no drawn setting with no texture, no graph build and no held frame", async () => {

@@ -1,0 +1,36 @@
+---
+node: logic.qualitySwitch
+---
+
+# Quality Switch
+
+Gives another input at each quality level, so that one material can be cheap on a phone and detailed on a desktop.
+
+## Inputs
+
+| Pin | Type | Default |
+| --- | --- | --- |
+| Default | Any | 0 |
+| Low | Any | |
+| Medium | Any | |
+| High | Any | |
+| Ultra | Any | |
+
+## Outputs
+
+| Pin | Type |
+| --- | --- |
+| Out | Any |
+
+## Use it
+
+Wire the full look into **Default** and a version with fewer textures into **Low**.
+
+## Notes
+
+- It follows the **Textures** group of [Scalability](../../graphics/index.md#scalability). When that group is **Custom**, it follows the level the group was last set to. On a [Scene Layer](../../scenes/scene-layers.md), which always draws at full quality, it takes **Ultra**.
+- A level with neither a wire nor a value of its own takes **Default**.
+- The choice is made while the material compiles. The nodes behind the other inputs are not in the shader, and their textures are never sent to the graphics card.
+- When the quality changes while the game runs, each material compiles again in the background. Until it is ready everything keeps drawing as it did, so nothing flickers or disappears. Values your Node Graphs set on it stay.
+- The Material preview and the Scene Viewport show the level of this device. Choose another one in **Engine Settings > Scalability** to see the others.
+- It switches numbers, vectors and colors, not textures: put the [**Texture Sample**](texture-sample.md) nodes before it.

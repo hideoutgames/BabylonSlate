@@ -55,7 +55,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
-import { DEFAULT_RENDER_EFFECTS, resolvePlayFrameCap } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, materialQualityLevel, mergeRenderingQualityOverrides, normalizeRenderingQuality, qualityPresetPatch, resolvePlayFrameCap, resolveRenderingQuality } from "@haptic/core";
 import {
   useDocumentActions,
   useProjectState,
@@ -357,14 +357,20 @@ export function MaterialEditingProvider({
   }, [functionsReady, previewNode, previewedDocument]);
   const document = previewedDocument ?? sourceDocument;
   const drawsOnLayer = document?.domain === "ui";
+  // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements, and it always
+  // draws at full quality.
+  const previewSettings = useMemo(() => drawsOnLayer
+    ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS, quality: normalizeRenderingQuality(mergeRenderingQualityOverrides(renderSettings?.quality ?? {}, qualityPresetPatch("ultra", "textures"))) }
+    : renderSettings ?? {}, [drawsOnLayer, renderSettings]);
   useEffect(() => {
     const host = hostRef.current;
     if (host) {
-      // A Scene Layer draws over the finished frame, so the project's scene effects never reach its elements.
-      setSceneRenderSettings(host.scene, drawsOnLayer ? { ...renderSettings, effects: DEFAULT_RENDER_EFFECTS } : renderSettings ?? {});
+      setSceneRenderSettings(host.scene, previewSettings);
       if (!frozen) presenterRef.current?.present({ force: true });
     }
-  }, [renderSettings, drawsOnLayer, previewSceneEpoch, frozen]);
+  }, [previewSettings, previewSceneEpoch, frozen]);
+  // The level the preview's library compiles at (`sceneMaterialQuality`): a change of it compiles a Quality Switch anew.
+  const quality = useMemo(() => materialQualityLevel(resolveRenderingQuality(previewSettings)), [previewSettings]);
 
   useEffect(() => {
     setSharedEngine(hasContent ? play?.ensureSharedEngine() ?? null : null);
@@ -516,13 +522,13 @@ export function MaterialEditingProvider({
   // One lowering per document and function set feeds the cost class, texture
   // keys and an instance's root parameters.
   const lowering = useMemo(
-    () => (document ? lowerMaterialDocument(document, { functions }) : null),
-    [document, functions],
+    () => (document ? lowerMaterialDocument(document, { functions, quality }) : null),
+    [document, functions, quality],
   );
   // While a node is previewed, panels still describe the Material itself.
   const materialLowering = useMemo(
-    () => (previewedDocument && sourceDocument ? lowerMaterialDocument(sourceDocument, { functions }) : lowering),
-    [functions, lowering, previewedDocument, sourceDocument],
+    () => (previewedDocument && sourceDocument ? lowerMaterialDocument(sourceDocument, { functions, quality }) : lowering),
+    [functions, lowering, previewedDocument, quality, sourceDocument],
   );
 
   // Static previews redraw only on change. A Particle or Text preview animates itself, and a

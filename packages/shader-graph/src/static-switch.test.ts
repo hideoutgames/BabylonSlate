@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { QualityLevel } from "@haptic/core";
 import { createDefaultMaterialDocument, createDefaultMaterialFunctionDocument, type MaterialDocument, type MaterialFunctionDocument } from "./document";
 import { lowerMaterialDocument } from "./lower";
+import { lowerMaterialDocumentCached } from "./lower-cache";
 import { materializeMaterialInstance, materialInstanceDependencies, normalizeMaterialInstanceDocument, resolveMaterialInstance } from "./material-instance";
+import { buildMaterialParameterCatalog } from "./material-parameter-catalog";
 
 type Graph = Pick<MaterialDocument, "nodes" | "edges">;
 const node = (graph: Graph, id: string, type: string, properties: Record<string, unknown> = {}) => void graph.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
@@ -23,11 +26,12 @@ function switched(type: string, pins: readonly string[], properties: Record<stri
   wire(doc, "switch", "out", "output", "roughness");
   return doc;
 }
-function planOf(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}) {
-  const lowered = lowerMaterialDocument(doc, { functions });
+function planOf(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument> = {}, quality?: QualityLevel) {
+  const lowered = lowerMaterialDocument(doc, { functions, quality });
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
   return lowered.plan;
 }
+const sampled = (doc: MaterialDocument, functions?: Record<string, MaterialFunctionDocument>, quality?: QualityLevel) => planOf(doc, functions, quality).textures.map(({ textureGuid }) => textureGuid);
 
 describe("Static Switch", () => {
   it.each([[true, "whenTrue"], [false, "whenFalse"]] as const)("compiles the one branch it takes, and nothing of the other (%s)", (value, pin) => {
@@ -144,5 +148,34 @@ describe("a Material Instance and Static Switch Parameter", () => {
     expect(materialInstanceDependencies(instance({ Wet: { kind: "staticSwitch", value: true } }))).toMatchObject({ textures: [], all: ["root"] });
     // A number of that name leaves the choice as it is.
     expect(planOf(graphOf({ Wet: { kind: "float", value: 1 } })).hash).toBe(planOf(root).hash);
+  });
+});
+
+describe("Quality Switch", () => {
+  const doc = switched("logic.qualitySwitch", ["default", "low", "high"]);
+
+  it("compiles the input of its level, and Default's for a level without one", () => {
+    const at = (quality?: QualityLevel) => sampled(doc, {}, quality);
+    expect([at(), at("low"), at("medium"), at("high"), at("ultra")]).toEqual(["default", "low", "default", "high", "default"].map((pin) => [`${pin}-texture`]));
+    // A number typed into a level counts as well as a wire.
+    const typed = structuredClone(doc);
+    typed.nodes.find(({ id }) => id === "switch")!.properties["default:ultra"] = [0.5];
+    expect(planOf(typed, {}, "ultra").outputs.roughness).toMatchObject({ kind: "constant", value: [0.5] });
+  });
+
+  it("lowers a Material once for all levels unless a Quality Switch is in the way of what it shows", () => {
+    const plain = switched("param.staticSwitch", ["whenTrue"], { name: "Wet", value: true });
+    expect(lowerMaterialDocumentCached(plain, {}, false, "low")).toBe(lowerMaterialDocumentCached(plain, {}, false, "ultra"));
+    const unwired = structuredClone(doc);
+    unwired.edges = unwired.edges.filter(({ targetNodeId }) => targetNodeId !== "output");
+    expect(lowerMaterialDocumentCached(unwired, {}, false, "low")).toBe(lowerMaterialDocumentCached(unwired, {}, false, "high"));
+    const low = lowerMaterialDocumentCached(doc, {}, false, "low"), high = lowerMaterialDocumentCached(doc, {}, false, "high");
+    expect([low.ok && low.plan.followsQuality, low.ok && high.ok && low.plan.hash !== high.plan.hash]).toEqual([true, true]);
+    expect(lowerMaterialDocumentCached(doc, {}, false, "low")).toBe(low);
+  });
+
+  it("lets a script set what any level shows, as the level can change while the game runs", () => {
+    const { parameters } = buildMaterialParameterCatalog(new Map([["material", doc]])).material!;
+    expect(Object.keys(parameters).sort()).toEqual(["default Strength", "high Strength", "low Strength"]);
   });
 });

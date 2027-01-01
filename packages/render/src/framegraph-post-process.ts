@@ -36,6 +36,23 @@ interface AuthoredPostProcessOptions {
   onDiagnostic?: (diagnostic: PostProcessStackDiagnostic) => void;
 }
 
+/** One build of the entry's Material, under a library key of its own, and the pass that draws it. */
+interface PassGeneration {
+  readonly acquireOptions: { instanceKey: string; logicalSceneBuffers: true };
+  acquired: boolean;
+  /** Another one took its place, or the task ended: what still prepares for it stops. */
+  released: boolean;
+  failed: boolean;
+  planHash: string | null;
+  /** Another quality level may read parameters this one leaves out (`MaterialBuildPlan.followsQuality`). */
+  followsQuality: boolean;
+  material: NodeMaterial | null;
+  buildObserver: Observer<NodeMaterial> | null;
+  postProcess: OwnedPostProcess | null;
+  readonly requiredBuffers: Set<LogicalSceneBuffer>;
+  readonly ownedPasses: Set<OwnedPostProcess>;
+}
+
 let nextInstance = 0;
 
 /**
@@ -47,13 +64,11 @@ let nextInstance = 0;
 export class AuthoredPostProcessTask extends FrameGraphTask {
   readonly outputTexture: FrameGraphTextureHandle;
   private readonly instanceKey = `framegraph-post-process:${nextInstance++}`;
-  private postProcess: OwnedPostProcess | null = null;
-  private material: NodeMaterial | null = null;
-  private buildObserver: Observer<NodeMaterial> | null = null;
-  private acquired = false;
   private disposed = false;
-  private failed = false;
-  private generation = 0;
+  private generations = 0;
+  private drawn: PassGeneration;
+  /** Draws from the frame after the one that finds it ready (`refreshMaterial`). */
+  private next: PassGeneration | null = null;
   private outputWidth = 0;
   private outputHeight = 0;
   private pending: Promise<void>;
@@ -61,8 +76,6 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
   private readonly options: AuthoredPostProcessOptions;
   private readonly parameters = new Map<string, MaterialParameterValue>();
   private readonly authoredParameters: Record<string, MaterialParameterValue>;
-  private readonly requiredBuffers = new Set<LogicalSceneBuffer>();
-  private readonly ownedPasses = new Set<OwnedPostProcess>();
   private readonly pendingWork = new Set<Promise<void>>();
   private readonly cleanupErrors = new Set<unknown>();
   private readonly pendingReleases = new Set<Promise<void>>();
@@ -79,7 +92,6 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     this.resolveDisposal = resolve;
     this.rejectDisposal = reject;
   });
-  private get acquireOptions() { return { instanceKey: `${this.instanceKey}:${this.generation}`, logicalSceneBuffers: true }; }
 
   constructor(name: string, options: AuthoredPostProcessOptions) {
     super(name, options.frameGraph);
@@ -94,6 +106,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     this.authoredParameters = normalizeMaterialParameterOverrides(options.parameters);
     for (const [name, value] of Object.entries(this.authoredParameters))
       this.parameters.set(name, value);
+    this.drawn = this.newGeneration();
     this.pending = this.replaceDocument(options.document);
   }
 
@@ -118,15 +131,40 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
   replaceDocument(document: MaterialDocument | null): Promise<void> {
     if (this.disposed) return Promise.resolve();
     this.document = document;
-    this.releaseMaterial();
-    const generation = ++this.generation;
-    this.failed = false;
+    this.releaseGenerations();
+    this.drawn = this.newGeneration();
     this.pending = this.disabled
       ? Promise.resolve()
-      : this.prepare(document, generation);
+      : this.prepare(document, this.drawn);
     this.trackCleanup(this.pending);
     this.trackRelease(this.pending);
     return this.pending;
+  }
+
+  /**
+   * Builds the Material as its document lowers now, for another quality level of the Scene, and draws the one before
+   * until the new one is ready. The caller has checked that it reads the same scene buffers.
+   */
+  refreshMaterial(): void {
+    if (this.disposed || this.disabled || !this.document) return;
+    const lowered = this.options.library.planFor(this._frameGraph.scene, this.document);
+    const wanted = lowered.ok ? lowered.plan.hash : null;
+    if (this.next && this.next.planHash === wanted) return;
+    if (this.next) this.releaseGeneration(this.next);
+    this.next = null;
+    if (!wanted || wanted === this.drawn.planHash) return;
+    this.next = this.newGeneration();
+    const preparing = this.prepare(this.document, this.next);
+    this.trackCleanup(preparing);
+    this.trackRelease(preparing);
+  }
+
+  private newGeneration(): PassGeneration {
+    return {
+      acquireOptions: { instanceKey: `${this.instanceKey}:${++this.generations}`, logicalSceneBuffers: true },
+      acquired: false, released: false, failed: false, planHash: null, followsQuality: false, material: null, buildObserver: null, postProcess: null,
+      requiredBuffers: new Set(), ownedPasses: new Set(),
+    };
   }
 
   setParameter(name: string, value: MaterialParameterValue): boolean {
@@ -136,26 +174,23 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
       !this.options.library.acceptsParameter(this.document, name, value)
     )
       return false;
-    if (
-      this.acquired &&
-      !this.options.library.setParameter(
-        this._frameGraph.scene,
-        this.options.materialGuid,
-        name,
-        value,
-        this.acquireOptions,
-      )
-    )
-      return false;
+    if (this.drawn.acquired && !this.writeParameter(this.drawn, name, value)) return false;
+    if (this.next?.acquired) this.writeParameter(this.next, name, value);
     this.parameters.set(name, copyMaterialParameterValue(value));
     return true;
   }
 
+  /** Writes one the Material has; what only another level reads waits in `parameters`. */
+  private writeParameter(generation: PassGeneration, name: string, value: MaterialParameterValue): boolean {
+    return this.options.library.setParameter(this._frameGraph.scene, this.options.materialGuid, name, value, generation.acquireOptions) || generation.followsQuality;
+  }
+
   getParameter(name: string): MaterialParameterValue | null {
     if (this.disposed) return null;
-    if (this.acquired) return this.options.library.getParameter(
-      this._frameGraph.scene, this.options.materialGuid, name, this.acquireOptions,
-    );
+    const current = this.drawn.acquired ? this.options.library.getParameter(
+      this._frameGraph.scene, this.options.materialGuid, name, this.drawn.acquireOptions,
+    ) : null;
+    if (current || (this.drawn.acquired && !this.drawn.followsQuality)) return current;
     const value = this.parameters.get(name);
     return value ? copyMaterialParameterValue(value) : null;
   }
@@ -166,38 +201,46 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
       typeof node.properties.name === "string" && node.properties.name.trim() === name)) return false;
     const authored = this.authoredParameters[name];
     if (authored && this.setParameter(name, authored)) return true;
-    if (this.acquired && !this.options.library.resetParameter(
-      this._frameGraph.scene, this.options.materialGuid, name, this.acquireOptions,
-    )) return false;
+    const reset = ({ acquired, acquireOptions, followsQuality }: PassGeneration) => !acquired ||
+      this.options.library.resetParameter(this._frameGraph.scene, this.options.materialGuid, name, acquireOptions) || followsQuality;
+    if (!reset(this.drawn)) return false;
+    if (this.next) reset(this.next);
     this.parameters.delete(name);
     return true;
   }
 
   /** Compiled, enabled effect currently eligible to process scene color. */
   get isActive(): boolean {
-    return !this.disposed && !this.disabled && !this.failed && this.isReady() && !this.failed;
+    return !this.disposed && !this.disabled && !this.drawn.failed && this.isReady() && !this.drawn.failed;
   }
 
   override isReady(): boolean {
-    if (this.disposed || this.disabled || this.failed) return true;
-    for (const block of this.material?.getTextureBlocks() ?? []) {
+    return this.disposed || this.disabled || this.settled(this.drawn);
+  }
+
+  /** Whether `generation` can draw, or has failed and never will. */
+  private settled(generation: PassGeneration): boolean {
+    if (generation.failed) return true;
+    const { material, postProcess } = generation;
+    for (const block of material?.getTextureBlocks() ?? []) {
       if (block.texture?.loadingError) {
         this.fail(
+          generation,
           "A Texture of a Post-Process Material failed to load, so the pass is skipped. Reimport it, or choose another Texture.",
         );
         return true;
       }
     }
-    const effect = this.postProcess?.getEffect();
+    const effect = postProcess?.getEffect();
     const error = effect?.getCompilationError();
     if (error) {
-      this.fail(error);
+      this.fail(generation, error);
       return true;
     }
     return Boolean(
-      this.material &&
-      this.postProcess?.isReady() &&
-      nodeMaterialTexturesSampleReady(this.material),
+      material &&
+      postProcess?.isReady() &&
+      nodeMaterialTexturesSampleReady(material),
     );
   }
 
@@ -251,14 +294,26 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
    * (a Custom GLSL node can).
    */
   coversOutput(): boolean {
-    const postProcess = this.postProcess;
-    if (!this.isReady() || this.failed || !postProcess) return true;
+    const { postProcess } = this.drawn;
+    if (!this.isReady() || this.drawn.failed || !postProcess) return true;
     return postProcess.alphaMode === Constants.ALPHA_DISABLE && !fragmentDiscards(postProcess.getEffect());
   }
 
   private executePostProcess(context: FrameGraphRenderContext): void {
-    const postProcess = this.postProcess;
-    if (!this.isReady() || this.failed || !postProcess) {
+    this.draw(context);
+    const next = this.next;
+    // Once the frame is over: what goes with the one before would count as a change of the Scene that holds this frame.
+    if (next && this.settled(next)) void Promise.resolve().then(() => {
+      if (this.next !== next) return;
+      this.next = null;
+      this.releaseGeneration(this.drawn);
+      this.drawn = next;
+    });
+  }
+
+  private draw(context: FrameGraphRenderContext): void {
+    const drawn = this.drawn, { postProcess } = drawn;
+    if (!this.isReady() || drawn.failed || !postProcess) {
       context.copyTexture(this.options.sourceTexture);
       return;
     }
@@ -280,7 +335,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
             "textureSampler",
             this.options.sourceTexture,
           );
-          for (const resource of this.requiredBuffers)
+          for (const resource of drawn.requiredBuffers)
             context.bindTextureHandle(effect, LOGICAL_SCENE_SAMPLERS[resource], this.options.logicalBuffers![resource]!);
         } catch (error) {
           bindingFailed = true;
@@ -288,18 +343,18 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
         }
       },
     );
-    if (bindingFailed) this.fail(String(bindingError));
-    if (!applied || this.failed)
+    if (bindingFailed) this.fail(drawn, String(bindingError));
+    if (!applied || drawn.failed)
       context.copyTexture(this.options.sourceTexture);
   }
 
   private async prepare(
     document: MaterialDocument | null,
-    generation: number,
+    generation: PassGeneration,
   ): Promise<void> {
     if (!document || document.domain !== "postProcess") {
-      if (document) this.fail("A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process.", { code: "material.framegraph.domain" });
-      else this.fail(postProcessMaterialMissingMessage(), { code: POST_PROCESS_MATERIAL_MISSING_CODE });
+      if (document) this.fail(generation, "A post-process pass's Material is not a Post-Process Material, so the pass is skipped. Choose a Material whose Domain is Post-Process.", { code: "material.framegraph.domain" });
+      else this.fail(generation, postProcessMaterialMissingMessage(), { code: POST_PROCESS_MATERIAL_MISSING_CODE });
       return;
     }
     try {
@@ -308,59 +363,60 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
         this.options.materialGuid,
         document,
         {
-          ...this.acquireOptions,
+          ...generation.acquireOptions,
           validatePlan: (plan) => unsupportedLogicalBuffers(plan, this.options.logicalBuffers),
         },
       );
       if (materialUnavailable(compiled)) {
         this.fail(
+          generation,
           compiled.diagnostics[0]?.message ?? "Material compilation failed",
           compiled.diagnostics[0],
         );
         return;
       }
-      this.acquired = true;
+      generation.acquired = true;
+      generation.planHash = compiled.plan.hash;
+      generation.followsQuality = compiled.plan.followsQuality;
       for (const resource of ["sceneDepth", "sceneNormal"] as const)
-        if (compiled.plan.bufferRequirements[resource]) this.requiredBuffers.add(resource);
-      this.material = compiled.material;
+        if (compiled.plan.bufferRequirements[resource]) generation.requiredBuffers.add(resource);
+      generation.material = compiled.material;
       const diagnostics = await compiled.ready;
-      if (this.disposed || this.generation !== generation) return;
+      if (generation.released) return;
       if (diagnostics.length) {
-        this.fail(diagnostics[0]!.message, diagnostics[0]);
+        this.fail(generation, diagnostics[0]!.message, diagnostics[0]);
         return;
       }
       for (const [name, value] of this.parameters) {
-        if (!this.setParameter(name, value))
+        if (!this.options.library.acceptsParameter(document, name, value) || !this.writeParameter(generation, name, value))
           this.options.onDiagnostic?.({ materialGuid: this.options.materialGuid, code: "material.parameter",
             message: `Post-Process Material parameter "${name}" does not exist or has another type, so it keeps its default. Choose another parameter, or change its value.` });
       }
-      this.createPostProcess(compiled.material);
-      this.buildObserver = compiled.material.onBuildObservable.add(() => {
-        if (!this.disposed && this.generation === generation)
-          this.createPostProcess(compiled.material);
+      this.createPostProcess(generation, compiled.material);
+      generation.buildObserver = compiled.material.onBuildObservable.add(() => {
+        if (!generation.released) this.createPostProcess(generation, compiled.material);
       });
     } catch (error) {
-      if (!this.disposed && this.generation === generation)
-        this.fail(String(error));
+      if (!generation.released) this.fail(generation, String(error));
     }
   }
 
-  private createPostProcess(material: NodeMaterial): void {
-    this.failed = false;
-    this.retirePass(this.postProcess);
-    this.postProcess = new OwnedPostProcess(this.name, "", {
+  private createPostProcess(generation: PassGeneration, material: NodeMaterial): void {
+    generation.failed = false;
+    this.retirePass(generation, generation.postProcess);
+    const postProcess = generation.postProcess = new OwnedPostProcess(this.name, "", {
       engine: this._frameGraph.engine,
       blockCompilation: true,
       shaderLanguage: material.shaderLanguage,
     });
-    this.postProcess.externalTextureSamplerBinding = true;
-    this.ownedPasses.add(this.postProcess);
-    material.createEffectForPostProcess(this.postProcess);
+    postProcess.externalTextureSamplerBinding = true;
+    generation.ownedPasses.add(postProcess);
+    material.createEffectForPostProcess(postProcess);
   }
 
-  private fail(message: string, diagnostic?: Pick<MaterialDiagnostic, "code" | "nodeId">): void {
-    if (this.failed || this.disposed) return;
-    this.failed = true;
+  private fail(generation: PassGeneration, message: string, diagnostic?: Pick<MaterialDiagnostic, "code" | "nodeId">): void {
+    if (generation.failed || this.disposed) return;
+    generation.failed = true;
     this.options.onDiagnostic?.({
       message,
       code: diagnostic?.code ?? "material.framegraph",
@@ -369,25 +425,31 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     });
   }
 
-  private releaseMaterial(): void {
-    this.requiredBuffers.clear();
-    if (this.buildObserver)
-      this.material?.onBuildObservable.remove(this.buildObserver);
-    this.buildObserver = null;
-    this.retirePass(this.postProcess);
-    this.postProcess = null;
-    this.material = null;
-    const passes = [...this.ownedPasses];
-    this.ownedPasses.clear();
-    if (this.acquired) {
-      this.acquired = false;
+  private releaseGenerations(): void {
+    if (this.next) this.releaseGeneration(this.next);
+    this.next = null;
+    this.releaseGeneration(this.drawn);
+  }
+
+  private releaseGeneration(generation: PassGeneration): void {
+    generation.released = true;
+    generation.requiredBuffers.clear();
+    if (generation.buildObserver)
+      generation.material?.onBuildObservable.remove(generation.buildObserver);
+    generation.buildObserver = null;
+    this.retirePass(generation, generation.postProcess);
+    generation.postProcess = null;
+    generation.material = null;
+    const passes = [...generation.ownedPasses];
+    generation.ownedPasses.clear();
+    if (generation.acquired) {
+      generation.acquired = false;
       // A replacement uses a distinct library key: a late old release must not
       // decrement the replacement or let library publication dispose this owner.
-      const acquireOptions = this.acquireOptions;
       const release = () => this.options.library.release(
         this._frameGraph.scene,
         this.options.materialGuid,
-        acquireOptions,
+        generation.acquireOptions,
       );
       let released: Promise<void>;
       if (passes.every((pass) => pass.isReleased)) {
@@ -422,12 +484,12 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     );
   }
 
-  private retirePass(pass: OwnedPostProcess | null): void {
+  private retirePass(generation: PassGeneration, pass: OwnedPostProcess | null): void {
     if (!pass) return;
     pass.dispose();
     this.trackCleanup(pass.whenDisposed());
-    if (pass.isReleased) this.ownedPasses.delete(pass);
-    else void pass.whenReleased().then(() => this.ownedPasses.delete(pass), () => {});
+    if (pass.isReleased) generation.ownedPasses.delete(pass);
+    else void pass.whenReleased().then(() => generation.ownedPasses.delete(pass), () => {});
   }
 
   /** CPU/native ownership only; a managed GPU lease drains separately afterward. */
@@ -438,8 +500,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
   override dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    try { this.releaseMaterial(); } catch (error) { this.cleanupErrors.add(error); this.releaseErrors.add(error); }
-    this.generation++;
+    try { this.releaseGenerations(); } catch (error) { this.cleanupErrors.add(error); this.releaseErrors.add(error); }
     try { super.dispose(); } catch (error) { this.cleanupErrors.add(error); this.releaseErrors.add(error); }
     void Promise.allSettled(this.pendingWork).then(() => {
       if (this.cleanupErrors.size) this.rejectDisposal(new AggregateError(this.cleanupErrors, "Authored post-process cleanup failed"));
