@@ -1517,7 +1517,9 @@ export class WorldSpriteBatcher {
   }
 
   private recycleBatch(batch: SpriteBatch): void {
-    batch.members.length = 0;
+    // Emptied, not cut to no length: the list keeps its room, as the rows do. Copies come and go as covers move, and each
+    // would make it anew.
+    (batch.members as Array<Layer | null>).fill(null);
     batch.count = 0;
     batch.bucket = null;
     batch.copy = false;
@@ -1532,7 +1534,7 @@ export class WorldSpriteBatcher {
     if (batch.boundTexture) updateUnlitBinding(batch.binding, boundTexture);
     batch.texture = null;
     batch.boundTexture = null;
-    batch.boundLighting = -1;
+    // The mesh keeps its Material, which a next use of the same lighting draws with.
     batch.boundBlend = null;
     findSceneReflectionProbes(this.scene)?.forget(batch.mesh);
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
