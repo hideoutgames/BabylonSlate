@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
+import { endLayerGamesAfterEach, layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
+
+endLayerGamesAfterEach();
 
 /** One more component of the Class: its id, class, height above the middle and properties. */
 type More = [id: string, classId: string, y: number, properties: Record<string, unknown>];

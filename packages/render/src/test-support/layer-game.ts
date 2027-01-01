@@ -9,11 +9,14 @@ import { mockCubeTextureIO } from "../texture-test-fixtures";
 import { uiControl2DMesh } from "../ui-controls2d-mesh";
 
 const cleanup: Array<() => void> = [];
-afterEach(() => {
-  while (cleanup.length) cleanup.pop()!();
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-});
+/** Ends each test's layer games after it. A test file calls it once: this module does nothing by itself as it loads. */
+export function endLayerGamesAfterEach(): void {
+  afterEach(() => {
+    while (cleanup.length) cleanup.pop()!();
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+}
 
 const SIZE = 256;
 
