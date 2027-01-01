@@ -45,16 +45,10 @@ import {
   editorMeshoptPublicBase,
 } from "../lib/public-engine-assets";
 import {
-  ALLOCATION_REPORT_MS,
-  AllocationAccount,
-  CollectionCounter,
-  formatCollections,
-  nudgeCollector,
-  type CollectionCounts,
   SessionDiagnostics,
   createDiagnosticOperationClient,
   createMessageRateMeter,
-  formatAllocationReport,
+  createPageMemoryCounters,
   observeBrowserLongTasks,
   type TracePayload,
 } from "@haptic/debugger";
@@ -443,34 +437,8 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
   let hudStats: PlayHudStats | undefined;
   /** The runtime's count of published frames that differed from a whole-World pass; null while verification is off. */
   let snapshotMismatches: number | null = null;
-  let stopAllocationAccount: (() => void) | null = null;
-  /** Each thread's newest table, for tests and routes. */
-  const allocationReports: Record<string, string> = {};
-  const reportAllocations = (thread: string, text: string) => {
-    allocationReports[thread] = text;
-    options.onLog?.(text, "log");
-  };
-  /** `allocations`: this page's own account; the worker sends its reports. */
-  const accountPageAllocations = (enabled: boolean) => {
-    stopAllocationAccount?.();
-    stopAllocationAccount = null;
-    if (!enabled) return;
-    const account = new AllocationAccount(), collections = new CollectionCounter(), startedAt = performance.now();
-    const timer = setInterval(() => reportAllocations("page",
-      `${formatAllocationReport("page", account.report())}\n${formatCollections("page", collections.read(), (performance.now() - startedAt) / 1000)}`), ALLOCATION_REPORT_MS);
-    stopAllocationAccount = () => {
-      clearInterval(timer);
-      account.stop();
-      collections.stop();
-    };
-  };
-  /** `collections`: this page's count, and the worker's as it last sent it. */
-  let pageCollections: CollectionCounter | null = null, workerCollections: CollectionCounts | null = null;
-  const countPageCollections = (enabled: boolean) => {
-    pageCollections?.stop();
-    pageCollections = enabled ? new CollectionCounter() : null;
-    workerCollections = null;
-  };
+  /** `allocations` and `collections`. */
+  const memoryCounters = createPageMemoryCounters((text) => options.onLog?.(text, "log"));
   /** The worker runtime's frame id (one per tick) as of the last frame it answered. */
   let answeredWorkerFrameId = 0;
   const tickWaiters = createPlayTickWaiters(() => runtime ? runtime.frameId : answeredWorkerFrameId);
@@ -645,16 +613,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     if (command.type === "executionTrace") { options.onExecutionTrace?.(command); return; }
     if (command.type === "debugVariables") { options.onDebugVariables?.(command); return; }
     if (command.type === "btState") { options.onBtState?.(command); return; }
-    if (command.type === "setAllocationAccountDebug") { accountPageAllocations(command.enabled); return; }
-    if (command.type === "setCollectionCountDebug") { countPageCollections(command.enabled); return; }
-    if (command.type === "nudgeCollectionsDebug") {
-      const startedAt = performance.now();
-      void nudgeCollector(() => new Promise((resolve) => setTimeout(resolve, 16))).then(({ bytes, full, failed }) => options.onLog?.(
-        `collections nudge: ${full} full after ${Math.round(bytes / 1048576)} MB of dropped buffers in ${Math.round(performance.now() - startedAt)} ms${failed ? "; the browser refused the next" : ""}`, "log"));
-      return;
-    }
-    if (command.type === "collectionCount") { workerCollections = command.counts; return; }
-    if (command.type === "allocationReport") { reportAllocations("worker", command.text); return; }
+    if (memoryCounters.receive(command)) return;
     if (captureFenceActive && shouldForwardPlayEngineCommand(command.type)) captureFenceChanged = true;
     if (materialEditHost.receive(command)) return;
     if (command.type === "sessionBoundaryResult") { boundaryClient.receive(command); return; }
@@ -920,7 +879,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     lastActorPositions: () => handle.lastActorPositions(),
     lastTickIndex: () => runtime?.getWorld().clock.tickIndex ?? snapshots.tick,
     snapshotMismatches: () => snapshotMismatches,
-    allocationReports: () => allocationReports,
+    allocationReports: memoryCounters.reports,
     setFrameCap: (fps: number) => {
       handle.scheduler.setFrameCap(fps);
     },
@@ -975,7 +934,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
     modelLoadCount: () => handle.modelLoadCount(),
     drawCalls: () => handle.drawCalls(),
     bridgeMessagesPerSec: () => bridgeRate.perSecond(),
-    gameThread: () => ({ collections: pageCollections && { page: pageCollections.read(), worker: workerCollections }, stats: hudStats ?? null, pace: frames.pace, unanswered: unansweredFrames }),
+    gameThread: () => ({ collections: memoryCounters.collections(), stats: hudStats ?? null, pace: frames.pace, unanswered: unansweredFrames }),
     stop: () => {
       if (stopped && stopResult) return stopResult;
       void performanceDiagnostics?.dispose().finally(() => diagnosticClient.dispose());
@@ -983,8 +942,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       pauseGate?.reset();
       sceneLoads.dispose();
       stopped = true;
-      accountPageAllocations(false);
-      countPageCollections(false);
+      memoryCounters.stop();
       boundaryClient.dispose();
       inspectorClient.dispose();
       captureAbort?.abort();
