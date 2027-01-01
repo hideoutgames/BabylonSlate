@@ -17,14 +17,14 @@ const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
   rm: ["roughness metallic", "roughness metalness"],
   baseColor: ["base color", "albedo", "diffuse", "diff", "color", "col"],
 };
-const MAP_OF_LAST_WORDS = new Map<string, TextureMap>();
-for (const map of Object.keys(LAST_WORDS) as TextureMap[]) for (const words of LAST_WORDS[map]) MAP_OF_LAST_WORDS.set(words, map).set(words.replaceAll(" ", ""), map);
-// A packed image's name written out, in the order of its channels: `OcclusionRoughnessMetallic`, `occlusion-rough-metal`.
-for (const occlusion of LAST_WORDS.ao) for (const roughness of LAST_WORDS.roughness) for (const metallic of [...LAST_WORDS.metallic, "metal"]) {
-  MAP_OF_LAST_WORDS.set(`${occlusion} ${roughness} ${metallic}`, "orm").set(`${occlusion}${roughness}${metallic}`.replaceAll(" ", ""), "orm");
-}
-// As glTF names it, and only run together: `Paint_Metallic_Roughness` is the roughness of a metallic paint.
-for (const words of ["metallicroughness", "metalnessroughness"]) MAP_OF_LAST_WORDS.set(words, "rm");
+/** A packed image's name written out, in the order of its channels: `OcclusionRoughnessMetallic`, `occlusion-rough-metal`. */
+const WRITTEN_OUT = LAST_WORDS.ao.flatMap((occlusion) => LAST_WORDS.roughness.flatMap((roughness) => [...LAST_WORDS.metallic, "metal"].map((metallic) => `${occlusion} ${roughness} ${metallic}`)));
+/** As glTF files name it, and only run together: `Paint_Metallic_Roughness` is the roughness of a metallic paint. */
+const RUN_TOGETHER = ["metallicroughness", "metalnessroughness"];
+const apartAndTogether = (map: TextureMap, endings: readonly string[]) => endings.flatMap((words) => [[words, map], [words.replaceAll(" ", ""), map]] as const);
+const MAP_OF_LAST_WORDS: ReadonlyMap<string, TextureMap> = new Map([
+  ...(Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => apartAndTogether(map, LAST_WORDS[map])), ...apartAndTogether("orm", WRITTEN_OUT), ...apartAndTogether("rm", RUN_TOGETHER),
+]);
 const MOST_LAST_WORDS = Math.max(...[...MAP_OF_LAST_WORDS.keys()].map((words) => words.split(" ").length));
 const NORMAL_WORDS: ReadonlySet<string> = new Set(["normal", "normals", "normalmap"]);
 
