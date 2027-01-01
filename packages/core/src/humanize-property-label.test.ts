@@ -122,3 +122,7 @@ describe("formatMemberName", () => {
     expect(formatMemberName("buildConstructor")).toBe("Build Constructor");
   });
 });
+
+it.each([["hohé2d", "Hohé 2D"], ["высота2d", "Высота 2D"], ["näheW3d", "Nähe W 3D"], ["view2d", "View 2D"]])("splits 2D and 3D off a word of any alphabet: %s reads %s", (typed, shown) => {
+  expect([humanizePropertyLabel(typed), formatMemberName(typed)]).toEqual([shown, shown]);
+});
