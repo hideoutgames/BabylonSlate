@@ -135,6 +135,8 @@ export function isEditorStaticMesh(mesh: AbstractMesh, statics: ReadonlySet<stri
 export class ReflectionProbes {
   private readonly scene: Scene;
   private readonly probes = new Map<string, Probe[]>();
+  /** The frame about to be drawn is grouped (`group`). */
+  private grouped = false;
   /** Those that are published and shown, which every draw and every moving shape asks (`republish`). */
   private lit: Probe[] = [];
   private isStatic: (mesh: AbstractMesh) => boolean = () => false;
@@ -426,10 +428,22 @@ export class ReflectionProbes {
     markSceneReadinessDirty(this.scene, "reflectionProbes");
   }
 
-  private update(): void {
+  /**
+   * Places the probes and moves the batched shapes to their groups (`groupMembers`). A view does it before it asks
+   * whether its frame is ready: changed inside the draw, what the batches draw with would leave that frame unshown.
+   */
+  group(): void {
     if (this.disposed || this.capturing) return;
     for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
     this.groupMembers();
+    this.grouped = true;
+  }
+
+  private update(): void {
+    if (this.disposed || this.capturing) return;
+    // A render outside a view's frame has grouped nothing yet; what moved since a view's own did waits for the next.
+    if (!this.grouped) this.group();
+    this.grouped = false;
     if (!this.probes.size) return;
     if (this.dirtyAt < 0) return;
     const now = performance.now();

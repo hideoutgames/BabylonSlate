@@ -4,17 +4,21 @@ import { limitManagedRenderBytes, managedRenderReservations } from "./managed-re
 import { MaterialLibrary } from "./material-library";
 import { sceneRenderTargetShortfalls } from "./render-target-shortfall";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Scene } from "@babylonjs/core/scene";
+import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -24,9 +28,11 @@ import { makingSelectionVariants } from "./selection-variants";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
 import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "@haptic/assets";
-import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings, REFLECTION_PROBE_CLASS_ID, reflectionProbeBindings } from "@haptic/core";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 import { sceneShadowController } from "./shadow-controller";
+import { sceneInstancePool } from "./instance-pool";
+import { sceneReflectionProbes } from "./reflection-probes";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { allowSceneScreenShadows, sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
@@ -1048,6 +1054,41 @@ it("keeps strict readiness cached across in-place light value edits, and re-prob
   point.setEnabled(false);
   renderer.render();
   expect(renderer.strictReadinessChecks).toBeGreaterThan(checks);
+  renderer.dispose();
+});
+
+it("shows the frame in which batched shapes change the Reflection Probe they reflect", async () => {
+  const { scene, engine, renderer } = host();
+  const material = new PBRMaterial("surface", scene), pool = sceneInstancePool(scene);
+  const shape = pool.join({ geometry: { key: "primitive:box", build: (owner, name) => MeshBuilder.CreateBox(name, { size: 1 }, owner) },
+    material, receiveShadows: true, renderingGroupId: 0 }, "shape");
+  await renderer.prepare();
+  expect(renderer.render(false).rendered).toBe(true);
+  const root = new TransformNode("probe actor", scene), probes = sceneReflectionProbes(scene);
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [10, 10, 10], resolution: 64 } }]));
+  // Capturing needs a GPU: what its publishing sets.
+  const internals = probes as unknown as { probes: Map<string, Array<{ published: boolean; failed: boolean }>>; republish(): void };
+  const view = new CubeTexture("", engine);
+  view._texture = Object.assign(engine.createTexture("cube", false, false, null), { isCube: true, _sphericalPolynomial: new SphericalPolynomial() });
+  view.boundingBoxSize = Vector3.One();
+  const target = { capture: null, filtered: { release: () => {} }, view, sceneUbos: [] };
+  Object.assign(internals.probes.get("actor")![0]!, { published: true, failed: true, target });
+  internals.republish();
+  const shared = shape.sourceMesh, groups: boolean[] = [];
+  for (const x of [0, 0, 50, 50, 0, 0]) {
+    shape.position.x = x;
+    shape.computeWorldMatrix(true);
+    expect(renderer.render(false).rendered).toBe(true);
+    groups.push(shape.sourceMesh !== shared);
+  }
+  expect(groups).toEqual([true, true, false, false, true, true]);
+  // The probe's own move, as on a vehicle.
+  for (const x of [50, 0]) {
+    root.position.x = x;
+    root.computeWorldMatrix(true);
+    expect(renderer.render(false).rendered).toBe(true);
+    expect(shape.sourceMesh !== shared).toBe(x === 0);
+  }
   renderer.dispose();
 });
 
