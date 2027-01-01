@@ -218,4 +218,34 @@ Branch `agent/persistent-state-p1-s15ah`, head `51fcd43ffe`, one commit. **Its b
 
 No fault found. Both fail when Change Scene no longer ends the pause.
 
+# 7. The Begin Play order: the points of the review
+
+**State: done, ready for the batch.** Branch `agent/begin-play-order-s15y`, head `7877b83600`: two commits above `ee68c376af`, and a merge of `main` at `f74ba1c960`, which had no conflict.
+
+1. **B1 and B2.** What an actor has waiting now runs first, then its components, then its own Begin Play. That is Event On Scene Actor Spawned and the sounds and effects that play on start, and only those: any other event that waits for the actor keeps its place after Begin Play. My first version moved such an event too, and the test of the Actor Switcher found that.
+   - Tested at the start, after Change Scene, in a level that streams in and for a spawned actor.
+   - **A spawned actor changes more than you asked.** Its sounds that play on start began after its Begin Play before this branch already. They now begin before it there too, so that the order is one everywhere.
+2. **A component that destroys its actor** ends it: the other components and the actor do not begin play. As the actor never began, it does not run Event On Actor Destroyed.
+3. **The page** now says that a component reads its actor's variables at their defaults, or at what the scene or the spawn gives them, and that the actor does not wait for a Delay in its component's Begin Play.
+
+Each of the three new tests failed first.
+
+| Check at `7877b83600` | Result |
+| --- | --- |
+| Tests of every changed file | 7 files, 124 passed |
+| All tests of the runtime | 286 files, 4,332 passed, 32 skipped |
+| Other packages, or the parts of them that concern games | 383 files, 6,104 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 161 files, 2,578 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: the order in all four hosts, sound, Layer Components | 5 of 5. The order test passed 5 of 5 runs in a row |
+| Types, eslint, public hygiene, import cycles | Clean |
+
+Not run: the documentation site build for the changed page, and the browser tests outside these three files.
+
+# 8. Part 2 of the start audit, as a clean branch
+
+**State: done and can be reviewed.** Branch `agent/hosts-parity-clean-s15aj`, head `f1c8c97258`, from `main` at `f74ba1c960`. Six browser test files and the three corrected pages, nothing else. `e2e/four-hosts.ts` is the one in `main`, unchanged.
+
+The nine tests passed in 5 of 5 runs in a row. Docs and the required tests: 12 files, 83 passed. Tooling 316 of 316. Editor types, eslint and public hygiene are clean. Not run: the unit tests of the packages, as no source file changed.
+
 Skills used: writing-tests, wait-efficiently.
