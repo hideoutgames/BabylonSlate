@@ -35,7 +35,8 @@ import {
   gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
 } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
-import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneWaterSamplesCopy, WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneHasColorMaterials } from "./material-scene-color";
 import { LateSurfaces, sceneHasDepthMaterials } from "./material-scene-depth";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
 import { MultisamplePresentTask, presentsMultisampleByBlit } from "./multisample-present";
@@ -2145,7 +2146,7 @@ export class ForwardSceneFrameGraph {
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
             late: this.late,
-          }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
+          }, (bytes, free) => shortfalls.push({ features: [...sceneWaterSamplesCopy(scene) ? ["waterSceneCopy"] as const : [], ...sceneHasColorMaterials(scene) ? ["sceneColor"] as const : []], bytes, free }));
         }
         if ((decalDemand || this.late) && !this.water) {
           // No water to split for, or its copy was refused: the decals and late Materials split the objects by themselves.

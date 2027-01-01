@@ -1,0 +1,63 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { runSceneColorProof, SceneColorOptions } from "../apps/editor/src/testing/scene-color-proof";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+
+test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+
+type Picture = Awaited<ReturnType<typeof runSceneColorProof>>;
+async function draw(page: Page, options: SceneColorOptions): Promise<Picture> {
+  if (!page.url().includes("sceneColorProof")) {
+    await page.goto("/?test=1&sceneColorProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __sceneColorProof?: unknown }).__sceneColorProof === "function");
+  }
+  const picture = await page.evaluate((wanted) => (window as unknown as { __sceneColorProof: typeof runSceneColorProof }).__sceneColorProof(wanted), options);
+  expect(picture.glError).toBe(0);
+  return picture;
+}
+/** How many pixels of `a` and `b` are more than `by` apart, `b` read `shift` pixels to the right, over the columns where both have one. */
+function apart(a: Picture, b: Picture, { by = 2, shift = 0, columns = [0, 1] as [number, number] } = {}): number {
+  let count = 0;
+  for (let row = 0; row < a.height; row += 1) for (let column = Math.floor(columns[0] * a.width); column < columns[1] * a.width - shift; column += 1) {
+    const at = (row * a.width + column) * 4, other = at + shift * 4;
+    if ([0, 1, 2].some((channel) => Math.abs(a.pixels[at + channel]! - b.pixels[other + channel]!) > by)) count += 1;
+  }
+  return count;
+}
+
+for (const quality of ["low", "medium", "ultra"] as const) {
+  test(`a pane that shows Scene Color is as if it were not there, at ${quality}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    for (const look of [{}, { linear: true }, { fog: true }, { linear: true, fog: true }]) {
+      const open = await draw(page, { quality, ...look }), pane = await draw(page, { quality, ...look, pane: "clear" });
+      // No copy for a scene without the node, and one a frame, at the view's own size, for one with it.
+      expect(open.copy).toBeNull();
+      expect(pane.copy).toMatchObject({ scale: 1, visibleFrames: pane.copy!.frames, copies: pane.copy!.frames });
+      // A multisampled silhouette's color is mixed once before the copy and once as the pane is drawn: a step at most.
+      expect(apart(pane, open, { by: 4 }), JSON.stringify(look)).toBe(0);
+    }
+  });
+}
+
+test("Scene Color at a UV reads there", async ({ page }) => {
+  test.setTimeout(120_000);
+  const open = await draw(page, { quality: "medium" }), shifted = await draw(page, { quality: "medium", pane: "shifted" });
+  expect(apart(shifted, open, { by: 4, shift: open.width / 10 })).toBe(0);
+  expect(apart(shifted, open, { by: 4 })).toBeGreaterThan(1000);
+});
+
+test("Scene Color holds what is solid: a see-through sheet behind the pane is not in it", async ({ page }) => {
+  test.setTimeout(120_000);
+  const open = await draw(page, { quality: "medium" }), sheet = await draw(page, { quality: "medium", sheet: true });
+  expect(apart(sheet, open, { by: 20 })).toBeGreaterThan(1000);
+  expect(apart(await draw(page, { quality: "medium", sheet: true, pane: "clear" }), open, { by: 4 })).toBe(0);
+});
+
+test("water at Low stays the water of Low beside a pane that has the scene copied", async ({ page }) => {
+  test.setTimeout(120_000);
+  const open = await draw(page, { quality: "low", water: true }), pane = await draw(page, { quality: "low", water: true, pane: "clear", narrow: true });
+  expect(open.copy).toBeNull();
+  expect(pane.copy).toMatchObject({ scale: 1 });
+  const right: [number, number] = [0.55, 1];
+  expect(apart(open, await draw(page, { quality: "low" }), { by: 10, columns: right })).toBeGreaterThan(1000);
+  expect(apart(pane, open, { columns: right })).toBe(0);
+});

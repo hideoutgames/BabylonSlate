@@ -91,6 +91,14 @@ Such a Material works with every **Blend Mode**. An **Opaque** or **Masked** one
 
 While such a Material is in view, the scene's depth is kept for it to read, which costs a little on every quality level. A scene without one pays nothing. Not available in **Landscape** Materials: the ground is what the others read.
 
+## Materials that show the scene behind them
+
+A see-through Surface Material can read the picture behind it and show it changed: bent as through glass, tinted, or blurred by a few reads side by side. [Scene Color](../scripting/material/scene-color.md) gives the picture, and its page says how to set up glass.
+
+The **Blend Mode** must be **Translucent**, **Additive** or **Multiply**. The surface then draws after the solid scene, whose picture it reads. Other see-through surfaces, particles and water are not in that picture.
+
+While such a Material is in view, the view copies its picture once a frame, at full size. That takes one pass over the screen and 8 bytes of memory for each pixel, about 16 MB at 1920 by 1080, on every quality level. [Water](water.md) in the same view reads the same copy where its quality level refracts. A scene without such a Material pays nothing.
+
 ## Custom GLSL
 
 The [Custom GLSL](../scripting/material/custom-glsl.md) node runs your own GLSL function body. Define typed inputs and outputs in the Inspector, return the first output and assign any extra outputs by name. Texture inputs arrive as samplers you can read with `texture2D`.

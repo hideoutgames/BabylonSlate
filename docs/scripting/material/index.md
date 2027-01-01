@@ -37,7 +37,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Particle Speed](particle-speed.md) | Returns how fast the particle being drawn is moving, in world units (centimetres) per second. |
 | [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
 | [Reflection Vector](reflection-vector.md) | Returns the direction the camera sees mirrored in the surface. |
-| [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |
+| [Scene Color](scene-color.md) | Returns the color of the rendered scene behind a see-through surface, or at a position on the screen. |
 | [Scene Depth](scene-depth.md) | Returns how deep into the view the rendered scene is: behind a surface, or at a position on the screen. |
 | [Scene Normal](scene-normal.md) | Returns the world-space normal of the scene geometry at a position on the screen. |
 | [Screen Size](screen-size.md) | Returns the width and height of the screen in pixels. |

@@ -1,6 +1,7 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
+import { SurfaceSceneColorBlock } from "./scene-color-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
@@ -113,6 +114,8 @@ export interface BlockRealization {
  */
 export interface MaterialPlumbing {
   logicalSceneBuffers?: boolean;
+  /** The scene's fog takes the finished surface toward the fog's color, and not toward white as a Multiply one. */
+  fogsTowardFog?: boolean;
   particlePreview?: boolean;
   localNormal?: NodeMaterialConnectionPoint;
   localTangent?: NodeMaterialConnectionPoint;
@@ -1173,7 +1176,14 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     uv.output.connectTo(top.input);
     return { blocks: [pixel, size, uv, ...top.blocks], inputs: {}, outputs: { uv: top.output } };
   },
-  "input.sceneColor": ({ name }) => {
+  "input.sceneColor": ({ name, operation, plumbing }) => {
+    if (plumbing.worldPosition) {
+      const block = new SurfaceSceneColorBlock(name, plumbing.fogsTowardFog === true);
+      plumbing.worldPosition.connectTo(block.worldPosition);
+      plumbing.view?.connectTo(block.view);
+      // Unconnected, it reads behind this pixel, never at the mesh UV the compiler gives a blank UV input.
+      return { blocks: [block], inputs: operation.inputs.uv ? { uv: block.uv } : {}, outputs: { color: block.rgba, rgb: block.rgb, a: block.a } };
+    }
     const block = new CurrentScreenBlock(name);
     return sceneBufferSample(name, block, { color: block.rgba, rgb: block.rgb, a: block.a });
   },

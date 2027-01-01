@@ -117,6 +117,7 @@ import { drawnMaterialVariants } from "./drawn-variants";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { noteAdoptedProgram, noteMaterialBuild, noteSameShaderRebuild } from "./material-program-census";
 import { isLayerDepthVisual } from "./layer-depth-visuals";
+import { markSceneColorMaterial } from "./material-scene-color";
 import { markSceneDepthMaterial } from "./material-scene-depth";
 
 /** Custom GLSL's hidden probe effect, from when the effect exists to its compile. */
@@ -466,6 +467,7 @@ export function compileMaterialPlan(
     if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
     // Drawn late by the views of its Scene, with their depth to read. A Scene Layer's has none.
     if (!auxiliary && !options.overlay && plan.domain === "surface" && plan.bufferRequirements.sceneDepth) markSceneDepthMaterial(material);
+    if (!auxiliary && !options.overlay && plan.domain === "surface" && plan.bufferRequirements.sceneColor) markSceneColorMaterial(material);
   };
   describe(material);
   // CEL and Screen-Space Shadows are HapticLightingBlock's scene-level defines, set from the Scene's settings.
@@ -507,7 +509,7 @@ export function compileMaterialPlan(
   const diagnostics: MaterialDiagnostic[] = [];
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
-    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers };
+    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers, fogsTowardFog: plan.blendMode !== "multiply" };
   if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.objectPivot", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;

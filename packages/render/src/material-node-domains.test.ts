@@ -7,6 +7,7 @@ import {
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
   lowerMaterialDocument,
+  materialNodeNeedsSeeThrough,
   materialPaletteNodes,
   newCustomGlslProperties,
   type MaterialDocument,
@@ -57,8 +58,9 @@ function place(graph: Graph, definition: Definition, added: Record<string, unkno
   wire(graph, "image", "out", "probe", texture.id);
 }
 
-function empty(domain: MaterialDomain): MaterialDocument {
+function empty(domain: MaterialDomain, definition: Definition): MaterialDocument {
   const doc = createDefaultMaterialDocument("Node", domain);
+  if (domain === "surface" && materialNodeNeedsSeeThrough(definition.type)) doc.blendMode = "translucent";
   doc.nodes = doc.nodes.filter((entry) => entry.type.startsWith("output."));
   doc.edges = [];
   return doc;
@@ -120,7 +122,7 @@ describe("every Material node", () => {
     const definitions = offered(domain);
     expect(definitions.length).toBeGreaterThan(90);
     expect(await failures(definitions, async (definition) => {
-      const doc = empty(domain);
+      const doc = empty(domain, definition);
       place(doc, definition, materialPaletteNodes(domain).find(({ id }) => id === definition.type)!.defaultData);
       read(doc, domain, outputs(definition).map(({ id, type }) => ({ node: "probe", pin: id, type })));
       await shader(doc);
@@ -137,11 +139,11 @@ describe("every Material node", () => {
       const domain = domainOf.get(definition.type)!;
       const pins = outputs(definition).filter(({ type }) => type !== "texture");
       if (!pins.length) return null;
-      const direct = empty(domain);
+      const direct = empty(domain, definition);
       place(direct, definition);
       read(direct, domain, pins.map(({ id, type }) => ({ node: "probe", pin: id, type })));
 
-      const rerouted = empty(domain);
+      const rerouted = empty(domain, definition);
       place(rerouted, definition);
       for (const { id } of pins) {
         node(rerouted, `declare_${id}`, "reroute.declaration", { name: `Named ${id}` });
@@ -157,7 +159,7 @@ describe("every Material node", () => {
       place(body, definition);
       node(body, "result", "function.output");
       for (const { id } of pins) wire(body, "probe", id, "result", id);
-      const called = empty(domain);
+      const called = empty(domain, definition);
       node(called, "call", "function.call", { functionGuid: "body" });
       read(called, domain, pins.map(({ id, type }) => ({ node: "call", pin: id, type })));
 
@@ -182,7 +184,7 @@ describe("every Material node", () => {
     expect(await failures(offered(domain), async (definition) => {
       const pin = outputs(definition).find(({ type }) => type !== "texture");
       if (!pin) return null;
-      const alone = empty(domain);
+      const alone = empty(domain, definition);
       place(alone, definition);
       read(alone, domain, [{ node: "probe", pin: pin.id, type: pin.type }]);
       const shared = structuredClone(alone);

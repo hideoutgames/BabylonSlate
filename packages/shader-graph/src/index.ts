@@ -1,6 +1,7 @@
 export {
   MATERIAL_CATALOG,
   materialNodeDefinition,
+  materialNodeNeedsSeeThrough,
   materialNodeTakesTextureAsset,
   type MaterialCapability,
   parseMaterialDomain,

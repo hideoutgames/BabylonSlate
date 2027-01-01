@@ -719,10 +719,14 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     outputs: [{ id: "uv", name: "UV", type: VEC2 }],
   },
   {
+    // In a Surface Material: the solid scene behind it, which its view copies for it (`material-scene-color.ts`). It needs
+    // a Blend Mode that draws after that (`material.sceneColorBlend`); a Landscape has none.
     type: "input.sceneColor",
     title: "Scene Color",
     category: "Input",
-    domains: ["postProcess"],
+    searchAliases: ["behind", "background", "glass", "refraction", "screen texture", "grab pass", "heat haze"],
+    domains: ["surface", "postProcess"],
+    notInLandscape: true,
     stages: ["fragment"],
     cost: 2,
     samples: 1,
@@ -2055,6 +2059,11 @@ const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", 
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);
+}
+
+/** Whether a node shows what lies behind the surface: an Opaque or Masked one is itself part of that (`material.sceneColorBlend`). */
+export function materialNodeNeedsSeeThrough(type: string): boolean {
+  return type === "input.sceneColor";
 }
 
 /**

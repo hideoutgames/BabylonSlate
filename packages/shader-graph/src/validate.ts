@@ -1,6 +1,7 @@
 import { findGraphCycle, findPin, humanizePropertyLabel, materialDomainLabel, type GlobalParameterCatalog } from "@haptic/core";
 import {
   materialNodeDefinition,
+  materialNodeNeedsSeeThrough,
   materialNodeTakesTextureAsset,
   nodeIsLegalInDomain,
   nodeIsLegalInStage,
@@ -590,6 +591,15 @@ export function checkMaterialDocument(
     );
   }
 
+  if (doc.domain === "surface" && (doc.blendMode === "opaque" || doc.blendMode === "masked")) {
+    for (const nodeId of sceneColorReaders(doc, context.functions ?? {})) diagnostics.push({
+      code: "material.sceneColorBlend",
+      message: `"${materialNodeDefinition("input.sceneColor")!.title}" reads what lies behind the surface, so the Material must be see-through. Set its Blend Mode to Translucent, Additive or Multiply.`,
+      severity: "error",
+      nodeId,
+    });
+  }
+
   if (doc.domain === "postProcess" && context.warnPostProcessCost) {
     diagnostics.push({
       code: "material.postProcessCost",
@@ -600,6 +610,24 @@ export function checkMaterialDocument(
   }
 
   return { diagnostics, resolver, functionResolvers };
+}
+
+/** The nodes of `doc` that read the scene's color: Scene Color, and calls of functions that hold one. Each function is read once. */
+function sceneColorReaders(doc: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): string[] {
+  const known = new Map<string, boolean>();
+  const reads = (node: MaterialGraphNode): boolean => {
+    if (materialNodeNeedsSeeThrough(node.type)) return true;
+    const guid = node.type === "function.call" ? node.properties.functionGuid : undefined;
+    if (typeof guid !== "string") return false;
+    const seen = known.get(guid);
+    if (seen !== undefined) return seen;
+    // A function that calls itself is an error of its own.
+    known.set(guid, false);
+    const found = functions[guid]?.nodes.some(reads) === true;
+    known.set(guid, found);
+    return found;
+  };
+  return doc.nodes.filter(reads).map(({ id }) => id);
 }
 
 /**

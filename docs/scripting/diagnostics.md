@@ -347,6 +347,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.parameter.duplicateName` | Two parameters share a name. Rename one of them. |
 | `material.staticSwitch.value` | A Static Switch is given a value that can change, but it chooses while the Material compiles. Type a number or connect a Float, or use **Select** instead. |
 | `material.reroute.missingName` | A Named Reroute has no name. Name it. |
+| `material.sceneColorBlend` | **Scene Color** is in an Opaque or Masked Surface Material, which nothing shows through. Set the **Blend Mode** to Translucent, Additive or Multiply. |
 | `material.reroute.duplicateName` | Two Named Reroutes share a name. Rename one of them. |
 | `material.reroute.missingDeclaration` | A node reads a Named Reroute that is gone. Choose another one, or delete the node. |
 | `material.reroute.selfUse` | A Named Reroute uses itself. Remove the wire that leads back to it. |
