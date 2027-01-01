@@ -2642,12 +2642,12 @@ export class ForwardSceneFrameGraph {
     const scope = this.probeScope();
     this.scopedProbePassed = false;
     if (!scope) return round();
-    if (this.measureWork) this.scopedProbes += 1;
     if (scope.size === 0 && this.asksNothing()) {
       this.probeSwapped = false;
       this.scopedProbePassed = true;
       return true;
     }
+    if (this.measureWork) this.scopedProbes += 1;
     if (!withReadinessProbeScope(scope, round)) return false;
     // A mark for any mesh made by the probe itself is not covered by it: the next probe asks them all.
     if (this.unscopedMark) {

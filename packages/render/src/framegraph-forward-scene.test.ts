@@ -1376,7 +1376,7 @@ it("asks only the meshes a change named in a steady frame, and every mesh otherw
     expect(steadyProbe()).toBe(true);
     expect(askedKept).not.toHaveBeenCalled();
     expect(askedSpawned).not.toHaveBeenCalled();
-    expect(scoped()).toBe(settled + 1);
+    expect(scoped()).toBe(settled);
 
     // Another Material on one mesh asks that mesh alone, before it draws with it.
     const swapped = new StandardMaterial("swapped", scene);
@@ -1418,7 +1418,7 @@ it("walks no pass in a steady frame for a particle effect that began or ended it
     expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
     expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
     const steadyProbe = () => probeVariantSwaps(true, () => graph.sceneStrictlyReady(camera));
-    const walks = graph.strictReadinessChecks;
+    const walks = graph.strictReadinessChecks, scoped = graph.diagnostics().scopedReadinessProbes;
     // An effect that prepares: a steady frame passes over its own check, and draws.
     const preparing = toleratedInSteadyFrames({ isReady: () => false });
     scene.addIsReadyCheck(preparing);
@@ -1429,6 +1429,8 @@ it("walks no pass in a steady frame for a particle effect that began or ended it
     graph.markReadinessDirty("particlePrepared", []);
     expect(steadyProbe()).toBe(true);
     expect(graph.strictReadinessChecks).toBe(walks);
+    // Nor is one counted: reports print the scoped probes as a part of the strict ones.
+    expect(graph.diagnostics().scopedReadinessProbes).toBe(scoped);
     // Anyone else's check still holds the frame until it is ready.
     let ready = false;
     const other = { isReady: () => ready };
