@@ -517,6 +517,8 @@ describe("EditorUtilityRuntime", () => {
       expect(document.getElementById(button()!.getAttribute("aria-describedby")!)!.textContent).toContain("What they keep in memory is lost.");
       fireEvent.focus(button()!);
       await settle(1000);
+      // Under the label, not beside it.
+      expect(document.querySelector("[data-slot=tooltip-content]")!.className).toContain("flex-col");
       expect(document.querySelector("[data-slot=tooltip-content]")!.textContent).toContain("What they keep in memory is lost.");
     });
 
