@@ -282,7 +282,8 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
     // nor steps. Three by three cover a box of up to ${SHADOW_NINE_BOX_TEXELS} texels and are stretched apart over one of up to ${SHADOW_BOX_TEXELS}; four by four
     // cover that, and are stretched over a wider one. Every other tap comes first, as on a chessboard: where those agree, as
     // nearly everywhere but at a shadow's edge, the rest are taken to agree too. Of the sixteen, two of the four corner taps
-    // are among the rest, so an edge that enters the box there can show only once it reaches one of the eight.
+    // are among the rest, so an edge that enters the box there can show only once it reaches one of the eight. Of the nine,
+    // the four side taps are, so a thin shadow that runs diagonally between a corner and the middle can slip past the five.
     bool nine = box <= ${SHADOW_BOX_TEXELS.toFixed(1)};
     float stretch = max(box / (nine ? ${SHADOW_NINE_BOX_TEXELS.toFixed(1)} : ${SHADOW_BOX_TEXELS.toFixed(1)}), 1.0);
     float halfBox = box / stretch * 0.5;
