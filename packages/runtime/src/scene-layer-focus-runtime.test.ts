@@ -57,6 +57,8 @@ describe("SceneLayer focus runtime integration", () => {
       runtime.applySceneLayerFocusNavigate(false); runtime.tick();
       expect(told.splice(0)).toEqual([false]);
       runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:resume`, componentId: "button", event: "onPressStart" });
+      // At once, so that a Tab before the next tick steps on from there.
+      expect(told).toEqual([true]);
       runtime.tick(); runtime.tick();
       expect(told).toEqual([true]);
       runtime.getWorld().findActor(`${live.guid}:resume`)!.components[0]!.setVariable("enabled", false);
