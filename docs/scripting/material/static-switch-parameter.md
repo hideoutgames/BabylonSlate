@@ -32,7 +32,7 @@ Make one material for a whole set of props, with a switch named Moss that leads 
 
 ## Notes
 
-- The choice is made while the material compiles. The nodes behind the input it does not take are not in the shader, and their textures are never sent to the graphics card.
+- The choice is made while the material compiles. The nodes behind the input it does not take are not in the shader, and their textures are never sent to the graphics card. A packaged game still contains those textures, also when no instance turns the switch.
 - An instance that turns a switch compiles a shader of its own, in the background while the old one keeps drawing. Every instance that makes the same choices shares it.
 - **Keep the number of switches low.** Each one doubles the shaders a material can need: 3 switches make up to 8, 10 make up to 1,024. Only the combinations your instances use are compiled, but each of those adds to the loading time of a scene that shows it.
 - Only a Material Instance sets it. A Node Graph cannot change it while the game runs. To switch then, give the mesh another instance with [Set Material Instance](../class/set-material-instance.md), or use a [**Float Parameter**](float-parameter.md) and [**Select**](select.md).

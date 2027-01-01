@@ -30,7 +30,7 @@ Wire the full look into **Default** and a version with fewer textures into **Low
 
 - It follows the **Textures** group of [Scalability](../../graphics/index.md#scalability). When that group is **Custom**, it follows the level the group was last set to. On a [Scene Layer](../../scenes/scene-layers.md), which always draws at full quality, it takes **Ultra**.
 - A level with neither a wire nor a value of its own takes **Default**.
-- The choice is made while the material compiles. The nodes behind the other inputs are not in the shader, and their textures are never sent to the graphics card.
+- The choice is made while the material compiles. The nodes behind the other inputs are not in the shader, and their textures are never sent to the graphics card. A packaged game contains the textures of all levels, since each device can choose its own.
 - When the quality changes while the game runs, each material compiles again in the background. Until it is ready everything keeps drawing as it did, so nothing flickers or disappears. Values your Node Graphs set on it stay.
 - A Post-Process material that reads **Scene Depth** or **Scene Normal** at one level and not at the other is the exception: the picture stands still for a moment while the view is set up anew. Read it at both levels to avoid that.
 - The Material preview and the Scene Viewport show the level of this device. Choose another one in **Engine Settings > Scalability** to see the others.
