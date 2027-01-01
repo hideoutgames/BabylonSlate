@@ -308,11 +308,12 @@ export function textureSamplerOf(engine: AbstractEngine, guid: string): TextureS
 export interface TexturePixelSize { readonly width: number; readonly height: number }
 
 /**
- * The size each Texture asset has in a game, for an Engine that loads smaller ones (Editor Texture LOD), or an empty map:
+ * The size each Texture asset has in a game, for an Engine that can load smaller ones (the editor's), or an empty map:
  * Texture Size then gives a Material the game's (`gameTextureSize`). Every draw binds again after a change.
  */
 export function setTextureSizes(engine: AbstractEngine, sizes: ReadonlyMap<string, TexturePixelSize>): void {
-  if (!sizes.size && !engines.get(engine)?.sizes.size) return;
+  const known = engines.get(engine)?.sizes;
+  if ((known?.size ?? 0) === sizes.size && [...sizes].every(([guid, { width, height }]) => known!.get(guid)?.width === width && known!.get(guid)?.height === height)) return;
   const state = stateFor(engine);
   state.sizes = new Map(sizes);
   queueRebind(engine, state);

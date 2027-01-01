@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
@@ -100,6 +100,13 @@ describe("Texture Size", () => {
     const material = await sized(textures, scene).acquire(document());
     setTextureSizes(engine, new Map([["small", { width: 64, height: 32 }]]));
     expect(sent(material)).toEqual([[64, 32, 1 / 64, 1 / 32]]);
+    // Every draw binds again for it, and for the same sizes once more none does.
+    const rebound = vi.spyOn(scene, "resetCachedMaterial"), frame = () => engine.onBeginFrameObservable.notifyObservers(engine);
+    frame();
+    expect(rebound).toHaveBeenCalledTimes(1);
+    setTextureSizes(engine, new Map([["small", { width: 64, height: 32 }]]));
+    frame();
+    expect(rebound).toHaveBeenCalledTimes(1);
     setTextureSizes(engine, new Map());
     expect(sent(material)).toEqual([[4, 2, 1 / 4, 1 / 2]]);
   });

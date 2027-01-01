@@ -80,13 +80,19 @@ it("lets the project card go when the Engine cannot start, so its error can be a
   expect(screen.getByTestId("project-rendering-dialog").textContent).toContain("Rendering Update Failed");
 });
 
-it.each([[true, { wall: { width: 64, height: 32 } }], [false, {}]])("gives the Engine the sizes Textures have in the game while Editor Texture LOD loads smaller ones (%s)", async (enabled, sizes) => {
-  const list = vi.spyOn(host.registry, "list").mockReturnValue([{ header: { guid: "wall", type: "Texture", payload: { width: 128, height: 64, downsample: 2 }, chunks: [] } }]);
+it.each([true, false])("gives the Engine the sizes Textures have in the game, whatever the editor loads of them (Editor Texture LOD %s)", async (enabled) => {
+  const pixels = { id: "pixels", kind: "pixels", sha256: "p" };
+  const wall = (guid: string, payload: object, chunks: object[] = [pixels]) => ({ header: { guid, type: "Texture", payload: { width: 128, height: 64, downsample: 2, ...payload }, chunks } });
+  const list = vi.spyOn(host.registry, "list").mockReturnValue([
+    wall("wall", { ktx2ChunkId: "ktx2:1", ktx2Sha256: "a", ktx2Width: 64, ktx2Height: 32 }, [pixels, { id: "ktx2:1", sha256: "a" }]),
+    // The editor loads its image reduced, and a game ships it whole.
+    wall("not encoded", {}),
+  ]);
   host.settings.settings.editorTextureLodEnabled = enabled;
   try {
     const engine = await openProject();
     await engine.finish();
-    expect(Object.fromEntries(host.setTextureSizes.mock.lastCall![1] as Map<string, unknown>)).toEqual(sizes);
+    expect(Object.fromEntries(host.setTextureSizes.mock.lastCall![1] as Map<string, unknown>)).toEqual({ wall: { width: 64, height: 32 }, "not encoded": { width: 128, height: 64 } });
   } finally {
     list.mockRestore();
     host.settings.settings.editorTextureLodEnabled = false;

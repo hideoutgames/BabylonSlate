@@ -672,12 +672,12 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     const engine = engineRef.current;
     if (engine) setTextureSamplers(engine, textureSamplers(assetRegistry?.list() ?? []));
   }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
-  // Texture Size gives a Texture's size in the game, also where Editor Texture LOD loads a smaller one.
-  const { editorTextureLodEnabled } = appSettings;
+  // Texture Size gives a Texture's size in the game, also where the editor loads a smaller one (Editor Texture LOD, or a
+  // Downsample that no encode has applied yet).
   useEffect(() => {
     const engine = engineRef.current;
-    if (engine) setTextureSizes(engine, editorTextureLodEnabled ? shippedTextureSizes(assetRegistry?.list() ?? []) : new Map());
-  }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration, editorTextureLodEnabled]);
+    if (engine) setTextureSizes(engine, shippedTextureSizes(assetRegistry?.list() ?? []));
+  }, [engineRef, assetRegistry, registryEpoch, sharedEngineGeneration]);
   // A lost context means memory pressure: Play releases the editor's views on that Engine from then on.
   useEffect(() => {
     const engine = engineRef.current;

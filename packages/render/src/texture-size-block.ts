@@ -11,7 +11,7 @@ import { gameTextureSize } from "./nearest-textures";
 
 /**
  * Texture Size: the width and height of the texture its source draws, and one over each. A uniform, not GLSL's
- * `textureSize`: that is the size of the upload, which Editor Texture LOD makes smaller in the editor than in the game.
+ * `textureSize`: that is the size of the upload, which the editor can make smaller than the game's (Editor Texture LOD).
  */
 export class TextureSizeBlock extends NodeMaterialBlock {
   private uniformName = "";
