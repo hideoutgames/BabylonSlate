@@ -553,7 +553,7 @@ it("says, while something is unsaved, that the package holds the saved project, 
     unsavedAssets: [{ path: "assets/Door.class.hasset", label: "Door" }],
   };
   await renderDialog();
-  expect(notice()).toContain("Packaging uses the saved project, not unsaved edits in open tabs.");
+  expect(notice()).toContain("Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved. Save All to include them.");
   expect(notice()).toContain("MainMenu, Door");
   expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
   cleanup();

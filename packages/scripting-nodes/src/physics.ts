@@ -521,10 +521,12 @@ export const physicsNodes: NodeDefinition[] = [
       selfActorPin("target"),
       pin("translation", "translation", "in", VEC3),
       pin("offset", "offset", "in", FLOAT, "data", true),
+      // None is an answer here: the actor's only capsule Collider.
+      pin("collider", "Collider", "in", objectRef("ColliderComponent"), "data", true),
     ],
     codegen: (ctx) => {
       ctx.emit(
-        `ctx.moveCharacter(${ctx.input("target")}, ${ctx.input("translation")}, ${ctx.input("offset")});`,
+        `ctx.moveCharacter(${ctx.input("target")}, ${ctx.input("translation")}, ${ctx.input("offset")}${ctx.isWired("collider") ? `, ${ctx.input("collider")}` : ""});`,
       );
     },
   },

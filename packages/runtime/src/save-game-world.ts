@@ -170,11 +170,13 @@ export class SaveGameWorld {
   private readonly omissions = new Map<string, string>();
   private readonly reportedOmissions = new Set<string>();
   /** The world as Play left it, once `keepFinalState` ran: what a capture answers with, and the actors a field may name. */
-  private final: { capture(): SaveGameValue; actorIds: ReadonlySet<string> } | null = null;
+  private final: { capture(): SaveGameValue; actors: ReadonlyMap<string, string | null> } | null = null;
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
   persistentId(actor: Actor): string {
+    // Add Component may have made it one that saves hold since it came; a deferred spawn is not in the World yet.
+    if (this.host.isSpawned(actor) && this.host.world.findActor(actor.guid) === actor) this.track(actor, true);
     if (!this.nameable(actor)) throw new SaveGameError("incompatible", this.unnamedMessage(actor));
     return this.identity.get(actor) ?? actor.guid;
   }
@@ -204,10 +206,10 @@ export class SaveGameWorld {
    * saves store what it holds now. A state no save can hold fails them as it would have failed at their boundary.
    */
   keepFinalState(): void {
-    const actorIds = new Set(this.liveTargets().keys());
-    let capture: () => SaveGameValue;
+    let capture: () => SaveGameValue, actors: ReadonlyMap<string, string | null> = new Map();
     try {
       const state = this.captureWorld(), omissions = new Map(this.omissions);
+      actors = this.liveIdentities();
       capture = () => {
         this.reportOmissions(omissions);
         return state;
@@ -215,7 +217,7 @@ export class SaveGameWorld {
     } catch (error) {
       capture = () => { throw error; };
     }
-    this.final = { capture, actorIds };
+    this.final = { capture, actors };
   }
 
   validateDataReferences(data: object, definition: SaveGameDefinition, staged: unknown): void {
@@ -238,24 +240,35 @@ export class SaveGameWorld {
   }
 
   /**
-   * Field values to be saved: an Actor Reference field whose actor is gone (destroyed, or left behind in another Scene)
-   * is saved as empty, as a saved variable is. Nothing the player does could make it a save again otherwise.
+   * Field values to be saved: an Actor Reference field whose actor is gone (destroyed, or left behind in another Scene),
+   * or that the save does not hold (any more), is saved as empty, as a saved variable is. Nothing the player does could
+   * make it a save again otherwise. The second is reported once for each field.
    */
   clearGoneReferences(data: object, definition: SaveGameDefinition): void {
-    const live = this.final ? this.final.actorIds : new Set(this.liveTargets().keys());
-    this.clearDataReferences(data, definition, (id) => typeof id === "string" && live.has(id));
+    const live = this.final ? this.final.actors : this.liveIdentities(), omissions = new Map<string, string>();
+    this.clearDataReferences(data, definition, (id, field) => {
+      const unnamed = typeof id === "string" ? live.get(id) : undefined;
+      if (unnamed) omissions.set(`\0${field}`, `The save holds the field ${field} as empty. ${unnamed}`);
+      return unnamed === null;
+    });
+    this.reportOmissions(omissions);
+  }
+
+  /** The identities of the live actors, each with why a save cannot name it, or null. */
+  private liveIdentities(): Map<string, string | null> {
+    this.trackWorld();
+    return new Map([...this.liveTargets()].map(([id, actor]) => [id, this.nameable(actor) ? null : this.unnamedMessage(actor)]));
   }
 
   /**
    * Empties the Actor Reference fields of `data` but for the references `keep` takes. None by default, for values loaded
    * from a save of another Scene, whose fields name that Scene's actors.
    */
-  clearDataReferences(data: object, definition: SaveGameDefinition, keep: (id: SaveGameValue) => boolean = () => false): void {
+  clearDataReferences(data: object, definition: SaveGameDefinition, keep: (id: SaveGameValue, field: string) => boolean = () => false): void {
     const values = data as Record<string, SaveGameValue>;
-    const kept = (id: SaveGameValue | undefined) => id !== undefined && keep(id) ? id : null;
     for (const { name, type, container } of definition.fields) {
       if (type !== "actor") continue;
-      const value = values[name];
+      const value = values[name], kept = (id: SaveGameValue | undefined) => id !== undefined && keep(id, name) ? id : null;
       values[name] = !Array.isArray(value) ? kept(value) : value.map((entry) => container === "map"
         ? { ...(entry as Record<string, SaveGameValue>), value: kept((entry as Record<string, SaveGameValue>).value) } : kept(entry));
     }
@@ -302,7 +315,7 @@ export class SaveGameWorld {
       // Capture writes the component's current selection, the one load validates against.
       tracked.selection = selected;
       if (persistentId && persistentId !== previousId) {
-        if (!tracked.spawned || tracked.captured || this.tracked.has(persistentId) || reserved.has(persistentId)) {
+        if (!tracked.spawned || tracked.captured || this.holdsIdentity(persistentId) || reserved.has(persistentId)) {
           throw new SaveGameError("incompatible", "Set a unique spawned actor identity before its first save.");
         }
         this.assertIdentityFree(persistentId, actor);
@@ -315,8 +328,7 @@ export class SaveGameWorld {
     }
     const id = persistentId ?? (spawned ? `spawn:${newGuid()}` : actor.guid);
     if (!id || reserved.has(id)) throw new SaveGameError("incompatible", "Invalid persistent actor identity.");
-    const previous = this.tracked.get(id);
-    if (previous && previous.actor !== actor && !previous.actor.destroyed) throw new SaveGameError("incompatible", `Duplicate persistent actor identity: ${id}`);
+    if (this.tracked.get(id)?.actor !== actor && this.holdsIdentity(id)) throw new SaveGameError("incompatible", `Duplicate persistent actor identity: ${id}`);
     this.assertIdentityFree(id, actor);
     this.identity.set(actor, id);
     const entry: TrackedActor = { actor, id, spawned, selection: selected, initial: null, captured: false };
@@ -337,10 +349,16 @@ export class SaveGameWorld {
     }
   }
 
+  /** Whether a tracked actor that stays has the identity `id`: one a script destroyed gives it up at once, though it leaves the World later. */
+  private holdsIdentity(id: string): boolean {
+    const holder = this.tracked.get(id)?.actor;
+    return holder !== undefined && !holder.destroyed && !holder.destroyQueued;
+  }
+
   /** A recreated actor takes its persistent identity as its guid, so no other live actor may hold it. */
   private assertIdentityFree(id: string, actor: Actor | null): void {
     const holder = this.host.world.findActor(id);
-    if (holder && holder !== actor) {
+    if (holder && holder !== actor && !holder.destroyQueued) {
       throw new SaveGameError("incompatible", `Persistent actor identity ${id} is already the id of another live actor; choose a unique identity.`);
     }
   }
@@ -403,6 +421,8 @@ export class SaveGameWorld {
 
   private captureActor(entry: TrackedActor, realizing = false): SavedActor {
     const { actor, id, spawned, selection: selected } = entry;
+    // A capture that failed on a later part of a value leaves behind what it had left out of that.
+    this.leftOut = null;
     const saved: SavedActor = { id, classId: actor.classId, spawned, destroyed: actor.destroyed, variables: {}, components: {} };
     const assetGuid = this.host.classAssetGuid(actor.classId);
     if (assetGuid) saved.classAssetGuid = assetGuid;
@@ -463,9 +483,14 @@ export class SaveGameWorld {
     }
   }
 
-  private captureWorld(): SaveGameValue {
+  /** Follows every actor there is now: one may have got its Save Game component, or lost it, since it came. */
+  private trackWorld(): void {
     this.updateScene();
     for (const actor of this.host.world.getActors()) this.track(actor, this.host.isSpawned(actor));
+  }
+
+  private captureWorld(): SaveGameValue {
+    this.trackWorld();
     // Not what a placed actor's start (`captureInitial`) or an earlier capture left out.
     this.omissions.clear();
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)

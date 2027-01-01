@@ -136,7 +136,7 @@ function setRotationFromMatrix(
     y = (m23 + m32) / s;
     z = 0.25 * s;
   }
-  const length = Math.hypot(x, y, z, w) || 1;
+  const length = Math.sqrt(x * x + y * y + z * z + w * w) || 1;
   out.x = x / length;
   out.y = y / length;
   out.z = z / length;

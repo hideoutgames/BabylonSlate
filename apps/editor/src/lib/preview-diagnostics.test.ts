@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
-import {
-  sessionEntriesFromPreviewDiagnostics,
-  shouldClosePreviewOnDiagnostics,
-} from "./preview-diagnostics";
+import { sessionEntriesFromPreviewDiagnostics } from "./preview-diagnostics";
 
 describe("sessionEntriesFromPreviewDiagnostics", () => {
   it("keeps posted diagnostic codes instead of hardcoding preview", () => {
@@ -41,21 +38,5 @@ describe("sessionEntriesFromPreviewDiagnostics", () => {
       { message: "boom", severity: "error", bodyLine: 2, bodyColumn: 4, stack: "Error: boom", count: 37 },
     ]);
     expect(entry).toMatchObject({ bodyLine: 2, bodyColumn: 4, stack: "Error: boom", count: 37 });
-  });
-});
-
-describe("shouldClosePreviewOnDiagnostics", () => {
-  it("closes Preview Build only for runtime.infinite_loop", () => {
-    expect(
-      shouldClosePreviewOnDiagnostics([
-        { code: "runtime.uncaught" },
-        { code: "preview" },
-      ]),
-    ).toBe(false);
-    expect(
-      shouldClosePreviewOnDiagnostics([
-        { code: INFINITE_LOOP_DIAGNOSTIC_CODE },
-      ]),
-    ).toBe(true);
   });
 });

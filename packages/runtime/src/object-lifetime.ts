@@ -46,6 +46,8 @@ interface ObjectLifetimeDeps {
   /** Real seconds between cycle starts (Project Settings › Garbage Collection Interval). */
   intervalSeconds(): number;
   now(): number;
+  /** The pass that follows a Scene change has run: what nothing holds any more is destroyed. */
+  sceneCollected?(): void;
 }
 
 /**
@@ -111,7 +113,7 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
     const from = this.clockSeconds;
     const to = this.clockSeconds = from + (frameSeconds > 0 ? frameSeconds : 0);
     if (this.requested || this.sceneChanged) {
-      const start = this.deps.now();
+      const start = this.deps.now(), { sceneChanged } = this;
       this.requested = false;
       this.sceneChanged = false;
       if (!collector.collecting || world.classRegistry.revision !== this.cycleRegistryRevision) {
@@ -120,6 +122,7 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
       } else {
         this.finishCycle(tickIndex, collector.finish(this.roots), start);
       }
+      if (sceneChanged) this.deps.sceneCollected?.();
       return;
     }
     if (collector.collecting) {

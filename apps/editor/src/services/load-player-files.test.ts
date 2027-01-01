@@ -58,34 +58,17 @@ describe("loadPlayerDistFiles", () => {
     }
   });
 
-  it("fetches UASTC and Zstd wasm when player-files.json is missing", async () => {
-    const requested: string[] = [];
-    const fetchImpl: typeof fetch = async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url.endsWith("index.html")) {
-        return new Response("<!doctype html>");
-      }
-      return new Response("missing", { status: 404 });
-    };
-    await loadPlayerDistFiles("/player/", fetchImpl);
-    expect(requested.some((url) => url.includes("ktx2/uastc_astc.wasm"))).toBe(
-      true,
-    );
-    expect(requested.some((url) => url.includes("ktx2/uastc_bc7.wasm"))).toBe(
-      true,
-    );
-    expect(requested.some((url) => url.includes("ktx2/uastc_rgba8_unorm_v2.wasm"))).toBe(
-      true,
-    );
-    expect(requested.some((url) => url.includes("ktx2/zstddec.wasm"))).toBe(
-      true,
-    );
-    expect(requested.some((url) => url.includes("draco/draco_decoder_gltf.wasm"))).toBe(
-      true,
-    );
-    expect(requested.some((url) => url.includes("meshopt/meshopt_decoder.js"))).toBe(
-      true,
+  // The player's worker files have hashed names, so without the list a package would lack them and never start.
+  it.each<[string, () => Response]>([
+    ["missing", () => new Response("nope", { status: 404 })],
+    ["refused with a server error", () => new Response("nope", { status: 500 })],
+    ["cut off by a lost connection", () => { throw new TypeError("Failed to fetch"); }],
+    ["answered with the host's own page", () => new Response("<!doctype html>")],
+    ["no list of files", () => new Response(JSON.stringify({ files: ["index.html"] }))],
+  ])("fails when the list of the player's files is %s, though every other file downloads", async (_how, list) => {
+    const fetchImpl: typeof fetch = async (input) => String(input).endsWith("player-files.json") ? list() : new Response("bytes");
+    await expect(loadPlayerDistFiles("/player/", fetchImpl)).rejects.toThrow(
+      'The player file "player-files.json" could not be downloaded, so the game cannot be built. Check your connection and try again.',
     );
   });
 });

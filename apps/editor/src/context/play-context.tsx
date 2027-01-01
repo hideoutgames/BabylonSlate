@@ -854,7 +854,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     previewIframeRef,
     previewError,
     previewPhase,
-    previewPreparationError,
+    previewFailure,
     previewCanCancel,
     closePreview,
     registerPreviewBeforeStop,
@@ -1525,11 +1525,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             onRetry={() => { void retryRendering(); }}
             onDismiss={() => setRenderingFailureDismissed(true)} />
         ) : null}
-        {previewPhase || previewPreparationError ? (
+        {previewPhase || previewFailure ? (
           <PreparingPreviewDialog
             open
-            phase={previewPhase}
-            error={previewPreparationError}
+            phase={previewFailure ? previewFailure.phase : previewPhase}
+            error={previewFailure?.reason}
             canCancel={previewCanCancel}
             // After a release that failed no session starts until the editor reloads, as the error says.
             onRetry={sessionState.quarantined ? undefined : () => { void requestPreviewBuild(); }}

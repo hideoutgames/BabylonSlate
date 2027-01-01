@@ -244,16 +244,41 @@ function namedAsset(asset: ExportIndexedAsset): string {
   return `${assetTypeLabel(asset.type)} "${asset.name}" (${asset.path ?? asset.guid})`;
 }
 
+/** Why an export leaves out a new asset no save has written, and what includes it. */
+const NOT_SAVED = "it is not saved yet. Save All to include it";
+
+function settingNamesLeftOut(label: string, asset: ExportIndexedAsset, why: string): string {
+  return `Project Settings > ${label} names ${namedAsset(asset)}, which the export leaves out: ${why}.`;
+}
+
+/**
+ * The Project Settings (their row's label and the guid they hold) that name one of `unsaved`, the new assets no save has
+ * written. For those `leftOutReferenceProblems` never sees: without its Startup Scene nothing is walked, and the App
+ * Icon is not part of what the game loads.
+ */
+export function unsavedSettingProblems(settings: ReadonlyArray<readonly [label: string, guid: string | null]>, unsaved: readonly ExportIndexedAsset[]): string[] {
+  return settings.flatMap(([label, guid]) => {
+    const asset = unsaved.find((entry) => entry.guid === guid);
+    return asset ? [settingNamesLeftOut(label, asset, NOT_SAVED)] : [];
+  });
+}
+
+function missingRequiredAsset(owner: string, guid: string): string {
+  return `${owner} requires asset ${guid}, which is not in the project.`;
+}
+
 /**
  * References that would only be missing from the game. A Project Setting naming what the export cannot pack, and a
- * Class or asset of a left-out plugin that a packed asset needs to load, fail the export; any other reference into a
- * left-out plugin is a warning. `leftOut` holds the assets of the plugins the export leaves out, which `assets` lacks;
- * an editor-only one would not ship either way. `setting` is the Project Settings row naming a reference.
+ * left-out Class or asset that a packed asset needs to load, fail the export; any other reference to a left-out asset
+ * is a warning. `leftOut` holds the assets of the plugins the export leaves out and the new ones no save has written
+ * (`unsavedPaths`), which `assets` lacks; an editor-only one would not ship either way. `setting` is the Project
+ * Settings row naming a reference.
  */
 export function leftOutReferenceProblems(options: {
   reachability: Pick<ExportReachability, "guids" | "unresolvedRefs">;
   assets: readonly ExportIndexedAsset[];
   leftOut: readonly ExportIndexedAsset[];
+  unsavedPaths: ReadonlySet<string>;
   plugins: readonly ExportPluginDescriptor[];
   parentOf: (classId: string) => string | null | undefined;
   setting: (ref: string) => { label: string; what: string } | null;
@@ -268,6 +293,7 @@ export function leftOutReferenceProblems(options: {
     if (isClassAssetType(asset.type) && asset.path) leftOut.set(classIdForAssetPath(asset.path), asset);
   }
   const reason = (asset: ExportIndexedAsset) => {
+    if (asset.path && options.unsavedPaths.has(asset.path)) return NOT_SAVED;
     const plugin = options.plugins.find((entry) => asset.rootId === `plugin:${entry.pluginGuid}`);
     return `its plugin "${plugin?.settings.displayName ?? "Plugin"}" is disabled`;
   };
@@ -295,7 +321,8 @@ export function leftOutReferenceProblems(options: {
     const named = leftOut.get(ref);
     const setting = options.setting(ref);
     if (setting) {
-      errors.add(`Project Settings > ${setting.label} names ${named ? `${namedAsset(named)}, which the export leaves out: ${reason(named)}` : `${setting.what} that does not exist: ${ref}`}.${named ? "" : advice(ref)}`);
+      errors.add(named ? settingNamesLeftOut(setting.label, named, reason(named))
+        : `Project Settings > ${setting.label} names ${setting.what} that does not exist: ${ref}.${advice(ref)}`);
     } else if (named && from !== null && !required.has(ref) && !isEditorOnlyAsset({ type: named.type, parentClass: named.parentClass ?? null }, parentOf)) {
       const owner = assets.get(from)!;
       warnings.push(`${assetTypeLabel(owner.type)} "${owner.name}" uses ${namedAsset(named)}, which the export left out: ${reason(named)}.`);
@@ -452,7 +479,7 @@ function unpackedRequiredDependency(
       const dependency = assets.find((asset) => asset.guid === guid);
       const owner = assets.find((asset) => asset.guid === (entry.ownerGuid ?? entry.guid));
       const requiredBy = owner ? `${assetTypeLabel(owner.type)} "${owner.name}"` : `${assetTypeLabel(entry.type)} ${entry.guid}`;
-      if (!dependency) return `${requiredBy} requires asset ${guid}, which is not in the project.`;
+      if (!dependency) return missingRequiredAsset(requiredBy, guid);
       const named = namedAsset(dependency);
       const plugin = dependency.rootId.startsWith("plugin:") ? dependency.rootId.slice("plugin:".length) : null;
       const reason = plugin && !pluginEnabledGuids.has(plugin)
@@ -530,16 +557,22 @@ export async function collectAndExportGame(
       : asset.type === CODE_ASSET_TYPE ? asset.codeHeader : params.payloadByGuid?.(asset.guid);
     return payload ? [{ guid: asset.guid, type: asset.type, name: asset.name, path: asset.path, parentClass: asset.parentClass, payload }] : [];
   }), classGraphFromHeaderPayload);
-  const requiredEmissions = new Set<string>();
+  /** Each Texture an area light emits, with the first asset that names it. */
+  const requiredEmissions = new Map<string, ExportIndexedAsset>();
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);
-    const document = asset?.type === "Scene" ? params.sceneByGuid(guid) : asset?.type === "Class" ? params.graphByGuid(guid) : params.payloadByGuid?.(guid);
-    for (const texture of areaEmissionTextureGuids(document)) requiredEmissions.add(texture);
+    if (!asset) continue;
+    const document = asset.type === "Scene" ? params.sceneByGuid(guid) : asset.type === "Class" ? params.graphByGuid(guid) : params.payloadByGuid?.(guid);
+    for (const texture of areaEmissionTextureGuids(document)) if (!requiredEmissions.has(texture)) requiredEmissions.set(texture, asset);
   }
-  for (const guid of requiredEmissions) {
+  for (const [guid, owner] of requiredEmissions) {
+    const texture = params.assets.find((entry) => entry.guid === guid);
+    if (!texture) return { ok: false, error: missingRequiredAsset(`${assetTypeLabel(owner.type)} "${owner.name}"`, guid) };
     try {
-      if (!params.areaEmissionBytesByGuid?.(guid)) return { ok: false, error: `Texture ${guid} needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.` };
-    } catch (error) { return { ok: false, error: `Area emission ${guid}: ${String(error)}` }; }
+      if (!params.areaEmissionBytesByGuid?.(guid)) return { ok: false, error: `${namedAsset(texture)} needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.` };
+    } catch (error) {
+      return { ok: false, error: `${namedAsset(texture)} has Area Light Emission that cannot be read: ${error instanceof Error ? error.message : String(error)}` };
+    }
   }
   for (const guid of closure.value.guids) {
     const asset = params.assets.find((entry) => entry.guid === guid);

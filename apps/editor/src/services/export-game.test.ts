@@ -1675,6 +1675,35 @@ describe("collectAndExportGame", () => {
     expect(types).not.toContain("AreaEmission");
   });
 
+  it.each<[string, { missing?: boolean; emission: () => Uint8Array | null }, string]>([
+    ["is not prepared", { emission: () => null },
+      'Texture "Neon Sign" (assets/Neon Sign.hasset) needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.'],
+    ["cannot be read", { emission: () => { throw new Error("Area emission texel data length is invalid."); } },
+      'Texture "Neon Sign" (assets/Neon Sign.hasset) has Area Light Emission that cannot be read: Area emission texel data length is invalid.'],
+    ["has no Texture any more", { missing: true, emission: () => null }, 'Scene "Main" requires asset tex-1, which is not in the project.'],
+  ])("names the Texture of an area light whose emission %s", async (_how, { missing, emission }, error) => {
+    const scene = {
+      ...createDefaultScene(),
+      actors: [createActor("lamp", "Lamp", {
+        components: [{ id: "light", classId: "AreaRectLightComponent", properties: { textureGuid: "tex-1" } }],
+      })],
+    };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-1",
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main", requiredDependencies: ["tex-1"] }),
+        ...(missing ? [] : [asset({ guid: "tex-1", type: "Texture", name: "Neon Sign", path: "assets/Neon Sign.hasset" })]),
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: () => null,
+      sceneByGuid: () => scene, graphByGuid: () => null,
+      bytesByGuid: (guid) => guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : new Uint8Array([1]),
+      areaEmissionBytesByGuid: emission,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    expect(result).toEqual({ ok: false, error });
+  });
+
   it("packs a scene audioReverb chunk under a sidecar guid", async () => {
     const scene = createDefaultScene();
     const field = new Uint8Array([3, 2, 1]);

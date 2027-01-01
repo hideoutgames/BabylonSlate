@@ -23,6 +23,7 @@ import {
   type CharacterLimits,
   type CharacterQueries,
   type CharacterSurface,
+  TELEPORT_EPS,
 } from "./character-solver";
 import {
   releaseHavokShape,
@@ -58,8 +59,6 @@ type CharacterRecord = {
 const MAX_HITS = 16;
 /** Two contact points closer than this are one (0.1 mm). */
 const SAME_POINT = 1e-4 * UNITS_PER_METRE;
-/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
-const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 /** The capsule's centre when the controller names none: the body's origin. */
 const NO_CENTER: Readonly<Vec3> = { x: 0, y: 0, z: 0 };
 /** Character solves shorter than this push bodies as if they took the fixed physics step (a discrete move with dt 0). */
@@ -270,7 +269,9 @@ export class HavokCharacters implements CharacterQueries {
     // Filter the controller's capsule using the actor's own solid collider layer & mask (cached to skip redundant WASM calls).
     let layer = 0xffffffff;
     let mask = 0xffffffff;
-    for (const c of body.colliders.values()) {
+    const { filterColliderId } = character.desc;
+    const named = filterColliderId === undefined ? undefined : body.colliders.get(filterColliderId);
+    for (const c of named ? [named] : body.colliders.values()) {
       if (!c.desc.isTrigger && (c.desc.actorId ?? body.desc.actorId) === body.desc.actorId) {
         layer = c.desc.layer >>> 0;
         mask = c.desc.mask >>> 0;

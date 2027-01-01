@@ -42,6 +42,7 @@ import {
   markSnapshotDirtyRow,
   snapshotFloatCount,
   writeActorSlot,
+  type ActorSlot,
   writeSnapshotDirtyMeta,
   writeSnapshotHeader,
   type CommandMessage,
@@ -8234,6 +8235,67 @@ describe("Play createEngine view", () => {
     handle.applyCommand({ type: "assignMesh", slotId: 7, actorGuid: "wall", meshAssetGuid: null, meshKind: "box" });
     handle.scene.incrementRenderId();
     expect([isStatic(4), isStatic(7)]).toEqual([true, true]);
+  });
+
+  /** Play with two static actors: a door in slot 4 and a wall in slot 5. */
+  const doorAndWall = (wall: Pick<ActorSlot, "position" | "rotation" | "scale"> = { position: { x: 200, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }) => {
+    const engine = sharedEngine(), { handle } = playHandle(engine);
+    const scene = () => handle.applySceneEnvironment({ ...createDefaultScene(), actors: ["door", "wall"].map((id) =>
+      createActor(id, id, { classId: "MeshActor", components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: {} }] })) });
+    scene();
+    for (const [slotId, actorGuid] of [[4, "door"], [5, "wall"]] as const) {
+      handle.applyCommand({ type: "spawn", slotId, actorGuid, classId: "MeshActor" });
+      handle.applyCommand({ type: "assignMesh", slotId, actorGuid, meshAssetGuid: null, meshKind: "box" });
+    }
+    let frameId = 0;
+    /** Shows a frame with the door at `x`. */
+    const show = (x: number) => {
+      const snapshot = new Float32Array(snapshotFloatCount(8));
+      frameId += 1;
+      writeSnapshotHeader(snapshot, { frameId, tickIndex: frameId, actorCount: 2, scriptMs: 0, physicsMs: 0 });
+      writeActorSlot(snapshot, 0, { slotId: 4, flags: SNAPSHOT_FLAG_VISIBLE, position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+      writeActorSlot(snapshot, 1, { slotId: 5, flags: SNAPSHOT_FLAG_VISIBLE, ...wall });
+      handle.pushSnapshot(snapshot);
+      engine._renderFrame();
+      handle.scene.incrementRenderId();
+    };
+    /** Whether a Mirror leaves the door and the wall out of it, asked after a frame with the door at each `x` in turn. */
+    const still = (...doorAt: number[]) => doorAt.map((x) => {
+      show(x);
+      return [4, 5].map((slotId) => isSceneStaticMesh(handle.scene, handle.scene.getMeshByName(`actor-${slotId}`)!));
+    });
+    return { show, still, scene };
+  };
+
+  it("draws a static actor live in a Moving Actors Mirror from when a script moved it", () => {
+    const { still } = doorAndWall();
+    expect(still(0, 0)).toEqual([[true, true], [true, true]]);
+    // It moves, and stays an actor that moves once it stands again.
+    expect(still(80, 80, 0)).toEqual([[false, true], [false, true], [false, true]]);
+  });
+
+  it("draws a static actor that a script moved before the Moving Actors Mirror was first looked at", () => {
+    const { show, still } = doorAndWall();
+    // No Mirror asks while the door opens: the first one that does finds it open and at rest.
+    show(0);
+    show(80);
+    expect(still(80)).toEqual([[false, true]]);
+  });
+
+  it.each([["near the world's origin", 0], ["20 km from it", 2_000_000]])("leaves a static actor that stands where no 32-bit number falls out of a Moving Actors Mirror, %s", (_where, far) => {
+    const turn = Math.PI / 7;
+    const { still } = doorAndWall({ position: { x: far + 12.3, y: 0.1, z: -far - 7.7 }, rotation: { x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) }, scale: { x: 1.1, y: 0.7, z: 1 / 3 } });
+    expect(still(12.3, 12.3, 12.3)).toEqual([[true, true], [true, true], [true, true]]);
+    // A tenth of a millimetre is a move.
+    expect(still(12.31)).toEqual([[false, true]]);
+  });
+
+  it("asks anew which actors are static when the Scene changes", () => {
+    const { show, still, scene } = doorAndWall();
+    show(0);
+    show(80);
+    scene();
+    expect(still(80, 0)).toEqual([[true, true], [false, true]]);
   });
 
   it("forgets a despawned actor's reflection probes before another actor reuses its slot", () => {

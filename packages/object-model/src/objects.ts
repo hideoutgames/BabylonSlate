@@ -29,6 +29,8 @@ export type TickContext = {
   dt: number;
   tickIndex: number;
   world: WorldLike;
+  /** The game pause that begins stops this object (`World.pauseBegins`): only its input events run, for what they let go of. */
+  inputOnly?: boolean;
   /** Resolved input actions / axes for this tick; absent when no mappings. */
   isActionHeld?: (action: string) => boolean;
   wasActionPressed?: (action: string) => boolean;

@@ -39,6 +39,18 @@ describe("PreviewBuildOverlay", () => {
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ line: "showfps on" }), "https://player.example");
   });
 
+  it("gives the game the keyboard once its page has loaded, as Play does, unless a debug tool took it meanwhile", () => {
+    const iframeRef = createRef<HTMLIFrameElement>();
+    render(<PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef} onClose={() => {}} />);
+    fireEvent.load(iframeRef.current!);
+    expect(document.activeElement).toBe(iframeRef.current);
+    fireEvent.click(screen.getByRole("button", { name: "Console" }));
+    const line = screen.getByRole("combobox", { name: /Console Command/i });
+    line.focus();
+    fireEvent.load(iframeRef.current!);
+    expect(document.activeElement).toBe(line);
+  });
+
   it("keeps winning command metadata and live actor context without clearing the catalog", () => {
     const iframeRef = createRef<HTMLIFrameElement>();
     const view = render(
