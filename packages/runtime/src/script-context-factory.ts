@@ -728,6 +728,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         if (object instanceof ActorComponent) {
           const pending = host.assetLoads.pendingValue(object, name);
           if (pending) return pending.value;
+          // A collider on a preset keeps what the preset had when it was set to it; physics takes what it has now.
+          if (name === "layer" || name === "mask" || name === "overlapMask") {
+            const preset = services.collisionPresetOf?.(object);
+            if (preset) return preset[name];
+          }
           const value = object.getVariable(name);
           // Never set, it reads its class default; what a script wrote reads back as written.
           return value === undefined && !object.variables.has(name) ? services.componentVariableDefault?.(object, name) : value;
