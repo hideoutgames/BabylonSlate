@@ -33,7 +33,7 @@ export const LEVEL = "00000000-0000-4000-8000-000000000001";
 
 export interface TestGame {
   /** Each Class by name: its graph, usually `onEvent`. */
-  classes: Record<string, { guid: string; graph: SerializedGraph; parentClass?: string }>;
+  classes: Record<string, { guid: string; graph: SerializedGraph; parentClass?: string; dependencies?: string[] }>;
   /** The startup Scene's actors beside its camera. */
   actors: SerializedActor[];
   settings?: (settings: ProjectSettings) => void;
@@ -61,9 +61,9 @@ async function projectFiles(game: TestGame, bundleDebugger: boolean): Promise<Ma
   game.settings?.(project.settings);
   project.settings.exportPresets = [{ ...defaultExportPreset(), ...project.settings.exportPresets[0], bundleDebugger }];
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
-  for (const [name, { guid, graph, parentClass = "Actor" }] of Object.entries(game.classes)) files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({
+  for (const [name, { guid, graph, parentClass = "Actor", dependencies = [] }] of Object.entries(game.classes)) files.set(`assets/${name}.class.hasset`, await encodeAssetDocument({
     guid, type: "Class", name, version: versions.currentVersion("Class"), payload: graph as unknown as Record<string, unknown>,
-  }, { parentClass }));
+  }, { parentClass, dependencies }));
   const scene = createDefaultScene();
   scene.settings.environmentSource = "none";
   scene.settings.shadowOverrides = { enabled: false };
@@ -144,5 +144,5 @@ export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: G
 
 /** A Preview Build and both packages answer as Play does. */
 export function expectAlike<T>(found: Record<HostName, T>): void {
-  for (const name of HOSTS) expect(found[name], name).toEqual(found.Play);
+  for (const name of HOSTS) expect<unknown>(found[name], name).toEqual(found.Play);
 }
