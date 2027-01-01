@@ -84,7 +84,7 @@ Turning **Root Motion** on picks the first bone of the Skeleton that travels in 
 - The bone's rise and fall stays in the clip: only travel across the ground and the turn move the actor.
 - Each clip's travel counts by its weight, so a blend of a moving and an in-place clip moves the actor part of the way. Clips under a [Layered Blend per Bone](../scripting/animation/layered-blend-per-bone.md) branch, or added with [Apply Additive](../scripting/animation/apply-additive.md), move nothing. [Blend Space](blend-space.md) samples and [Play Slot Animation](../scripting/class/play-slot-animation.md) move it too.
 - An actor with a [Movement](../components/movement.md) component moves through it, so it still collides and falls; any other actor moves at once.
-- The travel scales with the [**Import Scale**](model.md#import-scale) of the Animation's Model and the actor's own scale.
+- The travel scales with the [**Import Scale**](model.md#import-scale) of the Model that plays the clip and with the actor's own scale. A clip from another file needs no scale of its own.
 - The **Preview** plays the clip as it is in the file. An Animation Graph's Preview holds the bone in place and does not move the Model.
 
 ## Shared Skeletons
