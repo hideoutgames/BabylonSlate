@@ -96,7 +96,8 @@ export async function runPostProcessBuffersProof(shows: PostProcessBuffersShown)
 
 /**
  * The red byte a pass shows of one grey, 128, set on its Texture Parameter in turn as an image (an sRGB upload) and as
- * a plain texture of colors, which answers as a Render Target Texture does: the shader decodes it.
+ * a plain texture of colors, which answers as a Render Target Texture does: the shader decodes it. The view shows the
+ * pass's light as it is, unencoded.
  */
 export async function runPostProcessPictureProof() {
   const canvas = document.createElement("canvas");

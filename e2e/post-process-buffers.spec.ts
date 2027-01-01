@@ -50,7 +50,8 @@ test("a Post-Process Material shows the picture set on its Texture Parameter at 
   const { problems, shown } = await page.evaluate(() =>
     (window as unknown as { __postProcessPictureProof: typeof runPostProcessPictureProof }).__postProcessPictureProof());
   expect(problems).toEqual([]);
-  // The same grey as an image, as colors the shader decodes, and as an image again: never decoded twice or not at all.
+  // The light of the grey 128, 55 of 255, as an image, as colors the shader decodes and as an image again. Not decoded it
+  // would be 128, and decoded twice 10.
   expect(shown).toHaveLength(3);
-  for (const value of shown) expect(Math.abs(value - 128), JSON.stringify(shown)).toBeLessThanOrEqual(2);
+  for (const value of shown) expect(Math.abs(value - 55), JSON.stringify(shown)).toBeLessThanOrEqual(2);
 });

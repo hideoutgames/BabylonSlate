@@ -150,19 +150,23 @@ export async function runNearestTexturesProof(ktx2: number[]) {
       setNearestTextures(engine, filter === "linear");
       textures.set(name, await checkerPng(0, 255));
       const hard = await material(name, colorSpace, 400, filter);
-      const picture = hard.getActiveTextures()[0]!;
       for (const strip of strips) strip.material = hard;
       const drawn = await capture();
       light[name] = drawn.light;
       spread[name] = drawn.high - drawn.low;
       if (filter === "linear" || colorSpace === "data") continue;
       // The same after the browser took the graphics context and gave it back.
-      const internal = picture.getInternalTexture()!;
+      const lease = acquireMaterialTexture(cache, name, engine, textures.get(name)!, materialTextureSampling("nearestColor"))!;
+      const internal = lease.resource.getInternalTexture()!;
+      // As a view's owner does: the graph's targets went with the context.
+      engine.onContextLostObservable.addOnce(() => graph.rebuildGraph());
+      engine.onContextRestoredObservable.addOnce(() => graph.rebuildGraph());
       await loseAndRestoreContext(engine);
       for (const deadline = performance.now() + 30_000; !internal.isReady;) {
         if (performance.now() > deadline) throw new Error("The image did not load again");
         await new Promise<void>((resolve) => setTimeout(resolve, 16));
       }
+      lease.release();
       const restored = await capture();
       light[`${name}, restored`] = restored.light;
       spread[`${name}, restored`] = restored.high - restored.low;

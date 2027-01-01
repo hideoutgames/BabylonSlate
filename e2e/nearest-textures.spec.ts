@@ -29,7 +29,8 @@ test("Nearest Texture Filtering switches a frozen Material's texture live, both 
   const result = await page.evaluate((bytes) =>
     (window as unknown as { __nearestTexturesProof: Proof }).__nearestTexturesProof(bytes), [...ktx2]);
   await testInfo.attach("nearest-textures", { body: JSON.stringify(result, null, 2), contentType: "application/json" });
-  expect(errors).toEqual([]);
+  // The one loss the proof asks for.
+  expect(errors).toEqual([expect.stringContaining("WebGL context lost")]);
   // The checker fills the view: linear filtering blends its cells into a wide band of greys.
   expect(result.off.high - result.off.low).toBeGreaterThan(100);
   expect(result.off.between).toBeGreaterThan(1000);
