@@ -799,15 +799,18 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
     (id) => isOff(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
+  let childButtons: ActorComponent[] | undefined;
+  /** Child actors' buttons, which an actor whose every visual has a button of its own never asks for. */
+  const helpers = () => childButtons ??= overlayButtonHelpers(world, actor);
   // With no button to make them clickable, each visual takes a tap by its own setting.
-  const unclicked = !own.length && !overlayButtonHelpers(world, actor).length;
+  const unclicked = !own.length && !helpers().length;
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // What is off and has no button of its own actor that is on goes to the button that holds its actor.
     const off = !!component && isLayerControlOff(component), leaves = !!component && (off || !takesOwnTaps(component)) && (ownList.length ? ownList.every(isOff) : off);
     const holder = leaves ? overlayButtonsHolding(actor, world) : undefined;
     // Own buttons take precedence over child actors'.
-    const list = holder?.buttons ?? (ownList.length ? ownList : overlayButtonHelpers(world, actor));
+    const list = holder?.buttons ?? (ownList.length ? ownList : helpers());
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
     // A disabled control in a button is one with it for the pointer.
     const disabledInButton = off && component.classId !== "2DButtonComponent" && (!!holder || !!ownList.length && click?.holds === true);
