@@ -5,7 +5,7 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved; while something is unsaved, the **Packaging** window says so and lists it. Project Settings are packaged as they are, saved or not.
+2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved; while something is unsaved, the **Packaging** window says so and lists it. Packaging stops when the game needs such a new asset. Project Settings are packaged as they are, saved or not.
 3. Bake each NavMesh your scenes use. Packaging does not bake navigation.
 4. Try a [Preview Build](preview-build.md) to check the packaged game.
 
@@ -25,6 +25,7 @@ If packaging fails, the reason appears in the **Packaging** window. A part of th
 - A Save Game node that names a field the default Save Game no longer has.
 - An error in a Scene, Scene Layer or Timeline Clip the game includes, or in a [Behaviour Tree](../assets/behaviour-tree.md) it includes, such as a node that has no children. Play lists these as **Content Errors**.
 - A Project Setting that names an asset that no longer exists, or an asset the game requires that is missing or cannot be read.
+- A new asset that was never saved and that the game needs: one a Project Setting names, such as the **Startup Scene** or the **App Icon**, one that an asset of the game requires, or the parent Class of one. The message says **it is not saved yet**: choose **Save All** and package again. When something in the game only uses such an asset and can load without it, the game is made without it and a warning names both. This cannot happen in a Preview Build, which saves first.
 - A Texture that an [Area Rect Light](../components/area-rect-light.md) emits and whose emission is not prepared. Open the Texture and choose **Prepare Emission**.
 - An [App Icon](#app-icon) Texture that no longer exists. This one stops packaging only, because a Preview Build does not use the icon.
 
