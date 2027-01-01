@@ -59,8 +59,8 @@ const REFLECTIONS = { reflections: { ...DEFAULT_RENDER_EFFECTS.reflections, enab
 /** How far across the picture, as a share of its height, a reflected ray gets in all its steps. */
 const reflectionReach = (height: number, resolutionScale = 0.5) => {
   const stages = spatialChain({ reflections: { ...REFLECTIONS.reflections, resolutionScale } }).build(undefined, height);
-  const { step, maxSteps } = stages[named(stages, "Scene Reflections")]!.wrapper as unknown as { step: number; maxSteps: number };
-  return step * maxSteps / (height * resolutionScale);
+  const { step, maxSteps, textureHeight } = stages[named(stages, "Scene Reflections")]!.wrapper as unknown as Record<"step" | "maxSteps" | "textureHeight", number>;
+  return step * maxSteps / textureHeight;
 };
 const FOG = { volumetricLighting: { ...DEFAULT_RENDER_EFFECTS.volumetricLighting, enabled: true } };
 
@@ -314,10 +314,11 @@ it("writes a view's effects key only when what it names changed", () => {
   expect(liveSceneEffectsKey(scene, camera)).toBe(key);
 });
 
-it("reflects as far across a sharp screen as across a 1080-line one, and no nearer on a smaller one", () => {
-  const usual = reflectionReach(1080);
-  expect(usual).toBeCloseTo(32 * 2 / 540, 6);
-  for (const [height, scale] of [[2160, 0.5], [4320, 0.5], [1080, 1]] as const) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(usual, 2);
-  for (const height of [1440, 1640]) expect(reflectionReach(height), `${height}`).toBeGreaterThan(usual * 0.95);
-  expect(reflectionReach(720)).toBeGreaterThan(usual);
+it("reflects as far across a sharp screen as across a 1080-line one, and steps two pixels up to 1080 lines at every Reflection Resolution Scale", () => {
+  for (const scale of [0.25, 0.5, 0.75, 1]) {
+    for (const height of [480, 720, 1080]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(32 * 2 / height, 6);
+    const usual = reflectionReach(1080, scale);
+    for (const height of [2160, 4320]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(usual, 6);
+    for (const height of [1440, 1640]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeGreaterThan(usual * 0.95);
+  }
 });
