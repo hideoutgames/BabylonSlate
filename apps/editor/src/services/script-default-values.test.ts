@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, formatValue, type GraphClassMember } from "@haptic/core";
+import { classVariableKey, createActor, createDefaultScene, formatValue, type GraphClassMember } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import { beginPlay, chain, compileDocs, customEvent, exec, getVar, node, setVar, wire, type ClassDoc } from "../testing/class-model-kit";
@@ -49,6 +49,7 @@ async function play(docs: ClassDoc[], more: Parameters<ReturnType<typeof createI
   const actor = (id: string) => runtime.getWorld().findActor(id)!;
   return {
     problems, run: (classId: string, event: string) => runtime.invokeScriptEvent(classId, event, actor(classId)), stop: () => runtime.stop(),
+    value: (name: string) => actor("Giver").getVariable(classVariableKey(name)),
     held: () => MEMBERS.map((entry) => formatValue(actor("Giver").getVariable(`$${entry.name}`))).join(" "),
   };
 }
@@ -89,6 +90,21 @@ describe("a default a script receives", () => {
         expect(game.problems).toEqual([]);
       } finally { game.stop(); }
     });
+
+  it("leaves a variable alone that a script set to another variable's array, when a graph adds to that one", async () => {
+    const list = (name: string) => member(name, { typeId: "int", container: "array" }), A = list("A"), B = list("B");
+    const go = customEvent("go", "Go"), get = getVar("get", A, "Giver"), first = node("first", "array.append", { "default:item": 1 }), second = node("second", "array.append", { "default:item": 2 });
+    const script = node("script", "debug.executeScript", { inputs: [], outputs: [], body: 'ctx.setVariable("B", ctx.getVariable("A"));' });
+    const doc: ClassDoc = { name: "Giver", parent: "Actor", graph: {
+      members: [...MEMBERS, A, B, { id: "go", kind: "event", name: "Go", pins: [] } as GraphClassMember], nodes: [go, get, first, script, second],
+      edges: [...chain(go, first, script, second), wire("get", "value", "first", "target"), wire("get", "value", "second", "target")],
+    } };
+    const game = await play([doc, { name: "Writer", parent: "Actor", graph: { members: [], nodes: [], edges: [] } }]);
+    game.run("Giver", "Go");
+    const values = [game.value("A"), game.value("B")];
+    game.stop();
+    expect(values).toEqual([[1, 2], [1]]);
+  });
 
   it("is its own to change in Code, which a graph calls with unconnected inputs", async () => {
     const code = await compileCodeDocumentsWith(await loadCodeTools(), [{ path: "assets/Base.code.hasset", parentClassId: "Actor", content: { source: `export default class Base extends Actor {
