@@ -342,7 +342,8 @@ function describeConstraint(
     case "hinge": return {
       ...base, kind: "hinge", axisA: axis(hostedA, props.axisA), axisB: axis(hostedB, props.axisB),
       referenceAxisA: axis(hostedA, props.referenceAxisA), referenceAxisB: axis(hostedB, props.referenceAxisB),
-      ...(props.limitsEnabled ? { limits: { min: props.minAngle * Math.PI / 180, max: props.maxAngle * Math.PI / 180 } } : {}),
+      // Authored angles count the turn of the actor that carries the constraint; the engines count the other body's.
+      ...(props.limitsEnabled ? { limits: { min: -props.maxAngle * Math.PI / 180, max: -props.minAngle * Math.PI / 180 } } : {}),
     };
   }
 }

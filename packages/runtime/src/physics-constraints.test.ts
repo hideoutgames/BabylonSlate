@@ -347,7 +347,7 @@ describe.each(WORLDS)("Physics Constraints whose values make no joint (%s)", (ki
   /** How many degrees the arm hangs below the post. */
   const below = (lab: Awaited<ReturnType<typeof physicsLab>>) => Math.atan2(-lab.at("arm").y, lab.at("arm").x) * 180 / Math.PI;
 
-  it.each([["the lower one first", [["minAngle", 60], ["maxAngle", 80]]], ["the upper one first", [["maxAngle", 80], ["minAngle", 60]]]] as [string, [string, number][]][])(
+  it.each([["the lower one first", [["minAngle", -80], ["maxAngle", -60]]], ["the upper one first", [["maxAngle", -60], ["minAngle", -80]]]] as [string, [string, number][]][])(
     "move both limits of a hinge past the old ones, %s", async (_order, limits) => {
       const lab = await physicsLab(kind, arm());
       try {

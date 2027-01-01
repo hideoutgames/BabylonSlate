@@ -147,6 +147,38 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
     });
   });
 
+  describe("a hinge with Angle Limits", () => {
+    /** A door of two metres on a post, pushed one way; how far it has turned at most, in degrees about the hinge. */
+    const turned = async (carrier: "door" | "post", push: 1 | -1, axis: "y" | "z", joint: Record<string, unknown> = {}) => {
+      const at = { x: -100, y: 0, z: 0 }, along = axis === "y" ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 }, ahead = { x: 1, y: 0, z: 0 };
+      const post = body("post", [0, 0], box(kind, 5), fixed), door = body("door", [100, 0], box(kind, 100, 10, 10), { ...still, angularDamping: 1, linearDamping: 1 });
+      (carrier === "door" ? door : post).components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: {
+        kind: "hinge", targetActorId: carrier === "door" ? "post" : "door", [carrier === "door" ? "anchorA" : "anchorB"]: at,
+        ...(kind === "3d" ? { axisA: along, axisB: along, referenceAxisA: ahead, referenceAxisB: ahead } : {}), limitsEnabled: true, minAngle: 0, maxAngle: 90, ...joint,
+      } });
+      const lab = await physicsLab(kind, [post, door]);
+      try {
+        lab.run(0.1);
+        // About Y a positive turn takes +X to -Z, as an actor's own Rotation does.
+        for (let frame = 0; frame < 60; frame++) lab.script((ctx) => ctx.addTorque(lab.actor("door"), { ...along, x: 0, y: along.y * push * 1e6, z: along.z * push * 1e6 }, ctx.getDeltaSeconds()));
+        lab.run(1);
+        const { x, y, z } = lab.at("door");
+        return Math.round((axis === "y" ? Math.atan2(-z, x) : Math.atan2(y, x)) * 180 / Math.PI) + 0;
+      } finally { lab.stop(); }
+    };
+
+    it.each(kind === "3d" ? ["y", "z"] as const : ["z"] as const)("counts the turn of the actor that carries it about %s: a door from 0 to 90 opens to 90", async (axis) => {
+      expect([await turned("door", 1, axis), await turned("door", -1, axis)]).toEqual([90, 0]);
+      // Carried by the post, it is the post's turn against the door, so the door opens the other way.
+      expect([await turned("post", 1, axis), await turned("post", -1, axis)]).toEqual([0, -90]);
+    });
+
+    it("counts from where its own Reference Axis points along the target's", async () => {
+      // Zero lies straight up for the target, so 0 to 30 is 90 to 120 from here on; 2D knows no Reference Axis.
+      if (kind === "3d") expect([await turned("door", 1, "z", { referenceAxisB: { x: 0, y: 1, z: 0 }, maxAngle: 30 }), await turned("door", -1, "z", { referenceAxisB: { x: 0, y: 1, z: 0 }, maxAngle: 30 })]).toEqual([120, 90]);
+    });
+  });
+
   describe("a Blocking Volume", () => {
     const volume = (extra = {}) => createActor("volume", "volume", { components: [{ id: "box", classId: "BlockingVolumeComponent", properties: {} }], ...extra });
 
