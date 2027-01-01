@@ -73,8 +73,11 @@ A save also loads after you change the level it was made in. The load restores t
 - A saved variable or an Actor Reference field that names a deleted actor is empty, and so is a saved variable that names a deleted component. In an array or a Map only that entry is empty.
 - An actor that was attached to a deleted actor has no parent. It stands where it stood when that parent's place is in the save too, and otherwise where the Scene has it.
 - With **Save Transform** turned off since, the saved position is ignored.
-- An actor that a script had spawned is left out when you deleted its Class.
-- An actor placed in the Scene keeps its current state when it is of another Class than in the save. If the game has destroyed it before the load, it stays destroyed.
+- An actor that a script had spawned is left out when the game no longer has its Class: you deleted it, or nothing in the game refers to it any more, so an [exported game](../publishing/index.md) would not contain it. **Play** counts such a Class as gone too. One warning counts the actors of each Class.
+- An actor placed in the Scene keeps its current state when it is of another Class than in the save. If the game has destroyed it before the load, it stays destroyed. A saved variable of a Class that the actor no longer is becomes empty; one of type Actor still names it.
+- An actor whose saved parent is attached to it now keeps the parent and the place it has.
+
+Classes that have not loaded yet are no problem: **Load Game** loads what the spawned actors of the save need before it restores them. Only a Class that the game has and cannot load or spawn, for example because its code has an error, stops the load with `incompatible`. The error message names the Class and the reason. Nothing is restored then, and the game stays as it is.
 
 ## Games with several levels
 

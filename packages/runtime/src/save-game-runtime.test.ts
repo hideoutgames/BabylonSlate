@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
+import type { RuntimeDriverOptions } from "./driver-types";
 import type { CompiledScript } from "./script-host";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import type { LogicGraph } from "@haptic/scripting";
@@ -51,7 +52,7 @@ function levelScene() {
     createActor("door", "Door", { components: [{ id: "door-save", classId: "SaveGameComponent", properties: {} }] })];
   return scene;
 }
-async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean; fieldsOnly?: boolean; classAssetGuids?: Record<string, string> } = {}) {
+async function boot(storage: MemoryStorage, options: { sceneId?: string; onCommand?: (command: CommandMessage) => void; scripts?: CompiledScript[]; actorScript?: CompiledScript; gameInstance?: CompiledScript; definition?: SaveGameDefinition; referenceTarget?: boolean; fieldsOnly?: boolean; classAssetGuids?: Record<string, string>; assetCatalog?: RuntimeDriverOptions["assetCatalog"] } = {}) {
   const scene = createDefaultScene();
   const actorScript = options.actorScript ?? heroScript;
   scene.actors = [createActor("hero", "Hero", { classId: actorScript.classId, components: structuredClone(components) }),
@@ -59,7 +60,7 @@ async function boot(storage: MemoryStorage, options: { sceneId?: string; onComma
   if (options.referenceTarget) scene.actors.push(createActor("reference-only", "Reference Target"));
   if (options.fieldsOnly) scene.actors = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
-    playScene: scene, playSceneGuid: options.sceneId ?? "level", onCommand: options.onCommand, classAssetGuids: options.classAssetGuids });
+    playScene: scene, playSceneGuid: options.sceneId ?? "level", onCommand: options.onCommand, classAssetGuids: options.classAssetGuids, assetCatalog: options.assetCatalog });
   const service = runtime.configureSaveGame({ projectId: "project", definition: options.definition ?? definition, storage });
   await runtime.loadScripts([actorScript, options.gameInstance ?? recordLoadedHeroes, ...(options.scripts ?? [])]);
   await runtime.realizePlayWorld();
@@ -799,6 +800,68 @@ describe("runtime Save Game", () => {
       expect(hero(replaced.runtime).getVariable("$health")).toBe(100);
       expect(replaced.runtime.getWorld().findActor("companion")).toBeUndefined();
     } finally { replaced.runtime.stop(); }
+  });
+
+  describe("with Classes that load on demand", () => {
+    const enemy: CompiledScript = { ...heroScript, assetGuid: "enemy-asset", classId: "Enemy" };
+    const names = { Hero: "hero-asset", Enemy: "enemy-asset" };
+    const catalog = (...guids: string[]) => guids.map((guid) => ({ guid, name: guid, type: "Class", path: `assets/${guid}.class.hasset`, dependencies: [], requiredDependencies: [] }));
+    /** A session that loads Enemy's script when the runtime asks for it, or answers with `failure`. */
+    async function session(storage: MemoryStorage, { failure, assetCatalog }: { failure?: string; assetCatalog?: ReturnType<typeof catalog> } = {}) {
+      const asked: string[][] = [], warnings: string[] = [], released: string[] = [];
+      const booted = await boot(storage, { classAssetGuids: names, assetCatalog, onCommand: (command) => {
+        if (command.type === "diagnostic") warnings.push(command.message);
+        if (command.type === "assetPreloadRelease") released.push(command.preloadId);
+        if (command.type !== "assetPreload") return;
+        asked.push([...command.assetGuids]);
+        void (async () => {
+          if (!failure && command.assetGuids.includes("enemy-asset")) await booted.runtime.loadScripts([enemy]);
+          booted.runtime.notifyAssetPreloadResult(failure ? { preloadId: command.preloadId, success: false, error: failure } : { preloadId: command.preloadId, success: true });
+        })();
+      } });
+      return { ...booted, asked, warnings, released, scout: () => booted.runtime.getWorld().findActor("scout") };
+    }
+    async function saved() {
+      const storage = new MemoryStorage(), first = await boot(storage, { scripts: [enemy] });
+      try {
+        const scout = first.runtime.spawnScriptedActor({ classId: "Enemy" })!;
+        first.runtime.registerSaveActor(scout, "scout");
+        scout.setVariable("$health", 12);
+        hero(first.runtime).setVariable("$health", 21);
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      } finally { first.runtime.stop(); }
+      return storage;
+    }
+
+    it("loads the Class of a spawned actor that nothing has loaded yet, and holds it while the actor lives", async () => {
+      const next = await session(await saved());
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
+        expect(next.asked).toEqual([["enemy-asset"]]);
+        expect([hero(next.runtime).getVariable("$health"), next.scout()?.classId, next.scout()?.getVariable("$health")]).toEqual([21, "Enemy", 12]);
+        expect([next.warnings, next.released]).toEqual([[], []]);
+        next.runtime.getWorld().destroyActor("scout");
+        next.runtime.tick();
+        expect(next.released).toHaveLength(1);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("counts a Class as gone that the packaged game would not have, though the project still has it", async () => {
+      const next = await session(await saved(), { assetCatalog: catalog("hero-asset") });
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
+        expect([hero(next.runtime).getVariable("$health"), next.scout(), next.asked]).toEqual([21, undefined, []]);
+        expect(next.warnings).toEqual(["The loaded save has values the game no longer takes. 1 actor of the deleted Class Enemy is left out."]);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("refuses the save, and names the Class and the reason, when the Class cannot load", async () => {
+      const next = await session(await saved(), { failure: "Enemy.code.hasset has an error on line 3" });
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: false, error: { code: "incompatible", message: "The save needs the Class Enemy, which could not load: Enemy.code.hasset has an error on line 3" } });
+        expect(hero(next.runtime).getVariable("$health")).toBe(100);
+      } finally { next.runtime.stop(); }
+    });
   });
 
   it.each([

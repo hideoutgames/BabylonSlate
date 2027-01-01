@@ -491,7 +491,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.navigation = createNavigation(this);
     this.streams = createStreams(this, options);
     this.sceneRealizer = createSceneRealizer(this);
-    this.boundaries = createBoundaries(this);
+    this.boundaries = createBoundaries(this, options);
     this.animGraphs = createAnimGraphs(this);
     this.behaviourTrees = createBehaviourTrees(this);
     this.actors = createActorRealization(this);

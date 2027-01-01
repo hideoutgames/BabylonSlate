@@ -69,7 +69,10 @@ export interface SaveGameWorldHost {
   eligible(actor: Actor): boolean;
   isSpawned(actor: Actor): boolean;
   classAssetGuid(classId: string): string | undefined;
+  /** The Class the game has for a saved one, null when it has none: one that a package would not hold counts as none. */
   resolveClass(classId: string, assetGuid: string | undefined): string | null;
+  /** Why no actor of a Class that the game has can be made, as the end of a sentence. */
+  classProblem(classId: string, assetGuid: string | undefined): string;
   /** The actor the current Scene places under this id, whether or not it is in the game. */
   placed(id: string): Pick<SerializedActor, "name" | "classId"> | undefined;
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
@@ -607,6 +610,18 @@ export class SaveGameWorld {
     }
   }
 
+  /** The Class assets whose actors `stage` has to make, in the order they come. */
+  classesToMake(value: SaveGameValue): string[] {
+    if (!record(value) || value.sceneId !== this.host.sceneId() || !Array.isArray(value.actors)) return [];
+    const guids = new Set<string>(), live = this.liveTargets();
+    for (const saved of value.actors as unknown[]) {
+      if (!record(saved) || saved.spawned !== true || saved.destroyed !== false || typeof saved.id !== "string" || live.has(saved.id)) continue;
+      if (typeof saved.classId !== "string" || typeof saved.classAssetGuid !== "string") continue;
+      if (this.host.resolveClass(saved.classId, saved.classAssetGuid)) guids.add(saved.classAssetGuid);
+    }
+    return [...guids];
+  }
+
   stage(value: SaveGameValue): StagedWorldSave {
     this.updateScene();
     if (!record(value) || value.version !== 1 || typeof value.sceneId !== "string" || !Array.isArray(value.actors)) {
@@ -638,8 +653,10 @@ export class SaveGameWorld {
         throw new SaveGameError("corrupt", "Invalid or duplicate saved actor.");
       }
       ids.add(saved.id);
-      const classId = this.host.resolveClass(saved.classId, saved.classAssetGuid);
-      const live = targets.get(saved.id), placed = saved.spawned ? undefined : this.host.placed(saved.id);
+      const live = targets.get(saved.id);
+      const classId = live && saved.classAssetGuid && this.host.classAssetGuid(live.classId) === saved.classAssetGuid ? live.classId
+        : this.host.resolveClass(saved.classId, saved.classAssetGuid);
+      const placed = saved.spawned ? undefined : this.host.placed(saved.id);
       const now = live?.classId ?? placed?.classId;
       if (now !== undefined && now !== classId) {
         if (saved.spawned) {
@@ -686,7 +703,7 @@ export class SaveGameWorld {
           skip(saved, `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
           continue;
         }
-        if (!actor) throw new SaveGameError("incompatible", `Actor definition is unavailable: ${saved.classId}`);
+        if (!actor) throw new SaveGameError("incompatible", `The save needs the Class ${saved.classId}, which ${this.host.classProblem(saved.classId, saved.classAssetGuid)}`);
       }
       const selected = selection(actor);
       if (!selected) {
