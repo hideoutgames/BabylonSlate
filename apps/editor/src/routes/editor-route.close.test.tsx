@@ -45,6 +45,8 @@ const state = vi.hoisted(() => ({
     state.documents = state.documents.filter((doc) => doc.id !== id);
   }),
   documentCloseRefusal: vi.fn((id: string): string | null => { void id; return null; }),
+  authoringLock: { readOnly: false, reason: null as string | null, revision: 0 },
+  lockListeners: new Set<() => void>(),
   pendingExclusiveScene: null as DocumentRef | null,
   cancelExclusiveSceneOpen: vi.fn(() => {
     state.pendingExclusiveScene = null;
@@ -71,6 +73,11 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   setAutoSavePaused: state.setAutoSavePaused,
   closeDocument: state.closeDocument,
   documentCloseRefusal: state.documentCloseRefusal,
+  getAuthoringLock: () => state.authoringLock,
+  subscribeAuthoringLock: (listener: () => void) => {
+    state.lockListeners.add(listener);
+    return () => { state.lockListeners.delete(listener); };
+  },
 })));
 
 // Keep the document menu and close dialogs real; omit unrelated engine hosts.
@@ -188,6 +195,7 @@ beforeEach(() => {
   state.play = {};
   state.closeDocument.mockReset();
   state.documentCloseRefusal.mockReset().mockReturnValue(null);
+  state.authoringLock = { readOnly: false, reason: null, revision: 0 };
   state.setAutoSavePaused.mockClear();
   state.pendingExclusiveScene = null;
   state.cancelExclusiveSceneOpen.mockClear();
@@ -332,6 +340,26 @@ describe("document tab close requests", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  it("names an edited tab once the Simulation that kept it open ends under the prompt, before Discard closes it", () => {
+    lockDocument("graph");
+    state.authoringLock = { readOnly: true, reason: "Read-only during Simulation Play", revision: 1 };
+    render(<EditorRoute />);
+    requestBulkClose();
+    const listed = () => within(screen.getByTestId("dirty-close-dialog")).getAllByRole("listitem").map((item) => item.textContent);
+    expect(listed()).toEqual(["Main"]);
+    // The Simulation ends by itself: only the lock says so.
+    act(() => {
+      state.documentCloseRefusal.mockReturnValue(null);
+      state.closeDocument.mockImplementation((id: string) => { state.documents = state.documents.filter((doc) => doc.id !== id); });
+      state.authoringLock = { readOnly: false, reason: null, revision: 2 };
+      for (const listener of [...state.lockListeners]) listener();
+    });
+    expect(listed()).toEqual(["Main", "Hero"]);
+    fireEvent.click(screen.getByTestId("dirty-discard"));
+    expect(state.documents.map((doc) => doc.id)).toEqual([CONTENT_BROWSER_ID]);
+    expect(screen.queryByTestId("close-error-dialog")).toBeNull();
   });
 
   it.each([true, false])(
