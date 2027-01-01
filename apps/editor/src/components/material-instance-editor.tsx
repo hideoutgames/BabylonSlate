@@ -71,7 +71,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
   const { assetRegistry } = useRegistryState();
   const { instance } = useMaterialEditing();
   const [pickParent, setPickParent] = useState(false);
-  const [pickTexture, setPickTexture] = useState<string | null>(null);
+  const [pickTexture, setPickTexture] = useState<{ name: string; cube: boolean } | null>(null);
   const assets = assetRegistry?.list() ?? [];
   const materialDocuments = useOpenDocumentsOfKinds(MATERIAL_DOCUMENT_KINDS);
   const parent = assets.find((asset) => asset.header.guid === document.parentGuid);
@@ -112,7 +112,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
             rows={materialInstanceParameterRows(document, parameters, {
               commit,
               textureIdentity,
-              onPickTexture: setPickTexture,
+              onPickTexture: (name, cube) => setPickTexture({ name, cube }),
             })}
             data-testid="material-instance-parameters"
           />
@@ -161,12 +161,12 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
         open={pickTexture !== null}
         onOpenChange={(open) => { if (!open) setPickTexture(null); }}
         assets={assets
-          .filter((asset) => isMaterialSamplerTextureAsset(asset.header))
+          .filter((asset) => isMaterialSamplerTextureAsset(asset.header, pickTexture?.cube))
           .map((asset) => ({ guid: asset.header.guid, name: asset.header.name, type: asset.header.type, path: asset.path }))}
-        title="Pick Texture"
+        title={pickTexture?.cube ? "Pick Cube Texture" : "Pick Texture"}
         allowNone
         onPick={(textureAssetGuid) => {
-          const name = pickTexture;
+          const name = pickTexture?.name;
           const parameter = parameters.find((entry) => entry.name === name);
           setPickTexture(null);
           if (!name || !parameter) return;

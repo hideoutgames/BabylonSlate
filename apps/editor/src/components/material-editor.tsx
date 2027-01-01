@@ -99,6 +99,7 @@ import {
   type MaterialPaletteNode,
   materialNodePreviewOutputs,
   materialNodeSamplesTexture,
+  isMaterialTextureType,
   materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   materialNodeTitle,
@@ -325,11 +326,12 @@ const MATERIAL_PARAMETER_TYPE_OPTIONS: { value: MaterialParameterValueType; labe
   { value: "vec4", label: "Vector4" },
   { value: "color", label: "Color" },
   { value: "texture", label: "Texture" },
+  { value: "textureCube", label: "Cube Texture" },
 ];
 
 /**
  * The node menu's **Convert to Parameter** on a Float, Vector2, Vector3, Vector4 or Color Constant and
- * **Convert to Constant** on a parameter that is not a Texture. It reads the document as it is
+ * **Convert to Constant** on a parameter that is neither a Texture nor a Cube Texture. It reads the document as it is
  * when picked.
  */
 function useMaterialConversionMenu<T extends MaterialGraphDocument>(document: T, commit: (next: T) => void) {
@@ -1564,7 +1566,7 @@ const MATERIAL_FUNCTION_PIN_TYPES = [
   "vec4",
 ] as const;
 /** Textures go in only: a function samples one and returns numbers. */
-const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "texture"] as const;
+const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "texture", "textureCube"] as const;
 
 /** Inputs and outputs are separate lists, so a name is unique within its own. */
 function validatePinName(name: string, others: readonly PinListRow[]): string | null {
@@ -1585,7 +1587,7 @@ function fromPinRows(
     ...previous.find((pin) => pin.id === row.id),
     id: row.id || `${prefix}_${index}`,
     name: row.name,
-    type: row.type === "texture" ? "texture" : (MATERIAL_FUNCTION_PIN_TYPES as readonly string[]).includes(
+    type: isMaterialTextureType(row.type) || (MATERIAL_FUNCTION_PIN_TYPES as readonly string[]).includes(
       String(row.type),
     )
       ? (row.type as MaterialFunctionPin["type"])
@@ -1624,7 +1626,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           testIdPrefix="material-function-input"
           data-testid="material-function-inputs"
         />
-        {input && input.type !== "texture" ? <PropertyGrid rows={input.type === "float" ? [
+        {input && !isMaterialTextureType(input.type) ? <PropertyGrid rows={input.type === "float" ? [
           { id: "default", kind: "number", label: "Default Value", value: input.defaultValue?.[0] ?? 0, onChange: (value) => setDefault([value]) },
         ] : [
           { id: "default", kind: "vector3", label: "Default Value", axes: ["X", "Y", "Z", "W"].slice(0, Number(input.type.slice(-1))), value: input.type === "vec4" ? [input.defaultValue?.[0] ?? 0, input.defaultValue?.[1] ?? 0, input.defaultValue?.[2] ?? 0, input.defaultValue?.[3] ?? 0] : [input.defaultValue?.[0] ?? 0, input.defaultValue?.[1] ?? 0, input.defaultValue?.[2] ?? 0], onChange: (value) => setDefault(value.slice(0, Number(input.type.slice(-1)))) },

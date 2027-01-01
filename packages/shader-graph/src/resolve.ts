@@ -12,7 +12,7 @@ import type {
   MaterialGraphEdge,
   MaterialGraphNode,
 } from "./document";
-import { resolveGenericType, type MaterialValueType } from "./types";
+import { isMaterialTextureType, resolveGenericType, type MaterialValueType } from "./types";
 import { APPEND_VECTOR_TYPE, appendVectorDefinition } from "./append-vector";
 import { customGlslDefinition } from "./custom-glsl";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
@@ -55,7 +55,7 @@ export function callDefinition(
       name: pin.name,
       type: { kind: pin.type },
       // A Texture input has no value to fall back on: a default kept from an earlier numeric type is not one.
-      ...(pin.defaultValue && pin.type !== "texture" ? { defaultValue: pin.defaultValue } : {}),
+      ...(pin.defaultValue && !isMaterialTextureType(pin.type) ? { defaultValue: pin.defaultValue } : {}),
     })),
     outputs: fn.outputs.map((pin) => ({
       id: pin.id,

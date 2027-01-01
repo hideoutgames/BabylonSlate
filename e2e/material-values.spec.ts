@@ -301,6 +301,10 @@ const LEVELS: Row[] = [
 const cubed = (direction: [number, number, number], pins: Record<string, readonly number[]> = {}, options: Options = {}): MaterialValueCase =>
   ({ nodes: [["node", "texture.sampleCube", { textureGuid: "cube", direction, ...pins }]], read: ["node", "rgb"], range: [0, 8], ...options });
 const along = (face: number, level = 0) => [face, level, 0.25];
+/** The same with the cube wired from a Cube Texture Parameter whose default is `textureGuid`. */
+const parameter = (textureGuid: string | null, direction: number[]): MaterialValueCase => ({
+  nodes: [["sky", "param.textureCube", { name: "Sky", textureGuid: textureGuid ?? "" }], ["node", "texture.sampleCube", { direction }]], wires: [["sky", "out", "node", "texture"]], read: ["node", "rgb"], range: [0, 8],
+});
 const CUBES: Row[] = [
   ["+X", cubed([3, 0.5, -0.5]), along(1)], ["-X", cubed([-3, 0.5, -0.5]), along(2)], ["+Y", cubed([0.5, 3, -0.5]), along(3)],
   ["-Y", cubed([0.5, -3, -0.5]), along(4)], ["+Z", cubed([0.5, -0.5, 3]), along(5)], ["-Z", cubed([0.5, -0.5, -3]), along(6)],
@@ -313,6 +317,11 @@ const CUBES: Row[] = [
     wires: [["world", "position", "turn", "a"], ["turn", "out", "toward", "a"], ["ahead", "out", "toward", "b"], ["toward", "out", "node", "direction"]], read: ["node", "rgb"], range: [0, 16],
   }, along(5, 1)],
   ["Alpha", { ...cubed([0, 1, 0]), nodes: [...cubed([0, 1, 0]).nodes, ["white", "const.vec3", { value: [1, 1, 1] }], ["alpha", "math.multiply"]], wires: [["white", "out", "alpha", "a"], ["node", "a", "alpha", "b"]], read: ["alpha", "out"], range: [0, 1] }, [0.5, 0.5, 0.5]],
+  ["From a Cube Texture Parameter", parameter("cube", [0, 1, 0]), along(3)],
+  ["From a Cube Texture Parameter without a cube", parameter(null, [0, 1, 0]), [1, 1, 1]],
+  ["From a Cube Texture Parameter World Position Offset reads too", { ...parameter("cube", [0, -3, 0]), offset: true }, along(4)],
+  ["From another sample's Texture output, at a level of its own", { nodes: [["first", "texture.sampleCube", { textureGuid: "cube", direction: [1, 0, 0] }], ["node", "texture.sampleCube", { direction: [0, 0, 1], lod: [1] }]],
+    wires: [["first", "textureOut", "node", "texture"]], read: ["node", "rgb"], range: [0, 8] }, along(5, 1)],
   ["On an instance", cubed([0, 1, 0], {}, { instance: true }), along(3)],
   ["On a Model", cubed([0, 1, 0], {}, { model: true }), along(3)],
   ["On a Decal", cubed([0, 1, 0], {}, { decal: true }), along(3)],

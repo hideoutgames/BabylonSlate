@@ -29,7 +29,7 @@ Double-tap a Material Function to open it.
 
 - Call the function from a Material with a [Material Function](../scripting/material/material-function.md) node.
 - Renaming a pin does not break the Materials that already call the function.
-- Parameters inside a function are internal. To change a value from outside, expose it as a function input. For a picture, add a Texture input, wire it into a [Texture Sample](../scripting/material/texture-sample.md) inside the function, and wire a [Texture Parameter](../scripting/material/texture-parameter.md) or a Texture Sample's **Texture** output into it from the Material. A Material Instance can then change the Texture Parameter.
+- Parameters inside a function are internal. To change a value from outside, expose it as a function input. For a picture, add a Texture input, wire it into a [Texture Sample](../scripting/material/texture-sample.md) inside the function, and wire a [Texture Parameter](../scripting/material/texture-parameter.md) or a Texture Sample's **Texture** output into it from the Material. A Material Instance can then change the Texture Parameter. A Cube Texture input does the same for a [Cube Texture Sample](../scripting/material/cube-texture-sample.md) and a [Cube Texture Parameter](../scripting/material/cube-texture-parameter.md).
 
 ## Related
 

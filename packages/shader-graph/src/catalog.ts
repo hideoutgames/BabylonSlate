@@ -86,6 +86,7 @@ const VEC2: MaterialPinType = { kind: "vec2" };
 const VEC3: MaterialPinType = { kind: "vec3" };
 const VEC4: MaterialPinType = { kind: "vec4" };
 const TEXTURE: MaterialPinType = { kind: "texture" };
+const CUBE_TEXTURE: MaterialPinType = { kind: "textureCube" };
 const WILDCARD: MaterialPinType = { kind: "wildcard" };
 
 /** A Named Reroute declaration: one input of any type, no output, named `properties.name`. */
@@ -250,6 +251,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "param.float": ["scalar parameter","float property"],
   "param.color": ["color property","tint","vector parameter"],
   "param.texture": ["texture object","texture 2d property","sampler"],
+  "param.textureCube": ["texture object","cubemap","cube map","cubemap property","texture sample parameter cube","environment map","reflection map","skybox","hdri"],
   "custom.glsl": ["custom expression","custom function","code","shader code"],
   "noise.perlin": ["gradient noise","noise"],
   "const.color": ["rgb","colour"],
@@ -422,6 +424,14 @@ const CONSTANT_NODES: MaterialNodeDefinition[] = [
     cost: 0,
     inputs: [],
     outputs: [{ id: "out", name: "Out", type: TEXTURE }],
+  },
+  {
+    type: "param.textureCube",
+    title: "Cube Texture Parameter",
+    category: "Parameter",
+    cost: 0,
+    inputs: [],
+    outputs: [{ id: "out", name: "Out", type: CUBE_TEXTURE }],
   },
   {
     // Outputs follow the selected parameter's type (`materialGlobalParameterDefinition`).
@@ -1391,10 +1401,11 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     cost: 8,
     samples: 1,
     inputs: [
+      { id: "texture", name: "Texture", type: CUBE_TEXTURE },
       { id: "direction", name: "Direction", type: VEC3, required: true },
       { id: "lod", name: "LOD", type: FLOAT },
     ],
-    outputs: SAMPLED,
+    outputs: [...SAMPLED, { id: "textureOut", name: "Texture", type: CUBE_TEXTURE }],
   },
   {
     type: "texture.size",
@@ -2099,29 +2110,36 @@ export function materialNodeDefinition(
   return BY_TYPE.get(type);
 }
 
-/** The nodes that sample a picture at a UV, each picking the mip level another way, and hand its texture on. */
+/** The nodes that sample a picture at a UV, each picking the mip level another way. */
 const TEXTURE_SAMPLE_NODE_TYPES: ReadonlySet<string> = new Set(["texture.sample", "texture.sampleLod", "texture.sampleBias", "texture.sampleDerivatives"]);
 
 export function materialNodeSamplesTexture(type: string): boolean {
   return TEXTURE_SAMPLE_NODE_TYPES.has(type);
 }
 
+/** Whether a node hands the texture it reads on, by its Texture output. */
+export function materialNodeHandsTextureOn(type: string): boolean {
+  return materialNodeSamplesTexture(type) || type === "texture.sampleCube";
+}
+
+/** The nodes whose texture is a cube. */
+const CUBE_TEXTURE_NODE_TYPES: ReadonlySet<string> = new Set(["param.textureCube", "texture.sampleCube"]);
+
 /**
- * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, what
- * the Texture Samples sample while their Texture pin is unwired, and the cube of a Cube Texture Sample, which has no such
- * pin. Every other Texture input (Triplanar,
+ * Node types whose own `textureGuid` (picked in the Inspector) is a texture: the default of a Texture Parameter or Cube
+ * Texture Parameter, and what the samples sample while their Texture pin is unwired. Every other Texture input (Triplanar,
  * Texture Size, a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
  * dependency.
  */
-const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", ...TEXTURE_SAMPLE_NODE_TYPES, "texture.sampleCube"]);
+const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", ...TEXTURE_SAMPLE_NODE_TYPES, ...CUBE_TEXTURE_NODE_TYPES]);
 
 export function materialNodeTakesTextureAsset(type: string): boolean {
   return TEXTURE_ASSET_NODE_TYPES.has(type);
 }
 
-/** Whether the texture of such a node is a cube, which no other node can read, and which it needs to compile. */
+/** Whether the texture of such a node is a cube, which no other node can read. */
 export function materialNodeTakesCubeTexture(type: string): boolean {
-  return type === "texture.sampleCube";
+  return CUBE_TEXTURE_NODE_TYPES.has(type);
 }
 
 /** Whether a node shows what lies behind the surface: an Opaque or Masked one is itself part of that (`material.sceneColorBlend`). */

@@ -22,6 +22,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "param.float": 8,
   "param.color": 8,
   "param.texture": 8,
+  "param.textureCube": 2,
   // Domain inputs: what a User Interface or Particle Material is opened for.
   "input.ui": 8,
   "input.particleColor": 8,

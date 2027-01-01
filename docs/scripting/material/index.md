@@ -76,6 +76,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | Node | Description |
 | --- | --- |
 | [Color Parameter](color-parameter.md) | Outputs a named color that can be changed at runtime or overridden per Material Instance. |
+| [Cube Texture Parameter](cube-texture-parameter.md) | Outputs a named cube Texture that can be changed at runtime or overridden per Material Instance. |
 | [Float Parameter](float-parameter.md) | Outputs a named Float that can be changed at runtime or overridden per Material Instance. |
 | [Global Parameter](global-parameter.md) | Outputs one parameter of a Global Parameter Collection, a value the whole game shares. |
 | [Static Switch Parameter](static-switch-parameter.md) | Chooses between True and False by a named setting that each Material Instance can turn on or off. |

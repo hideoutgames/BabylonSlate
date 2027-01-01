@@ -53,7 +53,7 @@ A User Interface Material draws a flat 2D element of a Scene Layer, such as a pa
 
 Parameters are the values you can change per instance or from scripts.
 
-1. Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md) or [Texture Parameter](../scripting/material/texture-parameter.md).
+1. Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md), [Texture Parameter](../scripting/material/texture-parameter.md) or [Cube Texture Parameter](../scripting/material/cube-texture-parameter.md).
    They are listed under **Parameter** in **Add Node**. You can also right-click a Float, Vector2, Vector3, Vector4 or Color constant, or long-press it, and choose **Convert to Parameter**; **Convert to Constant** turns a parameter back.
 2. Name it: double-click its title in the graph, choose **Rename** in its menu, or set its **Parameter Name** in the **Inspector**. A new parameter is named **Parameter**; names are case-sensitive and unique in the graph, and a name that is already taken gets **_1**, **_2** and so on. A copied or pasted parameter gets a free name the same way.
 3. Set its **Type** and default value in the Inspector. Changing the type resizes the default and removes wires the new type cannot carry.

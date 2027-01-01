@@ -64,6 +64,7 @@ const PIN_PICKER_LABEL: Record<string, string> = {
   paletteColor: "Palette Color",
   transform: "Transform",
   texture: "Texture",
+  textureCube: "Cube Texture",
   object: "Object",
   class: "Class",
   asset: "Asset",

@@ -1,3 +1,4 @@
+import { isMaterialTextureType } from "./types";
 import { terminalNodeTypeFor } from "./catalog";
 import type { MaterialDocument, MaterialGraphNode } from "./document";
 import { createTypeResolver, type TypeResolverOptions } from "./resolve";
@@ -26,7 +27,7 @@ export function materialNodePreviewOutputs(
   if (!document.nodes.some((node) => node.id === nodeId)) return [];
   const resolver = createTypeResolver(document, { functions: options.functions });
   return (resolver.definitionOf(nodeId)?.outputs ?? [])
-    .filter((pin) => (resolver.outputType(nodeId, pin.id) ?? pin.type.kind) !== "texture")
+    .filter((pin) => !isMaterialTextureType(resolver.outputType(nodeId, pin.id) ?? pin.type.kind))
     .map((pin) => ({ pinId: pin.id, name: pin.name }));
 }
 

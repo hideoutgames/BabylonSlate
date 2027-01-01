@@ -58,6 +58,7 @@ import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-default
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
 import { NAMED_REROUTE_DECLARATION_TYPE, isNamedRerouteUsageType, namedRerouteDeclarationId } from "./catalog";
 import {
+  isMaterialTextureType,
   materialTypeLabel,
   typesAreAssignable,
   type MaterialValueType,
@@ -494,27 +495,21 @@ function validateGraph(
   for (const node of graph.nodes) {
     const definition = definitions.get(node.id);
     if (!definition) continue;
-    if (materialNodeTakesCubeTexture(node.type) && !node.properties.textureGuid) diagnostics.push({
-      code: "material.missingInput",
-      message: `"${definition.title}" has no cube Texture, so the graph cannot compile. Pick one on the node.`,
-      severity: "error",
-      nodeId: node.id,
-    });
     for (const pin of definition.inputs) {
-      const required = pin.required ?? pin.type.kind === "texture";
+      const isTexture = isMaterialTextureType(pin.type.kind), required = pin.required ?? isTexture;
       if (!required) continue;
       const wired = wiredInputs.get(node.id)?.has(pin.id) ?? false;
       // Only a wire, or a texture picked on a node that takes one (`materialNodeTakesTextureAsset`), satisfies a
       // Texture pin; a numeric default cannot.
-      if (wired || (pin.type.kind !== "texture" && resolveMaterialPinDefault(node, pin) !== undefined)) continue;
-      if (pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type)) {
+      if (wired || (!isTexture && resolveMaterialPinDefault(node, pin) !== undefined)) continue;
+      if (isTexture && materialNodeTakesTextureAsset(node.type)) {
         const guid = node.properties.textureGuid;
         if (typeof guid === "string" && guid !== "") continue;
       }
       diagnostics.push({
         code: "material.missingInput",
         message: `"${definition.title}" needs a value on "${pin.name}", so the graph cannot compile. ${
-          pin.type.kind === "texture" && materialNodeTakesTextureAsset(node.type) ? "Pick a Texture on the node, or wire one into it." : "Wire a value into it."}`,
+          isTexture && materialNodeTakesTextureAsset(node.type) ? `Pick a ${materialNodeTakesCubeTexture(node.type) ? "cube " : ""}Texture on the node, or wire one into it.` : "Wire a value into it."}`,
         severity: "error",
         nodeId: node.id,
         pinId: pin.id,

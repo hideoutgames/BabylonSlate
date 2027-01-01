@@ -2,6 +2,7 @@ export {
   MATERIAL_CATALOG,
   materialNodeDefinition,
   materialNodeNeedsSeeThrough,
+  materialNodeHandsTextureOn,
   materialNodeSamplesTexture,
   PER_INSTANCE_RANDOM_TYPE,
   materialNodeTakesCubeTexture,
@@ -83,6 +84,7 @@ export {
 } from "./pin-defaults";
 export {
   componentCount,
+  isMaterialTextureType,
   materialTypeLabel,
   type MaterialConversion,
   type MaterialNumericType,
@@ -108,7 +110,7 @@ export {
   type MaterialPreviewState,
   type MaterialPreviewStatus,
 } from "./preview-state";
-export { isMaterialParameterNode, isPerInstanceParameter, materialParameterName, validateMaterialParameterNames } from "./parameters";
+export { isMaterialParameterNode, isMaterialTextureParameter, isPerInstanceParameter, materialParameterKind, materialParameterName, validateMaterialParameterNames } from "./parameters";
 export {
   canConvertMaterialConstantToParameter,
   canConvertMaterialParameterToConstant,

@@ -2,10 +2,13 @@ import type { MaterialNodeDefinition } from "./catalog";
 import type { MaterialGraphNode } from "./document";
 import { componentCount, type MaterialValueType } from "./types";
 
+/** What GLSL of one's own takes: numbers, and pictures as inputs. Cubes are for Cube Texture Sample alone. */
+export type CustomGlslPinType = Exclude<MaterialValueType, "textureCube">;
+
 export interface CustomGlslPin {
   id: string;
   name: string;
-  type: MaterialValueType;
+  type: CustomGlslPinType;
 }
 
 export interface CustomGlslInterface {

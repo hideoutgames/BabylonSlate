@@ -13,9 +13,12 @@ export type MaterialValueType =
   | "vec2"
   | "vec3"
   | "vec4"
-  | "texture";
+  | MaterialTextureType;
 
-export type MaterialNumericType = Exclude<MaterialValueType, "texture">;
+/** A picture, and the six pictures of a cube, which only cube nodes read. */
+export type MaterialTextureType = "texture" | "textureCube";
+
+export type MaterialNumericType = Exclude<MaterialValueType, MaterialTextureType>;
 
 const COMPONENTS: Record<MaterialValueType, number> = {
   float: 1,
@@ -23,6 +26,7 @@ const COMPONENTS: Record<MaterialValueType, number> = {
   vec3: 3,
   vec4: 4,
   texture: 0,
+  textureCube: 0,
 };
 
 const LABELS: Record<MaterialValueType, string> = {
@@ -31,6 +35,7 @@ const LABELS: Record<MaterialValueType, string> = {
   vec3: "Vector3",
   vec4: "Vector4",
   texture: "Texture",
+  textureCube: "Cube Texture",
 };
 
 export function componentCount(type: MaterialValueType): number {
@@ -39,6 +44,10 @@ export function componentCount(type: MaterialValueType): number {
 
 export function isNumericType(type: string): type is MaterialNumericType {
   return type === "float" || type === "vec2" || type === "vec3" || type === "vec4";
+}
+
+export function isMaterialTextureType(type: string): type is MaterialTextureType {
+  return type === "texture" || type === "textureCube";
 }
 
 export function materialTypeLabel(type: MaterialValueType): string {
@@ -63,7 +72,7 @@ export function convertMaterialValue(
 }
 
 /**
- * Numeric inputs accept every numeric width. Textures only connect to textures.
+ * Numeric inputs accept every numeric width. Textures only connect to textures, and cubes to cubes.
  */
 export function typesAreAssignable(
   from: MaterialValueType,

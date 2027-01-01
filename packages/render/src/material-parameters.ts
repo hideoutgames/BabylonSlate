@@ -8,8 +8,9 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { copyMaterialParameterValue } from "@haptic/core";
-import type { MaterialBuildPlan, MaterialOperation } from "@haptic/shader-graph";
+import { isMaterialTextureParameter, materialNodeTakesCubeTexture, materialParameterKind, type MaterialBuildPlan, type MaterialOperation, type MaterialTextureFilter } from "@haptic/shader-graph";
 import type { BlockRealization } from "./material-block-registry";
+import { whiteCube } from "./engine-shared-textures";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { MaterialRecordReadBlock, type MaterialRecordValue } from "./material-record";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -17,7 +18,9 @@ import { markSceneReadinessDirty } from "./scene-readiness-signal";
 /** Reject invalid writes before replacing a component's replayable value. */
 export function validMaterialParameterValue(
   parameter: MaterialParameterValue,
-  resolveTexture?: (guid: string) => Texture | null,
+  resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null,
+  /** Whether a texture has to be a cube, as a Cube Texture Parameter takes, or a picture. */
+  cube = false,
 ): boolean {
   switch (parameter.kind) {
     case "float":
@@ -33,9 +36,9 @@ export function validMaterialParameterValue(
       );
     case "texture": {
       if (!parameter.textureAssetGuid) return true;
-      const texture = resolveTexture?.(parameter.textureAssetGuid);
+      const texture = resolveTexture?.(parameter.textureAssetGuid, cube ? "cube" : undefined);
       return (
-        !!texture && !texture.isCube && !isDisposedGpuTexture(texture) && !texture.loadingError
+        !!texture && texture.isCube === cube && !isDisposedGpuTexture(texture) && !texture.loadingError
       );
     }
   }
@@ -117,7 +120,7 @@ export function createMaterialParameterBindings(
   plan: MaterialBuildPlan,
   store: MaterialParameterStore,
   material: NodeMaterial,
-  resolveTexture?: (guid: string) => Texture | null,
+  resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null,
 ) {
   const parameters = new Map(
     plan.operations
@@ -140,7 +143,7 @@ export function createMaterialParameterBindings(
     const perInstance = instanceParameterValue(material, name);
     if (perInstance) {
       defaults.set(name, perInstance);
-    } else if (operation.nodeType === "param.texture") {
+    } else if (isMaterialTextureParameter(operation.nodeType)) {
       defaults.set(name, { kind: "texture", textureAssetGuid:
         typeof operation.properties.textureGuid === "string" ? operation.properties.textureGuid : null });
     } else if (typeof held === "number" && operation.nodeType === "param.float") {
@@ -213,16 +216,17 @@ export function createMaterialParameterBindings(
     setParameter(name: string, parameter: MaterialParameterValue): boolean {
       if (disposed) return false;
       const operation = parameters.get(name);
+      const cube = !!operation && materialNodeTakesCubeTexture(operation.nodeType);
       if (
         !operation ||
-        operation.nodeType !== `param.${parameter.kind}` ||
-        !validMaterialParameterValue(parameter, resolveTexture)
+        materialParameterKind(operation.nodeType) !== parameter.kind ||
+        !validMaterialParameterValue(parameter, resolveTexture, cube)
       )
         return false;
       if (parameter.kind === "texture") {
         const texture = parameter.textureAssetGuid
-          ? (resolveTexture?.(parameter.textureAssetGuid) ?? null)
-          : whiteTexture();
+          ? (resolveTexture?.(parameter.textureAssetGuid, cube ? "cube" : undefined) ?? null)
+          : cube ? whiteCube(material.getScene().getEngine()) as Texture : whiteTexture();
         const block = store.texture(operation);
         if (!block) return false;
         if (block.texture === texture) { values.set(name, copy(parameter)); return true; }

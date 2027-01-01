@@ -4,7 +4,7 @@ import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
 import { SurfaceSceneColorBlock } from "./scene-color-block";
 import { QualityImageSourceBlock, QualityTextureBlock, TEXTURE_MIP_PINS, type TextureMips } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
-import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
+import { CubeTextureSampleBlock, CubeTextureSourceBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
@@ -83,7 +83,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings, type CustomGlslPin } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -1568,9 +1568,17 @@ ADAPTERS["texture.sample"] = textureSampleAdapter("automatic");
 ADAPTERS["texture.sampleLod"] = textureSampleAdapter("level");
 ADAPTERS["texture.sampleBias"] = textureSampleAdapter("bias");
 ADAPTERS["texture.sampleDerivatives"] = textureSampleAdapter("derivatives");
-ADAPTERS["texture.sampleCube"] = ({ name, vertex }) => {
+ADAPTERS["texture.sampleCube"] = ({ name, operation, vertex }) => {
   const block = new CubeTextureSampleBlock(name, vertex === true);
-  return { blocks: [block], inputs: { direction: block.direction, lod: block.lod }, outputs: Object.fromEntries(block.outputs.map((output) => [output.name, output])) };
+  const outputs: Record<string, NodeMaterialConnectionPoint> = Object.fromEntries(block.outputs.map((output) => [output.name, output]));
+  const blocks: NodeMaterialBlock[] = [block];
+  if (!operation.inputs.texture) {
+    const picked = new CubeTextureSourceBlock(`${name}_texture`);
+    picked.source.connectTo(block.source);
+    outputs.textureOut = picked.source;
+    blocks.push(picked);
+  }
+  return { blocks, inputs: { texture: block.source, direction: block.direction, lod: block.lod }, outputs };
 };
 
 /** World-space geometry comes from the compiler's transform chain. */
@@ -1840,7 +1848,7 @@ ADAPTERS["custom.glsl"] = ({ name, operation }) => {
   const helper = `${functionName}_body`;
   const block = new CustomBlock(name);
   const blockType = { float: "Float", vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", texture: "sampler2D" };
-  const glslType = (type: MaterialValueType) => type === "texture" ? "sampler2D" : type;
+  const glslType = (type: CustomGlslPin["type"]) => type === "texture" ? "sampler2D" : type;
   const parameters = [...pins.inputs.map((pin) => `${glslType(pin.type)} ${pin.name}`), ...additional.map((pin) => `out ${pin.type} ${pin.name}`)];
   const wrapperParameters = [...pins.inputs.map((pin, i) => `${glslType(pin.type)} input${i}`), ...pins.outputs.map((pin, i) => `out ${pin.type} output${i}`)];
   block.options = {

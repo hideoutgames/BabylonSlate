@@ -51,7 +51,7 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition, materialNodeSamplesTexture } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isMaterialTextureParameter, isPerInstanceParameter, materialNodeDefinition, materialNodeHandsTextureOn, materialNodeTakesCubeTexture } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, INSTANCE_RANDOM, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
@@ -76,7 +76,8 @@ import { createMaterialParameterBindings, graphParameterStore } from "./material
 import { MaterialGraphCopy } from "./material-graph-copy";
 import { syncSceneLighting } from "./scene-lighting";
 import { retainEnvironmentSample } from "./environment-lighting";
-import { CubeTextureSampleBlock } from "./cube-texture-sample-block";
+import { whiteCube } from "./engine-shared-textures";
+import { CubeTextureSampleBlock, CubeTextureSourceBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
@@ -720,8 +721,8 @@ export function compileMaterialPlan(
       operation.nodeType.startsWith("const.") ||
       operation.nodeType.startsWith("param.");
     if (isConstant) {
-      if (operation.nodeType === "param.texture") {
-        const block = new QualityImageSourceBlock(blockNameOf(operation));
+      if (isMaterialTextureParameter(operation.nodeType)) {
+        const block = materialNodeTakesCubeTexture(operation.nodeType) ? new CubeTextureSourceBlock(blockNameOf(operation)) : new QualityImageSourceBlock(blockNameOf(operation));
         created.push(block);
         const realization = { blocks: [block], inputs: {}, outputs: { out: block.source } };
         realized.set(operation.id, realization);
@@ -826,7 +827,7 @@ export function compileMaterialPlan(
     realized.set(operation.id, realization);
 
     if (
-      (materialNodeSamplesTexture(operation.nodeType) || operation.nodeType === "texture.sampleCube") && !operation.inputs.texture
+      materialNodeHandsTextureOn(operation.nodeType) && !operation.inputs.texture
     ) {
       if (
         !bindTexture(
@@ -854,7 +855,7 @@ export function compileMaterialPlan(
         if (!point) continue;
         point.connectTo(target);
         for (const further of realization.fanIn?.[pinId] ?? []) point.connectTo(further);
-        if (pinId === "texture" && materialNodeSamplesTexture(operation.nodeType)) {
+        if (pinId === "texture" && materialNodeHandsTextureOn(operation.nodeType)) {
           realization.outputs.textureOut = point;
         }
       } catch (error) {
@@ -1930,10 +1931,10 @@ function shareNamedProgram(material: NodeMaterial, key: string, everyBuild: bool
 /** Drop ResourceCache textures so NodeMaterial.dispose cannot free engine-owned GPU wrappers. */
 function detachEngineOwnedTextures(material: NodeMaterial): void {
   for (const block of material.attachedBlocks) {
-    // A connected sample's getter forwards its ImageSourceBlock texture, while
+    // A connected sample's getter forwards its ImageSourceBlock's texture (a cube sample's always its source's), while
     // its setter addresses separate, possibly uninitialized storage. Clear the
     // source owner instead so Babylon never scans materials with an undefined texture.
-    if (block instanceof TextureBlock && block.hasImageSource) continue;
+    if ((block instanceof TextureBlock && block.hasImageSource) || block instanceof CubeTextureSampleBlock) continue;
     const textured = block as { texture?: Texture | null };
     if (!textured.texture || !isEngineOwnedGpuTexture(textured.texture)) {
       continue;
@@ -2086,7 +2087,7 @@ export function drawsLayer3DWithDepth(material: Material, plan: Pick<MaterialBui
 const neutralParamTextures = new WeakMap<AbstractEngine, RawTexture>();
 
 /**
- * Shared Engine-owned 1×1 white fallback for an unset `param.texture` node: ensures bound and unbound texture
+ * Shared Engine-owned 1×1 white fallback for an unset Texture Parameter (`whiteCube` for a Cube Texture Parameter): ensures bound and unbound texture
  * parameter instances compile to one GPU program and assigning a texture at runtime triggers no shader recompile.
  */
 function neutralParamTexture(engine: AbstractEngine): RawTexture {
@@ -2130,7 +2131,9 @@ function bindTexture(
     texture?: Texture | null;
   };
   if (!binding) {
-    if (operation.nodeType === "param.texture") block.texture = neutralParamTexture(options.scene.getEngine());
+    const engine = options.scene.getEngine();
+    if (isMaterialTextureParameter(operation.nodeType))
+      block.texture = materialNodeTakesCubeTexture(operation.nodeType) ? whiteCube(engine) as Texture : neutralParamTexture(engine);
     return true;
   }
   const texture = options.resolveTexture?.(binding.textureGuid, binding.filter) ?? null;

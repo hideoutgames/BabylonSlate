@@ -6,6 +6,7 @@ import {
 import type { MaterialDocument, MaterialFunctionDocument } from "./document";
 import type { MaterialBuildPlan } from "./lower";
 import { lowerMaterialDocumentCached } from "./lower-cache";
+import { isMaterialTextureParameter } from "./parameters";
 
 const NO_FUNCTIONS: ReadonlyMap<string, MaterialFunctionDocument> = new Map();
 
@@ -125,7 +126,7 @@ export function materialParameterDefaults(plan: MaterialBuildPlan): Record<strin
       [x, y, z, w].every((v) => typeof v === "number" && Number.isFinite(v))
     )
       parameters.push([name, { kind: "color", value: [x, y, z, w] }]);
-    else if (operation.nodeType === "param.texture")
+    else if (isMaterialTextureParameter(operation.nodeType))
       parameters.push([
         name,
         {

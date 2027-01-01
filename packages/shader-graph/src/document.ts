@@ -127,7 +127,8 @@ function asValueType(value: unknown): MaterialValueType {
   return value === "vec2" ||
     value === "vec3" ||
     value === "vec4" ||
-    value === "texture"
+    value === "texture" ||
+    value === "textureCube"
     ? value
     : "float";
 }

@@ -15,8 +15,7 @@ import {
   type MaterialDocument,
   type MaterialDomain,
   type MaterialFunctionDocument,
-  type MaterialNodeDefinition,
-} from "@haptic/shader-graph";
+  type MaterialNodeDefinition, isMaterialTextureType, type MaterialValueType } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
 
 const DOMAINS = ["surface", "landscape", "decal", "postProcess", "particle", "text", "ui", "portal"] as const satisfies readonly MaterialDomain[];
@@ -44,7 +43,7 @@ function wire(graph: Graph, source: string, sourcePin: string, target: string, t
 }
 
 /** The first output's pin id and type; Custom GLSL's come from its own interface. */
-function outputs(definition: Definition): { id: string; type: "float" | "vec2" | "vec3" | "vec4" | "texture" }[] {
+function outputs(definition: Definition): { id: string; type: MaterialValueType }[] {
   if (definition.type === "custom.glsl") return [{ id: "out", type: "float" }];
   // Two unwired Floats together.
   if (definition.type === "vector.append") return [{ id: "out", type: "vec2" }];
@@ -78,6 +77,10 @@ function read(doc: MaterialDocument, domain: MaterialDomain, sources: readonly {
     let value: [string, string] = [source, pin];
     if (type === "texture") {
       node(doc, `sample${index}`, "texture.sample");
+      wire(doc, source, pin, `sample${index}`, "texture");
+      value = [`sample${index}`, "rgb"];
+    } else if (type === "textureCube") {
+      node(doc, `sample${index}`, "texture.sampleCube", { "default:direction": [0, 1, 0] });
       wire(doc, source, pin, `sample${index}`, "texture");
       value = [`sample${index}`, "rgb"];
     }
@@ -142,7 +145,7 @@ describe("every Material node", () => {
   it("compiles to the same shader inside a Material Function and through a Named Reroute", async () => {
     expect(await failures(once.map(({ definition }) => definition), async (definition) => {
       const domain = domainOf.get(definition.type)!;
-      const pins = outputs(definition).filter(({ type }) => type !== "texture");
+      const pins = outputs(definition).filter(({ type }) => !isMaterialTextureType(type));
       if (!pins.length) return null;
       const direct = empty(domain, definition);
       place(direct, definition);
@@ -187,7 +190,7 @@ describe("every Material node", () => {
   it.each(["surface", "landscape"] as const)("runs per pixel for a %s input when World Position Offset reads it too", async (domain) => {
     let both = 0;
     expect(await failures(offered(domain), async (definition) => {
-      const pin = outputs(definition).find(({ type }) => type !== "texture");
+      const pin = outputs(definition).find(({ type }) => !isMaterialTextureType(type));
       if (!pin) return null;
       const alone = empty(domain, definition);
       place(alone, definition);

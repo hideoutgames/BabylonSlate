@@ -9,7 +9,7 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { fitVectorComponents } from "@haptic/core";
-import { componentCount, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
+import { componentCount, isMaterialTextureType, isNumericType, type MaterialNumericType, type MaterialValueType } from "./types";
 import { customGlslDefinition } from "./custom-glsl";
 import { createTypeResolver } from "./resolve";
 import { APPEND_VECTOR_TYPE } from "./append-vector";
@@ -50,7 +50,7 @@ export function materialDefaultComponents(
 
 function zeroComponents(type: MaterialValueType): number[] {
   if (type === "float") return [0];
-  if (type === "texture") return [];
+  if (isMaterialTextureType(type)) return [];
   return Array.from({ length: componentCount(type) }, () => 0);
 }
 

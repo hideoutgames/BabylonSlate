@@ -1,4 +1,5 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
@@ -21,13 +22,18 @@ function host() {
     return texture;
   });
   const picture = (name: string) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new TextEncoder().encode(name)]);
-  const bytes = new Map([["sky", buildFloatDdsCubeFixture()], ["first", picture("first")], ["second", picture("second")]]);
+  const white = vi.spyOn(engine, "createRawCubeTexture").mockImplementation(() => {
+    const texture = engine.createRawTexture(new Uint8Array(4), 1, 1, 5, false, false, 1);
+    texture.isCube = texture.isReady = true;
+    return texture;
+  });
+  const bytes = new Map([["sky", buildFloatDdsCubeFixture()], ["night", buildFloatDdsCubeFixture({ size: 4 })], ["first", picture("first")], ["second", picture("second")]]);
   const library = new MaterialLibrary({ acquireTexture: (guid, _scene, filter) => {
     const source = bytes.get(guid);
     return source ? acquireMaterialTexture(cache, guid, engine, source, materialTextureSampling(filter)) : null;
   } });
   disposers.push(() => { library.dispose(); scene.dispose(); cache.dispose(); engine.dispose(); });
-  return { engine, scene, cache, upload, library, sky: bytes.get("sky")! };
+  return { engine, scene, cache, upload, white, library, bytes, sky: bytes.get("sky")! };
 }
 
 /** A Material whose `to` is a Cube Texture Sample read along World Normal, at LOD 2 with `lod`. */
@@ -146,5 +152,88 @@ describe("Cube Texture Sample", () => {
     expect(compiled).toMatchObject({ ok: false, diagnostics: [{ code: "material.missingTexture", nodeId: "cube" }] });
     expect(library.acquire(scene, "b", document({ plain: true }))).toMatchObject({ ok: false, diagnostics: [{ code: "material.missingTexture", nodeId: "cube" }] });
     expect(upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("Cube Texture Parameter", () => {
+  /** `document` with its cube from the Cube Texture Parameter Sky, read once more at the sharpest level. */
+  function parameter(textureGuid: string | null = "sky"): MaterialDocument {
+    const doc = document(), position = { x: 0, y: 0 };
+    delete doc.nodes.find(({ id }) => id === "cube")!.properties.textureGuid;
+    doc.nodes.push({ id: "sky", type: "param.textureCube", position, properties: { name: "Sky", textureGuid } }, { id: "again", type: "texture.sampleCube", position, properties: { "default:direction": [0, 1, 0], "default:lod": [0] } });
+    doc.edges = doc.edges.filter(({ targetPinId }) => targetPinId !== "baseColor");
+    doc.edges.push({ id: "a", sourceNodeId: "sky", sourcePinId: "out", targetNodeId: "cube", targetPinId: "texture" }, { id: "b", sourceNodeId: "cube", sourcePinId: "textureOut", targetNodeId: "again", targetPinId: "texture" },
+      { id: "c", sourceNodeId: "again", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
+    return doc;
+  }
+  /** `acquired` on a box, and the cubes its two samples bind. */
+  async function drawn(scene: Scene, material: NodeMaterial) {
+    scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+    const mesh = MeshBuilder.CreateBox("ball", {}, scene), part = mesh.subMeshes[0]!;
+    mesh.material = material;
+    await material.forceCompilationAsync(mesh);
+    return () => {
+      expect(material.isReadyForSubMesh(mesh, part)).toBe(true);
+      const bound = vi.spyOn(part.effect!, "setTexture");
+      scene.resetCachedMaterial();
+      material.bindForSubMesh(mesh.computeWorldMatrix(), mesh, part);
+      const textures = bound.mock.calls.map(([, texture]) => texture);
+      bound.mockRestore();
+      return textures;
+    };
+  }
+
+  it("draws its cube in every sample wired to it, another one when it is set, and takes no picture", async () => {
+    const { scene, library, cache, engine, bytes } = host();
+    const acquired = library.acquire(scene, "a", parameter());
+    if (!acquired.ok) throw new Error(JSON.stringify(acquired.diagnostics));
+    expect(await acquired.ready).toEqual([]);
+    const shown = await drawn(scene, acquired.material);
+    const cube = (guid: string) => { const lease = cache.acquireTexture(guid, engine, bytes.get(guid)!, { isCube: true }); lease.release(); return lease.resource; };
+    expect(shown()).toEqual([cube("sky"), cube("sky")]);
+    const set = (guid: string | null) => library.setParameter(scene, "a", "Sky", { kind: "texture", textureAssetGuid: guid });
+    const program = acquired.material.buildId;
+    expect(set("night")).toBe(true);
+    await vi.waitFor(() => expect(shown()).toEqual([cube("night"), cube("night")]));
+    expect(set("first")).toBe(false);
+    expect(shown()).toEqual([cube("night"), cube("night")]);
+    expect(library.resetParameter(scene, "a", "Sky")).toBe(true);
+    await vi.waitFor(() => expect(shown()).toEqual([cube("sky"), cube("sky")]));
+    expect(acquired.material.buildId).toBe(program);
+    // What is not drawn any more is given back.
+    cache.flushUnreferenced();
+    library.release(scene, "a");
+    library.dispose();
+    cache.flushUnreferenced();
+    expect(cache.accountedBytes()).toBe(0);
+  });
+
+  it("is white without a cube, by itself and when it is set to none, from one cube the Engine keeps", async () => {
+    const { scene, library, white } = host();
+    const acquired = library.acquire(scene, "a", parameter(null)), other = library.acquire(scene, "b", parameter());
+    if (!acquired.ok || !other.ok) throw new Error("not acquired");
+    expect([await acquired.ready, await other.ready]).toEqual([[], []]);
+    const shown = await drawn(scene, acquired.material), emptied = await drawn(scene, other.material);
+    const [first, second] = shown();
+    expect(first).toMatchObject({ isCube: true });
+    expect(second).toBe(first);
+    expect(library.setParameter(scene, "b", "Sky", { kind: "texture", textureAssetGuid: null })).toBe(true);
+    expect(emptied()).toEqual([first, first]);
+    expect(white).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives an actor a cube of its own, and leaves the other actors theirs", async () => {
+    const { scene, library } = host();
+    const actors = await Promise.all(["left", "right"].map(async (instanceKey) => {
+      const acquired = library.acquire(scene, "a", parameter(), { instanceKey });
+      if (!acquired.ok) throw new Error(JSON.stringify(acquired.diagnostics));
+      expect(await acquired.ready).toEqual([]);
+      return drawn(scene, acquired.material);
+    }));
+    const before = actors[1]!();
+    expect(library.setParameter(scene, "a", "Sky", { kind: "texture", textureAssetGuid: "night" }, { instanceKey: "left" })).toBe(true);
+    await vi.waitFor(() => expect(actors[0]!()).not.toContain(before[0]));
+    expect(actors[0]!()).toHaveLength(2);
+    expect(actors[1]!()).toEqual(before);
   });
 });

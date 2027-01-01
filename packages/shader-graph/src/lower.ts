@@ -20,7 +20,7 @@ import type {
 } from "./document";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
 import { noiseCost } from "./noise-settings";
-import { materialParameterName } from "./parameters";
+import { isMaterialTextureParameter, materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
 import { isCompileTimeSwitch, QUALITY_SWITCH_TYPE, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
 import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
@@ -73,7 +73,7 @@ export interface MaterialOperation {
 
 /**
  * How a Material reads a texture: as a picture, smooth by default or each texel as a hard square by the Filter of the
- * Texture Sample it is picked on, or as the cube of a Cube Texture Sample.
+ * Texture Sample it is picked on, or as the cube of a Cube Texture Sample or Cube Texture Parameter.
  */
 export type MaterialTextureFilter = "linear" | "nearest" | "cube";
 
@@ -329,7 +329,7 @@ function isBoundProperty(operation: MaterialOperation, key: string, hoisted: Rea
 
 /**
  * The program and value hashes of a lowered plan (see `MaterialBuildPlan`): hoisted literals are bound values, pin
- * defaults are their operands, and `param.texture` nodes always compile with a texture sampler (binding a neutral
+ * defaults are their operands, and texture parameters always compile with a texture sampler (binding a neutral
  * fallback when unset so bound and unbound instances share one program).
  */
 function hashPlanParts(
@@ -361,7 +361,7 @@ function hashPlanParts(
     const keys = Object.keys(operation.properties).sort()
       .filter((key) => key !== "__pins" && !key.startsWith("default:") && !key.startsWith("pinType:"));
     const code = keys.filter((key) => !isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key)).join(",");
-    const hasTexture = bound.has(operation.id) || operation.nodeType === "param.texture";
+    const hasTexture = bound.has(operation.id) || isMaterialTextureParameter(operation.nodeType);
     program.push(`${operation.nodeType}|${operation.resolvedType}|${inputs}|${code}|${hasTexture ? "texture" : ""}`);
     const value = keys.filter((key) => isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key));
     for (const pinId of Object.keys(operation.inputs).sort()) {

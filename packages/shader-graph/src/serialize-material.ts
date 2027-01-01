@@ -29,7 +29,7 @@ import {
   type MaterialGraphEdge,
   type MaterialGraphNode,
 } from "./document";
-import { isNumericType, typesAreAssignable, type MaterialValueType } from "./types";
+import { isMaterialTextureType, isNumericType, typesAreAssignable, type MaterialValueType } from "./types";
 import { readMaterialPinType } from "./pin-type";
 import { isMaterialParameterNode, materialParameterName } from "./parameters";
 import { customGlslDefinition, newCustomGlslProperties } from "./custom-glsl";
@@ -302,7 +302,7 @@ export function materialNodeTitle(
 
 /** Inject catalog pins and titles so the canvas can draw and connect nodes. */
 function pinTypeLabel(kind: string): string {
-  return kind === "float" ? "Float" : kind === "texture" ? "Texture" : /^vec[234]$/.test(kind) ? `V${kind.slice(-1)}` : "Numeric";
+  return kind === "float" ? "Float" : kind === "texture" ? "Texture" : kind === "textureCube" ? "Cube" : /^vec[234]$/.test(kind) ? `V${kind.slice(-1)}` : "Numeric";
 }
 
 /**
@@ -427,7 +427,7 @@ type CanvasPin = { direction: "in" | "out"; type: { kind: string; wildcard?: unk
 
 /**
  * Material numeric pins accept every numeric width, including generic pins.
- * Textures only meet textures. A Named Reroute declaration's input takes any output; a usage
+ * Textures only meet textures, and cubes meet cubes. A Named Reroute declaration's input takes any output; a usage
  * connects as its carried type, or to numeric inputs while it carries none.
  */
 export function materialPinsAreCompatible(
@@ -441,7 +441,7 @@ export function materialPinsAreCompatible(
   if (from === "generic" && to === "generic") return true;
   if (from === "generic") return isNumericType(to);
   if (to === "generic") return isNumericType(from);
-  if (from === "texture" || to === "texture") return from === to;
+  if (isMaterialTextureType(from) || isMaterialTextureType(to)) return from === to;
   return typesAreAssignable(
     from as MaterialValueType,
     to as MaterialValueType,
