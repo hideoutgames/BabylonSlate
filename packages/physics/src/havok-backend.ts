@@ -576,6 +576,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     return true;
   }
 
+  bodyReach(bodyId: string): number {
+    const record = this.bodies.get(bodyId);
+    return record ? this.queries.reach(record) : 0;
+  }
+
   didBodyMoveLastStep(bodyId: string): boolean {
     const record = this.bodies.get(bodyId);
     return record !== undefined && record.desc.motionType !== "static" && record.movedLastStep;

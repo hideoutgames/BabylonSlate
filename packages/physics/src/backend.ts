@@ -64,6 +64,11 @@ export interface PhysicsBackend {
    * when no ancestor moved. Backends that omit it are treated as always moved.
    */
   didBodyMoveLastStep?(bodyId: string): boolean;
+  /**
+   * Optional. How far the body's shapes reach from its origin, however it is turned (0 without any). Kept until they
+   * change, so a step may ask for every body it moves. Without it a body counts as near everything.
+   */
+  bodyReach?(bodyId: string): number;
   getBodyVelocity(bodyId: string): BodyVelocity | null;
   /** Optional zero-allocation linear velocity read (avoids angular/COM WASM reads when only linear velocity is needed). */
   readBodyLinearVelocity?(bodyId: string, out: Vec3): boolean;

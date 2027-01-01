@@ -322,6 +322,7 @@ export class MovementWorldSync {
     }
     if (walkers.length === 0) return this.scripted;
     // The step carries a steered Rigid Body along with the lift it stands on. The others go where the lift will be.
+    for (const component of walkers) this.expect(component, dt, physics);
     physics.lookAhead();
     for (const component of walkers) {
       const state = this.states.get(component), actor = state && this.moved(component, state, physics);
@@ -329,6 +330,15 @@ export class MovementWorldSync {
     }
     walkers.length = 0;
     return this.scripted;
+  }
+
+  /** Tells physics how far a motor that is about to walk may take its actor in this step, so what it may meet looks ahead. */
+  private expect(component: ActorComponent, dt: number, physics: PhysicsWorldSync): void {
+    const state = this.states.get(component), actor = component.owner, props = this.settings.get(component);
+    if (!state || !actor || actor.destroyed || !props.enabled || physics.isActorBodySuppressed(actor)) return;
+    const { velocity: v, frameRootMotion: root } = state;
+    const speed = Math.hypot(v.x, v.y, v.z) + props.maxSpeed + props.jumpSpeed + (root ? Math.hypot(root.x, root.z) : 0);
+    physics.expectWalker(actor, component, speed * dt + props.groundSnapDistance);
   }
 
   /** The actor `component` moves in this step of `physics`, or null; a motor whose component or actor is gone is forgotten. */

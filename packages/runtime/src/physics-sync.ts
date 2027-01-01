@@ -88,6 +88,13 @@ interface KinematicMove {
   goal: PhysicsTransform;
 }
 
+/** How near a moved body looks ahead for a character beyond what its speed says: a step up, a push. */
+const WALKER_MARGIN = UNITS_PER_METRE;
+
+/** How far a kinematic body at `from` goes to its target. */
+const wayOf = (from: Vec3, to: { px: number; py: number; pz: number }, kind: PhysicsBackend["kind"]): number =>
+  Math.hypot(to.px - from.x, to.py - from.y, kind === "2d" ? 0 : to.pz - from.z);
+
 /** What a world place written back as an actor's own rounds off. */
 const WRITE_SLOP = 1e-6;
 const AXES = ["x", "y", "z"] as const;
@@ -252,6 +259,9 @@ export class PhysicsWorldSync {
   private readonly putBodies = new Set<string>();
   /** The bodies this step's pass sent on their way (`syncKinematicTarget`), by actor guid. */
   private readonly sentBodies = new Map<string, string>();
+  /** The characters Movement is about to move: where each stands, and how far from there it may meet something. */
+  private walkers = new Float64Array(32);
+  private walkerCount = 0;
   /** The running frame's steps still to come (`beginSteps`), and how long each is. */
   private stepsLeft = 0;
   private stepSeconds = 1 / 60;
@@ -894,17 +904,50 @@ export class PhysicsWorldSync {
     else for (const { bodyId, transform } of placements) this.backend.teleportBody(bodyId, transform);
   }
 
+  /** Before `lookAhead`: `movement` walks its `actor` in this step, at most `way` by itself. */
+  expectWalker(actor: Actor, movement: ActorComponent, way: number): void {
+    const { position: p, scale } = this.passWorldTransform(actor), at = this.walkerCount++ * 4;
+    const { radius, height, center } = this.colliders.movementCapsule(actor, movement, scale);
+    if (at === this.walkers.length) {
+      const grown = new Float64Array(at * 2);
+      grown.set(this.walkers);
+      this.walkers = grown;
+    }
+    this.walkers[at] = p.x; this.walkers[at + 1] = p.y; this.walkers[at + 2] = p.z;
+    // After a script of this hook moved something, the pass no longer tells where it is.
+    this.walkers[at + 3] = this.passStale ? Infinity : way + Math.hypot(center.x, center.y, center.z) + Math.max(radius, height / 2) + WALKER_MARGIN;
+  }
+
+  /** Whether one of `walkers` may meet something that reaches `reach` around `p` in this step. */
+  private nearWalker(p: Vec3, reach: number): boolean {
+    const { walkers } = this, flat = this.backend.kind === "2d";
+    for (let at = 0; at < this.walkerCount * 4; at += 4) {
+      const near = reach + walkers[at + 3]!, x = walkers[at]! - p.x, y = walkers[at + 1]! - p.y, z = flat ? 0 : walkers[at + 2]! - p.z;
+      if (x * x + y * y + z * z <= near * near) return true;
+    }
+    return false;
+  }
+
   /**
-   * Movement's character controllers are about to solve: each solid kinematic body on its way stands where this step
-   * will leave it, so a character is on a lift where that will be and not where it was. A steered Rigid Body is carried
-   * by the step itself, and looks for its ground before. `launchKinematics` puts them back.
+   * Movement's character controllers (`expectWalker`) are about to solve: each solid kinematic body on its way that one
+   * of them may meet stands where this step will leave it, so a character is on a lift where that will be and not where
+   * it was. A steered Rigid Body is carried by the step itself, and looks for its ground before. `launchKinematics`
+   * puts them back.
    */
   lookAhead(): void {
-    if (this.sentBodies.size === 0) return;
+    if (this.sentBodies.size === 0 || this.walkerCount === 0) return;
+    // What a body carries goes with it, and may meet another there.
+    let furthest = 0;
+    for (const [actorId, bodyId] of this.sentBodies) {
+      const to = this.kinematicTargets.get(actorId);
+      if (to && this.backend.readBodyTransform(bodyId, this.standingScratch)) furthest = Math.max(furthest, wayOf(this.standingScratch.position, to, this.backend.kind));
+    }
     const ahead: BodyPlacement[] = [];
     for (const [actorId, bodyId] of this.sentBodies) {
       const actor = this.bodyOwnerByActor.get(actorId), to = this.kinematicTargets.get(actorId);
-      if (!actor || !to || this.bodyByActor.get(actorId) !== bodyId || !this.isSolid(actor)) continue;
+      if (!actor || !to || this.bodyByActor.get(actorId) !== bodyId || !this.backend.readBodyTransform(bodyId, this.standingScratch)) continue;
+      const { position } = this.standingScratch, reach = (this.backend.bodyReach?.(bodyId) ?? Infinity) + wayOf(position, to, this.backend.kind) + furthest;
+      if (!this.nearWalker(position, reach) || !this.isSolid(actor)) continue;
       this.noteKinematicOrigin(actor, bodyId, false);
       if (this.kinematicOrigins.has(actor)) ahead.push({ bodyId, transform: { position: { x: to.px, y: to.py, z: to.pz }, rotation: { x: to.rx, y: to.ry, z: to.rz, w: to.rw } } });
     }
@@ -922,6 +965,7 @@ export class PhysicsWorldSync {
   /** After the pre-step hook: a body that Movement looked ahead at, or a script of the hook moved, sets out from where the last step left it. */
   private launchKinematics(): void {
     this.sentBodies.clear();
+    this.walkerCount = 0;
     if (this.kinematicOrigins.size === 0) return;
     const back: BodyPlacement[] = [], on: BodyPlacement[] = [];
     for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
