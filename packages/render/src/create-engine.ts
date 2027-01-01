@@ -1936,10 +1936,11 @@ function initializeEngine(
     layerTakesInput,
   );
   onRollback(() => uiControls.reset());
-  /** Lets go of every stick and control the player can no longer use: each frame, and at once where frames wait or a layer goes. */
+  /** Lets go of every stick, control and scroll drag the player can no longer use: each frame, and at once where frames wait or a layer goes. */
   const refreshLayerInput = () => {
     joysticks.refresh();
     uiControls.refresh();
+    refreshScrollDrag();
   };
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
   onRollback(() => overlayLayouts.dispose());
@@ -3770,6 +3771,7 @@ function initializeEngine(
 
   const {
     ownsGamePointer,
+    refreshScrollDrag,
     resetJoysticks,
     releaseMouse,
     setInputMode,
