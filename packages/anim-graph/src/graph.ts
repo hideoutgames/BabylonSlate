@@ -192,8 +192,9 @@ export interface AnimStateFacts {
   justLooped: boolean;
   justFinished: boolean;
   /**
-   * Unwrapped clip position: completed loops plus `normalisedTime`. Equals
-   * `normalisedTime` for non-looping states.
+   * How far the state has played: completed loops plus how far through this
+   * pass, which is `normalisedTime`, or 1 less it for a clip that plays
+   * backwards. Non-looping states count no loops.
    */
   totalNormalisedTime: number;
   /** `totalNormalisedTime` before this tick advanced the clip (the start position on entering a state). */
@@ -1015,15 +1016,17 @@ function clipDiagnostics(
  *   `exitTime`, `exitTime + 1`, …; `1` fires at every loop completion and `0`
  *   on entering the state and at every wrap.
  * - Looping, `exitTime > 1`: fires once, when the unwrapped time passes it.
- * - Non-looping: `normalisedTime >= exitTime` (clamped at 1), so it stays true
- *   once reached.
+ * - Non-looping: how far it has played (at most 1) `>= exitTime`, so it stays
+ *   true once reached.
+ *
+ * A clip that plays backwards counts from its end.
  */
 export function animExitTimeReached(
   facts: AnimStateFacts,
   exitTime: number,
 ): boolean {
   const threshold = Number.isFinite(exitTime) ? Math.max(0, exitTime) : 0;
-  if (!facts.looping) return facts.normalisedTime >= threshold;
+  if (!facts.looping) return facts.totalNormalisedTime >= threshold;
   const from = facts.previousTotalNormalisedTime;
   const to = facts.totalNormalisedTime;
   if (threshold === 0 && from === 0) return true;
