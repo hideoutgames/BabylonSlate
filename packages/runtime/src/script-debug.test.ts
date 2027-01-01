@@ -198,6 +198,8 @@ describe("formatDebugValue", () => {
     const actor = new EngineObject({ classId: "Door", guid: "door-1", variables: { hp: 3 } });
     expect(formatDebugValue(actor)).toBe("Door(door-1)");
     expect(formatDebugValue({ owner: actor })).toBe("{owner: Door(door-1)}");
+    // A Structure whose fields are called like an object's is a Structure.
+    expect(formatDebugValue({ guid: "door-1", classId: "Door" })).toBe("{classId: Door, guid: door-1}");
   });
 
   it("truncates long text and long collections", () => {

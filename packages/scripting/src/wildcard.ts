@@ -29,11 +29,12 @@ function staticInputTag(ctx: CodegenContext, pinName: string): string | undefine
  * JS expression for the runtime tag of an untyped value, read from its
  * shape, conservatively: a whole number reads as `int`; Quat and Color share
  * Vec4's `{ x, y, z, w }` shape and read as `vec4`; arrays, maps and structs
- * read as `unknown`. Converters therefore accept a `vec4` shape as Quat or
+ * read as `unknown`, and only an instance of an engine class is an object, whatever
+ * a Structure's fields are called. Converters therefore accept a `vec4` shape as Quat or
  * Color too.
  */
 function runtimeTagExpr(value: string): string {
-  return `((v) => { if (v === null || v === undefined) return "null"; if (typeof v === "boolean") return "bool"; if (typeof v === "number") return Number.isInteger(v) ? "int" : "float"; if (typeof v === "string") return "string"; if (typeof v !== "object") return "unknown"; if (typeof v.classId === "string" && v.classId) return "objectRef:" + v.classId; const n = (k) => typeof v[k] === "number"; if (n("pitch") && n("yaw") && n("roll")) return "rotator"; if (v.position && v.rotation && v.scale) return "transform"; if (n("x") && n("y")) return n("z") ? (n("w") ? "vec4" : "vec3") : "vec2"; return "unknown"; })(${value})`;
+  return `((v) => { if (v === null || v === undefined) return "null"; if (typeof v === "boolean") return "bool"; if (typeof v === "number") return Number.isInteger(v) ? "int" : "float"; if (typeof v === "string") return "string"; if (typeof v !== "object") return "unknown"; const p = Object.getPrototypeOf(v); if (p !== null && p !== Object.prototype && typeof v.classId === "string" && v.classId) return "objectRef:" + v.classId; const n = (k) => typeof v[k] === "number"; if (n("pitch") && n("yaw") && n("roll")) return "rotator"; if (v.position && v.rotation && v.scale) return "transform"; if (n("x") && n("y")) return n("z") ? (n("w") ? "vec4" : "vec3") : "vec2"; return "unknown"; })(${value})`;
 }
 
 /**

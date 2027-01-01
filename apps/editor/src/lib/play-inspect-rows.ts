@@ -101,7 +101,7 @@ function vectorValue(value: unknown, axisCount: number): Vector3Value {
 function textFrom(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return "";
-  return formatValue(value);
+  return formatValue(value, { plainReferences: true });
 }
 
 function toRow(source: PlayInspectRowSource, assetOf?: (guid: string) => PlayInspectAsset | undefined): PropertyRow {

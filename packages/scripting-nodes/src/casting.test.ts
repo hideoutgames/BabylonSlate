@@ -255,12 +255,11 @@ describe("wildcard conversions", () => {
     expect(
       convert(blackboard(), TO_FLOAT, { blackboard: { slot: { tag: "float", value: 3 } }, fallback: -1 }),
     ).toMatchObject({ success: false, value: -1, typeOf: "unknown" });
-    const hero = { classId: "Hero" };
-    expect(
-      convert(blackboard(), wildcardConverterNodeId(objectRef("Object")), {
-        blackboard: { slot: hero },
-      }),
-    ).toMatchObject({ success: true, value: hero, typeOf: "objectRef:Hero" });
+    const toObject = wildcardConverterNodeId(objectRef("Object"));
+    const hero = new (class { readonly classId = "Hero"; })();
+    expect(convert(blackboard(), toObject, { blackboard: { slot: hero } })).toMatchObject({ success: true, value: hero, typeOf: "objectRef:Hero" });
+    // So is one with a field called classId.
+    expect(convert(blackboard(), toObject, { blackboard: { slot: { classId: "Hero" } } })).toMatchObject({ success: false, value: null, typeOf: "unknown" });
   });
 
   it("converts an untyped { x, y, z, w } value to Quat and Color", () => {

@@ -59,11 +59,11 @@ function isPlainObject(value: object): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** A bounded copy of `value` whose numbers are rounded and whose objects are references, ready for `formatValue`. */
+/** A bounded copy of `value` whose numbers are rounded, ready for `formatValue`, which names the objects in it. */
 function displayable(value: unknown, depth: number): unknown {
   if (typeof value === "number") return roundForDisplay(value);
   if (value === null || typeof value !== "object") return value;
-  if (value instanceof EngineObject) return { guid: value.guid, classId: value.classId };
+  if (value instanceof EngineObject) return value;
   if (depth >= DEBUG_VALUE_MAX_DEPTH) return "…";
   if (Array.isArray(value)) {
     const shown = value.slice(0, DEBUG_VALUE_MAX_ENTRIES).map((entry) => displayable(entry, depth + 1));
