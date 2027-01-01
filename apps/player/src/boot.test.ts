@@ -1405,16 +1405,17 @@ describe("player startup and Stop ownership", () => {
     expect(root.dataset.sceneLoading).toBe("false");
   });
 
-  it.each(["refuses to make it", "makes one that takes no message"] as const)("stops with an error that says so, and nothing left, where the browser %s", async (how) => {
+  it.each(["the browser refuses the worker", "the game's content cannot be sent to it"] as const)("stops with an error that says what failed, and nothing left, when %s", async (how) => {
+    const refuses = how === "the browser refuses the worker";
     const { game, canvas, handle, owner } = await backendFixture();
     const refused = new DOMException("Failed to construct 'Worker'", "SecurityError");
-    if (how === "refuses to make it") vi.stubGlobal("Worker", class { constructor() { throw refused; } });
+    if (refuses) vi.stubGlobal("Worker", class { constructor() { throw refused; } });
     else TestWorker.failPost = true;
     const failure = await startPlayerWithEngine({ game, canvas }).then(() => null, (error: unknown) => error);
-    expect(failure).toMatchObject({ message: "The browser refused the worker the game runs in, so the game cannot start." });
-    // The report names what the browser said under it.
-    expect((failure as Error).cause).toMatchObject({ message: how === "refuses to make it" ? refused.message : "Worker transport unavailable" });
-    expect(TestWorker.instances.map((worker) => worker.terminated)).toEqual(how === "refuses to make it" ? [] : [true]);
+    expect(failure).toMatchObject({ message: refuses ? "The browser refused the worker the game runs in, so the game cannot start." : "Worker transport unavailable" });
+    // The report names what the browser said under a refusal.
+    expect((failure as Error).cause).toBe(refuses ? refused : undefined);
+    expect(TestWorker.instances.map((worker) => worker.terminated)).toEqual(refuses ? [] : [true]);
     expect(handle.dispose).toHaveBeenCalledOnce();
     await expectEngineReleased(owner);
     expect(frames.size).toBe(0);

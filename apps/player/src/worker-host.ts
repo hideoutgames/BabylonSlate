@@ -16,7 +16,7 @@ function describeFailure(failure: GameWorkerFailure): string {
 }
 
 /** What the error screen says where the browser lets the page make no worker (a frame sandboxed away from its own origin). */
-export const GAME_WORKER_UNAVAILABLE = "The browser refused the worker the game runs in, so the game cannot start.";
+const GAME_WORKER_UNAVAILABLE = "The browser refused the worker the game runs in, so the game cannot start.";
 
 /** The physics engine wasm the worker loads for 3D games. */
 export function playerHavokWasmUrl(): string {
@@ -40,10 +40,15 @@ export function preloadPlayerWorkerPhysics(worker: PlayerWorkerHost | undefined,
 }
 
 export function createPlayerWorkerHost(): PlayerWorkerHost {
-  const worker = new Worker(
-    new URL("@haptic/runtime/worker-entry", import.meta.url),
-    { type: "module" },
-  );
+  let worker: Worker;
+  try {
+    worker = new Worker(
+      new URL("@haptic/runtime/worker-entry", import.meta.url),
+      { type: "module" },
+    );
+  } catch (error) {
+    throw new Error(GAME_WORKER_UNAVAILABLE, { cause: error });
+  }
   // The start wait belongs to the boot that adopts the worker, not to the download it was prewarmed through.
   const { onFailure, ...host } = createGameWorkerHost({ worker, describeFailure, startWait: "firstFailureHandler", errorsFailUntil: "running" });
   return { ...host, onError: (handler) => onFailure((message) => handler(new Error(message))) };

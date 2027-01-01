@@ -33,10 +33,11 @@ export type ServedExportRequest = {
 
 export async function serveExportFiles(
   files: Map<string, Uint8Array>,
-  options: { honorRange: boolean },
+  options: { honorRange: boolean; /** Lets every site read the files. */ anyOrigin?: boolean; /** False: the page is not isolated, so it may frame other sites. */ isolated?: boolean },
 ): Promise<{ url: string; requests: ServedExportRequest[]; close: () => Promise<void> }> {
   const requests: ServedExportRequest[] = [];
   const server: Server = createServer((req, res) => {
+    if (options.anyOrigin) res.setHeader("Access-Control-Allow-Origin", "*");
     const url = req.url?.split("?")[0] ?? "/";
     const rel = decodeURIComponent(url.replace(/^\//, "")) || "index.html";
     const body = files.get(rel);
@@ -48,8 +49,10 @@ export async function serveExportFiles(
     }
     const type = MIME[extname(rel).toLowerCase()] ?? "application/octet-stream";
     const range = options.honorRange ? parseRange(req.headers.range, body.byteLength) : null;
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    if (options.isolated !== false) {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+      res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+    }
     if (range) {
       const slice = body.subarray(range.start, range.end + 1);
       requests.push({ path: rel, status: 206, range: req.headers.range ?? null, bytes: slice.byteLength });

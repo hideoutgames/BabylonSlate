@@ -47,7 +47,7 @@ import { pageFileUrl } from "./build-id";
 import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
 import { browserConsoleWriter } from "./browser-log";
 import { loadDebugMemory } from "./debug-memory-loader";
-import { createPlayerWorkerHost, GAME_WORKER_UNAVAILABLE, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
+import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
 import {
@@ -1261,10 +1261,9 @@ function initializePlayer(
     }
   } catch (error) {
     worker = null;
-    const unavailable = new Error(GAME_WORKER_UNAVAILABLE, { cause: error });
     try { releaseWorker(); }
-    catch (cleanupError) { throw new AggregateError([unavailable, cleanupError], GAME_WORKER_UNAVAILABLE, { cause: cleanupError }); }
-    throw unavailable;
+    catch (cleanupError) { throw new AggregateError([error, cleanupError], error instanceof Error ? error.message : String(error), { cause: cleanupError }); }
+    throw error;
   }
   // The load is marked `text2dLayoutFontsPending`, so no layer is ready before the first measure arrives.
   void measureLayoutFonts();
