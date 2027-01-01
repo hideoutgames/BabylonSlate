@@ -16,7 +16,7 @@ import { createEngine, RenderingContextLostError } from "@haptic/render";
 import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 import { createGameWorkerHost } from "./game-worker-host";
 import { startPlaySession, type PlaySceneSourceLoader, type PlaySession } from "./play-session";
-import { RuntimeContinuationCancelled } from "../../../../packages/runtime/src/simulation-waits";
+import { replacedWait } from "@haptic/runtime/test-support/ended-waits";
 
 vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
@@ -839,7 +839,7 @@ describe.each(["worker", "in-process"] as const)(
       await play({ onLog: (message) => { printed.push(String(message)); } });
       printed.length = 0;
       const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
-      expect([reject(new RuntimeContinuationCancelled("retriggered")), reject("broken")]).toEqual([true, false]);
+      expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
       expect(printed).toEqual(["broken"]);
     });
 

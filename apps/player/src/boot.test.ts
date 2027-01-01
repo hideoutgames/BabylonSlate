@@ -9,7 +9,7 @@ import { encodePackedAudioAsset } from "@haptic/assets";
 import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
-import { RuntimeContinuationCancelled } from "../../../packages/runtime/src/simulation-waits";
+import { replacedWait } from "@haptic/runtime/test-support/ended-waits";
 import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, GameFrameSource } from "@haptic/bridge";
 import type { AbstractEngine } from "@babylonjs/core";
 import { loadGameFromFiles } from "./artifact";
@@ -339,7 +339,7 @@ describe("player startup and Stop ownership", () => {
     const errors: unknown[] = [];
     sessions.push(startPlayer({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log" && command.severity === "error") errors.push(command.message); } }));
     const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
-    expect([reject(new RuntimeContinuationCancelled("retriggered")), reject("broken")]).toEqual([true, false]);
+    expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
     expect(errors).toEqual(["broken"]);
   });
 
