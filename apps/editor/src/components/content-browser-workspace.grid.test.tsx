@@ -1354,6 +1354,10 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(visible, { key: "F2", code: "F2" });
     expect(await screen.findByTestId("content-browser-name-dialog")).toBeTruthy();
     expect((screen.getByTestId("content-browser-name-input") as HTMLInputElement).value).toBe("tex-0");
+    // Typing replaces the name, as it does when renaming in place.
+    const nameInput = screen.getByTestId<HTMLInputElement>("content-browser-name-input");
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+    expect(nameInput.value.slice(nameInput.selectionStart ?? 0, nameInput.selectionEnd ?? 0)).toBe("tex-0");
   });
 
   it("opens the selected asset from the toolbar Open action", async () => {
