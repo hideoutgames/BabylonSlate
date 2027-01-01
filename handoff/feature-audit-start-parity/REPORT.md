@@ -1,6 +1,6 @@
 # Audit: the first hour, and the hosts against each other
 
-**State: part 1 is reviewed and on the clean branch `agent/start-audit-clean-s15t`: see "After the review" at the end of part 1. Part 2, the hosts, is under way.**
+**State: part 1 is reviewed and on the clean branch `agent/start-audit-clean-s15t`: see "After the review" at the end of part 1. Part 2, the hosts, is done and can be reviewed: see "Part 2".**
 
 Branch: `agent/feature-audit-start-parity-s15o`, cut from `main` at `0434b61e37`.
 
@@ -63,3 +63,73 @@ Branch to take: `agent/start-audit-clean-s15t`, head `87b701f5eb`, cut from `mai
 | Types of the runtime, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 Skills used: writing-tests, editor-ui-components, wait-efficiently.
+
+# Part 2: The hosts against each other
+
+**A Preview Build and both packages agree in everything I compared.** Editor Play agrees too, but for one difference that no page named. I found no other fault.
+
+Each test plays one game in four hosts: Play, a Preview Build, a package with the debugger and a plain one. The packages are the ones the **Packaging** window downloads, opened from a server.
+
+## Ledger
+
+| Area | Compared | Result | Test |
+| --- | --- | --- | --- |
+| Keyboard | One key, two at once, Space, Tab, an arrow, F5 and slash, and keys held as the window loses the keyboard | The same | `hosts-input.spec.ts` |
+| Mouse | Position, left and right button, hidden cursor, mouse lock on and off | The same | the same |
+| Gamepad | A stick and its dead zone, a button, and unplugged. A gamepad made by the test | The same | the same |
+| Rebinding | Jump moved to J, exported, and reset | The same | the same |
+| Touch | One finger, two, a move, both lifted | The same | the same |
+| Audio | Loudness measured in the output: mixer, channel and sound volumes, pause, a 3D sound half way and close, left and right, **Set Game Paused**, a hidden page | The same | `audio-output.spec.ts`, which ran in Play alone before |
+| Saves | Two slots, two profiles, one written twice, one deleted, New Game, after a restart | The same | `hosts-saves-timing.spec.ts` |
+| Timing | Game time against real time at speeds 1, 0.5 and 2. A tab in the background stands still and comes back without a jump | The same | the same |
+| Scene Layers, controls | First focus, arrows, Shift and Tab, Enter, clicks, a drag on a slider, a check box, a list, typing | The same | `hosts-layers.spec.ts` |
+| Scene Layers, layout | Three window shapes, with elements anchored to two corners and across | The pictures are equal byte for byte | the same |
+| Loading | A Class on demand, one that does not exist, a level in and out, **Change Scene** to a wrong name, away and back | The same, in the same order | `hosts-loading.spec.ts` |
+| Settings | Frame cap, physics rate, cel shading, resolution, black bars, pixelated, anti-aliasing, contrast, environment light; and in the Scene: color, fog, gravity, exposure, shadows | The same fall, step and limit, and equal pictures | `hosts-settings.spec.ts` |
+| Every project setting in a package | 20 game settings and 12 of rendering | Already held by a test from the Scenes audit | `export-game-artifact.test.ts` |
+| The Feature Test project | Every line that it prints in 45 seconds, in Play, a Preview Build and a package with the debugger | The same 49 lines, no errors. Done by hand | none |
+
+**Pauses:** a tab in the background was made by telling the page that it is hidden, and audio by the page's own signal. I did not switch real browser tabs.
+
+## The one difference
+
+**A Class that a script names only by text.** In `ctx.spawnActorAsync("Crate")` nothing else refers to the Class. Play spawns it. A Preview Build and both packages fail with "Class Crate is missing from the asset catalog". Packaging says so nowhere, so a game can work in Play and break when it ships. The page on publishing says it now. See the question.
+
+## Pages corrected
+
+| Page | What |
+| --- | --- |
+| Publishing | The Class named only by text |
+| Get Real Time in Seconds | It said that only the editor's **Pause** stops it. A hidden tab and an app in the background do too |
+| Audio | **Set Game Paused** holds sounds too, apart from those of an object with **Tick on Pause** |
+
+## Differences of Play that pages already name
+
+- **Esc** belongs to the editor in Play, and to the game elsewhere.
+- Play and a Preview Build share their saves, which a package does not.
+
+## Not covered
+
+- The desktop, Android and iOS apps, real gamepads, and Safari and Firefox.
+- Input: wheel, rumble, motion, and two gamepads.
+- Audio: reverb, occlusion, and a device that interrupts the sound.
+- Every Scene setting one by one. Nine are in the test. Water, pixel art, post-process passes and 2D bounds are not.
+- The Feature Test's other Scenes. I played its main one.
+
+## Question for the owner
+
+1. **Should Play refuse a Class that the package would not have?** Today it spawns it, so the developer learns of it only after packaging.
+   - *Recommended:* Play spawns it and warns once, with the name of the Class and what to do. Asset queries in Play do the same for a folder that is not packaged.
+   - Play fails as the package does. Safest, but a quick try in a script would need a reference first.
+   - Leave it, as the page says it now.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| Five runs in a row of the six browser files, 9 tests each | 5 of 5 passed, about 6 minutes each |
+| Types of the editor and the browser tests, eslint, tooling (316 of 316), public hygiene | Clean |
+
+Part 2 changes no code of the engine or the editor, only tests and pages.
+
+Skills used: writing-tests, wait-efficiently.
