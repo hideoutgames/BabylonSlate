@@ -6,7 +6,7 @@ import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParame
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
-import { createMessageRateMeter } from "@haptic/debugger";
+import { createMessageRateMeter, createPageMemoryCounters } from "@haptic/debugger";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
@@ -455,6 +455,9 @@ function initializePlayer(
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
   actorName = (slotId) => handle.actorName(slotId);
   handle.applySceneEnvironment(scene);
+  /** `allocations` and `collections`. */
+  const memoryCounters = createPageMemoryCounters((message) => options.onConsoleEvent?.({ type: "log", message, severity: "log" }));
+  own(memoryCounters.stop);
   const releaseConsoleCapture = captureConsoleLogs(
     console,
     (message, severity) => {
@@ -1159,6 +1162,7 @@ function initializePlayer(
     if (preloads.receive(command as never)) return;
     if (sceneSources?.receive(command as never)) return;
     if (command.type === "saveStorageRequest") { saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest); return; }
+    if (memoryCounters.receive(command)) return;
     bridgeRate.note();
     if (command.type === "requestComplexCollision") { answerComplexCollision(String(command.assetGuid)); return; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests as import("@haptic/core").Text2DGlyphRequest[]); return; }

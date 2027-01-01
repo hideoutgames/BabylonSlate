@@ -86,6 +86,7 @@ export {
   type TraceRecorderOptions,
 } from "./trace-recorder";
 export { CollectionCounter, formatCollections, nudgeCollector, type CollectionCounts } from "./collection-counter";
+export { createPageMemoryCounters, type PageMemoryCounters } from "./page-memory";
 export { ALLOCATION_REPORT_MS, AllocationAccount, formatAllocationReport, type AllocationReport } from "./allocation-account";
 export * from "./performance-recorder";
 export * from "./long-tasks";

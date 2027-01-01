@@ -646,6 +646,21 @@ describe("player startup and Stop ownership", () => {
       .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
   });
 
+  it("answers the allocations command as Play does, and stops counting with the game", async () => {
+    const { game, canvas } = await backendFixture();
+    const logs: string[] = [], plain = ArrayBuffer;
+    const session = await startPlayerWithEngine({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log") logs.push(String(command.message)); } });
+    sessions.push(session);
+    const post = (payload: object) => TestWorker.instances[0]!.command({ channel: "command", payload: payload as never });
+    post({ type: "setAllocationAccountDebug", enabled: true });
+    expect(globalThis.ArrayBuffer).not.toBe(plain);
+    post({ type: "allocationReport", text: "the worker's table" });
+    expect(logs).toContain("the worker's table");
+    session.stop();
+    // A stopped game leaves nothing of the counting behind.
+    expect(globalThis.ArrayBuffer).toBe(plain);
+  });
+
   it("counts a repeated diagnostic on one entry, as Play's Session Report does", async () => {
     const { game, canvas } = await backendFixture();
     const onDiagnostic = vi.fn();
