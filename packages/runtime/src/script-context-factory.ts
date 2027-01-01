@@ -1270,8 +1270,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           // Call Parent passes the parent class; resolve from there, never from self.
           const loaded = host.eventScriptsFor(classId.trim(), eventName, self);
           if (!loaded) return;
+          // A tick's Delta Seconds is the run's own, not one of the event's arguments: one connected to Call Parent goes with it.
+          const replaced = eventArgs?.deltaSeconds;
           host.dispatchEvent(
-            loaded, eventName, self, deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
+            loaded, eventName, self, typeof replaced === "number" ? replaced : deltaSeconds, tickIndex, eventArgs ?? NO_ARGS, extras,
           );
         },
         invokeParentFunction(parentClassId, functionName, fnArgs) {

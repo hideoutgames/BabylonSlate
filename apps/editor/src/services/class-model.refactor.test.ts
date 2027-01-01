@@ -217,6 +217,20 @@ describe("Class member references by id", () => {
     ]);
   });
 
+  it.each(["flow.event.tick", "flow.event.physicsTick"])("Call Parent Event replaces the Delta Seconds of %s with a connected one, and passes the running event's on without", async (type) => {
+    const event = node("p-event", type), heard = say("p-say", "parent", [["seconds", FLOAT]]), parent: ClassDoc = { name: "Base", parent: "Actor", graph: {
+      nodes: [event, heard], edges: [...chain(event, heard), link(event, "deltaSeconds", heard, "seconds")],
+    } };
+    const child = (name: string, above: string, seconds?: number): ClassDoc => {
+      const own = node("event", type), up = callParent("up", type), value = node("value", "literal.makeFloat", { "default:in": seconds });
+      return { name, parent: above, graph: { nodes: [own, up, value], edges: [...chain(own, up), ...(seconds === undefined ? [] : [link(value, "Out", up, "deltaSeconds")])] } };
+    };
+    const docs = [parent, child("Plain", "Base"), child("Slow", "Base", 0.25), child("Below", "Slow")];
+    expect(new Set(await runLogs(docs, ["Plain"], 2))).toEqual(new Set([`parent=[${1 / 60}]`]));
+    expect(new Set(await runLogs(docs, ["Slow"], 2))).toEqual(new Set(["parent=[0.25]"]));
+    expect(new Set(await runLogs(docs, ["Below"], 2))).toEqual(new Set(["parent=[0.25]"]));
+  });
+
   it("a Class whose parent Class is missing is reported", () => {
     const orphan: ClassDoc = { name: "Orphan", parent: "Ghost", graph: { nodes: [beginPlay()], edges: [] } };
     expect(errors(validateDoc(orphan, [orphan]))).toEqual([
