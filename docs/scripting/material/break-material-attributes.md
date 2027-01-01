@@ -32,5 +32,6 @@ In Unreal Engine, Get Material Attributes does the same.
 
 ## Notes
 
-- A value that nobody set is the material's default, such as 0.5 for Roughness. Normal is the mesh's own normal then, and Alpha Clip is 1.
+- A value that nobody set is what the material draws without one: 0.5 for Roughness, the normal that **Default Normals** chooses, and for Alpha Clip the **Opacity**.
+- In a User Interface material, connect **Base Color** and **Opacity** to the [**User Interface Output**](user-interface-output.md).
 - To change one value and keep the rest, take it from here, work on it, and give it to [**Set Material Attributes**](set-material-attributes.md).

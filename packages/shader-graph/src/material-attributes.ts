@@ -1,5 +1,5 @@
 import type { MaterialNodeDefinition, MaterialPinDefinition } from "./catalog";
-import type { MaterialDocument, MaterialGraphEdge, MaterialGraphNode } from "./document";
+import type { MaterialDocument, MaterialGraphNode } from "./document";
 
 /**
  * Material Attributes: one wire that carries a whole surface, the channels of Material Output. Lowering takes it apart
@@ -40,7 +40,8 @@ export function materialAttribute(id: string): Channel | undefined {
 const ATTRIBUTES = { kind: MATERIAL_ATTRIBUTES_TYPE } as const;
 /** The channels without their defaults: an input that is blank until it is set, or an output. */
 const bare = MATERIAL_ATTRIBUTES.map(({ id, name, type, colorHint }): MaterialPinDefinition => ({ id, name, type, ...(colorHint ? { colorHint } : {}) }));
-const common = { category: "Material Attributes", domains: ["surface", "decal"], cost: 0 } as const;
+// A User Interface Material can take a surface apart as well: its output has a Color and an Opacity for it.
+const common = { category: "Material Attributes", domains: ["surface", "decal", "ui"], cost: 0 } as const;
 const out: MaterialPinDefinition = { id: "out", name: "Material Attributes", type: ATTRIBUTES };
 
 export const MATERIAL_ATTRIBUTE_NODES: readonly MaterialNodeDefinition[] = [
@@ -63,7 +64,7 @@ export function attributeBlend(properties: Readonly<Record<string, unknown>>, ch
 }
 
 /** The setting Use Material Attributes, which the output node holds: it has one input then, for all of its channels. */
-const USE = "useMaterialAttributes";
+export const USE_ATTRIBUTES = "useMaterialAttributes";
 /** That input. */
 export const OUTPUT_ATTRIBUTES_PIN = "attributes";
 /** The output nodes that can take Material Attributes. */
@@ -71,7 +72,7 @@ export function takesMaterialAttributes(type: string): boolean {
   return type === "output.surface" || type === "output.decal";
 }
 export function outputUsesAttributes(node: Pick<MaterialGraphNode, "type" | "properties">): boolean {
-  return takesMaterialAttributes(node.type) && node.properties[USE] === true;
+  return takesMaterialAttributes(node.type) && node.properties[USE_ATTRIBUTES] === true;
 }
 export function usesMaterialAttributes(doc: Pick<MaterialDocument, "nodes">): boolean {
   return doc.nodes.some(outputUsesAttributes);
@@ -81,44 +82,5 @@ export function outputDefinition(node: Pick<MaterialGraphNode, "type" | "propert
   return outputUsesAttributes(node) ? { ...definition, inputs: [{ id: OUTPUT_ATTRIBUTES_PIN, name: "Material Attributes", type: ATTRIBUTES }] } : definition;
 }
 export function withoutAttributes(properties: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(properties).filter(([key]) => key !== USE));
-}
-
-/** How far right of its Make Material Attributes the output node goes. */
-const BESIDE = 360;
-const typedOn = ([key]: [string, unknown]) => key.startsWith("default:");
-
-/**
- * **Use Material Attributes**, turned on or off. What the output node had wired or typed in goes to a Make Material
- * Attributes in front of it, and comes back from one that feeds nothing else, so the Material looks the same either way.
- * Attributes that come from any other node have nothing to give back: turned off, their wire goes.
- */
-export function setUseMaterialAttributes(doc: MaterialDocument, on: boolean): MaterialDocument {
-  const output = doc.nodes.find((node) => takesMaterialAttributes(node.type));
-  if (!output || outputUsesAttributes(output) === on) return doc;
-  const change = (node: MaterialGraphNode) => ({ ...doc, nodes: doc.nodes.map((entry) => (entry.id === output.id ? node : entry)) });
-  const into = doc.edges.filter((edge) => edge.targetNodeId === output.id), rest = doc.edges.filter((edge) => edge.targetNodeId !== output.id);
-  if (on) {
-    const typed = Object.fromEntries(Object.entries(output.properties).filter(typedOn));
-    const kept = Object.fromEntries(Object.entries(output.properties).filter((entry) => !typedOn(entry)));
-    if (!into.length && !Object.keys(typed).length) return change({ ...output, properties: { ...kept, [USE]: true } });
-    let id = "attributes";
-    for (let suffix = 2; doc.nodes.some((node) => node.id === id); suffix++) id = `attributes-${suffix}`;
-    const made = { id, type: MAKE_ATTRIBUTES_TYPE, position: { ...output.position }, properties: typed };
-    const moved = change({ ...output, position: { x: output.position.x + BESIDE, y: output.position.y }, properties: { ...kept, [USE]: true } });
-    return {
-      ...moved, nodes: [...moved.nodes, made],
-      edges: [...doc.edges.map((edge) => (edge.targetNodeId === output.id ? { ...edge, targetNodeId: id } : edge)),
-        { id: `${id}-${output.id}`, sourceNodeId: id, sourcePinId: "out", targetNodeId: output.id, targetPinId: OUTPUT_ATTRIBUTES_PIN }],
-    };
-  }
-  const feed = into.find((edge) => edge.targetPinId === OUTPUT_ATTRIBUTES_PIN);
-  const made = doc.nodes.find((node) => node.id === feed?.sourceNodeId && node.type === MAKE_ATTRIBUTES_TYPE);
-  const properties = withoutAttributes(output.properties);
-  if (!made || rest.some((edge) => edge.sourceNodeId === made.id)) return { ...change({ ...output, properties }), edges: rest };
-  const back = change({ ...output, position: { ...made.position }, properties: { ...properties, ...Object.fromEntries(Object.entries(made.properties).filter(typedOn)) } });
-  return {
-    ...back, nodes: back.nodes.filter((node) => node.id !== made.id),
-    edges: rest.map((edge): MaterialGraphEdge => (edge.targetNodeId === made.id ? { ...edge, targetNodeId: output.id } : edge)),
-  };
+  return Object.fromEntries(Object.entries(properties).filter(([key]) => key !== USE_ATTRIBUTES));
 }

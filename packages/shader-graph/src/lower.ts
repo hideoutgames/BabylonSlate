@@ -691,20 +691,28 @@ function lowerWithinBudget(
     const blend = attributeBlend(node.properties, channel.id);
     const a = blend === "useB" ? null : attributeInput(frame, node, "a", channel), b = blend === "useA" ? null : attributeInput(frame, node, "b", channel);
     if (blend !== "blend" || (!a && !b)) return a ?? b;
-    const mixed = emitFor(frame, node, channel.id, "math.mix", channel, { a: attributeValue(frame, node, channel, a, "a"), b: attributeValue(frame, node, channel, b, "b"), alpha: operandForInput(frame, node, "alpha") });
+    const mixed = emitFor(frame, node, channel.id, "math.mix", channel, { a: attributeValue(frame, node, "a", channel, a), b: attributeValue(frame, node, "b", channel, b), alpha: operandForInput(frame, node, "alpha") });
     return channel.id === "normal" ? emitFor(frame, node, "length", "vector.normalize", channel, { value: mixed }) : mixed;
   }
 
-  /** A channel as a value to compute with: a color that was picked is linear, and one nobody set has the Material's default. */
-  function attributeValue(frame: Frame, node: MaterialGraphNode, channel: MaterialPinDefinition, set: MaterialOperand | null, side = ""): MaterialOperand {
+  /**
+   * A channel of what `pinId` takes, `set` if anything does, as a value to compute with: a color that was picked is
+   * linear, and one nobody set is what the Material would draw, as where the output node has nothing wired.
+   */
+  function attributeValue(frame: Frame, node: MaterialGraphNode, pinId: string, channel: MaterialPinDefinition, set: MaterialOperand | null): MaterialOperand {
     const type = channel.type.kind as MaterialValueType;
-    if (!set && !channel.defaultValue) {
-      // The mesh's normal, and an Alpha Clip that cuts nothing.
-      return channel.id === "normal" ? { ...emitFor(frame, node, "meshNormal", "input.worldNormal", channel, {}), pinId: "normal" } : { kind: "constant", type, value: [1], wired: true };
+    if (!set && channel.id === "normal") {
+      if (doc.domain === "ui") return { kind: "constant", type, value: [0, 0, 1], wired: true };
+      return { ...emitFor(frame, node, "meshNormal", "input.worldNormal", channel, {}, doc.defaultNormals === "flat" ? { flat: true } : {}), pinId: "normal" };
+    }
+    if (!set && channel.id === "alphaClip") {
+      // Masked cuts by Opacity where there is no Alpha Clip.
+      const opacity = materialAttribute("opacity")!, cut = attributeInput(frame, node, pinId, opacity);
+      return cut ? attributeValue(frame, node, pinId, opacity, cut) : { kind: "constant", type, value: [1], wired: true };
     }
     const operand = set ?? constantOperand(type, channel.defaultValue);
     if (operand.kind !== "constant") return operand;
-    return channel.colorHint && !operand.wired ? emitFor(frame, node, `${channel.id}${side}`, "const.color", channel, {}, { value: operand.value }) : { ...operand, wired: true };
+    return channel.colorHint && !operand.wired ? emitFor(frame, node, `${channel.id}:${pinId}`, "const.color", channel, {}, { value: operand.value }) : { ...operand, wired: true };
   }
 
   /** An operation that no node stands for, made for a channel of `node`. */
@@ -781,7 +789,7 @@ function lowerWithinBudget(
 
     if (node.type === BREAK_ATTRIBUTES_TYPE) {
       const channel = materialAttribute(pinId);
-      return channel ? attributeValue(frame, node, channel, attributeInput(frame, node, "in", channel)) : null;
+      return channel ? attributeValue(frame, node, "in", channel, attributeInput(frame, node, "in", channel)) : null;
     }
 
     const operation = emitOperation(frame, node);
@@ -823,7 +831,9 @@ function lowerWithinBudget(
       followsQuality = true;
       const level = context.quality;
       const pin = level && frame.resolver.definitionOf(node.id)?.inputs.find((entry) => entry.id === level);
-      return pin && (lookupOf(frame).incoming(node.id, pin.id) || resolveMaterialPinDefault(node, pin) !== undefined) ? pin.id : "default";
+      // Attributes come by wire alone: a number may be left on the input from when the switch had numbers.
+      const typed = pin && frame.resolver.genericOf(node.id) !== "attributes" && resolveMaterialPinDefault(node, pin) !== undefined;
+      return pin && (typed || lookupOf(frame).incoming(node.id, pin.id)) ? pin.id : "default";
     }
     const value = node.type === STATIC_SWITCH_PARAMETER_TYPE ? staticSwitchValue(node.properties) : staticInput(frame, node, "value");
     if (value === null) throw new StaticValueUnknown(frame, node);

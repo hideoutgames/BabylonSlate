@@ -55,6 +55,7 @@ import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition,
 import { validateMaterialParameterNames } from "./parameters";
 import { ignoredMaterialOutputPins } from "./output-pin-use";
 import { attributeBlend, BLEND_ATTRIBUTES_TYPE, BREAK_ATTRIBUTES_TYPE, MAKE_ATTRIBUTES_TYPE, OUTPUT_ATTRIBUTES_PIN, outputDefinition, outputUsesAttributes, SET_ATTRIBUTES_TYPE, VERTEX_ATTRIBUTE } from "./material-attributes";
+import { calledFrame, frameIndex, setsAttribute, setsItself, type GraphFrame } from "./graph-frame";
 import { isCompileTimeSwitch } from "./static-switch";
 import { readMaterialPinDefault, resolveMaterialPinDefault } from "./pin-defaults";
 import { namedRerouteLoopDeclarations, validateNamedReroutes } from "./named-reroute";
@@ -657,38 +658,6 @@ function validateIgnoredOutputPins(doc: MaterialDocument, terminal: MaterialGrap
   });
 }
 
-interface WorldPositionOffsetWalkFrame {
-  graph: GraphLike;
-  functions: Record<string, MaterialFunctionDocument>;
-  /** Diagnostic node-id prefix so function bodies stay `call/inner`. */
-  prefix: string;
-  parent?: {
-    frame: WorldPositionOffsetWalkFrame;
-    callNodeId: string;
-  };
-  /** Built when the walk first reads this frame, once per validation. */
-  index?: {
-    nodes: Map<string, MaterialGraphNode>;
-    /** Edges by target node, in document order. */
-    incoming: Map<string, MaterialGraphEdge[]>;
-  };
-}
-
-function frameIndex(frame: WorldPositionOffsetWalkFrame) {
-  if (!frame.index) {
-    const nodes = new Map<string, MaterialGraphNode>();
-    for (const node of frame.graph.nodes) if (!nodes.has(node.id)) nodes.set(node.id, node);
-    const incoming = new Map<string, MaterialGraphEdge[]>();
-    for (const edge of frame.graph.edges) {
-      const edges = incoming.get(edge.targetNodeId);
-      if (edges) edges.push(edge);
-      else incoming.set(edge.targetNodeId, [edge]);
-    }
-    frame.index = { nodes, incoming };
-  }
-  return frame.index;
-}
-
 /**
  * World Position Offset compiles in the vertex stage. Walk only the ancestors
  * of that pin — including Material Function bodies — and reject fragment-only
@@ -702,7 +671,7 @@ function validateWorldPositionOffsetStage(
   if (!terminal) return [];
   const diagnostics: MaterialDiagnostic[] = [];
   const seen = new Set<string>();
-  const root: WorldPositionOffsetWalkFrame = {
+  const root: GraphFrame = {
     graph: doc,
     functions,
     prefix: "",
@@ -712,48 +681,9 @@ function validateWorldPositionOffsetStage(
   return diagnostics;
 }
 
-/**
- * Whether anything on the way to `pinId`, which takes Material Attributes, sets `channel`: if nothing does on either side
- * of a Blend Material Attributes, its Alpha is not read for that channel.
- */
-function setsAttribute(frame: WorldPositionOffsetWalkFrame, nodeId: string, pinId: string, channel: string, seen = new Set<string>()): boolean {
-  const key = `${frame.prefix}${nodeId}:${pinId}`;
-  if (seen.has(key)) return false;
-  seen.add(key);
-  const { nodes, incoming } = frameIndex(frame);
-  const edge = incoming.get(nodeId)?.find((entry) => entry.targetPinId === pinId), node = edge && nodes.get(edge.sourceNodeId);
-  if (!edge || !node) return false;
-  const sets = (pin: string) => setsAttribute(frame, node.id, pin, channel, seen);
-  if (node.type === "function.input") return frame.parent !== undefined && setsAttribute(frame.parent.frame, frame.parent.callNodeId, edge.sourcePinId, channel, seen);
-  if (node.type === "function.call") {
-    const body = calledFrame(frame, node);
-    return body !== null && setsAttribute(body.frame, body.output.id, edge.sourcePinId, channel, seen);
-  }
-  if (isNamedRerouteUsageType(node.type)) return setsAttribute(frame, namedRerouteDeclarationId(node), "in", channel, seen);
-  if (node.type === MAKE_ATTRIBUTES_TYPE || node.type === SET_ATTRIBUTES_TYPE)
-    return setsItself(frame, node, channel) || (node.type === SET_ATTRIBUTES_TYPE && sets("in"));
-  if (node.type === BLEND_ATTRIBUTES_TYPE) {
-    const blend = attributeBlend(node.properties, channel);
-    return (blend !== "useB" && sets("a")) || (blend !== "useA" && sets("b"));
-  }
-  return isCompileTimeSwitch(node.type) && (materialNodeDefinition(node.type)?.inputs ?? []).some((pin) => pin.type.kind === "generic" && sets(pin.id));
-}
-
-/** Whether a Make or Set Material Attributes has `channel` wired or typed in. */
-function setsItself(frame: WorldPositionOffsetWalkFrame, node: MaterialGraphNode, channel: string): boolean {
-  return readMaterialPinDefault(node.properties, channel) !== undefined || (frameIndex(frame).incoming.get(node.id) ?? []).some((edge) => edge.targetPinId === channel);
-}
-
-/** The body of the function `node` calls, and its output node. */
-function calledFrame(frame: WorldPositionOffsetWalkFrame, node: MaterialGraphNode): { frame: WorldPositionOffsetWalkFrame; output: MaterialGraphNode } | null {
-  const guid = node.properties.functionGuid;
-  const fn = typeof guid === "string" ? frame.functions[guid] : undefined, output = fn?.nodes.find((entry) => entry.type === "function.output");
-  return fn && output ? { frame: { graph: fn, functions: frame.functions, prefix: `${frame.prefix}${node.id}/`, parent: { frame, callNodeId: node.id } }, output } : null;
-}
-
 /** `channel`: the pin takes Material Attributes, of which the offset reads that one. */
 function walkWorldPositionOffsetPin(
-  frame: WorldPositionOffsetWalkFrame,
+  frame: GraphFrame,
   targetNodeId: string,
   targetPinId: string,
   seen: Set<string>,
@@ -770,7 +700,7 @@ function walkWorldPositionOffsetPin(
 }
 
 function walkWorldPositionOffsetNode(
-  frame: WorldPositionOffsetWalkFrame,
+  frame: GraphFrame,
   nodeId: string,
   sourcePinId: string,
   seen: Set<string>,

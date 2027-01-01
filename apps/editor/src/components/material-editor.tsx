@@ -964,7 +964,7 @@ function MaterialDocumentDetails() {
         label: materialDomainLabel(value),
       })),
       onChange: (value) =>
-        commit(setMaterialDomain(document, parseMaterialDomain(value))),
+        commit(setMaterialDomain(document, parseMaterialDomain(value), editing.functions)),
     },
     {
       id: "shadingModel",
@@ -1021,7 +1021,7 @@ function MaterialDocumentDetails() {
     label: "Use Material Attributes",
     description: "The output takes one wire with the whole surface, which a Material Function can return.",
     value: usesMaterialAttributes(document),
-    onChange: (value) => commit(setUseMaterialAttributes(document, value)),
+    onChange: (value) => commit(setUseMaterialAttributes(document, value, editing.functions)),
   });
   if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, 
     // None is stored as none (`normalizeMaterialDocument`), so a value taken back leaves the document as it was.
@@ -1306,7 +1306,7 @@ function materialNodeRows<T extends MaterialGraphDocument>(
   });
   if (node.type === BLEND_ATTRIBUTES_TYPE) for (const [id, label, channel] of [["pixelBlend", "Pixel Blend", "baseColor"], ["vertexBlend", "Vertex Blend", "worldPositionOffset"]] as const) rows.push({
     id, kind: "enum", label, value: attributeBlend(node.properties, channel), defaultValue: "blend",
-    ...(id === "vertexBlend" ? { description: "For World Position Offset, which runs for each vertex. Every other channel goes by Pixel Blend." } : {}),
+    ...(id === "vertexBlend" ? { description: "How World Position Offset blends." } : {}),
     options: ATTRIBUTE_BLENDS.map((value) => ({ value, label: ATTRIBUTE_BLEND_LABELS[value] })),
     onChange: (value) => setProperties({ [id]: value }),
   });

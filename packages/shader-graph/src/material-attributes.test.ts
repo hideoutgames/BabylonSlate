@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { QualityLevel } from "@haptic/core";
 import { createDefaultMaterialDocument, createDefaultMaterialFunctionDocument, normalizeMaterialDocument, normalizeMaterialFunctionDocument, setMaterialDomain, type MaterialDocument, type MaterialFunctionDocument } from "./document";
 import { lowerMaterialDocument } from "./lower";
-import { MATERIAL_ATTRIBUTES, setUseMaterialAttributes, usesMaterialAttributes } from "./material-attributes";
+import { MATERIAL_ATTRIBUTES, usesMaterialAttributes } from "./material-attributes";
+import { setUseMaterialAttributes } from "./use-material-attributes";
 import { buildMaterialParameterCatalog } from "./material-parameter-catalog";
 import { isMaterialGenericInput, listUnconnectedMaterialPinDefaults } from "./pin-defaults";
 import { materialNodePreviewDocument, materialNodePreviewOutputs } from "./node-preview";
@@ -128,6 +129,28 @@ describe("Material Attributes", () => {
     expect([plan.outputs.specular, plan.outputs.emissive, plan.outputs.alphaClip]).toEqual([planOf(direct()).outputs.specular, planOf(direct()).outputs.emissive, null]);
   });
 
+  it("blends a side without a Normal by the Material's Default Normals, and one without an Alpha Clip by its Opacity", () => {
+    const doc = { ...empty(), blendMode: "masked" as const, defaultNormals: "flat" as const };
+    node(doc, "rock", "attributes.make", { "default:alphaClip": [0.8] });
+    node(doc, "moss", "attributes.make", { "default:normal": [0, 1, 0] });
+    node(doc, "holes", "param.float", { name: "Holes", value: [0.3] });
+    node(doc, "blend", "attributes.blend");
+    node(doc, "parts", "attributes.break");
+    node(doc, "shown", "math.saturate");
+    wire(doc, "holes", "out", "moss", "opacity");
+    wire(doc, "rock", "out", "blend", "a"); wire(doc, "moss", "out", "blend", "b"); wire(doc, "blend", "out", "output", "attributes");
+    wire(doc, "moss", "out", "parts", "in");
+    expect(errors(doc)).toEqual([]);
+    const plan = planOf(doc), at = (operand: unknown) => plan.operations.find(({ id }) => id === (operand as { operationId: string }).operationId)!;
+    expect(at(at(plan.outputs.normal).inputs.value).inputs).toMatchObject({ b: { kind: "constant", value: [0, 1, 0] } });
+    expect(at(at(at(plan.outputs.normal).inputs.value).inputs.a)).toMatchObject({ nodeType: "input.worldNormal", properties: { flat: true } });
+    expect(at(plan.outputs.alphaClip).inputs).toMatchObject({ a: { kind: "constant", value: [0.8] }, b: { operationId: "holes" } });
+    // Model normals are the mesh's own, and a side with neither is whole.
+    const other = planOf({ ...doc, defaultNormals: "model", edges: doc.edges.filter(({ sourceNodeId }) => sourceNodeId !== "holes") }), of = (operand: unknown) => other.operations.find(({ id }) => id === (operand as { operationId: string }).operationId)!;
+    expect(of(of(of(other.outputs.normal).inputs.value).inputs.a).properties).toEqual({});
+    expect(of(other.outputs.alphaClip).inputs.b).toMatchObject({ kind: "constant", value: [1] });
+  });
+
   it.each([["useA", "shine"], ["useB", undefined]] as const)("takes one side alone where a blend is set to %s", (pixelBlend, operationId) => {
     const doc = made();
     doc.edges.pop();
@@ -174,6 +197,19 @@ describe("Material Attributes", () => {
     wire(fn, "in", "surface", "set", "in"); wire(fn, "smooth", "out", "set", "roughness"); wire(fn, "set", "out", "out", "result");
     return fn;
   };
+  it("counts only a wired level of a Quality Switch, not a number typed on it while it switched numbers", () => {
+    const doc = made();
+    doc.edges.pop();
+    node(doc, "levels", "logic.qualitySwitch", { "default:low": [0.5], "pinType:low": "float" });
+    wire(doc, "make", "out", "levels", "default"); wire(doc, "levels", "out", "output", "attributes");
+    expect(errors(doc)).toEqual([]);
+    for (const quality of ["low", "medium"] as const) expect(planOf(doc, {}, quality).outputs.roughness, quality).toMatchObject({ operationId: "shine" });
+    // As soon as it is wired it counts, also with a surface that sets nothing.
+    node(doc, "plain", "attributes.make");
+    wire(doc, "plain", "out", "levels", "low");
+    expect(planOf(doc, {}, "low").outputs.roughness).toMatchObject({ kind: "constant", value: [0.5] });
+  });
+
   it("goes into a Material Function and comes out of it, each call with its own", () => {
     const doc = made(), functions = { wet: wetness() };
     doc.edges.pop();
@@ -286,13 +322,72 @@ describe("Material Attributes", () => {
     expect(normalizeMaterialDocument(JSON.parse(JSON.stringify(on)))).toEqual(on);
     const off = setUseMaterialAttributes(on, false);
     expect(off).toEqual(before);
-    // Attributes that come from elsewhere have no wires to give back.
-    const blended = setUseMaterialAttributes(before, true);
-    node(blended, "set", "attributes.set");
-    blended.edges.find(({ targetPinId }) => targetPinId === "attributes")!.sourceNodeId = "set";
-    expect(setUseMaterialAttributes(blended, false).edges.some(({ targetNodeId }) => targetNodeId === "output")).toBe(false);
     // Nothing to move: no node is added.
     expect(setUseMaterialAttributes(empty(true), true).nodes).toHaveLength(1);
+  });
+
+  /** What sets each channel of the output, whether by attributes or by wires of its own: an operation, or the value. */
+  const look = (doc: MaterialDocument, functions: Functions = {}) => {
+    const plan = planOf(doc, functions);
+    return Object.fromEntries(Object.entries(plan.outputs).map(([pin, operand]) => {
+      const made = operand?.kind === "operation" ? plan.operations.find(({ id }) => id === operand.operationId)! : null;
+      // A color that was picked is a value on the output and a Color constant behind a Break.
+      return [pin, operand === null ? null : operand.kind === "constant" ? [...operand.value] : made!.nodeType === "const.color" ? made!.properties.value : [made!.id.replace(/#.*/, ""), operand.kind === "operation" && operand.pinId]];
+    }));
+  };
+  const body = (): MaterialFunctionDocument => {
+    const fn = createDefaultMaterialFunctionDocument("Wet");
+    fn.nodes = []; fn.edges = [];
+    fn.inputs = [{ id: "in", name: "Surface", type: "attributes" }]; fn.outputs = [{ id: "out", name: "Result", type: "attributes" }];
+    node(fn, "inputs", "function.input"); node(fn, "outputs", "function.output"); node(fn, "gloss", "attributes.set", { "default:specular": [0.9] });
+    wire(fn, "inputs", "in", "gloss", "in"); wire(fn, "gloss", "out", "outputs", "out");
+    return normalizeMaterialFunctionDocument(fn);
+  };
+  it.each<[string, (doc: MaterialDocument) => [node: string, pin: string], string[]]>([
+    ["a Set Material Attributes", (doc) => { node(doc, "last", "attributes.set", { "default:emissive": [0.1, 0.2, 0.3] }); wire(doc, "make", "out", "last", "in"); return ["last", "out"]; }, ["emissive"]],
+    ["a blend", (doc) => { node(doc, "moss", "attributes.make", { "default:opacity": [0.5] }); node(doc, "last", "attributes.blend"); wire(doc, "make", "out", "last", "a"); wire(doc, "moss", "out", "last", "b"); return ["last", "out"]; }, ["opacity"]],
+    ["a Material Function", (doc) => { node(doc, "last", "function.call", { functionGuid: "wet" }); wire(doc, "make", "out", "last", "in"); return ["last", "out"]; }, ["specular"]],
+    ["a switch", (doc) => { node(doc, "last", "param.staticSwitch", { name: "Wet", value: true }); wire(doc, "make", "out", "last", "whenTrue"); return ["last", "out"]; }, []],
+    ["a Named Reroute", (doc) => { node(doc, "declared", "reroute.declaration", { name: "Rock" }); node(doc, "last", "reroute.usage", { declarationId: "declared" }); wire(doc, "make", "out", "declared", "in"); return ["last", "out"]; }, []],
+    ["a Make that feeds something else too", (doc) => { node(doc, "parts", "attributes.break"); node(doc, "shown", "math.saturate"); wire(doc, "make", "out", "parts", "in"); return ["make", "out"]; }, []],
+  ])("gives every channel back when it is turned off behind %s, and wires none that nobody set", (_, last, more) => {
+    const doc = made(), functions = { wet: body() };
+    doc.edges.pop();
+    const [from, pin] = last(doc);
+    wire(doc, from, pin, "output", "attributes");
+    const before = normalizeMaterialDocument(doc);
+    expect(errors(before, functions)).toEqual([]);
+    const off = setUseMaterialAttributes(before, false, functions);
+    expect(usesMaterialAttributes(off)).toBe(false);
+    expect(errors(off, functions)).toEqual([]);
+    expect(look(off, functions)).toEqual(look(before, functions));
+    const given = [...new Set([...off.edges.filter(({ targetNodeId }) => targetNodeId === "output").map(({ targetPinId }) => targetPinId),
+      ...Object.keys(off.nodes.find(({ id }) => id === "output")!.properties).filter((key) => key.startsWith("default:")).map((key) => key.slice(8))])].sort();
+    expect(given).toEqual(["baseColor", "metallic", "normal", "roughness", "worldPositionOffset", ...more].sort());
+    // What stood there is as it was, and it can be turned on again.
+    for (const kept of before.nodes) if (kept.id !== "output") expect(off.nodes).toContainEqual(kept);
+    expect(look(setUseMaterialAttributes(off, true), functions)).toEqual(look(before, functions));
+  });
+
+  it.each(["make", "set"])("keeps the color and the Opacity of a Material that becomes a User Interface one, and the nodes of any other, behind a %s", (source) => {
+    const doc = made();
+    node(doc, "fade", "param.float", { name: "Fade", value: [0.5] });
+    wire(doc, "fade", "out", "make", "opacity");
+    wire(doc, "rust", "rgb", "make", "baseColor");
+    if (source === "set") {
+      node(doc, "set", "attributes.set");
+      wire(doc, "make", "out", "set", "in");
+      doc.edges.find(({ targetPinId }) => targetPinId === "attributes")!.sourceNodeId = "set";
+    }
+    const ui = setMaterialDomain(doc, "ui"), plan = planOf(ui);
+    expect(errors(ui)).toEqual([]);
+    expect([plan.outputs.color, plan.outputs.opacity]).toMatchObject([{ operationId: "rust", pinId: "rgb" }, { operationId: "fade" }]);
+    for (const domain of ["particle", "text", "portal", "postProcess"] as const) {
+      const other = setMaterialDomain(doc, domain);
+      expect(errors(other), domain).toEqual([]);
+      // Its output starts anew, as without the setting, and what feeds no surface stays.
+      expect([usesMaterialAttributes(other), other.nodes.filter(({ type }) => type.startsWith("attributes.")), other.nodes.some(({ id }) => id === "fade")], domain).toEqual([false, [], true]);
+    }
   });
 
   it("stays with a Material that becomes a Decal, which reads the channels it has, and goes with any other domain", () => {

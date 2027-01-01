@@ -1,6 +1,7 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
+import { FlatNormalBlock } from "./flat-normal-block";
 import { SurfaceSceneColorBlock } from "./scene-color-block";
 import { QualityImageSourceBlock, QualityTextureBlock, TEXTURE_MIP_PINS, type TextureMips } from "./texture-quality";
 import { TextureSizeBlock } from "./texture-size-block";
@@ -1657,7 +1658,14 @@ for (const [type, pin, output] of [["input.vertexPosition", "position", "localPo
 }
 
 /** The surface's world normal at unit length, whatever the mesh's scale and wherever it is read. */
-ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
+ADAPTERS["input.worldNormal"] = ({ name, operation, plumbing, vertex }) => {
+  // Default Normals: Flat, where a blend of Material Attributes reads a surface that sets no Normal. A vertex has no face.
+  if (operation.properties.flat && !vertex && plumbing.worldPosition && plumbing.worldNormal) {
+    const flat = new FlatNormalBlock(name);
+    plumbing.worldPosition.connectTo(flat.worldPosition);
+    plumbing.worldNormal.connectTo(flat.modelNormal);
+    return { blocks: [flat], inputs: {}, outputs: { normal: flat.output } };
+  }
   const unit = new NormalizeBlock(name);
   if (plumbing.worldNormal) {
     plumbing.worldNormal.connectTo(unit.input);

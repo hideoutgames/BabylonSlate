@@ -484,6 +484,20 @@ it("scales only indirect surface lighting with a live Environment Influence para
   result.dispose();
 });
 
+it.each([["flat", true], ["model", false]] as const)("blends a surface that sets no Normal with the %s normal that Default Normals chooses", async (defaultNormals, flat) => {
+  const scene = host(), position = { x: 0, y: 0 };
+  const doc = { ...createDefaultMaterialDocument(), defaultNormals };
+  doc.edges = [];
+  doc.nodes.find((node) => node.type === "output.surface")!.properties.useMaterialAttributes = true;
+  doc.nodes.push({ id: "rock", type: "attributes.make", position, properties: {} }, { id: "moss", type: "attributes.make", position, properties: { [materialPinDefaultPropertyKey("normal")]: [0, 1, 0] } }, { id: "blend", type: "attributes.blend", position, properties: {} });
+  for (const [from, to, pin] of [["rock", "blend", "a"], ["moss", "blend", "b"], ["blend", "output", "attributes"]]) doc.edges.push({ id: `${from}-${pin}`, sourceNodeId: from!, sourcePinId: "out", targetNodeId: to!, targetPinId: pin! });
+  const result = compileMaterialPlan(planFor(doc), { scene, name: "mossy" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(await result.ready).toEqual([]);
+  expect(result.material.attachedBlocks.some((block) => block.getClassName() === "FlatNormalBlock")).toBe(flat);
+  result.dispose();
+});
+
 it.each(["surface", "decal"] as const)("compiles Ambient Occlusion into a lit %s that sets it, and nothing of it into one that leaves it at 1", async (domain) => {
   const scene = host();
   for (const [value, reads] of [[1, false], [0.4, true]] as const) {
