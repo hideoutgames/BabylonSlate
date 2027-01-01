@@ -181,4 +181,21 @@ describe("what hit events cost on the 3D engine", () => {
       expect(Object.values(lab.events())).toEqual(Array.from({ length: 500 }, () => 1));
     } finally { lab.stop(); }
   });
+
+  it("looks up which Collider a contact names once, while the actor goes on moving", async () => {
+    const lab = await physicsLab("3d", [floor(), table("sledge", 0, 0)]);
+    try {
+      const looked = vi.spyOn(native(lab), "HP_Shape_PathIterator_GetNext");
+      lab.script((ctx) => ctx.setPhysicsVelocity(lab.actor("sledge"), false, { x: 300, y: 0, z: 0 }, false));
+      lab.run(1);
+      expect(looked.mock.calls.length).toBeGreaterThan(0);
+      lab.events();
+      looked.mockClear();
+      const from = lab.at("sledge").x;
+      lab.run(1);
+      expect(lab.at("sledge").x - from).toBeGreaterThan(200);
+      expect(Object.keys(lab.events())).toHaveLength(5);
+      expect(looked).not.toHaveBeenCalled();
+    } finally { lab.stop(); }
+  });
 });
