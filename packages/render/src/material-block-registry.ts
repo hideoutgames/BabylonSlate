@@ -3,7 +3,7 @@ import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
-import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, SMALLEST_DIVISOR, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
+import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
@@ -547,12 +547,12 @@ const CHANNEL_FORMULA_ADAPTERS = Object.fromEntries(Object.entries(CHANNEL_FORMU
   ({ name, operation }) => formulaBlock(name, Object.fromEntries(pins.map((pin) => [pin, operation.resolvedType])), operation.resolvedType, formula),
 ]));
 
-/** Divides as `DIVIDE_FORMULA` does, whose guard a literal divisor away from 0 has no use for. */
-const divideAdapter: BlockAdapter = (context) => {
-  const { name, operation: { inputs: { b }, resolvedType } } = context;
-  if (b?.kind === "constant" && b.value.every((component) => Math.abs(component) >= SMALLEST_DIVISOR)) return binary(DivideBlock)(context);
-  return formulaBlock(name, { a: resolvedType, b: resolvedType }, resolvedType, DIVIDE_FORMULA);
-};
+/**
+ * Divides as `DIVIDE_FORMULA` does, whatever B is: a literal B is a value of the Material's record, so Materials that
+ * differ in it share one program.
+ */
+const divideAdapter: BlockAdapter = ({ name, operation: { resolvedType } }) =>
+  formulaBlock(name, { a: resolvedType, b: resolvedType }, resolvedType, DIVIDE_FORMULA);
 
 /** The turn of a color about the grey line, which is a turn of its hue. */
 const hueShiftAdapter: BlockAdapter = ({ name }) => formulaBlock(name, { color: "vec3", shift: "float" }, "vec3",

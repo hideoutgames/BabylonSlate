@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
-import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, type MaterialDomain } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, lowerMaterialDocument, materialNodeDefinition, materialPinDefaultPropertyKey, type MaterialDomain } from "@haptic/shader-graph";
 import { CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, type Formula } from "./formula-block";
 import { compileMaterialPlan } from "./material-compiler";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
@@ -68,7 +68,7 @@ describe("If", () => {
 });
 
 /** Compiles `type` with its first generic or vector pin wired to a constant `width` wide and its output on Emissive or Color. */
-async function compile(type: string, domain: MaterialDomain, output: string, wired?: string, twice = false) {
+async function compile(type: string, domain: MaterialDomain, output: string, wired?: string, twice = false, pins: Record<string, number[]> = {}) {
   const engine = new NullEngine(), scene = new Scene(engine);
   dispose.push(() => { scene.dispose(); engine.dispose(); });
   const doc = createDefaultMaterialDocument("Node", domain);
@@ -76,7 +76,7 @@ async function compile(type: string, domain: MaterialDomain, output: string, wir
   const add = (id: string, nodeType: string, properties = {}) => doc.nodes.push({ id, type: nodeType, position: { x: 0, y: 0 }, properties });
   const wire = (source: string, pin: string, target: string, targetPin: string) =>
     doc.edges.push({ id: `${source}-${target}`, sourceNodeId: source, sourcePinId: pin, targetNodeId: target, targetPinId: targetPin });
-  add("node", type);
+  add("node", type, Object.fromEntries(Object.entries(pins).map(([pin, value]) => [materialPinDefaultPropertyKey(pin), value])));
   if (wired) { add("wide", "param.vec3", { name: "Wide", value: [0.2, 0.4, 0.6] }); wire("wide", "out", "node", wired); }
   if (twice) { add("again", type); wire("node", output, "again", wired!); }
   wire(twice ? "again" : "node", output, "output", domain === "postProcess" ? "color" : "emissive");
@@ -86,7 +86,7 @@ async function compile(type: string, domain: MaterialDomain, output: string, wir
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
   dispose.push(result.dispose);
   expect(await result.ready).toEqual([]);
-  return result.material;
+  return Object.assign(result.material, { programHash: plan.plan.programHash });
 }
 
 describe("nodes of one formula", () => {
@@ -99,6 +99,12 @@ describe("nodes of one formula", () => {
       // GLSL keeps these words, which this engine's compiler does not check.
       expect(variable).not.toMatch(/^(in|out|inout|sample|input|output|filter|common|partition|active)$/);
     });
+
+  it("gives Materials that differ in a literal divisor one program, 0 included", async () => {
+    const [half, none] = [await compile("math.divide", "surface", "out", "a", false, { b: [2] }), await compile("math.divide", "surface", "out", "a", false, { b: [0] })];
+    expect(none.programHash).toBe(half.programHash);
+    expect(none.compiledShaders).toBe(half.compiledShaders);
+  });
 
   it("declares the turn once for a Material that shifts two hues", async () => {
     const material = await compile("color.hueShift", "postProcess", "out", "color", true);
