@@ -1058,11 +1058,17 @@ function initializeEngine(
   const hasReadyContent = () => !worldLoading || (sceneLayerCompositor?.layers().some((layer) => layerLoads.get(layer.layerId)?.ready !== false) ?? false);
   // renderLoop passes the loading permit it already evaluated for this frame.
   const frameBackpressure = engineFrameBackpressure(engine);
-  /**
-   * What a debug command of this view changed on the Engine, by command, with its way back: the Engine is the project's
-   * and outlives Play, and what the console changes lasts for the session.
-   */
-  const engineDebugUndo = new Map<string, () => void>();
+  /** Whether a debug command of this view changed the Engine, which is the project's and outlives Play. */
+  let engineDebugged = false;
+  /** What the console changes lasts for the session. The probes go first: one that runs holds the frame limit and puts back what it found. */
+  const restoreEngineDebug = () => {
+    if (!engineDebugged) return;
+    existingGpuProbe(engine)?.off();
+    existingGpuProbe(engine)?.setLoad(0);
+    existingGpuBusyProbe(engine)?.stop();
+    setDiscardSamples(engine, true);
+    frameBackpressure.setMode(DEFAULT_FRAMES_IN_FLIGHT);
+  };
   /** Work that needs this view's frames at its full cap (Half Rate When Idle): loading, recordings, captures, readbacks. */
   const noteFrameDemand = () => {
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
@@ -3890,7 +3896,7 @@ function initializeEngine(
       engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
-      for (const undo of engineDebugUndo.values()) undo();
+      restoreEngineDebug();
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));
       runtimeMaterialEdits.dispose();
       performanceFeed.dispose();
@@ -4623,10 +4629,10 @@ function initializeEngine(
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
       if (command.type === "setFramesInFlightDebug") {
         frameBackpressure.setMode(command.mode);
-        engineDebugUndo.set(command.type, () => frameBackpressure.setMode(DEFAULT_FRAMES_IN_FLIGHT));
+        engineDebugged = true;
       }
       if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) {
-        engineDebugUndo.set(command.type, () => setDiscardSamples(engine, true));
+        engineDebugged = true;
         scheduler.invalidate("asset");
       }
       if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
@@ -4645,7 +4651,7 @@ function initializeEngine(
         // Measured per rendered frame: a capped, held or skipped Engine frame submitted nothing of its own.
         const probe = engineGpuBusyProbe(engine, () => frameBackpressure.renderedThisFrame());
         if (command.enabled) probe?.start(); else probe?.stop();
-        engineDebugUndo.set(command.type, () => probe?.stop());
+        engineDebugged = true;
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
         const key = command.part === "clears" ? "depthClears" : "skipClears";
@@ -4662,14 +4668,14 @@ function initializeEngine(
       }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
-        engineDebugUndo.set(command.type, () => existingGpuProbe(engine)?.setLoad(0));
+        engineDebugged = true;
         scheduler.invalidate("asset");
       }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {
           const probe = engineGpuProbe(engine);
-          engineDebugUndo.set(command.type, () => probe.off());
+          engineDebugged = true;
           // The shadow counters read the Scene of the view the command reached.
           probe.setShadowSource(() => {
             if (scene.isDisposed) return null;

@@ -305,6 +305,13 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it.each([["before it", ["off", "burst"]], ["while it runs", ["burst", "off"]], ["between two", ["burst", "off", "burst"]]] as const)("gives the Engine its frame limit back when the game ends in the middle of a burst, set %s", (_when, lines) => {
+    const engine = sharedEngine(), handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    for (const line of lines) handle.applyCommand(line === "burst" ? { type: "setGpuProbeDebug", action: "burst" } : { type: "setFramesInFlightDebug", mode: line });
+    handle.dispose();
+    expect(engineFrameBackpressure(engine).stats().mode).toBe(2);
+  });
+
   it("leaves the project's Engine as it was when the game ends: what the console changed on it lasts for the session", () => {
     const engine = sharedEngine(), handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
     const state = () => ({ framesInFlight: engineFrameBackpressure(engine).stats().mode, discards: discardsSamples(engine), probing: existingGpuProbe(engine)?.active ?? false });
