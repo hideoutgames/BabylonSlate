@@ -248,7 +248,7 @@ Your own console commands work in both.
 
 ## When the game loses its graphics while it starts
 
-A phone or tablet that runs short of memory can take the graphics away from a game for a moment, and so can a computer whose graphics driver fails. If that happens while the Startup Scene loads, the packaged game restarts by itself, once: the player sees it start loading again. If it happens a second time, or while a later scene loads, the game [stops with an error](#when-the-game-stops-with-an-error). Play and Preview Build never restart.
+A phone or tablet that runs short of memory can take the graphics away from a game for a moment, and so can a computer whose graphics driver fails. If that happens while the Startup Scene loads, the packaged game restarts by itself, once: the player sees it start loading again. If it happens a second time, or while a later scene loads, the game [stops with an error](#when-the-game-stops-with-an-error). A [Preview Build](preview-build.md) restarts once in the same way, and its **Preview Session Report** then warns that the graphics were lost and the game started again. Play in the editor never restarts.
 
 The restart begins the whole game again, so check what your game does before its first scene has loaded:
 
