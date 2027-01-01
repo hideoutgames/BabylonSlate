@@ -465,6 +465,27 @@ describe("Scene Layer draw batching", () => {
     expect((await bytes(110) - await bytes(10)) / 100).toBeLessThan(600);
   }, 60_000);
 
+  it("walks a layer's visuals without an iterator, which makes an object for each", async () => {
+    const steps = async (count: number) => {
+      const { engine, compositor, scene } = await resting(count);
+      let made = 0;
+      // By hand: a spy of the test runner's walks by iterator itself.
+      const restores = [[][Symbol.iterator](), new Map().values(), new Set().values()].map((iterator) => {
+        const prototype = Object.getPrototypeOf(iterator) as { next(): unknown }, next = prototype.next;
+        prototype.next = function (this: unknown) { made += 1; return next.call(this); };
+        return () => { prototype.next = next; };
+      });
+      try {
+        for (let frame = 0; frame < 64; frame += 1) { scene.meshes[0]!.position.x = frame % 2; engineFrame(engine, () => compositor.render()); }
+      } finally {
+        for (let at = 0; at < restores.length; at += 1) restores[at]!();
+      }
+      return made / 64;
+    };
+    // One visual in both moves. The check of all in turn and of the list as a whole, every 32nd frame, walks as it likes.
+    expect((await steps(110) - await steps(10)) / 100).toBeLessThan(1);
+  });
+
   it("reads the pose alone of a visual that only moves, and draws it on its own in the frame its pose mirrors it", async () => {
     const { engine, compositor, scene } = await resting(6);
     const moving = scene.getMeshByName("quad3") as Mesh, buffers = vi.spyOn(moving, "getVertexBuffer");

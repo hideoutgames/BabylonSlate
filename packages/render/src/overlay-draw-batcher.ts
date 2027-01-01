@@ -883,7 +883,8 @@ function slotFree(slot: Slot, batch: Batch, frame: number): boolean {
 /** A batch's vertex and index counts. */
 function batchCounts(members: readonly Entry[]): { vertices: number; indices: number } {
   let vertices = 0, indices = 0;
-  for (const entry of members) {
+  for (let step = 0; step < members.length; step += 1) {
+    const entry = members[step]!;
     vertices += entry.bake!.copy.length / 3;
     indices += entry.indices!.length;
   }
@@ -1457,7 +1458,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     let rereadCount = 0;
     const boundsChanged = this.boundsChanged;
     boundsChanged.length = 0;
-    for (const entry of reread) {
+    for (let step = 0; step < reread.length; step += 1) {
+      const entry = reread[step]!;
       entry.queued = false;
       // One the list let go of since it was named.
       if (entry.record !== record) continue;
@@ -1640,7 +1642,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const { sets, entries } = record, unseated = this.unseated;
     unseated.length = 0;
     for (const set of sets) set.used = 0;
-    for (const entry of entries) {
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
       if (!entry.mixed) seat(entry, null, 0);
       else if (!this.seatInSets(entry, sets)) unseated.push(entry);
     }
@@ -1819,7 +1822,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private plan(entries: readonly Entry[]): number {
     const { scheduled, kinds, firsts, kindsOfKey } = this;
     scheduled.length = kinds.length = firsts.length = 0;
-    for (const entry of entries) {
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
       if (!entry.mesh || coversAny(entry)) {
         scheduled.push(entry);
         kinds.push(this.kindOf(entry));
@@ -1858,7 +1862,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     record.loose = false;
     record.loosePasses = 0;
     while (batches.length < record.batchCount) batches.push(createBatch());
-    for (const batch of batches) {
+    for (let step = 0; step < batches.length; step += 1) {
+      const batch = batches[step]!;
       batch.entries.length = 0;
       batch.minX = batch.minY = Number.POSITIVE_INFINITY;
       batch.maxX = batch.maxY = Number.NEGATIVE_INFINITY;
@@ -1874,7 +1879,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (entry.maxY > batch.maxY) batch.maxY = entry.maxY;
     }
     uncovered.length = 0;
-    for (const entry of entries) if (entry.batch < 0) uncovered.push(entry);
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
+      if (entry.batch < 0) uncovered.push(entry);
+    }
     scheduled.length = this.firsts.length = 0;
   }
 
@@ -1901,7 +1909,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         continue;
       }
       stats.draws += members.length;
-      for (const entry of members) {
+      for (let step = 0; step < members.length; step += 1) {
+        const entry = members[step]!;
         // A candidate nothing matched, or whose batch could not draw as one now; the others were counted as classified.
         if (entry.mesh) {
           stats.alone.unmatched += 1;
@@ -1931,7 +1940,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (slot.askedAt === 0 || slot.askedFor !== members[0] || slot.askedPass !== this.scene.getEngine().currentRenderPassId) return false;
     const effect = slot.mesh.subMeshes[0]!.effect;
     if (!effect || effect !== slot.batchEffect || !effect.isReady()) return false;
-    for (const entry of members) if (entry.askedAt > slot.askedAt || entry.subMesh.effect !== slot.memberEffect) return false;
+    for (let step = 0; step < members.length; step += 1) {
+      const entry = members[step]!;
+      if (entry.askedAt > slot.askedAt || entry.subMesh.effect !== slot.memberEffect) return false;
+    }
     return true;
   }
 
@@ -1986,7 +1998,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     } finally {
       if (scissored) disableOverlayClipScissor(engine);
     }
-    for (const entry of members) rendered(entry.mesh!);
+    for (let index = 0; index < members.length; index += 1) {
+      const entry = members[index]!;
+      rendered(entry.mesh!);
+    }
     return true;
   }
 
@@ -2122,7 +2137,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Writes the members read again since the slot was filled, each over its own part of the slot's arrays. */
   private refill(slot: Slot, batch: Batch): void {
     this.spans.clear();
-    for (const entry of batch.unfilled) {
+    for (let index = 0; index < batch.unfilled.length; index += 1) {
+      const entry = batch.unfilled[index]!;
       entry.unfilled = entry.restyled = false;
       styleOf(entry);
       writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
@@ -2226,7 +2242,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial && refillable(batch.unfilled)) {
       const { vertices, indices } = batchCounts(members), subMesh = slot.mesh.subMeshes[0];
       let vertex = 0, at = 0, placed = true;
-      for (const entry of members) {
+      for (let step = 0; step < members.length; step += 1) {
+        const entry = members[step]!;
         if (entry.vertexAt !== vertex || entry.indexAt !== at) placed = false;
         vertex += entry.filledVertices;
         at += entry.filledIndices;
@@ -2436,7 +2453,10 @@ function coversAny(bounds: Bounds): boolean {
 
 /** Whether each of a filled batch's `unfilled` members still has as many vertices and indices as it was filled with. */
 function refillable(unfilled: readonly Entry[]): boolean {
-  for (const entry of unfilled) if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
+  for (let index = 0; index < unfilled.length; index += 1) {
+    const entry = unfilled[index]!;
+    if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
+  }
   return true;
 }
 
