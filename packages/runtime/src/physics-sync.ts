@@ -78,6 +78,15 @@ function samePose({ position: p, rotation: r }: PhysicsTransform, { position: q,
   return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.01 && Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1 - 1e-8;
 }
 
+/** A 2D backend's `pose` with what it does not hold, the depth (Z-Order) and the turn out of the plane, from `world`. */
+function withPlaneOf({ position: { x, y }, rotation }: PhysicsTransform, world: PhysicsTransform): PhysicsTransform {
+  const half = (quatToPlanarAngle(rotation) - quatToPlanarAngle(world.rotation)) / 2;
+  return {
+    position: { x, y, z: world.position.z },
+    rotation: multiplyQuatsRaw({ x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) }, world.rotation),
+  };
+}
+
 /** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
 interface PendingPlacement extends BodyPlacement {
   actorId: string;
@@ -786,6 +795,7 @@ export class PhysicsWorldSync {
       if (pose) starts.set(actor, pose);
     }
     for (const [actor, { pose }] of this.kinematicOrigins) starts.set(actor, pose);
+    if (this.backend.kind === "2d") for (const [actor, pose] of starts) starts.set(actor, withPlaneOf(pose, this.standingWorld(actor, NOTHING_MOVED)));
     for (const [actor, pose] of starts) {
       const { position, rotation } = actor.transform, parent = this.parentOf(actor);
       const goal = { position: { ...position }, rotation: { ...rotation } };

@@ -420,4 +420,24 @@ describe.each([
       expect(game.place("crate").x).toBeGreaterThan(2 * M);
     } finally { game.runtime.stop(); }
   });
+
+  it("keeps its depth and its turn when a script writes it between the steps of a slow frame", async () => {
+    const seen: number[][] = [];
+    (globalThis as { __seen?: number[][] }).__seen = seen;
+    const both: CompiledScript = { ...moving(RISE), entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }, { name: "nudge", event: "onPhysicsTick", isAsync: false }] };
+    both.source += `
+let step = 0;
+export function nudge(ctx) { if (step++ % 3 === 1) ctx.addActorWorldOffset(ctx.self, { x: 1, y: 0, z: 0 }); const { position: { z }, rotation: { x, y, z: r, w } } = ctx.self.transform; globalThis.__seen.push([z, 1 - 2 * (y * y + r * r), 2 * (x * y + w * r)]); }`;
+    const game = await play("2d", [placed("lift", [0, 0], "kinematic", [1, 0.1], { classId: "Mover" })], both, 20);
+    try {
+      game.run(1);
+      expect(seen.length).toBeGreaterThan(50);
+      for (const [z, x, y] of seen) {
+        expect(z).toBe(depth);
+        expect(x).toBeCloseTo(Math.cos(yaw * Math.PI / 180), 4);
+        expect(y).toBeCloseTo(0, 4);
+      }
+      expect(game.runtime.getWorld().findActor("lift")!.transform.position.z).toBe(depth);
+    } finally { game.runtime.stop(); }
+  });
 });
