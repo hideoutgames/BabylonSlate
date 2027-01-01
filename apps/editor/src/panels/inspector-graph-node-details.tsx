@@ -48,7 +48,7 @@ import {
   patchFlowSwitchCases,
   executeScriptPinsFromRows,
 } from "../lib/graph-inspector";
-import { canRenameCustomEvent, patchClassMember } from "../lib/class-members";
+import { canRenameCustomEvent, patchClassMember, withEventMember } from "../lib/class-members";
 import { filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
 import { graphPinMaterialDomain } from "../lib/material-asset-filters";
 import { dataGraphAssetCreateOptions, dataGraphAssetPickPatch, isDataGraphNode, patchDataGraphNode, patchInspectedGraphNode } from "../lib/data-graph";
@@ -560,41 +560,7 @@ export function GraphNodeDetails({
                 persistGraph(patchClassMember(graph, eventMember.id, { pins }));
                 return;
               }
-              // Canvas custom-event without a members[] row: upsert then sync Calls.
-              const bodyName = formatEventMemberName(
-                String(
-                  selectedNode.data.name ?? selectedNode.data.title ?? "Custom",
-                ),
-              );
-              const memberId = selectedNode.id;
-              const withMember: SerializedGraph = {
-                ...graph,
-                members: [
-                  ...(graph.members ?? []).filter(
-                    (entry) => entry.id !== memberId,
-                  ),
-                  {
-                    id: memberId,
-                    kind: "event",
-                    name: bodyName,
-                    pins,
-                  },
-                ],
-                nodes: graph.nodes.map((node) =>
-                  node.id === selectedNode.id
-                    ? {
-                        ...node,
-                        data: {
-                          ...node.data,
-                          name: bodyName,
-                          title: `Event ${bodyName}`,
-                          pins,
-                        },
-                      }
-                    : node,
-                ),
-              };
-              persistGraph(patchClassMember(withMember, memberId, { pins }));
+              persistGraph(patchClassMember(withEventMember(graph, selectedNode.id), selectedNode.id, { pins }));
             }}
           />
           </>
