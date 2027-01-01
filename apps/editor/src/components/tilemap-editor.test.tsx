@@ -35,6 +35,7 @@ import {
   TilemapPaint,
   TilemapPalette,
 } from "./tilemap-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -65,7 +66,7 @@ const readAssetChunk = vi.hoisted(() =>
 );
 const documentApi = vi.hoisted(() => {
   type IndexedAssetFixture = {
-    header: { guid: string; name: string; type: string };
+    header: { guid: string; name: string; type: string; payload: Record<string, unknown> };
     path: string;
   };
   const api = {
@@ -166,9 +167,9 @@ function reindexAsset(guid: string) {
 beforeEach(() => {
   // Each test opens a fresh project index, so no Tileset is loaded yet.
   documentApi.assets = [
-    { header: { guid: "ts-ground", name: "Ground", type: "Tileset" }, path: GROUND_PATH },
-    { header: { guid: "ts-props", name: "Props", type: "Tileset" }, path: PROPS_PATH },
-    { header: { guid: "tex-1", name: "Atlas", type: "Texture" }, path: "assets/Atlas.texture.hasset" },
+    { header: { guid: "ts-ground", name: "Ground", type: "Tileset", payload: {} }, path: GROUND_PATH },
+    { header: { guid: "ts-props", name: "Props", type: "Tileset", payload: {} }, path: PROPS_PATH },
+    { header: { guid: "tex-1", name: "Atlas", type: "Texture", payload: {} }, path: "assets/Atlas.texture.hasset" },
   ];
   loadAssetDocument.mockImplementation(async (_kind: string, path: string) => {
     if (path === GROUND_PATH || path === PROPS_PATH) return twoTileTileset();
@@ -1299,6 +1300,15 @@ describe("Tilemap Tileset loading", () => {
       ["tileset", GROUND_PATH],
     ]);
   });
+
+  it("offers the tiles its Texture gained since the closed Tileset was last open", async () => {
+    const onChange = vi.fn();
+    documentApi.assets = documentApi.assets.map((asset) => asset.header.guid === "tex-1"
+      ? { ...asset, header: { ...asset.header, payload: { width: 32, height: 32 } } } : asset);
+    render(<TilemapHarness initial={mapWithGround() as unknown as Record<string, unknown>} onChange={onChange} />);
+    expect(await screen.findByTestId("tilemap-palette-tile-4")).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("Tilemap editor views", () => {
@@ -1521,6 +1531,13 @@ describe("Tilemap editor views", () => {
     act(() => { flushTextDrafts(); });
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Rocks"]);
+
+    // Another layer has that name.
+    fireEvent.focus(name());
+    fireEvent.change(name(), { target: { value: "Ground" } });
+    fireEvent.blur(name());
+    expect(layerNames(onChange.mock.lastCall!)).toEqual(["Ground", "Ground 2"]);
+    expect(name().value).toBe("Ground 2");
   });
 
   it("re-cuts the painted cells on a new Chunk Size without moving them", () => {
@@ -2083,3 +2100,19 @@ describe("Tilemap document empty state", () => {
     expect(screen.queryByTestId("tilemap-paint-canvas")).toBeNull();
   });
 });
+
+it("takes no edit of a read-only Tilemap, whose cells can still be selected and copied", async () => {
+  const onChange = vi.fn();
+  const map = mapWithGround();
+  render(<ReadOnlyEditor><TilemapHarness initial={{ ...map, layers: [map.layers[0]!, { ...map.layers[0]!, id: "top", name: "Top" }] } as unknown as Record<string, unknown>} onChange={onChange} /></ReadOnlyEditor>);
+  await screen.findByTestId("tilemap-paint-canvas");
+  await tryEveryCommand();
+  // The paint tools are off, by button and by key.
+  expect(["brush", "eraser", "rect", "bucket", "stamp"].filter((tool) => !(screen.getByTestId(`tilemap-tool-${tool}`) as HTMLButtonElement).disabled)).toEqual([]);
+  const canvas = screen.getByTestId("tilemap-paint-canvas");
+  fireEvent.click(screen.getByTestId("tilemap-tool-select"));
+  fireEvent.click(screen.getByTestId("tilemap-select-all"));
+  for (const key of ["ArrowRight", "Delete", "b"]) fireEvent.keyDown(canvas, { key, code: key === "b" ? "KeyB" : key });
+  expect(canvas.dataset.tool).toBe("select");
+  expect(onChange).not.toHaveBeenCalled();
+}, 15_000);

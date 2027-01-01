@@ -3,8 +3,9 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { isMesh, type SnapshotSceneBinding } from "./snapshot-binding";
 import { batchedSpriteOf } from "./sprite-batch-handle";
+import { ObjectMarks, ObjectTable } from "./object-table";
 
-function playMeshMetadata(mesh: Mesh): {
+function playMeshMetadata(mesh: AbstractMesh): {
   playActorOrigin?: boolean;
   playHelperVisual?: boolean;
   playDebugOverlay?: boolean;
@@ -23,7 +24,7 @@ function isPlayHelperVisual(mesh: Mesh): boolean {
   return Boolean(meta?.playHelperVisual || meta?.playActorOrigin);
 }
 
-export function isPlayConsoleVizSkipMesh(mesh: Mesh): boolean {
+export function isPlayConsoleVizSkipMesh(mesh: AbstractMesh): boolean {
   const meta = playMeshMetadata(mesh);
   return Boolean(
     meta?.playHelperVisual || meta?.playActorOrigin || meta?.playDebugOverlay,
@@ -37,12 +38,12 @@ export function markPlayHelperVisual(mesh: Mesh): void {
 }
 
 /** Last snapshot visibility applied to each slot root's visual tree. */
-const appliedPlayVisibility = new WeakMap<Mesh, boolean>();
+const appliedPlayVisibility = new ObjectTable<Mesh, boolean>();
 
 type VisualNode = import("@babylonjs/core/node").Node;
 /** Each component part's mesh in a Play visual, and the ones Set Visibility turned off. */
-const componentPartRoots = new WeakSet<VisualNode>();
-const hiddenComponentParts = new WeakSet<VisualNode>();
+const componentPartRoots = new ObjectMarks<VisualNode>();
+const hiddenComponentParts = new ObjectMarks<VisualNode>();
 
 /**
  * Record a visual's component parts and which of them are hidden, then hide what those draw now. A

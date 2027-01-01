@@ -147,6 +147,15 @@ describe("applyOverlayPointer", () => {
     expect(names(applyOverlayPointer(state, "move", [], 2))).toEqual(["jump:onMouseLeave"]);
   });
 
+  it("runs each event once for a button that one tap hits twice, by itself and by something in it that is off", () => {
+    const state = createOverlayPointerState();
+    const twice = [hit("menu"), { ...hit("menu"), hitTest: "passThrough" as const }];
+    expect(names(applyOverlayPointer(state, "move", twice))).toEqual(["menu:onMouseEnter"]);
+    expect(names(applyOverlayPointer(state, "down", twice))).toEqual(["menu:onPressStart"]);
+    expect(names(applyOverlayPointer(state, "up", twice))).toEqual(["menu:onPressEnd", "menu:onClick"]);
+    expect(names(applyOverlayPointer(state, "move", []))).toEqual(["menu:onMouseLeave"]);
+  });
+
   it("gives no Click when the last pointer holding a button lifts off it, though an earlier one lifted over it", () => {
     const state = createOverlayPointerState();
     applyOverlayPointer(state, "down", [hit("jump")], 1);

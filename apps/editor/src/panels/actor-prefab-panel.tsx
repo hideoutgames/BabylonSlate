@@ -15,6 +15,8 @@ import {
   type NestedMenuItem,
   type TreeLabelPart,
   type TreeViewNode,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import { Badge } from "@haptic/ui/components/badge";
 import { Button } from "@haptic/ui/components/button";
@@ -203,6 +205,7 @@ function ComponentRowMenu({
 
 export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const {
     components,
     selectedId,
@@ -436,7 +439,9 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
     if (!selectedIds.includes(rowId)) setSelectedIds([rowId]);
   };
 
-  const rowMenuItems = (
+  const rowMenuItems = (rowId: string, anchor: () => { x: number; y: number }): NestedMenuItem[] =>
+    readOnly ? readOnlyMenuItems(editingMenuItems(rowId, anchor), ["component-events"]) : editingMenuItems(rowId, anchor);
+  const editingMenuItems = (
     rowId: string,
     anchor: () => { x: number; y: number },
   ): NestedMenuItem[] => {
@@ -505,6 +510,8 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
                 id: row.id,
                 label: row.name,
                 muted: row.overwritten,
+                // An implemented one only goes to its node, which a read-only Class allows.
+                disabled: readOnly && !row.overwritten,
                 testId: `prefab-row-event-${row.eventType}${row.eventType === "flow.event.custom" ? `-${row.name}` : ""}`,
                 onSelect: () => openComponentEvent(row),
               })),
@@ -529,10 +536,12 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
 
   useKeybindCommand("edit.delete", deleteSelected, {
     enabled: removable(selectedIds),
+    edits: true,
     focusWithinRef: panelRef,
   });
   useKeybindCommand("edit.duplicate", () => duplicateComponents(selectedIds), {
     enabled: removable(selectedIds) && renamingId === null,
+    edits: true,
     focusWithinRef: panelRef,
   });
 
@@ -565,6 +574,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
           />
           <PanelHeaderAction
             label={addTitle}
+            edits
             onClick={(event) => setAddAnchor(anchorBelow(event.currentTarget))}
             data-testid="prefab-add-component"
           >
@@ -607,7 +617,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
             // Search flattens the hierarchy, so a drop there would not mean what it shows.
             onReparent={search.trim() ? undefined : reparentComponent}
             // Inside the tree a drag reorders; released over the graph it adds the component's Get node instead.
-            {...(ownClassId
+            {...(ownClassId && !readOnly
               ? {
                   onExternalDrop: (id: string, clientX: number, clientY: number) => dropOnGraph(dragIdsOf(id), clientX, clientY),
                   onExternalDragMove: (id: string, clientX: number, clientY: number) => {

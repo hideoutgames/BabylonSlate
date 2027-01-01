@@ -137,7 +137,7 @@ describe("Reroute", () => {
     ]);
     expect(validate(rerouted)).toEqual([]);
     expect(compile(rerouted)).toBe(compile(direct));
-    expect(compile(rerouted)).toContain("ctx.variableReference(");
+    expect(compile(rerouted)).toContain("ctx.$variableReference(");
   });
 
   it("resolves For Each's element type from an array wired through Reroutes", () => {

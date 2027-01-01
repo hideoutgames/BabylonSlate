@@ -110,7 +110,7 @@ When many classes should share one curve, make a **Float Curve**, **Vector Curve
 
 When none of the built-in easing curves has the shape you want, script your own:
 
-1. Create a [Class](classes.md) with **CustomEasingCurve** as its parent.
+1. Create a [Class](classes.md) with **Custom Easing Curve** as its parent.
 2. In the Class, tap **+** next to **Functions** and choose **Evaluate**.
 3. Build the curve in **Evaluate**. It receives **Alpha**, from 0 to 1, and returns the curve's **Value** there. For example, multiply **Alpha** by itself for a curve that starts slowly and speeds up.
 

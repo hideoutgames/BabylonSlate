@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, createDefaultSceneLayer, type SerializedActor } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "./driver";
@@ -58,6 +58,57 @@ describe("Scene Layer Visibility in Play", () => {
     } finally { runtime.stop(); }
   });
 
+  it("takes a tap on each visual of an actor without a button by that visual's own Hit Test", async () => {
+    const document = createDefaultSceneLayer(), commands: CommandMessage[] = [];
+    document.actors = [createActor("card", "Card", { classId: "Card", components: [
+      { id: "back", classId: "2DPanelComponent", properties: {} },
+      { id: "photo", classId: "2DTextureComponent", properties: { hitTest: "block" } },
+      { id: "label", classId: "2DTextComponent", properties: { text: "Hi", hitTest: "passThrough" } },
+      { id: "volume", classId: "2DSliderComponent", properties: {} },
+    ] })];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document }, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "card-class", classId: "Card", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "Pass", event: "Pass", isAsync: false }],
+        source: 'export function Pass(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "photo"), "hitTest", "ignore"); }' }]);
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("hud")!, card = () => runtime.getWorld().findActor(`${live.guid}:card`)!;
+      runtime.start(); runtime.tick();
+      const picks = () => {
+        const sent = commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === card().guid).at(-1)!;
+        return sent.parts!.map((part) => `${part.componentId} ${part.pick?.hitTest ?? sent.hitTest}`);
+      };
+      expect(picks()).toEqual(["back ignore", "photo block", "label passThrough", "volume block"]);
+      // From a script too, for one that is not the first.
+      runtime.invokeScriptEvent("Card", "Pass", card());
+      runtime.tick();
+      expect(picks()).toEqual(["back ignore", "photo ignore", "label passThrough", "volume block"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("asks for an actor's children no oftener for each visual it draws", async () => {
+    const reads: number[] = [];
+    for (const visuals of [2, 12]) {
+      const document = createDefaultSceneLayer();
+      document.actors = [createActor("card", "Card", { classId: "Card", components: Array.from({ length: visuals }, (_, index) => ({ id: `text-${index}`, classId: "2DTextComponent", properties: { text: "Hi" } })) }),
+        createActor("row", "Row", { classId: "SceneLayerActor", parentId: "card", components: [{ id: "label", classId: "2DTextComponent", properties: { text: "Row" } }] })];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: document } });
+      try {
+        await runtime.loadScripts([{ assetGuid: "card-class", classId: "Card", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "Block", event: "Block", isAsync: false }],
+          source: 'export function Block(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "text-1"), "hitTest", "block"); }' }]);
+        runtime.realizePlayWorld();
+        const live = runtime.createSceneLayer("hud")!, world = runtime.getWorld(), card = world.findActor(`${live.guid}:card`)!;
+        runtime.start(); runtime.tick();
+        const children = vi.spyOn(world, "getChildren");
+        runtime.invokeScriptEvent("Card", "Block", card);
+        runtime.tick();
+        reads.push(children.mock.calls.filter(([guid]) => guid === card.guid).length);
+        children.mockRestore();
+      } finally { runtime.stop(); }
+    }
+    expect(reads[0]).toBeGreaterThan(0);
+    expect(reads[1]).toBe(reads[0]);
+  });
+
   it("lets a Not Hit-Testable actor's picks fall through as Ignore: with its children, or its own visuals only", () => {
     const shown = layer();
     try { expect([shown.hitTest("parent"), shown.hitTest("child")]).toEqual(["block", "block"]); } finally { shown.runtime.stop(); }
@@ -75,12 +126,17 @@ describe("Scene Layer Visibility in Play", () => {
 
   it("keeps focus navigation off Not Hit-Testable buttons and what a Self and All Children one holds", () => {
     const focusable = (parent?: string) => {
-      const { runtime } = layer({ parent });
+      const { runtime, actor } = layer({ parent });
       try {
         const focused = () => runtime.getWorld().getActors().flatMap((owner) => owner.components).filter((component) => component.getVariable("focused") === true)
           .map((component) => component.sourceId ?? component.guid);
         const seen = new Set<string>();
-        for (let step = 0; step < 4; step++) { runtime.applySceneLayerFocusNavigate(false); focused().forEach((id) => seen.add(id)); }
+        // From each that a press gives the focus, Tab through the others.
+        for (const id of ["parent", "child"]) {
+          const owner = actor(id);
+          for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: owner.sceneLayerId!, actorGuid: owner.guid, componentId: `${id}-hit`, event });
+          for (let step = 0; step < 4; step++) { focused().forEach((found) => seen.add(found)); runtime.applySceneLayerFocusNavigate(false); }
+        }
         return [...seen].sort();
       } finally { runtime.stop(); }
     };
@@ -108,17 +164,19 @@ describe("Scene Layer Visibility in Play", () => {
     try {
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("hud")!; runtime.start();
       const find = (id: string) => runtime.getWorld().getActors().flatMap((actor) => actor.components).find((component) => (component.sourceId ?? component.guid) === id)!;
-      /** The actors pointers find, a form control or stick by what has no Hit Test of its own, and what Tab reaches. */
+      /** The actors pointers find, a form control or stick by what has no Hit Test of its own, and what a press and Tab from there give the focus. */
       const taken = (state?: [id: string, visibility: string]) => {
         runtime.getWorld().findActor(`${live.guid}:list`)!.setVariable("visibility", state?.[0] === "list" ? state[1] : undefined);
         for (const id of ["box", "slot", "back", "volume-slider"]) find(id).setVariable("visibility", state?.[0] === id ? state[1] : undefined);
-        runtime.applySceneLayerFocusNavigate(false); runtime.tick();
+        runtime.tick();
         const tapped = ["play", "volume", "stick", "quit", "card"].filter((id) => {
           const sent = commands.flatMap((command) => command.type === "assignMesh" && command.actorGuid === `${live.guid}:${id}` ? [command] : []).at(-1)!;
           const pick = sent.parts?.[0]?.pick ?? sent;
           return pick.hitTest === "block" && !pick.notHitTestable;
         });
         const focused = new Set<string>();
+        for (const id of ["play", "quit"]) for (const event of ["onPressStart", "onPressEnd"] as const)
+          runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:${id}`, componentId: `${id}-hit`, event });
         for (const back of [true, true, true, false, false, false]) {
           runtime.applySceneLayerFocusNavigate(back);
           for (const actor of runtime.getWorld().getActors()) for (const component of actor.components) if (component.getVariable("focused") === true) focused.add(component.sourceId ?? component.guid);

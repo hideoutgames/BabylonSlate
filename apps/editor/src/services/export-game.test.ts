@@ -407,7 +407,7 @@ describe("collectAndExportGame", () => {
         await runtime.loadScripts([door]);
         runtime.start();
         const actor = runtime.spawnScriptedActor({ classId: "Door" })!;
-        expect(actor.getVariable("Opened")).toBe(true);
+        expect(actor.getVariable("$Opened")).toBe(true);
         expect(commands.filter((command) => command.type === "log").map((command) => command.message)).toContain("door open");
       } finally {
         runtime.stop();
@@ -511,6 +511,31 @@ describe("collectAndExportGame", () => {
       ["Save", "GameSubsystem"],
       ["Weather", "SceneSubsystem"],
     ]);
+  });
+
+  it("ships a placed actor's Class that holds only a variable, and the empty Class it extends", async () => {
+    const parents: Record<string, string> = { Keeper: "Actor", NightKeeper: "Keeper", Unused: "Actor" };
+    const lamp = { id: "var-lamp", kind: "variable" as const, name: "Lamp", typeId: "string", defaultValue: "lantern" };
+    const graphs: Record<string, SerializedGraph> = { NightKeeper: { nodes: [], edges: [], members: [lamp] } };
+    const graphOf = (guid: string): SerializedGraph => graphs[guid.slice("class-".length)] ?? { nodes: [], edges: [] };
+    const scene = createDefaultScene();
+    scene.actors = [createActor("keeper", "Keeper", { classId: "NightKeeper" })];
+    const result = await collectAndExportGame({
+      platform: "web", startupSceneGuid: "scene-main", plugins: [], projectPluginOverrides: {},
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        ...Object.entries(parents).map(([name, parentClass]) => asset({ guid: `class-${name}`, type: "Class", name, parentClass })),
+      ],
+      parentOf: (id) => parents[id] ?? null,
+      sceneByGuid: (guid) => (guid === "scene-main" ? scene : null),
+      graphByGuid: (guid) => (guid.startsWith("class-") ? graphOf(guid) : null),
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphOf(guid))),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    expect(result.ok).toBe(true);
+    if (!isOk(result)) return;
+    expect(compiledScripts(result.value).map(({ classId, parentClassId, variables }) => [classId, parentClassId, variables?.map(({ name, defaultValue }) => [name, defaultValue]) ?? []]).sort())
+      .toEqual([["Keeper", "Actor", []], ["NightKeeper", "Keeper", [["Lamp", "lantern"]]]]);
   });
 
   it("ships the unreferenced assets of Always Package Folders with their authored paths", async () => {
@@ -1648,6 +1673,35 @@ describe("collectAndExportGame", () => {
     const types = result.value.manifest.assets.map((entry) => entry.type);
     expect(types).toContain("Texture");
     expect(types).not.toContain("AreaEmission");
+  });
+
+  it.each<[string, { missing?: boolean; emission: () => Uint8Array | null }, string]>([
+    ["is not prepared", { emission: () => null },
+      'Texture "Neon Sign" (assets/Neon Sign.hasset) needs Prepare Emission before export. Open the Texture asset and prepare its Area Light Emission.'],
+    ["cannot be read", { emission: () => { throw new Error("Area emission texel data length is invalid."); } },
+      'Texture "Neon Sign" (assets/Neon Sign.hasset) has Area Light Emission that cannot be read: Area emission texel data length is invalid.'],
+    ["has no Texture any more", { missing: true, emission: () => null }, 'Scene "Main" requires asset tex-1, which is not in the project.'],
+  ])("names the Texture of an area light whose emission %s", async (_how, { missing, emission }, error) => {
+    const scene = {
+      ...createDefaultScene(),
+      actors: [createActor("lamp", "Lamp", {
+        components: [{ id: "light", classId: "AreaRectLightComponent", properties: { textureGuid: "tex-1" } }],
+      })],
+    };
+    const result = await collectAndExportGame({
+      platform: "web",
+      startupSceneGuid: "scene-1",
+      assets: [
+        asset({ guid: "scene-1", type: "Scene", name: "Main", requiredDependencies: ["tex-1"] }),
+        ...(missing ? [] : [asset({ guid: "tex-1", type: "Texture", name: "Neon Sign", path: "assets/Neon Sign.hasset" })]),
+      ],
+      plugins: [], projectPluginOverrides: {}, parentOf: () => null,
+      sceneByGuid: () => scene, graphByGuid: () => null,
+      bytesByGuid: (guid) => guid === "scene-1" ? new TextEncoder().encode(JSON.stringify(scene)) : new Uint8Array([1]),
+      areaEmissionBytesByGuid: emission,
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    expect(result).toEqual({ ok: false, error });
   });
 
   it("packs a scene audioReverb chunk under a sidecar guid", async () => {

@@ -1,3 +1,5 @@
+import { Constants } from "@babylonjs/core/Engines/constants";
+import type { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -1404,6 +1406,34 @@ describe("ParticleService", () => {
       frame();
       expect(refresh).toHaveBeenCalledTimes(1);
       expect(system.getColorGradients()![0]!.color1.asArray()).toEqual([0, 0, 1, 1]);
+    });
+
+    it("bakes a GPU system's colours above 1 as they are, not wrapped round in bytes, and bytes again once none is", async () => {
+      const { scene, engine, service, frame } = host({ gpu: true });
+      const baked: Array<{ type: number | undefined; red: number; green: number }> = [];
+      const note = (data: unknown, type?: number) => {
+        if (data instanceof Uint8Array || data instanceof Float32Array) baked.push({ type, red: data[0]!, green: data[1]! });
+      };
+      service.setLibrary(library({ "em-1": basic({ initialize: { color: { mode: "constant", color: [1, 0.5, 1, 1] } }, bindings: [{ target: "init.colorTint", parameterName: "Tint" }] }) }));
+      const make = vi.spyOn(engine, "createRawTexture"), rewrite = vi.spyOn(engine, "updateRawTexture");
+      service.handleCommand(assign());
+      const system = scene.particleSystems[0] as GPUParticleSystem, texture = () => (system as unknown as { _colorGradientsTexture: RawTexture })._colorGradientsTexture;
+      const reset = vi.spyOn(system, "reset");
+      const tint = (value: number[]) => {
+        make.mockClear();
+        rewrite.mockClear();
+        service.handleCommand(set("Tint", value));
+        frame();
+        for (const call of make.mock.calls) note(call[0], call[8]);
+        for (const call of rewrite.mock.calls) note(call[1], call[5]);
+        return { ...baked.pop()!, float: texture().textureType === Constants.TEXTURETYPE_FLOAT };
+      };
+      expect(tint([1, 0.5, 1, 1])).toMatchObject({ red: 255, green: 63, float: false });
+      expect(tint([1.01, 1.01, 1, 1])).toMatchObject({ red: expect.closeTo(1.01, 5), green: expect.closeTo(0.505, 5), float: true });
+      expect(tint([4, 1, 1, 1])).toMatchObject({ red: 4, green: 0.5, float: true });
+      expect(tint([0.5, 1, 1, 1])).toMatchObject({ red: 127, green: 127, float: false });
+      // The particles on screen stay.
+      expect(reset).not.toHaveBeenCalled();
     });
 
     it("reports a parameter whose type differs between slots and keeps the later slot on its own default", async () => {

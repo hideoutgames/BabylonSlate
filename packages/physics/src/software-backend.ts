@@ -12,7 +12,7 @@ import type {
   ConstraintDesc,
   ColliderDesc,
   ColliderChanges,
-  ColliderShape,
+  BodyColliderShape,
   HeightFieldColliderShape,
   HitResult,
   LineTraceOptions,
@@ -71,7 +71,7 @@ function aabbForCollider(
 
 /** World-axis bounds of a shape at a pose. */
 export function aabbForShape(
-  shape: ColliderShape,
+  shape: BodyColliderShape,
   position: Vec3,
   rotation?: { x: number; y: number; z: number; w: number },
 ): { min: Vec3; max: Vec3 } {
@@ -202,6 +202,13 @@ export function aabbForShape(
         oriented ? rotation : undefined,
         pts,
       ));
+    }
+    case "inside": {
+      const corners: Vec3[] = [];
+      for (let at = 0; at < shape.rects.length; at += 4)
+        for (const x of [shape.rects[at]!, shape.rects[at + 2]!])
+          for (const y of [shape.rects[at + 1]!, shape.rects[at + 3]!]) corners.push({ x, y, z: 0 });
+      return planar(position, aabbFromLocalPoints(position, oriented ? rotation : undefined, corners));
     }
   }
 }
@@ -694,7 +701,8 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
       if (this.colliders.get(id)?.desc.bodyId === bodyId)
         this.colliders.delete(id);
     }
-    for (const desc of prepared) this.colliders.set(desc.id, { desc });
+    // Every shape here is its solid box, a chain of tiles too.
+    for (const desc of prepared) if (desc.shape.kind !== "inside") this.colliders.set(desc.id, { desc });
   }
 
   destroyCollider(colliderId: string): void {
@@ -1189,7 +1197,7 @@ function separationAxis(
   return best && best.depth > 0 ? best : null;
 }
 
-function isShape3D(shape: ColliderShape): boolean {
+function isShape3D(shape: BodyColliderShape): boolean {
   return (
     shape.kind === "box" ||
     shape.kind === "sphere" ||
@@ -1201,7 +1209,7 @@ function isShape3D(shape: ColliderShape): boolean {
   );
 }
 
-function isShape2D(shape: ColliderShape): boolean {
+function isShape2D(shape: BodyColliderShape): boolean {
   return (
     shape.kind === "box2d" ||
     shape.kind === "circle" ||

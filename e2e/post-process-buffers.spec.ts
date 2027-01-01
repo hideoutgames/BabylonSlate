@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { PostProcessBuffersShown, runPostProcessBuffersProof } from "../apps/editor/src/testing/post-process-buffers-proof";
+import type { PostProcessBuffersShown, runPostProcessBuffersProof, runPostProcessPictureProof } from "../apps/editor/src/testing/post-process-buffers-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -48,4 +48,17 @@ test("a Post-Process Material reads a surface's world normal, and none in the sk
   const at = await draw(page, "normal");
   for (const row of GROUND_ROWS) for (const [axis, value] of [0.5, 1, 0.5].entries()) expect(at(row)[axis]!).toBeCloseTo(value, 1);
   for (const value of at(SKY_ROW)) expect(value).toBeCloseTo(0.5, 1);
+});
+
+test("a Post-Process Material shows the picture set on its Texture Parameter at run time in its own colors, whichever kind it is", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&postProcessBuffersProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __postProcessPictureProof?: unknown }).__postProcessPictureProof === "function");
+  const { problems, shown } = await page.evaluate(() =>
+    (window as unknown as { __postProcessPictureProof: typeof runPostProcessPictureProof }).__postProcessPictureProof());
+  expect(problems).toEqual([]);
+  // The light of the grey 128, 55 of 255, as an image, as colors the shader decodes and as an image again. Not decoded it
+  // would be 128, and decoded twice 10.
+  expect(shown).toHaveLength(3);
+  for (const value of shown) expect(Math.abs(value - 55), JSON.stringify(shown)).toBeLessThanOrEqual(2);
 });

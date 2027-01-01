@@ -60,7 +60,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
     if (frame >= ${start}) ctx.callComponentFunction(motor, "setMovementInput", { direction: ${JSON.stringify(input)} });
     if (${JSON.stringify([jumpAt].flat())}.includes(frame)) ctx.callComponentFunction(motor, "jumpMovement", {});
     ${each}
-    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded") });`;
+    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded"), moving: motor.getVariable("isMoving") });`;
   return {
     assetGuid: "Walker-asset", classId: "Walker", parentClassId: "Actor", anchors: [],
     source: `export function onTick(ctx) { ${body} }
@@ -74,7 +74,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
   } as CompiledScript;
 }
 
-type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean };
+type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean; moving: boolean };
 type Walk = { track: Sample[]; events: string[]; frame?: number };
 
 async function record(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number,
@@ -215,6 +215,70 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into
     // Held there, it reads as still.
     expect(track.slice(-30).filter((sample) => sample.speed > 0.01 || !sample.grounded)).toEqual([]);
     expect(hits).toEqual([]);
+  });
+
+  it("reads as standing still, without starting and stopping again, while it jumps against the wall", async () => {
+    // 200 m from the origin, where a position rounds to a hundredth of a millimetre and more.
+    const at = 200, wall = solid("wall", kind, [(at + 3.513) * M, 3 * M, 0], 0.5 * M, 3 * M);
+    const { track } = await record(kind, [ground("floor", kind, at - 10, at + 10), wall], [at * M, STAND[1], 0], 240, { jumpAt: [100, 170] });
+    // It is at the wall well before the first jump, and jumps twice there.
+    const held = track.slice(90);
+    expect(Math.max(...held.map((sample) => sample.y))).toBeGreaterThan(2 * M);
+    expect(held.filter((sample) => sample.moving).map((sample) => sample.speed)).toEqual([]);
+  });
+});
+
+describe.each(["3d", "2d"] as const)("Movement without a Rigid Body that is launched or placed in the air on the native %s backend", (kind) => {
+  const LAUNCH = 1225;
+  const apex = async (jumpAt: number, launchAt: number) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 200, {
+      start: Infinity, jumpAt, each: `if (frame === ${launchAt}) ctx.callComponentFunction(motor, "addMovementVelocity", { velocity: { x: 0, y: ${LAUNCH}, z: 0 } });`,
+    });
+    return Math.max(...track.map((sample) => sample.y)) - STAND[1];
+  };
+
+  it("keeps the height of a launch that is faster than a jump when Jump is pressed with it or just after it", async () => {
+    const launched = await apex(-1, 30);
+    // 12.25 m/s upward reach 7.6 m, a jump at the default 6 m/s 1.8 m.
+    expect(launched).toBeGreaterThan(7 * M);
+    expect(await apex(30, 30)).toBeCloseTo(launched, 0);
+    expect(await apex(33, 30)).toBeCloseTo(launched, 0);
+    // A jump alone is still one.
+    const jumped = await apex(30, 1000);
+    expect(jumped).toBeGreaterThan(1.7 * M);
+    expect(jumped).toBeLessThan(1.9 * M);
+  });
+
+  // Coyote Time is 6 ticks: a jump on the tick of the Teleport or a few after it is within it.
+  it.each([
+    ["its capsule", 60, true], ["its capsule", 63, true], ["its capsule", 60, false], ["its capsule", 63, false], ["a Dynamic Rigid Body", 60, true], ["a Dynamic Rigid Body", 63, false],
+  ] as const)("does not jump in the air where a Teleport put it, moved by %s, with Jump on tick %i of the Teleport on 60 and Reset Velocity %s", async (body, jumpAt, reset) => {
+    const { track, events } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 75, {
+      start: Infinity, jumpAt, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${10 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset})`,
+      components: body === "its capsule" ? [] : [{ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1 } }] as SerializedComponent[],
+    });
+    expect(track[58]!.grounded).toBe(true);
+    expect(Math.max(...track.map(({ y }) => y))).toBeLessThan(10.01 * M);
+    expect(track.at(-1)!.y).toBeGreaterThan(9 * M);
+    expect(events.filter((event) => event.startsWith("landed"))).toHaveLength(1);
+  });
+
+  it("jumps from the ground where a Teleport put it, with Jump on the same tick", async () => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 90, {
+      start: Infinity, jumpAt: 60, motor: { jumpBufferTime: 0 }, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: ${3 * M}, y: ${STAND[1]}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false)`,
+    });
+    expect(Math.max(...track.slice(60).map(({ y }) => y)) - STAND[1]).toBeGreaterThan(1.5 * M);
+  });
+
+  it.each([[true, 0], [false, 1]])("falls on from a Teleport with Reset Velocity %s at %s times its speed", async (reset, kept) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 50 * M, 0], 80, {
+      start: Infinity, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${40 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset});`,
+    });
+    // The track holds each frame's place as its tick began, and the new place in frame 60's. It fell for a second: 9.8 m/s, 16 cm a tick.
+    const before = track[57]!.y - track[58]!.y, after = track[60]!.y - track[61]!.y;
+    expect(before).toBeGreaterThan(15);
+    expect(after).toBeGreaterThan(kept * before - 1);
+    expect(after).toBeLessThan(kept * before + 1.5);
   });
 });
 
@@ -421,6 +485,19 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body on slopes on
     expect(Math.abs(Math.max(...above) - (speed * speed) / 2 / 981)).toBeLessThan(speed / 60);
   });
 
+  // A script that turns its character each frame, as one that faces the mouse, and may have Teleport on.
+  it.each([
+    ["its capsule", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: frame, roll: 0 }, true);"], ["a Dynamic Rigid Body", "ctx.setActorRotation(ctx.self, { pitch: 0, yaw: frame, roll: 0 }, true);"],
+    ["its capsule", "ctx.teleportActor(ctx.self, ctx.self.transform.position, { pitch: 0, yaw: frame, roll: 0 }, false);"],
+  ])("jumps over an edge during Coyote Time, moved by %s, while each frame teleports it to where it is: %s", async (body, each) => {
+    const run = (jumpAt: number) => record(kind, [ground("floor", kind, -10, 1)], STAND, 100, { jumpAt, each, motor: { coyoteTime: 0.1 },
+      components: body === "its capsule" ? [] : [{ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1, lockRotation: true } }] as SerializedComponent[] });
+    const edge = await run(-1);
+    const left = Number(edge.events.find((event) => event.startsWith("left"))!.split(" ").at(-1));
+    const jumped = Math.max(...(await run(left + 3)).track.map(({ y }) => y));
+    expect(jumped - STAND[1]).toBeGreaterThan(1.5 * M);
+  });
+
   it("jumps from the edge of a slope during Coyote Time and not after it", async () => {
     const run = (jumpAt: number) =>
       record(kind, [slope("ramp", kind, 30, -4, 0, 4)], [-2 * M, standOn(30, 2)[1], 0], 100, { jumpAt, motor: { coyoteTime: 0.1 } });
@@ -622,6 +699,25 @@ it.each([
   }
 });
 
+it.each([["3d", 0], ["2d", 0], ["3d", 0.5], ["2d", 0.5]] as const)("reports how fast a %s Dynamic body of Friction %s slides once Movement is turned off", async (kind, friction) => {
+  const { track, events } = await record(kind, [ground("floor", kind, -10, 60)], STAND, 260, {
+    start: 5, each: 'if (frame === 80) ctx.setVariable("off", (motor.setVariable("enabled", false), true));',
+    components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 1 } },
+      { id: "hull", classId: "ColliderComponent", properties: { friction, shape: { kind: kind === "3d" ? "capsule" : "capsule2d", radius: 40, halfHeight: 50 } } },
+    ] as SerializedComponent[],
+  });
+  expect(track[78]!.speed).toBeGreaterThan(490);
+  for (let i = 83; i < 259; i++) {
+    // A tick's Speed is what the step before left: the way of the tick after it, but for what friction takes in one.
+    expect(Math.abs(track[i]!.speed - (track[i + 1]!.x - track[i]!.x) * 60), `tick ${i}`).toBeLessThan(15);
+    expect(track[i]!.moving).toBe(track[i]!.speed > 1);
+  }
+  if (friction === 0) expect(track.at(-1)!.speed).toBeGreaterThan(400);
+  else expect(track.at(-1)!.speed).toBe(0);
+  expect(events.filter((event) => event.startsWith("left"))).toEqual([]);
+});
+
 it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lift that rises as high above it as off the ground", async (kind) => {
   const lift: SerializedActor = { ...solid("lift", kind, [0, -0.5 * M, 0], 10 * M, 0.5 * M), classId: "Lift" };
   (lift.components as SerializedComponent[])[0]!.properties = { motionType: "kinematic" };
@@ -633,8 +729,10 @@ it.each(["3d", "2d"] as const)("Movement without a Rigid Body jumps off a %s lif
   } as CompiledScript;
   const { track, events } = await record(kind, [lift], STAND, 160, { start: Infinity, jumpAt: 60, scripts: [script] });
   const above = track.map(({ y }, tick) => y - tick * 5);
-  // To within the 5 cm that the lift moves in a tick.
-  expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
+  // It rides on its skin of 1 cm, 90 cm above its feet, and never in the lift.
+  expect(Math.max(...above.slice(5, 59).map((y) => Math.abs(y - 91)))).toBeLessThan(0.1);
+  // As high as from the ground, and the 5 cm that the lift raises it by in the tick of the jump.
+  expect(Math.max(...above.slice(60)) - above[58]!).toBeCloseTo(178.515 + 5, 0);
   // In the air for the 72 ticks of a jump from the ground.
   const [, left, landed] = events.map((event) => Number(event.split(" ").at(-1)));
   expect(left).toBe(60);
@@ -662,7 +760,8 @@ it.each(["3d", "2d"] as const)("Movement jumps as high off a %s lift while the c
       rec.moved = Math.abs(figure.transform.rotation.y) + Math.abs(figure.transform.position.x);` });
   expect((globalThis as unknown as { __walk: { moved: number } }).__walk.moved).toBeGreaterThan(0.1);
   const above = track.map(({ y }, tick) => y - tick * 5);
-  expect(Math.abs(Math.max(...above.slice(60)) - above[58]! - 178.515)).toBeLessThan(6);
+  expect(Math.max(...above.slice(5, 59).map((y) => Math.abs(y - 1)))).toBeLessThan(0.1);
+  expect(Math.max(...above.slice(60)) - above[58]!).toBeCloseTo(178.515 + 5, 0);
 });
 
 it.each(["3d", "2d"] as const)("Movement takes no lift for a jump from a %s character that stands up", async (kind) => {

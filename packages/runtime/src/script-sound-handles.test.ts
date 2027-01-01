@@ -166,7 +166,7 @@ describe("Sound Handle nodes", () => {
     expect(commands.filter((command) => command.type === "setVoicePaused")).toEqual([]);
 
     const pause = new GamePauseVoices();
-    const world = { gamePaused: false, findActor: () => undefined, gameInstance: null, findSceneLayer: () => undefined, getActors: () => [] };
+    const world = { gamePaused: false, findActor: () => undefined, gameInstance: null, findSceneLayer: () => undefined, getGameSubsystems: () => [], getActors: () => [] };
     const sent: CommandMessage[] = [];
     const host = { world, gamePaused: true, timeDilation: 1, liveVoiceOwners: () => voices.liveVoiceOwners(),
       voicePausedByScript: (voiceId: string) => voices.isPaused(voiceId), emit: (command: CommandMessage) => sent.push(command) };

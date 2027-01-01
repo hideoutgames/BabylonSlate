@@ -25,8 +25,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { SearchInput, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
+import { SearchInput, classListLabels, classTooltip, TypeVisualIcon, stopPlainKeyPropagation, useTouchUi } from "@haptic/editor-kit";
 import { Separator } from "@haptic/ui/components/separator";
+import { folderPathLabel } from "../lib/content-browser-tree";
 import { useProjectSearch } from "../context/project-search-context";
 import { DocumentOpenErrorDialog } from "./document-open-error-dialog";
 import {
@@ -90,12 +91,23 @@ export function GlobalSearchDialog({
     () => grouped.flatMap((group) => group.entries),
     [grouped],
   );
+  /** The label and tooltip of each Class that shares its name with another result: its folder follows the name. */
+  const sharedNames = useMemo(() => {
+    const classes = entries.flatMap(({ id, label: name, target }) => target.kind === "class" && target.path ? [{ id, name, classId: target.classId, path: folderPathLabel(target.path) }] : []);
+    const labels = classListLabels(classes);
+    return new Map(classes.flatMap(({ id, name, classId }, index) => {
+      const label = labels[index]!;
+      return label === name ? [] : [[id, { label, tooltip: classTooltip(name, classId, label) }] as const];
+    }));
+  }, [entries]);
   const activeIn = (list: readonly SearchEntry[], text: string) =>
     pending || !text.trim()
       ? undefined
       : (list.find((entry) => entry.id === activeId) ?? list[0]);
   const activeEntry = activeIn(entries, shownNeedle);
   const openResult = (entry: SearchEntry) => {
+    // A built-in class is listed for reference: it has no asset to open.
+    if (entry.target.kind === "class" && !entry.target.path) return;
     // A Scene that fails to load says so in its own dialog; any other asset's failure is said here.
     openSearchResult(entry).catch((error: unknown) => {
       // Closed, or its asset deleted, while it loaded.
@@ -256,18 +268,20 @@ export function GlobalSearchDialog({
                       }
                       role="option"
                       aria-selected={entry.id === activeEntry?.id}
+                      aria-disabled={entry.target.kind === "class" && !entry.target.path ? true : undefined}
                       tabIndex={-1}
                       variant="ghost"
                       className="global-search-result min-h-[var(--touch-control)] w-full justify-between gap-2 text-left"
                       onClick={() => {
                         openResult(entry);
                       }}
+                      title={entry.tooltip ?? sharedNames.get(entry.id)?.tooltip}
                       data-testid={`global-search-item-${entry.id}`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <TypeVisualIcon visual={visualForSearchEntry(entry)} />
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate">{entry.label}</span>
+                          <span className="truncate">{sharedNames.get(entry.id)?.label ?? entry.label}</span>
                           {entry.description ? (
                             <span className="truncate text-xs text-muted-foreground">
                               {entry.description}

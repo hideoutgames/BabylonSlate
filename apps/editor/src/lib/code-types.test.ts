@@ -5,7 +5,8 @@ import { createInProcessRuntime } from "@haptic/runtime";
 import { loadCodeTools } from "./code-tools";
 import { codeComponentPropertyRows } from "./asset-component-property-rows";
 import { codeAnnotationValueType } from "./code-types";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry } from "../services/graph-validation";
 import { compileGraphDocuments } from "../services/script-compiler";
@@ -97,9 +98,9 @@ async function compileCode(docs: ReadonlyArray<{ name: string; parent: string; s
   return result.bundles;
 }
 
-/** The header a saved Code asset gets (`codeHeaderForSave`), against the project's asset headers. */
+/** The header a saved Code asset gets (`savedCodeHeader`), against the project's asset headers. */
 async function codeCompileHeaderMeta(source: string, assets = ASSETS) {
-  return (await codeHeaderForSave({ source }, "Actor", assets, "Saved")).meta;
+  return (await savedCodeHeader({ source }, "Actor", assets, "Saved")).meta;
 }
 
 /** Header members without their ids and their pins' ids, which differ by design (`code:<field>`, `code:<method>:<param>`). */
@@ -125,7 +126,8 @@ describe("Code member types, as a graph Class's", () => {
     expect(withoutIds(code.variables)).toEqual(withoutIds(graph.variables));
     expect(withoutIds(code.functions)).toEqual(withoutIds(graph.functions));
     // The values a Code Component's Inspector starts each field at: a Map's are its entries.
-    expect(code.variableDefaults).toMatchObject({ Scores: [1, 2], Lookup: [{ key: "a", value: 1 }], Inferred: [], Counts: [4, 5] });
+    const defaults = Object.fromEntries(code.variables.map((variable) => [variable.name, variable.defaultValue]));
+    expect(defaults).toMatchObject({ Scores: [1, 2], Lookup: [{ key: "a", value: 1 }], Inferred: [], Counts: [4, 5] });
   });
 
   it("compiles to the same bundle variables, defaults included", async () => {
@@ -225,9 +227,9 @@ describe("Code containers at runtime, beside a graph Class's", () => {
       runtime.tick();
       const registered = runtime.getWorld().classRegistry.inheritedVariables(classId).filter((variable) => variable.name !== "Total");
       return {
-        scores: actor.getVariable("Scores"),
-        lookup: actor.getVariable("Lookup"),
-        total: actor.getVariable("Total"),
+        scores: actor.getVariable("$Scores"),
+        lookup: actor.getVariable("$Lookup"),
+        total: actor.getVariable("$Total"),
         registered: registered.map(({ name, type, container, keyTypeId, defaultValue }) => ({ name, type, container, keyTypeId, defaultValue })),
         logs: commands.flatMap((command) => command.type === "log" && command.category === "Code" ? [command.message] : []),
         errors: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []),

@@ -33,7 +33,7 @@ import {
   contentBrowserDeletingGuids,
   lastSceneClassDeleteLines,
   isFolderTreeRoot,
-  isNewAssetNameTaken,
+  takenNewAssetName,
   isRenameNameTaken,
   contentBrowserContextActions,
   buildMaterialInstanceAssetResult,
@@ -260,6 +260,28 @@ describe("content-browser-helpers", () => {
       "a",
     ]);
     expect(items.map((item) => item.header.guid)).toEqual(["z", "a", "b"]);
+  });
+
+  it("counts numbers in names, of assets and folders, as Create Animation orders its frames", () => {
+    const run = (n: number) => asset({ guid: `r${n}`, name: `Run_${n}` });
+    expect(sortAssets([run(10), run(2), run(1)], "name-asc").map((item) => item.header.name)).toEqual(["Run_1", "Run_2", "Run_10"]);
+    expect(sortAssets([run(2), run(10), run(1)], "name-desc").map((item) => item.header.name)).toEqual(["Run_10", "Run_2", "Run_1"]);
+    expect(sortChildFolders([{ name: "Level 12" }, { name: "Level 3" }], "name-asc").map((folder) => folder.name)).toEqual(["Level 3", "Level 12"]);
+  });
+
+  it("sorts and finds assets by the type their tile shows", () => {
+    const shown: Record<string, string> = { hero: "Actor", flame: "Basic Particle Emitter", rock: "Material" };
+    const items = [
+      asset({ guid: "rock", name: "Rock", type: "Material" }),
+      asset({ guid: "flame", name: "Flame", type: "ParticleEmitter" }),
+      asset({ guid: "hero", name: "Hero", type: "Class" }),
+    ];
+    const typeName = (item: IndexedAsset) => shown[item.header.guid]!;
+    expect(sortAssets(items, "type-asc", typeName).map((item) => item.header.guid)).toEqual(["hero", "flame", "rock"]);
+    expect(filterAssets(items, { folderGuids: null, typeFilters: null, search: "actor", typeName }).map((item) => item.header.guid)).toEqual(["hero"]);
+    // Its kind goes with its parent: the next search reads the new one.
+    shown.hero = "Component";
+    expect(filterAssets(items, { folderGuids: null, typeFilters: null, search: "actor", typeName })).toEqual([]);
   });
 
   it("sorts assets by type then name", () => {
@@ -925,16 +947,16 @@ describe("content-browser-helpers", () => {
       shown("assets/classes/hero.class.hasset", "hero", "Class"),
       shown("assets/Cafe.hasset", "Café", "Structure"),
     ];
-    expect(isNewAssetNameTaken(assets, "assets", "Scene", "Main")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "hero ship")).toBe(true);
+    expect(takenNewAssetName(assets, "assets", "Scene", "Main")).toBe("main");
+    expect(takenNewAssetName(assets, "assets", "Class", "hero ship")).toBe("Hero Ship");
     // The file stem is not a shown name: `Hero_Ship` is free (its file is numbered).
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "Hero_Ship")).toBe(false);
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "crate")).toBe(false);
-    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "HERO")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "main")).toBe(false);
+    expect(takenNewAssetName(assets, "assets", "Class", "Hero_Ship")).toBeNull();
+    expect(takenNewAssetName(assets, "assets", "Class", "crate")).toBeNull();
+    expect(takenNewAssetName(assets, "assets/classes", "Class", "HERO")).toBe("hero");
+    expect(takenNewAssetName(assets, "assets/classes", "Class", "main")).toBeNull();
     // Types whose files share the plain suffix still have names of their own: an Enum may be named like a Structure.
-    expect(isNewAssetNameTaken(assets, "assets", "Structure", "café")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets", "Enum", "café")).toBe(false);
+    expect(takenNewAssetName(assets, "assets", "Structure", "café")).toBe("Café");
+    expect(takenNewAssetName(assets, "assets", "Enum", "café")).toBeNull();
   });
 
   it("detects a folder name that already exists under the parent", () => {
@@ -1245,9 +1267,17 @@ describe("content-browser-helpers", () => {
     // Every typed word, in any order.
     expect(buildParentClassTreeRows([], { search: "panel mask 2d" }).at(-1)?.label).toBe("2D Mask Panel Actor");
     expect(buildParentClassTreeRows([], { search: "2DPostProcessingPanelActor" }).at(-1)?.label).toBe("2D Post-Processing Panel Actor");
-    // A project class keeps the name its author gave it.
-    const rows = buildParentClassTreeRows([{ path: "assets/BigDoor.class.hasset", header: { type: "Class", name: "BigDoor", parentClass: "Actor" } }]);
-    expect(rows.find((row) => row.id === "BigDoor")?.label).toBe("BigDoor");
+    // A project class keeps the name its author gave it, sorts by it, and is found by its id too.
+    const assets = [["Level_c477a4", "日本 Level"], ["BigDoor", "BigDoor"], ["Zeta_2", "Alpha"]].map(([stem, name]) => ({ path: `assets/${stem}.class.hasset`, header: { type: "Class", name: name!, parentClass: "Actor" } }));
+    const project = (search?: string) => buildParentClassTreeRows(assets, { search }).filter((row) => row.group === "Project").map((row) => row.label);
+    expect([project(), project("level_c4"), project("日本")]).toEqual([["Alpha", "BigDoor", "日本 Level"], ["日本 Level"], ["日本 Level"]]);
+  });
+
+  it("shows the folder of each parent Class whose name another one has, also where a search leaves one of them", () => {
+    const assets = [["Enemy", "Enemy"], ["Forest/Enemy_2", "Enemy"], ["Hero", "Hero"]].map(([stem, name]) => ({ path: `assets/${stem}.class.hasset`, header: { type: "Class", name: name!, parentClass: "Actor" } }));
+    const project = (search?: string) => buildParentClassTreeRows(assets, { search }).filter((row) => row.group === "Project").map((row) => [row.label, row.tooltip]);
+    expect(project()).toEqual([["Enemy (Content)", "Enemy (Enemy)"], ["Enemy (Content/Forest)", "Enemy (Enemy_2)"], ["Hero", undefined]]);
+    expect(project("enemy_2")).toEqual([["Enemy (Content/Forest)", "Enemy (Enemy_2)"]]);
   });
 
   it.each(["GameSubsystem", "Subsystem", "SceneSubsystem", "Actor"])(
@@ -1397,9 +1427,7 @@ describe("content-browser-helpers", () => {
     );
     expect(newAssetFileName("Scene", "")).toBe("");
     expect(newAssetFileName("Scene", "   ")).toBe("");
-    expect(isNewAssetNameTaken([shown("assets/NewAsset.scene.hasset", "NewAsset", "Scene")], "assets", "Scene", "")).toBe(
-      false,
-    );
+    expect(takenNewAssetName([shown("assets/NewAsset.scene.hasset", "NewAsset", "Scene")], "assets", "Scene", "")).toBeNull();
     const tileset = buildNewAssetResult({
       type: "Tileset",
       name: "Ground",

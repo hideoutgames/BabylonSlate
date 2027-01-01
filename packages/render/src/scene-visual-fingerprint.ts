@@ -15,7 +15,6 @@ import {
   parseText3DProperties,
   parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, isWaterBodyClass, type SerializedActor,
   type SerializedComponent,
-  overlayButtonCurrentMaterial,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
 import { editorBillboardKind, light2DBillboardIcon, lightBillboardIcon } from "./editor-billboard";
@@ -26,7 +25,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { overlayPanelVisualKind } from "./overlay-panel-mesh";
 import { overlayTextureVisualKind } from "./overlay-texture-quad";
 import {
-  drawnOverlayButtons, helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, stringProp, visualComponentsOf, type EditorVisualClassId, type SceneActorSource,
+  componentTurnedOff, drawnOverlayButtons, editorButtonMaterial, helperBillboardIconOf, needsOriginRoot, parentVisualComponentId, stringProp, visualComponentsOf, type EditorVisualClassId, type SceneActorSource,
 } from "./scene-visual-classify";
 
 function withoutRenderTransform(properties: Record<string, unknown>): Record<string, unknown> {
@@ -40,8 +39,11 @@ function componentVisualKind(
   component: SerializedComponent,
   assets?: MeshAssetContext,
   actor?: SerializedActor,
+  allActors?: SceneActorSource,
 ): string {
   const classId = component.classId as EditorVisualClassId;
+  // Only what has a disabled look is built another way while a 2D Button turns it off.
+  const turnedOff = () => !!actor && componentTurnedOff(actor, component, allActors);
   if (isOverlayLayoutClass(classId)) {
     const props = parseOverlayLayoutProperties(component.properties, component.classId);
     return `layout:${component.classId}:${component.properties.layoutResolvedWidth ?? props.width}:${component.properties.layoutResolvedHeight ?? props.height}`;
@@ -141,7 +143,9 @@ function componentVisualKind(
     return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
-  if (isUIControl2DClass(classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
+  if (isUIControl2DClass(classId)) {
+    return `2dcontrol:${component.classId}:${turnedOff()}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
+  }
   if (classId === "2DJoystickComponent" || classId === "2DPainterComponent") {
     const structural = Object.fromEntries(Object.entries(component.properties).filter(([key]) => key !== "opacity" && key !== "tint" && key !== "renderTransform"));
     return `${classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;
@@ -161,7 +165,7 @@ function componentVisualKind(
     );
   }
   if (classId === "2DButtonComponent") {
-    return `2dbutton:${String(component.properties.hitTest ?? "block")}:${overlayButtonCurrentMaterial(component.properties) ?? ""}`;
+    return `2dbutton:${String(component.properties.hitTest ?? "block")}:${editorButtonMaterial(component, turnedOff()) ?? ""}`;
   }
   if (classId === "ParticleComponent") {
     return editorBillboardKind("particle");
@@ -215,7 +219,7 @@ export function actorVisualFingerprint(
     return parent ? `<${parent}` : "";
   };
   return `${mode}:${visuals
-    .map((component) => `${component.id}${parentKey(component)}:${componentVisualKind(component, assets, actor)}`)
+    .map((component) => `${component.id}${parentKey(component)}:${componentVisualKind(component, assets, actor, allActors)}`)
     .join(";")}`;
 }
 
@@ -297,13 +301,13 @@ export function editorMeshKindOf(
   const blur2dComponent = actor.components.find((component) => component.classId === BACKGROUND_BLUR_CLASS_ID);
   if (blur2dComponent) return componentVisualKind(blur2dComponent, assets, actor);
   const control2dComponent = actor.components.find(component => isUIControl2DClass(component.classId));
-  if (control2dComponent) return componentVisualKind(control2dComponent, assets, actor);
+  if (control2dComponent) return componentVisualKind(control2dComponent, assets, actor, allActors);
   const joystick2dComponent = actor.components.find(component => component.classId === "2DJoystickComponent");
   if (joystick2dComponent) return componentVisualKind(joystick2dComponent, assets, actor);
   const painter2dComponent = actor.components.find((component) => component.classId === "2DPainterComponent");
   if (painter2dComponent) return componentVisualKind(painter2dComponent, assets, actor);
   const buttons = drawnOverlayButtons(actor, allActors), button2dComponent = actor.components.find((component) => buttons.has(component.id));
-  if (button2dComponent) return componentVisualKind(button2dComponent, assets);
+  if (button2dComponent) return componentVisualKind(button2dComponent, assets, actor, allActors);
   if (
     actor.components.some((component) => component.classId === "ParticleComponent")
   ) {

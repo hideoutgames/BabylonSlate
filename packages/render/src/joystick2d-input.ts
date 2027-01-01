@@ -3,7 +3,7 @@ import { joystick2DValue, sceneLayerCanvasToLayer, type OverlayPointerHit } from
 import { joystick2DMesh, type Joystick2DMesh } from "./joystick2d-mesh";
 import type { SceneLayerView } from "./scene-layer-compositor";
 
-type Capture = { visual: Joystick2DMesh; layer: SceneLayerView; x: number; y: number };
+type Capture = { visual: Joystick2DMesh; layer: SceneLayerView; actorGuid: unknown; x: number; y: number };
 
 // Pointer moves arrive many times per frame; reuse the projection scratch.
 const scratchWorld = new Vector3();
@@ -35,6 +35,7 @@ export class Joystick2DInput {
 
   down(pointerId: number, hits: readonly OverlayPointerHit[], x: number, y: number): boolean {
     if (this.captures.has(pointerId)) return true;
+    this.refresh();
     for (const hit of hits) {
       if (!hit.joystickMeshName) continue;
       const layer = this.layerFor(hit.layerId);
@@ -46,10 +47,8 @@ export class Joystick2DInput {
         this.ignoredPointers.add(pointerId);
         return true;
       }
-      this.captures.set(pointerId, { visual, layer, x: 0, y: 0 });
-      const observer = visual.mesh.onDisposeObservable.addOnce(() => this.release(pointerId));
-      // Detach the cancellation hook on ordinary release; do not accumulate hooks per gesture.
-      this.disposalHooks.set(pointerId, () => visual.mesh.onDisposeObservable.remove(observer));
+      this.captures.set(pointerId, { visual, layer, actorGuid: visual.mesh.metadata?.overlayActorGuid, x: 0, y: 0 });
+      this.watch(pointerId, visual);
       this.move(pointerId, x, y);
       return true;
     }
@@ -58,11 +57,38 @@ export class Joystick2DInput {
 
   private readonly disposalHooks = new Map<number, () => void>();
 
+  /** A visual that goes lets go of the stick once the commands at hand are through, if none has taken its place by then. */
+  private watch(pointerId: number, { mesh }: Joystick2DMesh): void {
+    const observer = mesh.onDisposeObservable.addOnce(() => queueMicrotask(() => this.refresh()));
+    // Detach the hook on ordinary release; do not accumulate hooks per gesture.
+    this.disposalHooks.set(pointerId, () => mesh.onDisposeObservable.remove(observer));
+  }
+
+  /**
+   * Whether the player can still use the stick a pointer holds. Its actor's visuals are all built again when another of
+   * the actor's components changes: the pointer then holds the new one, pushed as the old one was.
+   */
+  private held(pointerId: number, capture: Capture): boolean {
+    if (this.layerFor(capture.layer.layerId) !== capture.layer) return false;
+    const old = capture.visual;
+    if (old.mesh.isDisposed()) {
+      const mesh = capture.layer.scene.getMeshByName(old.mesh.name), visual = mesh && joystick2DMesh(mesh);
+      // Its actor may be gone and another have its place.
+      if (!visual || mesh.metadata?.overlayActorGuid !== capture.actorGuid) return false;
+      visual.thumb.position.x = old.thumb.position.x;
+      visual.thumb.position.y = old.thumb.position.y;
+      capture.visual = visual;
+      this.watch(pointerId, visual);
+      this.publish();
+    }
+    return this.usable(capture.visual);
+  }
+
   move(pointerId: number, x: number, y: number): boolean {
     if (this.ignoredPointers.has(pointerId)) return true;
     const capture = this.captures.get(pointerId);
     if (!capture) return false;
-    if (!this.usable(capture.visual) || this.layerFor(capture.layer.layerId) !== capture.layer) {
+    if (!this.held(pointerId, capture)) {
       this.release(pointerId);
       return true;
     }
@@ -103,7 +129,7 @@ export class Joystick2DInput {
 
   refresh(): void {
     for (const [id, capture] of this.captures) {
-      if (!this.usable(capture.visual) || this.layerFor(capture.layer.layerId) !== capture.layer) this.release(id);
+      if (!this.held(id, capture)) this.release(id);
     }
   }
 
@@ -112,8 +138,9 @@ export class Joystick2DInput {
     this.ignoredPointers.clear();
   }
 
+  /** One that is off, or that a disabled button holds, takes no input. */
   private usable(visual: Joystick2DMesh): boolean {
-    return visual.properties.enabled && !visual.mesh.isDisposed() && visual.mesh.isEnabled() && visual.mesh.isVisible && visual.mesh.visibility > 0;
+    return visual.properties.enabled && !visual.turnedOff && !visual.mesh.isDisposed() && visual.mesh.isEnabled() && visual.mesh.isVisible && visual.mesh.visibility > 0;
   }
 
   /** Strongest value per control for the pointers currently captured; rebuilt in place by each publish. */

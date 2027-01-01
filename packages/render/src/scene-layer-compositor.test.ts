@@ -944,6 +944,22 @@ describe("SceneLayerCompositor", () => {
       ]);
     });
 
+    it("leaves a finger's tap to the control it is on in a layer below, and gives one between layers to the nearer", () => {
+      const { compositor, plane } = busyLayer();
+      const above = compositor.create({ type: "sceneLayerCreate", layerId: "over", assetGuid: "over-asset", zOrder: 1, ownerSceneGuid: null, canvas: layerCanvas(9, 9) });
+      const control = (actor: string) => ({ overlayHitTest: "block", overlayActorGuid: actor, overlayHasButton: true });
+      plane("below", 0, 0, control("below"));
+      const over = MeshBuilder.CreatePlane("over", { width: 0.32, height: 0.32 }, above.scene);
+      over.position.x = 0.7; over.computeWorldMatrix(true); over.metadata = control("over");
+      const hit = (x: number) => compositor.pickHits(128 + x * 256 / 9, 128, floor).map((entry) => entry.actorGuid);
+      // Each reaches 0.77 units from its middle; the gap is from 0.16 to 0.54.
+      expect([hit(0.1), hit(0.2), hit(0.5), hit(0.6)]).toEqual([["below"], ["below"], ["over"], ["over"]]);
+      // What blocks in the layer above takes what is under it, near ones too.
+      const panel = MeshBuilder.CreatePlane("panel", { width: 1, height: 1 }, above.scene);
+      panel.position.set(0, 0, 1); panel.computeWorldMatrix(true); panel.metadata = { overlayHitTest: "block", overlayActorGuid: "panel" };
+      expect([hit(0.1), hit(-0.4)]).toEqual([["over", "panel", "below"], ["panel"]]);
+    });
+
     it("hits the element drawn in front, at one Z-Order the later in paint order, and never one of no size", () => {
       const { compositor, plane } = busyLayer();
       plane("actor-1", 0, 0, { overlayHitTest: "block", overlayActorGuid: "panel" });

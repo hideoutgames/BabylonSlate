@@ -95,7 +95,11 @@ export const interfaceNodes: NodeDefinition[] = [
         }
         args.push(`${objectLiteralKey(pinDef.name)}: ${shareIfContainerType(ctx, pinDef.type, ctx.input(pinDef.id))}`);
       }
-      const call = `ctx.callInterface(${targetExpr}, ${jsonProp(properties, "interfaceGuid")}, ${jsonProp(properties, "method")}, { ${args.join(", ")} })`;
+      const invoked = `ctx.callInterface(${targetExpr}, ${jsonProp(properties, "interfaceGuid")}, ${jsonProp(properties, "method")}, { ${args.join(", ")} }`;
+      // The method's run settles as it reaches its Output node, so this waits only on a path that does.
+      const waits = ctx.isLatentInterfaceCall?.(properties) === true;
+      if (waits) ctx.requestAsync();
+      const call = waits ? `(yield ${invoked}, true))` : `${invoked})`;
       const outPins = ctx.node.pins.filter(
         (pinDef) => pinDef.direction === "out" && pinDef.kind === "data",
       );

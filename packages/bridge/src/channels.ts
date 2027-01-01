@@ -513,9 +513,9 @@ export type ControlMessage =
    * The editor's graph debugger watches `target` (null stops) and follows `instanceId` (null follows
    * nothing). The runtime publishes `debugRoster` for the target and, only for the followed instance,
    * a per-tick `executionTrace` (and, for a Behaviour Tree, its `btState`). Each message replaces the
-   * previous request.
+   * previous request. `tagPaths` names the project's tags by their ids, for the text of variables that hold some.
    */
-  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null }
+  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null; tagPaths?: ReadonlyArray<readonly [id: number, path: string]> }
   /** Replaces the session's node breakpoints. */
   | { type: "setBreakpoints"; breakpoints: Breakpoint[] }
   /**
@@ -541,6 +541,8 @@ export type ControlMessage =
        * `setUIControl2D.answers`: always, also when the game refuses it.
        */
       serial?: number;
+      /** With a `blur`: the newest `setUIControl2D.focusCount` the view had heard of. A focus the game gave after that stays. */
+      focusCount?: number;
       /** The host takes no input for the game now (a Simulation that is paused or in Edit mode): the game refuses it. */
       refused?: true;
     }
@@ -809,10 +811,12 @@ export type CommandMessage =
   | ({ type: "sessionBoundaryResult" } & SessionBoundaryResult)
   | { type: "saveStorageRequest"; request: import("@haptic/core").SaveStorageRequest }
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
+      /** With `focused: true`: how many times a form control had been given the focus by then, this time included. */
+      focusCount?: number;
       /** The control was pressed and may not take the focus: it draws as unfocused and leaves the keys to the game. */
       focusRefused?: true;
-      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing). */
-      editing?: "select" | "caret" | "end";
+      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing), `toggle` opens it as `select` does, or confirms the one that is open (a gamepad's activation). */
+      editing?: "select" | "caret" | "end" | "toggle";
       /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
       expanded?: boolean;
       /** The `sceneLayerControl` serial this is the outcome of. */
@@ -921,11 +925,12 @@ export type CommandMessage =
       }>;
     }
   | {
-      /** Render the actor's local TRS relative to a target bone; null clears it. */
+      /** Render the actor's local TRS relative to a target bone; null clears it, or with `keepPlace` leaves the actor where it was last drawn. */
       type: "attachToBone";
       slotId: number;
       targetSlotId: number | null;
       boneName: string;
+      keepPlace?: true;
     }
   | {
       type: "assignMesh";
@@ -947,8 +952,14 @@ export type CommandMessage =
       hasButton?: boolean;
       /** Prefab / live guid of the sole `2DButtonComponent` when there is one. */
       buttonComponentId?: string;
+      /** The actor that button is clicked on, where it is not this one: a parent whose button holds this actor, which is off. */
+      buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
+      /** It is a form control or joystick in a 2D Button, off by its own Enabled or by a button's that holds it: the button takes the pointer in its place. */
+      disabledInButton?: true;
+      /** It is a form control or joystick that a 2D Button holds which is off: it is off with it, whatever its own Enabled says. */
+      turnedOff?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -1007,7 +1018,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; notHitTestable?: true };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true; turnedOff?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
@@ -1127,12 +1138,12 @@ export type CommandMessage =
         destHeight?: number;
       };
     }
-  /** View through this slot's camera; null returns the view to the main Scene's Layer Camera. */
   /**
-   * View through `slotId`'s camera (null: the Layer Camera). With `blend`, Possess Camera With Blend: the view eases
-   * from where it was to the new camera over `seconds`, shaped by an Easing Curve member (`curve`).
+   * View through `slotId`'s camera (null: the main Scene's Layer Camera): its actor's first Camera component, or the one
+   * `componentId` names. With `blend`, Possess Camera With Blend: the view eases from where it was to the new camera
+   * over `seconds`, shaped by an Easing Curve member (`curve`).
    */
-  | { type: "possessCamera"; slotId: number | null; blend?: { seconds: number; curve: string } }
+  | { type: "possessCamera"; slotId: number | null; componentId?: string; blend?: { seconds: number; curve: string } }
   /**
    * Replaces the renderer realm's custom easing curves (`setCustomEasingCurves` in core): each Class deriving from
    * Custom Easing Curve, by Class id, as `CUSTOM_EASING_CURVE_SAMPLES` values baked when scripts loaded. Sent on every
@@ -1263,8 +1274,10 @@ export type CommandMessage =
        * then; a host-paced game's host knows its own and leaves this unset.
        */
       frameIntervalMs?: number;
-      /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
+      /** Mean milliseconds per timed phase and game frame since the last command, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
+      /** The tick since the last command whose script and physics together took longest: a mean hides a single slow one. */
+      worstTick?: { scriptMs: number; physicsMs: number };
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */
       publishMs?: number;
       /** Published frames that differed from a whole-World pass; only while snapshot verification is on, and must stay 0. */
@@ -1305,8 +1318,8 @@ export type CommandMessage =
    * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
    */
   | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
-  /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
-  | { type: "sceneLayerFocusTargets"; available: boolean }
+  /** Whether something on a Scene Layer has the focus, so the host knows whose Tab is: on a change, and as the answer to each `sceneLayerFocusNavigate`; false until then. */
+  | { type: "sceneLayerFocusHeld"; held: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */
@@ -1367,6 +1380,11 @@ export type CommandMessage =
       componentId: string;
       progress: number;
     }
+  /**
+   * The built-in letter effects of an actor's 2D Rich Texts hold, or go on where they were: they hold while the game is
+   * paused (Set Game Paused) unless the actor ticks on pause. Sent when that changes; a slot starts with them going.
+   */
+  | { type: "setText2DEffectsPaused"; slotId: number; paused: boolean }
   /** Scripted Rich Text letter poses (`TEXT2D_LETTER_POSE_STRIDE` numbers per reveal character); empty puts every letter at rest. */
   | {
       type: "setText2DLetterPoses";
@@ -1699,7 +1717,7 @@ export type CommandMessage =
    */
   | { type: "setFsrDebug"; output: "device" | "view" }
   /** Debug: whether a Scene Layer drawn over the world clears depth and stencil before it draws (the `layerdebug` console command). */
-  | { type: "setLayerDebug"; part: "clears" | "skipclears"; enabled: boolean }
+  | { type: "setLayerDebug"; part: "clears" | "skipclears" | "mixtextures"; enabled: boolean }
   /** Debug: rebuild the view's frame graph, reallocate its shadow maps, or render nothing for 3 s (the `renderreset` console command). */
   | { type: "resetRenderingDebug"; what: "graph" | "shadows" | "idle" }
   /** Debug: start (restart) or stop measuring GPU-busy time per Engine frame (the `gpubusy` console command). */

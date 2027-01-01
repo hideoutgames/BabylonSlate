@@ -1,7 +1,7 @@
 import { sourceUrlComment } from "@haptic/core";
 import { isPureNode } from "./node-registry";
 import type { LogicGraph, GraphNode, GraphPin } from "./ir";
-import { tagRuntimeSource } from "./tags";
+import { tagRuntimeSource, usesTagRuntime } from "./tags";
 import type { CompileOptions, CompileResult } from "./compile-types";
 import { createCodegenState, emitBody, entryDeclarations, type CodegenState } from "./compile-codegen-state";
 import { ensurePure, inputExpression, wiredDataSource } from "./compile-expressions";
@@ -64,7 +64,7 @@ export function compileTransitionRuleGraph(
     results[sink.key] = pin ? sinkExpression(s, node, pin) : "true";
   }
 
-  const tagPreamble = graph.nodes.some((node) => node.typeId.startsWith("tags."))
+  const tagPreamble = usesTagRuntime(s.graph, s.traceExecution)
     ? tagRuntimeSource(options.tagRegistry).split("\n") : [];
   const hoistedLines = s.hoisted.flatMap((chunk) => chunk.source.split("\n"));
   emitBody(s, `  return { enter: (${results.enter}), exit: (${results.exit}) };`);

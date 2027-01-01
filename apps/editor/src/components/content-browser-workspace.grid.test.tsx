@@ -14,7 +14,7 @@ import type { IndexedAsset } from "@haptic/assets";
 import { AssetRegistry, createDefaultPluginSettings, createExtensionSettings, encodeAssetDocument, normalizeExtensionContributions, projectContentRoot } from "@haptic/assets";
 import { extensionAssetTypes } from "../lib/extension-asset-types";
 import { MemoryStorageAdapter, PendingWriteStorage } from "@haptic/vfs";
-import { createThumbnailVersionStore, TREE_ROW_HEIGHT, type ThumbnailVersionStore } from "@haptic/editor-kit";
+import { createThumbnailVersionStore, DocumentationContext, TREE_ROW_HEIGHT, type DocumentationHost, type ThumbnailVersionStore } from "@haptic/editor-kit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { ContentBrowserWorkspace } from "./content-browser-workspace";
 import { KeybindProvider } from "../context/keybind-context";
@@ -531,6 +531,24 @@ describe("ContentBrowserWorkspace referenced Class deletion", () => {
     ], new Set(["hero"]), expect.any(Function));
     expect(deleteAsset).not.toHaveBeenCalled();
     expect(screen.getByTestId(`content-item-${actorClass.path}`)).toBeTruthy();
+  });
+
+  it("tells replacement Classes of one name apart by their folders, up to the confirmation", async () => {
+    const { actorClass, scene } = classAndScene();
+    const named = (path: string, guid: string) => ({ ...actorClass, path, header: { ...actorClass.header, guid, name: "Enemy" } });
+    docs.openDocuments = [{ ref: { path: scene.path }, content: { actors: [{ id: "one", classId: "Hero", components: [] }] } }];
+    installRegistry([actorClass, named("assets/Enemy.class.hasset", "enemy"), named("assets/Forest/Enemy_2.class.hasset", "enemy-2"), scene]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(screen.getByTestId(`content-item-${actorClass.path}`));
+    fireEvent.click(screen.getByTestId("content-browser-delete-selected"));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace Hero" }));
+    const row = await screen.findByTestId("search-item-enemy-2");
+    expect([row.textContent, row.title]).toEqual(["Enemy (Content/Forest)Class", "Enemy (Enemy_2)"]);
+    expect(screen.getByTestId("search-item-enemy").textContent).toBe("Enemy (Content)Class");
+    fireEvent.click(row);
+    expect(screen.getByRole("button", { name: "Replace Hero" }).textContent).toContain("Enemy (Content/Forest)");
+    fireEvent.click(screen.getByTestId("content-browser-delete-confirm"));
+    expect(screen.getByTestId("content-browser-delete-references-confirmation").textContent).toContain("Hero → Enemy (Content/Forest)");
   });
 
   it("deletes the project startup scene after one confirmation that lists Project Settings", async () => {
@@ -1304,6 +1322,43 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(renameAsset).not.toHaveBeenCalled();
   });
 
+  it("opens the page of an asset's type from a documentation click on its tile or its row in the folder tree, and none from a folder's", () => {
+    installRegistry([texture(0)]);
+    const open = vi.fn();
+    const host: DocumentationHost = {
+      canOpen: () => true, open, gesture: (event) => event.altKey ? {} : null, selectionKey: () => null, nodeSummary: () => undefined, pinDescription: () => undefined,
+    };
+    render(<DocumentationContext.Provider value={host}><ContentBrowserWorkspace /></DocumentationContext.Provider>);
+    const altClick = (element: Element) => {
+      fireEvent.pointerDown(element, { button: 0, altKey: true });
+      fireEvent.click(element, { button: 0, altKey: true });
+    };
+    altClick(screen.getByTestId(`content-item-${texture(0).path}`));
+    const tree = within(screen.getByTestId("content-browser-folder-tree"));
+    altClick(tree.getByText("tex-0"));
+    expect(open.mock.calls.map(([target]) => target)).toEqual([{ kind: "assetType", type: "Texture" }, { kind: "assetType", type: "Texture" }]);
+    altClick(tree.getAllByRole("treeitem")[0]!);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens New Asset from its key with the focus outside, only while the Content Browser shows", async () => {
+    installRegistry([texture(0)]);
+    let shown = false;
+    Object.defineProperty(HTMLElement.prototype, "checkVisibility", { configurable: true, value: () => shown });
+    try {
+      render(<KeybindProvider><button>Content</button><ContentBrowserWorkspace /></KeybindProvider>);
+      const tab = screen.getByRole("button", { name: "Content" });
+      tab.focus();
+      const press = () => fireEvent.keyDown(tab, { key: "n", code: "KeyN", altKey: true });
+      expect(press()).toBe(true);
+      shown = true;
+      expect(press()).toBe(false);
+      expect(await screen.findByTestId("new-asset-type-menu")).toBeTruthy();
+    } finally {
+      delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility;
+    }
+  });
+
   it("renames in the dialog when a search hides the selected tile", async () => {
     const asset = texture(0);
     installRegistry([asset, texture(1)]);
@@ -1317,6 +1372,10 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(visible, { key: "F2", code: "F2" });
     expect(await screen.findByTestId("content-browser-name-dialog")).toBeTruthy();
     expect((screen.getByTestId("content-browser-name-input") as HTMLInputElement).value).toBe("tex-0");
+    // Typing replaces the name, as it does when renaming in place.
+    const nameInput = screen.getByTestId<HTMLInputElement>("content-browser-name-input");
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+    expect(nameInput.value.slice(nameInput.selectionStart ?? 0, nameInput.selectionEnd ?? 0)).toBe("tex-0");
   });
 
   it("opens the selected asset from the toolbar Open action", async () => {
@@ -1396,7 +1455,9 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-new-asset-create").hasAttribute("disabled")).toBe(false);
     // Only a name the folder already shows is taken.
     fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "hero" } });
-    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("An asset with this name already exists in the folder.");
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe('An asset named "Hero" already exists here. Names that differ only by letter case cannot share a folder.');
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Hero" } });
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("That name is already used in this folder.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     fireEvent.contextMenu(screen.getByTestId(`content-item-${hero.path}`));
@@ -1640,6 +1701,26 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByText(/broken.png: Unsupported image/)).toBeTruthy();
     expect(screen.getByText("good.png: Imported without 1 texture.")).toBeTruthy();
     expect(assets).toHaveLength(1);
+  });
+
+  it("says where a plugin file is imported, picked alone or among others, instead of leaving it out unsaid", async () => {
+    installRegistry([]);
+    docs.assetRegistry = { ...(docs.assetRegistry as object), importFile: vi.fn().mockResolvedValue([texture(0)]) };
+    render(<ContentBrowserWorkspace />);
+    const pick = (...names: string[]) => fireEvent.change(screen.getByTestId("content-browser-import-input"), { target: { files: names.map((name) => {
+      const file = new File([new Uint8Array([1])], name);
+      Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1]).buffer });
+      return file;
+    }) } });
+    pick("Weather.hplugin");
+    expect(await screen.findByText("Import Failed")).toBeTruthy();
+    expect(screen.getByTestId("import-result-summary").textContent!.trim()).toBe("1 issue needs attention.");
+    expect(screen.getByText(/^Weather\.hplugin: .*Project Settings > Plugins/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("import-errors-dismiss"));
+    await waitFor(() => expect(screen.queryByText("Import Failed")).toBeNull());
+    pick("Rock.png", "Weather.hplugin");
+    expect(await screen.findByText("Import Partially Completed")).toBeTruthy();
+    expect(screen.getByText(/^Weather\.hplugin: /)).toBeTruthy();
   });
 
   it("shows each file's import progress and cancels the import, removing the assets it made", async () => {
@@ -2175,6 +2256,65 @@ describe("ContentBrowserWorkspace grid window", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.contextMenu(screen.getByTestId("content-browser-folder-tree"));
     expect((screen.getAllByTestId("context-menu-item-new-folder").at(-1) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers no change to the files of a read-only root: not in a tile's menu, and a shortcut says why", async () => {
+    docs.thumbnailsEnabled = false;
+    docs.showPluginContent = true;
+    const plugin = {
+      pluginGuid: "starter", source: "engine", folderName: "starter", readOnly: true,
+      folderPath: "plugins/starter", contentPath: "plugins/starter/assets",
+      settingsPath: "plugins/starter/starter.plugin.hasset",
+      settings: { ...createDefaultPluginSettings({ pluginGuid: "starter", displayName: "Starter" }), enabledByDefault: true },
+    };
+    docs.pluginDescriptors = [plugin];
+    const root = projectContentRoot();
+    const crate = { ...texture(0), path: "plugins/starter/assets/Crate.hasset" };
+    crate.header = { ...crate.header, guid: "crate", name: "Crate" };
+    docs.assetRegistry = {
+      isCodeSourceMissing: () => false,
+      sourceFilePaths: () => new Set<string>(),
+      getRoot: (id: string) => id === "project" ? root : { ...root, id, pathPrefix: plugin.contentPath, readOnly: true },
+      list: (filter?: { rootId?: string }) => filter?.rootId === "project" ? [] : [crate],
+      getByGuid: (guid: string) => guid === "crate" ? crate : undefined,
+      folderTree: (id: string) => id === "project" ? { name: "assets", path: "assets", children: [], assets: [] }
+        : { name: "assets", path: plugin.contentPath, children: [{ name: "Props", path: `${plugin.contentPath}/Props`, children: [], assets: [] }], assets: ["crate"] },
+    };
+    const { rerender } = render(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    tapTreeRow(screen.getByTestId("tree-row-plugins/starter/assets"));
+    const items = (tile: HTMLElement) => {
+      fireEvent.contextMenu(tile);
+      const shown = Object.fromEntries([...document.querySelectorAll<HTMLButtonElement>('[data-testid^="context-menu-item-"]')]
+        .map((item) => [item.dataset.testid!.replace("context-menu-item-", ""), !item.disabled]));
+      fireEvent.click(screen.getByTestId("context-menu-backdrop"));
+      return shown;
+    };
+    const refused = { duplicate: false, rename: false, move: false, copy: false, delete: false };
+    expect(items(document.querySelector<HTMLElement>('[data-asset-guid="crate"]')!)).toMatchObject({ ...refused, open: true, select: true, "copy-asset-reference": true });
+    expect(items(screen.getByTestId("content-folder-plugins/starter/assets/Props"))).toMatchObject(refused);
+
+    // The keys do the same work, and a key that did nothing would look broken.
+    const tile = screen.getByTestId("content-item-plugins/starter/assets/Crate.hasset");
+    fireEvent.click(tile);
+    // The toolbar's Delete is off as the menu's is.
+    expect(screen.getByTestId<HTMLButtonElement>("content-browser-delete-selected").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>("content-browser-deselect-all").disabled).toBe(false);
+    for (const [key, modifiers] of [["F2", {}], ["Delete", {}], ["d", { ctrlKey: true }]] as const) {
+      tile.focus();
+      fireEvent.keyDown(tile, { key, code: key === "d" ? "KeyD" : key, ...modifiers });
+      expect(await screen.findByText("plugins/starter/assets is read-only.")).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByDisplayValue("Crate")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText("plugins/starter/assets is read-only.")).toBeNull();
+    }
+
+    // A phone has Delete under the grid, off as well.
+    layout.phone = true;
+    rerender(<KeybindProvider><ContentBrowserWorkspace /></KeybindProvider>);
+    const bar = within(screen.getByTestId("content-browser-phone-selection"));
+    expect(bar.getByTestId<HTMLButtonElement>("content-browser-delete-selected").disabled).toBe(true);
+    expect(bar.getByTestId<HTMLButtonElement>("content-browser-deselect-all").disabled).toBe(false);
   });
 
   it("searches every sub-folder from the top folder, and only the open folder anywhere else", async () => {
@@ -3012,6 +3152,16 @@ describe("ContentBrowserWorkspace Select mode", () => {
     expect(selectMode().textContent).toBe("Select");
   });
 
+  it("leaves Select mode when an asset's menu opens it", async () => {
+    installRegistry([texture(0)]);
+    render(<ContentBrowserWorkspace />);
+    fireEvent.click(selectMode());
+    fireEvent.contextMenu(tile(0));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledOnce());
+    expect(selectMode().textContent).toBe("Select");
+  });
+
   it("offers Select, Select All and Delete on phones, with Select as an icon in the toolbar", () => {
     layout.phone = true;
     installRegistry([texture(0), texture(1)]);
@@ -3351,6 +3501,8 @@ describe("ContentBrowserWorkspace creating assets", () => {
     const sheets = registry.list().filter((asset) => asset.header.type === "SpriteAnimation" && asset.header.guid !== animation.header.guid)
       .map((asset) => asset.header.payload as { source: string; sheet: { textureGuid: string; cellWidth: number; cellHeight: number }; frames: Array<{ cell?: number }> })
       .sort((a, b) => a.sheet.textureGuid.localeCompare(b.sheet.textureGuid));
+    // Each is a whole animation, so it keeps its Texture's name, number and all.
+    expect(registry.list().filter((asset) => sheets.some((sheet) => sheet === asset.header.payload)).map((asset) => asset.header.name).sort()).toEqual(["Run_10", "Run_2"]);
     // A 64 × 32 strip cuts two square cells; a 20 × 30 image that is no strip is one frame.
     expect(sheets.map((sheet) => [sheet.source, sheet.sheet.textureGuid, sheet.sheet.cellWidth, sheet.sheet.cellHeight, sheet.frames.map((frame) => frame.cell)]))
       .toEqual([["sheet", "tex-Run_10", 32, 32, [1, 2]], ["sheet", "tex-Run_2", 20, 30, [1]]]);

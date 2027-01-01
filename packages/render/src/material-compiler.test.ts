@@ -38,7 +38,7 @@ import {
   setMaterialDomain,
   type MaterialDocument,
 } from "@haptic/shader-graph";
-import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial } from "./draw-batch-world-block";
+import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial, mixesBatchTextures } from "./draw-batch-world-block";
 import { unlitMaterial } from "./unlit-material";
 import { acquireAuthoredMaterialVariant, compileMaterialPlan, isGpuTextureSampleReady, MATERIAL_BLOCK_PREFIX, NAMED_PROGRAM_CACHE_SIZE, prewarmMaterial } from "./material-compiler";
 import { fnv1a } from "@haptic/core";
@@ -1005,10 +1005,16 @@ describe("material compiler", () => {
     expect(vertex).toMatch(/#ifdef HAPTIC_BATCH mat4 \w+ = mat4\(vec4\(batchWorld0\.x, batchWorld1\.x, batchWorld2\.x, 0\.0\)/);
     expect(fragment).toMatch(/#ifdef HAPTIC_BATCH vec4 (\w+) = v_batchTint; #else vec4 \1 = overlayVisualTint\w*; #endif/);
     expect(vertex).toContain("#ifdef HAPTIC_BATCH flat varying vec4 v_batchTint; #endif");
+    // Last, the pixels a batch member's clip cuts away go, in every Material that may batch and in no other.
+    const clip = "#ifdef HAPTIC_BATCH if (any(lessThan(gl_FragCoord.xy, v_batchClip.xy)) || any(greaterThanEqual(gl_FragCoord.xy, v_batchClip.zw))) { discard; } #endif }";
+    const cuts = (material: NodeMaterial) => material.compiledShaders.replace(/\s+/g, " ").trimEnd().endsWith(clip);
+    expect(cuts(overlay)).toBe(true);
     // The surface's colour is linear until the output encodes it, so the tint, a display colour, is decoded first.
     expect(fragment).toMatch(/vec4 (\w+) = overlayVisualTint\w*; #endif .*vec3 \w+ = toLinearSpace\(\1\.rgb\);/);
     // A world surface binds its own fog and takes no overlay style: it is not a batch's to draw.
-    expect(isDrawBatchMaterial(await compiled("world", () => {}, false))).toBe(false);
+    const world = await compiled("world", () => {}, false);
+    expect(isDrawBatchMaterial(world)).toBe(false);
+    expect(world.compiledShaders).not.toContain("batchClip");
     // A World Position Offset moves vertices off the mesh's own bounds, which order a batch's draws.
     const lifted = await compiled("lifted", (doc) => {
       doc.nodes.find((node) => node.type === "output.surface")!.properties = { "default:worldPositionOffset": [0, 1, 0] };
@@ -1036,6 +1042,7 @@ describe("material compiler", () => {
       const text = await compiled(`text ${overlay}`, () => {}, overlay, "text");
       expect({ bounded: isBoundedMaterial(text), batches: isDrawBatchMaterial(text), text: isDrawBatchTextMaterial(text) })
         .toEqual({ bounded: true, batches: true, text: true });
+      expect(cuts(text)).toBe(true);
     }
     expect(isDrawBatchTextMaterial(overlay)).toBe(false);
     const glyphs = (await compiled("glyphs", () => {}, true, "text")).compiledShaders.split("// Fragment shader").map((stage) => stage.replace(/\s+/g, " "));
@@ -1044,6 +1051,28 @@ describe("material compiler", () => {
       expect(glyphs[0]).toContain(`#ifdef HAPTIC_BATCH attribute vec4 ${kind}; #endif`);
       expect(glyphs[1]).toMatch(new RegExp(`#ifdef HAPTIC_BATCH vec4 (\\w+) = v_${kind}; #else vec4 \\1 = ${bound.source}; #endif`));
     }
+  });
+
+  it("lets a batch of glyphs sample several atlas pages, unless the Text Material's own textures need the samplers", async () => {
+    const scene = host();
+    const compiled = async (textureSamples: number) => {
+      const plan = planFor(createDefaultMaterialDocument("text", "text"));
+      const result = compileMaterialPlan({ ...plan, cost: { ...plan.cost, textureSamples } }, { scene, name: "text", overlay: true });
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      disposers.push(() => result.dispose());
+      expect(await result.ready).toEqual([]);
+      return { batches: isDrawBatchTextMaterial(result.material), mixes: mixesBatchTextures(result.material), fragment: result.material.compiledShaders.replace(/\s+/g, " ") };
+    };
+    const plain = await compiled(0), textured = await compiled(9);
+    expect({ batches: plain.batches, mixes: plain.mixes }).toEqual({ batches: true, mixes: true });
+    // Each page is read at the glyph's own UV as its own draw reads it, and the vertices' number picks one.
+    const [, own, uv] = plain.fragment.match(/vec4 (\w+) = texture2D\(textGlyphAtlas, (\w+)\); #ifdef HAPTIC_BATCH/)!;
+    for (const page of [1, 2, 3]) {
+      const other = plain.fragment.match(new RegExp(`vec4 (\\w+) = texture2D\\(textGlyphAtlasBatch${page}, ${uv}\\);`))?.[1];
+      expect(plain.fragment).toContain(`if (v_batchAlpha.w > ${page - 1}.5) { ${own} = ${other}; }`);
+    }
+    expect({ batches: textured.batches, mixes: textured.mixes }).toEqual({ batches: true, mixes: false });
+    expect(textured.fragment).not.toContain("textGlyphAtlasBatch");
   });
 
   it("reports deferred Babylon build failures through readiness", async () => {

@@ -46,10 +46,19 @@ export type CodegenContext = {
    * Session Report. The node still does nothing with a null reference.
    */
   ownedReference?(pinName: string): string;
+  /**
+   * After `input(pinName)`: the reference of the variable that value was read from, with the same Target, for a node
+   * that may have to store into it. Undefined when it comes from no variable. It may only be evaluated after the input.
+   */
+  readReference?(pinName: string): string | undefined;
   /** Run this node's outgoing execution chain only when this expression is true. */
   continueIf?(expression: string): void;
   /** Choose exactly one outgoing execution pin after this node completes. */
   branch?(expression: string, truePin: string, falsePin: string): void;
+  /** As `branch` among several: the output whose `literal` the expression's value is, else `otherwise`. */
+  selectOutput?(expression: string, outputs: readonly { literal: string; pinId: string }[], otherwise: string): void;
+  /** The execution input this code runs the node from. */
+  enteredBy?: string;
   /**
    * A latent node whose outputs run at different times: run output pin `pinId`'s execution chain here, between the
    * node's own statements, when `expression` is true. Once a node runs an output this way, nothing runs after it.
@@ -67,6 +76,13 @@ export type CodegenContext = {
    * function Output) goes on from here.
    */
   joinOutput?(fork: string): void;
+  /**
+   * A latent node with one output that waits while the other goes on, each as an output of a Sequence does (a Tween's
+   * Completed beside its Out): `expression` is evaluated now and must `yield` something that does not end in this step;
+   * `waited`'s chain runs once it is true. `now`'s chain runs after the node has started. Nothing runs after the node.
+   * Without a subject input only `now` runs.
+   */
+  waitBeside?(expression: string, waited: string, now: string): void;
   /** Ends the function with this object of outputs, from inside a started chain too. */
   returnValue?(expression: string): void;
   /**
@@ -142,6 +158,8 @@ export type CodegenContext = {
    * work inside that Function).
    */
   isLatentFunction?(classId: string, functionName: string): boolean;
+  /** Whether the method this Call Interface node calls can have to be waited for. */
+  isLatentInterfaceCall?(properties: Record<string, unknown>): boolean;
   /**
    * Pure codegen: an expression reading `expression` evaluated at most once
    * per executing statement, so several outputs can share one evaluation.
@@ -238,6 +256,11 @@ export type NodeDefinition = {
    * returns this, so Get Actor Scale reads 1 on every axis rather than 0.
    */
   emptySubjectOutputs?: Readonly<Record<string, unknown>>;
+  /**
+   * Its code runs for an empty or destroyed subject too, after the report, and copes with it. For a node that waits: a
+   * Tween without its Target is over in the next tick, where a skipped wait would let a loop run on within the step.
+   */
+  runsWithoutSubject?: true;
   /**
    * The node's default enabled state is Development Only (`defaultNodeEnabledState`): a node that
    * stores no `enabledState` runs in editor Play and is skipped by release export compiles. Print,

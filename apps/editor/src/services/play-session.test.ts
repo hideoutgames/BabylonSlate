@@ -357,6 +357,13 @@ describe("Play HUD stats merge", () => {
 });
 
 describe("applyPlayHudConsoleCommand", () => {
+  it("leaves a closed Stats closed as a group of it is hidden", () => {
+    const onShowFps = vi.fn(), onStat = vi.fn();
+    expect(applyPlayHudConsoleCommand({ type: "setStat", name: "memory", enabled: false }, { onShowFps, onStat })).toBe(true);
+    expect(onShowFps).not.toHaveBeenCalled();
+    expect(onStat).toHaveBeenCalledWith("memory", false);
+  });
+
   it("opens Stats HUD and highlights a row", () => {
     const onShowFps = vi.fn();
     const onStat = vi.fn();
@@ -546,11 +553,11 @@ describe("applyPlayGraphDebugObserve", () => {
   it("posts the request to the worker instead of touching the in-process runtime", () => {
     const postControl = vi.fn();
     const applyDebugObserve = vi.fn();
-    applyPlayGraphDebugObserve({ worker: { postControl }, runtime: { applyDebugObserve } }, target, "d1");
+    applyPlayGraphDebugObserve({ worker: { postControl }, runtime: { applyDebugObserve } }, target, "d1", { tags: [{ id: 4, path: "Enemy", parentId: 0 }], nextId: 5 });
     applyPlayGraphDebugObserve({ worker: { postControl }, runtime: { applyDebugObserve } }, null, null);
     expect(postControl.mock.calls).toEqual([
-      [{ type: "debugObserve", target, instanceId: "d1" }],
-      [{ type: "debugObserve", target: null, instanceId: null }],
+      [{ type: "debugObserve", target, instanceId: "d1", tagPaths: [[4, "Enemy"]] }],
+      [{ type: "debugObserve", target: null, instanceId: null, tagPaths: [] }],
     ]);
     expect(applyDebugObserve).not.toHaveBeenCalled();
   });
@@ -558,7 +565,7 @@ describe("applyPlayGraphDebugObserve", () => {
   it("applies the request directly to the in-process runtime when there is no worker", () => {
     const applyDebugObserve = vi.fn();
     applyPlayGraphDebugObserve({ worker: null, runtime: { applyDebugObserve } }, target, "d2");
-    expect(applyDebugObserve).toHaveBeenCalledExactlyOnceWith(target, "d2");
+    expect(applyDebugObserve).toHaveBeenCalledExactlyOnceWith(target, "d2", []);
   });
 });
 
@@ -718,7 +725,7 @@ describe("applyPlayActiveScene", () => {
   it("selects the destination reverb and clears it for a scene without a bake", () => {
     const bytes = new Uint8Array([2]);
     const applied: Array<Uint8Array | null> = [];
-    const handle = { loadScene: () => {}, applySceneEnvironment: () => {}, resetAudioSession: () => {}, resetParticleSession: () => {},
+    const handle = { loadScene: () => {}, applySceneEnvironment: () => {}, startAudioScene: () => {}, resetParticleSession: () => {},
       setAudioReverbField: (field: Uint8Array | null) => applied.push(field) };
     const options = { handle, scenes: [{ guid: "one", scene }, { guid: "two", scene: other }], boot: { guid: "one", scene }, audioReverbByScene: new Map([["two", bytes]]) };
     applyPlayActiveScene({ ...options, currentSceneGuid: "one", command: { type: "activeScene", sceneAssetGuid: "two" } });
@@ -735,7 +742,7 @@ describe("applyPlayActiveScene", () => {
       applySceneEnvironment: (next: { name: string }) => {
         loaded.push(`env:${next.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {
@@ -772,7 +779,7 @@ describe("applyPlayActiveScene", () => {
       applySceneEnvironment: (next: { name: string }) => {
         loaded.push(`env:${next.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {

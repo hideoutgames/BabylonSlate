@@ -15,6 +15,7 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 | Redo | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Mod</kbd>+<kbd>Y</kbd> |
 | Search Project | <kbd>Mod</kbd>+<kbd>K</kbd> |
 | Toggle Focus | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
+| Reset Layout | None; assign one in **Keybinds** |
 | Project Settings | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd> |
 | Engine Settings | <kbd>Mod</kbd>+<kbd>,</kbd> |
 | Packaging | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
@@ -120,6 +121,8 @@ When a Tilemap's **Paint** window has focus, Select All and Paste switch to its 
 | Next Key | <kbd>]</kbd> |
 | Add Selected Actors | <kbd>Shift</kbd>+<kbd>A</kbd> |
 
+Duplicate and Delete also act on the selected row in the lists of [Enum](../assets/enum.md) members, [Structure](../assets/structure.md) fields, [Script Interface](../assets/script-interface.md) methods and [Data Tree](../assets/data-tree.md) entries while the list has keyboard focus. Delete asks first when the row is in use, as its trash button does.
+
 Set Key, Previous Key and Next Key act in the [Timeline](../scenes/timeline.md#keys) window when it has keyboard focus; Cut, Copy, Paste, Duplicate and Delete there act on keys. Add Selected Actors adds the actors selected in the viewport or **Outliner** to the clip while the **Timeline** window is shown.
 
 ### Content Browser
@@ -129,6 +132,8 @@ Set Key, Previous Key and Next Key act in the [Timeline](../scenes/timeline.md#k
 | New Asset | <kbd>Alt</kbd>+<kbd>N</kbd> |
 | Import Assets | <kbd>Alt</kbd>+<kbd>I</kbd> |
 | Show References | <kbd>Alt</kbd>+<kbd>R</kbd> |
+
+These work while the **Content Browser** is the tab in front. Show References acts on the selected asset.
 
 ### Material
 
@@ -176,6 +181,7 @@ Open Documentation is a click shortcut: hold the keys and click a node, componen
 
 - Shortcuts are off while Play runs and while a dialog is open. <kbd>Esc</kbd> still stops Play.
 - In a text field, only Save All, Search Project, Engine Settings and Search Panel work, in every text field including a rename, a graph node's default value and a **Math Expression** formula; other keys, the Tilemap Paint tool keys included, type as usual. Save All saves what you are typing in the field.
+- In a tree with keyboard focus, such as the **Outliner**, the arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>Enter</kbd> and <kbd>Space</kbd> move through and use its rows, so <kbd>End</kbd> goes to the last row. Click the viewport first for Drop Selection, or use **Drop** in its toolbar.
 - In an open menu, a list or a dropdown (such as a toolbar's view mode), keys without <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> move through its items as usual; shortcuts with <kbd>Ctrl</kbd> or <kbd>Cmd</kbd>, such as Save All, still work.
 - Holding a key repeats only Undo and Redo, and the arrow keys in Tilemap **Paint**.
 - Commands whose button is hidden or unavailable do nothing.

@@ -11,6 +11,8 @@ import {
   type ControlMessage,
   type RuntimeInspectorAction,
 } from "@haptic/bridge";
+// For this file's own driver; the worker module, loaded after a reset, takes its own.
+import "./simulation-capture";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import { createRuntimeFromLoad, runtimeOptionsFromLoadControl } from "./play-load";
 import {
@@ -145,12 +147,13 @@ describe("worker entry snapshot transport", () => {
     await beforeImport?.();
     let now = 0;
     const frames: FrameRequestCallback[] = [];
+    const listeners = new Map<string, (event: unknown) => void>();
     const host = {
       onmessage: undefined as ((event: { data: BridgeHostMessage }) => void) | undefined,
       performance: { now: () => now },
       requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
       cancelAnimationFrame() {},
-      addEventListener() {},
+      addEventListener: (type: string, listener: (event: unknown) => void) => { listeners.set(type, listener); },
     };
     vi.stubGlobal("self", host);
     const deliver = (data: BridgeHostMessage) => host.onmessage!({ data });
@@ -230,7 +233,7 @@ describe("worker entry snapshot transport", () => {
         }
         return caused;
       },
-      deliver, posts, envelopes, emitted, runtime, saveStorage: () => saveStorage, readyAtImport, readyPosts: () => readyPosts,
+      hear: (type: string, event: unknown) => listeners.get(type)!(event), deliver, posts, envelopes, emitted, runtime, saveStorage: () => saveStorage, readyAtImport, readyPosts: () => readyPosts,
       runFrames(count: number) {
         for (let i = 0; i < count; i++) {
           now += 1000 / 60;
@@ -252,6 +255,22 @@ describe("worker entry snapshot transport", () => {
     worker.runFrames(3);
     expect(worker.readyAtImport).toBe(1);
     expect(worker.readyPosts()).toBe(1);
+  });
+
+  it("reports a rejection that nobody handled, but not the end of a wait that Code started without await", async () => {
+    const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", scene: createDefaultScene() });
+    // Of the worker's own module instances.
+    const { LatentCallAborted, RuntimeContinuationCancelled } = await import("./simulation-waits");
+    const reported = (reason: unknown) => {
+      const from = worker.emitted.length, preventDefault = vi.fn();
+      worker.hear("unhandledrejection", { reason, preventDefault });
+      return [worker.emitted.slice(from).flatMap((command) => command.type === "diagnostic" ? [command.message] : []), preventDefault.mock.calls.length];
+    };
+    expect(reported(new LatentCallAborted("A later texture replaced this one", null))).toEqual([[], 1]);
+    expect(reported(new RuntimeContinuationCancelled("retriggered"))).toEqual([[], 1]);
+    // A request that the game's own Code aborted is its own affair.
+    expect(reported(Object.assign(new Error("aborted"), { name: "AbortError" }))).toEqual([["aborted"], 0]);
+    expect(reported(new Error("broken"))).toEqual([["broken"], 0]);
   });
 
   it("holds poses at two outstanding transfers, then publishes the newest one before held markers", async () => {
@@ -444,7 +463,7 @@ describe("worker entry snapshot transport", () => {
     const hero = posts.flatMap((post) => post.kind === "command" && post.command.type === "runtimeInspectorResult" &&
       post.command.payload?.kind === "identities" ? post.command.payload.rows : []).find((row) => row.kind === "actor")!.identity;
     deliver({ channel: "control", payload: { type: "runtimeInspector", sessionGeneration: 4, requestId: 2,
-      action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
+      action: { kind: "setProperty", target: hero, sequence: 1, property: "$health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
 
     // The reply is held for the next pose; a log emitted now is still queued when the buffer returns.
@@ -623,7 +642,7 @@ describe("worker entry snapshot transport", () => {
 
   it("ends a final capture with a failed result when stop supersedes it between chunks", async () => {
     const { deliver, posts, runFrames, kinds } = await bootWorker({ type: "load", sceneAssetGuid: "main", sessionGeneration: 4, sessionMode: "simulate",
-      scene: { ...createDefaultScene(), actors: Array.from({ length: 120 }, (_, index) => createActor(`prop-${index}`, "Prop")) } });
+      scene: { ...createDefaultScene(), actors: Array.from({ length: 120 }, (_, index) => createActor(`prop-${index}`, "Prop")) } }, [], async () => { await import("./simulation-capture"); });
     for (let i = 0; i < 100 && !kinds().includes("sceneRealized"); i++) {
       runFrames(1);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -795,7 +814,7 @@ describe("worker entry snapshot transport", () => {
     const hero = identities.find((row) => row.kind === "actor")!.identity;
 
     deliver({ channel: "control", payload: { type: "runtimeInspector", sessionGeneration: 4, requestId: 2,
-      action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
+      action: { kind: "setProperty", target: hero, sequence: 1, property: "$health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
     // Both transfers are still outstanding, so the reply waits rather than
     // letting a paused host redraw an older pose.

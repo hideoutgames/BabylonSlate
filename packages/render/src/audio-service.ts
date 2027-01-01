@@ -248,6 +248,11 @@ function supersedesQueued(next: QueuedCommand, earlier: QueuedCommand): boolean 
   return !("channelGuid" in next) || next.channelGuid === (earlier as typeof next).channelGuid;
 }
 
+/** The voice whose sound `command` changes or stops; null for a play and for a channel's or the master's volume. */
+function changedVoice(command: QueuedCommand): string | null {
+  return command.type !== "playSound" && "voiceId" in command ? command.voiceId.trim() : null;
+}
+
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
@@ -257,11 +262,14 @@ function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   return { x: location.x, y: location.y, z: location.z };
 }
 
+/** What the voice cap ranks a voice by, and the queue a play that waits for the first gesture. */
+type VoiceRank = Pick<LiveVoice, "spatial" | "gain" | "attenuation" | "loop">;
+
 /**
  * Whether the voice cap cuts `newer` before `older` (`newer` started later): spatial before non-spatial, then lower
  * gain × distance gain, then a one-shot before a looping voice. A full tie keeps `older` as the one cut.
  */
-function cutsBefore(newer: LiveVoice, older: LiveVoice): boolean {
+function cutsBefore(newer: VoiceRank, older: VoiceRank): boolean {
   if ((newer.spatial === null) !== (older.spatial === null)) return newer.spatial !== null;
   const newerLevel = newer.gain * newer.attenuation;
   const olderLevel = older.gain * older.attenuation;
@@ -309,8 +317,10 @@ export class AudioService {
   private readonly preparation?: NativePreparationScheduler;
   private readonly decodeController = new AbortController();
   private readonly preparingVoices = new Map<string, AbortController>();
-  /** Named voices with a `playSound` accepted and not yet settled, by how many. */
-  private readonly pendingPlays = new Map<string, number>();
+  /** Each named voice's `playSound`s accepted and not yet settled. */
+  private readonly pendingPlays = new Map<string, readonly PlaySoundCommand[]>();
+  /** Those of them a stop came for before their turn: they start nothing. */
+  private readonly stoppedPlays = new WeakSet<PlaySoundCommand>();
   private maxVoices: number;
   private library: AudioLibrary = emptyLibrary();
   /** The library's attenuations with their falloff curves resolved (`sanitizeAudioLibrary`). */
@@ -623,7 +633,10 @@ export class AudioService {
   }
 
   handleCommand(command: CommandMessage): void {
-    if (command.type === "stopSound") this.preparingVoices.get(command.voiceId)?.abort(new Error("Audio voice stopped during loading."));
+    if (command.type === "stopSound") {
+      this.preparingVoices.get(command.voiceId)?.abort(new Error("Audio voice stopped during loading."));
+      for (const waiting of this.pendingPlays.get(command.voiceId) ?? []) this.stoppedPlays.add(waiting);
+    }
     if (this.disposed) return;
     if (command.type === "setShowAudioDebug") {
       this.setShowAudioDebug(command.enabled);
@@ -631,21 +644,78 @@ export class AudioService {
     }
     if (!isAudioCommand(command)) return;
     const named = command.type === "playSound" ? command.voiceId?.trim() : "";
-    if (named) this.pendingPlays.set(named, (this.pendingPlays.get(named) ?? 0) + 1);
+    if (named && command.type === "playSound") this.pendingPlays.set(named, [...(this.pendingPlays.get(named) ?? []), command]);
     if (!this.unlocked) {
+      // Until the gesture every sound is a waiting play: a setting or a stop of one that was dropped acts on nothing.
+      const voice = changedVoice(command);
+      if (voice !== null && !this.queue.some((waiting) => waiting.type === "playSound" && waiting.voiceId?.trim() === voice)) return;
+      if (command.type === "stopSound" && voice !== null) {
+        // Stopped before it could start: it never does, and leaves its place to another.
+        this.queue = this.queue.filter((waiting) => changedVoice(waiting) !== voice && (waiting.type !== "playSound" || waiting.voiceId?.trim() !== voice));
+        this.pendingPlays.delete(voice);
+        this.publishStats();
+        return;
+      }
       // Only the latest value counts: a fade's would push the play it belongs to out of the queue.
       const superseded = this.queue.findIndex((waiting) => supersedesQueued(command, waiting));
       if (superseded >= 0) this.queue.splice(superseded, 1);
-      if (this.queue.length >= AUDIO_PRE_UNLOCK_QUEUE_CAP) {
-        const discarded = this.queue.shift();
-        if (discarded?.type === "playSound") this.settlePlay(discarded, this.generation);
-      }
       this.queue.push(command);
+      if (this.queue.length > AUDIO_PRE_UNLOCK_QUEUE_CAP) {
+        const [discarded] = this.queue.splice(this.leastAudibleQueued(), 1);
+        if (discarded?.type === "playSound") {
+          // With what waits to be done to it, which would push others out.
+          const dropped = discarded.voiceId?.trim();
+          if (dropped) this.queue = this.queue.filter((waiting) => changedVoice(waiting) !== dropped);
+          this.settlePlay(discarded, this.generation);
+        }
+      }
       this.publishStats();
       return;
     }
-    const generation = this.generation;
+    this.enqueue(command);
+  }
+
+  private enqueue(command: QueuedCommand): void {
+    const { generation } = this;
     this.work = this.work.catch(() => undefined).then(() => this.dispatch(command, generation));
+  }
+
+  /**
+   * Where the queue's least important play is; its oldest entry without one. A one-shot goes before any loop, however
+   * quiet, as its moment is over by the time the player acts and music's is not, and otherwise as the voice cap cuts.
+   */
+  private leastAudibleQueued(): number {
+    let index = 0, victim: VoiceRank | null = null;
+    this.queue.forEach((command, at) => {
+      if (command.type !== "playSound") return;
+      const rank = this.rankOf(command);
+      if (victim && (rank.loop !== victim.loop ? rank.loop : !cutsBefore(rank, victim))) return;
+      victim = rank;
+      index = at;
+    });
+    return index;
+  }
+
+  /** A waiting play as the voice cap would rank it, but for its distance, which nothing has placed yet. */
+  private rankOf(command: PlaySoundCommand): VoiceRank {
+    const audio = normalizeAudioPayload(this.library.audio.get(command.assetGuid) ?? createDefaultAudioPayload());
+    const attenuation = audio.soundAttenuationGuid ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
+    const placed = finitePose(command.location) !== null || (!!command.emitterActorGuid?.trim() && command.unplaced !== true);
+    return {
+      spatial: attenuation && placed ? spatialPlayOptions(attenuation) : null,
+      gain: this.playbackOf(audio, command.volume).gain, attenuation: 1, loop: command.loop === true || audio.loop === true,
+    };
+  }
+
+  private playbackOf(audio: AudioPayload, volume: number): ReturnType<typeof resolveAudioPlayback> {
+    return resolveAudioPlayback({
+      audio,
+      playCallVolume: volume,
+      mixer: this.library.mixerGuid ? (this.library.mixers.get(this.library.mixerGuid) ?? null) : null,
+      channels: this.library.channels,
+      sessionChannelVolumes: this.sessionChannelVolumes,
+      sessionGlobalVolume: this.sessionGlobalVolume,
+    });
   }
 
   setShowAudioDebug(enabled: boolean): void {
@@ -718,13 +788,10 @@ export class AudioService {
     this.unlocking = this.backend.unlockAsync().then(async () => {
       if (this.disposed) return;
       this.unlocked = true;
-      const generation = this.generation;
       const pending = this.queue;
       this.queue = [];
       this.publishStats();
-      for (const command of pending) {
-        this.work = this.work.catch(() => undefined).then(() => this.dispatch(command, generation));
-      }
+      for (const command of pending) this.enqueue(command);
       await this.work;
     });
     try {
@@ -851,22 +918,17 @@ export class AudioService {
     return { ...audioStats };
   }
 
-  resetSession(): void {
-    this.generation++;
-    for (const controller of this.preparingVoices.values()) controller.abort(new Error("Audio session changed during loading."));
-    this.preparingVoices.clear();
-    this.pendingPlays.clear();
-    for (const voiceId of [...this.voices.keys()]) {
-      this.stopVoice(voiceId);
-    }
-    this.sessionChannelVolumes.clear();
-    this.sessionGlobalVolume = null;
-    this.queue = [];
+  /**
+   * Another Scene became active: the last one's reverb goes. The volumes scripts set last until the game ends. The game
+   * stopped each sound whose owner left with the Scene, playing, loading or waiting; the others play on.
+   */
+  startScene(): void {
     this.lastSnapshotAt = null;
     this.lastGain = null;
     this.lastDistance = null;
     this.wet = 0;
     this.backend.setReverbWet(0);
+    this.refreshVoiceGains();
     this.publishStats();
   }
 
@@ -996,7 +1058,7 @@ export class AudioService {
     }
     let ticket: StartTicket | void = undefined;
     try {
-      ticket = await this.play(command, generation);
+      if (!this.stoppedPlays.has(command)) ticket = await this.play(command, generation);
     } finally {
       if (!ticket) this.settlePlay(command, generation);
     }
@@ -1012,8 +1074,8 @@ export class AudioService {
   private settlePlay(command: PlaySoundCommand, generation: number): void {
     const voiceId = command.voiceId?.trim();
     if (!voiceId || !this.isCurrent(generation)) return;
-    const pending = (this.pendingPlays.get(voiceId) ?? 1) - 1;
-    if (pending > 0) {
+    const pending = this.pendingPlays.get(voiceId)?.filter((waiting) => waiting !== command) ?? [];
+    if (pending.length > 0) {
       this.pendingPlays.set(voiceId, pending);
       return;
     }
@@ -1095,17 +1157,7 @@ export class AudioService {
     const audio =
       this.library.audio.get(assetGuid) ?? createDefaultAudioPayload();
     const payload = normalizeAudioPayload(audio);
-    const mixer = this.library.mixerGuid
-      ? (this.library.mixers.get(this.library.mixerGuid) ?? null)
-      : null;
-    const resolved = resolveAudioPlayback({
-      audio: payload,
-      playCallVolume: command.volume,
-      mixer,
-      channels: this.library.channels,
-      sessionChannelVolumes: this.sessionChannelVolumes,
-      sessionGlobalVolume: this.sessionGlobalVolume,
-    });
+    const resolved = this.playbackOf(payload, command.volume);
     // The runtime's seeded draws make the choice reproducible.
     const clip = pickWeightedAudioClip(payload.clips, drawOr(command.clipRoll, this.random));
     const assetPitch = resolveAudioPitch(payload, drawOr(command.pitchRoll, this.random));
@@ -1281,7 +1333,7 @@ export class AudioService {
 
   /**
    * Starts a streamed voice without waiting for it. Its start is bounded by `AUDIO_VOICE_START_TIMEOUT_MS`, after
-   * which it fails like a play that threw; `stopVoice` (a stop, a replay, the voice cap, `resetSession`) cancels it.
+   * which it fails like a play that threw; `stopVoice` (a stop, a replay, the voice cap) cancels it.
    */
   private startOffChain(voice: LiveVoice, request: AudioPlayRequest, generation: number): StartTicket {
     let settle!: () => void;

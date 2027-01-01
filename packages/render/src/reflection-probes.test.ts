@@ -9,15 +9,18 @@ import { type Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vec
 import { Scene } from "@babylonjs/core/scene";
 import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { REFLECTION_PROBE_CLASS_ID, createActor, createDefaultScene, reflectionProbeBindings } from "@haptic/core";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { availableManagedRenderBytes, beginManagedRenderAllocation, managedRenderReservations } from "./managed-render-resources";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment } from "./environment-prefilter";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { DisplayConversion } from "./display-conversion";
+import { sceneInstancePool } from "./instance-pool";
 import { REFLECTION_PROBE_RECAPTURE_DELAY_MS, sceneReflectionProbes } from "./reflection-probes";
 import { meshEnvironmentRevision } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
@@ -143,6 +146,93 @@ it("recompiles meshes for a probe's cube when the first probe publishes and for 
   expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(true);
   probes.remove("actor");
   expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(false);
+});
+
+it("lights each shape of a batch by the probe around its own centre, where it stands, joins and moves", async () => {
+  const { scene, cube, material, root, probes, frame, publish } = fixture();
+  scene.environmentTexture = cube("sky");
+  const pool = sceneInstancePool(scene);
+  const box = (name: string, x: number) => {
+    const member = pool.join({ geometry: { key: "primitive:box", build: (host, source) => MeshBuilder.CreateBox(source, { size: 100 }, host) },
+      material, receiveShadows: true, renderingGroupId: 0 }, name);
+    member.position.x = x;
+    member.computeWorldMatrix(true);
+    return member;
+  };
+  /** Whether the batch that draws `member` reflects a probe's cube, the only one with a box. */
+  const inRoom = async (member: ReturnType<typeof box>) =>
+    (await readyDefines(scene, material, member.sourceMesh)).USE_LOCAL_REFLECTIONMAP_CUBIC;
+  // A room 50 m from the world's origin, where a batch's own mesh stands.
+  root.position.x = 5_000;
+  const wall = box("wall", 5_100), crate = box("crate", 0);
+  await publish([800, 400, 800]);
+  frame();
+  expect([await inRoom(wall), await inRoom(crate)]).toEqual([true, false]);
+  const lamp = box("lamp", 4_900);
+  frame();
+  expect(lamp.sourceMesh).toBe(wall.sourceMesh);
+  crate.position.x = 5_050;
+  crate.computeWorldMatrix(true);
+  wall.position.x = 0;
+  wall.computeWorldMatrix(true);
+  frame();
+  expect([await inRoom(crate), await inRoom(wall)]).toEqual([true, false]);
+  expect(crate.sourceMesh).toBe(lamp.sourceMesh);
+  probes.remove("actor");
+  frame();
+  expect(crate.sourceMesh).toBe(wall.sourceMesh);
+  expect(await inRoom(crate)).toBe(false);
+});
+
+it("finds a batch's cube, and keeps a moving shape in its group, without allocating", async () => {
+  const { scene, material, root, probes, frame } = fixture();
+  const pool = sceneInstancePool(scene);
+  const box = (name: string, x: number) => {
+    const member = pool.join({ geometry: { key: "primitive:box", build: (host, source) => MeshBuilder.CreateBox(source, { size: 100 }, host) },
+      material, receiveShadows: true, renderingGroupId: 0 }, name);
+    member.position.x = x;
+    member.computeWorldMatrix(true);
+    return member;
+  };
+  const still = box("still", 5_000), moving = box("moving", 5_100);
+  root.position.x = 5_000;
+  probes.upsert("actor", root, reflectionProbeBindings(["near", "far"].map((id) =>
+    ({ id, classId: REFLECTION_PROBE_CLASS_ID, properties: { size: id === "near" ? [800, 400, 800] : [4_000, 4_000, 4_000], resolution: 64 } }))));
+  // One capture a frame.
+  await vi.waitFor(() => {
+    frame();
+    expect(probes.diagnostics().map((probe) => probe.published)).toEqual([true, true]);
+  });
+  frame();
+  const { resolve, groupMember } = probes as unknown as Record<"resolve" | "groupMember", (mesh: AbstractMesh) => unknown>;
+  expect(resolve.call(probes, still.sourceMesh)).toBeInstanceOf(CubeTexture);
+  // Once per batch and draw, and once per moved shape and frame.
+  expect(allocatedBytesPerCall(() => { resolve.call(probes, still.sourceMesh); })).toBeLessThan(8);
+  expect(allocatedBytesPerCall(() => { groupMember.call(probes, moving); })).toBeLessThan(8);
+  expect(moving.sourceMesh).toBe(still.sourceMesh);
+});
+
+it("lights nothing by a probe while its actor is hidden, and by the same cube once it shows", async () => {
+  const { scene, cube, material, inside, probes, frame, publish } = fixture();
+  scene.environmentTexture = cube("sky");
+  await publish([800, 400, 800]);
+  const captures = vi.mocked(drawOutsideSceneView).mock.calls.length;
+  probes.setVisible("actor", false);
+  expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(false);
+  probes.setVisible("actor", true);
+  frame();
+  expect((await readyDefines(scene, material, inside)).USE_LOCAL_REFLECTIONMAP_CUBIC).toBe(true);
+  expect(vi.mocked(drawOutsideSceneView).mock.calls.length).toBe(captures);
+});
+
+it("gives the scene's environment back once the last mesh a probe recorded is gone", async () => {
+  const { inside, probes, frame, publish } = fixture();
+  await publish([800, 400, 800]);
+  inside.dispose();
+  // Any edit asks for a new capture whatever the set.
+  probes.markDirty(true);
+  frame();
+  expect(probes.diagnostics()[0]?.published).toBe(false);
 });
 
 /**

@@ -258,6 +258,20 @@ describe("Inspector custom event details", () => {
     expect(screen.queryByTestId("inspector-member-inputs")).toBeNull();
   });
 
+  it("gives an event placed without a member one under its stored name with its first output", async () => {
+    // Shown as Zone 2D: its Calls run the text the node holds.
+    docState.content = { nodes: [{
+      id: "evt-1", type: "flow.event.custom", position: { x: 80, y: 80 }, data: { title: "Event Zone 2D", name: "Zone 2 D", pins: [], __nodeType: "flow.event.custom" },
+    }], edges: [], members: [] };
+    renderEventInspector();
+    fireEvent.click(screen.getByTestId("event-out-add"));
+    fireEvent.click(await screen.findByTestId("search-item-float"));
+    const next = applyGraphChange.mock.calls[0]![1];
+    const pins = [expect.objectContaining({ name: "NewOutput", typeId: "float" })];
+    expect(next.members).toEqual([{ id: "evt-1", kind: "event", name: "Zone 2 D", pins }]);
+    expect(next.nodes[0]!.data).toMatchObject({ name: "Zone 2 D", title: "Event Zone 2D", pins });
+  });
+
   it("commits Outputs onto the event member and matching Call nodes", async () => {
     renderEventInspector();
     fireEvent.click(screen.getByTestId("event-out-add"));

@@ -36,7 +36,7 @@ In **Foliage Settings**:
 | Setting | Description |
 | --- | --- |
 | Radius | Brush size, in centimetres. Default 400. |
-| Density | Instances per square metre. Default 0.25. |
+| Density | How many of the group's instances the painted ground holds per square metre, counting those already there: painting over it again fills only what is missing. **Minimum Spacing** can keep it lower. Default 1. |
 | Minimum Spacing | Smallest gap between instances, in centimetres. Default 50. |
 | Maximum Slope | Steepest surface that receives foliage, in degrees. Default 60. |
 | Align to Surface | Tilts each instance to the surface. Default on. |
@@ -46,9 +46,10 @@ In **Foliage Settings**:
 
 - World scenes only.
 - A Foliage component holds up to 20,000 instances. Paint more strokes for more.
-- In Play, foliage fades out and stops drawing past **Cull Distance**, and stops casting shadows past **Shadow Distance**. The project's **LOD Distance Scale** multiplies all three distances. Distances count from the area of foliage nearest the camera, so nearby instances share one decision.
+- Foliage has no collision: characters and physics bodies pass through it. For a tree that stops them, place a [Mesh](mesh.md).
+- In Play, foliage fades out and stops drawing past **Cull Distance**, and stops casting shadows past **Shadow Distance**. This device's **LOD Distance Scale** (**Engine Settings > Scalability**) multiplies all three distances. Distances count from the area of foliage nearest the camera, so nearby instances share one decision.
 - The editor viewport always shows all foliage, however far the camera, so you can select and erase every stroke.
-- Foliage switches to the Model's simpler levels as it gets smaller on screen when the project's **Auto LOD** and the Model's own are on, whatever its **Cull Distance**. Nearby instances switch together, when the largest of them is small enough ([Automatic LOD](../graphics/models.md#automatic-lod)).
+- Foliage switches to the Model's simpler levels as it gets smaller on screen when this device's **Auto LOD** and the Model's own are on, whatever its **Cull Distance**. Nearby instances switch together, when the largest of them is small enough ([Automatic LOD](../graphics/models.md#automatic-lod)).
 - Mirrors, Reflection Probes and Render Targets show the foliage the main camera shows, even when they look elsewhere.
 - Foliage lands on any visible surface the brush can hit, such as a [Landscape](landscape.md) or a [Mesh](mesh.md). The brush passes through what only the editor shows, such as icons and the boxes of Fog Volumes, Decals, Reflection Probes and Water Removal Volumes.
 

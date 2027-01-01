@@ -14,51 +14,72 @@ import {
   emitBody,
   emitEpoch,
   emitJump,
+  emitLeaving,
+  emitReturnValue,
+  jumpBlock,
+  leaveBlock,
   loopCheck,
   ownRegion,
+  probeLookups,
   traceProbe,
   emitComment,
   type CodegenState,
   type ExecInput,
   type ExecPath,
   type ForkFrame,
-  type JumpBlock,
 } from "./compile-codegen-state";
-import { execInput, execMerges } from "./compile-exec-merges";
+import { startChain } from "./compile-exec-chains";
+import { execInput, execMerges, waitsAlong } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
-import { emitExecProbes, emitStatementNode } from "./compile-statements";
+import { emitEntryOutputProbe, emitExecProbes, emitStatementNode } from "./compile-statements";
 import {
   emitFlowSwitch,
   emitStructuredFlow,
   emitSwitchCases,
 } from "./compile-structured-flow";
 import { emitInputEventEntry } from "./compile-input-events";
+import { ENTERED_INPUT_KEY, FUNCTION_INPUT_NODE_TYPE } from "./variable-references";
 
 /**
- * Several successor chains share one function scope, so each gets its own
- * block: a node reached on two of them must not declare a local twice.
+ * Runs the chains of `edges` in order, each up to its first wait: one that waits goes on by itself while the next starts
+ * (`startChain`), but the last needs no chain of its own while none does and none left. Several share one function scope,
+ * so each gets its own block: a node reached on two of them must not declare a local twice. One that leaves for the code
+ * around the node, by a Break or a wire back, does so once the ones after it have run up to their first wait
+ * (`ForkFrame.output`). That these run is as in Unreal, which follows a wire back first though.
  */
-function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
-  const scoped = edges.length > 1;
-  for (const edge of edges) {
-    const emit = () => emitExecChain(s, edge.targetNodeId, new Map(visited), edge.targetPinId, traceEdgeIds(edge));
-    if (scoped) emitBody(s, "  {");
-    if (edge === edges.at(-1)) emit();
-    else ownRegion(s, emit);
-    if (scoped) emitBody(s, "  }");
+export function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
+  const outputs = edges.map((edge) => ({
+    waits: () => waitsAlong(s, edge, visited),
+    emit: () => emitExecChain(s, edge.targetNodeId, new Map(visited), edge.targetPinId, traceEdgeIds(edge)),
+  }));
+  if (outputs.length > 1) emitInOrder(s, outputs);
+  else outputs[0]?.emit();
+}
+
+/** `emitAlong` for several outputs, each by what emits its chain and whether that waits. */
+function emitInOrder(s: CodegenState, outputs: ReadonlyArray<{ waits(): boolean; emit(): void }>): void {
+  s.hasOutputsInOrder = true;
+  let started = false;
+  const declared = emitBody(s, ""), jumps: ForkFrame["jumps"] = new Map();
+  let how = "";
+  for (const entry of outputs) {
+    // The last needs a chain of its own only where something else goes on: an earlier chain, or one that left.
+    const last = entry === outputs.at(-1), waits: boolean = (!last || started || jumps.size > 0) && entry.waits();
+    const block = jumpBlock(s, "out", waits ? "" : "  {");
+    // After one that leaves, the last has code after it too.
+    const goesOn = !last || jumps.size > 0;
+    const output = { how, declared, block };
+    if (goesOn) s.forks.push({ jumps, returns: false, output });
+    if (waits) startChain(s, entry.emit);
+    else if (goesOn) ownRegion(s, entry.emit);
+    else entry.emit();
+    if (goesOn) s.forks.pop();
+    how = output.how;
+    started ||= waits;
+    emitBody(s, waits && !block.used ? "" : "  }");
   }
-}
-
-function jumpBlock(s: CodegenState, name: string): JumpBlock {
-  return { label: `__${name}_${s.nextLabel++}`, opening: emitBody(s, ""), used: false };
-}
-
-/** Leaves `block`, which opens it when this is its first jump. */
-function leaveBlock(s: CodegenState, block: JumpBlock) {
-  block.used = true;
-  block.opening.text = `  ${block.label}: {`;
-  emitBody(s, `  break ${block.label};`);
+  emitLeaving(s, how, { jumps, returns: false }, undefined);
 }
 
 /**
@@ -104,12 +125,15 @@ export function emitExecChain(
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
+    const lookups = visited.size === 0 ? [] : probeLookups(s).map(({ name, value }) => `${name} = ${value};`);
+    if (lookups.length > 0) emitBody(s, `  ${lookups.join(" ")}`).relookup = true;
     // Taking a wire is reported before the node's loop wrapper opens (once per
     // arrival) and also before a back edge's `continue`, never on loop re-entry.
     if (s.traceExecution && currentVia !== undefined) {
       for (const edgeId of currentVia) emitBody(s, traceProbe(`__dbg.edge(${JSON.stringify(edgeId)})`));
     }
-    const { key } = execInput(node, currentEntryPin);
+    const input = execInput(node, currentEntryPin);
+    const { key } = input;
     const anchor = {
       column: 1,
       assetGuid: s.options.assetGuid,
@@ -121,7 +145,7 @@ export function emitExecChain(
       previous.repeats = true;
       previous.opening.text = `  ${previous.label}: while (true) {`;
       if (s.instrumentLoops) emitBody(s, `  ${loopCheck(s, anchor.nodeId)}`, anchor);
-      emitJump(s, "continue", previous.label, previous.fork, anchor);
+      emitJump(s, { keyword: "continue", label: previous.label, fork: previous.fork, chains: previous.chains, to: previous }, anchor);
       break;
     }
     const merge = s.region.merges.find((block) => block.key === key);
@@ -136,6 +160,8 @@ export function emitExecChain(
       opening: emitBody(s, "", anchor),
       repeats: false,
       fork: s.forks.length,
+      input,
+      chains: s.chains!,
     };
     visited.set(key, scope);
     closings.push(() => {
@@ -168,7 +194,10 @@ export function emitExecChain(
       break;
     }
     // Event entries that gate their chain on live input report inside the gate.
-    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) emitExecProbes(s, node.id);
+    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) {
+      emitExecProbes(s, node.id);
+      emitEntryOutputProbe(s, node);
+    }
     emitEpoch(s);
 
     if (node.typeId === "flow.branch") {
@@ -297,20 +326,41 @@ export function emitExecChain(
       break;
     }
 
+    const starts = node.typeId === FUNCTION_INPUT_NODE_TYPE ? node.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out") : [];
+    if (starts.length > 1) {
+      // A function with several execution inputs starts at the one its Call was entered by.
+      ensurePure(s, node);
+      const [first, ...others] = starts;
+      emitSwitchCases(s, node, `ctx.args.${ENTERED_INPUT_KEY}`, others.map((pin) => ({ pinId: pin.id, literal: JSON.stringify(pin.name) })),
+        execSuccessorEdges(s.index, node.id, first!.id), visited, emitAlong);
+      break;
+    }
+
     let continuation: string | undefined;
     let runs: string | undefined;
-    const flow: { branch?: { expression: string; truePin: string; falsePin: string }; ranOutputs?: boolean } = {};
+    const flow: { branch?: { expression: string; truePin: string; falsePin: string }; ranOutputs?: boolean; select?: Parameters<NodeOutputs["select"]> } = {};
     if (isPureNode(def, node)) {
       ensurePure(s, node);
     } else {
       runs = emitStatementNode(s, node, def, {
         continuation: (expression) => { continuation = expression; },
         branch: (expression, truePin, falsePin) => { flow.branch = { expression, truePin, falsePin }; },
-        outputs: nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
+        outputs: {
+          ...nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
+          select: (...choice) => { flow.select = choice; },
+          enteredBy: input.pinId,
+        },
       }).condition;
     }
     // The node ran its outputs itself.
     if (flow.ranOutputs) break;
+
+    if (flow.select) {
+      const [expression, outputs, otherwise] = flow.select;
+      if (execSuccessorEdges(s.index, node.id).length === 0) break;
+      emitSwitchCases(s, node, runs ? `${runs} ? ${expression} : undefined` : expression, outputs, execSuccessorEdges(s.index, node.id, otherwise), visited, emitAlong);
+      break;
+    }
 
     if (flow.branch) {
       const branch = flow.branch;
@@ -348,8 +398,8 @@ export function emitExecChain(
   for (const close of closings.reverse()) close();
 }
 
-/** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`) and ends a function (`returnValue`). */
-function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): NodeOutputs {
+/** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`, `waitBeside`) and ends a function (`returnValue`). */
+function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): Omit<NodeOutputs, "select" | "enteredBy"> {
   const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
   const frames = new Map<string, ForkFrame>();
   // Between the node's statements, as it reaches the output (a latent node's later ones).
@@ -359,19 +409,26 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
     ownRegion(s, () => emitAlong(s, execSuccessorEdges(s.index, node.id, pinId), visited));
     emitBody(s, "  }", anchor);
   };
-  const returnValue = (expression: string) => {
-    const frame = s.forks.at(-1);
-    if (frame) frame.returns = true;
-    emitBody(s, frame ? `  return { value: ${expression} };` : `  return ${expression};`, anchor);
-  };
   return {
     run,
-    returnValue,
+    returnValue: (expression) => emitReturnValue(s, expression, anchor),
+    waitBeside(expression, waited, now) {
+      ran();
+      const after = execSuccessorEdges(s.index, node.id, now);
+      emitInOrder(s, [
+        { waits: () => true, emit: () => {
+          emitBody(s, `  if (${expression}) {`, anchor);
+          emitAlong(s, execSuccessorEdges(s.index, node.id, waited), visited);
+          emitBody(s, "  }", anchor);
+        } },
+        { waits: () => after.some((edge) => waitsAlong(s, edge, visited)), emit: () => emitAlong(s, after, visited) },
+      ]);
+    },
     fork(expression, pinId) {
       // Of its block alone: a chain that runs at the same time can reach this node too, and waits for its own.
       const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
       const frame: ForkFrame = { jumps: new Map(), returns: false };
-      emitBody(s, `  const ${name} = __latent((function* () {`, anchor);
+      emitBody(s, `  const ${name} = __latent(ctx, (function* () {`, anchor);
       s.forks.push(frame);
       run(expression, pinId);
       s.forks.pop();
@@ -388,15 +445,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
       // How the chain left, when it did not just end: a jump by name, or a function's outputs.
       const left = `${name}_left`;
       emitBody(s, `  const ${left} = yield ${name};`, anchor);
-      for (const [jump, { keyword, label, fork }] of frame.jumps) {
-        emitBody(s, `  if (${left} === ${JSON.stringify(jump)}) {`, anchor);
-        emitJump(s, keyword, label, fork, anchor);
-        emitBody(s, "  }", anchor);
-      }
-      if (!frame.returns) return;
-      emitBody(s, `  if (typeof ${left} === "object") {`, anchor);
-      returnValue(`${left}.value`);
-      emitBody(s, "  }", anchor);
+      emitLeaving(s, left, frame, anchor);
     },
   };
 }

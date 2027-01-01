@@ -112,8 +112,8 @@ describe("Expose on Spawn inputs", () => {
       { path: "assets/Spawner.class.hasset", content: graph, parentClassId: "Actor" },
       { path: "assets/Hero.class.hasset", content: classGraphs().Hero!, parentClassId: "Actor" },
     ]);
-    expect(script!.source).toContain('ctx.beginDeferredSpawnActorAsync("Hero", ');
-    expect(script!.source).toMatch(/beginDeferredSpawnActorAsync\("Hero", [^;]*\{ Label: "Gold" \}\)/);
+    expect(script!.source).toContain('ctx.$beginDeferredSpawnActorAsync("Hero", ');
+    expect(script!.source).toMatch(/beginDeferredSpawnActorAsync\("Hero", [^;]*\{ \$Label: "Gold" \}\)/);
   });
 
   it("validates a wire into an exposed input against the variable's type", () => {
@@ -144,8 +144,8 @@ describe("Expose on Spawn codegen", () => {
       edges: [wire("w1", "level", "value", "spawn", "var-rank")],
       members: [variable("var-level", "Level", "int", 0)],
     });
-    const call = source.match(/yield ctx\.spawnActorAsync\("Champion", [^\n]*\)\)/)?.[0] ?? "";
-    expect(call).toMatch(/\{ Label: "Gold", Rank: [^}]+\}\)\)$/);
+    const call = source.match(/yield ctx\.\$spawnActorAsync\("Champion", [^\n]*\)\)/)?.[0] ?? "";
+    expect(call).toMatch(/\{ \$Label: "Gold", \$Rank: [^}]+\}\)\)$/);
     // Tags keeps the Class default: nothing is passed for it.
     expect(call).not.toContain("Tags");
   });
@@ -234,7 +234,7 @@ describe("Create Object Expose on Spawn inputs", () => {
       { path: "assets/Memo.class.hasset", content: objectGraphs().Memo!, parentClassId: "Note" },
     ])[0]!.source;
     expect(compile({ "default:class": "Memo", "default:var-label": "Gold", "default:var-texture": "texture-guid" }))
-      .toMatch(/ctx\.createObject\("Memo", \{ Label: "Gold", Texture: "texture-guid" \}\);/);
+      .toMatch(/ctx\.\$createObject\("Memo", \{ \$Label: "Gold", \$Texture: "texture-guid" \}\);/);
     expect(compile({ "default:class": "Note" })).toMatch(/ctx\.createObject\("Note"\);/);
   });
 });

@@ -5,6 +5,7 @@ import {
   tilemapLayerPhysicsShapes,
   tilemapLightOutlines,
   TilemapOutlineCache,
+  tilemapPhysicsInsides,
   tilemapPhysicsShapes,
 } from "./tilemap-chains";
 import { emptyChunkTiles, normalizeTilemapPayload, setTiles } from "./tilemap-payload";
@@ -363,6 +364,29 @@ describe("TilemapOutlineCache", () => {
       expect(before[0]!.filter((shape) => (shapes as unknown[]).includes(shape)).length).toBeGreaterThan(0);
       expect(before[1]!.filter((shape) => (outlines as unknown[]).includes(shape)).length).toBeGreaterThan(0);
     }
+  });
+
+  it("fills the whole solid tiles of each chunk once, and keeps what no write changed", () => {
+    const tilesets = new Map([["t", fullTileset()]]), cache = new TilemapOutlineCache<Collision2DGeometry>();
+    const cells = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 1], [1, 2], [9, 5]];
+    // Beside them a chain tile, a Light Only one and an empty one, which fill nothing.
+    let map = setTiles(normalizeTilemapPayload({ width: 16, height: 16, chunkSize: 4, tilesets: [{ guid: "t", firstGid: 1, tileCount: 6 }],
+      layers: [{ id: "ground", chunks: [] }, { id: "decor", collision: false, chunks: [] }] }), "ground",
+    [...cells.map(([x, y]) => ({ x: x!, y: y!, id: 1 })), { x: 0, y: 3, id: 3 }, { x: 3, y: 3, id: 5 }, { x: 12, y: 12, id: 2 }]);
+    map = setTiles(map, "decor", [{ x: 7, y: 7, id: 1 }]);
+    const build = () => tilemapPhysicsInsides(map, tilesets, 10, 20, cache);
+    const before = build();
+    expect(before.map(({ layerId, inside: { cx, cy } }) => [layerId, cx, cy])).toEqual([["ground", 0, 0], ["ground", 1, 0], ["ground", 2, 1]]);
+    /** How many rectangles hold the middle of each cell. */
+    const filled = new Map<string, number>();
+    for (const { inside: { rects } } of before) for (let at = 0; at < rects.length; at += 4)
+      for (let x = rects[at]! / 10; x < rects[at + 2]! / 10; x++) for (let y = rects[at + 1]! / 20; y < rects[at + 3]! / 20; y++)
+        filled.set(`${x},${y}`, (filled.get(`${x},${y}`) ?? 0) + 1);
+    expect(Object.fromEntries(filled)).toEqual(Object.fromEntries(cells.map(([x, y]) => [`${x},${y}`, 1])));
+    map = setTiles(map, "ground", [{ x: 5, y: 0, id: 1 }]);
+    const after = build();
+    expect(after.map(({ inside }) => before.findIndex((entry) => entry.inside === inside))).toEqual([0, -1, 2]);
+    expect([...after[1]!.inside.rects]).toEqual([40, 0, 60, 20]);
   });
 
   it("starts over when a tile's Tileset, the tile size or the pivot differs", () => {

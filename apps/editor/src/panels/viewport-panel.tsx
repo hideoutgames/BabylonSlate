@@ -6,7 +6,7 @@ import { useSceneTools } from "../context/scene-tools-context";
 import { attachSceneBrushInput, type SceneBrushState } from "@haptic/render";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ContextMenuOverlay, useContextMenu } from "@haptic/editor-kit";
+import { ContextMenuOverlay, useContextMenu, useEditorReadOnly } from "@haptic/editor-kit";
 import { FocusIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import {
@@ -99,6 +99,7 @@ function viewportSceneMode(mode: SceneMode | undefined): "design" | "landscape" 
 
 export function ViewportPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const dropViewportId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -111,7 +112,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const sceneRef = useRef<SerializedScene | null>(null);
   const dragStartSceneRef = useRef<SerializedScene | null>(null);
   const { documentId } = useDocumentWorkspace();
-  const { applySceneChange } = useDocumentActions();
+  const { applySceneChange, getOpenDocuments } = useDocumentActions();
   const { projectDocument } = useProjectState();
   const { assetRegistry, registryEpoch } = useRegistryState();
   const activeDocumentId = useActiveDocumentId();
@@ -336,18 +337,20 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
   const group = scene?.settings.foliageGroups?.find((entry) => entry.id === sceneTools.groupId);
   brushStateRef.current = {
     ...sceneTools, scene, mode: sceneMode,
-    enabled: activeDocumentId === documentId && sceneReady && !sceneLoad.open && !playing && !preparing,
+    enabled: !readOnly && activeDocumentId === documentId && sceneReady && !sceneLoad.open && !playing && !preparing,
     group: group ? { ...group, models: group.models.filter((model) => assetRegistry?.getByGuid?.(model.modelGuid)?.header.type === "Model") } : undefined,
   };
   useEffect(() => {
     const handle = engineRef.current; const canvas = canvasRef.current;
     if (!handle || !canvas || sceneMode === "design" || activeDocumentId !== documentId || playing || preparing) return;
+    // The document itself, which holds an edit before this panel renders with it.
+    const currentScene = () => (getOpenDocuments().find((open) => open.id === documentId)?.content ?? null) as SerializedScene | null;
     return attachSceneBrushInput(handle, canvas, {
-      getState: () => brushStateRef.current!,
-      commit: (next, before) => brushStateRef.current?.scene === before ? applySceneChange(documentId, next) : Promise.resolve(false),
+      getState: () => ({ ...brushStateRef.current!, scene: currentScene() }),
+      commit: (next, before) => currentScene() === before ? applySceneChange(documentId, next) : Promise.resolve(false),
       onError: (error) => engineCommandBus.dispatch({ type: "log", message: `Scene brush could not apply: ${String(error)}` }),
     });
-  }, [engineEpoch, sceneMode, sceneTools.landscapeTool, sceneTools.foliageTool, documentId, activeDocumentId, playing, preparing, applySceneChange]);
+  }, [engineEpoch, sceneMode, sceneTools.landscapeTool, sceneTools.foliageTool, documentId, activeDocumentId, playing, preparing, applySceneChange, getOpenDocuments]);
   // Each render tests every actor against the selection: a set, not a scan of the id list per actor.
   const selectedActorIdSet = useMemo(() => new Set(selectedActorIds), [selectedActorIds]);
   const audioLibrary = useEditorAudioDebug(Boolean(scene?.actors.some((actor) =>
@@ -462,7 +465,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
     });
   }, [applySceneChange, documentId]);
 
-  const dropDisabled = !sceneReady || dropReady?.scene !== scene ||
+  const dropDisabled = readOnly || !sceneReady || dropReady?.scene !== scene ||
     dropReady?.handle !== engineRef.current || playing || preparing || !scene?.actors.some(
     (actor) => !actor.locked && selectedActorIdSet.has(actor.id),
   );
@@ -745,7 +748,7 @@ export function ViewportPanel(_props: IDockviewPanelProps) {
             onChange={(next) => sessionState.saveLayerPreviewSize(documentId, next)}
           />
         ) : undefined}
-        brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: !sceneReady || playing || preparing } : null}
+        brush={sceneMode === "landscape" || sceneMode === "foliage" ? { mode: sceneMode, scene, disabled: readOnly || !sceneReady || playing || preparing } : null}
         fps={<ViewportFpsCounter scheduler={() => engineRef.current?.scheduler} />}
       />
       <canvas

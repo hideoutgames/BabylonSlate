@@ -367,7 +367,7 @@ const summaries = new WeakMap<object, FoliageSummary>();
  * Foliage component's properties (and the batches inside) rather than mutate
  * them in place; an in-place edit would keep the old summary and the visual
  * would not rebuild. The existing hosts do: the scene property command spreads
- * (`withProperty`), `appendFoliageInstance` and the erase brush return new
+ * (`withProperty`), `appendFoliageInstances` and the erase brush return new
  * objects, and overlay layout copies every component's properties.
  */
 function foliageSummary(properties: unknown): FoliageSummary {

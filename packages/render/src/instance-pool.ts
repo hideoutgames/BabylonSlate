@@ -6,6 +6,10 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Node } from "@babylonjs/core/node";
+import type { Observer } from "@babylonjs/core/Misc/observable";
+import type { DrawWrapper } from "@babylonjs/core/Materials/drawWrapper";
+import type { MaterialDefines } from "@babylonjs/core/Materials/materialDefines";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Scene } from "@babylonjs/core/scene";
 import { hasStockOrPlannedVertexStage } from "./shadow-material-policy";
 import { hasPerMeshBindings } from "./unlit-material-blocks";
@@ -16,6 +20,7 @@ import { hasDrawn } from "./reveal-pending";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { handOverNode } from "./node-handover";
+import { ObjectMarks } from "./object-table";
 
 /**
  * Automatic instancing: a per-Scene pool of hidden source meshes whose regular instances draw actors that share a
@@ -59,6 +64,8 @@ export interface InstanceGroupKey {
    * carries: one batch draws at one place in the order, so members sorted apart draw in groups of their own.
    */
   readonly sortKey?: string;
+  /** The Reflection Probe the members reflect (`ReflectionProbes`): a batch binds one environment cube, its source's. */
+  readonly probe?: string;
 }
 
 /** Why a mesh draws unpooled (v1). */
@@ -156,7 +163,7 @@ function materialId(material: Material | null): number {
 }
 
 function groupId(key: InstanceGroupKey): string {
-  return `${key.geometry.key}|${materialId(key.material)}|${key.receiveShadows ? 1 : 0}|${key.castShadows === false ? 0 : 1}|${key.renderingGroupId}|${key.sortKey ?? ""}|${key.mirrored ? 1 : 0}`;
+  return `${key.geometry.key}|${materialId(key.material)}|${key.receiveShadows ? 1 : 0}|${key.castShadows === false ? 0 : 1}|${key.renderingGroupId}|${key.sortKey ?? ""}|${key.mirrored ? 1 : 0}|${key.probe ?? ""}`;
 }
 
 const sources = new WeakMap<Mesh, InstanceGroupKey>();
@@ -173,13 +180,22 @@ function adoptInstancedBuffers(member: InstancedMesh, source: Mesh): void {
   member.instancedBuffers = buffers as InstancedMesh["instancedBuffers"];
 }
 
+/**
+ * The Reflection Probe a group's members reflect, for the mesh that draws them: the group's source or a level of detail
+ * drawn for it. Null: none; undefined: `mesh` draws no group.
+ */
+export function groupReflectionProbe(mesh: AbstractMesh): string | null | undefined {
+  const key = sources.get((mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh as Mesh);
+  return key && (key.probe ?? null);
+}
+
 /** Whether `mesh` is a pool group's hidden source. */
-export function isInstancePoolSource(mesh: Mesh): boolean {
-  return sources.has(mesh);
+export function isInstancePoolSource(mesh: AbstractMesh): boolean {
+  return sources.has(mesh as Mesh);
 }
 
 /** Meshes outside the pool that cast no shadows (`setMeshShadowFlags`). */
-const nonCasters = new WeakSet<AbstractMesh>();
+const nonCasters = new ObjectMarks<AbstractMesh>();
 
 /**
  * Whether the geometry pass marks `mesh`'s pixels as a shadow caster's, which Screen-Space Shadows march over: a pool
@@ -200,6 +216,9 @@ export class SceneInstancePool {
   private readonly memberGroups = new WeakMap<InstancedMesh, InstanceGroup>();
   private rekeys = 0;
   private sourceCount = 0;
+  /** What passes draw with of another group's until their own Effect is linked (`drawWithVariantsOf`). */
+  private readonly lent: Array<{ wrapper: DrawWrapper; effect: Effect }> = [];
+  private returning: Observer<Scene> | null = null;
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -215,6 +234,7 @@ export class SceneInstancePool {
     group.members.add(member);
     member.onDisposeObservable.addOnce(() => this.left(member));
     key.geometry.joined?.(group.source);
+    this.onJoined?.(member);
     return member;
   }
 
@@ -228,7 +248,10 @@ export class SceneInstancePool {
     if (previous.key.geometry.key !== key.geometry.key) throw new Error(`"${member.name}" cannot change geometry in place`);
     const next = this.group(key);
     if (next === previous) return;
-    if (hasDrawn(member)) previous.drawn = true;
+    if (hasDrawn(member)) {
+      previous.drawn = true;
+      if (previous.key.material === key.material) this.drawWithVariantsOf(next.source, previous.source);
+    }
     previous.source.removeInstance(member);
     previous.members.delete(member);
     (member as unknown as { _sourceMesh: Mesh })._sourceMesh = next.source;
@@ -246,6 +269,54 @@ export class SceneInstancePool {
     this.emptied(previous);
     // Both groups' batches draw through their sources, whose variants the member's arrival and departure can change.
     markSceneReadinessDirty(this.scene, "instanceRekey", [member, next.source, ...(previous.source.isDisposed() ? [] : [previous.source])]);
+  }
+
+  /**
+   * Has `source` draw with the Effects `from` draws the same Material with until its own are linked, as Babylon keeps a
+   * changed Material's (`allowShaderHotSwapping`): members that drew go on drawing where the other group's variant, such
+   * as one with another Reflection Probe, has still to compile. Each pass keeps an Effect `source` has already.
+   */
+  private drawWithVariantsOf(source: Mesh, from: Mesh): void {
+    source.subMeshes?.forEach((part, index) => {
+      from.subMeshes?.[index]?._drawWrappers.forEach((drawn, pass) => {
+        // A shadow pass's defines are text: its Effect does not differ between the groups.
+        if (!drawn?.effect?.isReady() || typeof drawn.defines === "string") return;
+        const own = part._getDrawWrapper(pass, true)!;
+        if (own.effect?.isReady()) return;
+        // Held by both, as the group it came from can go meanwhile, until the new one replaces it (`returnLent`). Without
+        // defines the next probe asks for the new variant.
+        drawn.effect._refCount += 1;
+        own.setEffect(drawn.effect, null);
+        this.lent.push({ wrapper: own, effect: drawn.effect });
+      });
+    });
+    if (this.lent.length) this.returning ??= this.scene.onAfterRenderObservable.add(() => this.returnLent());
+  }
+
+  /**
+   * Lets go of each lent Effect once its pass has its own: another one, or the same program asked for again, whose
+   * defines are settled then. A wrapper disposed meanwhile has let go of it itself.
+   */
+  private returnLent(): void {
+    // In place: a pass that does not draw, such as a Mirror's out of view, stays for as long as that lasts.
+    let kept = 0;
+    for (let index = 0; index < this.lent.length; index++) {
+      const held = this.lent[index]!, { wrapper, effect } = held;
+      if (wrapper.effect === effect && (wrapper.defines as MaterialDefines | null)?.isDirty !== false) this.lent[kept++] = held;
+      else if (wrapper.effect) effect.dispose();
+    }
+    this.lent.length = kept;
+    if (kept) return;
+    this.scene.onAfterRenderObservable.remove(this.returning);
+    this.returning = null;
+  }
+
+  /** Told of each new member, before its caller places it (`ReflectionProbes`). */
+  onJoined?: (member: InstancedMesh) => void;
+
+  /** Calls `visit` on every member, which may move the one it is given to another group (it can then be visited again). */
+  forEachMember(visit: (member: InstancedMesh) => void): void {
+    for (const group of this.groups.values()) for (const member of group.members) visit(member);
   }
 
   /** `member`'s group key, or undefined for a mesh outside the pool. */

@@ -11,13 +11,13 @@ import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { codeHeaderForSave } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
 import { syncActorComponentsFromPrefab } from "../lib/prefab-instance-sync";
 import {
-  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, say, sayIn, type ClassDoc,
+  beginPlay, callFn, chain, compileDocs, fnGraph, fnMember, getVar, link, node, play, runLogs, say, sayIn, setVar, wire, type ClassDoc,
 } from "../testing/class-model-kit";
 
 const FLOAT = { kind: "float" } as const;
@@ -51,6 +51,26 @@ async function logs(docs: readonly ClassDoc[], actors: SerializedActor[]): Promi
     session.stop();
   }
 }
+
+describe("a Class without events of its own", () => {
+  const LOOT: GraphClassMember = { id: "var-loot", kind: "variable", name: "Loot", typeId: "string", defaultValue: "gold" };
+  const bare = (name: string, parent: string, members?: GraphClassMember[]): ClassDoc => ({ name, parent, graph: { nodes: [], edges: [], ...(members ? { members } : {}) } });
+
+  it("runs its parent's events, placed and spawned, and holds its own variables", async () => {
+    const begin = beginPlay("begin"), show = node("show", "debug.executeScript", { inputs: [], outputs: [], body: `
+      const loot = (object) => object ? object.classId + " " + object.getVariable("$Loot") : "none";
+      const placed = [...ctx.self.world.getActors()].filter((actor) => actor !== ctx.self).map(loot);
+      ctx.log("log", "Kit", [...placed, loot(ctx.spawnActor("Goblin", { x: 0, y: 0, z: 0 })), loot(ctx.createObject("Potion"))].join(", "));` });
+    const docs = [
+      base(), bare("Marker", "Base"), bare("Goblin", "Base", [LOOT]), bare("Item", "Object", [LOOT]), bare("Potion", "Item"),
+      { name: "Reader", parent: "Actor", graph: { nodes: [begin, show], edges: chain(begin, show) } },
+    ];
+    expect(await logs(docs, [
+      createActor("a0", "Marker", { classId: "Marker" }), createActor("a1", "Goblin", { classId: "Goblin", variables: { [LOOT.id]: "gems" } }),
+      createActor("a2", "Reader", { classId: "Reader" }),
+    ])).toEqual(["health=[100]", "health=[100]", "health=[100]", "Marker undefined, Goblin gems, Goblin gold, Potion gold"]);
+  });
+});
 
 describe("Class variable values by member id", () => {
   it("rename a parent variable: a value on a placed child actor survives", async () => {
@@ -129,6 +149,24 @@ describe("Class variable values by member id", () => {
     } });
     expect(await logs([holder], [placed, createActor("a1", "Gate", { classId: "Actor" }), createActor("a2", "Hero 2", { classId: "Holder" })]))
       .toEqual(['[[4,5],[["bow",3]],"Gate"]', "[[1],[],null]"]);
+  });
+
+  it.each([false, true])("Make Structure's unconnected Map input is the Map its field's default says (with a script in the graph: %s)", async (scripted) => {
+    const fields = [
+      { id: "f-bag", name: "Bag", typeId: "int", container: "map", keyTypeId: "string", defaultValue: [{ key: "a", value: 1 }] },
+      { id: "f-list", name: "List", typeId: "int", container: "array", defaultValue: [2, 3] },
+    ];
+    const structs = { rec: { guid: "rec", name: "Rec", fields } } as never, made: GraphClassMember = { id: "v-made", kind: "variable", name: "Made", typeId: "struct", typeClassId: "rec" };
+    const begin = beginPlay("b-begin"), make = node("make", "struct.make", { structGuid: "rec", fields }), set = setVar("set", made, "Holder"), script = scripted ? [say("s", "ran")] : [];
+    const holder: ClassDoc = { name: "Holder", parent: "Actor", graph: { members: [made], nodes: [begin, make, set, ...script], edges: [...chain(begin, set, ...script), wire("make", "out", "set", "value")] } };
+    const tick = node("tick", "flow.event.tick"), find = node("find", "actor.getOfClass", { "default:classId": "Holder" }), get = getVar("get", made, "Holder", { implicitSelf: false });
+    const show = node("show", "debug.executeScript", {
+      inputs: [{ name: "made", type: { kind: "structRef", guid: "rec" } }], outputs: [], body: 'ctx.log("log", "Kit", JSON.stringify([made.Bag instanceof Map && [...made.Bag], made.List]));',
+    });
+    const reader: ClassDoc = { name: "Reader", parent: "Actor", graph: {
+      members: [], nodes: [tick, find, get, show], edges: [...chain(tick, show), wire("find", "out", "get", "target"), wire("get", "value", "show", sayIn("made"))],
+    } };
+    expect((await runLogs([holder, reader], ["Holder", "Reader"], 1, { structs })).filter((line) => line !== "ran")).toEqual(['[[["a",1]],[2,3]]']);
   });
 
   it("a value for a variable that is gone is kept on save, shown with Remove Value, and ignored by the game", async () => {
@@ -286,7 +324,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "var-speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 600 },
       { id: "var-offset", kind: "variable", name: "Offset", typeId: "vec3", defaultValue: { x: 10, y: 20, z: 30 } },
     ] })), "var-offset"],
-    ["a Code class", async () => (await codeHeaderForSave({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
+    ["a Code class", async () => (await savedCodeHeader({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
   ] as const)("the rows of %s that is saved and closed start at its variables' defaults, and editing one axis keeps the others", async (_label, header, offsetId) => {
     const saved = classGraphFromHeaderPayload(JSON.parse(JSON.stringify(await header())) as Record<string, unknown>);
     const writes: Array<[string, unknown]> = [];
@@ -308,7 +346,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats", payload: { fields } } },
     ];
     const source = "export default class Base extends Actor {\n  mood: Mood = \"Angry\";\n  stats: Stats = { Speed: 9 };\n}\n";
-    const { meta } = await codeHeaderForSave({ source }, "Actor", assets, "Base");
+    const { meta } = await savedCodeHeader({ source }, "Actor", assets, "Base");
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       editors: { ...EDITORS, enumMembers: { mood: [mood, angry] },
@@ -329,7 +367,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-spawn", exposeOnSpawn: true },
     ] });
     // A Code field's text is a plain value, whatever its annotation.
-    const kit = (await codeHeaderForSave({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
+    const kit = (await savedCodeHeader({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
     const scene = { actors: [
       { id: "a", name: "A", classId: "Hero", properties: {}, components: [] },
       { id: "b", name: "B", classId: "Kit", properties: {}, components: [] },
@@ -377,5 +415,78 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       ["member.missing_variable", "Child holds a value for a variable Base no longer has, so the game ignores it. Remove the value in the Inspector."],
       ["member.value_type_mismatch", 'Child\'s Health value "lots" is not a Float any more, so the game uses the variable\'s default. Set the value again.'],
     ]);
+  });
+});
+
+describe("a Tag as text", () => {
+  const tagRegistry = { tags: [{ id: 1, path: "Enemy", parentId: 0 }, { id: 2, path: "Enemy.Boss", parentId: 1 }], nextId: 3 };
+  const variable = (id: string, name: string, more: Partial<GraphClassMember>) => ({ id, kind: "variable", name, ...more }) as GraphClassMember;
+
+  it.each([
+    ["Tag", variable("v", "Kind", { typeId: "tag", defaultValue: 2 }), "Enemy.Boss"],
+    ["Tag set to None", variable("v", "Kind", { typeId: "tag", defaultValue: 0 }), "None"],
+    ["Tag Array", variable("v", "Kinds", { typeId: "tag", container: "array", defaultValue: [2, 1] }), "[Enemy.Boss, Enemy]"],
+    ["TagContainer", variable("v", "Kinds", { typeId: "struct", typeClassId: "engine:TagContainer", defaultValue: { Tags: [1, 2] } }), "{Tags: [Enemy, Enemy.Boss]}"],
+    ["Map with Tag keys", variable("v", "Counts", { typeId: "int", container: "map", keyTypeId: "tag", defaultValue: [{ key: 2, value: 1 }, { key: 1, value: 2 }] }), "{Enemy.Boss: 1, Enemy: 2}"],
+    ["Map with Tag values", variable("v", "Kinds", { typeId: "tag", container: "map", keyTypeId: "int", defaultValue: [{ key: 2, value: 1 }] }), "{2: Enemy}"],
+    ["Map with keys the project no longer has", variable("v", "Counts", { typeId: "int", container: "map", keyTypeId: "tag", defaultValue: [{ key: 8, value: 1 }, { key: 9, value: 2 }] }), "{None: 1, 9: 2}"],
+  ])("is its path in Print, Format String and Wildcard to String: a %s", async (_what, member, text) => {
+    const begin = beginPlay(), read = getVar("read", member), format = node("format", "string.format", { "default:format": "is {kind}" }), any = node("any", "wildcard.to_string"), print = node("print", "debug.print");
+    const show = say("show", "text", [["format", { kind: "string" }], ["any", { kind: "string" }]]);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, read, format, any, show, print], members: [member],
+      edges: [...chain(begin, show, print), wire("read", "value", "print", "value"), wire("read", "value", "format", "arg:kind"), wire("read", "value", "any", "in"), wire("format", "out", "show", sayIn("format")), wire("any", "out", "show", sayIn("any"))],
+    } };
+    const session = await play(compileDocs([doc], { tagRegistry }), [createActor("hero", "Hero", { classId: "Hero" })]);
+    session.stop();
+    expect(session.logs()).toEqual([`text=${JSON.stringify([`is ${text}`, text])}`]);
+    expect(session.printed()).toEqual([text]);
+  });
+
+  const HELD = [
+    variable("v-tag", "Kind", { typeId: "tag", defaultValue: 2 }), variable("v-list", "Kinds", { typeId: "tag", container: "array", defaultValue: [2, 0] }),
+    variable("v-box", "Box", { typeId: "struct", typeClassId: "engine:TagContainer", defaultValue: { Tags: [1] } }),
+    variable("v-map", "Counts", { typeId: "int", container: "map", keyTypeId: "tag", defaultValue: [{ key: 2, value: 1 }] }),
+  ];
+  const SHOWN = ["Enemy.Boss", "[Enemy.Boss, None]", "{Tags: [Enemy]}", "{Enemy.Boss: 1}"];
+
+  it("is its path in the debugger's pins and variables", async () => {
+    const begin = beginPlay(), sets = HELD.map((member) => setVar(`set-${member.id}`, member, "Hero")), reads = HELD.map((member) => getVar(`get-${member.id}`, member, "Hero"));
+    const tick = node("tick", "flow.event.tick");
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, tick, ...sets, ...reads], members: HELD, edges: [...chain(tick, ...sets), ...reads.map((read, index) => wire(read.id, "value", sets[index]!.id, "value"))],
+    } };
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] }, onCommand: (command) => commands.push(command) });
+    await runtime.loadScripts(compileDocs([doc], { tagRegistry, instrumentExecutionTrace: true }));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    runtime.applyDebugObserve({ kind: "class", classId: "Hero" }, "hero", tagRegistry.tags.map((tag) => [tag.id, tag.path] as const));
+    runtime.tick();
+    runtime.stop();
+    const values = commands.flatMap((command) => command.type === "executionTrace" ? command.graphs.flatMap((graph) => graph.values) : []);
+    for (const [index, member] of HELD.entries()) {
+      const shown = SHOWN[index];
+      expect(values.filter(([id]) => id.endsWith(member.id))).toEqual(expect.arrayContaining([[`get-${member.id}`, "value", "out", shown], [`set-${member.id}`, "value", "in", shown], [`set-${member.id}`, "out", "out", shown]]));
+    }
+    expect(commands.flatMap((command) => command.type === "debugVariables" ? command.values : [])).toEqual(HELD.map((member, index) => [member.name, SHOWN[index]]));
+  });
+
+  it("is its path in the report of a failed Assert Equal", async () => {
+    const begin = beginPlay(), other = (member: GraphClassMember) => ({ ...member, id: `${member.id}-b`, name: `${member.name} B`, defaultValue: member.container === "map" || member.container === "array" ? [] : member.typeId === "tag" ? 1 : { Tags: [] } }) as GraphClassMember;
+    const pairs = HELD.map((member) => ({ member, second: other(member), check: node(`check-${member.id}`, "debug.assertEqual") }));
+    const reads = pairs.flatMap(({ member, second }) => [getVar(`a-${member.id}`, member, "Hero"), getVar(`b-${member.id}`, second, "Hero")]);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, ...pairs.map((pair) => pair.check), ...reads], members: pairs.flatMap(({ member, second }) => [member, second]),
+      edges: [...chain(begin, ...pairs.map((pair) => pair.check)), ...pairs.flatMap(({ member, check }) => [wire(`a-${member.id}`, "value", check.id, "actual"), wire(`b-${member.id}`, "value", check.id, "expected")])],
+    } };
+    const reports: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] },
+      onCommand: (command) => { const text = JSON.stringify(command); const found = /expected .*?, got .*?(?=\)?")/.exec(text); if (found) reports.push(found[0]); } });
+    await runtime.loadScripts(compileDocs([doc], { tagRegistry }));
+    await runtime.realizePlayWorld();
+    runtime.start();
+    runtime.stop();
+    expect([...new Set(reports)]).toEqual(["Enemy", "[]", "{Tags: []}", "{}"].map((second, index) => `expected ${second}, got ${SHOWN[index]}`));
   });
 });

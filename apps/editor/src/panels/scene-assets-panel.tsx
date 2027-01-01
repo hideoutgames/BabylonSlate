@@ -43,6 +43,7 @@ import {
   PhosphorListDashesIcon,
   TablerClickIcon,
   PhosphorPuzzlePieceIcon,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
@@ -260,7 +261,7 @@ const AssetCard = memo(function AssetCard({
       tabIndex={tabStop ? 0 : -1}
       data-grid-key={entry.id}
       aria-selected={selected}
-      title={entry.title}
+      title={entry.label}
       visual={entry.visual}
       imageUrl={imageUrl}
       selected={selected}
@@ -398,7 +399,8 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   );
 
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
-  const canPlace = Boolean(scene) && !simulating;
+  const readOnly = useEditorReadOnly();
+  const canPlace = Boolean(scene) && !simulating && !readOnly;
   // In a Scene Layer, Place puts entries into the one selected container; a drag still lands where it drops.
   const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
   const placeContainerId = placeContainer?.id ?? null;
@@ -439,7 +441,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   const dragLabel = useCallback(
     (id: string) => {
       const ids = draggedSceneAssetIds(id, selectedIds, orderedIds);
-      return ids.length === 1 ? (byId.get(ids[0]!)?.title ?? "Asset") : `${ids.length} Assets`;
+      return ids.length === 1 ? (byId.get(ids[0]!)?.label ?? "Asset") : `${ids.length} Assets`;
     },
     [byId, orderedIds, selectedIds],
   );
@@ -581,7 +583,7 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
     () =>
       visible.map((entry) => ({
         id: entry.id,
-        label: entry.title,
+        label: entry.label,
         depth: 0,
         hasChildren: false,
         expanded: false,

@@ -13,6 +13,7 @@ import { overlayVisibilityRow } from "../lib/overlay-visibility-rows";
 import { jsonEqual } from "../lib/component-overrides";
 import { withoutOverride } from "../lib/override-row";
 import { GUIDE_OWNERS } from "../lib/documentation-targets";
+import { classLabelsAmong } from "../lib/class-picker-entries";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import { classIdFromClassAsset, classParentLookup } from "../lib/content-browser-helpers";
 import { collectEnumMembers, variableDefaultPropertyRows } from "../lib/graph-inspector";
@@ -77,6 +78,7 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
   const stored = preview ? previewEntries.get(preview.switcherId) : undefined;
   const previewed = stored !== undefined && stored >= -1 && stored < entries.length ? stored : playStart;
   const className = (id: string) => classNames.get(id) ?? id;
+  const classLabel = classLabelsAmong(entries.map(entry => entry.classId), classAssets);
   const entryClassIds = [...entries.map(entry => entry.classId), ...(classId ? [classId] : [])].join("\n");
   const schemas = useMemo(() => typeSchemasFromGraphAssets(collectGraphTypeAssets({ assets, openDocuments: typeDocuments }), dataEntryPaths), [assets, typeDocuments, dataEntryPaths]);
   const enumMembers = useMemo(() => collectEnumMembers(typeDocuments, assets), [assets, typeDocuments]);
@@ -101,12 +103,12 @@ export function SceneLayerSwitcherFields({ properties: authoredProperties, class
       ...(preview && entries.length > 0 ? [{
         kind: "enum" as const, id: "switcher-preview-entry", label: "Preview Entry", value: String(previewed), verbatim: true,
         description: "The entry the viewport shows. Play still starts with Initial Index.",
-        options: [{ value: "-1", label: "None" }, ...entries.map((entry, index) => ({ value: String(index), label: `Actor ${index + 1}: ${className(entry.classId)}` }))],
+        options: [{ value: "-1", label: "None" }, ...entries.map((entry, index) => ({ value: String(index), label: `Actor ${index + 1}: ${classLabel(entry.classId)}` }))],
         // The Play-start entry is the default, kept unstored so that it follows Initial Index.
         onChange: (value: string) => sessionState.savePreviewEntry(preview.documentId, preview.switcherId, Number(value) === playStart ? undefined : Number(value)),
       }] : [])]} />
     <EntryListEditor items={entries} inheritance={inheritance("sceneLayerActors")} onChange={changeEntries} onAdd={() => setPicking(entries.length)} addLabel="Add Scene Layer Actor" touchAdaptive data-testid="switcher-entries"
-      renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity({ id: item.classId, name: className(item.classId) }), onPick: () => setPicking(index), onChange: () => {} }]} />}
+      renderItemHeader={({ item, index }) => <PropertyGrid density="compact" rows={[{ kind: "asset", id: `switcher-class-${index}`, label: `Actor ${index + 1} Class`, value: item.classId, openGuid: classGuids.get(item.classId) ?? null, ...classRowIdentity({ id: item.classId, name: className(item.classId) }), displayLabel: classLabel(item.classId), onPick: () => setPicking(index), onChange: () => {} }]} />}
       renderItem={({ item, index, onChange: update }) => {
         const variables = new Map<string, GraphClassMember>();
         for (const id of walkAncestry(item.classId, parentOf).reverse()) for (const member of graphs[id]?.members ?? []) if (member.kind === "variable" && !member.functionId) variables.set(member.propertyKey ?? member.id, member);

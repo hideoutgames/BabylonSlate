@@ -50,7 +50,9 @@ export {
   type MaterialOperation,
   type MaterialOperationSource,
   type MaterialTextureBinding,
-  type MaterialTextureFilter,
+  MATERIAL_COLOR_TEXTURE_PIN,
+  materialTextureReads,
+  type MaterialTextureRead,
 } from "./lower";
 export { lowerMaterialDocumentCached } from "./lower-cache";
 export { createWaterMaterialDocument } from "./water-materials";

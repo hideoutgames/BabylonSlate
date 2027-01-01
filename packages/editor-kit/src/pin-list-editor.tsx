@@ -3,6 +3,7 @@ import { CopyPlusIcon, PlusIcon } from "lucide-react";
 import { VALUE_UNITS, assetTypeLabel, humanizePropertyLabel, normalizeTag, normalizeValueUnit, typeAcceptsUnit, type DelegateSignatureType } from "@haptic/core";
 import { nextCopyName } from "@haptic/assets";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ValueButton } from "./value-button";
 import { EditableName } from "./inline-rename";
 import { LabelHint } from "./label-hint";
@@ -33,7 +34,7 @@ import { AssetPickerControl } from "./asset-picker-control";
 import { SearchDropdown } from "./search-dropdown";
 import {
   PickerIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   typeAssetRowIdentity,
 } from "./picker-identity";
 import {
@@ -224,10 +225,12 @@ export function PinListEditor({
   assetTypes = BUILT_IN_ASSET_TYPES,
   itemLabel = "Pin",
   testIdPrefix = "pin",
-  readOnly = false,
+  readOnly: readOnlyByHost = false,
   validateName,
   "data-testid": testId = "pin-list-editor",
 }: PinListEditorProps) {
+  const inheritedReadOnly = useEditorReadOnly();
+  const readOnly = readOnlyByHost || inheritedReadOnly;
   // Two lists with the same rows can be mounted at once, one in each open tab.
   const listId = useId();
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -316,10 +319,7 @@ export function PinListEditor({
       {rows.map((row, index) => {
         const selected = effectiveSelectedId === row.id;
         const classId = row.typeClassId?.trim() || "Object";
-        const classIdentity = classRowIdentity(
-          classEntries.find((entry) => entry.id === classId),
-          classId,
-        );
+        const classIdentity = pickedClassIdentity(classEntries, classId);
         const typeAsset = typeAssetList.find(
           (asset) => asset.guid === row.typeClassId,
         );
@@ -496,6 +496,7 @@ export function PinListEditor({
                       <PickerIdentity
                         label={classIdentity.displayLabel ?? classId}
                         description={classIdentity.displayType}
+                        tooltip={classIdentity.displayTooltip}
                         visual={classIdentity.visual}
                       />
                     </ValueButton>

@@ -20,12 +20,15 @@ import {
 } from "../lib/content-browser-helpers";
 import { codeExternalEditorHost } from "../lib/code-external-editor";
 import { contentBrowserFolderOps } from "../lib/plugin-ui";
-import type { ContentBrowserTreeRow } from "../lib/content-browser-tree";
+import { parentFolderPath, type ContentBrowserTreeRow } from "../lib/content-browser-tree";
 import { msdfAtlasWriteBlocker } from "../lib/font-msdf-atlas";
 import { isNewClassParentAllowed } from "../lib/create-project-asset";
 import { assetHasThumbnail } from "../lib/thumbnail-jobs";
 import { contentBrowserTileMenuItems, type ContentBrowserTileMenuDeps } from "./content-browser-tile-menu";
 import { useExtensionMenuItems } from "./use-extension-menu-items";
+
+/** The actions that change or add files where the chosen items are, which a read-only root refuses. */
+const FILE_CHANGE_ACTIONS: ReadonlySet<string> = new Set(["duplicate", "rename", "move", "copy", "delete"]);
 
 /** What the asset, folder and empty-grid menus and the selection shortcuts read and act through. */
 export interface ContentBrowserContextMenusDeps extends ContentBrowserTileMenuDeps {
@@ -330,6 +333,23 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     [assetRegistry, classParentOf, projectGuid, selecting, thumbnailsEnabled],
   );
 
+  /** The folder of a read-only root (an engine plugin, Engine Content) that holds one of these items, or null. */
+  const readOnlyRootOf = useCallback(
+    (guids: readonly string[], folders: readonly string[]): string | null => {
+      const places = [...folders, ...guids.flatMap((guid) => {
+        const path = assetRegistry?.getByGuid(guid)?.path;
+        return path ? [parentFolderPath(path)] : [];
+      })];
+      return places.map((path) => contentBrowserFolderOps(path, browserRoots)).find((root) => root.readOnly)?.pathPrefix ?? null;
+    },
+    [assetRegistry, browserRoots],
+  );
+  /** Whether the selection holds something of a read-only root: Delete in the toolbar is off for it as in the menu. */
+  const selectionReadOnly = useMemo(
+    () => readOnlyRootOf([...selectedGuids], [...selectedFolderPaths]) !== null,
+    [readOnlyRootOf, selectedFolderPaths, selectedGuids],
+  );
+
   const docs = useDocumentation();
   const openSelectionMenu = useCallback(
     (
@@ -362,6 +382,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       menuTreeRowRef.current = extra.treeRowId ?? null;
       const actionIds = selectionActionIds(guids, folders);
       const items: ContextMenuItem[] = [];
+      const readOnly = readOnlyRootOf(guids, folders) !== null;
       for (const item of tileContextItems) {
         // Textures alone gather their 2D conversions in one submenu, where the first of them would stand.
         if (item.id === CONVERT_TO_2D_ACTIONS[0] && actionIds.has("convert-to-2d")) {
@@ -373,6 +394,11 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
         // read-only folder, disabled.
         if ((item.id === "generate-msdf-atlas" || item.id === "import-msdf-atlas") && assetRegistry
           && msdfAtlasWriteBlocker(assetRegistry, guids[0]!, sourceControl) !== null) {
+          items.push({ ...item, disabled: true });
+          continue;
+        }
+        // As the empty grid's menu: nothing that a read-only root would only refuse.
+        if (readOnly && FILE_CHANGE_ACTIONS.has(item.id)) {
           items.push({ ...item, disabled: true });
           continue;
         }
@@ -408,6 +434,7 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
       closeEmptyGridMenu,
       docs,
       openMenuAt,
+      readOnlyRootOf,
       rootPrefixes,
       selectedFolderPaths,
       selectedGuids,
@@ -461,6 +488,11 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     );
     if (guids.length + folders.length === 0) return;
     if (!selectionActionIds(guids, folders).has(actionId)) return;
+    const readOnly = FILE_CHANGE_ACTIONS.has(actionId) ? readOnlyRootOf(guids, folders) : null;
+    if (readOnly) {
+      setOperationError(`${readOnly} is read-only.`);
+      return;
+    }
     menuTargetGuidsRef.current = guids;
     menuTargetFoldersRef.current = folders;
     menuTreeRowRef.current = null;
@@ -477,5 +509,6 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     openFolderMenu,
     openTreeRowMenu,
     runSelectionAction,
+    selectionReadOnly,
   };
 }

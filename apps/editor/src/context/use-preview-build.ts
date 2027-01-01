@@ -18,6 +18,7 @@ import {
   PREVIEW_STOP_MESSAGE,
   PREVIEW_STOPPED_MESSAGE,
   PREVIEW_READY_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   createPreviewSaveStorageHost,
   createPreviewAssetServer,
 } from "@haptic/exporter";
@@ -27,10 +28,7 @@ import { createSaveGameStorage } from "@haptic/vfs";
 import type { PreviewPreparePhase } from "../components/preparing-preview-dialog";
 import { playerPreviewSrc } from "../lib/player-host-url";
 import { canSendPreviewPack, isExpectedPreviewMessage, previewTargetFromSrc } from "../lib/preview-build-handoff";
-import {
-  sessionEntriesFromPreviewDiagnostics,
-  shouldClosePreviewOnDiagnostics,
-} from "../lib/preview-diagnostics";
+import { sessionEntriesFromPreviewDiagnostics } from "../lib/preview-diagnostics";
 import { attachPreviewLifecycle } from "../lib/preview-lifecycle";
 import { setEncodeQueuePauseReason } from "../services/encode-queue-pause";
 import type { GameSessionOwner, GameSessionTicket } from "../services/game-session-owner";
@@ -110,7 +108,8 @@ export function usePreviewBuild({
     null,
   );
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewPreparationError, setPreviewPreparationError] = useState<string | null>(null);
+  /** Why the last preparation failed and the step it stopped at; no step when it was refused before the first. */
+  const [previewFailure, setPreviewFailure] = useState<{ reason: string; phase: PreviewPreparePhase | null } | null>(null);
   const [previewCanCancel, setPreviewCanCancel] = useState(true);
   const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const previewReleaseRef = useRef<(() => void) | null>(null);
@@ -218,6 +217,11 @@ export function usePreviewBuild({
         previewCloseRef.current?.();
         return;
       }
+      if (event.data?.type === PREVIEW_RESTARTING_MESSAGE) {
+        // No page listens until the new one has loaded, so a Stop waits for no answer.
+        previewRunningRef.current = false;
+        return;
+      }
       if (event.data?.type === PREVIEW_READY_MESSAGE) {
         previewRunningRef.current = true;
         lifecycle.sync();
@@ -235,13 +239,7 @@ export function usePreviewBuild({
         return;
       }
       if (!isPreviewDiagnosticsMessage(event.data)) return;
-      const entries = sessionEntriesFromPreviewDiagnostics(
-        event.data.diagnostics,
-      );
-      previewDiagnosticsRef.current = entries;
-      if (shouldClosePreviewOnDiagnostics(entries) && !previewClosingRef.current) {
-        closePreview();
-      }
+      previewDiagnosticsRef.current = sessionEntriesFromPreviewDiagnostics(event.data.diagnostics);
     };
     const lifecycle = attachPreviewLifecycle(() => {
       if (previewClosingRef.current || previewOriginRef.current !== window.location.origin) return null;
@@ -261,7 +259,7 @@ export function usePreviewBuild({
       lifecycle.dispose();
       window.removeEventListener("message", onMessage);
     };
-  }, [appendLog, closePreview, sendPreviewPack]);
+  }, [appendLog, sendPreviewPack]);
 
   const requestPreviewBuild = useCallback(async (saveConfirmed = false) => {
     if (!sessionOwner.canStart() || preparingRef.current) return;
@@ -270,7 +268,7 @@ export function usePreviewBuild({
     if (authoring.readOnly) {
       appendLog(`Preview Build did not start: ${authoring.reason}.`);
       // Shown where Preview Build was pressed, with what to do; Retry presses it again.
-      setPreviewPreparationError(readOnlyRefusal(authoring.reason));
+      setPreviewFailure({ reason: readOnlyRefusal(authoring.reason), phase: null });
       return;
     }
     // Read at call time (see playRequestInputsRef); shadows the render values.
@@ -295,7 +293,7 @@ export function usePreviewBuild({
       setStartupAlertOpen(true);
       return;
     }
-    setPreviewPreparationError(null);
+    setPreviewFailure(null);
     // Never-saved new assets count too: Preview Build plays saved files only.
     const dirtyNames = unsavedWorkLabels({ dirtyDocuments, unsavedAssets, projectDirty });
     const needsSave = dirtyNames.length > 0;
@@ -312,9 +310,14 @@ export function usePreviewBuild({
     sessionSourceDocumentRef.current = playFromScene ? openPlaySceneDocumentId : null;
     const requestId = ++previewRequestRef.current;
     const isCurrentRequest = () => previewRequestRef.current === requestId && sessionOwner.isCurrent(ticket);
+    let phase: PreviewPreparePhase = "Saving";
+    const enter = (next: PreviewPreparePhase) => {
+      phase = next;
+      setPreviewPhase(next);
+    };
     const fail = (message: string) => {
       const reason = message || "Preview Build could not prepare the game.";
-      setPreviewPreparationError(reason);
+      setPreviewFailure({ reason, phase });
       appendLog(`Preview Build failed: ${reason}`);
     };
     previewClosingRef.current = false;
@@ -322,7 +325,7 @@ export function usePreviewBuild({
     preparingRef.current = true;
     setPreparing(true);
     setPreviewCanCancel(true);
-    setPreviewPhase("Saving");
+    enter("Saving");
     try {
       if (needsSave) {
         const outcome = await saveAll("preview");
@@ -337,7 +340,7 @@ export function usePreviewBuild({
         loadDefinition: loadSaveGameDefinition,
       });
       if (!isCurrentRequest()) return;
-      setPreviewPhase("Collecting Assets");
+      enter("Collecting Assets");
       const playerFiles = await loadPlayerDistFiles();
       if (!isCurrentRequest()) return;
       const packed = await exportGameArtifact({
@@ -346,8 +349,8 @@ export function usePreviewBuild({
         previewBuild: true,
         playerFiles,
         startupSceneGuid: effectiveStartup,
-        onPhase: (phase) => {
-          if (isCurrentRequest()) setPreviewPhase(phase);
+        onPhase: (next) => {
+          if (isCurrentRequest()) enter(next);
         },
       });
       if (!isCurrentRequest()) return;
@@ -366,7 +369,7 @@ export function usePreviewBuild({
       previewFilesRef.current = packed.value.files;
       previewTraceByteBudgetRef.current = traceByteBudget;
       setPreviewCanCancel(false);
-      setPreviewPhase("Launching");
+      enter("Launching");
       if (!await releaseSceneViewports(ticket) || !isCurrentRequest()) {
         // A failed release ended the session, so the request is no longer current; it still reports why.
         const { error } = sessionOwner.getSnapshot();
@@ -445,7 +448,7 @@ export function usePreviewBuild({
     previewRequestRef.current += 1;
     void sessionOwner.stop(sessionTicketRef.current ?? undefined);
     setPreviewPhase(null);
-    setPreviewPreparationError(null);
+    setPreviewFailure(null);
     preparingRef.current = false;
     setPreparing(false);
   }, [preparingRef, sessionOwner, sessionTicketRef, setPreparing]);
@@ -462,7 +465,7 @@ export function usePreviewBuild({
     previewIframeRef,
     previewError,
     previewPhase,
-    previewPreparationError,
+    previewFailure,
     previewCanCancel,
     closePreview,
     registerPreviewBeforeStop,

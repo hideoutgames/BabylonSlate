@@ -77,7 +77,7 @@ describe.each(Object.keys(backends))("collision under a parent component in a %s
 
   it("gives a Collider that only its parents skew the nearest pose and one warning, and still rejects one that skews itself", async () => {
     const skewed: string[] = [];
-    const { actor, attach, spawn, faceAt } = await wall(name, { onColliderSkewed: (owner, component) => skewed.push(`${owner.guid}:${component.guid}`) });
+    const { actor, attach, spawn, faceAt } = await wall(name, { onColliderFault: (owner, component) => skewed.push(`${owner.guid}:${component.guid}`) });
     actor.transform.scale.x = 2;
     const mesh = attach("mesh", "MeshComponent", { collisionMode: "none" });
     // An eighth of a turn about Z on an actor twice as wide makes the box a rhombus, which no collider is.

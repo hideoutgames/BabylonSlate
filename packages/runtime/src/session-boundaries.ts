@@ -50,6 +50,8 @@ interface SessionBoundariesHost {
   navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
   layerComponents(): Pick<LayerComponents, "attach">;
+  /** Lets go of the bone the renderer holds an actor on (Attach to Bone), as another parent does. */
+  releaseBone(actor: Actor): void;
   /** Apply a component property a loaded save changed to what draws and simulates it, as a script write does. */
   refreshComponent(component: ActorComponent, propertyName: string): void;
   /** Display interpolation: Save Game stores a blended actor's true pose. */
@@ -179,7 +181,8 @@ export class SessionBoundaries {
       },
       realize: (actor) => this.host.realizeActor(actor),
       remove: (actor) => this.host.removeActor(actor),
-      synchronize: (actors, changed, placed) => {
+      synchronize: (actors, changed, placed, reparented) => {
+        reparented?.forEach((actor) => { if (!actor.destroyed) this.host.releaseBone(actor); });
         for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
         this.host.physics().main.syncFromWorld(world);
         for (const actor of actors) {
@@ -202,6 +205,9 @@ export class SessionBoundaries {
     const assertRunning = () => {
       if (this.host.stopped()) throw new SaveGameError("unavailable", "The game session has stopped.");
     };
+    // What a script spawned or destroyed after an await, between two ticks, waits for the next tick's end: a save would
+    // hold an actor that is gone, and a load restore one that then goes. Not amid a tick that a blocking load holds.
+    const settleMembership = () => { if (!this.host.stopped() && !this.host.blocks().active) world.flushPending(); };
     const service = new SaveGameService({
       ...options,
       // Save Data's Enum values are member ids in the file and records are keyed by field id; the game has names.
@@ -219,6 +225,7 @@ export class SessionBoundaries {
         },
       },
       onValuesNotRestored: (message) => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${message}`),
+      onSaved: () => state.reportLeftOut(),
       // No graph is left to run Failed once the session has stopped.
       onSaveFailed: (error) => {
         if (this.host.stopped()) this.host.reportWarning("save.not_saved", `The game ended without saving. ${error.message}`);
@@ -239,6 +246,7 @@ export class SessionBoundaries {
           if (!this.host.blocks().active) break;
           await this.host.blockingLoadsSettled();
         }
+        settleMembership();
         this.boundaryActive = true;
         try { return await operation(); }
         finally {
@@ -260,12 +268,13 @@ export class SessionBoundaries {
       },
       captureState: (data) => {
         if (!state.hasFinalState) assertRunning();
-        state.validateDataReferences(data, options.definition);
+        state.clearGoneReferences(data, options.definition);
         return state.capture();
       },
       stageState: (saved, data) => {
+        settleMembership();
         const staged = state.stage(saved);
-        if (staged.restores) state.validateDataReferences(data, options.definition, staged);
+        if (staged.restores) state.resolveDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);
         return staged;
       },

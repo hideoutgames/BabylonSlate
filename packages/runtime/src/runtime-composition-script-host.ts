@@ -224,7 +224,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     timelineClipControl: (clip, action, args) => timelineClipControl(rt.timelines, clip, action, args),
     timeline: (asset) => rt.timelines.timeline(asset),
     timelineClips: (timeline, only) => rt.timelines.timelineClips(timeline, timelineOwners(rt), only),
-    createTimelineClip: (timeline, assetGuid, inputs) => rt.timelines.createInstance(timeline, assetGuid, inputs),
+    createTimelineClip: (timeline, assetGuid, inputs, creator) => rt.timelines.createInstance(timeline, assetGuid, inputs, creator),
     timelineProxy: (instance, action, proxyId, args) => timelineProxyControl(rt.timelines, instance, action, proxyId, args),
     timelineProxyGet: (instance, proxyId) => rt.timelines.bound(instance, proxyId),
     ...audio,
@@ -316,6 +316,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     componentVariableDefault: (component, name) => component.owner?.sceneLayerId
       ? componentVariableDefault(component.classId, name, "2d")
       : componentVariableDefault(component.classId, name, rt.physics.kind, rt.playScene?.viewportMode),
+    collisionPresetOf: (component) => rt.physics.collisionPreset(component.getVariable("collisionPreset")),
     copyToClipboard: (text) => emit({ type: "copyToClipboard", text, frameId: rt.frameId }),
     openUrl: (url) => emit({ type: "openUrl", url, frameId: rt.frameId }),
     ...(getThirdPartyNotices ? { getThirdPartyNotices } : {}),

@@ -9,7 +9,7 @@ const hits: SearchEntry[] = Array.from({ length: 40 }, (_, index) => ({
   kind: "class",
   label: `Hit ${index}`,
   keywords: ["hit"],
-  target: { kind: "class", classId: `Hit${index}` },
+  target: { kind: "class", classId: `Hit${index}`, path: `assets/Hit${index}.class.hasset`, guid: `hit-${index}` },
 }));
 
 const searchState = vi.hoisted(() => ({
@@ -65,6 +65,36 @@ describe("GlobalSearchDialog", () => {
     expect(queryByTestId("global-search-open-error")).toBeNull();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  it("stays open on a built-in class, which has nothing to open", () => {
+    const onOpenChange = vi.fn();
+    searchState.results = () => [{ id: "class:GameInstance", kind: "class", label: "GameInstance", description: "Engine class", keywords: [], target: { kind: "class", classId: "GameInstance" } }];
+    const { getByTestId } = render(<GlobalSearchDialog open onOpenChange={onOpenChange} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "game" } });
+    fireEvent.keyDown(getByTestId("global-search-query"), { key: "Enter" });
+    fireEvent.click(getByTestId("global-search-item-class:GameInstance"));
+    expect(searchState.openSearchResult).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("has the id of a Class shown by another name in its row's tooltip", () => {
+    searchState.results = () => [
+      { id: "actor:scene:first", kind: "actor", label: "First", description: "日本 Level, assets/garden.scene.hasset", tooltip: "日本 Level (Level_c477a4)", ofClass: "Level_c477a4", keywords: [], target: { kind: "scene-actor", scenePath: "assets/garden.scene.hasset", sceneType: "Scene", actorId: "first" } },
+    ];
+    const { getByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "first" } });
+    expect(getByTestId("global-search-item-actor:scene:first").title).toBe("日本 Level (Level_c477a4)");
+  });
+
+  it("shows the folder of each Class whose name another result has", () => {
+    const entry = (classId: string, label: string, path: string): SearchEntry => ({ id: `class:${classId}`, kind: "class", label, description: "extends Actor", keywords: [], target: { kind: "class", classId, path, guid: classId } });
+    searchState.results = () => [entry("Enemy", "Enemy", "assets/Enemy.class.hasset"), entry("Enemy_2", "Enemy", "assets/Forest/Enemy_2.class.hasset"), entry("EnemyBase", "EnemyBase", "assets/EnemyBase.class.hasset")];
+    const { getAllByRole, getByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "enemy" } });
+    expect(getAllByRole("option").map((row) => [row.querySelector(".truncate")?.textContent, row.title])).toEqual([
+      ["Enemy (Content)", "Enemy (Enemy)"], ["Enemy (Content/Forest)", "Enemy (Enemy_2)"], ["EnemyBase", ""],
+    ]);
   });
 
   it("gives focus back to what had it when closed", async () => {
@@ -123,7 +153,7 @@ describe("GlobalSearchDialog", () => {
       kind: "class",
       label,
       keywords: [],
-      target: { kind: "class", classId: label },
+      target: { kind: "class", classId: label, path: `assets/${label}.class.hasset` },
     });
     const alpha = hit("Alpha");
     const beta = hit("Beta");

@@ -55,13 +55,14 @@ export class LatentDelays implements RuntimeSubsystem {
   retrigger(key: string, seconds: unknown, resolve: () => void, cancel: () => void, owner?: EngineObject | null): void {
     const id = `${owner?.guid ?? ""}\0${key}`;
     const previous = this.retriggerable.get(id);
-    if (previous) {
-      this.waiters.splice(this.waiters.indexOf(previous), 1);
-      previous.cancel?.();
-    }
     const waiter: DelayWaiter = { remaining: waitSeconds(seconds), resolve, owner, key: id, cancel };
     this.retriggerable.set(id, waiter);
     this.waiters.push(waiter);
+    if (!previous) return;
+    const index = this.waiters.indexOf(previous);
+    if (index >= 0) this.waiters.splice(index, 1);
+    // Last: what the cancelled wait's graph runs as it ends can call this again, and then replaces the wait above.
+    previous.cancel?.();
   }
 
   /**

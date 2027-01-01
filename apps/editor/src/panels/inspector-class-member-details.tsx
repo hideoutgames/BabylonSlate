@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { EnumMemberChoices } from "../lib/graph-inspector";
+import { EditButton } from "../components/edit-button";
 import {
   carriesLoadingPolicy,
   normalizeClassMemberCategory,
@@ -22,7 +23,7 @@ import {
   SearchDropdown,
   VariableTypeFields,
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   typeAssetRowIdentity,
   type ClassPickerEntry,
@@ -35,7 +36,6 @@ import {
 } from "@haptic/editor-kit";
 import { newColorValue } from "../lib/class-member-sections";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
-import { Button } from "@haptic/ui/components/button";
 import {
   variableAssetPickerAllowedTypes,
   variableDefaultPropertyRows,
@@ -335,10 +335,7 @@ function ClassMemberRows({
               onClick={() => setClassPickerOpen(true)}
             >
               {selectedPickerIdentity(
-                classRowIdentity(
-                  classEntries.find((entry) => entry.id === typeClassId) ?? embeddedScriptEntry(typeClassId, pickerAssets),
-                  typeClassId,
-                ),
+                pickedClassIdentity(classEntries, typeClassId, embeddedScriptEntry(typeClassId, pickerAssets)),
               )}
             </ValueButton>
           </Field>
@@ -346,7 +343,7 @@ function ClassMemberRows({
           <Field>
             <FieldLabel>{isEnum ? "Enum Type" : "Record Type"}</FieldLabel>
             <AssetPickerControl value={typeClassId}>
-              <Button
+              <EditButton
                 type="button"
                 variant="outline"
                 className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
@@ -358,7 +355,7 @@ function ClassMemberRows({
                   typeAssetIdentity,
                   "Pick Type",
                 )}
-              </Button>
+              </EditButton>
             </AssetPickerControl>
           </Field>
         ) : isAsset ? (
@@ -707,7 +704,7 @@ function ClassMemberRows({
           ]}
         />
         <AssetPickerControl value={member.assetGuid}>
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
@@ -723,7 +720,7 @@ function ClassMemberRows({
               ),
               picked || "Pick Script Interface",
             )}
-          </Button>
+          </EditButton>
         </AssetPickerControl>
         <AssetPicker
           open={interfacePickerOpen}

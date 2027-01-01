@@ -13,8 +13,9 @@ async function packageWeb(page: Page): Promise<void> {
   await expect(page.getByTestId("packaging-dialog")).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByTestId("packaging-package").click();
-  await download;
+  // The changed Build Number is unsaved each time: the question is answered with Save & Package (unsaved-play.ts).
   await expect(page.getByTestId("packaging-dialog").getByRole("status")).toHaveText("Game package downloaded. Check your downloads.", { timeout: 60_000 });
+  await download;
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("packaging-dialog")).toHaveCount(0);
 }

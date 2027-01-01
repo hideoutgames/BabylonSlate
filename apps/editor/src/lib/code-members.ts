@@ -4,7 +4,7 @@
  * New Asset and override completion write for it, and the member names of every other base, which validation
  * reports when a class defines one its own base never calls.
  */
-import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, type CodeBaseMember } from "@haptic/object-model";
+import { ENGINE_CODE_BASE_CLASSES, codeBaseMembersFor, isLockedEngineClassId, type CodeBaseMember } from "@haptic/object-model";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { CodeMethod } from "./code-source";
 
@@ -33,6 +33,14 @@ export function engineClassDisplayName(classId: string): string {
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .replace(/([A-Za-z])(\d)/g, "$1 $2")
     .replace("Post Process", "Post-Process");
+}
+
+/**
+ * A Class as menus and messages name it: an engine Class by its display name (`Game Subsystem`), a project Class by the
+ * name `nameOf` (`classAssetLabels`) has for it, else by its id.
+ */
+export function classLabel(classId: string, nameOf?: (classId: string) => string | undefined): string {
+  return isLockedEngineClassId(classId) ? engineClassDisplayName(classId) : nameOf?.(classId) ?? classId;
 }
 
 /** `(alpha: number): number`, the signature completion shows for a member. */

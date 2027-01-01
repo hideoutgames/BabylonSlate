@@ -75,6 +75,7 @@ import type { SessionReportLocationSources } from "../lib/session-report-locatio
 import type { PlaySessionResult } from "../services/play-session";
 import { SimulationSession } from "../services/simulation-session";
 import { simulationSceneDocument, type SimulationViewport } from "../services/simulation-viewport";
+import type { DocumentTransition } from "../services/document-transition-gate";
 import { GameSessionOwner, transitionClosesSessionSource, type GameSessionState, type GameSessionTicket } from "../services/game-session-owner";
 import { automatedSessionReportingHeld, publishPlaySessionClosed } from "../services/runtime-probes";
 import { disposePrewarmedGameWorker, preloadPrewarmedGameWorkerPhysics, prewarmGameWorker } from "../services/game-worker-host";
@@ -480,16 +481,18 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
   const simulationDocumentId = simulationRef.current?.baseline.id ?? (sessionState.mode === "simulate" ? simulationDocument?.id ?? null : null);
   const canSimulate = simulationUnavailableReason === null && sessionOwner.canStart();
 
-  useEffect(() => registerBeforeTransition?.((transition) => {
-    if (sessionOwner.canStart()) return true;
+  useEffect(() => {
     // Keyed to the session's own source: the resolved Play scene follows the active tab once boot sources are released.
-    const sourceId = simulationRef.current?.baseline.id ?? sessionSourceDocumentRef.current;
-    if (!transitionClosesSessionSource(transition, sourceId)) return true;
-    return sessionOwner.stop().then(async result => {
-      if (result) await result.released;
-      return sessionOwner.canStart();
-    }).catch(error => { appendLog(`Could not release the game session before changing documents: ${String(error)}`); return false; });
-  }), [registerBeforeTransition, sessionOwner, appendLog]);
+    const endsSession = (transition: DocumentTransition) => !sessionOwner.canStart() &&
+      transitionClosesSessionSource(transition, simulationRef.current?.baseline.id ?? sessionSourceDocumentRef.current);
+    return registerBeforeTransition?.((transition) => {
+      if (!endsSession(transition)) return true;
+      return sessionOwner.stop().then(async result => {
+        if (result) await result.released;
+        return sessionOwner.canStart();
+      }).catch(error => { appendLog(`Could not release the game session before changing documents: ${String(error)}`); return false; });
+    }, endsSession);
+  }, [registerBeforeTransition, sessionOwner, appendLog]);
   void simulationViewportRevision;
   // The game's Scene and physics, normalized only while it is presented. A
   // session carries its own Scene, so its props depend on that alone and keep
@@ -860,7 +863,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     previewIframeRef,
     previewError,
     previewPhase,
-    previewPreparationError,
+    previewFailure,
     previewCanCancel,
     closePreview,
     registerPreviewBeforeStop,
@@ -1485,6 +1488,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
             colorPalettes={projectDocument?.settings.colorPalettes}
+            tags={projectDocument?.settings.tags}
             pixelPerfect={projectDocument?.settings.twoD.pixelPerfect === true}
             pixelMatchedCameras={projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false}
             touchMinTargetPx={
@@ -1530,11 +1534,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             onRetry={() => { void retryRendering(); }}
             onDismiss={() => setRenderingFailureDismissed(true)} />
         ) : null}
-        {previewPhase || previewPreparationError ? (
+        {previewPhase || previewFailure ? (
           <PreparingPreviewDialog
             open
-            phase={previewPhase}
-            error={previewPreparationError}
+            phase={previewFailure ? previewFailure.phase : previewPhase}
+            error={previewFailure?.reason}
             canCancel={previewCanCancel}
             // After a release that failed no session starts until the editor reloads, as the error says.
             onRetry={sessionState.quarantined ? undefined : () => { void requestPreviewBuild(); }}
@@ -1562,7 +1566,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayUnsavedDialog
           open={unsavedPrompt !== null}
           dirtyNames={unsavedPrompt?.dirtyNames ?? []}
-          previewBuild={unsavedPrompt?.previewBuild ?? false}
+          purpose={unsavedPrompt?.previewBuild ? "preview" : "play"}
           onCancel={() => setUnsavedPrompt(null)}
           onChoose={(saveChoice) => {
             const prompt = unsavedPrompt;

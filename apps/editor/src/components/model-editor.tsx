@@ -28,12 +28,12 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@haptic/ui/components/empty";
-import { Button } from "@haptic/ui/components/button";
 import {
   useDocumentActions,
   useOpenDocument,
   useRegistryState,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useModelColliderSession } from "../context/model-collider-session";
 import { useModelSourceBytes } from "../lib/use-model-source-bytes";
@@ -444,7 +444,7 @@ export function ModelColliders({
           items={addItems}
           contentTestId="model-add-collider-menu"
           trigger={
-            <Button
+            <EditButton
               type="button"
               size="sm"
               variant="outline"
@@ -454,7 +454,7 @@ export function ModelColliders({
         >
           Add
         </NestedMenu>
-        <Button
+        <EditButton
           size="sm"
           variant="outline"
           data-testid="model-delete-collider"
@@ -471,7 +471,7 @@ export function ModelColliders({
           }}
         >
           Delete
-        </Button>
+        </EditButton>
       </div>
       <div className="min-h-0 flex-1 p-2">
         <TreeView

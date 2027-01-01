@@ -30,7 +30,8 @@ import { givePixelArtMipLevels, takesPixelArtMipLevels } from "./pixel-art-textu
  * pays two parameters for each such texture, twice, and no upload. The picture's own shadow maps and water
  * reflections draw between its frames' passes and read the levels as it does. A texture loaded without mip
  * levels (a Texture Sample's Filter Nearest) is given them then and keeps them, a cut-out's so that its shapes keep
- * their share of the image (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
+ * their share of the image, and an image's that a Material reads as Color as means of its light
+ * (`pixel-art-texture-levels.ts`); a block-compressed texture takes the levels it was
  * imported with, and without any samples as before, as none can be generated for it. Sprites, tiles and 2D images are
  * not tracked and stay as they are.
  *
@@ -100,6 +101,12 @@ interface EngineNearestTextures {
   readonly textures: Map<Texture, number>;
   /** The mode each tracked GPU texture loaded with: another sampling of its image, tracked later, finds it changed. */
   readonly loadedWith: WeakMap<InternalTexture, number>;
+  /** The GPU textures some Material reads as Color: levels given to one average its light. */
+  readonly colors: WeakSet<InternalTexture>;
+  /** The GPU textures given mip levels here, and whether those average light; null once a lost context took them. */
+  readonly given: WeakMap<InternalTexture, boolean | null>;
+  /** Textures to give their levels again that a restored context has not loaded yet: an image is decoded anew. */
+  readonly rebuilding: Set<Texture>;
   /** What to tell once a texture was given mip levels: its owner counts its bytes again. */
   readonly levelled: WeakMap<Texture, () => void>;
   readonly listeners: Set<(assets: boolean) => void>;
@@ -121,12 +128,17 @@ function stateFor(engine: AbstractEngine): EngineNearestTextures {
   if (!state) {
     const created: EngineNearestTextures = {
       enabled: false, pixelArt: new Set(), holds: "plain", cutouts: new Map(), cutoutInternals: new FrameSet(), cutoutsMoved: false, switched: false, samplers: new Map(), sizes: new Map(), assets: new WeakMap(),
-      textures: new Map(), loadedWith: new WeakMap(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
+      textures: new Map(), loadedWith: new WeakMap(), colors: new WeakSet(), given: new WeakMap(), rebuilding: new Set(), levelled: new WeakMap(), listeners: new Set(), rebindQueued: false, waiting: new Set(), watching: false, levelFrame: -1, levelTexels: 0, levelFrameMs: 0,
       stats: { textures: 0, texels: 0, ms: 0, longestFrameMs: 0, waiting: 0, filterSwitches: 0 },
     };
-    // A restored context recreates each texture with the mode it was created with.
+    // A restored context recreates each texture with the mode it was created with, and with the Engine's levels in place
+    // of those given here.
     engine.onContextRestoredObservable.add(() => {
       created.cutoutsMoved = true;
+      for (const texture of created.textures.keys()) {
+        const internal = texture.getInternalTexture();
+        if (internal && created.given.has(internal)) created.given.set(internal, null);
+      }
       if (!created.enabled && !created.pixelArt.size) return;
       applyAll(engine, created);
       queueRebind(engine, created);
@@ -180,9 +192,13 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
     // Loaded without mip levels: given here, before the filter that reads them is set. Babylon's own sampling update
     // generates them only for the modes that blend two levels, and a filter that asks for levels a texture lacks
     // samples black.
-    if (!internal.useMipMaps && takesPixelArtMipLevels(engine, internal) && rationed(engine, texture, state)) {
+    // An image given levels as data is given them again once something reads it as Color, for both.
+    const color = state.colors.has(internal);
+    const held = state.given.get(internal);
+    if ((!internal.useMipMaps || held === null || (color && held === false)) && takesPixelArtMipLevels(engine, internal)
+      && (held !== null || rebuilt(engine, texture, internal, state)) && rationed(engine, texture, state)) {
       const start = performance.now();
-      const given = givePixelArtMipLevels(engine, internal);
+      const given = givePixelArtMipLevels(engine, internal, color);
       const spent = performance.now() - start;
       state.levelFrameMs += spent;
       state.stats.ms += spent;
@@ -191,6 +207,7 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
         state.stats.textures += 1;
         state.stats.texels += internal.width * internal.height;
         internal.generateMipMaps = true;
+        state.given.set(internal, color);
         state.levelled.get(texture)?.();
       }
     }
@@ -199,6 +216,14 @@ function apply(engine: AbstractEngine, texture: Texture, own: number, state: Eng
   if (texture.samplingMode === mode) return false;
   texture.updateSamplingMode(mode);
   return true;
+}
+
+/** Whether a restored context has loaded `texture` again; otherwise the frames look for it, without holding a still view. */
+function rebuilt(engine: AbstractEngine, texture: Texture, internal: InternalTexture, state: EngineNearestTextures): boolean {
+  if (internal.isReady) return true;
+  state.rebuilding.add(texture);
+  watchFrames(engine, state);
+  return false;
 }
 
 /** Whether `texture` may be given its levels in this frame's ration; otherwise it waits for a later frame's. */
@@ -237,6 +262,12 @@ function watchFrames(engine: AbstractEngine, state: EngineNearestTextures): void
   if (state.watching) return;
   state.watching = true;
   engine.onBeginFrameObservable.add(() => {
+    for (const texture of state.rebuilding) {
+      const internal = texture.getInternalTexture();
+      if (internal && !internal.isReady) continue;
+      state.rebuilding.delete(texture);
+      if (internal) state.waiting.add(texture);
+    }
     if (!state.waiting.size) return;
     newRation(engine, state);
     const waiting = [...state.waiting];
@@ -461,25 +492,34 @@ export function resampleMaterialTexture(engine: AbstractEngine, texture: Texture
  * Puts a texture a Material samples under the Engine's Nearest Texture Filtering, once it has loaded (the upload
  * sets the mode it was created with). Idempotent: the cache hands one texture to many leases. `levelled` is told once
  * the texture was given mip levels it loaded without (`setPixelArtTextures`), for its owner to count them. `asset`: the
- * Texture asset it draws, for Smooth Filtering and Texture Size.
+ * Texture asset it draws, for Smooth Filtering and Texture Size. `color`: whether this Material reads it as Color.
  */
-export function trackMaterialTexture(engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string): void {
+export function trackMaterialTexture(
+  engine: AbstractEngine, texture: Texture, ready: Promise<void> | undefined, levelled?: () => void, asset?: string, color = false,
+): void {
   const state = stateFor(engine);
-  if (state.textures.has(texture)) return;
+  if (state.textures.has(texture) && !color) return;
   if (asset !== undefined) state.assets.set(texture, asset);
   const track = () => {
     const internal = texture.getInternalTexture();
-    if (state.textures.has(texture) || !internal) return;
+    if (!internal) return;
+    const known = state.textures.get(texture);
+    if (known !== undefined && (!color || state.colors.has(internal))) return;
+    if (color) state.colors.add(internal);
+    if (known !== undefined) {
+      if (state.pixelArt.size && apply(engine, texture, known, state)) queueRebind(engine, state);
+      return;
+    }
     const own = state.loadedWith.get(internal) ?? texture.samplingMode;
     state.loadedWith.set(internal, own);
     state.textures.set(texture, own);
     state.cutoutsMoved = true;
     if (levelled) state.levelled.set(texture, levelled);
-    texture.onDisposeObservable.addOnce(() => state.textures.delete(texture));
+    texture.onDisposeObservable.addOnce(() => { state.textures.delete(texture); state.rebuilding.delete(texture); });
     if (!state.enabled && !state.pixelArt.size) return;
     apply(engine, texture, own, state);
     queueRebind(engine, state);
   };
-  if (ready) void ready.then(track, () => {});
+  if (ready && !state.textures.has(texture)) void ready.then(track, () => {});
   else track();
 }

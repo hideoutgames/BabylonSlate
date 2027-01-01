@@ -26,7 +26,7 @@ export const objectNodes: NodeDefinition[] = [
       const values = spawnVariableValues(ctx);
       const out = ctx.output("object");
       ctx.emit(withPick(ctx, "class", "created nothing", (classId) =>
-        `${out} = ctx.createObject(${[classId, ...(values ? [values] : [])].join(", ")});`, { name: out, label: "Object" }));
+        `${out} = ctx.${values ? "$" : ""}createObject(${[classId, ...(values ? [values] : [])].join(", ")});`, { name: out, label: "Object" }));
     },
   },
   {

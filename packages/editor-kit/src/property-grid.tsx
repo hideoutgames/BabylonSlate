@@ -14,7 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { ClipboardPasteIcon, CopyIcon, Link2Icon, Link2OffIcon } from "lucide-react";
 import { endFieldEdit, escapeIsDialogs } from "./keyboard-focus";
-import { useEditorReadOnly } from "./editor-read-only";
+import { EditorReadOnlyContext, useEditorReadOnly } from "./editor-read-only";
 import type { CollisionResponse, CustomEasingCurveRef, PaletteColorValue, Tag, TagContainer } from "@haptic/core";
 import { TagPicker } from "./tag-picker";
 import { PaletteColorField } from "./palette-color-field";
@@ -367,6 +367,8 @@ export type PropertyRow =
       displayLabel?: string;
       /** Secondary type line on the picker button (Texture, Class, …). */
       displayType?: string;
+      /** The picker button's tooltip: what its name does not say, such as a Class's id. */
+      displayTooltip?: string;
       /** Type glyph on the picker button when a value is selected. */
       visual?: TypeVisualQuery;
       /** Asset types the row accepts, so Paste can offer a copied asset; without it only the current type pastes. */
@@ -1214,6 +1216,7 @@ function RowControl({ row, controlId, name, linkable = false }: { row: PropertyR
               <PickerIdentity
                 label={label}
                 description={row.displayType}
+                tooltip={row.displayTooltip}
                 visual={row.visual}
               />
             ) : (
@@ -1555,6 +1558,13 @@ export function PropertyGrid({
               {row.error ? <FieldError>{row.error}</FieldError> : null}
             </>
           );
+          const linkable = orientation === "vertical";
+          // A curve's keys can still be selected and read: its editor takes read-only from the context, not from the row.
+          const control = readOnly && (row.kind === "value-curve" || row.kind === "curve" || row.kind === "gradient") ? (
+            <EditorReadOnlyContext.Provider value>
+              <RowControl row={{ ...row, disabled: source.disabled }} controlId={controlId} name={name} linkable={linkable} />
+            </EditorReadOnlyContext.Provider>
+          ) : <RowControl row={row} controlId={controlId} name={name} linkable={linkable} />;
           return (
             <Field
               key={row.id}
@@ -1576,7 +1586,7 @@ export function PropertyGrid({
                 <>
                   {hinted}
                   <FieldContent className="min-w-0">
-                    <RowControl row={row} controlId={controlId} name={name} />
+                    {control}
                     {description}
                   </FieldContent>
                 </>
@@ -1591,7 +1601,7 @@ export function PropertyGrid({
                     {rowResetButton(row, name)}
                   </div>
                   <div className="min-w-0">
-                    <RowControl row={row} controlId={controlId} name={name} linkable />
+                    {control}
                     {description}
                   </div>
                 </>

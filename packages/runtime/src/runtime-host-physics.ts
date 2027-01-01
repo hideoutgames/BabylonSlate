@@ -20,9 +20,9 @@ interface PhysicsHostDeps {
   physicsFor(actor: Actor): PhysicsWorldSync | null;
   /** The same world for a script that has just written the actor's pose: where layout draws it can wait until something asks. */
   placedIn(actor: Actor): PhysicsWorldSync | null;
-  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved">;
+  ragdolls: Pick<RagdollWorldSync, "addImpulse" | "scriptMoved" | "setCollisionEnabled">;
   /** Takes the impulse of an actor whose Movement is moved by its character controller. */
-  movement: Pick<MovementWorldSync, "addImpulse">;
+  movement: Pick<MovementWorldSync, "addImpulse" | "arrive">;
   /** Keeps the crowd agent of an actor a script placed where the script put it. */
   navigation(): Pick<RuntimeNavigation, "placeAgent">;
   /** Simulated water time including the current tick (`WaterClock.time`). */
@@ -148,7 +148,7 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
   return {
     sampleWater: (position, actorId, caller) => {
       // Water is world-only: Scene Layer worlds hold none, so layer callers sample no water.
-      if (callerSceneLayerId(caller)) return { ...emptyWaterSample(), actorId: null };
+      if (callerSceneLayerId(caller)) return { ...emptyWaterSample(), waterDepth: 0, actorId: null };
       // Current at call time in its own state (reused within the tick while nothing it read changed), at the
       // dilated simulated water time; the step keeps its own evaluation and clock.
       return deps.physics().water.query(deps.world().getActors(), deps.waterTime(), position, actorId);
@@ -204,17 +204,27 @@ export function createPhysicsHostBindings(deps: PhysicsHostDeps): Pick<ScriptHos
         world.setActorLinearVelocity(actor.guid, velocity.linear);
       if (velocity.angular) world.setActorAngularVelocity(actor.guid, velocity.angular);
     },
-    setActorCollisionEnabled: (actor, enabled) => deps.physicsFor(actor)?.setActorCollisionEnabled(actor, enabled),
+    setActorCollisionEnabled: (actor, enabled) => {
+      deps.physicsFor(actor)?.setActorCollisionEnabled(actor, enabled);
+      deps.ragdolls.setCollisionEnabled(actor, enabled);
+    },
     isActorCollisionEnabled: (actor) => deps.physicsFor(actor)?.isActorCollisionEnabled(actor) ?? true,
-    moveCharacter: (actor, translation, dt, offset) => {
+    moveCharacter: (actor, translation, dt, offset, collider) => {
       const target = actor;
       if (!target || !isPlace(translation)) return;
-      deps.physicsFor(target)?.moveCharacter(target, translation, dt, offset);
+      const sync = deps.physicsFor(target);
+      if (collider && sync && !sync.movesAsCollider(target, collider)) {
+        deps.warnActor(target, "physics.move_character_collider",
+          `Move Character on "${deps.actorName(target)}" does not use the Collider its Collider pin gives: it takes only a capsule Collider of the actor itself that is not a trigger.`);
+      }
+      sync?.moveCharacter(target, translation, dt, offset, collider);
       deps.navigation().placeAgent(target);
     },
     teleportActor: (actor, options) => {
       deps.ragdolls.scriptMoved(actor);
-      deps.placedIn(actor)?.teleportActor(actor, deps.world(), options);
+      const elsewhere = deps.placedIn(actor)?.teleportActor(actor, deps.world(), options) ?? true;
+      // Movement holds what no body does: its own velocity without a dynamic Rigid Body, and the ground it may jump from.
+      if (options) deps.movement.arrive(actor, options.velocity === "reset", elsewhere);
       deps.navigation().placeAgent(actor);
     },
   };

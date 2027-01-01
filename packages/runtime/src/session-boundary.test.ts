@@ -258,7 +258,7 @@ describe("runtime session boundaries", () => {
       onCommand: command => commands.push(command) });
     try {
       await runtime.loadScripts([{ classId: "Loading", parentClassId: "Actor", assetGuid: "loading-class", anchors: [],
-        source: 'export async function begin(ctx) { const result = await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"])); ctx.setVariable("continued", result.success); }',
+        source: 'export async function begin(ctx) { const result = await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"])); ctx.$setVariable("continued", result.success); }',
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const actor = runtime.getWorld().findActor("actor")!;
@@ -282,7 +282,7 @@ describe("runtime session boundaries", () => {
       onCommand: command => commands.push(command) });
     try {
       await runtime.loadScripts([{ classId: "Loading", parentClassId: "Actor", assetGuid: "loading-class", anchors: [],
-        source: 'export async function begin(ctx) { await ctx.spawnActorAsync("Cold"); ctx.setVariable("continued", true); }',
+        source: 'export async function begin(ctx) { await ctx.spawnActorAsync("Cold"); ctx.$setVariable("continued", true); }',
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const request = commands.find(command => command.type === "assetPreload");
@@ -307,7 +307,7 @@ describe("runtime session boundaries", () => {
       onCommand: command => commands.push(command) });
     try {
       await runtime.loadScripts([{ classId: "Loading", parentClassId: "Actor", assetGuid: "loading-class", anchors: [],
-        source: 'export async function begin(ctx) { await ctx.spawnActorAsync("Cold"); ctx.setVariable("continued", true); }',
+        source: 'export async function begin(ctx) { await ctx.spawnActorAsync("Cold"); ctx.$setVariable("continued", true); }',
         entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: true }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const request = commands.find(command => command.type === "assetPreload");

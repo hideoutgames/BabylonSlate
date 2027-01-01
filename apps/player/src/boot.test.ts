@@ -7,8 +7,10 @@ import { createActor, createText2DComponent, createDefaultWaterDefinition, creat
 } from "@haptic/core";
 import { encodePackedAudioAsset } from "@haptic/assets";
 import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
+import * as debugMemory from "./debug-memory-loader";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
+import { replacedWait } from "@haptic/runtime/test-support/ended-waits";
 import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, GameFrameSource } from "@haptic/bridge";
 import type { AbstractEngine } from "@babylonjs/core";
 import { loadGameFromFiles } from "./artifact";
@@ -191,6 +193,24 @@ describe("player startup and Stop ownership", () => {
     expect(loads(TestWorker.instances[2]!)).toBe(1);
   });
 
+  it("puts the keyboard back on the game when the page around its frame returns it, but not over a text field in use", async () => {
+    const { game, canvas } = await fixture();
+    const session = startPlayer({ game, canvas, previewDiagnostics: true });
+    sessions.push(session);
+    // The browser takes the focus off a frame's element as the page around the frame takes the keyboard (the console).
+    canvas.blur();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(canvas);
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(field);
+    field.remove();
+    session.stop();
+    window.dispatchEvent(new Event("focus"));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it.each([
     ["an iPad", "Macintosh; Intel Mac OS X 10_15_7", 5, "automatic", { frameCap: 0, frameCapAutomatic: true }],
     ["a Mac", "Macintosh; Intel Mac OS X 10_15_7", 0, "automatic", { frameCap: 0, frameCapAutomatic: true }],
@@ -313,6 +333,15 @@ describe("player startup and Stop ownership", () => {
     session.stop();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(commands.filter(command => command.type === "log" && command.severity === "error")).toEqual([]);
+  });
+
+  it("logs a rejection that nobody handled, but not the end of a wait that Code started without await", async () => {
+    const { game, canvas } = await fixture();
+    const errors: unknown[] = [];
+    sessions.push(startPlayer({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log" && command.severity === "error") errors.push(command.message); } }));
+    const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
+    expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
+    expect(errors).toEqual(["broken"]);
   });
 
   it("logs frames the game answered late once in ten seconds, as a warning, and reports no session problem for it", async () => {
@@ -584,6 +613,36 @@ describe("player startup and Stop ownership", () => {
     expect(reported.map(({ code, message, count }) => [code, message, count ?? 1])).toEqual([["runtime.uncaught", "late is not a function", 1]]);
   });
 
+  it.each([
+    { name: "a debugger export writes them, each once", bundleDebugger: true, previewDiagnostics: false,
+      written: { error: ['[Script] Class "Door" was not found.', "late is not a function", '[Render] No program for actor "Crate".'], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "Cave" (assets/Cave.scene.hasset)'] } },
+    { name: "a release export stays silent, as an Unreal Shipping build does", bundleDebugger: false, previewDiagnostics: false, written: { error: [], warn: ["native"], log: [] } },
+    { name: "a Preview Build leaves them to the editor's Output Log and Session Report", bundleDebugger: true, previewDiagnostics: true, written: { error: [], warn: ["native"], log: [] } },
+  ])("what the game logs and gets wrong in the browser's console: $name", async ({ bundleDebugger, previewDiagnostics, written }) => {
+    const { game, canvas } = await fixture();
+    game.manifest.bundleDebugger = bundleDebugger;
+    const cave = "7d0c1f52-9a3e-4b7c-8d21-5e6f708192a3";
+    game.manifest.assets.push({ ...game.manifest.assets.find((entry) => entry.type === "Scene")!, guid: cave, name: "Cave", assetPath: "assets/Cave.scene.hasset" });
+    const spies = { error: vi.spyOn(console, "error"), warn: vi.spyOn(console, "warn"), log: vi.spyOn(console, "log") };
+    for (const spy of Object.values(spies)) spy.mockImplementation(() => {});
+    sessions.push(startPlayer({ game, canvas, previewDiagnostics }));
+    const worker = TestWorker.instances[0]!;
+    const log = (severity: "log" | "warning" | "error", category: string, message: string) =>
+      worker.command({ channel: "command", payload: { type: "log", severity, category, message, frameId: 1 } });
+    log("error", "Script", 'Class "Door" was not found.');
+    // The same error for the Session Report, which says that it was logged; and one that no log line went with.
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.log", severity: "error", message: 'Class "Door" was not found.', frameId: 1, logged: true } });
+    worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "late is not a function", frameId: 1 } });
+    log("warning", "Physics", "Too many bodies.");
+    log("log", "Script", `opened ${cave}`);
+    // The renderer names a mesh by its actor's slot, as on the error screen.
+    log("error", "Render", 'No program for "actor-12|mesh-1".');
+    // A console line of the game's own code, which the browser shows by itself: from the worker, and on the page.
+    log("warning", "console", "from the worker's console");
+    console.warn("native");
+    expect(Object.fromEntries(Object.entries(spies).map(([method, spy]) => [method, spy.mock.calls.map(([line]) => line as unknown)]))).toEqual(written);
+  });
+
   it("stops on a detected infinite loop and shows the script's stack", async () => {
     const { game, canvas, handle } = await backendFixture();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -596,6 +655,28 @@ describe("player startup and Stop ownership", () => {
     expect(screen.querySelectorAll("p")[1]?.textContent).toBe("Infinite loop detected in While Loop");
     expect(screen.querySelector('[data-testid="player-error-details"]')?.textContent)
       .toContain("Failed: game script\nError: Infinite loop detected in While Loop\nError stack:\nError: Infinite loop detected in While Loop\n    at loop (script.js:5:6)\n");
+  });
+
+  it("counts the page's memory in a game with the debugger, and never loads the counters in a plain one", async () => {
+    const load = vi.spyOn(debugMemory, "loadDebugMemory").mockImplementation(() => import("./debug-memory"));
+    const plain = ArrayBuffer, logs: string[] = [];
+    const play = async (bundleDebugger: boolean) => {
+      const { game, canvas } = await backendFixture();
+      game.manifest.bundleDebugger = bundleDebugger;
+      const session = await startPlayerWithEngine({ game, canvas, onConsoleEvent: (command) => { if (command.type === "log") logs.push(String(command.message)); } });
+      sessions.push(session);
+      const worker = TestWorker.instances.at(-1)!;
+      for (const payload of [{ type: "setAllocationAccountDebug", enabled: true }, { type: "allocationReport", text: "the worker's table" }]) worker.command({ channel: "command", payload: payload as never });
+      return session;
+    };
+    (await play(false)).stop();
+    expect([load.mock.calls.length, logs]).toEqual([0, []]);
+    const session = await play(true);
+    await vi.waitFor(() => expect(logs).toContain("the worker's table"));
+    expect([load.mock.calls.length, globalThis.ArrayBuffer === plain]).toEqual([1, false]);
+    session.stop();
+    // A stopped game leaves nothing of the counting behind.
+    await vi.waitFor(() => expect(globalThis.ArrayBuffer).toBe(plain));
   });
 
   it("counts a repeated diagnostic on one entry, as Play's Session Report does", async () => {
@@ -1457,6 +1538,9 @@ describe("player startup and Stop ownership", () => {
     sessions.push(session);
     const worker = TestWorker.instances[0]!;
     worker.command({ channel: "command", payload: { type: "sceneLoading", sceneAssetGuid: "world", sceneLoadId: 1 } });
+    // The last error the game code reported before goes into the report as well.
+    for (const message of ["first is not a function", "last is not a function"])
+      worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", frameId: 1, message } });
     worker.command({ channel: "command", payload: { type: "sceneLoadFailed", sceneAssetGuid: "world", sceneLoadId: 1,
       message: "Stalled compiling \"glow\" for \"actor-12|9ab1\"\nsecond line" } });
     const screen = document.querySelector<HTMLElement>('[data-testid="player-error"]')!;
@@ -1467,6 +1551,8 @@ describe("player startup and Stop ownership", () => {
     const report = screen.querySelector('[data-testid="player-error-details"]')?.textContent;
     expect(report).toContain('Failed: scene load\nScene: "World" (assets/Levels/World.scene.hasset)\nLoad phase: Preparing Scene\n');
     expect(report).toContain("Error stack:\n");
+    expect(report).toContain("Worker error: last is not a function\n");
+    expect(report).not.toContain("first is not a function");
     expect(report).toContain("Packaged for: web\n");
   });
 

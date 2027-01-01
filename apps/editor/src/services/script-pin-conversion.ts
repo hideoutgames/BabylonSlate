@@ -1,7 +1,7 @@
 /**
  * Script graph conversions: a wire from an Actor or component reference into a Vector3, Rotator, Transform or
- * String input inserts the getter that reads that value, a number, Bool, vector, Rotator or Color into a String
- * input inserts its To String node, a Vector2 into a Vector3 input and back inserts Vector2 to Vector3 / Vector3
+ * String input inserts the getter that reads that value, a number, Bool, vector, Rotator, Color, Tag or Enum into a
+ * String input inserts its To String node, a Vector2 into a Vector3 input and back inserts Vector2 to Vector3 / Vector3
  * To Vector2, a Palette Color into a Color input inserts Get Palette Color, and a Texture into a Sprite input
  * inserts Convert to Sprite (`GraphEditor.pinConversion`). The inserted node is an ordinary catalog node; the
  * type system never converts implicitly. Keep `docs/scripting/pin-types.md` "Conversions" in step.
@@ -32,6 +32,9 @@ const PALETTE_COLOR_CONVERTER: Converter = { nodeType: "colorPalettes.getColor",
 
 /** A Texture shows whole as a texture-backed Sprite. */
 const TEXTURE_TO_SPRITE_CONVERTER: Converter = { nodeType: "render.convertToSprite", inPinId: "texture", outPinId: "sprite" };
+
+/** A Tag reads as its full path. */
+const TAG_TO_STRING_CONVERTER: Converter = { nodeType: "tags.toString", inPinId: "value", outPinId: "out" };
 
 /** A value into a String input: its To String node. */
 const TO_STRING_NODE_TYPES: Readonly<Record<string, string>> = {
@@ -68,12 +71,15 @@ export type ScriptPinConversionOptions = {
   hierarchy: ClassHierarchy;
   /** The Add Node row of a catalog node type, as the palette builds it. Asked once per type. */
   paletteNodeFor: (nodeType: string) => PaletteNode | undefined;
+  /** To String (Enum) for the Enum `enumGuid`; undefined for one the project does not have. */
+  enumToStringFor?: (enumGuid: string) => PaletteNode | undefined;
 };
 
 /** The Script graph host's `GraphEditor.pinConversion`. Each converter's row is built once and then reused. */
 export function scriptPinConversion({
   hierarchy,
   paletteNodeFor,
+  enumToStringFor,
 }: ScriptPinConversionOptions): (source: SerializedPin, target: SerializedPin) => PinConversion | null {
   const rows = new Map<string, PaletteNode | undefined>();
   const rowFor = (nodeType: string) => {
@@ -95,6 +101,15 @@ export function scriptPinConversion({
       const paletteNode = rowFor(TEXTURE_TO_SPRITE_CONVERTER.nodeType);
       if (!paletteNode) return null;
       return { label: "Convert to Sprite", paletteNode, inPinId: TEXTURE_TO_SPRITE_CONVERTER.inPinId, outPinId: TEXTURE_TO_SPRITE_CONVERTER.outPinId };
+    }
+    if (source.type.kind === "enumRef" && targetKind === "string") {
+      const paletteNode = typeof source.type.guid === "string" ? enumToStringFor?.(source.type.guid) : undefined;
+      return paletteNode ? { label: "Convert to String", paletteNode, inPinId: "in", outPinId: "out" } : null;
+    }
+    if (source.type.kind === "tag" && targetKind === "string") {
+      const paletteNode = rowFor(TAG_TO_STRING_CONVERTER.nodeType);
+      if (!paletteNode) return null;
+      return { label: "Convert to String", paletteNode, inPinId: TAG_TO_STRING_CONVERTER.inPinId, outPinId: TAG_TO_STRING_CONVERTER.outPinId };
     }
     const valueConverter = valueConverterType(source.type.kind, targetKind);
     if (valueConverter) {

@@ -11,7 +11,9 @@ import {
   statsGraphPaths,
   statsHudBlocks,
   statsHudModel,
+  nextGraphHistory,
   withGraphSample,
+  type StatsGraphHistory,
   type StatsHudMetric,
   type StatsHudModel,
 } from "./stats";
@@ -254,6 +256,15 @@ describe("statsHudModel", () => {
 });
 
 describe("the budget graph", () => {
+  it("has one sample for each message that brings new ticks, their slowest, and none while the game is paused", () => {
+    const message = (ticks: number, worst: number) => ({ ticks, scriptMs: 3, physicsMs: 1, worstTick: { scriptMs: worst, physicsMs: 1 } });
+    let history: StatsGraphHistory = { samples: [] };
+    // Two that arrive at once are two samples; a frame rate sample repeats the last message.
+    for (const next of [message(12, 4), message(24, 30), message(24, 30), message(36, 5)]) history = nextGraphHistory(history, next);
+    expect(history.samples.map(({ scriptMs }) => scriptMs)).toEqual([4, 30, 5]);
+    expect(nextGraphHistory(history, message(36, 5))).toBe(history);
+  });
+
   it("keeps the newest samples once it is full", () => {
     const filled = Array.from({ length: STATS_GRAPH.samples }, (_, index) => ({ scriptMs: index, physicsMs: 0 }));
     const next = withGraphSample(filled, { scriptMs: 99, physicsMs: 0 });

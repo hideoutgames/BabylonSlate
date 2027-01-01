@@ -190,6 +190,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
         { ...state.properties, ...sync.collisionFilter(state.properties, state.component.getVariable("collisionPreset")) },
         initialVelocity,
         sync.claimContactReporting(state.actor));
+      if (!sync.isActorCollisionEnabled(state.actor)) physics.setCollisionEnabled(false);
       physics.addImpulse(state.pendingImpulse);
       state.pendingImpulse = { x: 0, y: 0, z: 0 };
       const bones = physics.readPose();
@@ -280,6 +281,11 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       const bones = active[index]!.bones;
       if (bones) this.collapse(bones);
     }
+  }
+
+  /** Set Actor Enable Collision: an active ragdoll's bones are the actor's collision. */
+  setCollisionEnabled(actor: Actor, enabled: boolean): void {
+    this.states.get(actor)?.physics?.setCollisionEnabled(enabled);
   }
 
   /** Whether bones pose this actor now, in the world: it cannot be carried elsewhere by its own pose. */

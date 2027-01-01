@@ -40,14 +40,13 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import type {
   MaterialBuildPlan,
   MaterialDiagnostic,
   MaterialOperand,
   MaterialOperation,
-  MaterialTextureFilter,
+  MaterialTextureRead,
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
@@ -57,6 +56,7 @@ import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, INSTANCE_RANDOM, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
 import { materialDoesNotCompile } from "./material-failures";
 import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
+import { QualityTextureBlock } from "./texture-quality";
 import {
   blockAdapterFor,
   babylonTypeFor,
@@ -64,6 +64,7 @@ import {
   createConstantBlock,
   type BlockRealization,
   type MaterialPlumbing,
+  textureSourceBlocks,
 } from "./material-block-registry";
 import {
   isDisposedGpuTexture,
@@ -103,7 +104,7 @@ import { WaterCoverageBlock, WaterCutBlock, WaterNodeBlock } from "./water-node-
 import { WaterSurfaceBlock } from "./water-surface-block";
 import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
-import { markBoundedMaterial, markDrawBatchMaterial } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial, markMixesBatchTextures } from "./draw-batch-world-block";
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
@@ -156,7 +157,7 @@ interface CompileMaterialOptions {
   scene: Scene;
   name: string;
   /** Texture asset guid to a live Babylon texture (through `ResourceCache`). */
-  resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null;
+  resolveTexture?: (guid: string, read?: MaterialTextureRead) => Texture | null;
   /** Packed KTX2 / raster decode failure after the first `build()`. */
   onTextureError?: (diagnostic: MaterialDiagnostic) => void;
   /**
@@ -445,6 +446,9 @@ function bindsAsABatchDoes(block: NodeMaterialBlock): boolean {
   return block.bind === NodeMaterialBlock.prototype.bind || batchBindings.some((known) => block instanceof known);
 }
 
+/** The most texture samples a Text Material's graph may take for its batches to sample glyph pages of their own (`TextMaterialBlock.mixes`): the pages' samplers and its own then fit the sixteen WebGL2 promises. */
+const MIXED_TEXT_SAMPLES = 8;
+
 /**
  * Compile a lowered plan into a real Babylon NodeMaterial.
  *
@@ -607,6 +611,7 @@ export function compileMaterialPlan(
     }
     if (plan.domain === "text") {
       textGlyph = new TextMaterialBlock(`${MATERIAL_BLOCK_PREFIX}_textGlyph`);
+      textGlyph.mixes = plan.cost.textureSamples <= MIXED_TEXT_SAMPLES;
       const uv = new InputBlock(`${MATERIAL_BLOCK_PREFIX}_glyphUV`, undefined, NodeMaterialBlockConnectionPointTypes.Vector2);
       uv.setAsAttribute("uv");
       uv.output.connectTo(textGlyph.glyphUV);
@@ -725,9 +730,10 @@ export function compileMaterialPlan(
       operation.nodeType.startsWith("param.");
     if (isConstant) {
       if (isMaterialTextureParameter(operation.nodeType)) {
-        const block = materialNodeTakesCubeTexture(operation.nodeType) ? new CubeTextureSourceBlock(blockNameOf(operation)) : new QualityImageSourceBlock(blockNameOf(operation));
-        created.push(block);
-        const realization = { blocks: [block], inputs: {}, outputs: { out: block.source } };
+        const cube = materialNodeTakesCubeTexture(operation.nodeType) ? new CubeTextureSourceBlock(blockNameOf(operation)) : null;
+        const { sources, outputs } = cube ? { sources: [cube], outputs: { out: cube.source } } : textureSourceBlocks(operation, blockNameOf(operation), "out");
+        created.push(...sources);
+        const realization: BlockRealization = { blocks: sources, inputs: {}, outputs, textureSources: sources };
         realized.set(operation.id, realization);
         return bindTexture(operation, plan, realization, options, diagnostics, pendingTextures);
       }
@@ -1330,6 +1336,12 @@ export function compileMaterialPlan(
   const bounded = (plan.domain === "surface" || plan.domain === "text" || plan.domain === "ui") && plan.cost.customBlocks === 0 &&
     plan.outputFlags.identityWorldPositionOffset;
   const batches = bounded && (options.overlay || plan.domain === "text" || plan.domain === "ui") && created.every(bindsAsABatchDoes);
+  if (batches) {
+    // A batch cuts each member by the member's own clip.
+    const clip = new DrawBatchClipBlock(`${MATERIAL_BLOCK_PREFIX}_batchClip`);
+    created.push(clip);
+    material.addOutputNode(clip);
+  }
   // A Scene Layer Material with the stock vertex stage draws every mesh the same but for its world matrix, its overlay
   // style, Receive Shadows and what it reads of the object (`MeshAxesBlock`), so its draws may batch, provided nothing else it binds can depend on the mesh. A text's
   // Material binds each glyph's own rectangles, colour and visibility, which a batch of glyphs carries with them. A
@@ -1337,6 +1349,7 @@ export function compileMaterialPlan(
   const markDraws = (material: NodeMaterial) => {
     if (bounded) markBoundedMaterial(material);
     if (batches) markDrawBatchMaterial(material, plan.domain === "text", plumbing.meshAxes?.shared);
+    if (batches && textGlyph?.mixes) markMixesBatchTextures(material);
   };
   markDraws(material);
   // The light block rebinds only its receiver terms.
@@ -1661,10 +1674,7 @@ export function copyCompiledMaterial(source: CompiledMaterial, options: CopyMate
   const parameters = createMaterialParameterBindings(plan, {
     read: (operation) => recordRead(operation)?.valueIn(material),
     write: (operation, value) => { if (record) recordRead(operation)?.writeTo(record, value); },
-    texture: (operation) => {
-      const block = realized.get(operation.id)?.outputs.out?.ownerBlock;
-      return block ? material.textureOf(block) : null;
-    },
+    textures: (operation) => (realized.get(operation.id)?.textureSources ?? []).map((source) => material.textureOf(source)),
   }, material, options.resolveTexture);
   const surface = registerSurfaceVariants(material, plan, graph.options, parameters, (kind) => {
     // The pass program's graph is shared too: `source`'s own variant lends it for as long as the copy's draws.
@@ -1994,8 +2004,8 @@ function nodeMaterialBuildInProgress(material: NodeMaterial): boolean {
 
 interface PlanIndex {
   operations: ReadonlyMap<string, MaterialOperation>;
-  /** The first binding of each operation, as `textures.find` answered. */
-  textures: ReadonlyMap<string, MaterialBuildPlan["textures"][number]>;
+  /** The bindings of each texture's source, one for each way it is read. */
+  textures: ReadonlyMap<string, readonly MaterialBuildPlan["textures"][number][]>;
 }
 /** Plans are shared and never changed, so each is indexed once for every compile of it. */
 const planIndices = new WeakMap<MaterialBuildPlan, PlanIndex>();
@@ -2005,8 +2015,8 @@ function planIndex(plan: MaterialBuildPlan): PlanIndex {
   if (index) return index;
   const operations = new Map<string, MaterialOperation>();
   for (const operation of plan.operations) if (!operations.has(operation.id)) operations.set(operation.id, operation);
-  const textures = new Map<string, MaterialBuildPlan["textures"][number]>();
-  for (const binding of plan.textures) if (!textures.has(binding.operationId)) textures.set(binding.operationId, binding);
+  const textures = new Map<string, MaterialBuildPlan["textures"][number][]>();
+  for (const binding of plan.textures) textures.set(binding.operationId, [...textures.get(binding.operationId) ?? [], binding]);
   planIndices.set(plan, (index = { operations, textures }));
   return index;
 }
@@ -2104,6 +2114,10 @@ function neutralParamTexture(engine: AbstractEngine): RawTexture {
       false,
       false,
       Texture.NEAREST_SAMPLINGMODE,
+      undefined,
+      undefined,
+      // As the colors most parameters hold are uploaded. White is white either way.
+      true,
     );
     texture.name = "haptic:neutralParamTexture";
     neutralParamTextures.set(engine, texture);
@@ -2116,7 +2130,7 @@ function neutralParamTexture(engine: AbstractEngine): RawTexture {
   return texture;
 }
 
-/** Bind the shared sampler source for a parameter or an inline sample. */
+/** Gives a texture's source its textures. */
 function bindTexture(
   operation: MaterialOperation,
   plan: MaterialBuildPlan,
@@ -2125,32 +2139,28 @@ function bindTexture(
   diagnostics: MaterialDiagnostic[],
   pendingTextures: Set<Texture>,
 ): boolean {
-  const operand = operation.inputs.texture;
-  const producerId =
-    operand?.kind === "operation" ? operand.operationId : undefined;
-  const { textures } = planIndex(plan);
-  const binding = (producerId === undefined ? undefined : textures.get(producerId)) ?? textures.get(operation.id);
-  const block = (realization.outputs.textureOut?.ownerBlock ?? realization.blocks[0]) as unknown as {
-    texture?: Texture | null;
-  };
-  if (!binding) {
-    const engine = options.scene.getEngine();
-    if (isMaterialTextureParameter(operation.nodeType))
-      block.texture = materialNodeTakesCubeTexture(operation.nodeType) ? whiteCube(engine) as Texture : neutralParamTexture(engine);
-    return true;
+  const bindings = planIndex(plan).textures.get(operation.id);
+  for (const [index, source] of (realization.textureSources ?? []).entries()) {
+    const binding = bindings?.[index];
+    if (!binding) {
+      const engine = options.scene.getEngine();
+      if (isMaterialTextureParameter(operation.nodeType))
+        source.texture = materialNodeTakesCubeTexture(operation.nodeType) ? whiteCube(engine) as Texture : neutralParamTexture(engine);
+      continue;
+    }
+    const texture = options.resolveTexture?.(binding.textureGuid, binding.read) ?? null;
+    if (!texture || isDisposedGpuTexture(texture) || texture.isCube !== (binding.read === "cube")) {
+      diagnostics.push({
+        code: "material.missingTexture",
+        message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,
+        severity: "error",
+        nodeId: anchorNodeId(operation),
+      });
+      return false;
+    }
+    source.texture = texture;
+    if (!isGpuTextureSampleReady(texture)) pendingTextures.add(texture);
   }
-  const texture = options.resolveTexture?.(binding.textureGuid, binding.filter) ?? null;
-  if (!texture || isDisposedGpuTexture(texture) || texture.isCube !== (binding.filter === "cube")) {
-    diagnostics.push({
-      code: "material.missingTexture",
-      message: `The Texture on "${operationTitle(operation)}" could not be loaded. Reimport it, or choose another Texture.`,
-      severity: "error",
-      nodeId: anchorNodeId(operation),
-    });
-    return false;
-  }
-  block.texture = texture;
-  if (!isGpuTextureSampleReady(texture)) pendingTextures.add(texture);
   return true;
 }
 

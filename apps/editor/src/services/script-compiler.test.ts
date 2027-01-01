@@ -381,6 +381,7 @@ describe("script compiler service", () => {
       ["Weather", "SceneSubsystem"],
       ["RainWeather", "Weather"],
       ["Save", "GameSubsystem"],
+      ["Notes", "Object"],
     ]);
     expect(scripts[1]!.variables).toEqual([{ id: "v", name: "Intensity", type: "float", defaultValue: 0.5 }]);
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
@@ -423,25 +424,10 @@ describe("script compiler service", () => {
       await runtime.loadScripts(scripts);
       const world = runtime.getWorld();
       expect(world.classRegistry.isA("MatchGI", "GameInstance")).toBe(true);
-      expect(world.gameInstance?.getVariable("Score")).toBe(10);
+      expect(world.gameInstance?.getVariable("$Score")).toBe(10);
     } finally {
       runtime.stop();
     }
-  });
-
-  it("recompiles a cached empty class once an ancestor joins a subsystem lineage", () => {
-    const cache = new GraphScriptCompileCache();
-    const empty: SerializedGraph = { nodes: [], edges: [] };
-    const leaf = { path: "assets/Leaf.class.hasset", parentClassId: "Base", content: empty };
-    const base = (parentClassId: string) => ({
-      path: "assets/Base.class.hasset",
-      parentClassId,
-      content: empty,
-    });
-    expect(compileGraphDocuments([base("Object"), leaf], { cache })).toEqual([]);
-    expect(
-      compileGraphDocuments([base("GameSubsystem"), leaf], { cache }).map((script) => script.classId),
-    ).toEqual(["Base", "Leaf"]);
   });
 
   it("compiles a Switcher Class with no graph or components, so Play registers it with its own entries", async () => {
@@ -1114,10 +1100,11 @@ describe("script compiler service", () => {
     expect(script?.source).toContain("export function Jump");
   });
 
-  it("returns null for an empty graph", () => {
-    expect(
-      compileGraphDocument({ nodes: [], edges: [] }, { path: "a.class.hasset" }),
-    ).toBeNull();
+  it("compiles an empty Class, which the game learns from its script alone, and no empty Scene or Scene Layer script", () => {
+    const empty = { nodes: [], edges: [] };
+    expect(compileGraphDocument(empty, { path: "a.class.hasset", parentClassId: "Hero" }))
+      .toMatchObject({ classId: "a", parentClassId: "Hero" });
+    for (const classId of ["Scene:level", "SceneLayer:hud"]) expect(compileGraphDocument(empty, { path: "a.hasset", classId })).toBeNull();
   });
 
   it("keeps compiling after one graph fails codegen", () => {
@@ -2274,19 +2261,19 @@ describe("GraphScriptCompileCache", () => {
     expect(cache.compiles).toBe(2);
   });
 
-  it("caches an empty graph null bundle instead of retrying codegen", () => {
+  it("caches that an empty Scene script has no bundle instead of retrying codegen", () => {
     const cache = new GraphScriptCompileCache();
     const empty: SerializedGraph = { nodes: [], edges: [] };
     expect(
       compileGraphDocuments(
-        [{ path: "assets/empty.class.hasset", content: empty }],
+        [{ path: "assets/empty.scene.hasset", classId: "Scene:empty", content: empty }],
         { cache },
       ),
     ).toEqual([]);
     expect(cache.compiles).toBe(1);
     expect([...cache.graphs.values()]).toEqual([null]);
     compileGraphDocuments(
-      [{ path: "assets/empty.class.hasset", content: empty }],
+      [{ path: "assets/empty.scene.hasset", classId: "Scene:empty", content: empty }],
       { cache },
     );
     expect(cache.compiles).toBe(1);

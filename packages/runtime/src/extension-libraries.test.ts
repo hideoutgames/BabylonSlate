@@ -223,7 +223,7 @@ describe("Extension game libraries", () => {
 
     expect(scenario.diagnostics()).toEqual([]);
     expect(scenario.logs("Probe")).toEqual(["none"]);
-    expect(talker.getVariable("Dialogue")).toBe("intro-guid");
+    expect(talker.getVariable("$Dialogue")).toBe("intro-guid");
     expect(scenario.logs("Heard")).toEqual(["Ada", "intro-guid"]);
   });
 

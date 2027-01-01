@@ -11,6 +11,7 @@ import {
   colliderCapsule,
   colliderHasVolume,
   movementCapsule,
+  otherWorldShape,
   parseColliderProperties,
   rotateQuatVec,
   type AuthoredColliderShape,
@@ -83,9 +84,9 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
   private readonly collisionScratch = new DescriptorScratch();
   private readonly capsuleRotation: PhysicsTransform["rotation"] = { x: 0, y: 0, z: 0, w: 1 };
   private readonly onPublished: ((actor: Actor) => void) | undefined;
-  private readonly onSkewed: ((actor: Actor, component: ActorComponent) => void) | undefined;
-  /** Components `onSkewed` has heard of. */
-  private readonly skewed = new WeakSet<ActorComponent>();
+  private readonly onFault: ((actor: Actor, component: ActorComponent, otherWorld?: string) => void) | undefined;
+  /** Components `onFault` has heard of. */
+  private readonly faulty = new WeakSet<ActorComponent>();
 
   constructor(
     backend: Pick<PhysicsBackend, "kind" | "applyColliderChanges">,
@@ -93,10 +94,13 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     /** Told when an actor's published set changes or its body retires (2D lights' shadow casters follow it). */
     onPublished?: (actor: Actor) => void,
     collisionOff: ReadonlySet<string> = new Set(),
-    /** Told once per component whose parent components skew it, so that it is baked at the nearest pose (`bakePlaced`). */
-    onSkewed?: (actor: Actor, component: ActorComponent) => void,
+    /**
+     * Told once per component whose parent components skew it, so that it is baked at the nearest pose (`bakePlaced`), and
+     * of a Collider that is left out with the reason why (`otherWorldShape`).
+     */
+    onFault?: (actor: Actor, component: ActorComponent, otherWorld?: string) => void,
   ) {
-    this.onSkewed = onSkewed;
+    this.onFault = onFault;
     this.backend = backend;
     this.collisionOff = collisionOff;
     this.collisionPresets = collisionPresets;
@@ -209,7 +213,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       ]),
     );
     return {
-      ...parseColliderProperties(tuning, this.backend.kind),
+      // Sprite Collision ignores the Collider's own Blocks, so the parser is told of it.
+      ...parseColliderProperties(shape.kind === "sprite" ? { ...tuning, shape } : tuning, this.backend.kind),
       shape,
     };
   }
@@ -229,6 +234,27 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       this.ordinaryByComponent.set(component, prepared);
     }
     return prepared.shape;
+  }
+
+  /** The solid Collider components of `actor` that are capsules, in its component order. */
+  capsuleColliders(actor: Actor): ActorComponent[] {
+    return actor.components.filter((component) => component.classId === "ColliderComponent" && !component.destroyed && component.owner === actor &&
+      component.getVariable("isTrigger") !== true && this.capsuleShape(component) !== null);
+  }
+
+  /** Where and how large `actor`, of world scale `scale`, holds its capsule Collider `collider`; null for one that is no capsule, or scaled flat. */
+  colliderCapsule(collider: ActorComponent, scale: Vec3): MovementCapsule | null {
+    const shape = this.capsuleShape(collider);
+    const { position, scale: own } = componentActorTransform(collider);
+    return shape && colliderCapsule({ shape, position, scale: own }, scale);
+  }
+
+  private capsuleShape(collider: ActorComponent): AuthoredColliderShape | null {
+    // A shape the world cannot hold is no capsule.
+    try {
+      const shape = this.ordinaryShape(collider);
+      return shape.kind === "capsule" ? shape : null;
+    } catch { return null; }
   }
 
   /**
@@ -319,7 +345,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
    * `bake` for `component` at `local`, its place on its actor (`componentActorTransform`), under the actor's world
    * `scale`. Turned parent components on an actor whose scale is not uniform skew a component that sits straight
    * itself: before parents counted it ran, in the wrong place, so it must not stop Play now. It is baked at the nearest
-   * pose (its place exact, each side its length, the nearest rotation) and `onSkewed` hears of it once. A component
+   * pose (its place exact, each side its length, the nearest rotation) and `onFault` hears of it once. A component
    * that skews by its own transform throws, as it always has.
    */
   bakePlaced<T>(component: ActorComponent, local: Transform, scale: Vec3, bake: (local: Transform, scale: Vec3) => T): T {
@@ -333,10 +359,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       } catch {
         throw error;
       }
-      if (!this.skewed.has(component)) {
-        this.skewed.add(component);
-        if (component.owner) this.onSkewed?.(component.owner, component);
-      }
+      this.tellOnce(component);
       const nearest = composeParentChildTransform({
         position: { x: 0, y: 0, z: 0 },
         rotation: { x: 0, y: 0, z: 0, w: 1 },
@@ -344,6 +367,12 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       }, local);
       return bake(nearest, UNIT_SCALE);
     }
+  }
+
+  private tellOnce(component: ActorComponent, otherWorld?: string): void {
+    if (this.faulty.has(component)) return;
+    this.faulty.add(component);
+    if (component.owner) this.onFault?.(component.owner, component, otherWorld);
   }
 
   /** Whether a scale of 0 leaves colliders no volume in this world. */
@@ -369,6 +398,12 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         component.owner !== actor ||
         shrunkAway
       ) {
+        continue;
+      }
+      // One whose shape only the other Physics World has does nothing; the actor's others, and the game, go on.
+      const otherWorld = otherWorldShape(component.getVariable("shape"), this.backend.kind);
+      if (otherWorld) {
+        this.tellOnce(component, otherWorld);
         continue;
       }
       const local = componentActorTransform(component);
@@ -406,7 +441,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     if (blocking)
       this.collectBlockingVolumeCollider(actor, bodyId, blocking, scale, colliders);
     if (shrunkAway) return;
-    this.tiles.collectTilemap(actor, bodyId, scale, colliders);
+    this.tiles.collectTilemaps(actor, bodyId, scale, colliders);
     this.meshes.collectMeshColliders(actor, bodyId, scale, colliders);
     this.meshes.collectLandscapeColliders(actor, bodyId, scale, colliders);
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);

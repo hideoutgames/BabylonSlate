@@ -1,5 +1,6 @@
 import type { IndexedAsset } from "@haptic/assets";
-import { displayNodeTitle, type SerializedGraph } from "@haptic/core";
+import { titleForBtClassId } from "@haptic/behaviour-tree";
+import { displayNodeTitle, isBuiltinBehaviourTreeClassId, type SerializedGraph } from "@haptic/core";
 import {
   ENGINE_BASE_CLASSES,
   ENGINE_BT_BUILTIN_CLASSES,
@@ -15,6 +16,7 @@ import { stampMemberReferences } from "../services/member-reference-stamp";
 import { classIdForGraphPath } from "../services/script-compiler";
 import type { OpenDocument } from "../services/document-service";
 import { classIdFromClassAsset, classParentLookup } from "./class-asset-lookup";
+import { engineClassDisplayName } from "./code-members";
 import { collectGlobalEventCatalog } from "./global-event-catalog";
 import { collectClassGraphsForPalette, collectScriptInterfacesForPalette } from "./logic-graph-document";
 
@@ -25,6 +27,17 @@ export const SEARCH_CATALOG_CLASS_IDS: readonly string[] = [
   "SceneLayer",
   ...ENGINE_COMPONENT_CLASS_IDS,
 ];
+
+const CATALOG_CLASSES = new Set(SEARCH_CATALOG_CLASS_IDS);
+
+/**
+ * A class as search names it: an engine class as the class pickers do (`Save Game Component`), a built-in Behaviour
+ * Tree node as its palette does (`Play Sound`), a project Class by its id.
+ */
+export function searchClassLabel(classId: string): string {
+  if (isBuiltinBehaviourTreeClassId(classId)) return titleForBtClassId(classId);
+  return CATALOG_CLASSES.has(classId) ? engineClassDisplayName(classId) : classId;
+}
 
 /** A stored graph node's title as its canvas shows it: a Call its function's name, a Get its variable's. */
 export function searchNodeTitle(typeId: string, data: Record<string, unknown>): string {

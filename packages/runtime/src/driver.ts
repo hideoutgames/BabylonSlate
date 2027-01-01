@@ -37,7 +37,7 @@ import type {
   DebugObserveTarget,
   Breakpoint,
 } from "@haptic/bridge";
-import type { ScriptDebugObserver } from "./script-debug";
+import type { DebugTagPaths, ScriptDebugObserver } from "./script-debug";
 import { ScriptBreakpoints } from "./script-breakpoints";
 import {
   type World,
@@ -117,7 +117,7 @@ import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
-import { GamePauseVoices } from "./runtime-game-pause";
+import { GamePauseVoices, ticksWhilePaused } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
 import { FrameRateMeter } from "./frame-rate";
 import { RuntimeGlobalParameters } from "./runtime-global-parameters";
@@ -568,7 +568,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.resolver.bindings.onChangesSkipped = (count) => this.reportLog(
       `Import Input Bindings skipped ${count} saved ${count === 1 ? "change: the game no longer has its action, axis or binding" : "changes: the game no longer has their actions, axes or bindings"}.`,
       "warning", "Input");
-    this.inputMode = new RuntimeInputMode(this.resolver);
+    this.inputMode = new RuntimeInputMode(this.resolver, (owner) => ticksWhilePaused(this.world, owner));
     this.bindingsUseDeviceMotion = mappingsUseDeviceMotion(mappings);
     if (options.tilemaps || options.tilesets) this.physics.bindAll();
     if (options.sprites || options.spriteAnimations) {
@@ -623,6 +623,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       roots: () => this.scriptRuntime.liveObjects(),
       intervalSeconds: () => options.garbageCollectionIntervalSeconds ?? DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS,
       now: () => performance.now(),
+      sceneCollected: () => { for (const voiceId of this.voices.withoutObject()) this.emit({ type: "stopSound", voiceId }); },
     });
     this.objectLifetime.collector.addRootSource((visit) => this.scriptHost.latentFrames.forEach(visit));
     this.objectLifetime.collector.addRootSource((visit) => this.behaviourTrees.forEachBlackboardValue(visit));
@@ -727,7 +728,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   applySceneLayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
     // Scene Only: Scene Layers take no input, even what the host sent before it heard of the mode.
     if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
+    this.overlay.applyPlayerScroll(layerId, actorId, componentId, deltaX, deltaY);
   }
 
   removeSceneLayer(layerGuid: string): void {
@@ -771,8 +772,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   applySceneLayerFocusNavigate(reverse: boolean): void {
-    if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.focusNavigate(reverse);
+    if (this.inputMode.layersTakeInput()) this.overlay.focusNavigate(reverse);
+    else this.overlay.tellFocusHeld();
   }
 
   applyGameView(view: DrawnCameraView): void {
@@ -783,9 +784,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.overlay.setMeasuredView(layerId, view);
   }
 
-  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void {
+  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null, tagPaths?: DebugTagPaths): void {
     if (this.stopped) return;
-    this.scriptDebug.observe(target, instanceId);
+    this.scriptDebug.observe(target, instanceId, tagPaths);
   }
 
   applyGlobalParameterCatalog(catalog: unknown): void {

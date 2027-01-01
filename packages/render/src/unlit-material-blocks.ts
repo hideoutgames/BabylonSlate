@@ -8,6 +8,7 @@ import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBl
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Constants } from "@babylonjs/core/Engines/constants";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -19,7 +20,9 @@ import { emitSceneColorLimit } from "./scene-color-limit";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surface-output-block";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
-import { DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchValue } from "./draw-batch-world-block";
+import {
+  bindDrawBatchTextures, DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_MSDF_KINDS, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TINT_KIND, drawBatchSampled, drawBatchTextures, drawBatchValue,
+} from "./draw-batch-world-block";
 import { spriteTintOf } from "./sprite-tint";
 import { surfaceFrontFacing } from "./surface-facing";
 import { SPRITE_BATCH_FINISH_KIND, SPRITE_BATCH_TEXEL_KIND, spriteBatchValue, spriteBatchVarying } from "./sprite-batch-block";
@@ -27,6 +30,7 @@ import { overlayVisualStyle } from "./overlay-visual-style";
 import { noteRenderChange } from "./render-change-journal";
 import { TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE as MSDF_DEFAULT_RANGE } from "@haptic/core";
 import { whiteTexelView } from "./engine-shared-textures";
+import { ObjectTable } from "./object-table";
 
 /**
  * What one mesh draws with the unlit Material (`unlit-material.ts`). Bound per draw, so meshes with different textures,
@@ -52,7 +56,7 @@ export type UnlitBinding = Readonly<{
   msdf?: Readonly<{ strokeColor: readonly [number, number, number]; strokeWidth: number; distanceRange: number; weight: number }>;
 }>;
 
-const bindings = new WeakMap<AbstractMesh, UnlitBinding>();
+const bindings = new ObjectTable<AbstractMesh, UnlitBinding>();
 const DEFAULT_BINDING: UnlitBinding = {
   texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: false, textureAlpha: true,
 };
@@ -220,24 +224,42 @@ export function unlitAlphaRule(mesh: AbstractMesh, binding: UnlitBinding, out: n
   out[offset + 3] = vertexAlpha(mesh) ? 1 : 0;
 }
 
+/**
+ * Writes the field `binding`'s MSDF glyph draws with into `out` at `offset` (`U.msdf`, then `U.msdfField`): its outline's
+ * colour and width, then its atlas's distance range and bold weight, and two zeros.
+ */
+export function unlitMsdfField(binding: UnlitBinding, out: number[] | Float32Array, offset = 0): void {
+  const field = binding.msdf;
+  out[offset] = field?.strokeColor[0] ?? 0; out[offset + 1] = field?.strokeColor[1] ?? 0; out[offset + 2] = field?.strokeColor[2] ?? 0;
+  out[offset + 3] = Math.max(0, field?.strokeWidth ?? 0);
+  out[offset + 4] = Math.max(1e-3, field?.distanceRange ?? MSDF_DEFAULT_RANGE);
+  out[offset + 5] = Math.max(0, field?.weight ?? 0);
+  out[offset + 6] = out[offset + 7] = 0;
+}
+
 const scratchRule = [0, 0, 0, 0];
+const scratchField = [0, 0, 0, 0, 0, 0, 0, 0];
 
 /** Every per-mesh uniform, bound by the surface block (and again by the frozen-material rebind hook). */
-function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean): void {
+function bindUnlitUniforms(effect: Effect, mesh: AbstractMesh, fallback: BaseTexture | null, textured: boolean, msdf: boolean, mixes: boolean): void {
   const binding = unlitBinding(mesh);
   if (textured) {
     const texture = binding.texture ?? fallback;
-    effect.setTexture(U.sampler, texture);
-    if (texture) effect.setMatrix(U.matrix, texture.getTextureMatrix());
+    const batch = mixes ? drawBatchTextures(mesh) : undefined;
+    if (batch) bindDrawBatchTextures(effect, U.sampler, batch, texture, fallback);
+    else effect.setTexture(U.sampler, texture);
+    // A batch of several textures carries each member's UVs as its own texture's matrix leaves them.
+    if (texture) effect.setMatrix(U.matrix, batch && batch.length > 0 ? Matrix.IdentityReadOnly : texture.getTextureMatrix());
     // The mesh's own grid, over the whole of its texture; a batch carries each member's per vertex.
     unlitTexelGrid(binding.texture, scratchGrid);
     effect.setFloat4(U.texel, scratchGrid[0]!, scratchGrid[1]!, UNLIT_TEXEL_WHOLE, UNLIT_TEXEL_WHOLE);
   }
   effect.setFloat4(U.color, binding.color[0], binding.color[1], binding.color[2], binding.alpha);
   if (msdf) {
-    const stroke = binding.msdf;
-    effect.setFloat4(U.msdf, stroke?.strokeColor[0] ?? 0, stroke?.strokeColor[1] ?? 0, stroke?.strokeColor[2] ?? 0, Math.max(0, stroke?.strokeWidth ?? 0));
-    effect.setFloat4(U.msdfField, Math.max(1e-3, stroke?.distanceRange ?? MSDF_DEFAULT_RANGE), Math.max(0, stroke?.weight ?? 0), 0, 0);
+    unlitMsdfField(binding, scratchField);
+    const [red, green, blue, width, range, weight] = scratchField;
+    effect.setFloat4(U.msdf, red!, green!, blue!, width!);
+    effect.setFloat4(U.msdfField, range!, weight!, 0, 0);
   }
   unlitAlphaRule(mesh, binding, scratchRule);
   effect.setFloat4(U.alpha, scratchRule[0]!, scratchRule[1]!, textured ? scratchRule[2]! : 0, scratchRule[3]!);
@@ -318,6 +340,10 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   textured = false;
   /** Build-time: the bound texture is an MSDF atlas (`UnlitMaterialKey.msdf`). */
   msdf = false;
+  /** Build-time: the bound texture holds its colour times its alpha (`UnlitMaterialKey.premultiplied`). */
+  premultiplied = false;
+  /** Build-time: a draw batch samples its members' own textures, up to `DRAW_BATCH_TEXTURES` (not an MSDF atlas). */
+  mixes = false;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
   private fallback: BaseTexture | null = null;
@@ -340,12 +366,14 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   override getClassName(): string { return "UnlitSurfaceBlock"; }
 
   override isReady(mesh: AbstractMesh): boolean {
-    return !this.textured || (unlitBinding(mesh).texture?.isReady() ?? true);
+    if (!this.textured) return true;
+    if (!(unlitBinding(mesh).texture?.isReady() ?? true)) return false;
+    return !this.mixes || (drawBatchTextures(mesh)?.every((texture) => texture?.isReady() ?? true) ?? true);
   }
 
   override bind(effect: Effect, material: NodeMaterial, mesh?: Mesh): void {
     if (!mesh) return;
-    bindUnlitUniforms(effect, mesh, this.fallback, this.textured, this.msdf);
+    bindUnlitUniforms(effect, mesh, this.fallback, this.textured, this.msdf, this.mixes);
     if (this.coverage) effect.setFloat(ALPHA_COVERAGE_UNIFORM, drawsAlphaCoverage(material.getScene().getEngine(), material, mesh) ? 1 : 0);
   }
 
@@ -390,11 +418,12 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
       );
       const sampled = state._getFreeVariableName("unlitSampledSize"), size = state._getFreeVariableName("unlitGridSize");
       const texel = state._getFreeVariableName("unlitTexelIndex"), lookup = state._getFreeVariableName("unlitLookup");
-      const dimensions = `vec2(textureSize(${U.sampler}, 0))`;
+      const dimensions = (sampler: string) => `vec2(textureSize(${sampler}, 0))`;
       const whole = `${grid}.z < 0.0`;
       const centre = `(max(${grid}.zw, ${vec2}(0.0)) + ${texel} + ${vec2}(0.5)) / ${sampled}`;
-      state.compilationString += `${state._declareLocalVar(sampled, Types.Vector2)} = ${dimensions};\n`
-        + `${state._declareLocalVar(size, Types.Vector2)} = ${whole} ? ${sampled} : abs(${grid}.xy);\n`
+      state.compilationString += `${state._declareLocalVar(sampled, Types.Vector2)} = ${dimensions(U.sampler)};\n`;
+      if (this.mixes) drawBatchSampled(state, U.sampler, Types.Vector2, sampled, dimensions);
+      state.compilationString += `${state._declareLocalVar(size, Types.Vector2)} = ${whole} ? ${sampled} : abs(${grid}.xy);\n`
         + `${state._declareLocalVar(texel, Types.Vector2)} = floor(${uv} * ${size});\n`
         // Outside the image, as the texture's own sampler takes it: to the edge, or around where it repeats.
         + `${texel} = mix(clamp(${texel}, ${vec2}(0.0), ${size} - ${vec2}(1.0)), `
@@ -405,13 +434,18 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareLocalVar(sample, Types.Vector4)} = ${this.textured
       ? `texture2D(${U.sampler}, ${uv})`
       : `${vec4}(1.0)`};\n`;
+    if (this.mixes) drawBatchSampled(state, U.sampler, Types.Vector4, sample, (sampler) => `texture2D(${sampler}, ${uv})`);
+    if (this.premultiplied) state.compilationString += `${sample}.rgb /= max(${sample}.a, 1.0 / 255.0);\n`;
     const rgb = this.rgb.associatedVariableName, a = this.a.associatedVariableName;
     if (this.msdf) {
       // Text2D's MSDF glyph (`msdfCoverage`): the fill in the colour, over the outline in the outline colour.
       state._emitUniformFromString(U.msdf, Types.Vector4);
       state._emitUniformFromString(U.msdfField, Types.Vector4);
-      const coverage = msdfCoverage(state, sample, meshUv, U.sampler, `${U.msdfField}.x`, `${U.msdfField}.y`, `${U.msdf}.w`);
-      state.compilationString += `${state._declareOutput(this.rgb)} = mix(${U.msdf}.rgb, ${meshColor}.rgb, ${coverage.fillShare});\n`;
+      // The glyph's field: bound, or a draw batch's own per vertex.
+      const [outlineKind, fieldKind] = DRAW_BATCH_MSDF_KINDS;
+      const outline = drawBatchValue(state, outlineKind, U.msdf), field = drawBatchValue(state, fieldKind, U.msdfField);
+      const coverage = msdfCoverage(state, sample, meshUv, U.sampler, `${field}.x`, `${field}.y`, `${outline}.w`);
+      state.compilationString += `${state._declareOutput(this.rgb)} = mix(${outline}.rgb, ${meshColor}.rgb, ${coverage.fillShare});\n`;
       state.compilationString += `${state._declareOutput(this.a)} = ${meshColor}.a * ${coverage.alpha};\n`;
     } else {
       state.compilationString += `${state._declareOutput(this.rgb)} = ${meshColor}.rgb * ${sample}.rgb;\n`;

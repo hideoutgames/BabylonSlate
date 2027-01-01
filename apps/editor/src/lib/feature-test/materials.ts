@@ -1027,8 +1027,9 @@ function decalRoundMask(doc: MaterialDocument, column: number, row: number): str
 }
 
 /**
- * Lit, Translucent: the colormap at twice the decal's UV, tinted, through a round mask, with the colormap's colour read
- * as a packed normal through Normal Map (a normal-mapped decal with no generated texture).
+ * Lit, Translucent: the colormap at twice the decal's UV, tinted, through a round mask, with the numbers of the colormap
+ * read as a packed normal through Normal Map (a normal-mapped decal with no generated texture). One Texture Parameter
+ * feeds a Color and a Data sample.
  */
 function decalLitMaterial(name: string, albedoGuid: string): MaterialDocument {
   const doc = blankMaterial(name, "decal", { blendMode: "translucent" });
@@ -1038,6 +1039,7 @@ function decalLitMaterial(name: string, albedoGuid: string): MaterialDocument {
   node(doc, "roughness", "param.float", 0, 3, { name: "Roughness", value: [0.65] });
   node(doc, "tiling", "texture.transformUv", 1, 1, { "default:tiling": [2, 2] });
   node(doc, "sample", "texture.sample", 2, 0);
+  node(doc, "bumps", "texture.sample", 2, 2, { colorSpace: "data" });
   node(doc, "tinted", "math.multiply", 3, 1);
   node(doc, "normal", "shading.normalMap", 3, 2, { "default:strength": [0.6] });
   const mask = decalRoundMask(doc, 0, 4);
@@ -1047,7 +1049,9 @@ function decalLitMaterial(name: string, albedoGuid: string): MaterialDocument {
   wire(doc, "tiling", "out", "sample", "uv");
   wire(doc, "sample", "rgb", "tinted", "a");
   wire(doc, "tint", "rgb", "tinted", "b");
-  wire(doc, "sample", "rgb", "normal", "packed");
+  wire(doc, "albedo", "out", "bumps", "texture");
+  wire(doc, "tiling", "out", "bumps", "uv");
+  wire(doc, "bumps", "rgb", "normal", "packed");
   wire(doc, "tinted", "out", "output", "baseColor");
   wire(doc, "normal", "normal", "output", "normal");
   wire(doc, "roughness", "out", "output", "roughness");

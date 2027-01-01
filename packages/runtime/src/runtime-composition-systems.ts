@@ -1,4 +1,5 @@
 import type { TilemapPayload, TilesetPayload } from "@haptic/assets";
+import { releaseChildren } from "./parent-release";
 import { defaultGravity, multiplyQuats, rotatorToQuat, resolveWaterStyling, ScalabilitySession, setCustomEasingCurves } from "@haptic/core";
 import type { AnimRootMotionDelta } from "@haptic/anim-graph";
 import { unreadableNavMeshMessage } from "@haptic/navigation";
@@ -46,6 +47,7 @@ export function createRenderSlots(rt: RuntimeComposition): RenderSlots {
 export function createRenderEmitter(rt: RuntimeComposition): RenderCommandEmitter {
   return new RenderCommandEmitter({
     world: () => rt.world,
+    physicsKind: () => rt.physics.kind,
     isStreamActor: (actor) => rt.streams.isStreamActor(actor),
     playScene: () => rt.playScene,
     slot: (actor) => rt.actorSlot(actor),
@@ -399,6 +401,7 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
     // Strict gate: Tick only after On Init, while the main Scene may run.
     canTickSceneSubsystem: (subsystem) =>
       rt.admission.isCreated(subsystem) && rt.admission.canRunSceneSubsystem(subsystem),
+    releaseChildren: (parent) => releaseChildren(rt.world, parent, rt.physicsInterpolation, (child) => rt.particleEffects.isEffect(child)),
     onPhysics: (ctx) => {
       rt.dynamicMeshes.flush();
       // This frame's Movement input steers every step it runs.
@@ -407,7 +410,10 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       const stepSeconds = rt.physicsStepSeconds;
       const interpolation = rt.physicsInterpolation;
       // The steps, their syncs and their contact scripts see true poses, never the last frame's blend.
-      if (steps > 0) interpolation.beginSteps();
+      if (steps > 0) {
+        interpolation.beginSteps();
+        rt.physics.beginSteps(steps, stepSeconds);
+      }
       for (let step = 0; step < steps && !rt.stopped; step++) {
         // Before the step reads the World: the event's forces, impulses and velocity writes act in this step, its
         // transform writes are synced into it, and Movement steers after it.
@@ -610,6 +616,7 @@ export function createUIControls(rt: RuntimeComposition): UIControls2DRuntime {
       if (slotId !== undefined) rt.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: controls.payload(component) }, expanded });
     },
+    edit: (component) => rt.overlay.toggleEditing(component),
     event: (component, event, args) => {
       const actor = component.owner;
       if (actor && !actor.destroyed && !component.destroyed && rt.admission.canTickActor(actor)) {
@@ -643,7 +650,7 @@ export function createScriptDebug(rt: RuntimeComposition): ScriptDebugObserver {
       rt.behaviourTrees.setDebugTrace(object, sink);
       rt.animGraphs.setDebugTrace(object, sink);
     },
-    animGraphVariables: (component) => rt.animGraphs.variableNames(component)?.names ?? [],
+    animGraphVariables: (component) => rt.animGraphs.declaredVariables(component),
     breakpoints: () => rt.breakpoints,
   });
 }
@@ -703,7 +710,7 @@ export function createParticleEffects(rt: RuntimeComposition, options: RuntimeDr
       const slotId = rt.renderSlots.actorSlot(actor);
       const targetSlotId = target ? rt.renderSlots.actorSlot(target) : null;
       if (slotId === undefined || targetSlotId === undefined) return;
-      rt.emit({ type: "attachToBone", slotId, targetSlotId, boneName: bone });
+      rt.emit({ type: "attachToBone", slotId, targetSlotId, boneName: bone, ...(target ? {} : { keepPlace: true }) });
     },
     emit: (command) => rt.emit(command),
     reportLog: (message, severity, category) => rt.reportLog(message, severity, category),

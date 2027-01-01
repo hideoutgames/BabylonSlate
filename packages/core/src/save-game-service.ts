@@ -19,6 +19,7 @@ import {
   type SaveGameServiceOptions,
   type SaveGameValue,
 } from "./save-game";
+import { setOwnValue } from "./own-value";
 
 /** The only save file format version the service writes and reads. */
 const FORMAT_VERSION = 1;
@@ -118,7 +119,7 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
   setField(fieldId: string, value: SaveGameValue): void {
     const field = this.fieldsById.get(fieldId);
     if (!field) throw new SaveGameError("invalid", `Unknown save field: ${fieldId}`);
-    (this.data as Record<string, SaveGameValue>)[field.name] = validateSaveGameFieldValue(field, value);
+    setOwnValue(this.data as Record<string, SaveGameValue>, field.name, validateSaveGameFieldValue(field, value));
   }
 
   registerMigration(fromVersion: number, migrate: SaveGameMigration): void {
@@ -155,9 +156,12 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
       const captured = await this.boundary(async () => {
         const data = Object.fromEntries(this.definition.fields.map((field) => [field.name, snapshot[field.id]])) as TData;
         const state = cloneSaveGameValue(await this.options.captureState?.(data) ?? null);
-        return { fields: snapshot, state };
+        return { fields: Object.fromEntries(this.definition.fields.map((field) => [field.id, (data as Record<string, SaveGameValue>)[field.name]!])), state };
       });
-      return this.commit(address, captured, existing);
+      const info = await this.commit(address, captured, existing);
+      // A failed notice must not report a written save as failed.
+      try { this.options.onSaved?.(); } catch { /* Reporting is the host's. */ }
+      return info;
     });
     if (!result.ok) this.options.onSaveFailed?.(result.error);
     return result;
@@ -332,7 +336,7 @@ export class SaveGameService<TData extends object = Record<string, SaveGameValue
   private replaceData(data: Record<string, SaveGameValue>): void {
     const current = this.data as Record<string, SaveGameValue>;
     for (const key of Object.keys(current)) delete current[key];
-    Object.assign(current, data);
+    for (const [key, value] of Object.entries(data)) setOwnValue(current, key, value);
   }
 
   private assertCompatible(body: SaveBody): void {

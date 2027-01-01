@@ -48,7 +48,7 @@ To play a looping asset once, turn off **Loop** on the asset. **Play Sound** alw
 
 ## When sound starts
 
-A game stays silent until the player interacts with it for the first time: in Play, Simulate, Preview Build, exported web games, and desktop, Android and iOS packages alike. Click or tap the game view, or press a key, and waiting sounds start. Nothing on the screen says that sounds are waiting: if your game needs sound from the start, ask for a click, tap or key press yourself, for example with a start screen. Gamepad buttons do not count, so a game played only with a gamepad stays silent until the player clicks, taps or presses a key once.
+A game stays silent until the player interacts with it for the first time: in Play, Simulate, Preview Build, exported web games, and desktop, Android and iOS packages alike. Click or tap the game view, or press a key, and waiting sounds start. Up to 32 can wait. Past that one is dropped: sounds that play once go before looping ones such as music, and otherwise in the order of [**Max Concurrent Voices**](#audio-budget). Nothing on the screen says that sounds are waiting: if your game needs sound from the start, ask for a click, tap or key press yourself, for example with a start screen. Gamepad buttons do not count, so a game played only with a gamepad stays silent until the player clicks, taps or presses a key once.
 
 Pausing Play also pauses its sounds, and so does hiding the page, for example by switching to another browser tab. Slow motion with [Set Time Dilation](../scripting/class/set-time-dilation.md) does not slow or pause them. When the device interrupts audio, for example for a call or an alarm, sounds pause and resume when the interruption ends, when you return to the app, or when you tap the game view.
 
@@ -56,7 +56,17 @@ If a sound cannot start within 10 seconds, for example a **Streamed** file that 
 
 ## When the Scene changes
 
-[Change Scene](../scripting/class/change-scene.md) stops every sound, also one played by the Game Instance or by a Scene Layer that stays. Start music that should go on again in the new Scene; it plays from its beginning.
+[Change Scene](../scripting/class/change-scene.md) stops each sound whose owner leaves with the Scene, and leaves the others playing. The owner is the object that plays the sound:
+
+| What plays it | Owner | On Change Scene |
+| --- | --- | --- |
+| **Play Sound**, **Play Sound at Location** in the Game Instance or a Game Subsystem | That object | Plays on |
+| The same nodes in an actor or one of its components, an **Audio** component, an Animation Event, a Behaviour Tree or a Timeline | The actor | Stops with an actor of the Scene. Plays on with an actor of a Scene Layer that stays: one made with [**Create Scene Layer**](../scripting/class/create-scene-layer.md) |
+| The same nodes in a Scene Layer Script | The Scene Layer | Plays on if the layer stays |
+| The same nodes in a Scene Script or a Scene Subsystem | That object | Stops |
+| The same nodes in an object made with [**Create Object**](../scripting/class/create-object.md) | That object | Plays on if something that stays still refers to the object, such as a variable of the Game Instance. Otherwise the object leaves with the Scene, and its sound stops |
+
+So play music that should go on from one Scene to the next in the Game Instance. Loading the same Scene again counts as a change. The volumes that [Set Channel Volume](../scripting/class/set-channel-volume.md) and [Set Global Volume](../scripting/class/set-global-volume.md) set stay as they are until the game ends.
 
 ## Audio budget
 

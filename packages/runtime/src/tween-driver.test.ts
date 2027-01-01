@@ -90,16 +90,16 @@ describe("Tween runtime integration", () => {
       await runtime.loadScripts([floatScript()]);
       runtime.start();
       const actor = runtime.spawnScriptedActor({ classId: "TweenActor" })!;
-      expect(actor.getVariable("amount")).toBe(0);
-      runtime.tick(); expect(actor.getVariable("amount")).toBe(2);
-      runtime.pause(); runtime.tick(); expect(actor.getVariable("amount")).toBe(2);
+      expect(actor.getVariable("$amount")).toBe(0);
+      runtime.tick(); expect(actor.getVariable("$amount")).toBe(2);
+      runtime.pause(); runtime.tick(); expect(actor.getVariable("$amount")).toBe(2);
       runtime.resume();
       expect(runtime.executeConsoleCommand("slomo 0.5").success).toBe(true);
-      runtime.tick(); expect(actor.getVariable("amount")).toBe(3);
+      runtime.tick(); expect(actor.getVariable("$amount")).toBe(3);
       runtime.executeConsoleCommand("slomo 1");
       runtime.tick(); runtime.tick(); runtime.tick();
       await flush();
-      expect(actor.getVariable("amount")).toBe(8);
+      expect(actor.getVariable("$amount")).toBe(8);
       expect(commands.filter(command => command.type === "log" && command.message === "completed")).toHaveLength(1);
       runtime.tick(); await flush();
       expect(commands.filter(command => command.type === "log" && command.message === "completed")).toHaveLength(1);
@@ -211,7 +211,7 @@ describe("Tween runtime integration", () => {
     const script: CompiledScript = { classId: "CameraRig", parentClassId: "SceneLayerActor", assetGuid: "rig", anchors: [],
       entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: true }],
       source: `export async function onBeginPlay(ctx) {
-        const camera = ctx.getVariableFrom(ctx.self, "layerCamera");
+        const camera = ctx.$getVariableFrom(ctx.self, "layerCamera");
         const moved = ctx.tweenProperty(camera, "layerCamera.location", "vec2", {x:0,y:0}, {x:4,y:2}, 2, "linear");
         const turned = ctx.tweenProperty(camera, "layerCamera.rotation", "float", 0, 90, 2, "linear");
         const zoomed = await ctx.tweenProperty(camera, "layerCamera.zoom", "float", 1, 3, 2, "linear");

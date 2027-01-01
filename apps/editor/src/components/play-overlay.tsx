@@ -24,7 +24,7 @@ import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type 
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
-import { nextStatGroups, STAT_GROUPS, type StatGroup, type TracePayload } from "@haptic/debugger";
+import { nextGraphHistory, nextStatGroups, STAT_GROUPS, type StatGroup, type StatsGraphHistory, type TracePayload } from "@haptic/debugger";
 import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -49,6 +49,7 @@ import {
   type CollisionTriangleMesh,
   type CollisionPreset,
   type ColorPalette,
+  type TagRegistry,
 } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
 import { SelectableText } from "@haptic/editor-kit";
@@ -235,6 +236,8 @@ export interface PlayOverlayProps {
   collisionPresets?: readonly CollisionPreset[];
   /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
   colorPalettes?: readonly ColorPalette[];
+  /** The project's tags (`ProjectSettings.tags`), for the debugger's text of variables that hold some. */
+  tags?: TagRegistry;
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`): the runtime's rays follow it. */
@@ -290,8 +293,9 @@ function polledValues() {
 }
 
 /** The Stats HUD's streamed and polled values, apart from its rendering diagnostics. */
-type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups" | "visible">;
+type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups">;
 
+const EMPTY_GRAPH: StatsGraphHistory = { samples: [] };
 const EMPTY_HUD_READOUT: PlayHudReadout = {
   fps: 0, scriptMs: 0, physicsMs: 0, publishMs: 0, memoryBytes: 0, hostMemory: null,
   geometryBytes: 0, meshCount: 0, textureCount: 0, draws: 0, bridgeMessagesPerSec: 0,
@@ -317,7 +321,6 @@ function LiveStatsHud({ hud, rendering, ...props }: {
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
   onDetailsToggle: (open: boolean) => void;
-  visible: boolean;
 }) {
   const { statsExpanded } = usePlayTools();
   return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...props} />;
@@ -514,6 +517,7 @@ function PlayOverlayView({
   pixelsPerUnit,
   collisionPresets,
   colorPalettes,
+  tags,
   sortingLayers,
   pixelPerfect,
   pixelMatchedCameras,
@@ -975,6 +979,8 @@ function PlayOverlayView({
   collisionPresetsRef.current = collisionPresets;
   const colorPalettesRef = useRef(colorPalettes);
   colorPalettesRef.current = colorPalettes;
+  const tagsRef = useRef(tags);
+  tagsRef.current = tags;
   const touchMinTargetPxRef = useRef(touchMinTargetPx);
   touchMinTargetPxRef.current = touchMinTargetPx;
   const pixelPerfectRef = useRef(pixelPerfect);
@@ -1221,6 +1227,7 @@ function PlayOverlayView({
           pixelsPerUnit: pixelsPerUnitRef.current,
           collisionPresets: collisionPresetsRef.current,
           colorPalettes: colorPalettesRef.current,
+          tags: tagsRef.current,
           sortingLayers: sortingLayersRef.current,
           touchMinTargetPx: touchMinTargetPxRef.current,
           pixelPerfect: pixelPerfectRef.current,
@@ -1268,7 +1275,7 @@ function PlayOverlayView({
             setFreeCamEnabled(enabled);
           },
           onStatHighlight: (name, enabled) => {
-            setStatsOpen(true);
+            if (enabled) setStatsOpen(true);
             setStatGroups((groups) => nextStatGroups(groups, name, enabled));
           },
           onStats: (stats) => {
@@ -1280,7 +1287,7 @@ function PlayOverlayView({
                 fps: stats.fps, scriptMs: stats.scriptMs, physicsMs: stats.physicsMs, publishMs: stats.publishMs,
                 frameIntervalMs: stats.frameIntervalMs, framesPerSecond: stats.framesPerSecond,
                 physicsStepsPerSecond: stats.physicsStepsPerSecond, physicsStepMs: stats.physicsStepMs,
-                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs,
+                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs, graph: nextGraphHistory(hudReadout.get().graph ?? EMPTY_GRAPH, stats),
                 collectableObjects: stats.collectableObjects, garbageCollectionMs: stats.garbageCollectionMs,
               });
             }
@@ -1804,7 +1811,6 @@ function PlayOverlayView({
             rendering={renderingReadout}
             groups={statGroups}
             onDetailsToggle={toggleStatDetails}
-            visible={statsOpen}
           />
         }
         extras={

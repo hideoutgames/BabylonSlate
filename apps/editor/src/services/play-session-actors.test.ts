@@ -16,6 +16,7 @@ import { createEngine, RenderingContextLostError } from "@haptic/render";
 import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 import { createGameWorkerHost } from "./game-worker-host";
 import { startPlaySession, type PlaySceneSourceLoader, type PlaySession } from "./play-session";
+import { replacedWait } from "@haptic/runtime/test-support/ended-waits";
 
 vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
@@ -45,7 +46,7 @@ const mainScript: ScriptBundleEntry = {
   classId: "main",
   parentClassId: "Actor",
   source:
-    "export function onBeginPlay(ctx) { ctx.setVariable('began', true); }",
+    "export function onBeginPlay(ctx) { ctx.$setVariable('began', true); }",
   anchors: [],
   entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
   components: [
@@ -137,7 +138,7 @@ describe.each(["worker", "in-process"] as const)(
         publishSceneLayerSize() {},
         setSimulationEditMode() {},
         loadScene() {},
-        resetAudioSession() {},
+        startAudioScene() {},
         resetParticleSession() {},
         setAudioReverbField: options.onAudioReverbField ?? (() => {}),
         whenEditorModelsReady: () => Promise.resolve(),
@@ -562,7 +563,7 @@ describe.each(["worker", "in-process"] as const)(
       });
       // Begin Play asks for one slot; a tick after `more` is set asks for another.
       const loader = entry("Loader", 'export function onBeginPlay(ctx) { ctx.requestAssetLoad(["held"]); }\n' +
-        'export function onTick(ctx) { if (ctx.getVariable("more") === true) { ctx.setVariable("more", false); ctx.requestAssetLoad(["new"]); } }',
+        'export function onTick(ctx) { if (ctx.$getVariable("more") === true) { ctx.$setVariable("more", false); ctx.requestAssetLoad(["new"]); } }',
       ["onBeginPlay", "onTick"]);
       const extra = entry("Extra", "export function onBeginPlay(ctx) {}", ["onBeginPlay"]);
       let union = [mainScript, loader];
@@ -618,9 +619,9 @@ describe.each(["worker", "in-process"] as const)(
         source: 'export function onBeginPlay(ctx) { ctx.requestAssetLoad(["u1"]); }\n' +
           "export function onTick(ctx) {\n" +
           '  const state = ctx.getAnimGraphCurrentState(ctx.getComponent(ctx.self, "AnimationGraphComponent"));\n' +
-          '  ctx.setVariable("animState", state ? state.id : null);\n' +
-          '  const slot = ctx.getVariable("slot");\n' +
-          '  if (slot) { ctx.setVariable("slot", null); ctx.requestAssetLoad([slot]); }\n' +
+          '  ctx.$setVariable("animState", state ? state.id : null);\n' +
+          '  const slot = ctx.$getVariable("slot");\n' +
+          '  if (slot) { ctx.$setVariable("slot", null); ctx.requestAssetLoad([slot]); }\n' +
           "}",
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }, { name: "onTick", event: "onTick", isAsync: false }],
       };
@@ -682,7 +683,7 @@ describe.each(["worker", "in-process"] as const)(
       const onSceneStreamingPaused = vi.fn();
       const runtime = await play({
         actors: [createActor("loader", "Loader", { classId: "Loader" })],
-        scripts: [loaderScript('export async function onBeginPlay(ctx) { await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"]), { blocking: true }); ctx.setVariable("done", true); }')],
+        scripts: [loaderScript('export async function onBeginPlay(ctx) { await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"]), { blocking: true }); ctx.$setVariable("done", true); }')],
         acquireAssetSources, onSceneStreamingPaused,
       });
       await vi.waitFor(() => expect(onSceneStreamingPaused).toHaveBeenCalledWith(true));
@@ -703,8 +704,8 @@ describe.each(["worker", "in-process"] as const)(
         scripts: [{
           assetGuid: "loading-game", classId: "LoadingGame", parentClassId: "GameInstance",
           source: [
-            "export function onTick(ctx) { ctx.setVariable('ticked', true); }",
-            "export function onSceneFinishLoading(ctx) { ctx.setVariable('finished', true); }",
+            "export function onTick(ctx) { ctx.$setVariable('ticked', true); }",
+            "export function onSceneFinishLoading(ctx) { ctx.$setVariable('finished', true); }",
           ].join("\n"),
           anchors: [],
           entryPoints: [
@@ -831,6 +832,15 @@ describe.each(["worker", "in-process"] as const)(
       ]);
       const printed = onLog.mock.calls.map(([message]) => String(message));
       for (const message of ["Low", "Empty", "Tank", "No target"]) expect(printed.filter((line) => line.includes(message))).toHaveLength(1);
+    });
+
+    it("prints a rejection that nobody handled, but not the end of a wait that Code started without await", async () => {
+      const printed: string[] = [];
+      await play({ onLog: (message) => { printed.push(String(message)); } });
+      printed.length = 0;
+      const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
+      expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
+      expect(printed).toEqual(["broken"]);
     });
 
     it("keeps a placed main actor at its authored position and runs Begin Play", async () => {

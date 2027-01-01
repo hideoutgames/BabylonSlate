@@ -10,6 +10,7 @@ import { componentGraphMembers } from "../lib/component-graph-members";
 import { PREFAB_ROOT_ID } from "../lib/prefab-preview";
 import type { ProjectAddComponentAsset } from "./add-component-catalog";
 import { KeybindProvider } from "../context/keybind-context";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -23,6 +24,7 @@ if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined")
 const frameActor = vi.hoisted(() => vi.fn());
 const setSelectedIds = vi.hoisted(() => vi.fn());
 const renameComponent = vi.hoisted(() => vi.fn());
+const addComponent = vi.hoisted(() => vi.fn());
 const removeComponents = vi.hoisted(() => vi.fn());
 const duplicateComponents = vi.hoisted(() => vi.fn());
 const setSelectedMemberId = vi.hoisted(() => vi.fn());
@@ -50,7 +52,7 @@ vi.mock("../context/prefab-editing-context", () => ({
     selectedId: harness.selectedId,
     selectedIds: harness.selectedIds,
     setSelectedIds,
-    addComponent: vi.fn(),
+    addComponent,
     removeComponents,
     duplicateComponents,
     reparentComponent,
@@ -440,6 +442,26 @@ describe("ActorPrefabPanel", () => {
       expect(setFocusDiagnostic).toHaveBeenCalledWith(expect.objectContaining({ nodeId: "overlap-1" }));
     });
 
+    it("still goes to an implemented event's node in a read-only Class, and implements none", async () => {
+      useHero([{ id: "overlap-1", type: "flow.event.beginOverlap", position: { x: 0, y: 0 }, data: { componentId: "col-1" } }]);
+      const view = render(<ReadOnlyEditor><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></ReadOnlyEditor>);
+      await openEvents("col-1");
+      const off = (element: HTMLElement) => element.hasAttribute("disabled") || element.hasAttribute("data-disabled") || element.getAttribute("aria-disabled") === "true";
+      const missing = await screen.findByTestId("prefab-row-event-flow.event.endOverlap");
+      expect(off(missing)).toBe(true);
+      fireEvent.click(missing);
+      expect(setSelectedNodeIds).not.toHaveBeenCalled();
+      const implemented = screen.getByTestId("prefab-row-event-flow.event.beginOverlap");
+      expect(off(implemented)).toBe(false);
+      fireEvent.click(implemented);
+      expect(setSelectedNodeIds).toHaveBeenLastCalledWith(["overlap-1"]);
+      expect(applyGraphChange).not.toHaveBeenCalled();
+      view.unmount();
+      render(<ActorPrefabPanel {...({} as IDockviewPanelProps)} />);
+      await openEvents("col-1");
+      expect(off(await screen.findByTestId("prefab-row-event-flow.event.endOverlap"))).toBe(false);
+    });
+
     const drag = (rowId: string, to: { x: number; y: number }) => {
       const tree = screen.getByTestId("prefab-tree");
       tree.getBoundingClientRect = () => ({ top: 0, left: 0, right: 200, bottom: 300, width: 200, height: 300 }) as DOMRect;
@@ -584,3 +606,14 @@ describe("ActorPrefabPanel", () => {
     expect(screen.getByTestId("prefab-add-component").getAttribute("aria-label")).toBe("Add Component to Body 2");
   });
 });
+
+it("takes no edit of a read-only Class's components", async () => {
+  harness.components = [createMeshComponent("body", "box"), createMeshComponent("lamp", "sphere")];
+  harness.selectedId = "body";
+  harness.selectedIds = ["body"];
+  render(<ReadOnlyEditor><ActorPrefabPanel {...({} as IDockviewPanelProps)} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  for (const edit of [addComponent, removeComponents, duplicateComponents, renameComponent, reparentComponent, wrapComponents, replaceContainer, applyGraphChange]) expect(edit).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
+  expect(screen.queryByTestId("prefab-add-component-catalog")).toBeNull();
+}, 15_000);

@@ -205,7 +205,7 @@ export function expandSceneLayerNestedPreview(source: readonly SerializedActor[]
         listed.add(key);
         const window = layout.entries.get(key);
         const { itemClassId } = parseOverlayContainerProperties(component.properties);
-        if (!window?.virtual || window.interactive === false || !overlayVirtualizedItemsRealize(itemClassId, placement.virtualDepth, placement.classes)) continue;
+        if (!window?.virtual || !window.realized || window.drawn === false || component.properties.enabled === false || !overlayVirtualizedItemsRealize(itemClassId, placement.virtualDepth, placement.classes)) continue;
         const itemClass = classOf(itemClassId);
         if (!itemClass) continue;
         const end = Math.min(window.virtual.visibleEnd, window.virtual.visibleFirst + itemLimit);

@@ -2,7 +2,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTile } from "@haptic/assets";
-import { DEFAULT_SORTING_LAYERS, identityTransform, parseSpringArmProperties } from "@haptic/core";
+import { DEFAULT_SORTING_LAYERS, identityTransform, parseSpringArmProperties, parseUIControl2DProperties } from "@haptic/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestEngine } from "./test-support/test-engine";
 import {
@@ -138,6 +138,36 @@ describe("a property write on a Play actor whose components move", () => {
   });
 });
 
+describe("a Visibility write on a Scene Layer element in Play", () => {
+  it("hides, shows and lets pointers pass a component, and the whole actor, in the visual the actor shows", () => {
+    const { scene, frame, assign, measure, cost } = play();
+    const part = (componentId: string, rest: Partial<AssignMeshPart>): AssignMeshPart => ({ componentId, meshAssetGuid: null, parentId: null, ...placed, parentTransforms: [], ...rest });
+    /** An image that blocks taps beside a 2D Text Input, as `RenderCommandEmitter` sends them. */
+    const form = (icon: Partial<AssignMeshPart> = {}, field: Partial<AssignMeshPart> = {}, whole: Partial<AssignMeshCommand> = {}): Omit<AssignMeshCommand, "type" | "slotId"> => ({
+      meshAssetGuid: null, meshKind: "2dtexture", actorGuid: "form", hitTest: "block", hasButton: false, ...whole,
+      parts: [part("icon", { meshKind: "2dtexture", ...icon }), part("field", { meshKind: "2dcontrol", uiControl: { classId: "2DTextInputComponent", properties: parseUIControl2DProperties("2DTextInputComponent", {}) }, ...field })],
+    });
+    const passed = { hitTest: "ignore", hasButton: false, notHitTestable: true } as const;
+    const taken = () => ["icon", "field"].map((id) => {
+      const mesh = scene.getMeshByName(`actor-0|${id}`)!;
+      return mesh.isVisible && mesh.isPickable && mesh.metadata.overlayHitTest === "block";
+    });
+    assign(form());
+    frame();
+    expect(taken()).toEqual([true, true]);
+    measure();
+    assign(form({ hidden: true, pick: passed }));
+    expect(taken()).toEqual([false, true]);
+    assign(form({}, { pick: passed }));
+    expect(taken()).toEqual([true, false]);
+    assign(form({ hidden: true }, { hidden: true }, passed));
+    expect(taken()).toEqual([false, false]);
+    assign(form());
+    expect(taken()).toEqual([true, true]);
+    expect(cost().visuals).toBe(0);
+  });
+});
+
 describe("a Sorting Layer or Order in Layer write in Play", () => {
   const sorted = (mesh: Mesh | undefined) => ({ renderingGroupId: mesh?.renderingGroupId, sortKey: mesh?.alphaIndex });
   const expected = (layer: string, order: number) => {
@@ -254,7 +284,8 @@ describe("a Spring Arm property write in Play", () => {
     assign(armed({ armLength: 4, enableLocationLag: true, locationLagSpeed: 10, drawDebugLag: true }));
     await settle();
     moved(1050, 10);
-    expect(camera.position.x).toBeCloseTo(10 * (1 - Math.exp(-0.5)), 5);
+    // 200 units a second for 50 ms, behind a speed of 10.
+    expect(camera.position.x).toBeCloseTo(10 - 20 * (1 - Math.exp(-0.5)), 5);
     expect(debug()).not.toBeNull();
     const lines = debug()!;
     assign(armed({ armLength: 4 }));

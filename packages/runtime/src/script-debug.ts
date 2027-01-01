@@ -6,8 +6,8 @@ import type {
   DebugStep,
 } from "@haptic/bridge";
 import { sameDebugObserveTarget } from "@haptic/bridge";
-import { formatValue } from "@haptic/core";
-import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World } from "@haptic/object-model";
+import { formatValue, setOwnValue } from "@haptic/core";
+import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World, variableKey, type VariableDef } from "@haptic/object-model";
 import { animGraphGuidOf, behaviourTreeGuidOf, evaluatedBehaviourTreeComponent } from "./component-assets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import { componentOwners } from "./world-component-index";
@@ -59,11 +59,11 @@ function isPlainObject(value: object): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** A bounded copy of `value` whose numbers are rounded and whose objects are references, ready for `formatValue`. */
+/** A bounded copy of `value` whose numbers are rounded, ready for `formatValue`, which names the objects in it. */
 function displayable(value: unknown, depth: number): unknown {
   if (typeof value === "number") return roundForDisplay(value);
   if (value === null || typeof value !== "object") return value;
-  if (value instanceof EngineObject) return { guid: value.guid, classId: value.classId };
+  if (value instanceof EngineObject) return value;
   if (depth >= DEBUG_VALUE_MAX_DEPTH) return "…";
   if (Array.isArray(value)) {
     const shown = value.slice(0, DEBUG_VALUE_MAX_ENTRIES).map((entry) => displayable(entry, depth + 1));
@@ -84,7 +84,7 @@ function displayable(value: unknown, depth: number): unknown {
   if (isPlainObject(value)) {
     const shown: Record<string, unknown> = {};
     const keys = Object.keys(value);
-    for (const key of keys.slice(0, DEBUG_VALUE_MAX_ENTRIES)) shown[key] = displayable(value[key], depth + 1);
+    for (const key of keys.slice(0, DEBUG_VALUE_MAX_ENTRIES)) setOwnValue(shown, key, displayable(value[key], depth + 1));
     if (keys.length > DEBUG_VALUE_MAX_ENTRIES) shown["…"] = "…";
     return shown;
   }
@@ -95,6 +95,35 @@ function displayable(value: unknown, depth: number): unknown {
 export function formatDebugValue(value: unknown): string {
   const text = formatValue(displayable(value, 0));
   return text.length > DEBUG_VALUE_MAX_CHARS ? `${text.slice(0, DEBUG_VALUE_MAX_CHARS)}…` : text;
+}
+
+/** The project's tags: each id with its path. */
+export type DebugTagPaths = ReadonlyArray<readonly [id: number, path: string]>;
+/** What a variable's declaration says of its value. */
+export type DebugVariable = Pick<VariableDef, "name" | "engineOwned"> & Partial<Pick<VariableDef, "type" | "typeClassId" | "container" | "keyTypeId" | "keyTypeClassId">>;
+
+function isTagType(type: string | undefined, typeClassId: string | undefined): boolean {
+  return type === "tag" || type === "struct:engine:TagContainer" || (type === "struct" && typeClassId === "engine:TagContainer");
+}
+
+/**
+ * A variable's value with the path of each tag where the value holds its number, as a graph's pins show it
+ * (`tagTextFunction` in packages/scripting).
+ */
+function withTagPaths(value: unknown, variable: DebugVariable, paths: ReadonlyMap<number, string>): unknown {
+  const keys = variable.container === "map" && isTagType(variable.keyTypeId, variable.keyTypeClassId);
+  const values = isTagType(variable.type, variable.typeClassId);
+  if (!keys && !values) return value;
+  const text = (entry: unknown): unknown => typeof entry === "number" ? paths.get(entry) ?? "None"
+    : Array.isArray(entry) ? entry.map(text)
+      : entry && typeof entry === "object" && "Tags" in entry ? { Tags: text(entry.Tags) } : entry;
+  if (!(value instanceof Map)) return values ? text(value) : value;
+  const shown = new Map<unknown, unknown>();
+  for (const [key, entry] of value as Map<unknown, unknown>) {
+    const name = keys ? text(key) : key;
+    shown.set(shown.has(name) ? key : name, values ? text(entry) : entry);
+  }
+  return shown;
 }
 
 /** One data pin's latest value this tick, reused across ticks so recording allocates nothing after the first run. */
@@ -327,7 +356,7 @@ export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
 export const DEBUG_FRAME_OBJECTS_PER_TICK = 256;
 
 /**
- * One object's `ctx.debugTrace`. Its graphs' recorders are looked up once per run, and a run can wait across ticks,
+ * One object's `ctx.debugTrace`. A run looks its graph's recorder up as it starts and at each node once it can wait,
  * so each probe goes to the sink that records the object now: the editor's when it follows the object, else this
  * tick's when the graph's asset has a breakpoint.
  */
@@ -624,8 +653,8 @@ export interface ScriptDebugObserverHost {
   emit(command: CommandMessage): void;
   /** Routes `ctx.debugTrace` to `trace` for runs on `object`; null removes it. */
   setDebugTrace(object: EngineObject | null, trace: ScriptDebugTrace | null): void;
-  /** The names of the variables declared by the Animation Graph an Animation Graph component runs. */
-  animGraphVariables(component: EngineObject): readonly string[];
+  /** The variables declared by the Animation Graph an Animation Graph component runs. */
+  animGraphVariables(component: EngineObject): readonly DebugVariable[];
   /** The session's breakpoints, which decide what the stop frame recorder records. */
   breakpoints(): ScriptBreakpoints | null;
 }
@@ -650,6 +679,7 @@ export class ScriptDebugObserver {
   /** The followed instance's variable texts last sent, and its variables revision then (NaN: unversioned). */
   private variableTexts = new Map<string, string>();
   private variablesRevision = Number.NaN;
+  private tagPaths: ReadonlyMap<number, string> = new Map();
 
   private readonly host: ScriptDebugObserverHost;
 
@@ -674,7 +704,8 @@ export class ScriptDebugObserver {
   }
 
   /** Applies the editor's request; it replaces the previous one. */
-  observe(target: DebugObserveTarget | null, instanceId: string | null): void {
+  observe(target: DebugObserveTarget | null, instanceId: string | null, tagPaths: DebugTagPaths = []): void {
+    this.tagPaths = new Map(tagPaths);
     const changed = !sameDebugObserveTarget(target, this.target);
     this.target = target;
     if (changed) {
@@ -757,10 +788,12 @@ export class ScriptDebugObserver {
     if (revision === this.variablesRevision) return;
     this.variablesRevision = revision;
     const values: Array<[string, string]> = [];
-    const names = target.kind === "animationGraph" ? this.host.animGraphVariables(object)
-      : this.host.world().classRegistry.inheritedVariables(object.classId).map(({ name }) => name);
-    for (const name of names) {
-      const text = formatDebugValue(object.variables.get(name));
+    const variables: readonly DebugVariable[] = target.kind === "animationGraph"
+      ? this.host.animGraphVariables(object)
+      : this.host.world().classRegistry.inheritedVariables(object.classId);
+    for (const variable of variables) {
+      const { name } = variable;
+      const text = formatDebugValue(withTagPaths(object.variables.get(variableKey(variable)), variable, this.tagPaths));
       if (this.variableTexts.get(name) === text) continue;
       this.variableTexts.set(name, text);
       values.push([name, text]);

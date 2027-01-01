@@ -1,6 +1,7 @@
 /**
  * Test-build-only proof of the buffers a Post-Process Material reads from the scene's shared geometry pass: Scene Depth
- * or Scene Normal, shown as colour over a level ground that runs away from the camera under an empty sky.
+ * or Scene Normal, shown as colour over a level ground that runs away from the camera under an empty sky. And of the
+ * picture of its Texture Parameter, given at run time as an image, as colors the shader decodes, and back.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -8,7 +9,9 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { compileMaterialPlan, MaterialLibrary } from "@haptic/render";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { packRawRgbaTexture } from "@haptic/assets";
+import { acquireMaterialTexture, compileMaterialPlan, MaterialLibrary, materialTextureSampling, resourceCacheForEngine } from "@haptic/render";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, type MaterialDocument } from "@haptic/shader-graph";
 
@@ -88,6 +91,71 @@ export async function runPostProcessBuffersProof(shows: PostProcessBuffersShown)
     const read = await engine.readPixels(0, 0, SIZE, SIZE);
     /** Bottom row first. */
     return { problems, pixels: Array.from(new Uint8Array(read.buffer, read.byteOffset, read.byteLength)), glError: (engine._gl as WebGL2RenderingContext).getError() };
+  } finally {
+    view.dispose();
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+/**
+ * The red byte a pass shows of one grey, 128, set on its Texture Parameter in turn as an image (an sRGB upload) and as
+ * a plain texture of colors, which answers as a Render Target Texture does: the shader decodes it. The view shows the
+ * pass's light as it is, unencoded.
+ */
+export async function runPostProcessPictureProof() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true });
+  engine.setSize(SIZE, SIZE);
+  const scene = new Scene(engine);
+  const view = new SceneRenderCoordinator(scene);
+  try {
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -100), scene);
+    scene.activeCamera = camera;
+    const texels = new Uint8Array(4 * 4 * 4).fill(128);
+    const colors = RawTexture.CreateRGBATexture(texels, 4, 4, scene, false, false);
+    const library = new MaterialLibrary({
+      acquireTexture: (guid, _scene, read) => guid === "colors" ? { resource: colors, key: guid, release() {} }
+        : acquireMaterialTexture(resourceCacheForEngine(engine), guid, engine, packRawRgbaTexture(4, 4, texels), materialTextureSampling(read)),
+      textureIdentity: (guid) => guid,
+    });
+    const pass = createDefaultMaterialDocument("Picture", "postProcess");
+    const output = pass.nodes.find((node) => node.type === "output.postProcess")!;
+    pass.nodes = [
+      output,
+      { id: "picture", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Picture" } },
+      { id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: {} },
+      { id: "uv", type: "input.screenUv", position: { x: 0, y: 0 }, properties: {} },
+    ];
+    pass.edges = [["picture", "out", "sample", "texture"], ["uv", "uv", "sample", "uv"], ["sample", "rgb", output.id, "color"]].map(([source, from, target, to]) =>
+      ({ id: `${source}-${target}`, sourceNodeId: source!, sourcePinId: from!, targetNodeId: target!, targetPinId: to! }));
+    const problems: string[] = [];
+    const attached = view.attachPostProcess({
+      scene, camera, library,
+      stack: [{ id: "picture", materialGuid: "picture", enabled: true, order: 0, parameters: {} }],
+      documentFor: () => pass,
+      onDiagnostic: (diagnostic) => { problems.push(JSON.stringify(diagnostic)); },
+    });
+    const shown: number[] = [];
+    for (const textureAssetGuid of ["image", "colors", "image"]) {
+      attached.setParameter("picture", "Picture", { kind: "texture", textureAssetGuid });
+      const deadline = performance.now() + 60_000;
+      for (let presented = 0; presented < 3;) {
+        engine.beginFrame();
+        try {
+          const drawn = view.render();
+          presented = drawn.rendered && drawn.readyForPresentation && view.postProcessPassCount() > 0 ? presented + 1 : 0;
+        } finally { engine.endFrame(); }
+        if (performance.now() > deadline) throw new Error(`The pass never presented. ${problems.join(" ")}`);
+        await new Promise<void>((resolve) => setTimeout(resolve, 16));
+      }
+      const read = await engine.readPixels(SIZE / 2, SIZE / 2, 1, 1);
+      shown.push(new Uint8Array(read.buffer, read.byteOffset, read.byteLength)[0]!);
+    }
+    return { problems, shown };
   } finally {
     view.dispose();
     scene.dispose();

@@ -9,6 +9,7 @@ import { isInfiniteLoopError } from "@haptic/debugger";
 import {
   attachSerializedComponents,
   hydrateClassVariableValue,
+  variableKey,
   isLockedEngineClassId,
   type Actor,
   type ActorComponent,
@@ -17,7 +18,7 @@ import {
   type SceneActorHooks,
   type World,
 } from "@haptic/object-model";
-import { parseColliderProperties, type PhysicsWorldKind } from "@haptic/physics";
+import { otherWorldShape, parseColliderProperties, type PhysicsWorldKind } from "@haptic/physics";
 import { actorDisplayName, actorLabel, breakParentCycles } from "./actor-world-transform";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
@@ -167,13 +168,14 @@ export class ActorRealization {
         // The component's own values, which the Scene keys by the Code class's member ids, then the class's defaults.
         const stored = self.storedClassValues;
         for (const variable of this.host.world().classRegistry.inheritedVariables(classId)) {
+          const key = variableKey(variable);
           if (stored && variable.id && Object.hasOwn(stored, variable.id)) {
-            self.setVariable(variable.name, hydrateClassVariableValue({ ...variable, defaultValue: stored[variable.id] }));
+            self.setVariable(key, hydrateClassVariableValue({ ...variable, defaultValue: stored[variable.id] }));
             continue;
           }
-          if (self.variables.has(variable.name)) continue;
+          if (self.variables.has(key)) continue;
           const value = hydrateClassVariableValue(variable);
-          if (value !== undefined) self.setVariable(variable.name, value);
+          if (value !== undefined) self.setVariable(key, value);
         }
         this.admission.runCreation(self, () => scripts().hooksFor(classId)?.onCreation?.(self));
       },
@@ -219,6 +221,8 @@ export class ActorRealization {
     });
     streams.adoptSpawned(options.streamOwner, actor);
     attachSerializedComponents(world, actor, options.components, { freshIds: true });
+    // No Scene places it, so no load of a save finds it again.
+    this.host.boundaries().markSpawned(actor);
     return this.finishScripted(actor);
   }
 
@@ -383,8 +387,11 @@ export class ActorRealization {
       const shape = component.getVariable("shape");
       const kind = shape && typeof shape === "object" ? (shape as { kind?: unknown }).kind : undefined;
       if (kind === "convex" || kind === "mesh" || kind === "polygon" || kind === "chain") continue;
+      const world = actor.sceneLayerId ? "2d" : this.host.physicsKind();
+      // Physics leaves one of the other world out and says so (`PhysicsColliderSets`).
+      if (otherWorldShape(shape, world)) continue;
       try {
-        parseColliderProperties({ shape }, actor.sceneLayerId ? "2d" : this.host.physicsKind());
+        parseColliderProperties({ shape }, world);
       } catch (error) {
         throw new Error(`${componentLabel(component)}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
       }

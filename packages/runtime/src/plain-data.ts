@@ -1,3 +1,5 @@
+import { setOwnValue } from "@haptic/core";
+
 /**
  * Structural equality of plain data (primitives, arrays and plain objects),
  * so a per-tick change check allocates no comparison string. NaN equals NaN.
@@ -49,6 +51,6 @@ export function cloneCommandValue<T>(value: T): T {
   if (Array.isArray(value)) return value.map(cloneCommandValue) as T;
   if (typeof value === "function" || Object.getPrototypeOf(value) !== Object.prototype) return structuredClone(value);
   const copy: Record<string, unknown> = {};
-  for (const key in value) copy[key] = cloneCommandValue((value as Record<string, unknown>)[key]);
+  for (const key in value) setOwnValue(copy, key, cloneCommandValue((value as Record<string, unknown>)[key]));
   return copy as T;
 }

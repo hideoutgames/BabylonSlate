@@ -30,5 +30,5 @@ Runs Loop Body once for every member of an enum, in list order.
 ## Notes
 
 - Members are visited in the order the Enum asset lists them. An enum with no members skips Loop Body and runs **Completed**.
-- Connect [**Break**](break.md) inside Loop Body to leave the loop early. **Completed** then runs.
+- Connect [**Break**](break.md) inside Loop Body to leave the loop early, after the pass that is running. **Completed** then runs.
 - **Add Node** lists the node for each enum in the project, named after it, such as **For Each Team**.

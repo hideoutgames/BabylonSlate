@@ -21,7 +21,8 @@ import {
   isMaterialTextureParameter,
   materialNodeTakesCubeTexture,
   materialParameterKind,
-  type MaterialTextureFilter,
+  materialTextureReads,
+  type MaterialTextureRead,
   lowerMaterialDocumentCached,
   materialGraphParameters,
 } from "@haptic/shader-graph";
@@ -186,7 +187,7 @@ const textureFailure = (error: unknown): MaterialDiagnostic => ({
 function withTexturePreparations(
   built: Promise<readonly MaterialDiagnostic[]>, plan: MaterialBuildPlan, textures: ReturnType<typeof materialTextureBindings>,
 ): Promise<readonly MaterialDiagnostic[]> {
-  const preparations = plan.textures.flatMap((binding) => textures.ready(binding.textureGuid, binding.filter) ?? []);
+  const preparations = plan.textures.flatMap((binding) => textures.ready(binding.textureGuid, binding.read) ?? []);
   if (!preparations.length) return built;
   return Promise.all([built, Promise.all(preparations)]).then(([diagnostics]) => diagnostics, (error: unknown) => [textureFailure(error)]);
 }
@@ -200,14 +201,14 @@ const NO_FUNCTIONS: Record<string, MaterialFunctionDocument> = Object.freeze({})
 
 interface MaterialLibraryOptions {
   particlePreview?: boolean;
-  /** `filter` is a Texture Sample's Filter, which a host passes on as `materialTextureSampling(filter)`. */
-  acquireTexture?: (guid: string, scene: Scene, filter?: MaterialTextureFilter) => ResourceLease<Texture> | null;
+  /** `read` is how the Material reads the texture, which a host passes on as `materialTextureSampling(read)`. */
+  acquireTexture?: (guid: string, scene: Scene, read?: MaterialTextureRead) => ResourceLease<Texture> | null;
   /** Whether the texture `acquireTexture` would lease is already uploaded and ready, so leasing it decodes nothing. */
-  textureReady?: (guid: string, filter?: MaterialTextureFilter) => boolean;
+  textureReady?: (guid: string, read?: MaterialTextureRead) => boolean;
   textureIdentity?: (guid: string) => string | undefined;
   /** Whether an installed Texture is a cube, for a host that can tell: one of the other kind is never set on a texture parameter. */
   isCubeTexture?: (guid: string) => boolean;
-  resolveTexture?: (guid: string, filter?: MaterialTextureFilter) => Texture | null;
+  resolveTexture?: (guid: string, read?: MaterialTextureRead) => Texture | null;
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
    * identity of each function a document reaches, so in-place mutation is not observed. */
   functions?: () => Record<string, MaterialFunctionDocument>;
@@ -451,7 +452,7 @@ export class MaterialLibrary {
     const key = preparedGenerationKey(options?.unlit === true, options?.logicalSceneBuffers, this.generationHash(lowered.plan));
     if (!preparedOnEngine.get(scene.getEngine())?.has(key)) return false;
     const textureReady = this.options.textureReady;
-    return lowered.plan.textures.every((binding) => textureReady?.(binding.textureGuid, binding.filter) === true);
+    return lowered.plan.textures.every((binding) => textureReady?.(binding.textureGuid, binding.read) === true);
   }
 
   /**
@@ -476,9 +477,9 @@ export class MaterialLibrary {
   /** The textures of one generation of `plan`. What a Masked one samples, in any domain and pass, cuts at its cutoff. */
   private textureBindings(scene: Scene, plan: MaterialBuildPlan): ReturnType<typeof materialTextureBindings> {
     const { acquireTexture, textureIdentity } = this.options;
-    return materialTextureBindings(acquireTexture && ((guid, filter) => {
-      const lease = acquireTexture(guid, scene, filter);
-      return lease && plan.blendMode === "masked" && filter !== "cube" ? cutoutLease(scene.getEngine(), lease) : lease;
+    return materialTextureBindings(acquireTexture && ((guid, read) => {
+      const lease = acquireTexture(guid, scene, read);
+      return lease && plan.blendMode === "masked" && read !== "cube" ? cutoutLease(scene.getEngine(), lease) : lease;
     }), textureIdentity);
   }
 
@@ -715,15 +716,14 @@ export class MaterialLibrary {
       if (!diagnostics.length && !engine.isDisposed)
         enginePreparedSet(engine).add(preparedGenerationKey(unlit, options?.logicalSceneBuffers, hash));
     });
-    const textureDefaults = new Map(lowered.plan.operations
-      .filter((operation) => isMaterialTextureParameter(operation.nodeType) && operation.source.callPath.length === 0)
+    const textureParameters = lowered.plan.operations.filter((operation) => isMaterialTextureParameter(operation.nodeType) && operation.source.callPath.length === 0);
+    const textureReads = new Map(textureParameters.map((operation) => [String(operation.properties.name ?? "").trim(), materialTextureReads(operation)]));
+    const textureDefaults = new Map(textureParameters
       .map((operation) => {
         const name = String(operation.properties.name ?? "").trim();
         return [name, compiled.getParameter(name)] as const;
       }));
-    /** The Cube Texture Parameters, whose textures are acquired as cubes. */
-    const cubes = new Set(lowered.plan.operations.filter(({ nodeType }) => isMaterialTextureParameter(nodeType) && materialNodeTakesCubeTexture(nodeType)).map(({ properties }) => String(properties.name ?? "").trim()));
-    const pendingParameters = new Map<string, { texture: Texture; guid: string; identity: string | undefined; ready: Promise<readonly MaterialDiagnostic[]>; cancel: () => void }>();
+    const pendingParameters = new Map<string, { textures: readonly Texture[]; guid: string; identity: string | undefined; ready: Promise<readonly MaterialDiagnostic[]>; cancel: () => void }>();
     const parameterFailures = new Map<string, readonly MaterialDiagnostic[]>();
     // A parameter replaced while its texture prepares settles its request as cancelled: the replacement's request (and
     // any later one) is awaited instead, and only the failures still current count, so replacing a texture never
@@ -739,7 +739,7 @@ export class MaterialLibrary {
       if (preparingTextures) return;
       textures.prune([
         ...nodeMaterialTextures(compiled.material),
-        ...[...pendingParameters.values()].map((entry) => entry.texture),
+        ...[...pendingParameters.values()].flatMap((entry) => entry.textures),
       ]);
     };
     const cancelParameter = (name: string) => { pendingParameters.get(name)?.cancel(); pendingParameters.delete(name); };
@@ -756,19 +756,21 @@ export class MaterialLibrary {
         const guid = value.textureAssetGuid;
         const parameter = { ...value };
         const identity = this.options.textureIdentity?.(guid);
-        const filter = cubes.has(name) ? "cube" as const : undefined, texture = textures.resolve(guid, filter);
-        if (!texture || texture.loadingError) {
+        const reads = textureReads.get(name) ?? ["linear" as const];
+        const resolved = reads.flatMap((read) => textures.resolve(guid, read) ?? []);
+        if (resolved.length < reads.length || resolved.some((texture) => texture.loadingError)) {
           parameterFailures.set(name, [textureFailure(new Error(`Material texture parameter "${name}" could not acquire ${guid}`))]);
           pruneTextures();
           return false;
         }
-        const preparation = textures.ready(guid, filter);
+        const preparing = reads.flatMap((read) => textures.ready(guid, read) ?? []);
+        const preparation: Promise<unknown> | undefined = preparing.length > 1 ? Promise.all(preparing) : preparing[0];
         const alreadyBound = previous.kind === "texture" && previous.textureAssetGuid === guid &&
-          compiled.material.getActiveTextures().includes(texture);
-        if (!alreadyBound && (preparation || !texture.isReady())) {
+          resolved.every((texture) => compiled.material.getActiveTextures().includes(texture));
+        if (!alreadyBound && (preparation || !resolved.every((texture) => texture.isReady()))) {
           let complete!: (diagnostics: readonly MaterialDiagnostic[]) => void;
           const request = {
-            texture, guid, identity,
+            textures: resolved, guid, identity,
             ready: new Promise<readonly MaterialDiagnostic[]>((resolve) => { complete = resolve; }),
             cancel: () => {},
           };
@@ -799,8 +801,9 @@ export class MaterialLibrary {
             this.options.onTextureError?.(diagnostic, assetGuid);
           });
           else {
-            const loaded = texture.onLoadObservable.addOnce(publish);
-            detach = () => { texture.onLoadObservable.remove(loaded); };
+            const publishLoaded = () => { if (resolved.every((texture) => texture.isReady())) publish(); };
+            const loads = resolved.map((texture) => [texture, texture.onLoadObservable.addOnce(publishLoaded)] as const);
+            detach = () => { for (const [texture, loaded] of loads) texture.onLoadObservable.remove(loaded); };
           }
           pruneTextures();
           return true;
@@ -1067,7 +1070,7 @@ export class MaterialLibrary {
     );
     if (!node) return false;
     const cube = materialNodeTakesCubeTexture(node.type);
-    if (parameter.kind !== "texture" || !this.options.textureIdentity) return validMaterialParameterValue(parameter, this.options.resolveTexture, cube);
+    if (parameter.kind !== "texture" || !this.options.textureIdentity) return validMaterialParameterValue(parameter, this.options.resolveTexture, [cube ? "cube" : undefined]);
     const guid = parameter.textureAssetGuid;
     return !guid || (this.options.textureIdentity(guid) !== undefined && (this.options.isCubeTexture?.(guid) ?? cube) === cube);
   }

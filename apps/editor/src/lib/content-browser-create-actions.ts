@@ -14,7 +14,9 @@ import {
   createDefaultTilemapPayload,
   type ImportResult,
   type TilesetPayload,
+  type TextureMap,
   modelStartsWithCollision,
+  textureMapName,
 } from "@haptic/assets";
 import {
   createDataDefinitionAsset,
@@ -61,46 +63,41 @@ export function buildTilemapAssetResult(
   };
 }
 
-/** Material inputs a Texture can feed; `ao` is recognised so it groups, but Materials have no occlusion input. */
-export type MaterialTextureSlot = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao";
-
-const SLOT_SUFFIXES: ReadonlyArray<{ slot: MaterialTextureSlot; pattern: RegExp }> = [
-  { slot: "normal", pattern: /[_\-. ](normal|norm|nrm|nor)$/i },
-  { slot: "roughness", pattern: /[_\-. ](roughness|rough|rgh)$/i },
-  { slot: "metallic", pattern: /[_\-. ](metallic|metalness|metal|mtl)$/i },
-  { slot: "emissive", pattern: /[_\-. ](emissive|emission|emit)$/i },
-  { slot: "ao", pattern: /[_\-. ](ambientocclusion|occlusion|ao)$/i },
-  { slot: "baseColor", pattern: /[_\-. ](basecolor|base_color|albedo|diffuse|diff|color|col)$/i },
-];
-
 /** One Material's Textures: the shared name before the map suffix, and each slot's Texture. */
 export interface MaterialTextureGroup {
   name: string;
-  maps: Partial<Record<MaterialTextureSlot, string>>;
+  maps: Partial<Record<TextureMap, string>>;
   /** The group's first Texture, which the Material is written beside. */
   firstGuid: string;
 }
 
 /**
- * Groups Textures by the name before a map suffix (`Rock_albedo`,
- * `Rock_normal` → `Rock`); a Texture without one is its group's Base Color.
- * The first Texture of each slot wins. Groups keep the order of `textures`.
+ * Groups Textures by the name they share without their map's word (`Rock_albedo`, `Rock_normal` → `Rock`), by
+ * `textureMapName` as image import picks Usage; a Texture without one is its group's Base Color.
+ * The first Texture of each slot wins, but a normal map whose green points up, as Materials read it, wins over one
+ * whose green points down. Groups keep the order of `textures`.
  */
 export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTextureGroup[] {
   const groups = new Map<string, MaterialTextureGroup>();
+  const greenDown = new Set<string>();
   for (const texture of textures) {
-    const match = SLOT_SUFFIXES.find((entry) => entry.pattern.test(texture.name));
-    const name = match ? texture.name.replace(match.pattern, "") || texture.name : texture.name;
-    const slot = match?.slot ?? "baseColor";
-    const key = name.toLowerCase();
-    const group = groups.get(key) ?? { name, maps: {}, firstGuid: texture.guid };
+    const map = textureMapName(texture.name);
+    const shared = map?.name || texture.name;
+    const slot = map?.map ?? "baseColor";
+    const key = shared.toLowerCase();
+    // `Color_2` leaves only its number, which names nothing.
+    const group = groups.get(key) ?? { name: /\p{L}/u.test(shared.replace(/^\d+k$/i, "")) ? shared : texture.name, maps: {}, firstGuid: texture.guid };
     groups.set(key, group);
-    group.maps[slot] ??= texture.guid;
+    const taken = group.maps[slot];
+    if (taken && (slot !== "normal" || map?.greenDown || !greenDown.has(taken))) continue;
+    group.maps[slot] = texture.guid;
+    if (map?.greenDown) greenDown.add(texture.guid);
   }
   return [...groups.values()];
 }
 
-const SLOT_LABEL: Record<Exclude<MaterialTextureSlot, "ao">, string> = {
+/** The Material inputs; an occlusion map only joins its group, because Materials have no input for it. */
+const SLOT_LABEL: Record<Exclude<TextureMap, "ao">, string> = {
   baseColor: "Base Color",
   normal: "Normal",
   roughness: "Roughness",
@@ -108,12 +105,15 @@ const SLOT_LABEL: Record<Exclude<MaterialTextureSlot, "ao">, string> = {
   emissive: "Emissive",
 };
 
-/** The output pin and sample output each slot wires; Normal goes through a Normal Map node. */
-const SLOT_WIRING: Record<Exclude<MaterialTextureSlot, "ao">, { output: string; sample: string }> = {
+/**
+ * The output pin and sample output each slot wires; Normal goes through a Normal Map node. `data`: the image holds
+ * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
+ */
+const SLOT_WIRING: Record<Exclude<TextureMap, "ao">, { output: string; sample: string; data?: true }> = {
   baseColor: { output: "baseColor", sample: "rgb" },
-  normal: { output: "normal", sample: "rgb" },
-  roughness: { output: "roughness", sample: "r" },
-  metallic: { output: "metallic", sample: "r" },
+  normal: { output: "normal", sample: "rgb", data: true },
+  roughness: { output: "roughness", sample: "r", data: true },
+  metallic: { output: "metallic", sample: "r", data: true },
   emissive: { output: "emissive", sample: "rgb" },
 };
 
@@ -136,7 +136,7 @@ export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDo
     const sample = `${slot}-sample`;
     nodes.push(
       { id: param, type: "param.texture", position: { x: 0, y }, properties: { textureGuid: group.maps[slot], name: SLOT_LABEL[slot] } },
-      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: {} },
+      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
     );
     edges.push(
       { id: `e-${param}`, sourceNodeId: param, sourcePinId: "out", targetNodeId: sample, targetPinId: "texture" },

@@ -35,7 +35,7 @@ Clear the selection to show **Scene Settings** in the **Inspector**.
 | Environment | Background color. |
 | Fog | Turns on distance fog. On in a new 3D Scene. Shows **Fog Mode** (**Linear**, **Exponential** or **Exponential Squared**), **Match Sky** and **Fog Color**, then **Fog Start** and **Fog End** for Linear, or **Fog Density** for the others. |
 | Default Camera | The placed actor Play looks through when the Scene starts. **None** starts on the Layer Camera. |
-| Gravity | In world units per second squared. Default 0, −981, 0 (9.81 m/s² down). See [Units and Scale](../start/units.md). |
+| Gravity | In world units per second squared. Default 0, −981, 0 (9.81 m/s² down). When a script changes it, Dynamic bodies at rest wake, except those with a **Gravity Scale** of 0. See [Units and Scale](../start/units.md). |
 | Grid Snap | Distance moved actors snap to while snapping is on. The same as **Grid Snap** in the viewport toolbar. Default 100 (1 m). |
 | Grid Size | Distance between the major lines of the viewport grid. The same as **Grid Size** in the viewport toolbar. Default 100 (1 m). |
 | Grid Subdivisions | How many minor cells each grid cell is split into; **1** hides the minor lines. Default 4. |
@@ -52,6 +52,7 @@ Below the settings are collapsible sections:
 | Post-Processing | Overrides of the project's post-processing effects for this Scene. |
 | CEL Shading | Overrides for this Scene. Shown only when the project uses the CEL render mode. |
 | Pixel Art | Overrides for this Scene: whether its world draws as [Pixel Art](../graphics/pixel-art.md), the picture's height and its outlines. |
+| Water | This Scene's **Water Style** and **Waves From Style**. See [Water Style](../graphics/water.md#water-style). |
 | Scene Layers | **Add Layer** picks a [Scene Layer](scene-layer.md) to show with this Scene. Each entry has an enable switch and a **Z-Order**; higher values draw on top. |
 
 ## Related

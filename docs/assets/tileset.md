@@ -33,8 +33,8 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | Setting | Description |
 | --- | --- |
 | Texture | The tile sheet. |
-| Atlas Width, Atlas Height | Read-only. Filled in from the Texture. |
-| Tile Width, Tile Height | Size of one tile in pixels. Default 16. Choose **Confirm Tile Size** to rebuild the grid. |
+| Atlas Width, Atlas Height | Read-only. Filled in from the Texture. When you import a sheet of another size over it, every map draws from the new size without opening the Tileset. Rows added below keep the number of every tile; a wider sheet numbers its tiles anew. |
+| Tile Width, Tile Height | Size of one tile in pixels. Default 16. The sheet is cut again when you press Enter or leave the field, not while you type, and one Undo puts back the tiles with their collision and autotiles. A size below 1, or one that cuts the sheet into more than 262,144 tiles, is refused. |
 | Margin | Border around the sheet, in pixels. |
 | Spacing | Gap between tiles, in pixels. |
 
@@ -47,6 +47,12 @@ A Tileset with no Texture still paints and plays: each tile draws as a flat colo
 | Frame Duration | Length of each animation frame. Default 100. |
 
 **Collision**: the selected tile drawn large with its collision shapes, and the list of shapes with **Add Shape**. A box over the whole tile makes it a solid tile, which merges with solid neighbours on a Tilemap. See [Collision shapes](../2d/index.md#collision-shapes).
+
+### A sheet at another resolution
+
+Tiles are cut in pixels, and importing a sheet over its own does not change **Tile Width**, **Tile Height**, **Margin** or **Spacing**. Each tile stays a rectangle of as many pixels as before, so on a sheet drawn at twice the resolution it shows a quarter of its picture, and the numbers after the first row stand for other tiles.
+
+Set **Tile Width** and **Tile Height** for the new size, here twice the old ones, and choose **Confirm Tile Size**. Scale **Margin** and **Spacing** the same way. Every number is its old tile again, with its collision shapes, animation and autotile, and maps draw the sharper sheet as large in the scene as before.
 
 ## Autotiles
 

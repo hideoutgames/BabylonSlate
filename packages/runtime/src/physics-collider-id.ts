@@ -14,7 +14,7 @@ export function componentColliderPhysicsId(
  * it distinct from the child's own-body collider and from another host's copy,
  * so moving between bodies never reuses a live ID, while component-bound
  * script events still decode the child's component ID. Component colliders
- * take the host as a last array entry; tilemap chain IDs take a suffix.
+ * take the host as a last array entry; any other ID takes a suffix.
  */
 export function hostedColliderPhysicsId(
   colliderId: string,
@@ -30,7 +30,7 @@ export function hostedColliderPhysicsId(
 
 /**
  * Restore authored IDs when routing contacts to component-bound script events.
- * Colliders that no component owns (tilemap chains) keep their own ID.
+ * Every collider of a Tilemap names its component, so they are one to its actor. Colliders that no component owns keep their own ID.
  */
 export function componentIdFromColliderPhysicsId(
   colliderId: string | undefined,

@@ -8,6 +8,8 @@ import {
   parseSkyboxFaces,
   skyboxFaceGuids,
   UI_CONTROL_2D_CLASS_IDS,
+  UI_CONTROL_2D_DISABLED_MATERIAL_KEY,
+  UI_CONTROL_2D_VISUAL_PARTS,
   type SerializedScene,
   consoleCommandMetadataFromGraph,
   type ConsoleCommandMetadata,
@@ -204,8 +206,11 @@ export type ComponentAssetUse =
   | "SceneLayer" | "Audio" | "ParticleSystem" | "AnimationGraph" | "BehaviourTree" | "Code" | "SaveGame";
 
 const WATER_FIELDS = { waterGuid: "Water", assetGuid: "Water" } as const;
-const UI_CONTROL_FIELDS: Readonly<Record<string, ComponentAssetUse>> = Object.fromEntries(
-  ["background", "track", "fill", "thumb", "indicator"].flatMap((part) => [[`${part}MaterialGuid`, "Material"], [`${part}TextureGuid`, "Texture"]]));
+/** The Disabled Material ships too: a script can switch a control off at any time. */
+const UI_CONTROL_FIELDS: Readonly<Record<string, ComponentAssetUse>> = {
+  ...Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => [[`${part}MaterialGuid`, "Material"], [`${part}TextureGuid`, "Texture"]])),
+  [UI_CONTROL_2D_DISABLED_MATERIAL_KEY]: "Material",
+};
 
 /**
  * The one table of the component properties that name an asset, and what each is read as: dependency metadata, the

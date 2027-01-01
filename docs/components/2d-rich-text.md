@@ -88,12 +88,12 @@ Tags use square brackets and can nest. Close them with the same name, such as `[
 
 ## Custom appear modes and effects
 
-You can script how letters appear and animate with two kinds of [Class](../scripting/classes.md). Both receive letters as **RichText2DLetter** objects. Either can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset, with `letterAppear(letter, alpha)` or `updateLetters(letters, deltaSeconds, strength)` and `getKeys()`.
+You can script how letters appear and animate with two kinds of [Class](../scripting/classes.md). Both receive letters as **Rich Text 2D Letter** objects. Either can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset, with `letterAppear(letter, alpha)` or `updateLetters(letters, deltaSeconds, strength)` and `getKeys()`.
 
 | Parent class | Use | Event |
 | --- | --- | --- |
-| **RichText2DAppearMode** | A new way for letters to appear. Choose it in **Appear Modes**; it combines with the built-in modes and other custom modes. | [Event On Letter Appear](../scripting/class/event-on-letter-appear.md), once per letter with its **Alpha** from 0 to 1. |
-| **RichText2DLetterEffect** | A continuous effect like Shake or Rotate. Apply it with the `[fx=ClassName]` tag. | [Event On Update Letters](../scripting/class/event-on-update-letters.md), every tick with the tagged letters and **Delta Seconds**. It can read its own [tag keywords](#tag-keywords). |
+| **Rich Text 2D Appear Mode** | A new way for letters to appear. Choose it in **Appear Modes**; it combines with the built-in modes and other custom modes. | [Event On Letter Appear](../scripting/class/event-on-letter-appear.md), once per letter with its **Alpha** from 0 to 1. |
+| **Rich Text 2D Letter Effect** | A continuous effect like Shake or Rotate. Apply it with the `[fx=ClassName]` tag. | [Event On Update Letters](../scripting/class/event-on-update-letters.md), every tick with the tagged letters and **Delta Seconds**. It can read its own [tag keywords](#tag-keywords). |
 
 Read and change a letter with **Get** and **Set** nodes on these variables:
 
@@ -117,7 +117,7 @@ Read and change a letter with **Get** and **Set** nodes on these variables:
 
 A Letter Effect can take settings of its own from its tag, such as `[fx=Wave speed=2 height=4]…[/fx]`.
 
-1. In the Class, tap **+** next to **Functions** in the **Class** window and choose **Get Keys**, marked **RichText2DLetterEffect**. It overrides the function every Letter Effect has.
+1. In the Class, tap **+** next to **Functions** in the **Class** window and choose **Get Keys**, under **Parent: Rich Text 2D Letter Effect**. It overrides the function every Letter Effect has.
 2. Return the keywords the Class reads from its **Keys** output, for example a **Make Array** of the strings `speed` and `height`.
 3. In [Event On Update Letters](../scripting/class/event-on-update-letters.md), read each value with [Get Tag Value](../scripting/class/get-tag-value.md). Values are text: turn them into numbers with a node such as [Parse Float](../scripting/class/parse-float.md).
 
@@ -132,8 +132,8 @@ A **Rich Text Decorator** is a [Class](../scripting/classes.md) that adds a tag 
 
 A Decorator can also be written as a [Code](../scripting/code.md#what-each-parent-gives-you) asset, whose `getTag()` returns the tag and `decorate(value, content, component)` the markup.
 
-1. Create a Class whose parent is **RichText2DDecorator**.
-2. In the **Class** window, tap **+** next to **Functions** and choose **Get Tag**, marked **RichText2DDecorator**. Return the tag's name from its **Tag** output, such as `item`.
+1. Create a Class whose parent is **Rich Text 2D Decorator**.
+2. In the **Class** window, tap **+** next to **Functions** and choose **Get Tag**, under **Parent: Rich Text 2D Decorator**. Return the tag's name from its **Tag** output, such as `item`.
 3. Tap **+** again and choose **Decorate**. Build the markup that replaces the tag and return it from its **Markup** output.
 4. Write the tag in any 2D Rich Text, such as `[item=sword rarity=epic]Sword[/item]`.
 
@@ -160,10 +160,11 @@ A Decorator can also be written as a [Code](../scripting/code.md#what-each-paren
 ## Notes
 
 - Scene Layers only.
+- It draws the same scripts as [2D Text](2d-text.md#notes): Arabic, Hebrew, Hindi and Thai, for example, do not read correctly.
 - Tags other than `[pause]` use no reveal time. Each inline image counts as one character. The whole text decides the wrapping, so text does not reflow as it appears.
 - Control the reveal from a graph. **Play** continues from the current progress toward fully revealed, **Play From Start** restarts from fully hidden and **Play Reverse** continues toward hidden. **Set Appear Hidden** hides every letter at once and **Set Appear Revealed** shows every letter at once; both stop the reveal and its sound, and a later **Play** reveals from there as usual. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
 - **Refresh Text** runs the [custom tags](#custom-tags) of the text again.
-- Letter effects pause while the game is paused.
+- Letter effects pause while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md), except in an actor or Scene Layer with **Tick on Pause**.
 - **Set Text** and [Event On Text Changed](../scripting/class/event-on-text-changed.md) work as on 2D Text.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Wrap Width** and **Wrap Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 

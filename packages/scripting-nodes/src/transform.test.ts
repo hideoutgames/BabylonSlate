@@ -25,6 +25,35 @@ function node(
 }
 
 describe("transform nodes", () => {
+  it.each([
+    ["transform.setLocation", "setActorLocation"], ["transform.setRotation", "setActorRotation"], ["transform.set", "setActorTransform"],
+    ["transform.setWorldLocation", "setActorWorldLocation"], ["transform.setWorldRotation", "setActorWorldRotation"],
+    ["transform.addWorldOffset", "addActorWorldOffset"], ["transform.addLocalOffset", "addActorLocalOffset"],
+    ["transform.addLocalRotation", "addActorLocalRotation"], ["transform.addWorldRotation", "addActorWorldRotation"],
+  ])("gives %s a Teleport checkbox, off at first, that its call gets only when it is on or wired", (typeId, call) => {
+    const registry = createDefaultNodeRegistry();
+    const compiled = (properties: Record<string, unknown>, wired = false) => compileGraph({
+      id: "g", kind: "event",
+      nodes: [
+        node(registry, "begin", "flow.event.beginPlay"), node(registry, "move", typeId, properties),
+        node(registry, "flag", "variables.get", { variableName: "Jump", typeId: "bool", implicitSelf: true }),
+        // The unboxed form of the call, where the node has one.
+        node(registry, "value", typeId.includes("otation") ? "transform.getRotation" : typeId === "transform.set" ? "transform.get" : "transform.getLocation"),
+      ],
+      edges: [
+        { id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "move", targetPinId: "execIn" },
+        ...(wired ? [
+          { id: "e2", sourceNodeId: "flag", sourcePinId: "value", targetNodeId: "move", targetPinId: "teleport" },
+          { id: "e3", sourceNodeId: "value", sourcePinId: "out", targetNodeId: "move", targetPinId: ["location", "rotation", "transform", "offset"].find((id) => registry.get(typeId)!.pins({}).some((pin) => pin.id === id))! },
+        ] : []),
+      ],
+    } as LogicGraph, { assetGuid: "g", registry }).source.split("\n").find((line) => line.includes(`ctx.${call}`))!.trim();
+    expect(registry.get(typeId)!.pins({}).find((pin) => pin.id === "teleport")).toMatchObject({ name: "Teleport", direction: "in", defaultValue: false });
+    expect(compiled({})).not.toMatch(/true|false/);
+    expect(compiled({ "default:teleport": true })).toMatch(/, true\);$/);
+    expect(compiled({}, true)).toContain("Jump");
+  });
+
   it("compiles Set Actor Rotation through ctx.setActorRotation", () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {

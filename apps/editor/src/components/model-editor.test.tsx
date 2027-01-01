@@ -6,8 +6,10 @@ import { encodeGlbJsonBin } from "@haptic/assets";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { encodeTriangleGlb } from "@haptic/render/glb-test-fixtures";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
-import { ModelColliderSessionProvider } from "../context/model-collider-session";
+import { ModelColliderSessionProvider, useModelColliderSession } from "../context/model-collider-session";
 import { ModelColliders, ModelEditor, ModelPreview, ModelPreviewPanel } from "./model-editor";
+import { createDefaultSimpleCollider } from "@haptic/assets";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const playStub = vi.hoisted(() => ({
   ensureSharedEngine: vi.fn((): unknown => null),
@@ -405,3 +407,26 @@ describe("ModelColliders", () => {
     expect(screen.getByText("No Colliders")).toBeTruthy();
   });
 });
+
+it("takes no edit of a read-only Model's colliders, and neither selects nor shows one it did not add", async () => {
+  const onChange = vi.fn();
+  function Shown() {
+    const { selectedColliderId, showCollision } = useModelColliderSession();
+    return <output>{JSON.stringify({ selectedColliderId, showCollision })}</output>;
+  }
+  const colliders = (simpleColliders: ReturnType<typeof createDefaultSimpleCollider>[]) => (
+    <ReadOnlyEditor>
+      <ModelColliderSessionProvider>
+        <ModelColliders payload={{ materialSlots: [], simpleColliders }} onChange={onChange} />
+        <Shown />
+      </ModelColliderSessionProvider>
+    </ReadOnlyEditor>
+  );
+  const view = render(colliders([]));
+  await tryEveryCommand();
+  expect(screen.getByRole("status").textContent).toBe(JSON.stringify({ selectedColliderId: null, showCollision: false }));
+  view.unmount();
+  render(colliders([createDefaultSimpleCollider("box", { name: "Box" }), createDefaultSimpleCollider("sphere", { name: "Sphere" })]));
+  await tryEveryCommand();
+  expect(onChange).not.toHaveBeenCalled();
+}, 15_000);

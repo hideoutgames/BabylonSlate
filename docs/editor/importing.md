@@ -8,9 +8,11 @@ Bring images, models, sounds and fonts into your project. Each file becomes one 
 2. Choose **Import** (<kbd>Alt</kbd>+<kbd>I</kbd>).
 3. Pick one or more files, or a ZIP of them. Pick a model's companion files at the same time (for example a `.gltf` with its `.bin` and textures, or an `.obj` with its `.mtl`), and a [Code](../assets/code.md) asset's `.code.hasset` with its `.ts` source. A Code asset imported without its `.ts` has no source until you create one; a `.ts` file on its own does not import.
 
+On iPhone and iPad the file picker shows every file, including types iOS does not recognise, such as FBX. A file Haptic cannot import is listed with the import errors.
+
 The **Importing** window shows each file and how far along it is. Slow conversions, such as HDR panoramas and large models, run in the background so the editor stays responsive. **Cancel** stops the import and removes the assets it already made, so the folder is left as it was.
 
-If some files fail, **Import Partially Completed** lists the errors; the rest are imported. A file that fails leaves none of its assets behind.
+If some files fail, **Import Partially Completed** lists the errors; the rest are imported. When none could be imported, the window is called **Import Failed**. A file that fails leaves none of its assets behind.
 
 ## Assets with scripts
 
@@ -20,8 +22,6 @@ Before it writes anything, Haptic reads the `.hasset` files you import, includin
 - **Cancel** imports nothing: no assets, and no folder for a ZIP.
 
 Importing does not change whether the project is trusted. Copying, moving, renaming and saving assets inside your project never asks.
-
-On iPhone and iPad the file picker shows every file, including types iOS does not recognise, such as FBX. A file Haptic cannot import is listed with the import errors.
 
 ## Import a ZIP
 
@@ -50,7 +50,7 @@ Save a GLB file from another app, such as Tile3D or Blender, into your project's
 
 - Haptic looks for these files when you open the project and each time you come back to it. On Mac, Windows and Linux it also notices them while you can see the editor.
 - On iPad and iPhone, choose the folder in the other app: **On My iPad**, **Haptic**, **Projects**, your project, then `assets` or a folder inside it.
-- What you set in Haptic stays: the Model's name, folder, **Import Scale** and levels of detail, the Materials on its slots, colliders you edited, a Texture's settings, Materials you edited, an Animation's **Duration** and events, and a Skeleton's sockets.
+- What you set in Haptic stays: the Model's name, folder and levels of detail, the scale it was imported with, the Materials on its slots, colliders you edited, a Texture's settings, Materials you edited, an Animation's **Duration** and events, and a Skeleton's sockets.
 - The rest comes from the file: the mesh, the images of its Textures, Materials nobody edited, and any new slots, clips and bones. Assets for parts the file no longer has stay in the project.
 - A Model you brought in with **Import** follows a file too, once you save one with its name beside it: `Rock.glb` next to the Model **Rock**.
 - Haptic leaves GLB files alone that were there when you first opened the project on this device, and does not bring back a Model you deleted. Save the file again to import it.
@@ -106,17 +106,20 @@ To add an MSDF atlas to an existing Font, hold the Font and choose **Generate MS
 
 ## Textures
 
-Haptic picks a texture's **Usage** from whole words in its file name. Change it in the Texture's **Inspector**.
+Haptic picks a texture's **Usage** from its file name: from whole words anywhere in it, or from the last word for the maps of a surface. A number or a size after that word does not count. The first row that fits counts. Change it in the Texture's **Inspector**.
 
-| File name contains | Usage |
+| File name | Usage |
 | --- | --- |
-| pixel, pixelart, sprite, spritesheet, tileset | Pixel Art |
-| lut, colorgrading | Color Grading LUT |
-| ui, gui, hud, button | UI |
-| normal, normalmap | Normal |
+| contains pixel, pixels, pixelart, sprite, sprites, spritesheet, tileset or tilesets | Pixel Art |
+| contains lut or colorgrading | Color Grading LUT |
+| contains ui, gui, hud, button or buttons | UI |
+| contains normal, normals or normalmap, or ends in norm, nrm or nor, with or without `gl` or `dx` after it | Normal |
+| ends in roughness, rough, rgh, metallic, metalness, mtl, ambientocclusion, occlusion or ao | Mask |
 | anything else | Albedo, or Pixel Art when the project has **Nearest Texture Filtering** on |
 
-Other usages are **Mask**, **Skybox** and **Particle**. Set **Mask** on roughness, metalness and occlusion images ([why](../assets/texture.md#colors-and-masks)). The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+Words are split at `_`, `-`, `.`, spaces and digits, and where a capital starts one: `Rock_rough`, `rock-rough` and `RockRough` are all the roughness of `Rock` and import as **Mask** ([why](../assets/texture.md#colors-and-masks)), while `brushed_metal` is a picture of metal and stays Albedo. [Create Material](content-browser.md#create-from-assets) finds the Normal and Mask maps by the same words, but knows nothing of the first three rows: `HUD_Normal` imports as UI and is still wired as a normal map. The word of a map has to end the name, but for a number or a size such as `2k` or `2048`: `Rock_rough_01` and `Rock_rough_2k` import as **Mask**, `rough_wood` stays Albedo. Only normal, normals and normalmap may stand anywhere. A map named another way needs its Usage set by hand, and so do **Skybox** and **Particle** images. An image that packs several maps in its channels, such as `Rock_arm_2k` with occlusion, roughness and metalness, stays Albedo: set it to **Mask**. The images of a glTF or FBX model get their Usage from how its materials use them, not from their names.
+
+Many surfaces come with two normal maps, which differ in where green points. Import the one that ends in `gl`, such as `Rock_nor_gl_2k`: Haptic reads green as up. One that ends in `dx` imports as **Normal** too, but its bumps are lit from the wrong side until you [turn its green around](../scripting/material/normal-map.md#notes) in the Material.
 
 ### Samplers in a glTF file
 
@@ -156,7 +159,7 @@ The **Compression** section shows the current state. If compression fails, the I
 
 ## Models
 
-- **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported.
+- **Engine Settings > Assets > Model Import Default Scale** sets the scale given to newly imported models. It does not change models you already imported: for another scale, change the setting and import the file again, which makes a new Model.
 - GLB, glTF and FBX files are processed in the background, and **Cancel** stops them at once. An OBJ or STL file that is already converting finishes first, then the import stops.
 - Pick a glTF's texture files in the same import as the model. A texture file you leave out is skipped: the model still imports, its materials use their plain colors, and **Import Partially Completed** lists the missing files.
 - A glTF or GLB file can hold more than a Model does. The rest imports without it, and **Import Partially Completed** says what was left out: points and lines, [material features](../graphics/models.md#materials) such as clear coat, textures in a format Haptic cannot read (KTX2 and AVIF), and extensions it does not know. Cameras, lights and further scenes are left out too; as they change nothing about the Model, only the **Output Log** names them.

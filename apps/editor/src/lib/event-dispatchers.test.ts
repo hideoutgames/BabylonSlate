@@ -106,6 +106,15 @@ describe("Event Dispatcher members", () => {
     expect(nodeData(adoptBoundEventSignatures(boundGraph(own), "Enemy"), "listener")?.pins).toEqual(own);
   });
 
+  it("give an event placed without a member one under its stored name, which its Calls run", () => {
+    const placed = boundGraph([]);
+    // Shown as Zone 2D: what it runs under is the text the node holds.
+    placed.nodes[0]!.data = { ...placed.nodes[0]!.data, name: "Zone 2 D", title: "Event Zone 2D" };
+    const adopted = adoptBoundEventSignatures(placed, "Enemy");
+    expect(adopted.members?.find((member) => member.id === "listener")?.name).toBe("Zone 2 D");
+    expect(nodeData(adopted, "listener")?.name).toBe("Zone 2 D");
+  });
+
   it("give an empty custom event the dispatcher's inputs when its wire to Bind runs through Reroute knots", () => {
     const direct = boundGraph([]);
     const knot = (id: string) => ({ id, type: "flow.reroute", position: { x: 150, y: 0 }, data: { __reroute: true } });
@@ -328,5 +337,12 @@ describe("Create Event and Delegate signatures", () => {
       ["Enemy::On Damaged", [{ typeId: "float" }, { typeId: "string" }], ["Damage", "Source"]],
       ["Arena::On Round", [{ typeId: "object", typeClassId: "Actor" }], ["Round"]],
     ]);
+  });
+
+  it("names each signature's Class, with its folder where another one that has signatures shares the name", () => {
+    const asset = (path: string, name: string) => ({ path: `assets/${path}.class.hasset`, header: { type: "Class", name } });
+    const entries = delegateSignatureEntries({ Enemy: enemy(), Enemy_2: enemy(), Hero: enemy(), Hero_2: { nodes: [], edges: [] } }, undefined,
+      [asset("Enemy", "Enemy"), asset("Forest/Enemy_2", "Enemy"), asset("Hero", "Hero"), asset("Forest/Hero_2", "Hero")]);
+    expect(entries.map((entry) => entry.description)).toEqual(["Enemy (Content)", "Enemy (Content/Forest)", "Hero"]);
   });
 });

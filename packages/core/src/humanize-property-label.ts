@@ -24,32 +24,46 @@ const ACRONYMS: Record<string, string> = {
   js: "JS",
   msdf: "MSDF",
   lut: "LUT",
+  ios: "iOS",
+  macos: "macOS",
 };
 
 function titleCaseWord(word: string): string {
   const key = word.toLowerCase();
   if (Object.hasOwn(ACRONYMS, key)) return ACRONYMS[key]!;
-  if (!word) return word;
-  const isAllLower = word === word.toLowerCase();
-  const isAllUpper = word === word.toUpperCase();
-  if (!isAllLower && !isAllUpper) {
-    return word.charAt(0).toUpperCase() + word.slice(1);
-  }
-  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  // Capitals an author typed stay: an acronym this table lacks (`HRTF`) and a member named `HP` read as written.
+  if (startsWithoutCapital(word)) return word;
+  return (word.charAt(0).toUpperCase() + word.slice(1))
+    .replace(PREFIXED_NAME, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
+}
+
+/** One letter and an apostrophe start a name of two words (`O'Brien`, `L'Écran`), but for the English contractions of I. */
+const PREFIXED_NAME = /^((?!I)\p{L}\p{M}*['’])(\p{Ll})(?=\p{L})/u;
+
+/**
+ * Whether a word's first letter stays as typed: one whose capital is two letters (`ß`, the Armenian `և`, a Greek `ᾳ`);
+ * and in any alphabet but the Latin, a symbol, which its capital would change (`π` alone, `λ1`, `µs`: a letter that starts no word of its own
+ * alphabet), and Georgian, which writes titles without capitals.
+ */
+function startsWithoutCapital(word: string): boolean {
+  if (word.charAt(0).toUpperCase().length > 1) return true;
+  if (/^\p{Script=Latin}/u.test(word)) return false;
+  return !/^\p{L}\p{M}*\p{L}/u.test(word) || /\p{Script=Latin}|^\p{Script=Georgian}/u.test(word);
 }
 
 function titleCaseToken(token: string): string {
-  return token.replace(/[A-Za-z0-9]+/g, titleCaseWord);
+  // An apostrophe stays inside its word (`Player's`).
+  return token.replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)*/gu, titleCaseWord);
 }
 
 function splitIdentifier(token: string): string {
   return token
     .replace(/([0-9][Dd])([A-Z])/g, "$1 $2")
-    .replace(/([A-Za-z])(?=2[Dd]|3[Dd])/g, "$1 ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    // One word, whatever its capitals: the color space.
-    .replace(/\bs RGB\b/g, "sRGB")
+    .replace(/(\p{L}\p{M}*)(?=2[Dd]|3[Dd])/gu, "$1 ")
+    .replace(/(\p{Ll}\p{M}*)(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2")
+    // One word each, whatever their capitals: the color space and the two platforms.
+    .replace(/\b(s RGB|i OS|mac OS)\b/g, (name) => name.replace(" ", ""))
     .replace(/[._-]+/g, " ");
 }
 
@@ -99,18 +113,24 @@ function titleCaseWords(key: string): string {
   if (!trimmed) return key;
   const joined = trimmed.replace(/\b([23])\s+[Dd]\b/g, "$1D");
   const words = joined.split(/\s+/).flatMap((token) => {
-    const startsUpper = /^[A-Z]/.test(token);
+    const startsUpper = /^\p{Lu}/u.test(token);
     const split =
       startsUpper && !/[._-]/.test(token) ? token : splitIdentifier(token);
     return split.split(/\s+/).filter(Boolean);
   });
   if (words.length === 0) return key;
+  if (isAllCapitals(trimmed)) return words.join(" ");
   // A name its author wrote in Title Case keeps the short words they wrote in lowercase (`Search in`, `Less or Equal`).
-  const authored = /[A-Z]/.test(trimmed);
+  const authored = /\p{Lu}/u.test(trimmed);
   return words
     .map((word, index) => (authored && index > 0 && AUTHOR_LOWERCASE_WORDS.has(word) ? word : titleCaseToken(word)))
     .join(" ")
     .replace(Z_ORDER, "Z-Order");
+}
+
+/** A name typed all in capitals is a style of its own (`GO TO DOOR`): no word of it changes. */
+function isAllCapitals(name: string): boolean {
+  return /\p{Lu}/u.test(name) && !/\p{Ll}/u.test(name);
 }
 
 /** Words an author writes in lowercase inside a Title Case name where they are prepositions, articles or conjunctions. */
@@ -126,9 +146,10 @@ const SHORT_PREPOSITION = new RegExp(`(?<=\\S[ ]+)(${TITLE_CASE_LOWERCASE_WORDS.
 
 /**
  * A Title Case name with its short prepositions (`TITLE_CASE_LOWERCASE_WORDS`) in lowercase, except the first
- * word: `Move to Target` → `Move to Target`, `To String` stays.
+ * word: `Move To Target` → `Move to Target`, `To String` stays. A name all in capitals keeps them (`GO TO DOOR`).
  */
 export function lowercaseShortPrepositions(name: string): string {
+  if (isAllCapitals(name)) return name;
   return name.replace(SHORT_PREPOSITION, (word: string) => word.toLowerCase());
 }
 
@@ -144,8 +165,25 @@ function eventBodyName(raw: string): string {
 /**
  * Class-member event name without the leading "Event" prefix. A trailing copy
  * index keeps its underscore (`Open Door_2`), the suffix a duplicate name gets.
+ *
+ * Formatting repeats until the name stays (`Event event to door` → `to Door` → `To Door`), so a name that was formatted
+ * once reads the same when it is formatted again, and confirming it unchanged renames nothing. What an event runs under
+ * is its stored name (`storedEventName`), which this never touches. No name is known to change more than once more.
  */
 export function formatEventMemberName(raw: string): string {
+  let name = formatEventNameOnce(raw);
+  for (let pass = 0; pass < EVENT_NAME_PASSES; pass++) {
+    const next = formatEventNameOnce(name);
+    if (next === name) break;
+    name = next;
+  }
+  return name;
+}
+
+/** The most times a name is formatted again, so formatting always ends. */
+const EVENT_NAME_PASSES = 8;
+
+function formatEventNameOnce(raw: string): string {
   const trimmed = raw.trim();
   const index = /_(\d+)$/.exec(trimmed);
   const body = index ? eventBodyName(trimmed.slice(0, index.index)) : "";

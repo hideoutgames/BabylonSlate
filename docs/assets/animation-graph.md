@@ -125,7 +125,7 @@ Rule and state graphs can also use **Not Equal**, **Select** and the Enum's othe
 
 ## Sync Groups
 
-Give looping players the same **Sync Group** name, in the state's or the player's **Inspector**, to keep them in step: a Sequence Player, a Sprite Animation Player or a Blend Space Player. Every member plays at the group's point of its cycle, and the most heavily weighted member sets the pace, so a 1 s walk and a 0.5 s run stay in step. A state entered with a blend picks up the group's point instead of starting over, so Walk → Run keeps the stride. Two states that play the same Animation each keep their own time, and blend from one point of it to the other as they change; give both players one Sync Group to go on through it without a break. Players that do not loop ignore their group.
+Give looping players the same **Sync Group** name, in the state's or the player's **Inspector**, to keep them in step: a Sequence Player, a Sprite Animation Player or a Blend Space Player. Every member plays at the group's point of its cycle, and the most heavily weighted member sets the pace, and the direction when it plays backwards, so a 1 s walk and a 0.5 s run stay in step. A state entered with a blend picks up the group's point instead of starting over, so Walk → Run keeps the stride. Two states that play the same Animation each keep their own time, and blend from one point of it to the other as they change; give both players one Sync Group to go on through it without a break. Players that do not loop ignore their group.
 
 ## Layers and cached poses
 

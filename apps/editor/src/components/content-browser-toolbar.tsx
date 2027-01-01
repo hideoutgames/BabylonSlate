@@ -54,6 +54,7 @@ interface ContentBrowserToolbarProps {
   onOpenSelection?: () => void;
   onDeselectAll: () => void;
   onRequestDelete: () => void;
+  selectionReadOnly: boolean;
   /** Select mode is on. */
   selecting: boolean;
   /** Select turns Select mode on; Cancel clears the selection and turns it off. */
@@ -95,6 +96,7 @@ export function ContentBrowserToolbar({
   onOpenSelection,
   onDeselectAll,
   onRequestDelete,
+  selectionReadOnly,
   selecting,
   onToggleSelecting,
   selectAll,
@@ -232,6 +234,7 @@ export function ContentBrowserToolbar({
             onOpen={onOpenSelection}
             onDeselectAll={onDeselectAll}
             onRequestDelete={onRequestDelete}
+            readOnly={selectionReadOnly}
             selectAll={selecting ? selectAll : undefined}
           />
           {selectModeButton}

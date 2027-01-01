@@ -336,7 +336,7 @@ describe("Texture editor", () => {
   });
 
   it("previews the decoded pixels", async () => {
-    render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", sourceWidth: 64, sourceHeight: 32 }} />);
+    render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", width: 64, height: 32 }} />);
     expect(await screen.findByTestId("texture-preview-image")).toBeTruthy();
     expect(screen.getByTestId("texture-preview-size").textContent).toBe("64 × 32");
     expect(readAssetChunk).toHaveBeenCalledWith("assets/albedo.hasset", "pixels");
@@ -346,7 +346,7 @@ describe("Texture editor", () => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(232);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(232);
     try {
-      render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", sourceWidth: 100, sourceHeight: 100 }} />);
+      render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", width: 100, height: 100 }} />);
       await screen.findByTestId("texture-preview-image");
       const zoom = () => screen.getByTestId("texture-preview-zoom").textContent;
       await waitFor(() => expect(zoom()).toBe("200%"));
@@ -369,7 +369,7 @@ describe("Texture editor", () => {
     document.documentElement.setAttribute("data-reduced-motion", "");
     receiveActiveAppSettingsUpdate({ viewportZoomButtons: true });
     try {
-      render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", sourceWidth: 100, sourceHeight: 100 }} />);
+      render(<TexturePreview path="assets/albedo.hasset" payload={{ usage: "albedo", width: 100, height: 100 }} />);
       await screen.findByTestId("texture-preview-image");
       const zoom = () => screen.getByTestId("texture-preview-zoom").textContent;
       await waitFor(() => expect(zoom()).toBe("200%"));

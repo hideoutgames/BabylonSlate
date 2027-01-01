@@ -1,4 +1,4 @@
-import { multiplyQuatsRaw } from "@haptic/core";
+import { FrameMap, multiplyQuatsRaw, namePlaces } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { parseMeshCollisionMode } from "@haptic/assets";
 import type { Transform } from "@haptic/core";
@@ -16,7 +16,7 @@ import {
   scaleColliderShape,
   prepareColliderShape,
   type ColliderLocalTransform,
-  type ColliderShape,
+  type BodyColliderShape,
   type Quat,
   type PhysicsTransform,
   type Vec3,
@@ -110,16 +110,16 @@ export function toMap<T>(
 /** Each prepared component owns these stages; pose/tuning edits borrow its geometry. */
 export class PreparedColliderGeometry {
   private stages: Array<{
-    source: ColliderShape;
+    source: BodyColliderShape;
     scale: Vec3;
-    shape: ColliderShape;
+    shape: BodyColliderShape;
   }> = [];
 
   private scaled(
     stage: number,
-    source: ColliderShape,
+    source: BodyColliderShape,
     scale: Vec3,
-  ): ColliderShape {
+  ): BodyColliderShape {
     const previous = this.stages[stage];
     if (
       previous?.source === source &&
@@ -134,10 +134,10 @@ export class PreparedColliderGeometry {
   }
 
   prepare(
-    source: ColliderShape,
+    source: BodyColliderShape,
     local: ColliderLocalTransform,
     actorScale: Vec3,
-  ): { shape: ColliderShape; translation: Vec3; rotation: Quat } {
+  ): { shape: BodyColliderShape; translation: Vec3; rotation: Quat } {
     const pose = colliderLocalPose(source.kind, local, actorScale);
     return {
       shape: this.scaled(0, source, pose.scale),
@@ -147,11 +147,11 @@ export class PreparedColliderGeometry {
   }
 
   prepareImported(
-    source: ColliderShape,
+    source: BodyColliderShape,
     imported: ColliderLocalTransform,
     component: ColliderLocalTransform,
     actorScale: Vec3,
-  ): { shape: ColliderShape; translation: Vec3; rotation: Quat } {
+  ): { shape: BodyColliderShape; translation: Vec3; rotation: Quat } {
     const first = colliderLocalPose(source.kind, imported, component.scale);
     const shape = this.scaled(0, source, first.scale);
     const offset = rotateQuatVec(component.rotation, first.translation);
@@ -265,7 +265,7 @@ interface CompositionSlots {
  */
 export class PhysicsChainComposer implements CompositionSlots {
   readonly resolving: Actor[] = [];
-  private readonly resolved = new Map<string, Transform>();
+  private readonly resolved = new FrameMap<string, Transform>(namePlaces());
   private readonly pool: Transform[] = [];
   private used = 0;
   private readonly resolve: (actor: Actor) => Transform;
@@ -283,7 +283,7 @@ export class PhysicsChainComposer implements CompositionSlots {
   }
 
   /** Current world poses of `actors` and their ancestor chains; throws on a parent cycle or unsupported shear. */
-  compose(actors: readonly Actor[]): ReadonlyMap<string, Transform> {
+  compose(actors: readonly Actor[]): FrameMap<string, Transform> {
     this.resolved.clear();
     this.resolving.length = 0;
     this.used = 0;
@@ -304,7 +304,7 @@ export class PhysicsChainComposer implements CompositionSlots {
 function physicsTransformResolver(
   lookup: (guid: string) => Actor | undefined,
   kind: "2d" | "3d",
-  resolved: Map<string, Transform>,
+  resolved: Pick<FrameMap<string, Transform>, "get" | "set">,
   bodyPoses?: Pick<ReadonlyMap<string, PhysicsTransform>, "get">,
   scratch?: CompositionSlots,
   localTransform?: (actor: Actor) => Transform | undefined,

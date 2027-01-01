@@ -62,6 +62,8 @@ test("the groups a project sets in Packaged Scalability replace this device's in
   await page.getByTestId("packaging-dialog").screenshot({ path: testInfo.outputPath("project-override.png"), animations: "disabled" });
   const download = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByTestId("packaging-package").click();
+  // The changed setting is unsaved: the question is answered with Save & Package (unsaved-play.ts).
+  await expect(page.getByTestId("packaging-dialog").getByRole("status")).toHaveText("Game package downloaded. Check your downloads.", { timeout: 60_000 });
   const files = decodeProjectZip(new Uint8Array(await readFile((await (await download).path())!)));
   const game = JSON.parse(new TextDecoder().decode(files.find((file) => file.path === "game.json")!.data)) as { render: { quality: Record<string, { preset?: string; scale?: number }> } };
   expect(game.render.quality).toMatchObject({ resolution: { preset: "high", scale: 1 }, textures: { preset: "high" } });

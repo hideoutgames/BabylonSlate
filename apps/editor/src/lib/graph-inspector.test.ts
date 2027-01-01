@@ -619,6 +619,18 @@ describe("pinDefaultPropertyRows", () => {
     expect(onPickClass).toHaveBeenCalledWith("classId", "Actor");
   });
 
+  it("shows the folder of a Class pin's pick where another Class has the same name", () => {
+    const rows = pinDefaultPropertyRows(
+      [{ pinId: "classId", name: "Class", type: classRef("Actor"), value: "Enemy_2" }],
+      vi.fn(),
+      { classEntries: [
+        { id: "Enemy", name: "Enemy", path: "Content/Enemy.class.hasset" },
+        { id: "Enemy_2", name: "Enemy", path: "Content/Forest/Enemy_2.class.hasset" },
+      ] },
+    );
+    expect(rows[0]).toMatchObject({ value: "Enemy_2", displayLabel: "Enemy (Content/Forest)", displayTooltip: "Enemy (Enemy_2)" });
+  });
+
   it("shows an unset Class pin as None while its base class still filters the picker", () => {
     const onPickClass = vi.fn();
     const rows = pinDefaultPropertyRows(

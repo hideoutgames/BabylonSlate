@@ -23,6 +23,6 @@ Changes how an actor's Rigid Body moves, such as turning physics simulation on o
 ## Notes
 
 - **Dynamic** simulates the body: gravity, forces and collisions move it.
-- **Kinematic** stops simulating: the body follows the actor's transform and still pushes Dynamic bodies.
+- **Kinematic** stops simulating: the body follows the actor's transform, and [pushes and carries](../../physics/index.md#moving-a-kinematic-body) Dynamic bodies.
 - **Static** never moves and is answered by the Static channel of traces and overlaps.
 - The node sets the **Motion Type** of the actor's first Rigid Body component and does nothing without one.

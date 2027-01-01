@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { classHeaderMeta, createActor, createDefaultScene, createSessionSaveStorage, type SaveGameStorage, type SerializedActor, type SerializedGraph } from "@haptic/core";
+import { classHeaderMeta, classVariableKey, createActor, createDefaultScene, createSessionSaveStorage, type SaveGameStorage, type SerializedActor, type SerializedGraph } from "@haptic/core";
 import { createInProcessRuntime, type RuntimeDriver } from "@haptic/runtime";
 import { loadCodeTools } from "../lib/code-tools";
 import {
@@ -10,7 +10,8 @@ import {
 import { FEATURE_TEST_DESCRIBE, featureTestDataObjectGraph, featureTestMathLibraryGraph, featureTestScoreSubsystemGraph } from "../lib/feature-test/scripting";
 import { codeHeaderMeta } from "../lib/code-compile";
 import { collectClassGraphsForPalette } from "../lib/logic-graph-document";
-import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { codeGraphCompileClasses, compileCodeDocumentsWith, type CodeCompileDocument } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "../lib/code-header";
 import { createDefaultLogicGraphSerialized, defaultNodeRegistry, validateSerializedGraph } from "./graph-validation";
 import { GraphScriptCompileCache, classIdForGraphPath, compileGraphDocuments } from "./script-compiler";
@@ -369,11 +370,11 @@ export default class Pulse extends Actor {
     const { runtime, logs } = await session(bundles);
     try {
       const first = runtime.spawnScriptedActor({ classId: "Lamp" })!;
-      const second = runtime.spawnScriptedActor({ classId: "Lamp", variables: { Brightness: 40 } })!;
+      const second = runtime.spawnScriptedActor({ classId: "Lamp", variables: { $Brightness: 40 } })!;
       expect(logs()).toEqual(["2 lamp 1", "40 lamp 1"]);
-      expect(first.getVariable("Brightness")).toBe(3);
-      expect(second.getVariable("Brightness")).toBe(41);
-      expect(first.getVariable("Items")).toEqual(["a"]);
+      expect(first.getVariable("$Brightness")).toBe(3);
+      expect(second.getVariable("$Brightness")).toBe(41);
+      expect(first.getVariable("$Items")).toEqual(["a"]);
     } finally {
       runtime.stop();
     }
@@ -391,14 +392,14 @@ export default class Pulse extends Actor {
     const scripts = bundles.map((bundle) => ({ ...bundle, assetGuid: "spinner-guid" }));
     const { runtime, logs } = await session(scripts, [
       createActor("a", "A", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: "spinner-guid" } }] }),
-      createActor("b", "B", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: "spinner-guid", Speed: 5 } }] }),
+      createActor("b", "B", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: "spinner-guid" }, variables: { "code:speed": 5 } }] }),
       createActor("c", "C", { components: [{ id: "code", classId: "CodeComponent", properties: { codeGuid: null } }] }),
     ]);
     try {
       runtime.tick();
       expect(logs()).toEqual(["CodeComponent Actor 90", "CodeComponent Actor 5"]);
       const speeds = runtime.getWorld().getActors().flatMap((actor) => actor.components.filter((component) => component.classId === "CodeComponent")
-        .map((component) => component.getVariable("Speed")));
+        .map((component) => component.getVariable("$Speed")));
       expect(speeds).toEqual([91, 6, undefined]);
     } finally {
       runtime.stop();
@@ -548,7 +549,7 @@ describe("the Feature Test's Code showcase", () => {
     const { runtime, logs } = await session(scripts, [
       createActor("host", "Host", { components: [
         { id: "label", classId: "Text3DComponent", name: "Label", properties: { text: "" } },
-        { id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid", Speed: 120 } },
+        { id: "spin", classId: "CodeComponent", properties: { codeGuid: "spin-guid" }, variables: { "code:speed": 120 } },
       ] }),
     ]);
     try {
@@ -563,9 +564,9 @@ describe("the Feature Test's Code showcase", () => {
       const host = runtime.getWorld().getActors().find((entry) => entry.getVariable("name") === "Host")!;
       expect(host.components[0]!.getVariable("text")).toBe("120 degrees per second");
       expect(spinner.transform.rotation.y).not.toBe(0);
-      expect(host.components[1]!.getVariable("Turned Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[1]!.getVariable("$Turned Seconds")).toBeCloseTo(1, 5);
       // Each tick runs one physics step, and Physics Tick receives the step's length.
-      expect(host.components[1]!.getVariable("Physics Seconds")).toBeCloseTo(1, 5);
+      expect(host.components[1]!.getVariable("$Physics Seconds")).toBeCloseTo(1, 5);
     } finally {
       runtime.stop();
     }
@@ -639,7 +640,7 @@ describe("the Feature Test's Code commands", () => {
       await settle();
       const spinner = () => runtime.getWorld().getActors().find((actor) => actor.classId === "FT_CodeSpinner");
       for (let index = 0; index < 10 && !spinner(); index++) { runtime.tick(); await settle(); }
-      expect(spinner()!.getVariable("Degrees Per Second")).toBe(180);
+      expect(spinner()!.getVariable("$Degrees Per Second")).toBe(180);
       // Boost waits half a second of game time before the command reports.
       expect(result).toBeUndefined();
       for (let index = 0; index < 40 && result === undefined; index++) { runtime.tick(); await settle(); }
@@ -751,8 +752,8 @@ describe("a graph Class extending a Code class", () => {
       const door = runtime.spawnScriptedActor({ classId: "GraphDoor" })!;
       expect(logs()).toEqual(["Door.beginPlay 0"]);
       // Open(2) made it 2; the graph set 5; Open(1) made it 6 and returned 60.
-      expect(door.getVariable("Openings")).toBe(6);
-      expect(door.getVariable("Result")).toBe(60);
+      expect(door.getVariable("$Openings")).toBe(6);
+      expect(door.getVariable("$Result")).toBe(60);
     } finally {
       runtime.stop();
     }
@@ -777,7 +778,7 @@ describe("a graph Class extending a Code class", () => {
     try {
       const bag = runtime.spawnScriptedActor({ classId: "GraphBag" })!;
       expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
-      return { value: (name: string) => bag.getVariable(name), logs: logs() };
+      return { value: (name: string) => bag.getVariable(classVariableKey(name)), logs: logs() };
     } finally {
       runtime.stop();
     }
@@ -873,13 +874,13 @@ describe("a graph Class extending a Code class", () => {
       } }], { codeClasses: codeGraphCompileClasses(code.bundles) });
       const { runtime, logs, commands } = await session([...code.bundles, ...boss]);
       try {
-        const busy = runtime.spawnScriptedActor({ classId: "Worker" })!, chief = runtime.spawnScriptedActor({ classId: "Boss", variables: { Worker: busy } })!;
+        const busy = runtime.spawnScriptedActor({ classId: "Worker" })!, chief = runtime.spawnScriptedActor({ classId: "Boss", variables: { $Worker: busy } })!;
         const tick = async (count: number) => { for (let index = 0; index < count; index++) { runtime.tick(); await settle(); } };
         await tick(1);
         (runtime as unknown as { scriptHost: { invokeEngineFunction(self: unknown, name: string, args: object): unknown } }).scriptHost.invokeEngineFunction(busy, "Add", { Job: "b" });
         await tick(1);
         runtime.invokeScriptEvent("Boss", "Send", chief);
-        expect(chief.getVariable("Seen")).toEqual(["b"]);
+        expect(chief.getVariable("$Seen")).toEqual(["b"]);
         await tick(14);
         expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
         expect(logs()).toEqual(["a", "b", "c", "left 0"]);
@@ -937,7 +938,7 @@ describe("codeHeaderMeta", () => {
   });
 
   it("stamps a saved class's public fields by their source names, with their annotations, for a child's this. completion", async () => {
-    const { meta } = await codeHeaderForSave({ source: `export default class EnemyBase extends Actor {
+    const { meta } = await savedCodeHeader({ source: `export default class EnemyBase extends Actor {
   health: number = 100;
   target = null;
   _armor = 2;
@@ -1026,7 +1027,7 @@ describe("a Debug Command's console command", () => {
     expect(graphEntry!.command).toBeDefined();
     expect(code.bundles[0]!.command).toEqual(graphEntry!.command);
     // The header a save stamps registers the same command for a closed asset.
-    expect((await codeHeaderForSave({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
+    expect((await savedCodeHeader({ source: HEAL }, "DebugCommand", [], "Heal")).consoleCommand).toEqual(graphEntry!.command);
     // A static is no variable of the class.
     expect(codeHeaderMeta((await loadCodeTools()).analyze(HEAL, "DebugCommand")).variables).toEqual([]);
   });
@@ -1157,13 +1158,13 @@ describe("async methods called from graphs", () => {
     try {
       const actor = runtime.spawnScriptedActor({ classId: "GraphLoader" })!;
       // The node after the Call waits for the method.
-      expect(actor.getVariable("After")).toBe(0);
+      expect(actor.getVariable("$After")).toBe(0);
       for (let index = 0; index < 4; index++) {
         runtime.tick();
         await settle();
       }
       expect(logs()).toEqual(["loaded"]);
-      expect(actor.getVariable("After")).toBe(7);
+      expect(actor.getVariable("$After")).toBe(7);
     } finally {
       runtime.stop();
     }
@@ -1231,7 +1232,7 @@ describe("an open Code tab's members", () => {
     await loadCodeTools();
     const usable = { guid: "usable-guid", name: "Usable", methods: [{ name: "Use", pins: [{ name: "By", typeId: "object", typeClassId: "Actor", direction: "in" }] }] };
     const parentSource = "export default class EnemyBase extends Actor {\n  died = new EventDispatcher<[killer: Actor, score: number]>();\n}\n";
-    const parentHeader = await codeHeaderForSave({ source: parentSource }, "Actor", [], "EnemyBase");
+    const parentHeader = await savedCodeHeader({ source: parentSource }, "Actor", [], "EnemyBase");
     const assets = [
       { path: "assets/EnemyBase.code.hasset", header: { type: "Code", name: "EnemyBase", parentClass: "Actor", payload: parentHeader.meta } },
       { path: "assets/Boss.code.hasset", header: { type: "Code", name: "Boss", parentClass: "Actor", payload: { ...codeHeaderMeta({ methods: [], fields: [] }), codeClassName: "Boss" } } },
@@ -1255,7 +1256,7 @@ describe("an open Code tab's members", () => {
     const openGraph = collectClassGraphsForPalette({
       assets, openDocuments: [{ ref: { kind: "code", path: "assets/Boss.code.hasset" }, content: { source } }], classIdForPath: classIdForGraphPath,
     }).Boss!;
-    const saved = await codeHeaderForSave({ source }, "Actor", assets, "Boss");
+    const saved = await savedCodeHeader({ source }, "Actor", assets, "Boss");
     expect(saved.parentClass).toBe("EnemyBase");
     const savedGraph = collectClassGraphsForPalette({
       assets: assets.map((asset) => asset.path === "assets/Boss.code.hasset" ? { ...asset, header: { ...asset.header, parentClass: saved.parentClass, payload: saved.meta as unknown as Record<string, unknown> } } : asset),

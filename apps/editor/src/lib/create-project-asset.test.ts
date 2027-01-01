@@ -14,6 +14,7 @@ import type { SerializedScene } from "@haptic/core";
 import { createExtensionAsset, createPickerAsset, createProjectAsset } from "./create-project-asset";
 import { extensionAssetTypes } from "./extension-asset-types";
 import { classIdFromClassAsset } from "./class-asset-lookup";
+import { codeParentCatalog, resolveCodeParent } from "./code-header";
 
 async function registryWith(
   files: Array<{ path: string; type: string; name: string; parentClass?: string }>,
@@ -371,6 +372,8 @@ describe("createProjectAsset for Code", () => {
     expect(result).toMatchObject({ type: "Code", name: "SlidingDoor", parentClass: "Door" });
     expect(result.payload).toEqual({
       source: "export default class SlidingDoor extends Door {\n  constructor() {\n    super();\n    this.tickEnabled = true;\n  }\n\n  override beginPlay() {\n    super.beginPlay();\n  }\n\n  override tick(deltaSeconds: number) {\n    super.tick(deltaSeconds);\n  }\n\n  override destroyed() {\n    super.destroyed();\n  }\n}\n",
+      // Its header names the class from the start, so other Code finds it, and does after a rename, before its first edit.
+      codeClassName: "SlidingDoor",
     });
   });
 
@@ -378,6 +381,9 @@ describe("createProjectAsset for Code", () => {
     const registry = await registryWith([]);
     const created = await createProjectAsset({ registry, pending: true, rootId: "project", folderRelative: "", type: "Code", name: "Door", parentClass: "Actor" });
     expect(registry.isUnsaved(created.path)).toBe(true);
+    expect(created.header.payload).toMatchObject({ codeClassName: "Door" });
+    // The `.ts` is the only copy of the source.
+    expect(created.header.payload).not.toHaveProperty("source");
     // The settings from the unsaved `.code.hasset`, the source from its unsaved `.ts`.
     const read = await readCodeAsset(registry.storageFor("project"), created.path);
     expect(read.source).toContain("export default class Door extends Actor");
@@ -399,6 +405,17 @@ describe("createProjectAsset for Code", () => {
     const [, , result] = createAsset.mock.calls[0]!;
     expect(result.parentClass).toBe("Door");
     expect(String(result.payload.source)).toMatch(/^export default class Sliding extends DoorClass \{\n {2}constructor\(\) \{/);
+  });
+
+  it("names a Code parent never edited since it was made by the class New Asset wrote (Create Child Code)", async () => {
+    const createAsset = vi.fn(async (_rootId: string, _path: string, result: ImportResult) => ({ header: { payload: result.payload } }) as unknown as IndexedAsset);
+    // Its header has no class name: only an edited document's save reads its source.
+    const parent = { path: "assets/2D_Door.code.hasset", header: { type: "Code", name: "2D Door", parentClass: "Actor", payload: {} } } as unknown as IndexedAsset;
+    await createProjectAsset({ registry: { createAsset, list: () => [parent] }, rootId: "project", folderRelative: "", type: "Code", name: "Glass Door", parentClass: "2D_Door",
+      classParentOf: (id) => (id === "2D_Door" ? "Actor" : null) });
+    expect(String(createAsset.mock.calls[0]![2].payload.source)).toMatch(/^export default class Glass_Door extends _2D_Door \{/);
+    // Other Code finds it by the same name.
+    expect(resolveCodeParent("_2D_Door", codeParentCatalog([parent]), "Glass_Door")).toEqual({ parentClassId: "2D_Door" });
   });
 
   it("takes any display name: the class is its safe file stem, an identifier in the source", async () => {

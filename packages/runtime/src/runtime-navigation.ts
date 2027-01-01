@@ -101,6 +101,7 @@ export type MoveFailure =
   | "nav.no_navmesh"
   | "nav.destination_off_navmesh"
   | "nav.agent_off_navmesh"
+  | "nav.too_many_agents"
   | "nav.unreachable";
 
 const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
@@ -109,6 +110,8 @@ const MOVE_FAILURE_MESSAGES: Record<MoveFailure, (name: string) => string> = {
   "nav.destination_off_navmesh": (name) =>
     `Move to: "${name}" does not move because its destination is more than 400 units (4 m) from the NavMesh.`,
   "nav.agent_off_navmesh": (name) => `Move to: "${name}" does not move because it is not standing on the NavMesh.`,
+  "nav.too_many_agents": (name) =>
+    `Move to: "${name}" does not move because the scene already has 128 Nav Agents, the most that can walk at once.`,
   "nav.unreachable": (name) =>
     `Move to: "${name}" cannot reach its destination: no route on the NavMesh leads there, so it walks only as close as it can.`,
 };
@@ -188,6 +191,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private nextRouteTurn = 0;
   /** Graph Move to requests by handle, until their On Finished has its result. */
   private readonly moveRequests = new Map<number, MoveRequest>();
+  /** Waits of actors that left, which end in the next tick (`settleMoves`): by then their graphs find their owner gone. */
+  private readonly departedWaits: Array<(result: MoveToResult) => void> = [];
   /** The request each actor is still carrying out. */
   private readonly activeMoves = new Map<string, MoveRequest>();
   /** Numbers graph requests and Behaviour Tree walks alike. */
@@ -350,6 +355,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!actor || actor.destroyed) return false;
     // A new destination, from a graph or a Behaviour Tree, supersedes the move the actor was carrying out.
     this.endMove(actorGuid, "Aborted");
+    const started = this.sendAgent(actor, target);
+    // One that cannot start leaves the actor where it is, not on its way to the last destination: a physical agent off
+    // the mesh would set out for it once a place in the crowd frees.
+    if (!started) this.haltAgent(actorGuid);
+    return started;
+  }
+
+  /** Sends the actor's agent to `target`, or warns why it cannot go and answers false. */
+  private sendAgent(actor: Actor, target: NavPoint): boolean {
+    const actorGuid = actor.guid;
     const nav = this.nav;
     if (!nav || !this.hasNavAgent(actor)) {
       this.warnMoveBlocked(actor);
@@ -366,6 +381,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const dynamic = this.isDynamicNavActor(actor);
     if (!dynamic) this.returnToGround(nav, actor);
     const agentId = this.navAgentByActor.get(actorGuid);
+    if (!agentId && nav.crowdFull()) {
+      this.warnMove(actor, "nav.too_many_agents");
+      return false;
+    }
     if (!agentId && !dynamic) return false;
     // Detour places a crowd agent off the mesh as invalid, and an invalid agent never moves. A physical
     // agent's pose follows its body instead, which may still fall onto the mesh.
@@ -480,8 +499,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * How move `handle` ended: its result once it was reported (`settleMoves`), else a wait that
-   * settles in a later tick. A move whose actor left settles as None, for which On Finished does not run, and never for
-   * that actor's own graph (`waiter`: the actor that waits).
+   * settles in a later tick. A move whose actor left settles as None, for which On Finished does not run. The graph of an
+   * actor that left (`waiter`: the actor that waits) ends there, and what waits for that graph goes on.
    */
   waitMove(handle: number, waiter: string | null = null): PromiseLike<MoveToResult> | MoveToResult {
     const request = this.moveRequests.get(handle);
@@ -501,15 +520,19 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * The actor left: its moves end without a result, so their On Finished never runs. Another actor's graph that waited
-   * on one (a loop over the units it sends) goes on.
+   * on one (a loop over the units it sends) goes on. What the actor's own graphs wait for ends too, whoever walks.
    */
   private dropMoves(actorGuid: string): void {
     this.activeMoves.delete(actorGuid);
     // A copy: a loop that goes on may send the departed actor again at once, which is a request for the next tick.
     for (const [handle, request] of [...this.moveRequests]) {
-      if (request.actorGuid !== actorGuid) continue;
-      this.moveRequests.delete(handle);
-      for (const { resolve, waiter } of request.waits.splice(0)) if (waiter !== actorGuid) resolve("None");
+      const walked = request.actorGuid === actorGuid;
+      if (walked) this.moveRequests.delete(handle);
+      for (const wait of request.waits.splice(0)) {
+        if (wait.waiter === actorGuid) this.departedWaits.push(wait.resolve);
+        else if (walked) wait.resolve("None");
+        else request.waits.push(wait);
+      }
     }
   }
 
@@ -519,6 +542,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
    * earlier tick hands its result to its On Finished.
    */
   settleMoves(): void {
+    for (const resolve of this.departedWaits.splice(0)) resolve("None");
     const { nav } = this;
     if (nav) for (const [actorGuid, walk] of this.navTargetByActor) {
       const outcome = walk.ended ? null : this.walkOutcome(nav, actorGuid, walk);
@@ -576,11 +600,13 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return null;
   }
 
+  /** The corners of the way between the points of the navmesh nearest to `from` and `to`; empty without one or the other. */
   findPath(from: NavPoint, to: NavPoint): NavPoint[] {
-    if (!this.nav) return [];
-    return this.nav.findPath(this.toNav(from), this.toNav(to)).map((point) =>
-      this.fromNav(point, from.z),
-    );
+    const { nav } = this;
+    // Detour keeps the height its ends are given.
+    const start = nav?.closestPoint(this.toNav(from)), end = nav?.closestPoint(this.toNav(to));
+    if (!nav || !start || !end) return [];
+    return nav.findPath(start, end).map((point) => this.fromNav(point, from.z));
   }
 
   closestNavigablePoint(point: NavPoint): NavPoint | null {

@@ -28,11 +28,13 @@ A collider with **Is Trigger** on never blocks: a Block response counts as Overl
 
 **Project Settings > Physics > Collision Presets** lists named presets with their Layer. Select one to edit its **Name**, **Layer** and **Collision Responses**. **Add Preset** creates one; every project keeps at least one, **Default** (Default layer, blocks everything).
 
-A collider on a preset uses the preset's Layer and responses, so editing the preset changes every collider that uses it. Switching a collider to **Custom** starts from the preset's values. If a preset is deleted, its colliders keep the values they last showed.
+A collider on a preset uses the preset's Layer and responses, so editing the preset changes every collider that uses it. Switching a collider to **Custom** starts from the preset's values. If a preset is deleted, its colliders keep the values it had when each was set to it, without later edits to the preset.
 
 Layers are stored by position: removing or reordering a layer in the list changes which layer a preset's responses refer to, as it does for every collider's Layer.
 
-A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom.
+A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom. A layer in both masks is blocked. Reading them gives what the component uses, so those of its preset while it is on one.
+
+In scripts each layer is a number: 1 for the first in the list, 2 for the second, 4 for the third, 8 for the fourth, and so on, twice the one before. **Layer** is one of them. **Mask** and **Overlap Mask** are the sum of theirs: 5 is the first and the third layer, 0 is none and -1 is every layer. The [bitwise nodes](../scripting/class/bitwise-and.md) test and change them.
 
 ## Hits and overlaps
 
@@ -54,6 +56,8 @@ Use a trigger for pickups, checkpoints and damage zones. Pair the trigger Collid
 :::
 
 An overlap that already exists when Play starts also runs **Event On Begin Overlap**.
+
+Each Collider has its own events. An actor with a wide and a narrow trigger runs On Begin Overlap on each as another actor enters it, and a trigger runs it once for an actor with several Colliders: as the first of them enters. On End Overlap runs when the last has left. On Hit runs on each Collider that touches, once for each physics step and other actor. It goes on for a body at rest, so many actors that lie still on several Colliders each cost time in every step: turn off **Generate Hit Events** where nothing uses them. Two actors whose Classes have none of these events raise nothing, whatever the setting.
 
 ## Traces and queries
 

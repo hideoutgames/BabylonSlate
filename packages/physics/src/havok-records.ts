@@ -1,7 +1,6 @@
-import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId } from "@babylonjs/havok";
-import type { ColliderDesc, ColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
+import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId, MassProperties } from "@babylonjs/havok";
+import type { ColliderDesc, BodyColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
-import type { LocalBounds } from "./contact-shape";
 import {
   checked,
   checkedValue,
@@ -21,6 +20,11 @@ export type BodyRecord = {
   hpBodyId: HP_BodyId;
   /** Current world pose, synced on creation, teleport, and post-step body-buffer readback. */
   pose: PhysicsTransform;
+  /** Where the running step turns it, kept from the first time on (`HavokPhysicsBackend.turningBodies`). */
+  turn: PhysicsTransform | null;
+  /** A static body of the same shape that queries meet in its place while it stands ahead (`standAhead`), once it has. */
+  standIn: HP_BodyId | null;
+  standsAhead: boolean;
   /** Byte offset inside `HP_World_GetBodyBuffer(worldId)`; refreshed whenever added to the world. */
   worldTransformOffset: number;
   /** Whether `hpBodyId` is currently added to the Havok world. */
@@ -31,12 +35,17 @@ export type BodyRecord = {
   reach: number | null;
   /** User mass override properties applied after native shape mass recomputation. */
   massProps: { mass: number; lockRotation: boolean };
+  /** The mass properties of the body's mass and shapes, as last set; a body that locks one turn alone has others in between. */
+  shapeMass: MassProperties;
   /** Whether the native body is asked for contact events (`RigidBodyDesc.reportContacts`, `setContactReporting`). */
   reporting: boolean;
   colliders: Map<string, ColliderRecord>;
   container: HP_ShapeId | null;
-  /** The compound includes shapes hosted for other actors; hits resolve per shape. */
-  hostsShapes: boolean;
+  /** The step that last asked whether the body sleeps, and the answer (`HavokContacts.sleeps`). */
+  sleepStep: number;
+  sleeping: boolean;
+  /** The colliders that native contacts named by a path into the compound (`HavokContacts.hitCollider`), by path. */
+  hitPaths: Map<number, ColliderRecord>;
   /** Last stepped 12 matrix floats (cols 0..3 xyz) read from the Havok body buffer, or null before first step/after mutation. */
   lastBufferMatrix: Float32Array | null;
   /** True when the last step observed a pose change (or before the first step / after an explicit mutation). */
@@ -61,8 +70,6 @@ export type ColliderRecord = {
    * Overlap pairs: exactly one shape pair passes the filter for each Overlap pair, and none for a Block pair.
    */
   proxy?: HP_ShapeId;
-  /** Convex and mesh bounds for contact attribution, computed on first use. */
-  bounds?: LocalBounds | null;
   /**
    * Position in the backend's `colliders` map order: assigned each time a transaction re-inserts the collider, so the
    * lowest sequence among an owner's colliders is the one a `colliders` scan would reach first.
@@ -74,13 +81,24 @@ export function colliderShapes(collider: ColliderRecord): HP_ShapeId[] {
   return collider.proxy ? [collider.shape, collider.proxy] : [collider.shape];
 }
 
+/** The collider a native hit or trigger event named on this body; undefined when it names none and the body has several. */
+export function shapeCollider(record: BodyRecord, shapeHpId: bigint): ColliderRecord | undefined {
+  if (shapeHpId !== 0n) {
+    for (const collider of record.colliders.values()) {
+      if (collider.shape[0] === shapeHpId || collider.proxy?.[0] === shapeHpId) return collider;
+    }
+  }
+  // Havok reports no child shape for a body with a single collider.
+  return record.colliders.size === 1 ? record.colliders.values().next().value : undefined;
+}
+
 /** Whether one of the body's colliders overlaps instead of blocking: a trigger, or a solid with an overlap proxy. */
 export function canOverlap(record: BodyRecord): boolean {
   for (const collider of record.colliders.values()) if (collider.desc.isTrigger || collider.proxy) return true;
   return false;
 }
 
-export function isShape3D(shape: ColliderShape): boolean {
+export function isShape3D(shape: BodyColliderShape): boolean {
   return (
     shape.kind === "box" ||
     shape.kind === "sphere" ||
@@ -93,7 +111,7 @@ export function isShape3D(shape: ColliderShape): boolean {
 }
 
 /** Whether `createHavokShape` makes a triangle mesh of it. */
-export function isTriangleShape(shape: ColliderShape): boolean {
+export function isTriangleShape(shape: BodyColliderShape): boolean {
   return shape.kind === "mesh" || shape.kind === "heightfield";
 }
 
@@ -126,7 +144,7 @@ export function setShapeFilterMasks(
  */
 export function createHavokShape(
   havok: HavokPhysicsWithBindings,
-  shape: ColliderShape,
+  shape: BodyColliderShape,
 ): HP_ShapeId {
   validateColliderShape(shape);
   switch (shape.kind) {

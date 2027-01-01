@@ -6,6 +6,7 @@ import {
   SkyboxCreatorEditor,
   SkyboxCreatorPreview,
 } from "./skybox-creator-editor";
+import { whatEdits } from "../testing/try-every-command";
 
 const PNG_MAGIC = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
@@ -24,7 +25,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   assetRegistry: {
     list: () => [
       {
-        header: { guid: "tex-1", name: "Sky", type: "Texture" },
+        header: { guid: "tex-1", name: "Sky", type: "Texture", payload: { width: 1600, height: 600 } },
         path: "assets/Sky.hasset",
         rootId: "project",
       },
@@ -125,6 +126,16 @@ describe("SkyboxCreatorEditor", () => {
     expect(create).toHaveProperty("disabled", false);
     expect(create.getAttribute("aria-describedby")).toBeNull();
     expect(screen.queryByText("Choose a source Texture first.")).toBeNull();
+  });
+
+  it("offers the fitted source's exact placement before the first drag, by the size its import recorded", () => {
+    const payload = { ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" };
+    const onChange = vi.fn();
+    render(<SkyboxCreatorEditor payload={payload as unknown as Record<string, unknown>} helperPath="assets/Day.skyboxcreator.hasset" onChange={onChange} />);
+    expect(screen.getByTestId("skybox-creator-placement-reset")).toHaveProperty("disabled", true);
+    // An 8:3 image on the 4:3 net spans its width and half its height, centred.
+    const values = ["position-y", "size-h", "scale"].map((id) => screen.getByTestId<HTMLInputElement>(`property-placement-${id}`).value);
+    expect(values.map(Number.parseFloat)).toEqual([25, 50, 100]);
   });
 
   it("writes six skybox Textures from the picked source", async () => {
@@ -600,3 +611,15 @@ describe("SkyboxCreatorCubemap", () => {
     }
   });
 });
+
+it("takes no edit of a read-only Skybox Creator, and creates no Textures from it", async () => {
+  const payload = {
+    ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1", sourcePlacement: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+  } as unknown as Record<string, unknown>;
+  const onChange = vi.fn(), onCreate = vi.fn();
+  const { readOnly, unreached } = await whatEdits(() => <>
+    <SkyboxCreatorPreview payload={payload} onCreate={onCreate} onChange={onChange} />
+    <SkyboxCreatorEditor payload={payload} helperPath="assets/Day.skyboxcreator.hasset" onChange={onChange} />
+  </>, () => onChange.mock.calls.length + onCreate.mock.calls.length + createAsset.mock.calls.length, ["field: Position X", "field: Rotation", "field: Scale", "Fit to Net", "Create Skybox Textures", "choice: NoneClear reference"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

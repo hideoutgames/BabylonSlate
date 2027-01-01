@@ -8,6 +8,7 @@ import { AreaRectLightGroup } from "./area-rect-light";
 import { Light2DGroup, Occluder2DGroup } from "./light-2d-group";
 import type { CreateEngineOptions } from "./create-engine-types";
 import { removeFogVolumes, setFogVolumesVisible, upsertFogVolumes } from "./fog-volumes";
+import { setSceneGameTimeRate } from "./scene-game-time";
 import { removeDecals, setDecalsVisible, setDecalTimeScale, spawnDynamicDecal, upsertDecals } from "./decal-pass";
 import { markLatticeComponentRoot } from "./lattice-deformer";
 import { findSceneReflectionProbes, sceneReflectionProbes } from "./reflection-probes";
@@ -132,7 +133,8 @@ export function createPlayVisualBindings({
   const runtimeProbeActorBySlot = new Map<number, string>();
   let playStaticActors = new Set<string>();
   let probeRoots: { renderId: number; revision: number; slots: Map<BabylonNode, number> } | null = null;
-  const playProbeStatic = (mesh: BabylonNode): boolean => {
+  /** The slot of the actor `mesh` belongs to, when that actor is one of the Scene's static ones. */
+  const staticSlotOf = (mesh: BabylonNode): number | null => {
     // Captures ask once per mesh; map the slot roots at most once per frame, and only in a frame after the slots changed
     // (`SlotRootMap.revision`): a steady frame keeps the map, which mapping them again would rebuild unchanged.
     const renderId = scene.getRenderId();
@@ -146,12 +148,21 @@ export function createPlayVisualBindings({
       const slot = probeRoots.slots.get(node);
       if (slot === undefined) continue;
       const actorGuid = binding.meshSorting.get(slot)?.actorGuid;
-      return !!actorGuid && playStaticActors.has(actorGuid);
+      return actorGuid && playStaticActors.has(actorGuid) ? slot : null;
     }
-    return false;
+    return null;
   };
-  // A Mirror that draws only the actors that move asks the same question, with or without a probe in the Scene.
-  if (!options.editor) setSceneStaticMeshes(scene, playProbeStatic);
+  const playProbeStatic = (mesh: BabylonNode): boolean => staticSlotOf(mesh) !== null;
+  /**
+   * What a Mirror that draws only the actors that move leaves to the probe's image, with or without a probe in the Scene:
+   * the static actors, but for one that did move (`noteStaticPose`), which it draws from then on. A probe still counts
+   * that one as static: it captures it where it is, when asked again.
+   */
+  const playStaysPut = (mesh: BabylonNode): boolean => {
+    const slot = staticSlotOf(mesh);
+    return slot !== null && binding.staticPoses?.get(slot) !== null;
+  };
+  if (!options.editor) setSceneStaticMeshes(scene, playStaysPut);
   const refreshRuntimeReflectionProbes = (slotId: number) => {
     if (options.editor) return;
     const root = worldSlotRoot(slotId);
@@ -165,6 +176,7 @@ export function createPlayVisualBindings({
     const probes = sceneReflectionProbes(scene);
     probes.setStaticPredicate(playProbeStatic);
     probes.upsert(authored.actorId, root, authored.bindings);
+    probes.setVisible(authored.actorId, !isPlaySlotHidden(binding, slotId));
     runtimeProbeActorBySlot.set(slotId, authored.actorId);
   };
   const refreshRuntimeOutline = (slotId: number) => {
@@ -262,8 +274,12 @@ export function createPlayVisualBindings({
       scheduler.invalidate("asset");
     }
   }
-  // Dynamic decal lifetimes follow the simulation time scale, as particles do.
-  if (command.type === "setSimulationTimeScale") setDecalTimeScale(scene, command.scale);
+  // Dynamic decal lifetimes and the world's Materials follow the simulation time scale, as particles do. A Scene Layer's
+  // Materials keep real time, as a menu does that stands over a stopped game.
+  if (command.type === "setSimulationTimeScale") {
+    setDecalTimeScale(scene, command.scale);
+    setSceneGameTimeRate(scene, command.scale);
+  }
   if (command.type === "setLights2D") {
     let group = binding.lights2D.get(command.slotId);
     if (command.lights.length) {
@@ -283,6 +299,7 @@ export function createPlayVisualBindings({
       const mesh = binding.meshes.get(command.slotId);
       if (mesh) group.setWorld(mesh.getWorldMatrix());
       group.update(command.shapes, command.bodyShapes);
+      group.setHidden(isPlaySlotHidden(binding, command.slotId));
     } else if (group) { group.dispose(); binding.occluders2D.delete(command.slotId); }
     scheduler.invalidate("asset");
   }
@@ -310,6 +327,10 @@ export function createPlayVisualBindings({
     /** The authored Play scene's static actors, which reflection probe captures keep. */
     setStaticActors: (actors: Set<string>) => {
       playStaticActors = actors;
+      binding.staticActors = actors;
+      // Every row is read again: which of its actors are static may have changed.
+      binding.staticPoses?.clear();
+      binding.reconciledMeshesRevision = undefined;
     },
   };
 }

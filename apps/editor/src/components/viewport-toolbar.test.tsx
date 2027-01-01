@@ -17,6 +17,7 @@ import { KeybindProvider } from "../context/keybind-context";
 import { AppSettingsProvider } from "../context/app-settings-context";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({
   gizmoTool: "translate" as "none" | "translate" | "rotate" | "scale",
@@ -1142,7 +1143,7 @@ describe("ViewportToolbar in brush modes", () => {
     const radius = screen.getByTestId("scene-brush-radius");
     fireEvent.change(radius, { target: { value: "12" } });
     fireEvent.blur(radius);
-    expect(screen.getByTestId("brush-probe").textContent).toBe("raise 12 0.25 null");
+    expect(screen.getByTestId("brush-probe").textContent).toBe("raise 12 1 null");
     expect(screen.getByTestId("scene-brush-strength")).toBeTruthy();
     expect(screen.getByTestId("scene-brush-falloff")).toBeTruthy();
   });
@@ -1155,7 +1156,7 @@ describe("ViewportToolbar in brush modes", () => {
     fireEvent.click(target);
     fireEvent.click(screen.getByTestId("scene-brush-target-land/ls"));
     expect(harness.selectActor).toHaveBeenCalledWith("land");
-    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 400 0.25 land/ls");
+    expect(screen.getByTestId("brush-probe").textContent).toBe("navigate 400 1 land/ls");
     expect(screen.getByTestId("scene-brush-target").textContent).toBe("Terrain");
   });
 
@@ -1173,3 +1174,11 @@ describe("ViewportToolbar in brush modes", () => {
     expect(screen.queryByTestId("viewport-game-camera-toggle")).toBeNull();
   });
 });
+
+it("switches a read-only Scene's view without editing the Scene, with no gizmo tool and no Grid Settings", async () => {
+  render(<ReadOnlyEditor><TooltipProvider><ViewportToolbar onDrop={vi.fn()} dropDisabled /></TooltipProvider></ReadOnlyEditor>);
+  for (const { label } of GIZMO_LABELS) expect(screen.getByRole<HTMLButtonElement>("button", { name: label }).disabled).toBe(true);
+  await tryEveryCommand(screen.getByRole("toolbar", { name: "Snapping and Selection" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Grid Settings" }).disabled).toBe(true);
+  expect(harness.applySceneChange).not.toHaveBeenCalled();
+}, 15_000);

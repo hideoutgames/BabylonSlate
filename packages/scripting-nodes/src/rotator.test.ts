@@ -123,7 +123,7 @@ describe("rotator nodes", () => {
     const onBeginPlay = new Function(`${body}\nreturn onBeginPlay;`)() as (ctx: unknown) => void;
     const logged: string[] = [];
     onBeginPlay({
-      getVariable: () => ({ pitch: 10, yaw: 20, roll: 30 }),
+      $getVariable: () => ({ pitch: 10, yaw: 20, roll: 30 }),
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logged.push(message),
     });

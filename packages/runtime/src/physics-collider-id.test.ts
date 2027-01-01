@@ -23,8 +23,8 @@ describe("physics collider identities", () => {
   });
 
   it("keeps the ID of a collider that no component owns", () => {
-    expect(componentIdFromColliderPhysicsId("tilemap:actor:layer")).toBe(
-      "tilemap:actor:layer",
+    expect(componentIdFromColliderPhysicsId("ragdoll:actor:bone")).toBe(
+      "ragdoll:actor:bone",
     );
     expect(componentIdFromColliderPhysicsId(undefined)).toBeUndefined();
   });

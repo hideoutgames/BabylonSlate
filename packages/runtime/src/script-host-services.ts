@@ -1,4 +1,4 @@
-import type { ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType, OverlayLayoutRect } from "@haptic/core";
+import type { CollisionPreset, ColorPalette, CurveAssetCatalogEntry, GameEnvironment, GlobalParameterType, OverlayLayoutRect } from "@haptic/core";
 import type {
   AssetLoadHandleState,
   InputTypeValue,
@@ -388,7 +388,7 @@ export interface ScriptHostServices {
    * actor, component or Scene Layer running the script, null outside one) so
    * the host can answer from that object's physics world.
    */
-  sampleWater?(position: Vec3, actorId: string | null, caller?: EngineObject | null): WaterSample & { actorId: string | null };
+  sampleWater?(position: Vec3, actorId: string | null, caller?: EngineObject | null): WaterSample & { actorId: string | null; waterDepth: number };
   lineTrace?(start: Vec3, end: Vec3, options?: LineTraceOptions & { channel?: string }, caller?: EngineObject | null): HitResult;
   /**
    * The half-height an orthographic camera with `orthographicSize` shows over the design resolution: the size itself,
@@ -465,6 +465,7 @@ export interface ScriptHostServices {
     translation: Vec3,
     dt: number,
     offset?: number,
+    collider?: ActorComponent | null,
   ): void;
   /** Publish an explicit authored transform to its owning physics world. */
   teleportActor?(actor: Actor, options?: TeleportOptions): void;
@@ -490,7 +491,7 @@ export interface ScriptHostServices {
   /** The Timeline's loaded scene clips, main Scene first; `only` picks one document's clip. */
   timelineClips?(timeline: TimelineObject, only?: { documentGuid: string; clipId: string }): TimelineClipObject[];
   /** A new instance of a clip asset on its Timeline (`Create <Name> Timeline Clip`). */
-  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>): TimelineClipObject | null;
+  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>, creator: EngineObject | null): TimelineClipObject | null;
   /** A Timeline Proxy node on a clip asset instance (Bind Actor or Component to Timeline Proxy, Unbind, Unbind All). */
   timelineProxy?(instance: TimelineClipInstance, action: string, proxyId: string, args: Record<string, unknown>): void;
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */
@@ -657,6 +658,8 @@ export interface ScriptHostServices {
   insideFrustum?(component: ActorComponent): boolean;
   /** What a component's variable reads while nothing has set it: its class default (`component-authoring.ts`). */
   componentVariableDefault?(component: ActorComponent, name: string): unknown;
+  /** The project Collision Preset that decides a component's Layer, Mask and Overlap Mask; none while it is Custom. */
+  collisionPresetOf?(component: ActorComponent): Pick<CollisionPreset, "layer" | "mask" | "overlapMask"> | undefined;
   refreshComponent?(component: ActorComponent, propertyName?: string): void;
   dynamicMeshFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;
   movementFunction?(component: ActorComponent, name: string, args: Record<string, unknown>): Record<string, unknown>;

@@ -14,7 +14,7 @@ Select an actor, then choose **Add Component > Physics > Rigid Body**. It needs 
 
 | Setting | Description |
 | --- | --- |
-| Motion Type | **Static**, **Kinematic** or **Dynamic**. Static never moves. Kinematic is moved by scripts, not by forces. Dynamic is moved by physics. Default Dynamic. |
+| Motion Type | **Static**, **Kinematic** or **Dynamic**. Static never moves. Kinematic is moved by scripts, not by forces, and [pushes and carries](../physics/index.md#moving-a-kinematic-body) Dynamic bodies. Dynamic is moved by physics. Default Dynamic. |
 | Mass | Mass of the body, at least 0.001. Default 1. |
 | Gravity Scale | Multiplies the scene's gravity, 0 to 10. Default 1. |
 | Linear Damping | Slows movement over time, 0 to 10. Default 0. |
@@ -34,7 +34,7 @@ A Static body shows only Motion Type, because the other settings do nothing.
 - [Add Impulse](../scripting/class/add-impulse.md), [Add Force](../scripting/class/add-force.md) and [Add Torque](../scripting/class/add-torque.md) push a Dynamic body from a script, and [Set Motion Type](../scripting/class/set-motion-type.md) changes **Motion Type** during Play.
 - In a 3D scene a very slow Dynamic body comes to rest by itself: below about 10 to 15 units per second it loses roughly 30 units per second of speed every second, even in the air and with no damping. So gravity or a steady force that speeds a body up by less than that does not set it moving. Use a Kinematic body for something that must creep.
 - A 3D body moves at most 20,000 units (200 m) per second and spins at most about 5,730 degrees per second. In 2D the spin tops out at 2,700 degrees per second at the default Physics Rate.
-- A locked axis holds the body where it is when the lock takes effect, against gravity, forces, impulses and collisions: along a locked axis, other bodies stop against it as against a wall. Moving the actor from a script, or teleporting it, still moves it, and the lock then holds the new place. Lock a 3D body's Position Z for a 2.5D game, or its Rotation X and Z so it never tips over. [Set Lock Position](../scripting/class/set-lock-position.md) and [Set Lock Rotation](../scripting/class/set-lock-rotation.md) change them during Play.
+- A locked axis holds the body where it is when the lock takes effect, against gravity, forces, impulses and collisions: along a locked axis, other bodies stop against it as against a wall. Moving the actor from a script, or teleporting it, still moves it, and the lock then holds the new place. Lock a 3D body's Position Z for a 2.5D game, or its Rotation X and Z so it never tips over. A body that locks one rotation axis can come to rest on an edge, where lying flat would take a turn about that axis. [Set Lock Position](../scripting/class/set-lock-position.md) and [Set Lock Rotation](../scripting/class/set-lock-rotation.md) change them during Play.
 - A Dynamic Rigid Body beside [Movement](movement.md) is steered by Movement and kept upright. A Kinematic one is moved by Movement's own character controller, and a Static one stops Movement.
 
 ## Related

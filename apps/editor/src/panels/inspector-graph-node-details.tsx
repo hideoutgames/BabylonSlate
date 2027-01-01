@@ -15,6 +15,7 @@ import {
   type DelegateSignatureEntry,
   type PinListRow,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { OUTPUT_DELEGATE_PIN_ID, isDispatcherNodeType, isTimelineProxyPickerNode } from "@haptic/scripting-nodes";
 import {
@@ -48,7 +49,7 @@ import {
   patchFlowSwitchCases,
   executeScriptPinsFromRows,
 } from "../lib/graph-inspector";
-import { canRenameCustomEvent, patchClassMember } from "../lib/class-members";
+import { canRenameCustomEvent, patchClassMember, withEventMember } from "../lib/class-members";
 import { filterInspectorPinPickerAssets } from "../lib/content-browser-helpers";
 import { graphPinMaterialDomain } from "../lib/material-asset-filters";
 import { dataGraphAssetCreateOptions, dataGraphAssetPickPatch, isDataGraphNode, patchDataGraphNode, patchInspectedGraphNode } from "../lib/data-graph";
@@ -186,6 +187,7 @@ export function GraphNodeDetails({
   delegateSignatures = [],
   animClipGraph = null,
 }: GraphNodeDetailsProps) {
+  const readOnly = useEditorReadOnly();
   const fieldsId = useId();
   const { dataAssets, objectClassEntries, typeAssets } = catalogs;
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -463,6 +465,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-name`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.commandName ?? "")}
+                  disabled={readOnly}
                   data-testid="command-name"
                   onChange={(event) =>
                     updateNodeData({ commandName: event.target.value })
@@ -486,6 +489,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-description`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.description ?? "")}
+                  disabled={readOnly}
                   data-testid="command-description"
                   onChange={(event) =>
                     updateNodeData({ description: event.target.value })
@@ -498,6 +502,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-category`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.category ?? "game")}
+                  disabled={readOnly}
                   data-testid="command-category"
                   onChange={(event) =>
                     updateNodeData({ category: event.target.value })
@@ -560,41 +565,7 @@ export function GraphNodeDetails({
                 persistGraph(patchClassMember(graph, eventMember.id, { pins }));
                 return;
               }
-              // Canvas custom-event without a members[] row: upsert then sync Calls.
-              const bodyName = formatEventMemberName(
-                String(
-                  selectedNode.data.name ?? selectedNode.data.title ?? "Custom",
-                ),
-              );
-              const memberId = selectedNode.id;
-              const withMember: SerializedGraph = {
-                ...graph,
-                members: [
-                  ...(graph.members ?? []).filter(
-                    (entry) => entry.id !== memberId,
-                  ),
-                  {
-                    id: memberId,
-                    kind: "event",
-                    name: bodyName,
-                    pins,
-                  },
-                ],
-                nodes: graph.nodes.map((node) =>
-                  node.id === selectedNode.id
-                    ? {
-                        ...node,
-                        data: {
-                          ...node.data,
-                          name: bodyName,
-                          title: `Event ${bodyName}`,
-                          pins,
-                        },
-                      }
-                    : node,
-                ),
-              };
-              persistGraph(patchClassMember(withMember, memberId, { pins }));
+              persistGraph(patchClassMember(withEventMember(graph, selectedNode.id), selectedNode.id, { pins }));
             }}
           />
           </>

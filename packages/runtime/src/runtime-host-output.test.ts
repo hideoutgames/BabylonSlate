@@ -105,6 +105,26 @@ describe("output commands are detached from script state at emit", () => {
     }
   });
 
+  it("sends whatever Code prints or logs as text: a number as a key ended the editor's page, and an object cannot cross to it", async () => {
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => commands.push(command) });
+    try {
+      await runtime.loadScripts([{ assetGuid: "talker-asset", classId: "Talker", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+        source: `export function begin(ctx) {
+          ctx.print(5, 6000); ctx.print("plain", "score", 1); ctx.print(ctx.self, undefined, 1); ctx.print([1, 2], null, 1);
+          ctx.log("log", 7, 42); ctx.log("log", "Kit", { self: ctx.self });
+        }` }]);
+      runtime.spawnScriptedActor({ classId: "Talker" });
+      const prints = commands.flatMap((command) => command.type === "print" ? [[command.message, command.key]] : []);
+      const logs = commands.flatMap((command) => command.type === "log" ? [[command.category, command.message]] : []);
+      expect([prints.length, prints[0], prints[1], prints[3]]).toEqual([4, ["5", "6000"], ["plain", "score"], ["[1, 2]", ""]]);
+      expect([logs.length, logs[0]]).toEqual([2, ["7", "42"]]);
+      expect([...prints, ...logs].flat().filter((value) => typeof value !== "string")).toEqual([]);
+      // As a worker sends them.
+      expect(() => structuredClone(commands)).not.toThrow();
+    } finally { runtime.stop(); }
+  });
+
   it("sends a Print String color as it was when printed", () => {
     const emitted: CommandMessage[] = [];
     const bindings = createOutputHostBindings({ frameId: () => 1, tickIndex: () => 1, anchors: new Map(),

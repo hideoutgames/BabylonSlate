@@ -1,5 +1,6 @@
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Observer } from "@babylonjs/core/Misc/observable";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
@@ -36,6 +37,14 @@ interface AuthoredPostProcessOptions {
   onDiagnostic?: (diagnostic: PostProcessStackDiagnostic) => void;
 }
 
+/**
+ * Whether `block`'s program must decode its picture's colors, as Babylon's texture blocks choose it: a picture in an sRGB
+ * format is decoded by the GPU, a Render Target Texture or a plain upload by the shader.
+ */
+function decodesInShader(block: { texture?: BaseTexture | null; convertToLinearSpace?: boolean }): boolean {
+  return block.convertToLinearSpace === true && block.texture?.gammaSpace === true;
+}
+
 /** One build of the entry's Material, under a library key of its own, and the pass that draws it. */
 interface PassGeneration {
   readonly acquireOptions: { instanceKey: string; logicalSceneBuffers: true };
@@ -49,6 +58,8 @@ interface PassGeneration {
   material: NodeMaterial | null;
   buildObserver: Observer<NodeMaterial> | null;
   postProcess: OwnedPostProcess | null;
+  /** `decodesInShader` of each texture block when the pass's program was made. */
+  decoding: boolean[];
   readonly requiredBuffers: Set<LogicalSceneBuffer>;
   readonly ownedPasses: Set<OwnedPostProcess>;
 }
@@ -162,7 +173,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
   private newGeneration(): PassGeneration {
     return {
       acquireOptions: { instanceKey: `${this.instanceKey}:${++this.generations}`, logicalSceneBuffers: true },
-      acquired: false, released: false, failed: false, planHash: null, followsQuality: false, material: null, buildObserver: null, postProcess: null,
+      acquired: false, released: false, failed: false, planHash: null, followsQuality: false, material: null, buildObserver: null, postProcess: null, decoding: [],
       requiredBuffers: new Set(), ownedPasses: new Set(),
     };
   }
@@ -237,11 +248,22 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
       this.fail(generation, error);
       return true;
     }
-    return Boolean(
-      material &&
-      postProcess?.isReady() &&
-      nodeMaterialTexturesSampleReady(material),
-    );
+    if (!material || !postProcess || !nodeMaterialTexturesSampleReady(material)) return false;
+    if (!this.decodesPictures(generation, material)) this.createPostProcess(generation, material);
+    return generation.postProcess!.isReady();
+  }
+
+  /**
+   * Whether the pass's program decodes each picture as it needs now. Its defines are its own, which marking the Material
+   * dirty does not reach: a picture of another kind, set on a Texture Parameter or known once it has loaded, needs
+   * another program.
+   */
+  private decodesPictures({ decoding }: PassGeneration, material: NodeMaterial): boolean {
+    const blocks = material.getTextureBlocks();
+    // A graph that builds again makes its pass when it is done (`buildObserver`).
+    if (blocks.length !== decoding.length) return true;
+    for (let index = 0; index < blocks.length; index++) if (decodesInShader(blocks[index]!) !== decoding[index]) return false;
+    return true;
   }
 
   override record(skipCreationOfDisabledPasses = false): void {
@@ -411,6 +433,7 @@ export class AuthoredPostProcessTask extends FrameGraphTask {
     });
     postProcess.externalTextureSamplerBinding = true;
     generation.ownedPasses.add(postProcess);
+    generation.decoding = material.getTextureBlocks().map(decodesInShader);
     material.createEffectForPostProcess(postProcess);
   }
 

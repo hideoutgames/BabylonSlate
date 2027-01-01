@@ -36,6 +36,8 @@ You can also add a pin from the graph. Drag a wire from an output pin onto the b
 - Drag the function from the **Class** window onto the graph, or choose its name in **Add Node**. Both place a [Call Function](class/call-function.md) node titled with the function's name. Select several entries to drop a node for each; see [Select, copy and paste members](classes.md#select-copy-and-paste-members).
 - To call a function on another object, drag from a pin that holds that object and choose the function's entry. The node gets a **Target** pin. A Call for a function of this class has a **Target** pin that shows **Self** and calls the running object while it is unconnected; connect another object of the class to call that one.
 - The caller continues once the function reaches its **Output** node. If the function contains a latent node such as [Delay](class/delay.md), its Call node becomes latent too and waits for it.
+- A function can have several execution outputs: add a pin of type **Exec** to its **Outputs**. Its Call node then goes on from the one the function reached on the **Output** node, and from no other, after the latent nodes on the way to that one. A run that ends without reaching any goes on from the first.
+- It can have several execution inputs too, by a pin of type **Exec** in its **Inputs**. The function starts at the **Input** node's pin of that name, and at no other. Code that calls the function starts it at the first.
 - An output the function never sets returns its type's default value: an Enum's first member, or a new value of a Structure.
 
 ## Pure functions
@@ -77,18 +79,18 @@ An override's name, inputs, outputs and **Pure** setting are the parent function
 
 Inside an override, a plain Call of the same function on **Self** runs the object's own version, that is the override itself again; [Call Parent Function](class/call-parent-function.md) runs the version above instead. The public methods of a [Code](code.md#override-a-code-method-in-a-graph) parent are overridable too, unless the code [seals](code.md#seal-a-method) them.
 
-Some engine parent classes have functions of their own to override, which the engine calls: a **RichText2DLetterEffect** Class overrides **Get Keys** to list its [tag keywords](../components/2d-rich-text.md#tag-keywords), a **RichText2DDecorator** Class overrides **Get Tag** and **Decorate** to add a [custom tag](../components/2d-rich-text.md#custom-tags), and a **CustomEasingCurve** Class overrides **Evaluate** to shape its [easing curve](curves-and-ranges.md#custom-easing-curves).
+Some engine parent classes have functions of their own to override, which the engine calls: a **Rich Text 2D Letter Effect** Class overrides **Get Keys** to list its [tag keywords](../components/2d-rich-text.md#tag-keywords), a **Rich Text 2D Decorator** Class overrides **Get Tag** and **Decorate** to add a [custom tag](../components/2d-rich-text.md#custom-tags), and a **Custom Easing Curve** Class overrides **Evaluate** to shape its [easing curve](curves-and-ranges.md#custom-easing-curves).
 
 ## Function libraries
 
 A Function Library holds functions that every Class graph in the project can call, without a target object.
 
-1. Create a Class with **FunctionLibrary** as its parent. See [Classes](classes.md).
+1. Create a Class with **Function Library** as its parent. See [Classes](classes.md).
 2. Add functions as usual. A library has only **Functions** and **Local Variables**: no variables, events or interfaces.
 3. In any other graph, open **Add Node** and choose the function's name.
 
 When you change a library function's inputs or outputs, or make it Pure, its Call nodes in other Classes change with it. Wires to pins that no longer exist are removed, and values you typed into the remaining inputs are kept. Renaming the function renames its Calls too. If you delete it, its Calls keep their pins and **Compiler Results** reports each one, such as **Base no longer has the function Heal. Choose another function or delete the node.**
 
-An **EditorFunctionLibrary** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
+An **Editor Function Library** works the same way, but its functions can be called only from editor tools. See [Editor Scripting](editor-scripting.md).
 
 A Function Library can also be written as a [Code](code.md#what-each-parent-gives-you) asset: each of its public methods is a function graphs call. Code calls any library's functions through its name, such as `MathLib.double(2)` ([Function Libraries in Code](code.md#function-libraries)).

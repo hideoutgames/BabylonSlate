@@ -13,25 +13,27 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 The **Parent Class** list shows engine classes by their display names, such as **Scene Layer Actor**. The search finds them by every word you type, in any order, and also by their class names, such as `SceneLayerActor`.
 
+Lists of Classes show your own classes by their names. The tooltip also has the class ID where that is another text, and the search finds both. Where two classes of a list share a name, each also shows its folder, such as **Enemy (Content/Forest)**, and so does a setting that one of them was picked for.
+
 | Parent Class | Use it for |
 | --- | --- |
 | **Object** | The root of every class. A class parented directly to it has no transform and is not placed in scenes; make one with [Create Object](class/create-object.md). See [Objects and lifetime](object-lifetime.md). |
 | **Actor** | Objects you place in a scene or create with [Spawn Actor](class/spawn-actor.md). Actors have a transform and components. |
-| **RenderTargetCapture** | An actor that starts with a capture component. See [Render targets](../graphics/render-targets.md). |
-| **SceneLayerActor** | Actors that live in a [Scene Layer](../scenes/scene-layers.md). |
-| **SceneLayerActorSwitcher** | A Scene Layer actor that shows one of several Scene Layer actor classes at a time. |
-| **SceneStreamingActor** | An actor that streams another scene in and out. See [Scene streaming](../scenes/streaming.md). |
-| Default actors, such as **2DTextActor**, **2DButtonActor**, **LightActor**, **MeshActor** or **CameraActor** | An actor that starts with that component, whose functions, variables and events your graphs call on **Self**. There is one for every built-in actor in **Place Actors**. See [Default actors](../scenes/actors.md#default-actors). |
-| **ActorComponent** | Your own component. It appears under **Project** in **Add Component**, or add it with [Add Component](class/add-component.md). |
-| **GameInstance** | The one object that lasts for the whole play session. See [Game Instance and Subsystems](game-instance.md). |
-| **GameSubsystem**, **SceneSubsystem** | Objects the engine creates once per session or once per scene. See [Game Instance and Subsystems](game-instance.md). |
-| **FunctionLibrary** | Functions that any graph can call. See [Functions](functions.md#function-libraries). |
-| **DebugCommand** | A console command. See [Console commands](#console-commands). |
-| **EditorUtilityObject**, **EditorFunctionLibrary** | Tools that run only in the editor. See [Editor Scripting](editor-scripting.md). |
-| **BTTask**, **BTDecorator**, **BTService** | Behaviour Tree nodes you script yourself. See [Behaviour Trees](../ai/behaviour-trees.md). |
-| **RichText2DAppearMode**, **RichText2DLetterEffect** | Your own ways for the letters of a 2D Rich Text to appear and to animate. See [2D Rich Text](../components/2d-rich-text.md#custom-appear-modes-and-effects). |
-| **RichText2DDecorator** | A 2D Rich Text tag of your own and the markup it turns into, such as `[player]` for the player's name. See [Custom tags](../components/2d-rich-text.md#custom-tags). |
-| **CustomEasingCurve** | Your own easing curve, listed with the built-in curves. See [Custom easing curves](curves-and-ranges.md#custom-easing-curves). |
+| **Render Target Capture** | An actor that starts with a capture component. See [Render targets](../graphics/render-targets.md). |
+| **Scene Layer Actor** | Actors that live in a [Scene Layer](../scenes/scene-layers.md). |
+| **Scene Layer Actor Switcher** | A Scene Layer actor that shows one of several Scene Layer actor classes at a time. |
+| **Scene Streaming Actor** | An actor that streams another scene in and out. See [Scene streaming](../scenes/streaming.md). |
+| Default actors, such as **2D Text Actor**, **2D Button Actor**, **Light Actor**, **Mesh Actor** or **Camera Actor** | An actor that starts with that component, whose functions, variables and events your graphs call on **Self**. There is one for every built-in actor in **Place Actors**. See [Default actors](../scenes/actors.md#default-actors). |
+| **Actor Component** | Your own component. It appears under **Project** in **Add Component**, or add it with [Add Component](class/add-component.md). |
+| **Game Instance** | The one object that lasts for the whole play session. See [Game Instance and Subsystems](game-instance.md). |
+| **Game Subsystem**, **Scene Subsystem** | Objects the engine creates once per session or once per scene. See [Game Instance and Subsystems](game-instance.md). |
+| **Function Library** | Functions that any graph can call. See [Functions](functions.md#function-libraries). |
+| **Debug Command** | A console command. See [Console commands](#console-commands). |
+| **Editor Utility Object**, **Editor Function Library** | Tools that run only in the editor. See [Editor Scripting](editor-scripting.md). |
+| **BT Task**, **BT Decorator**, **BT Service** | Behaviour Tree nodes you script yourself. See [Behaviour Trees](../ai/behaviour-trees.md). |
+| **Rich Text 2D Appear Mode**, **Rich Text 2D Letter Effect** | Your own ways for the letters of a 2D Rich Text to appear and to animate. See [2D Rich Text](../components/2d-rich-text.md#custom-appear-modes-and-effects). |
+| **Rich Text 2D Decorator** | A 2D Rich Text tag of your own and the markup it turns into, such as `[player]` for the player's name. See [Custom tags](../components/2d-rich-text.md#custom-tags). |
+| **Custom Easing Curve** | Your own easing curve, listed with the built-in curves. See [Custom easing curves](curves-and-ranges.md#custom-easing-curves). |
 
 For components without any logic, a [Prefab](../assets/prefab.md) is lighter than an Actor class.
 
@@ -50,6 +52,8 @@ A new class starts with the events its parent uses most, such as [Event Begin Pl
 
 - **Parent is an engine class** (such as Actor or Object): the starting events are greyed out. A greyed-out event does not run, so an empty **Event Tick** costs nothing each frame. Connect any wire to or from it and it becomes a normal event; it stays one if you later remove the wires.
 - **Parent is another Class:** each starting event comes wired to its [Call Parent Event](class/call-parent-event.md) node, to its right, so the parent's logic still runs.
+
+You can delete the events you do not use, even all of them. A Class without an event runs its parent's, and one that holds only variables or components works like any other.
 
 ## Select, copy and paste members
 
@@ -101,9 +105,9 @@ Use [Cast to](class/cast-to.md) to treat an object as one of its subclasses.
 
 ## Console commands
 
-A **DebugCommand** class adds a command to the Play console.
+A **Debug Command** class adds a command to the Play console.
 
-1. Create a Class with **DebugCommand** as its parent. Its graph starts with [Event On Command Run](class/event-on-command-run.md).
+1. Create a Class with **Debug Command** as its parent. Its graph starts with [Event On Command Run](class/event-on-command-run.md).
 2. Select that event and set **Command Name**, **Description**, **Category** and **Parameters** in the **Inspector**. Each parameter becomes an output pin.
 3. Finish the logic with [Report Command](class/report-command.md) to send a success flag and a message back to the console.
 

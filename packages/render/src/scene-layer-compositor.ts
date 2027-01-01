@@ -40,7 +40,7 @@ import {
   type MaterialParameterValue,
 } from "@haptic/core";
 import { installEngineDefaultMaterial, syncEngineDefaultMaterialEmission } from "./default-material";
-import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, type OverlayBatchWork } from "./overlay-draw-batcher";
+import { flushSceneImagePages, sceneDrawBatchWork, setSceneDrawBatching, setSceneTextureMixing, warmSceneDrawBatches, type OverlayBatchWork } from "./overlay-draw-batcher";
 import { uploadSceneGlyphPages } from "./text2d-glyph-atlas";
 import { setSceneGlyphRasterScale } from "./text2d-bitmap";
 import { countLayerPhase, emptyLayerFrameStats, installLayerFrameCounters, type LayerFrameStats } from "./layer-frame-stats";
@@ -57,7 +57,7 @@ import {
 } from "./overlay-paint-order";
 import { deleteOverlayInheritedOpacityPrefix, setOverlayInheritedOpacity } from "./overlay-visual-style";
 import { setUnlitMaterial, type UnlitMaterialKey } from "./unlit-material";
-import { beginPremultipliedLayerContent, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
+import { beginPremultipliedLayerContent, drawIntoLayerTarget, endPremultipliedLayerContent, setTargetedLayerScene } from "./layer-composite";
 import { createDepthTextureTarget } from "./depth-texture-target";
 import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
@@ -359,6 +359,7 @@ export class SceneLayerCompositor {
     syncEngineDefaultMaterialEmission(scene, true);
     // HUD content is many small unlit draws: batched where the output cannot change (`overlay-draw-batcher.ts`).
     setSceneDrawBatching(scene, true);
+    setSceneTextureMixing(scene, this.texturesMix);
     // Most of a HUD's meshes are hidden actor roots and disabled control parts: the mesh loop and the cull read only
     // those that can draw (`layer-drawable-meshes.ts`).
     keepLayerDrawableMeshes(scene);
@@ -577,6 +578,17 @@ export class SceneLayerCompositor {
    * same, with fewer clears. Off, every layer clears as `depthClears` says.
    */
   skipClears = true;
+  private texturesMix = false;
+  /**
+   * Debug (`layerdebug mixtextures on`): a batch of a layer's draws may sample up to four textures, to measure what that
+   * saves and costs. Off, the default, draws share a batch only where they sample one texture, or images of the shared
+   * page. The picture is the same.
+   */
+  get mixTextures(): boolean { return this.texturesMix; }
+  set mixTextures(enabled: boolean) {
+    this.texturesMix = enabled;
+    for (const layer of this.byId.values()) setSceneTextureMixing(layer.scene, enabled);
+  }
   /** `engine`'s backbuffer depth tracker. */
   private readonly backbuffer: BackbufferDepthTracker;
   /** The backbuffer's clear counts as this frame's layer work started (`LayerFrameStats.backbuffer`). */
@@ -692,7 +704,8 @@ export class SceneLayerCompositor {
       throw new Error("its Material cannot run as a pass here");
     }
     return {
-      render: () => renderer.render(false).rendered,
+      // Its output holds premultiplied colour and coverage, which its result quad composites as such.
+      render: () => drawIntoLayerTarget(layer.scene, () => renderer.render(false).rendered),
       setParameter: (name, value) => { attached?.setParameter?.(POST_PROCESS_PANEL_ENTRY_ID, name, value); },
       retire: () => {
         const retired = new PostProcessRetirement();
@@ -929,6 +942,7 @@ export class SceneLayerCompositor {
       try {
         await renderer.prepare(assertCurrent);
         assertCurrent();
+        if (current()) warmSceneDrawBatches(layer.scene);
         if (passes && current()) await passes.prepare(assertCurrent);
       } catch (error) {
         assertCurrent();
@@ -1360,6 +1374,7 @@ export class SceneLayerCompositor {
       const ready = record.renderer.isReady();
       record.probedReady = ready;
       if (!ready) return false;
+      warmSceneDrawBatches(record.scene);
     }
     // A layer reaches the screen only through the passes while there are any.
     return !checked || !this.stack || this.stackReady(this.stack);
@@ -1379,10 +1394,30 @@ export class SceneLayerCompositor {
     canvasY: number,
     options?: { minTargetPx?: number; canvasCssHeight?: number },
   ): OverlayPointerHit[] {
-    const hits: OverlayPointerHit[] = [];
+    return this.pick(canvasX, canvasY, options).map(({ hit }) => hit);
+  }
+
+  /** The mesh that keeps a pointer from what is behind it (Hit Test Block), its layer and, for a form control's part, that control's mesh. */
+  blockerAt(canvasX: number, canvasY: number): { layerId: string; mesh: AbstractMesh; controlMeshName?: string } | undefined {
+    const blocking = this.pick(canvasX, canvasY).find(({ hit }) => hit.hitTest === "block");
+    return blocking && { layerId: blocking.hit.layerId, mesh: blocking.mesh, controlMeshName: blocking.hit.controlMeshName };
+  }
+
+  /**
+   * What is under a point, front first within each layer and only what a blocking element leaves to be reached in it.
+   * With `minTargetPx`, a finger that is on no button, joystick or control reaches the nearest one around it, which stands
+   * before what blocks it in the layer that has it.
+   */
+  private pick(
+    canvasX: number,
+    canvasY: number,
+    options?: { minTargetPx?: number; canvasCssHeight?: number },
+  ): Array<{ hit: OverlayPointerHit; mesh: AbstractMesh }> {
+    const hits: Array<{ hit: OverlayPointerHit; mesh: AbstractMesh }> = [];
     const seen = new Set<string>();
 
     const pushHit = (
+      mesh: AbstractMesh,
       layerId: string,
       actorGuid: string,
       hitTest: SceneLayerHitTest,
@@ -1391,10 +1426,11 @@ export class SceneLayerCompositor {
       joystickMeshName?: string,
       controlMeshName?: string,
     ) => {
-      const key = controlMeshName ?? joystickMeshName ?? (componentId ? `${actorGuid}:${componentId}` : actorGuid);
+      // An actor's parts may differ in how they take a hit.
+      const key = `${controlMeshName ?? joystickMeshName ?? (componentId ? `${actorGuid}:${componentId}` : actorGuid)}|${hitTest}`;
       if (!actorGuid || seen.has(key)) return;
       seen.add(key);
-      hits.push({
+      hits.push({ mesh, hit: {
         layerId,
         actorGuid,
         hitTest,
@@ -1402,9 +1438,10 @@ export class SceneLayerCompositor {
         ...(componentId ? { componentId } : {}),
         ...(joystickMeshName ? { joystickMeshName } : {}),
         ...(controlMeshName ? { controlMeshName } : {}),
-      });
+      } });
     };
 
+    const picks: LayerPick[] = [];
     const ordered = this.drawOrder();
     for (let index = ordered.length - 1; index >= 0; index--) {
       const layer = ordered[index]!;
@@ -1421,9 +1458,9 @@ export class SceneLayerCompositor {
         options?.canvasCssHeight ?? 0,
         layer.viewBounds.height / layer.cameraState.zoom,
       );
-      this.pickLayer(layer, layer.scene.createPickingRay(canvasX, canvasY, scratchIdentity, layer.camera), pickWorld,
+      picks.push(this.pickLayer(layer, layer.scene.createPickingRay(canvasX, canvasY, scratchIdentity, layer.camera), pickWorld,
         { x: canvasX * this.outputWidth / pickSize.width, y: canvasY * this.outputHeight / pickSize.height, height: this.outputHeight },
-        minWorld, pushHit);
+        minWorld, pushHit));
     }
     // Then the world: a World Layer Component's quad under the pointer, unless world geometry hides it there.
     const world = this.worldHostAt(canvasX, canvasY);
@@ -1438,16 +1475,27 @@ export class SceneLayerCompositor {
       // Along +Z through the whole depth the layer's content spans (its depth fit's range, in layer pixels).
       this.fitDepth(layer);
       const { lo, hi } = layer.depth.range;
-      this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, lo - 1), Vector3.Forward(), hi - lo + 2), point,
-        target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit);
+      picks.push(this.pickLayer(layer, new Ray(new Vector3(point.x, point.y, lo - 1), Vector3.Forward(), hi - lo + 2), point,
+        target ? { x: world.u * target.width, y: world.v * target.height, height: target.height } : null, minWorld, pushHit));
     }
+    // A finger on a control means that one, whichever layer has it. Off them all, the nearest of those it can reach.
+    const blocking = picks.findIndex((pick) => pick.blocks), last = blocking < 0 ? picks.length - 1 : blocking;
+    const reached = picks.slice(0, last + 1);
+    const near = reached.some((pick) => pick.onControl) ? [] : reached.flatMap((pick) => pick.near);
+    const nearest = Math.min(...near.map(({ distance }) => distance)) + 1e-6;
+    picks.forEach((pick, index) => {
+      for (const push of pick.hits) push();
+      if (index === last) for (const { distance, push } of near) if (distance <= nearest) push();
+      pick.blocker?.();
+    });
     return hits;
   }
 
   /**
-   * Hits in one layer along `ray` (layer space): the pickable mesh drawn in front, then (with `minWorld`) every touch target
-   * whose widened laid-out box holds `point`. `panelPoint` is the pointer in the pixels the layer draws to (the output,
-   * or a World host's target), which Post-Processing Panels clip picks by.
+   * What one layer has along `ray` (layer space): the pickable meshes front first, down to one that blocks. With
+   * `minWorld` and no touch target among them, also those around the point, in front of what blocks, whose laid-out box
+   * widened to it holds `point`: a small button on a panel. `panelPoint` is the pointer in the pixels the layer draws to (the
+   * output, or a World host's target), which Post-Processing Panels clip picks by.
    */
   private pickLayer(
     layer: LayerRecord,
@@ -1455,14 +1503,15 @@ export class SceneLayerCompositor {
     pickWorld: { x: number; y: number },
     panelPoint: { x: number; y: number; height: number } | null,
     minWorld: number,
-    pushHit: (layerId: string, actorGuid: string, hitTest: SceneLayerHitTest, hasButton: boolean, componentId?: string,
+    pushHit: (mesh: AbstractMesh, layerId: string, actorGuid: string, hitTest: SceneLayerHitTest, hasButton: boolean, componentId?: string,
       joystickMeshName?: string, controlMeshName?: string) => void,
-  ): void {
+  ): LayerPick {
+    const result: LayerPick = { hits: [], blocks: false, onControl: false, near: [] };
     const touch = minWorld > 0;
     const panels = layer.panels;
     // Content a Post-Processing Panel draws is hit only where it shows: inside the panel's rectangle.
     const panelAllows = (mesh: AbstractMesh) => !panels || !panelPoint || panels.allowsPick(mesh, panelPoint.x, panelPoint.y, panelPoint.height);
-    const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y) &&
+    const pickable = (mesh: AbstractMesh) => mesh.isEnabled() && mesh.isVisible && mesh.isPickable && overlayClipAllowsPoint(mesh, pickWorld.x, pickWorld.y, panels?.drawsTurned(mesh)) &&
       panelAllows(mesh);
     // The ray pick already offers every mesh of the scene to its predicate, in
     // scene order. Collect the interactive ones on that pass instead of walking
@@ -1472,14 +1521,10 @@ export class SceneLayerCompositor {
     let offered = 0;
     const touchTargets: AbstractMesh[] = [];
     const transformed: AbstractMesh[] = [];
-    // The nearest mesh, and at one depth (one Z-Order) the one the paint order draws last.
-    let picked = null as AbstractMesh | null, pickedDepth = Number.POSITIVE_INFINITY, pickedKey = 0;
+    const found: Array<{ mesh: AbstractMesh; depth: number; key: number }> = [];
     const consider = (mesh: AbstractMesh, distance: number) => {
-      const depth = quantizeOverlayDepth(distance), key = overlaySortKey(mesh);
       // An empty 0 × 0 element has no inverse to pick through: Babylon reports every ray as a hit.
-      if (mesh.getWorldMatrix().determinant() === 0) return;
-      if (picked && (depth > pickedDepth || depth === pickedDepth && key < pickedKey)) return;
-      picked = mesh; pickedDepth = depth; pickedKey = key;
+      if (mesh.getWorldMatrix().determinant() !== 0) found.push({ mesh, depth: quantizeOverlayDepth(distance), key: overlaySortKey(mesh) });
     };
     const hits = layer.scene.multiPickWithRay(ray, (mesh, instance = -1) => {
       const eligible = pickable(mesh);
@@ -1502,7 +1547,11 @@ export class SceneLayerCompositor {
       const hit = candidate.intersects(scratchPickRay, false, undefined, false, world, true);
       if (hit.hit) consider(candidate, hit.distance);
     }
-    if (picked) {
+    // The nearest first, and at one depth (one Z-Order) the one the paint order draws last.
+    const nearer = (a: { depth: number; key: number }, b: { depth: number; key: number }) => a.depth - b.depth || b.key - a.key;
+    found.sort(nearer);
+    let blocked: { depth: number; key: number } | undefined;
+    for (const { mesh: picked, depth, key } of found) {
       let mesh: {
         name: string;
         parent: unknown;
@@ -1515,7 +1564,7 @@ export class SceneLayerCompositor {
         const own = overlayMetadataOf(mesh);
         // The nearest stamp says what the mesh clicks: a part may click another button than its actor's other parts.
         if (own?.overlayHitTest) metadata ??= own;
-        stampedGuid ??= own?.overlayActorGuid;
+        stampedGuid ??= own?.overlayButtonActorGuid ?? own?.overlayActorGuid;
         const match = /^actor-(\d+)$/.exec(mesh.name);
         if (match) {
           slotId = Number(match[1]);
@@ -1527,23 +1576,27 @@ export class SceneLayerCompositor {
         stampedGuid ??
         (slotId != null ? this.slotActor.get(slotId) : undefined) ??
         "";
-      if (actorGuid) {
-        pushHit(
-          layer.layerId,
-          actorGuid,
-          parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore"),
-          metadata?.overlayHasButton === true,
-          metadata?.overlayControlComponentId ?? (typeof metadata?.overlayButtonComponentId === "string" &&
-            metadata.overlayButtonComponentId
-            ? metadata.overlayButtonComponentId
-            : undefined),
-          metadata?.overlayJoystickMeshName,
-          metadata?.overlayControlMeshName,
-        );
-      }
+      if (!actorGuid) continue;
+      const hitTest = parseSceneLayerHitTest(metadata?.overlayHitTest, "ignore");
+      const push = () => pushHit(
+        picked,
+        layer.layerId,
+        actorGuid,
+        hitTest,
+        metadata?.overlayHasButton === true,
+        metadata ? hitComponentId(metadata) : undefined,
+        metadata?.overlayJoystickMeshName,
+        metadata?.overlayControlMeshName,
+      );
+      const control = isOverlayTouchTarget(metadata);
+      if (control) result.onControl = true;
+      result.blocks = hitTest === "block";
+      if (!result.blocks || control) result.hits.push(push);
+      else { result.blocker = push; blocked = { depth, key }; }
+      if (result.blocks) break;
     }
 
-    if (!touch) return;
+    if (!touch || result.onControl) return result;
     // Should a Babylon version stop offering every mesh to the predicate, scan them all.
     for (const mesh of offered === layer.scene.meshes.length ? touchTargets : layer.scene.meshes) {
       // Same eligibility as Babylon's default ray pick above.
@@ -1554,11 +1607,13 @@ export class SceneLayerCompositor {
       if (hitTest === "ignore") continue;
       const slotMatch = /^actor-(\d+)$/.exec(mesh.name);
       const actorGuid =
-        metadata.overlayActorGuid ??
+        metadata.overlayButtonActorGuid ?? metadata.overlayActorGuid ??
         (slotMatch ? this.slotActor.get(Number(slotMatch[1])) : undefined) ??
         "";
       if (!actorGuid) continue;
-      mesh.computeWorldMatrix(true);
+      const world = mesh.computeWorldMatrix(true);
+      const place = { depth: quantizeOverlayDepth(world.m[14]! - ray.origin.z), key: overlaySortKey(mesh) };
+      if (blocked && nearer(place, blocked) >= 0) continue;
       // The laid-out box: a render transform moves only what is drawn.
       const box = renderLayoutWorldBounds(mesh);
       if (
@@ -1574,19 +1629,20 @@ export class SceneLayerCompositor {
       ) {
         continue;
       }
-      pushHit(
+      const outside = Math.hypot(Math.max(0, box.minX - pickWorld.x, pickWorld.x - box.maxX), Math.max(0, box.minY - pickWorld.y, pickWorld.y - box.maxY));
+      result.near.push({ ...place, distance: outside / minWorld, push: () => pushHit(
+        mesh,
         layer.layerId,
         actorGuid,
         hitTest,
         metadata.overlayHasButton === true,
-        metadata.overlayControlComponentId ?? (typeof metadata.overlayButtonComponentId === "string" &&
-          metadata.overlayButtonComponentId
-          ? metadata.overlayButtonComponentId
-          : undefined),
+        hitComponentId(metadata),
         metadata.overlayJoystickMeshName,
         metadata.overlayControlMeshName,
-      );
+      ) });
     }
+    result.near.sort(nearer);
+    return result;
   }
 
   /**
@@ -1962,6 +2018,19 @@ function fullScreenCamera(name: string, scene: Scene): UniversalCamera {
   return camera;
 }
 
+/** What one layer has under a pointer (`pickLayer`); each entry adds its hit to the pick's. */
+interface LayerPick {
+  /** Front first, down to the first that blocks, but for a `blocker`. */
+  hits: Array<() => void>;
+  /** What blocks and is no button, joystick or control: a control near a finger comes before it. */
+  blocker?: () => void;
+  blocks: boolean;
+  /** Whether one of `hits` is a button, joystick or control. */
+  onControl: boolean;
+  /** The ones a finger is near to, front first: how far it is off each, as a part of the smallest touch target. */
+  near: Array<{ depth: number; key: number; distance: number; push: () => void }>;
+}
+
 type OverlayMeshMetadata = {
   overlayJoystickMeshName?: string;
   overlayControlMeshName?: string;
@@ -1970,6 +2039,7 @@ type OverlayMeshMetadata = {
   overlayActorGuid?: string;
   overlayHasButton?: boolean;
   overlayButtonComponentId?: string;
+  overlayButtonActorGuid?: string;
 };
 
 /**
@@ -2052,6 +2122,11 @@ function overlayMetadataOf(
 ): OverlayMeshMetadata | null {
   if (!mesh?.metadata || typeof mesh.metadata !== "object") return null;
   return mesh.metadata as OverlayMeshMetadata;
+}
+
+/** What a hit on the mesh goes to: a form control or joystick, or the 2D Button it is part of, one that is disabled in it included. */
+function hitComponentId({ overlayControlComponentId, overlayButtonComponentId, overlayHasButton }: OverlayMeshMetadata): string | undefined {
+  return (overlayHasButton ? undefined : overlayControlComponentId) ?? (typeof overlayButtonComponentId === "string" && overlayButtonComponentId ? overlayButtonComponentId : undefined);
 }
 
 /** Buttons, joysticks and controls get their pick area widened to the touch floor. */

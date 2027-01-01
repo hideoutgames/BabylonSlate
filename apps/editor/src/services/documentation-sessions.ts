@@ -6,7 +6,7 @@
 
 export interface DocumentationSession {
   readonly id: string;
-  /** The tab that was in front when this one opened; closing returns there. */
+  /** The tab a page was last opened here from; closing returns there. */
   readonly returnTo: string | null;
   /** Site paths with their fragment (`/scripting/class/branch#inputs`), oldest first. */
   readonly history: readonly string[];
@@ -50,12 +50,12 @@ export function createDocumentationSession(path: string, returnTo: string | null
   return session;
 }
 
-/** Shows `path` next, dropping the pages ahead of the current one. */
-export function navigateDocumentationSession(id: string, path: string): void {
+/** Shows `path` next, dropping the pages ahead of the current one; opened from another tab, it returns to that one. */
+export function navigateDocumentationSession(id: string, path: string, returnTo?: string | null): void {
   const session = sessions.get(id);
   if (!session) return;
   const history = [...session.history.slice(0, session.index + 1), path];
-  set({ ...session, history, index: history.length - 1, request: session.request + 1 });
+  set({ ...session, returnTo: returnTo ?? session.returnTo, history, index: history.length - 1, request: session.request + 1 });
 }
 
 /** Steps back (-1) or forward (+1) through the session's pages; nothing at either end. */

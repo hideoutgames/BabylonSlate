@@ -212,7 +212,7 @@ export type PlayFreeCamInputOptions = {
   mode?: ViewportMode;
   keyTarget?: EventTarget;
   /** A selected runtime gizmo may own this fresh gesture instead of the camera. */
-  blockPointer?: (x: number, y: number) => boolean;
+  blockPointer?: (x: number, y: number, finger: boolean) => boolean;
   requestFrame?: (callback: FrameRequestCallback) => number;
   cancelFrame?: (id: number) => void;
 };
@@ -270,7 +270,7 @@ export function attachPlayFreeCamInput(
   const onPointerDown = (event: PointerEvent) => {
     if (!enabled()) return;
     const point = toCanvas(event);
-    if (options.blockPointer?.(point.x, point.y)) return;
+    if (options.blockPointer?.(point.x, point.y, event.pointerType === "touch")) return;
     event.preventDefault();
     canvas.focus?.({ preventScroll: true });
     pointers.set(event.pointerId, point);

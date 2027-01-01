@@ -14,6 +14,7 @@ export type {
   ConstraintBase,
   ConstraintDesc,
   ColliderShape,
+  BodyColliderShape,
   ColliderShape3D,
   ColliderShape2D,
   SpriteColliderShape,
@@ -34,6 +35,7 @@ export type {
   AxisLocks,
 } from "./types";
 export { NO_AXIS_LOCKS, sameAxisLocks } from "./types";
+export { ConstraintValueError } from "./constraint-validation";
 export type {
   DebugColliderPrimitive,
   DebugColliderShape,
@@ -55,6 +57,7 @@ export {
   parseRigidBodyProperties,
   parseAxisLocks,
   parseColliderProperties,
+  otherWorldShape,
   parseConstraintProperties,
   type ConstraintProperties,
   type RigidBodyProperties,
@@ -100,3 +103,4 @@ export {
   type Occluder2DShape,
   type PlacedShape2D,
 } from "./occluder-2d";
+export { TELEPORT_EPS } from "./character-solver";

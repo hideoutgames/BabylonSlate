@@ -29,7 +29,7 @@ export {
   useScrollMemory,
   type ScrollMemoryBinding,
 } from "./use-scroll-memory";
-export { EditorReadOnlyContext, useEditorReadOnly } from "./editor-read-only";
+export { EditorReadOnlyContext, readOnlyMenuItems, useEditorReadOnly } from "./editor-read-only";
 export { DisclosureSection, type DisclosureSectionProps } from "./disclosure-section";
 export { ToolbarStrip } from "./toolbar-strip";
 export { SelectableText } from "./selectable-text";
@@ -86,6 +86,7 @@ export {
   chordSteps,
   describeChord,
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   normalizeChord,
   parseChord,
   type ChordModifier,
@@ -212,7 +213,7 @@ export {
   NumericDragField,
   type NumericDragFieldProps,
 } from "./numeric-drag-field";
-export { MIXED_VALUES_LABEL, MIXED_VALUES_MARK } from "./numeric-expression";
+export { formatNumericDisplay, MIXED_VALUES_LABEL, MIXED_VALUES_MARK } from "./numeric-expression";
 export { mergePropertyRows, type MergePropertyRowsOptions } from "./merge-property-rows";
 export { NumberField, type NumberFieldProps } from "./number-field";
 export {
@@ -332,11 +333,13 @@ export {
   PickerIdentity,
   assetRowIdentity,
   classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   type PickerIdentityProps,
   typeAssetRowIdentity,
   unresolvedPickerLabel,
 } from "./picker-identity";
+export { classListLabels, classTooltip } from "./class-search-item";
 export {
   SearchDialog,
   type SearchDialogItem,

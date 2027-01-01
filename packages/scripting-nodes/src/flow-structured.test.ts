@@ -10,6 +10,7 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -234,7 +235,7 @@ describe("structured flow compile + runtime", () => {
 
   it.each([
     ["For Loop", "flow.forLoop", { "default:firstIndex": 0, "default:lastIndex": 5 }],
-    ["For Each Map", "flow.forEachMap", { "default:map": [["k0", 0], ["k1", 1], ["k2", 2]] }],
+    ["For Each Map", "flow.forEachMap", { "default:map": [0, 1, 2].map((value) => ({ key: `k${value}`, value })) }],
   ])("Break leaves a %s and runs its Completed", (_title, typeId, properties) => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
@@ -276,10 +277,7 @@ describe("structured flow compile + runtime", () => {
       nodes: [
         node(registry, "entry", "flow.entry"),
         node(registry, "loop", "flow.forEachMap", {
-          "default:map": [
-            ["k1", 9],
-            ["k2", 2],
-          ],
+          "default:map": [{ key: "k1", value: 9 }, { key: "k2", value: 2 }],
         }),
         node(registry, "log", "debug.log"),
         node(registry, "value", "debug.log"),
@@ -533,7 +531,7 @@ describe("structured flow compile + runtime", () => {
     expect(readOnly.source).not.toContain("__cowShare(");
     const roLogs: string[] = [];
     (loadModule(readOnly.source).run as (c: unknown) => void)(
-      stubCtx({ logs: roLogs, getVariable: () => [10, 20, 30] }),
+      stubCtx({ logs: roLogs, $getVariable: () => [10, 20, 30] }),
     );
     expect(roLogs).toEqual(["10", "20", "30"]);
 
@@ -566,8 +564,8 @@ describe("structured flow compile + runtime", () => {
     (loadModule(mutating.source).run as (c: unknown) => void)(
       stubCtx({
         logs: mutLogs,
-        getVariable: () => stored,
-        variableReference: () => ({ peek: () => stored, get: () => stored, set: (v: unknown) => { stored = v; } }),
+        $getVariable: () => stored,
+        $variableReference: () => ({ peek: () => stored, get: () => stored, set: (v: unknown) => { stored = v; } }),
       }),
     );
     expect(mutLogs).toEqual(["1", "2"]);
@@ -627,9 +625,9 @@ describe("structured flow compile + runtime", () => {
     const ctx = stubCtx({
       logs,
       self: { guid: "actor", destroyed: false },
-      getVariable: (k: string) => vars.get(k),
-      setVariable: (k: string, v: unknown) => vars.set(k, v),
-      variableReference: (_t: unknown, k: string) => ({ peek: () => vars.get(k), get: () => vars.get(k), set: (v: unknown) => vars.set(k, v) }),
+      $getVariable: (k: string) => vars.get(k),
+      $setVariable: (k: string, v: unknown) => vars.set(k, v),
+      $variableReference: (_t: unknown, k: string) => ({ peek: () => vars.get(k), get: () => vars.get(k), set: (v: unknown) => vars.set(k, v) }),
       invokeFunction: () => {
         (loadModule(callee.source).run as (c: unknown) => void)(ctx);
         return { r: 0 };
@@ -637,7 +635,7 @@ describe("structured flow compile + runtime", () => {
     });
     (loadModule(compiled.source).run as (c: unknown) => void)(ctx);
     expect(logs).toEqual(["1", "0", "2", "0", "3", "0", "4", "0"]);
-    expect(vars.get("Items")).toEqual([]);
+    expect(vars.get(classVariableKey("Items"))).toEqual([]);
   });
 
   it("iterates read-only For Each Map directly without __mapEntries while snapshotting mutating loops", () => {
@@ -664,7 +662,7 @@ describe("structured flow compile + runtime", () => {
     expect(readOnly.source).not.toContain("__mapEntries");
     const roLogs: string[] = [];
     (loadModule(readOnly.source).run as (c: unknown) => void)(
-      stubCtx({ logs: roLogs, getVariable: () => new Map([["a", 4], ["b", 9]]) }),
+      stubCtx({ logs: roLogs, $getVariable: () => new Map([["a", 4], ["b", 9]]) }),
     );
     expect(roLogs).toEqual(["4", "9"]);
 
@@ -739,8 +737,8 @@ describe("structured flow compile + runtime", () => {
     (loadModule(dynamicCompiled.source).run as (c: unknown) => void)(
       stubCtx({
         logs: dynLogs,
-        getVariable: () => limit,
-        setVariable: (_k: string, v: unknown) => { limit = Number(v); },
+        $getVariable: () => limit,
+        $setVariable: (_k: string, v: unknown) => { limit = Number(v); },
       }),
     );
     expect(dynLogs).toEqual(["0", "1"]);

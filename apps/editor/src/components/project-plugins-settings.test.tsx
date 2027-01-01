@@ -9,8 +9,12 @@ const harness = vi.hoisted(() => ({
   overrides: {} as Record<string, PluginEnableOverride>,
   lock: { readOnly: false, reason: null } as { readOnly: boolean; reason: string | null },
   mounted: [] as Record<string, PluginEnableOverride>[],
+  refuseMount: false,
+  created: 0,
   importPlugin: (async () => ({ status: "kept" })) as (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => Promise<unknown>,
 }));
+
+vi.mock("../lib/plugin-download", () => ({ savePluginArchive: async () => "saved" }));
 
 vi.mock("../context/document-context", async () => {
   const { documentContextMock, sharedMockState } = await import("../testing/document-context-mock");
@@ -29,8 +33,19 @@ vi.mock("../context/document-context", async () => {
       assetRegistry: null,
       showPluginContent: false,
       getAuthoringLock: () => harness.lock,
-      applyPluginOverrides: async (next: Record<string, PluginEnableOverride>) => { harness.mounted.push(next); },
+      applyPluginOverrides: async (next: Record<string, PluginEnableOverride>) => {
+        if (harness.refuseMount) throw new Error("Not mounted.");
+        harness.mounted.push(next);
+      },
+      createProjectPlugin: async (name: string) => {
+        harness.created++;
+        const created = { ...plugin("new-pack"), settings: createDefaultPluginSettings({ pluginGuid: "new-pack", displayName: name }) };
+        harness.plugins = [...harness.plugins, created];
+        return created;
+      },
       importPlugin: (bytes: unknown, decision?: unknown, options?: { allowExecuteScript?: boolean }) => harness.importPlugin(bytes, decision, options),
+      getOpenDocuments: () => [],
+      exportPlugin: async () => new Uint8Array([1]),
       updateProjectSettings: (patch: { pluginOverrides: Record<string, PluginEnableOverride> }) => {
         harness.overrides = patch.pluginOverrides;
         setProject((current) => ({ ...current, settings: { ...current.settings, ...patch } }));
@@ -64,6 +79,8 @@ beforeEach(() => {
   harness.overrides = {};
   harness.lock = { readOnly: false, reason: null };
   harness.mounted = [];
+  harness.refuseMount = false;
+  harness.created = 0;
 });
 afterEach(() => {
   cleanup();
@@ -100,12 +117,51 @@ describe("Plugin version warnings", () => {
   });
 });
 
+describe("New Plugin", () => {
+  const create = () => {
+    render(<ProjectPluginsSettings />);
+    fireEvent.click(screen.getByRole("button", { name: "New Plugin" }));
+    const dialog = within(screen.getByTestId("settings-plugin-new-dialog"));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "My Pack" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+  };
+
+  it("switches the plugin on, beside the ones already switched, so its folder shows", async () => {
+    harness.overrides = { base: { enabled: false } };
+    create();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable My Pack" }).getAttribute("aria-checked")).toBe("true"));
+    expect(harness.mounted).toEqual([{ base: { enabled: false }, "new-pack": { enabled: true } }]);
+    expect(harness.overrides).toEqual({ base: { enabled: false }, "new-pack": { enabled: true } });
+  });
+
+  it("creates one plugin where switching it on failed the first time", async () => {
+    harness.refuseMount = true;
+    create();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    harness.refuseMount = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(harness.overrides).toEqual({ "new-pack": { enabled: true } }));
+    expect(harness.created).toBe(1);
+  });
+});
+
 describe("Opening a plugin's settings", () => {
   it("reports the opened document, so the settings screen can uncover it", async () => {
     const onDocumentOpened = vi.fn();
     render(<ProjectPluginsSettings onDocumentOpened={onDocumentOpened} />);
     fireEvent.click(screen.getByTestId("settings-plugin-open-pack"));
     await waitFor(() => expect(onDocumentOpened).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("Exporting a plugin", () => {
+  it("says what the export did until something else is done", async () => {
+    render(<ProjectPluginsSettings />);
+    fireEvent.click(within(screen.getByTestId("settings-plugin-row-pack")).getByRole("button", { name: "Export" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Export to File" }));
+    expect(await screen.findByText("Pack saved.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Pack" }));
+    await waitFor(() => expect(screen.queryByText("Pack saved.")).toBeNull());
   });
 });
 

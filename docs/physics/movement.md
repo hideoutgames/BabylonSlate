@@ -59,7 +59,7 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Height | 180 | Total capsule height in world units. |
 | Max Slope Angle | 50° | Steepest surface that counts as ground. The actor keeps its horizontal speed up to it ([slopes](#slopes)). |
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
-| Coyote Time | 0.1 s | A jump still works this long after walking off an edge. |
+| Coyote Time | 0.1 s | A jump still works this long after walking off an edge, but not after a [Teleport](../scripting/class/teleport.md). |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
 
 ## Slopes
@@ -82,6 +82,7 @@ A Dynamic Rigid Body keeps the vertical speed that physics gives it, and can sli
 Without a Rigid Body, or with a Kinematic one, a jump starts with more than **Jump Speed** on ground that takes the actor up:
 
 - **Rising ground**, such as a lift, adds its own speed. The jump rises as high above the lift as it does above level ground. Ground faster than Jump Speed adds no more than Jump Speed, so a fast piston cannot hurl the actor away.
+- **A launch** by a script, such as **Add Velocity** or Add Impulse on a launch pad, is never slowed by a jump: when the launch is faster than the jump, the actor goes on at its speed.
 - **Running up a slope** helps a little: the jump starts at √(Jump Speed² + climbing speed²). At the default settings a jump off the top of a ramp rises about 195 units at 20° and 304 at 45°, and 179 on level ground. A jump in the middle of a 45° slope still clears the slope by about 38 units.
 - Ground that goes down, a slope or a lift, takes nothing away.
 

@@ -123,8 +123,9 @@ export function isForwardLightExcluded(light: Light): boolean {
 }
 
 /**
- * Places a light in its document's order, which picks the one sun and the one fill, and which an edit creates lights
- * out of (an undone deletion, an insert). Lights never placed, Play's, are created in it.
+ * Places a light in its Scene's order, which picks the one sun and the one fill. The editor places it by its document,
+ * which an edit creates lights out of (an undone deletion, an insert), and Play by when its actor came
+ * (`playSlotOrder`), which a light built again for the same actor keeps.
  */
 export function setAuthoredLightOrder(light: Light, order: number): void {
   authoredOrder.set(light, order);

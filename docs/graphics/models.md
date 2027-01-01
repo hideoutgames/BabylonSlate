@@ -21,7 +21,7 @@ Collision meshes in the file become the Model's colliders and are not drawn. See
 
 - Drag a Model from **Place Actors > Project**, or add a [Mesh](../components/mesh.md) component and pick the Model in **Asset**.
 - Without an **Asset**, a Mesh component draws a primitive chosen in **Mesh Kind**.
-- For more basic shapes as Models, such as a cone, capsule, wedge or subdivided plane, turn on the bundled [EditorPrimitives](../projects/plugins.md#editorprimitives) plugin.
+- For more basic shapes as Models, such as a cone, capsule, wedge or subdivided plane, turn on the bundled [Editor Primitives](../projects/plugins.md#editor-primitives) plugin.
 
 ## Materials
 
@@ -65,7 +65,7 @@ Haptic simplifies eligible meshes when a model loads and switches to simpler ver
 - Turn it on or off per Model with **Auto LOD** under **Level of Detail** in the Model's editor. It is on by default.
 - The shapes of a [Mesh](../components/mesh.md) component get simpler levels the same way.
 - A mesh of at least 1024 triangles always gets simpler levels. A lighter one, down to 32 triangles, gets them when many copies draw together: [foliage](../components/foliage.md) of one Model, or placed copies with the same Material, that add up to about 33,000 triangles.
-- Levels take over when the model's bounds shrink below 1/2, 1/4, 1/8, 1/16 and about 1/29, 1/57 and 1/114 of the view height. A mesh skips a level that would save too little, and one that bends (a Skeleton or morph targets) stops at 1/8. **LOD Distance Scale** moves these switch points.
+- Levels take over when the sphere around the model's bounding box shrinks below 1/2, 1/4, 1/8, 1/16 and about 1/29, 1/57 and 1/114 of the view height. That sphere is larger than the model: 1.7 times as high for a ball. A mesh skips a level that would save too little, and one that bends (a Skeleton or morph targets) stops at 1/8. **LOD Distance Scale** moves these switch points.
 - Up close, a model always draws as it was imported.
 
 Settings for every model are in the **Geometry** group of **Engine Settings > Scalability**, for this device:

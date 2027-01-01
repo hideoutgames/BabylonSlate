@@ -14,6 +14,7 @@ import {
 import { ChevronDownIcon, ChevronRightIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { holdDelayMs } from "./gesture-timing";
 import { useScaledHeight } from "./touch-ui";
 import {
@@ -226,14 +227,14 @@ export function KeyframeTimeline({
   snap = true,
   selectedKeys,
   onSelectKeys,
-  onMoveKeys,
+  onMoveKeys: moveKeys,
   selectedRowId = null,
   onSelectRow,
   onToggleRow,
   onRowContextMenu,
   onKeyContextMenu,
   onEmptyContextMenu,
-  onLengthChange,
+  onLengthChange: changeLength,
   fitToken,
   header,
   rowHeight: ownRowHeight,
@@ -241,6 +242,9 @@ export function KeyframeTimeline({
   className,
   "data-testid": testId,
 }: KeyframeTimelineProps) {
+  const readOnly = useEditorReadOnly();
+  const onMoveKeys = readOnly ? undefined : moveKeys;
+  const onLengthChange = readOnly ? undefined : changeLength;
   const defaultRowHeight = useScaledHeight(24);
   // The header's field and the ruler share the first row; a taller field (a phone's) stretches both.
   const rulerHeight = useScaledHeight(RULER_PX);

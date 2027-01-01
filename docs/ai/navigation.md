@@ -46,11 +46,11 @@ See [NavMesh](../components/nav-mesh.md) for every setting.
 2. Set its **Radius** (default 50), **Height** (default 200), **Max Speed** (default 350 units per second) and **Max Acceleration** (default 800).
 3. Move it from a graph with [Move to](../scripting/class/move-to.md), or from a Behaviour Tree with the [Move to](../scripting/behaviour-tree/move-to.md) or [Move to Blackboard Key](../scripting/behaviour-tree/move-to-blackboard-key.md) task.
 
-Agents steer around each other and face the direction they move. A scene holds up to 128 agents.
+Agents steer around each other and face the direction they move. A scene holds up to 128 agents; one more does not move, and its first move warns.
 
 | Node | Use |
 | --- | --- |
-| [Move to](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success**, **Failed** or **Aborted**. |
+| [Move to](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success** within 75 units of the point seen from above, **Failed** or **Aborted**. |
 | [Stop Movement](../scripting/class/stop-movement.md) | Stops the agent and clears its destination. |
 | [Find Path to](../scripting/class/find-path-to.md) | Returns the corner points of a route, or an empty array. |
 | [Is Path Valid](../scripting/class/is-path-valid.md) | Checks whether a route exists. |
@@ -82,9 +82,9 @@ Type these in the Play [console](../debugging/console.md):
 
 - A scene keeps one baked NavMesh. With several NavMesh actors, the last one you bake replaces the others, plane included. A streamed scene uses the NavMesh of the scene it loads into.
 - When a scene's baked NavMesh cannot be read, because an older Haptic baked it or its file was cut short, the scene plays without navigation. Play and packaging each warn about it, naming the scene: bake the NavMesh again.
-- Without a baked NavMesh, or without a Nav Agent, move nodes do nothing and the Move to task fails.
-- Navigation queries reach 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
-- An actor that is not standing on the NavMesh does not move. One whose ground a dynamic blocker covers goes on once the ground is free again. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
+- Without a baked NavMesh, or without a Nav Agent, no actor moves: Move to runs **On Finished** with **Failed**, and the Move to task fails.
+- Navigation queries reach about 400 units (4 m) from the NavMesh along each axis. A Move to destination within that reach snaps to the nearest point on the mesh; a point farther away counts as unreachable, so the actor does not move and Find Path to returns an empty path.
+- An actor that is not standing on the NavMesh, nor within about 400 units of it along the ground and 300 up or down, does not move. One whose ground a dynamic blocker covers goes on once the ground is free again. A destination on a separate island of the mesh has no route: the actor walks as close as it can get.
 - A dynamic Unwalkable blocker blocks nothing on a NavMesh baked without **Support Dynamic Obstacles**, on one that has no room left for all of it, or while a Nav Agent carries it.
 - Each of these warns once for each actor and reason during a Play session, naming the actor, in the **Output Log** and the **Preview Session Report**. A NavMesh baked without **Support Dynamic Obstacles** warns once for the scene instead.
 - On a dynamic Rigid Body in a 3D Physics World, on a Ground NavMesh, the Nav Agent steers horizontally and physics keeps gravity, so a falling agent still falls.

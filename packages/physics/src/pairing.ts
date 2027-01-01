@@ -1,8 +1,10 @@
-import { movementColliderComponent } from "@haptic/core";
+import { isLightOnlyCollider, movementColliderComponent } from "@haptic/core";
+import { otherWorldShape } from "./component-props";
 export type PhysicsPairingWarning = {
   severity: "warning";
   code:
     | "physics.collider_without_body"
+    | "physics.collider_other_world"
     | "physics.body_without_collider"
     | "physics.movement_conflict"
     | "physics.movement_collider_missing"
@@ -28,7 +30,7 @@ export type PhysicsActorLike = {
 export type PhysicsDiagnosticsContext = {
   /**
    * The physics world the actors simulate in. Omit it for actors that can be placed in either
-   * (a Class prefab): Mesh collision is then assumed to apply and the 2D check is skipped.
+   * (a Class prefab): Mesh collision is then assumed to apply, and the 2D check and that of a Collider's shape are skipped.
    */
   physicsWorld?: "2d" | "3d";
   /** Simple collision shapes of the Model `assetGuid`, or undefined when the Model is not known. */
@@ -145,9 +147,13 @@ export function physicsActorDiagnostics(
   );
   const buoyancy = is3d && live.some((component) => component.classId === "WaterBuoyancyComponent");
   const rigidBody = live.find((component) => component.classId === "RigidBodyComponent");
+  for (const component of live) {
+    const problem = component.classId === "ColliderComponent" && context.physicsWorld && otherWorldShape(component.properties?.shape, context.physicsWorld);
+    if (problem) warn(component, "physics.collider_other_world", `This Collider does nothing: ${problem}`);
+  }
   // A Light Only Collider (2D) makes no physics collider: it casts 2D light shadows with or without a body.
-  const colliders = live.filter((component) =>
-    component.classId === "ColliderComponent" && (is3d || component.properties?.blocks !== "light"));
+  const colliders = live.filter((component) => !warnings.some((warning) => warning.code === "physics.collider_other_world" && warning.componentId === component.id) &&
+    component.classId === "ColliderComponent" && (is3d || !isLightOnlyCollider(component.properties?.blocks, component.properties?.shape)));
 
   if (!rigidBody && !buoyancy && !ownShapes) {
     for (const collider of colliders)

@@ -42,7 +42,7 @@ interface ParticleEffectsHost {
   destroyActor(actor: Actor): void;
   /** Whether the component's playback is over and reported (`RuntimeParticles.hasEnded`). */
   hasEnded(actorGuid: string, componentGuid: string): boolean;
-  /** `bone` empty detaches from any bone. */
+  /** With no `target`, lets the actor go from its bone, drawn where it was. */
   attachToBone(actor: Actor, target: Actor | null, bone: string): void;
   emit(command: CommandMessage): void;
   reportLog(message: string, severity: LogSeverity, category: string): void;
@@ -133,6 +133,11 @@ export class RuntimeParticleEffects implements RuntimeSubsystem {
     if (!effect?.autoDestroy || effect.actor.destroyed) return;
     this.forget(effect.actor);
     this.host.destroyActor(effect.actor);
+  }
+
+  /** Whether the actor is a spawned effect, which detaches from a departing parent and ends by itself (`departed`). */
+  isEffect(actor: Actor): boolean {
+    return this.effects.some((effect) => effect.actor === actor);
   }
 
   retireActor(actor: Actor): void {

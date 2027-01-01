@@ -39,19 +39,26 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
-  it("tells the host when a layer starts and stops showing something that can take focus", () => {
+  it("tells the host when something on a layer gets and loses the focus, not when it only could take it", () => {
     const hud = createDefaultSceneLayer();
     hud.actors = [createActor("score", "Score", { classId: "SceneLayerActor", components: [{ id: "label", classId: "2DTextComponent", properties: {} }] })];
     const menu = createDefaultSceneLayer();
     menu.actors = [createActor("resume", "Resume", { classId: "SceneLayerActor", components: [{ id: "button", classId: "2DButtonComponent", properties: {} }] })];
     const told: boolean[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud, menu },
-      onCommand: (command) => { if (command.type === "sceneLayerFocusTargets") told.push(command.available); } });
+      onCommand: (command) => { if (command.type === "sceneLayerFocusHeld") told.push(command.held); } });
     try {
       runtime.realizePlayWorld(); runtime.createSceneLayer("hud"); runtime.start();
       runtime.tick(); runtime.tick();
       expect(told).toEqual([]);
       const live = runtime.createSceneLayer("menu", 1)!;
+      runtime.tick(); runtime.tick();
+      // Each Tab is answered, also one that does nothing: the host takes the focus as held until then.
+      runtime.applySceneLayerFocusNavigate(false); runtime.tick();
+      expect(told.splice(0)).toEqual([false]);
+      runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:resume`, componentId: "button", event: "onPressStart" });
+      // At once, so that a Tab before the next tick steps on from there.
+      expect(told).toEqual([true]);
       runtime.tick(); runtime.tick();
       expect(told).toEqual([true]);
       runtime.getWorld().findActor(`${live.guid}:resume`)!.components[0]!.setVariable("enabled", false);
@@ -96,19 +103,20 @@ describe("SceneLayer focus runtime integration", () => {
     layer.actors = [createActor("menu", "Menu", { classId: "SceneLayerActor", components: [
       box("scroll", "2DScrollBoxComponent", { width: 260, height: 110 }),
       box("column", "2DVerticalBoxComponent", { widthMode: "fixed", width: 260, heightMode: "content", gap: 10 }, "scroll"),
-      // Three 260 × 50 buttons, 10 apart: 170 px in 110.
-      ...["play", "options", "quit"].flatMap((id) => [box(id, "2DButtonComponent", { layoutSize: { minHeight: 50, maxHeight: 50 } }, "column"),
+      // Three 260 × 50 buttons, 10 apart: 170 px in 110. The first has the focus as the menu opens.
+      ...["play", "options", "quit"].flatMap((id) => [box(id, "2DButtonComponent", { layoutSize: { minHeight: 50, maxHeight: 50 }, focusInitial: id === "play" }, "column"),
         box(`${id}-label`, "2DTextComponent", { text: id, size: 20 }, id)]),
     ] })];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: () => {} });
     try {
       runtime.realizePlayWorld(); const menu = runtime.createSceneLayer("menu")!; runtime.start(); runtime.tick();
       const components = runtime.getWorld().findActor(`${menu.guid}:menu`)!.components;
+      const focused = () => [components.filter((component) => component.getVariable("focused") === true).map((component) => component.guid).join(), components[0]!.getVariable("scrollY") ?? 0];
       const press = (code: string) => {
         runtime.pushInput([{ kind: "key", tick: 0, code, phase: "down" }, { kind: "key", tick: 0, code, phase: "up" }]); runtime.tick();
-        return [components.filter((component) => component.getVariable("focused") === true).map((component) => component.guid).join(), components[0]!.getVariable("scrollY") ?? 0];
+        return focused();
       };
-      expect(["ArrowDown", "ArrowDown", "ArrowDown"].map(press)).toEqual([["play", 0], ["options", 0], ["quit", 60]]);
+      expect([focused(), ...["ArrowDown", "ArrowDown"].map(press)]).toEqual([["play", 0], ["options", 0], ["quit", 60]]);
       components.find((component) => component.guid === "options")!.setVariable("enabled", false);
       runtime.tick();
       expect(["ArrowUp", "ArrowDown"].map(press)).toEqual([["play", 0], ["quit", 60]]);
@@ -182,12 +190,12 @@ describe("SceneLayer focus runtime integration", () => {
     } finally { runtime.stop(); }
   });
 
-  it.each(["an arrow key", "a press"])("focuses a button that makes its parent's panel clickable by %s when its actor has a sound too", (how) => {
+  it.each(["Initial Focus", "a press"])("focuses a button that makes its parent's panel clickable by %s when its actor has a sound too", (how) => {
     const layer = createDefaultSceneLayer();
     layer.actors = [
       createActor("card", "Card", { classId: "SceneLayerActor", components: [{ id: "back", classId: "2DPanelComponent", properties: {} }] }),
       createActor("hit", "Hit", { classId: "SceneLayerActor", parentId: "card", components: [
-        { id: "button", classId: "2DButtonComponent", properties: {} },
+        { id: "button", classId: "2DButtonComponent", properties: { focusInitial: how === "Initial Focus" } },
         { id: "sound", classId: "AudioComponent", properties: { audioAssetGuid: "click" } },
       ] }),
     ];
@@ -198,9 +206,6 @@ describe("SceneLayer focus runtime integration", () => {
       runtime.start(); runtime.tick();
       if (how === "a press") {
         runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:card`, componentId: "button", event: "onPressStart" });
-      } else {
-        runtime.pushInput([{ kind: "key", tick: 0, code: "ArrowDown", phase: "down" }]);
-        runtime.tick();
       }
       expect(runtime.getWorld().findActor(`${live.guid}:hit`)!.components[0]!.getVariable("focused")).toBe(true);
     } finally { runtime.stop(); }

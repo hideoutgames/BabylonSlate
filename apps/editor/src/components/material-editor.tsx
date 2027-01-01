@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { materialDomainLabel } from "@haptic/core";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
+import { EditButton } from "./edit-button";
 import { NodeDocumentation } from "./node-documentation";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
@@ -28,6 +29,7 @@ import {
   type NestedMenuItem,
   type PinListRow,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { memberNameError } from "@haptic/assets";
 import { Button } from "@haptic/ui/components/button";
@@ -342,24 +344,25 @@ const MATERIAL_PARAMETER_TYPE_OPTIONS: { value: MaterialParameterValueType; labe
  * when picked.
  */
 function useMaterialConversionMenu<T extends MaterialGraphDocument>(document: T, commit: (next: T) => void) {
+  const readOnly = useEditorReadOnly();
   const documentRef = useRef(document);
   documentRef.current = document;
   return useCallback((nodeId: string): NestedMenuItem[] => {
     const node = documentRef.current.nodes.find((entry) => entry.id === nodeId);
     if (node && canConvertMaterialConstantToParameter(node.type)) {
-      return [{ id: "convert-to-parameter", label: "Convert to Parameter", testId: "material-convert-to-parameter", onSelect: () => {
+      return [{ id: "convert-to-parameter", disabled: readOnly, label: "Convert to Parameter", testId: "material-convert-to-parameter", onSelect: () => {
         const next = convertMaterialConstantToParameter(documentRef.current, nodeId);
         if (next) commit(next);
       } }];
     }
     if (node && canConvertMaterialParameterToConstant(node.type)) {
-      return [{ id: "convert-to-constant", label: "Convert to Constant", testId: "material-convert-to-constant", onSelect: () => {
+      return [{ id: "convert-to-constant", disabled: readOnly, label: "Convert to Constant", testId: "material-convert-to-constant", onSelect: () => {
         const next = convertMaterialParameterToConstant(documentRef.current, nodeId);
         if (next) commit(next);
       } }];
     }
     return [];
-  }, [commit]);
+  }, [commit, readOnly]);
 }
 
 /**
@@ -458,6 +461,7 @@ function useMaterialCanvasNaming<T extends MaterialGraphDocument>(
   context: { functions: Record<string, MaterialFunctionDocument>; functionInterface?: MaterialFunctionDocument },
   focusNode: (nodeId: string) => void,
 ) {
+  const readOnly = useEditorReadOnly();
   const documentRef = useRef(document);
   documentRef.current = document;
   const contextRef = useRef(context);
@@ -536,7 +540,7 @@ function useMaterialCanvasNaming<T extends MaterialGraphDocument>(
     const nodes = documentRef.current.nodes;
     const node = nodes.find((entry) => entry.id === nodeId);
     if (node && isRenamableMaterialNode(node.type)) {
-      return [{ id: "rename-node", label: "Rename", testId: "material-rename-node", icon: <PencilIcon />, onSelect: () => setRenaming({ nodeId, seen: true }) }];
+      return [{ id: "rename-node", disabled: readOnly, label: "Rename", testId: "material-rename-node", icon: <PencilIcon />, onSelect: () => setRenaming({ nodeId, seen: true }) }];
     }
     if (node && isNamedRerouteUsageType(node.type)) {
       const declarationId = namedRerouteDeclarationId(node);
@@ -544,7 +548,7 @@ function useMaterialCanvasNaming<T extends MaterialGraphDocument>(
       return [{ id: "select-named-reroute-declaration", label: "Select Declaration", testId: "material-select-named-reroute-declaration", icon: <RouteIcon />, onSelect: () => { selectDeclaration(nodeId); } }];
     }
     return [];
-  }, [selectDeclaration]);
+  }, [readOnly, selectDeclaration]);
 
   // Material and Material Function graphs paste each other's nodes: what this one's Add Node does not offer (a node of
   // another Material Domain, a Function's Input) and a usage without its declaration are left out.
@@ -778,6 +782,7 @@ export function MaterialPreviewSurface({
   /** Whether the Preview window is on screen (`useDockPanelShown`); the preview requests no frames otherwise. */
   shown?: boolean;
 }) {
+  const readOnly = useEditorReadOnly();
   const editing = useMaterialEditing();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [meshPickOpen, setMeshPickOpen] = useState(false);
@@ -845,6 +850,8 @@ export function MaterialPreviewSurface({
               size="sm"
               spacing={1}
               value={[preview.mesh]}
+              // The Material keeps the mesh it is previewed on.
+              disabled={readOnly}
               onValueChange={(value) => {
                 const next = value[0] as MaterialPreviewMesh | undefined;
                 if (!next) return;
@@ -1405,7 +1412,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
                 : null
             }
           >
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               className="min-h-[var(--touch-control)] h-auto w-full justify-start"
@@ -1428,7 +1435,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
                 ),
                 takesCube ? "Pick Cube Texture" : "Pick Texture",
               )}
-            </Button>
+            </EditButton>
           </AssetPickerControl>
           <AssetPicker
             open={pickOpen}
@@ -1492,7 +1499,7 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
   return (
     <div className="px-3">
       <AssetPickerControl value={guid}>
-        <Button
+        <EditButton
           type="button"
           variant="outline"
           className="min-h-[var(--touch-control)] h-auto w-full justify-start"
@@ -1511,7 +1518,7 @@ function MaterialFunctionPicker<T extends MaterialGraphDocument>({
             ),
             "Pick Material Function",
           )}
-        </Button>
+        </EditButton>
       </AssetPickerControl>
       <AssetPicker
         open={open}

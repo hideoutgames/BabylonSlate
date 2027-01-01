@@ -6,6 +6,7 @@ import { DocumentWorkspaceProvider } from "../context/document-workspace-context
 import { BlendSpaceEditingProvider } from "../context/blend-space-editing-context";
 import { AssetOpenProvider } from "@haptic/editor-kit";
 import { BlendSpaceAnimationsPanel, BlendSpaceDetailsPanel, BlendSpaceGridPanel } from "./blend-space-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({
   kind: "blend-space" as "blend-space" | "sprite-blend-space",
@@ -50,18 +51,20 @@ function payload(extra: Partial<BlendSpacePayload> = {}): BlendSpacePayload {
 
 const panelProps = {} as IDockviewPanelProps;
 
+const panels = () => (
+  <AssetOpenProvider value={{ canOpen: () => true, openAsset: harness.openAsset }}>
+    <DocumentWorkspaceProvider documentId="bs">
+      <BlendSpaceEditingProvider>
+        <BlendSpaceGridPanel {...panelProps} />
+        <BlendSpaceAnimationsPanel {...panelProps} />
+        <BlendSpaceDetailsPanel {...panelProps} />
+      </BlendSpaceEditingProvider>
+    </DocumentWorkspaceProvider>
+  </AssetOpenProvider>
+);
+
 function renderPanels() {
-  return render(
-    <AssetOpenProvider value={{ canOpen: () => true, openAsset: harness.openAsset }}>
-      <DocumentWorkspaceProvider documentId="bs">
-        <BlendSpaceEditingProvider>
-          <BlendSpaceGridPanel {...panelProps} />
-          <BlendSpaceAnimationsPanel {...panelProps} />
-          <BlendSpaceDetailsPanel {...panelProps} />
-        </BlendSpaceEditingProvider>
-      </DocumentWorkspaceProvider>
-    </AssetOpenProvider>,
-  );
+  return render(panels());
 }
 
 /** jsdom has no PointerEvent, so a pointer event is a MouseEvent carrying a pointer id and type. */
@@ -218,3 +221,15 @@ describe("Sprite Blend Space editor", () => {
   });
 });
 });
+
+it("takes no edit of a read-only Blend Space", async () => {
+  harness.content = payload() as unknown as Record<string, unknown>;
+  harness.applyAssetDocumentChange.mockClear();
+  render(<ReadOnlyEditor>{panels()}</ReadOnlyEditor>);
+  await tryEveryCommand();
+  for (const element of document.querySelectorAll("[data-testid^='blend-space-sample-']")) {
+    fireEvent.pointerDown(element, { pointerId: 1 });
+    fireEvent.keyDown(screen.getByTestId("blend-space-grid"), { key: "Delete" });
+  }
+  expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+}, 15_000);

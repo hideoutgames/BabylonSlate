@@ -121,3 +121,78 @@ describe("Havok placeBodies", () => {
     } finally { backend.dispose(); }
   });
 });
+
+describe("Havok standAhead", () => {
+  const at = (x: number, y = 1): PhysicsTransform => ({ position: { x: x * M, y: y * M, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  /** The top of whatever the trace from above meets at `x`, in metres, and whose it is. */
+  const below = (backend: HavokPhysicsBackend, x: number) => {
+    const { hit, actorId, location } = backend.lineTrace({ x: x * M, y: 20 * M, z: 0 }, { x: x * M, y: -5 * M, z: 0 }, { ignoreActorIds: BODIES.filter(({ id }) => id.startsWith("crate")).map(({ id }) => `actor-${id}`) });
+    return hit ? [actorId, Number((location!.y / M).toFixed(3))] : null;
+  };
+
+  // A difference of 1e-9, the rounding of a pose written back, grows with every tumble: two seconds are compared.
+  it("leaves every body and contact as they are without it, whatever looks at the bodies meanwhile", async () => {
+    const looked = await world(), plain = await world();
+    try {
+      let from = at(0), pusher = at(6, 0.6), met = 0, furthest = 0;
+      for (let step = 0; step < 120; step++) {
+        const time = step / 60, to = at(Math.sin(time) * 3, 1 + Math.sin(time * 2) * 0.5), push = at(6 - step * 0.02, 0.6);
+        looked.standAhead([{ bodyId: "platform", transform: to }, { bodyId: "pusher", transform: push }]);
+        if (below(looked, to.position.x / M)?.[0] === "actor-platform") met++;
+        if (step % 3 === 0) looked.standAhead([{ bodyId: "platform", transform: at(3) }]);
+        looked.standBack([{ bodyId: "platform", transform: from }, { bodyId: "pusher", transform: pusher }]);
+        for (const backend of [looked, plain]) {
+          backend.setBodyTargetTransform("platform", to);
+          backend.setBodyTargetTransform("pusher", push);
+          backend.step(1 / 60);
+        }
+        from = looked.getBodyTransform("platform")!; pusher = looked.getBodyTransform("pusher")!;
+        const pairs = (backend: HavokPhysicsBackend) => backend.pollContacts().map(({ kind, actorAId, actorBId }) => `${kind} ${actorAId} ${actorBId}`);
+        expect(pairs(looked), `contacts of step ${step}`).toEqual(pairs(plain));
+        for (const { id } of BODIES) {
+          const { position: p } = looked.getBodyTransform(id)!, { position: q } = plain.getBodyTransform(id)!;
+          furthest = Math.max(furthest, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+        }
+      }
+      expect(met).toBe(120);
+      expect(furthest).toBeLessThan(2);
+    } finally { looked.dispose(); plain.dispose(); }
+  }, 30_000);
+
+  it("is where queries and reads find a body, until it goes back or anything else places it", async () => {
+    const backend = await world();
+    const PLATFORM = ["actor-platform", 1.2], GROUND = ["actor-ground", 0], away = (x: number) => [{ bodyId: "platform", transform: at(x) }];
+    try {
+      backend.step(1 / 60);
+      for (const [end, where] of [
+        [() => backend.standBack(away(0)), 0],
+        [() => backend.placeBodies(away(-4)), -4],
+        [() => backend.teleportBody("platform", at(-4)), -4],
+        // A step finds it where it stood ahead.
+        [() => backend.step(1 / 60), 12],
+        [() => backend.updateBody("platform", { motionType: "static" }), 12],
+      ] as const) {
+        backend.updateBody("platform", { motionType: "kinematic" });
+        backend.placeBodies(away(0));
+        backend.step(1 / 60);
+        backend.standAhead(away(9));
+        backend.standAhead(away(12));
+        expect(backend.getBodyTransform("platform")!.position.x).toBe(12 * M);
+        expect([below(backend, 0), below(backend, 9), below(backend, 12)]).toEqual([GROUND, GROUND, PLATFORM]);
+        end();
+        backend.step(1 / 60);
+        expect([0, 9, 12, -4].filter((x) => below(backend, x)?.[0] === "actor-platform")).toEqual([where]);
+        expect(backend.getBodyTransform("platform")!.position.x).toBeCloseTo(where * M, 3);
+      }
+      // A new shape, and the body's end, while it stands ahead.
+      backend.standAhead(away(12));
+      backend.createCollider({ id: "mast", bodyId: "platform", shape: { kind: "box", halfExtents: { x: 0.2 * M, y: 3 * M, z: 0.2 * M } }, friction: 0, restitution: 0, isTrigger: false, layer: 1, mask: 0xffffffff });
+      expect(below(backend, 12)).toEqual(["actor-platform", 4]);
+      backend.standAhead(away(9));
+      expect([below(backend, 9), below(backend, 12)]).toEqual([["actor-platform", 4], GROUND]);
+      backend.destroyBody("platform");
+      expect([below(backend, 9), below(backend, 0)]).toEqual([GROUND, GROUND]);
+      backend.step(1 / 60);
+    } finally { backend.dispose(); }
+  });
+});

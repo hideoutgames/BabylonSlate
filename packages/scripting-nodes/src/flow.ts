@@ -1,4 +1,5 @@
 import {
+  REACHED_OUTPUT_KEY,
   jsIdent,
   pin,
   type NodeDefinition,
@@ -28,6 +29,7 @@ import {
   isByReferenceFunctionInput,
   type VariableTypeSpec,
   EVENT_BY_TYPE_ID,
+  TICK_EVENTS,
 } from "@haptic/scripting";
 import {
   CALL_PIN_IDS,
@@ -652,8 +654,10 @@ export const flowNodes: NodeDefinition[] = [
       const sent = catalogEvent
         ? `{ ...ctx.args${fields.map((field) => `, ${field}`).join("")} }`
         : `{ ${fields.join(", ")} }`;
+      // A tick's arguments hold no Delta Seconds unless one is connected here: it is the run's own.
+      const runs = catalogEvent !== undefined && TICK_EVENTS.has(catalogEvent);
       const passThrough = args
-        .map((arg) => ` ${ctx.output(arg.outId)} = __args[${JSON.stringify(arg.key)}];`)
+        .map((arg) => ` ${ctx.output(arg.outId)} = ${runs && !ctx.isWired(arg.inId) ? "ctx.deltaSeconds" : `__args[${JSON.stringify(arg.key)}]`};`)
         .join("");
       ctx.emit(
         `{ const __args = ${sent}; ctx.invokeEvent(${JSON.stringify(parentClassId)}, ${JSON.stringify(eventName)}, __args);${passThrough} }`,
@@ -843,6 +847,10 @@ export const flowNodes: NodeDefinition[] = [
       functionEndpointPins(properties, "output"),
     codegen: (ctx) => {
       const fields: string[] = [];
+      // A function with several execution outputs tells its caller which one this is; the first needs no telling.
+      const entries = ctx.node.pins.filter((pinDef) => pinDef.direction === "in" && pinDef.kind === "exec");
+      const reached = entries.findIndex((pinDef) => pinDef.id === ctx.enteredBy);
+      if (reached > 0) fields.push(`${REACHED_OUTPUT_KEY}: ${JSON.stringify(entries[reached]!.name)}`);
       for (const pinDef of ctx.node.pins) {
         if (pinDef.direction !== "in" || pinDef.kind === "exec") continue;
         // An output nothing sets is a missing value: a Structure's is a new one (an Enum input always holds a member).

@@ -15,12 +15,13 @@ import {
   chordStartsWith,
   isApplePlatform,
   keepsNativeEditing,
+  KEY_SEQUENCE_TIMEOUT_MS,
+  useEditorReadOnly,
   type KeyChord,
 } from "@haptic/editor-kit";
 import { forgetLastUsedGraph, GraphKeybindsContext, type GraphKeybinds } from "@haptic/graph-ui";
 import {
   editorCommand,
-  KEY_SEQUENCE_TIMEOUT_MS,
   resolveKeybinds,
   type EditorCommandDefinition,
   type EditorCommandId,
@@ -257,7 +258,8 @@ function visible(element: Element | null | undefined): boolean {
  * keyboard focus inside that surface (used by selection-destructive edits).
  * An open modal suspends every command unless its registration sets
  * `allowInModal` (a toggle that closes its own modal, or Save All kept until a
- * loading dialog closes).
+ * loading dialog closes). One that `edits` the document does not run where the
+ * editor is read-only (`useEditorReadOnly`), as its button is off there.
  */
 export function useKeybindCommand(
   commandId: EditorCommandId | undefined,
@@ -267,15 +269,18 @@ export function useKeybindCommand(
     scopeRef?: RefObject<Element | null>;
     focusWithinRef?: RefObject<Element | null>;
     allowInModal?: boolean;
+    edits?: boolean;
   } = {},
 ): void {
+  const readOnly = useEditorReadOnly();
   const context = useContext(KeybindContext);
-  const { enabled = true, scopeRef, focusWithinRef, allowInModal } = options;
+  const { enabled = true, scopeRef, focusWithinRef, allowInModal, edits = false } = options;
   const registration = useRef<Registration>({ run });
   registration.current = {
     run,
     allowInModal,
     enabled: () =>
+      !(edits && readOnly) &&
       (typeof enabled === "function" ? enabled() : enabled) &&
       (!scopeRef || visible(scopeRef.current)) &&
       (!focusWithinRef ||

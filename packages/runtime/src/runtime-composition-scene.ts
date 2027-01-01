@@ -14,6 +14,7 @@ import { SceneStreams } from "./scene-streams";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
 import { SimulationWaits } from "./simulation-waits";
+import { voiceOwner } from "./runtime-game-pause";
 
 export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
   return new OwnerAdmission({
@@ -122,6 +123,11 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
     resetForSceneLoad: () => {
       rt.subsystems.resetForSceneLoad();
       rt.boundaries.resetForSceneLoad();
+      // The last Scene's pause ends with it, before the next one's Begin Play, which may pause the game again. The time dilation stays.
+      rt.gamePaused = false;
+      // A sound ends with its owner. Those of the Game Instance, a Game Subsystem and a Scene Layer that stays play on.
+      const { world, objectLifetime: { collector } } = rt;
+      for (const voiceId of rt.voices.leaveScene((guid) => voiceOwner(world, guid) !== null, (guid) => collector.find(guid))) rt.emit({ type: "stopSound", voiceId });
       // The departing Scene's post-process passes went with it.
       rt.scriptHost.releaseRetiredPostProcessPreloads();
     },
@@ -155,6 +161,10 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     movement: () => rt.movement,
     navigation: () => rt.navigation,
     layerComponents: () => rt.layerComponents,
+    releaseBone: (actor) => {
+      const slotId = rt.actorSlot(actor);
+      if (slotId !== undefined) rt.emit({ type: "attachToBone", slotId, targetSlotId: null, boneName: "" });
+    },
     refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),
     physicsInterpolation: () => rt.physicsInterpolation,
     actorHooks: () => rt.actors.sceneActorHooks,

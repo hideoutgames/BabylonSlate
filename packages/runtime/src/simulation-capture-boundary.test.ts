@@ -1,9 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { createActor, createDefaultScene, normalizeScene, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "./driver";
+import "./simulation-capture";
 import { simulationCaptureChunks } from "./simulation-capture-transport";
 
 describe("Simulation final capture boundary", () => {
+  it("refuses a capture in a runtime loaded without it, as a game's is, and says why", async () => {
+    vi.resetModules();
+    const { createInProcessRuntime: createGameRuntime } = await import("./driver");
+    const runtime = createGameRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 6, sessionMode: "simulate",
+      playScene: createDefaultScene(), playSceneGuid: "root", simulationAssetGuids: ["root"] });
+    try {
+      runtime.realizePlayWorld(); runtime.start();
+      const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
+      const result = await runtime.captureSimulationState({ sessionGeneration: 6, requestId: 2, renderRevision: boundary.commandRevision });
+      expect(result).toMatchObject({ ok: false, reason: "This runtime was loaded without the capture of a Simulation." });
+    } finally { runtime.stop(); }
+  });
+
   it("retains known cold asset references without treating their identity as a loaded resource", async () => {
     const baseline = { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero", properties: { lookup: "cold" } })] };
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
@@ -33,12 +47,12 @@ describe("Simulation final capture boundary", () => {
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
         source: `export function onBeginPlay(ctx) {
           const [rope, , , lamp] = ctx.self.components;
-          ctx.setVariableOn(rope, "endPosition", { x: 10, y: 20, z: 30 });
-          ctx.setVariableOn(lamp, "color", { x: 1, y: 0, z: 0, w: 1 });
+          ctx.$setVariableOn(rope, "endPosition", { x: 10, y: 20, z: 30 });
+          ctx.$setVariableOn(lamp, "color", { x: 1, y: 0, z: 0, w: 1 });
         }` }]);
       runtime.realizePlayWorld(); runtime.start();
       const world = runtime.getWorld();
-      world.findActor("prop")!.setVariable("Target", world.findActor("enemy"));
+      world.findActor("prop")!.setVariable("$Target", world.findActor("enemy"));
       world.destroyActor("enemy");
       runtime.tick();
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
@@ -60,7 +74,7 @@ describe("Simulation final capture boundary", () => {
       sessionGeneration: 6, sessionMode: "simulate", playScene: baseline, playSceneGuid: "root" });
     try {
       await runtime.loadScripts([{ classId: "Hero", parentClassId: "Actor", assetGuid: "hero", anchors: [],
-        source: 'export function onBeginPlay(ctx) { ctx.setVariableOn(ctx.getSceneReference(), "gravity", {x:1,y:-3,z:2}); }',
+        source: 'export function onBeginPlay(ctx) { ctx.$setVariableOn(ctx.getSceneReference(), "gravity", {x:1,y:-3,z:2}); }',
         entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
@@ -80,8 +94,8 @@ describe("Simulation final capture boundary", () => {
         variables: [{ name: "target", type: "actor", defaultValue: null }, { name: "health", type: "float", defaultValue: 1 }] }]);
       runtime.realizePlayWorld(); runtime.start();
       const world = runtime.getWorld();
-      const spawned = world.createActor({ classId: "Hero", guid: "spawned", variables: { health: 20 } });
-      world.spawnActorNow(spawned); world.findActor("before")!.setVariable("target", spawned);
+      const spawned = world.createActor({ classId: "Hero", guid: "spawned", variables: { $health: 20 } });
+      world.spawnActorNow(spawned); world.findActor("before")!.setVariable("$target", spawned);
       const boundary = await runtime.quiesceSimulation({ sessionGeneration: 6, requestId: 1 });
       expect(boundary.success).toBe(true);
       captured = await runtime.captureSimulationState({ sessionGeneration: 6, requestId: 2, renderRevision: boundary.commandRevision });
@@ -89,7 +103,7 @@ describe("Simulation final capture boundary", () => {
       if (!captured.ok) throw new Error(captured.reason);
       expect(captured.scene.actors).toHaveLength(2);
       expect(baseline.actors).toHaveLength(1);
-      expect(captured.scene.actors.find(actor => actor.id === "before")!.properties?.target).toMatchObject({ $sceneValue: "reference" });
+      expect(captured.scene.actors.find(actor => actor.id === "before")!.properties?.$target).toMatchObject({ $sceneValue: "reference" });
       runtime.resume("loading"); runtime.frame(200); runtime.tick();
       expect(world.clock.tickIndex).toBe(boundary.tickIndex);
     } finally { runtime.stop(); }
@@ -98,7 +112,7 @@ describe("Simulation final capture boundary", () => {
     try {
       loaded.realizePlayWorld();
       const before = loaded.getWorld().findActor("before")!;
-      expect(before.getVariable("target")).toBe(loaded.getWorld().getActors().find(actor => actor.guid !== "before"));
+      expect(before.getVariable("$target")).toBe(loaded.getWorld().getActors().find(actor => actor.guid !== "before"));
     } finally { loaded.stop(); }
   });
 

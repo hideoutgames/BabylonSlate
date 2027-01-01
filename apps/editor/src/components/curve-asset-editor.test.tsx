@@ -4,6 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { KeybindProvider } from "../context/keybind-context";
 import { dispatchPointerEvent, stubPointerCapture } from "@haptic/editor-kit/test-support/pointer-events";
 import { CurveAssetDetailsPanel, CurveAssetEditorPanel } from "./curve-asset-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({
   applyAssetDocumentChange: vi.fn(async () => true),
@@ -78,3 +79,9 @@ describe("Curve Editor window", () => {
     expect(within(screen.getByTestId("curve-asset-editor-fit")).getByText("F")).toBeTruthy();
   });
 });
+
+it("takes no edit of a read-only Curve", async () => {
+  render(<ReadOnlyEditor><CurveAssetEditorPanel {...panel} /><CurveAssetDetailsPanel {...panel} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+}, 15_000);

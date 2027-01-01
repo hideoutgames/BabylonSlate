@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ANIM_CONTROL_LOOK_AT_TYPE,
+  ANIM_CONTROL_SPRING_BONES_TYPE,
   ANIM_POSE_OUTPUT_NODE_ID,
   ANIM_POSE_SEQUENCE_PLAYER_TYPE,
   createDefaultAnimGraph,
@@ -83,6 +84,66 @@ describe("AnimGraphRuntime", () => {
     expect(state?.type === "animState" ? state.layers?.[0]?.rootMotionBone : undefined).toBe("hips");
   });
 
+  it("gives the Spring Bones of every actor the game's time, by which their wind gusts, whenever the graph began", () => {
+    const document = createDefaultAnimGraph();
+    const graph = document.stateMachine.states[0]!.stateGraph, output = graph.edges.find((edge) => edge.target === ANIM_POSE_OUTPUT_NODE_ID)!;
+    graph.nodes.push({ id: "tail", type: ANIM_CONTROL_SPRING_BONES_TYPE, position: { x: 0, y: 0 }, data: { bone: "Tail1", windStrength: 100 } });
+    graph.edges.push({ ...output, id: "tail-in", target: "tail", targetHandle: "sourcePose" });
+    Object.assign(output, { source: "tail" });
+    const { actors, emitted, runtime } = setup(document, 2);
+    actors[1]!.components[0]!.setVariable("tickMode", "never");
+    for (let i = 0; i < 3; i++) runtime.tick(0.5);
+    actors[1]!.components[0]!.setVariable("tickMode", "always");
+    emitted.length = 0;
+    runtime.tick(0.5);
+    const times = emitted.flatMap((command) => command.type === "animState" ? command.boneModifiers ?? [] : [])
+      .map((change) => change.kind === "springBones" ? change.timeSeconds : null);
+    expect(times).toEqual([2, 2]);
+  });
+
+  it("shows the last of an actor's graphs that plays, whatever state the others enter, and moves the actor by that one alone", () => {
+    const walk = createDefaultAnimGraph(), wave = createDefaultAnimGraph();
+    const idle = walk.stateMachine.states[0]!.id;
+    setStateClip(walk, idle, { assetGuid: "walk", clipName: "walk", durationMs: 1000 });
+    addClipState(walk, "hop", "Hop", { assetGuid: "hop", clipName: "hop", durationMs: 1000 });
+    walk.stateMachine.states[1]!.events = { enter: "Hop Started" };
+    const player = walk.stateMachine.states[1]!.stateGraph.nodes.find((node) => node.id === "player")!;
+    player.data = { ...player.data, rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 1000, x: [0, 0], z: [0, 1], yaw: [0, 0] } } };
+    setStateClip(wave, wave.stateMachine.states[0]!.id, { assetGuid: "wave", clipName: "wave", durationMs: 1000 });
+    const { actors, applyRootMotion, emitted, invokeAnimEvent, runtime } = setup(walk);
+    runtime.register("wave", wave);
+    const [first] = actors[0]!.components, last = new ActorComponent({ classId: "AnimationGraphComponent", variables: { graphGuid: "wave" } });
+    actors[0]!.attachComponent(last);
+    /** The clips render shows after a tick: its last full state, whose clocks the later ticks move on. */
+    let shown: Array<string | undefined> = [], sent = 0;
+    const tick = () => {
+      runtime.tick(0.1);
+      sent = 0;
+      for (const command of emitted.splice(0)) {
+        if (command.type === "animState") { shown = (command.layers ?? []).map((layer) => layer.clipAssetGuid); sent++; }
+        else if (command.type === "animClocks") sent++;
+      }
+      return shown;
+    };
+    expect(tick()).toEqual(["wave"]);
+    expect(tick()).toEqual(["wave"]);
+    runtime.jumpToState(first!, "hop");
+    expect(tick()).toEqual(["wave"]);
+    expect(tick()).toEqual(["wave"]);
+    expect(sent).toBe(1);
+    expect(applyRootMotion).not.toHaveBeenCalled();
+    // Unseen, it still fires its events.
+    expect(invokeAnimEvent.mock.calls.filter(([classId, event]) => classId === "AnimGraph:graph" && event === "onAnimNotify").map((call) => call[5]))
+      .toEqual([{ name: "Hop Started", phase: "event", animation: "" }]);
+    // Stopped, it leaves the actor to the graph before it, in the state that one is in by now.
+    last.setVariable("tickMode", "never");
+    expect(tick()).toEqual(["hop"]);
+    expect(tick()).toEqual(["hop"]);
+    expect(applyRootMotion).toHaveBeenCalledTimes(2);
+    last.setVariable("tickMode", "always");
+    expect(tick()).toEqual(["wave"]);
+  });
+
   it("empties no Map of the graphs it runs at each tick", () => {
     const { runtime, emitted } = setup(createDefaultAnimGraph(), 3);
     runtime.tick(0.1);
@@ -145,6 +206,17 @@ describe("AnimGraphRuntime", () => {
     component.setVariable("tickMode", "always");
     runtime.tick(0.1);
     expect(emitted[1]).not.toHaveProperty("whenVisible");
+  });
+
+  it("keeps a graph variable named tickMode apart from the component's Tick Mode", () => {
+    const document = createDefaultAnimGraph();
+    document.variables = [{ id: "v", name: "tickMode", typeId: "string", defaultValue: "never" }];
+    const { actors, emitted, runtime } = setup(document);
+    const component = actors[0]!.components[0]!;
+    component.setVariable("tickMode", "always");
+    runtime.tick(0.1);
+    expect(emitted).toHaveLength(1);
+    expect([runtime.readVariable(component, "tickMode"), component.getVariable("tickMode")]).toEqual(["never", "always"]);
   });
 
   it("stops on a state when the graph starts in it, jumps to it or enters it, and on a transition it takes", () => {
@@ -266,7 +338,7 @@ describe("AnimGraphRuntime", () => {
     ];
     const { actors, runtime } = setup(document);
     const component = actors[0]!.components[0]!;
-    component.setVariable("Armed", true);
+    component.setVariable("$Armed", true);
     expect([runtime.readVariable(component, "Speed"), runtime.readVariable(component, "Armed"), runtime.readVariable(component, "Other")])
       .toEqual([3, true, undefined]);
   });
@@ -282,10 +354,10 @@ describe("AnimGraphRuntime", () => {
     runtime.tick(0.1);
 
     const [first, second] = actors.map((actor) => actor.components[0]!);
-    expect(first!.getVariable("Tags")).toEqual(tags);
-    expect(first!.getVariable("Tags")).not.toBe(tags);
-    expect(second!.getVariable("Tags")).not.toBe(first!.getVariable("Tags"));
-    expect(first!.getVariable("Custom")).toEqual({});
+    expect(first!.getVariable("$Tags")).toEqual(tags);
+    expect(first!.getVariable("$Tags")).not.toBe(tags);
+    expect(second!.getVariable("$Tags")).not.toBe(first!.getVariable("$Tags"));
+    expect(first!.getVariable("$Custom")).toEqual({});
   });
 
   it("hands the sprite collider the frame a 2D graph shows, mirrored by Flip Frame", () => {
@@ -328,6 +400,25 @@ describe("AnimGraphRuntime slots", () => {
     else wait.then(record);
   };
   const request = { animation: "swing", slot: "", blendInSeconds: 0, blendOutSeconds: 0.1, playRate: 1, loopCount: 1, startSeconds: 0 };
+
+  it("forgets a play that ended long ago in a pause too, but not while the pause holds its actor", () => {
+    for (const held of [false, true]) {
+      const { actors, runtime } = setup(slottedGraph());
+      runtime.replaceAnimClipCatalog(catalog);
+      const control = runtime.control(actors[0]!.components[0]!)!;
+      const play = () => {
+        const handle = control.playSlotAnimation(request);
+        for (let tick = 0; tick < 5; tick++) runtime.tick(0.1);
+        return handle;
+      };
+      const handles = [play(), play()];
+      const pause = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(0.01, () => !held); };
+      pause(300);
+      expect(runtime.waitSlot(handles[0]!, "completed")).toBe(true);
+      pause(301);
+      expect(runtime.waitSlot(handles[1]!, "completed")).toBe(held);
+    }
+  });
 
   it("plays a slot Animation through the Slot node, and resolves its blend out, then its completion", () => {
     const { actors, emitted, runtime } = setup(slottedGraph());

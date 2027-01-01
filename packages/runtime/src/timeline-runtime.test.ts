@@ -174,6 +174,48 @@ describe("TimelineRuntime", () => {
     expect(light.getVariable("color")).toEqual([1, 1, 1]);
   });
 
+  it.each(["Stop", "Set Position"] as const)("restores what the game set while the clip lay still after %s, and what was there before the clip for the rest", (still) => {
+    const { runtime, owner, clip, door, light } = setup({ whenFinished: "restore" });
+    door.transform.position = { x: 9, y: 0, z: 0 };
+    if (still === "Stop") {
+      runtime.play(clip);
+      runtime.advance(1.5, [owner], () => true);
+      runtime.stop(clip);
+    } else runtime.setPosition(clip, 1.5);
+    // Another place for the door; nothing touches its light or its Glow.
+    door.transform.position = { x: 0, y: 7, z: 0 };
+    runtime.play(clip);
+    // What the game sets while the clip plays or is paused is not what was there before it.
+    runtime.advance(0.25, [owner], () => true);
+    runtime.pause(clip);
+    door.transform.position = { x: 100, y: 0, z: 0 };
+    runtime.play(clip);
+    runtime.advance(2, [owner], () => true);
+    expect(clip.playback.playing).toBe(false);
+    expect(door.transform.position).toMatchObject({ x: 0, y: 7, z: 0 });
+    expect(door.getVariable("Glow")).toBe(1);
+    expect(door.getVariable("visible")).toBe(true);
+    expect(light.getVariable("color")).toEqual([1, 1, 1]);
+  });
+
+  it.each(["never played", "ended and restored"] as const)("restores what was there before a Stop of a clip that %s", (before) => {
+    const { runtime, owner, clip, door, light } = setup({ whenFinished: "restore" });
+    door.transform.position = { x: 9, y: 0, z: 0 };
+    if (before === "ended and restored") {
+      runtime.play(clip);
+      runtime.advance(2, [owner], () => true);
+      expect(door.transform.position.x).toBe(9);
+    }
+    // It shows the clip's start, which is not what was there before the clip.
+    runtime.stop(clip);
+    expect(door.transform.position.x).toBe(0);
+    runtime.play(clip);
+    runtime.advance(2, [owner], () => true);
+    expect(door.transform.position.x).toBe(9);
+    expect(door.getVariable("Glow")).toBe(1);
+    expect(light.getVariable("color")).toEqual([1, 1, 1]);
+  });
+
   it("stops at the start once a reverse play has ended or is paused, and holds an Auto Play clip paused before its first step", () => {
     const { runtime, owner, clip, door } = setup();
     runtime.setPosition(clip, 1);
@@ -229,7 +271,7 @@ describe("TimelineRuntime", () => {
     expect(door.transform.position.x).toBe(0);
     runtime.setPlayRate(clip, 2);
     runtime.setPlayRate(clip, -3);
-    expect(timelineClipState(clip, "playRate")).toBe(0);
+    expect(timelineClipState(clip, "playRate")).toBe(-3);
     timelineClipControl(runtime, clip, "setPlayRate", { playRate: 2 });
     runtime.play(clip);
     runtime.advance(0.25, [owner], () => true);
@@ -241,16 +283,87 @@ describe("TimelineRuntime", () => {
     expect(runtime.clip(owner, "intro")).toBeNull();
   });
 
+  it("plays backwards at a Play Rate below 0, from the end a Once clip starts at, and a Reverse node turns that around", () => {
+    const { runtime, owner, clip, door, fired } = setup({ playRate: -1, autoPlay: true, eventTracks: [["Early", 0.5], ["Late", 1.5]].map(([name, time]) => ({ id: String(name), name: String(name), inputs: [], keys: [{ id: `${name}-key`, time: Number(time), values: {} }] })) });
+    const step = (dt: number) => { runtime.advance(dt, [owner], () => true); return door.transform.position.x; };
+    const beats = () => fired.splice(0).map(([name]) => name);
+    // Auto Play: from the end to the start, its events in reverse order.
+    expect([step(0.5), step(1), step(1), clip.playback.playing]).toEqual([3, 1, 0, false]);
+    expect(beats()).toEqual(["Late", "Early", "On_Finished"]);
+    // Reverse plays such a clip forwards, and a rate that changes meanwhile turns it around where it is.
+    runtime.play(clip, true);
+    expect([step(0.75), timelineClipState(clip, "reversed")]).toEqual([1.5, true]);
+    runtime.setPlayRate(clip, 1);
+    expect(step(0.5)).toBe(0.5);
+    expect(beats()).toEqual(["Early", "Early"]);
+    // Stop goes to the end it came from: that of a clip that plays backwards.
+    runtime.stop(clip);
+    expect(clip.playback.time).toBe(2);
+    runtime.setPlayRate(clip, -1);
+    runtime.playFromStart(clip);
+    expect([clip.playback.time, step(0.5)]).toEqual([2, 3]);
+  });
+
+  it.each(["loop", "pingPong"] as const)("starts a %s clip that plays backwards at its end, by Auto Play, Play, Reverse and Play From Start, and after a Stop", (loopMode) => {
+    const keys = { eventTracks: [["Start", 0], ["Early", 0.5], ["End", 2]].map(([name, time]) => ({ id: String(name), name: String(name), inputs: [], keys: [{ id: `${name}-key`, time: Number(time), values: {} }] })) };
+    const auto = setup({ playRate: -1, autoPlay: true, loopMode, ...keys });
+    const begin = ({ runtime, owner, clip, fired }: typeof auto) => {
+      fired.length = 0;
+      runtime.advance(0.25, [owner], () => true);
+      const first = [clip.playback.time, ...fired.map(([name]) => name)];
+      runtime.advance(1.5, [owner], () => true);
+      return [...first, clip.playback.time, ...fired.slice(first.length - 1).map(([name]) => name)];
+    };
+    const backwards = [1.75, "End", 0.25, "Early"];
+    expect(begin(auto)).toEqual(backwards);
+    // Paused, it goes on from where it is. Stopped, it starts over, also when it was paused or plays the other way now.
+    auto.runtime.pause(auto.clip);
+    auto.runtime.play(auto.clip);
+    expect(auto.clip.playback.time).toBe(0.25);
+    auto.runtime.pause(auto.clip);
+    auto.runtime.stop(auto.clip);
+    auto.runtime.play(auto.clip);
+    expect(begin(auto)).toEqual(backwards);
+    auto.runtime.playFromStart(auto.clip);
+    expect(begin(auto)).toEqual(backwards);
+    auto.runtime.stop(auto.clip);
+    auto.runtime.setPlayRate(auto.clip, 1);
+    auto.runtime.play(auto.clip);
+    expect(begin(auto)).toEqual([0.25, "Start", 1.75, "Early"]);
+    const reversed = setup({ loopMode, ...keys });
+    reversed.runtime.play(reversed.clip, true);
+    expect(begin(reversed)).toEqual(backwards);
+    // Where Set Position put it is where it starts.
+    const placed = setup({ playRate: -1, loopMode, ...keys });
+    placed.runtime.setPosition(placed.clip, 1);
+    placed.runtime.play(placed.clip);
+    expect(placed.clip.playback.time).toBe(1);
+  });
+
+  it("plays in reverse from the clip's end with Reverse From End, wherever the clip is and while it plays", () => {
+    const { runtime, owner, clip, door } = setup();
+    timelineClipControl(runtime, clip, "play", {});
+    runtime.advance(0.5, [owner], () => true);
+    timelineClipControl(runtime, clip, "reverseFromEnd", {});
+    expect([clip.playback.time, door.transform.position.x]).toEqual([2, 4]);
+    runtime.advance(0.5, [owner], () => true);
+    expect([clip.playback.time, door.transform.position.x, timelineClipState(clip, "reversed")]).toEqual([1.5, 3, true]);
+    runtime.advance(5, [owner], () => true);
+    expect(clip.playback).toMatchObject({ time: 0, playing: false });
+  });
+
   it("drops an ended owner's clips without stepping any while the game is paused", () => {
     const { runtime, owner, clip, release } = setup();
     runtime.play(clip);
     runtime.advance(0.5, [owner], () => true);
-    // A paused tick only prunes: a live owner's clip holds where it is.
-    runtime.pruneEnded();
+    // A live owner's clip that the pause stops holds where it is, and one that ticks on pause moves on.
+    runtime.advance(0.5, [owner], () => true, () => false);
     expect(clip.playback.time).toBe(0.5);
     expect(clip.destroyed).toBe(false);
+    runtime.advance(0.25, [owner], () => true, (candidate) => candidate === owner);
+    expect(clip.playback.time).toBe(0.75);
     owner.destroyed = true;
-    runtime.pruneEnded();
+    runtime.advance(0.5, [], () => true, () => false);
     expect(clip.destroyed).toBe(true);
     expect(release).toHaveBeenCalledWith(clip);
     expect(runtime.clip(owner, "intro")).toBeNull();

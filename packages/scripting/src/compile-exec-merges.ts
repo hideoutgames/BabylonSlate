@@ -17,19 +17,42 @@ function controlPins(flow: StructuredFlowMeta | undefined): readonly string[] {
 
 /**
  * The wires `input`'s node can hand its chain on to, one per run: the last of each exec output. What runs before more
- * code of the chain (a loop body, every output of a Sequence but the last) ends there instead. One too many here only
- * costs a merge that nothing uses.
+ * code of the chain (a loop body, every output of a Sequence but the last, an output that waits beside another) ends
+ * there instead.
  */
 function continuations(s: CodegenState, input: ExecInput): ExecTarget[] {
   const node = s.index.node(input.nodeId);
   if (!node) return [];
   if (s.shouldStrip(node)) return stripExecSuccessors(s.index, node).slice(-1);
   if (node.typeId === "flow.sequence") return execSuccessorEdges(s.index, node.id).slice(-1);
-  const flow = s.options.registry.get(node.typeId)?.structuredFlow;
+  const def = s.options.registry.get(node.typeId), flow = def?.structuredFlow;
   if (flow && "completedPin" in flow) return execSuccessorEdges(s.index, node.id, flow.completedPin).slice(-1);
   if (controlPins(flow).some((pin) => entryPinMatches(node, pin, input.pinId))) return [];
-  return node.pins.flatMap((pin) => pin.kind === "exec" && pin.direction === "out"
-    ? execSuccessorEdges(s.index, node.id, pin.id).slice(-1) : []);
+  const outputs = node.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out" && execSuccessorEdges(s.index, node.id, pin.id).length > 0);
+  // Completed of a Tween runs as a chain of its own when Out is connected too.
+  return outputs.filter((pin) => outputs.length === 1 || pin.id !== def?.latentOutput).flatMap((pin) => execSuccessorEdges(s.index, node.id, pin.id).slice(-1));
+}
+
+/** Whether the chain that `edge` starts waits before it ends or leads back to a node already on its way (`visited`). */
+export function waitsAlong(s: CodegenState, edge: ExecTarget, visited: ExecPath): boolean {
+  if (s.waits.size === 0) return false;
+  const seen = new Set<string>();
+  const edges = [edge];
+  for (let next = edges.pop(); next; next = edges.pop()) {
+    const node = s.index.node(next.targetNodeId);
+    if (!node) continue;
+    const { key } = execInput(node, next.targetPinId);
+    if (visited.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    if (s.shouldStrip(node)) {
+      edges.push(...stripExecSuccessors(s.index, node));
+      continue;
+    }
+    if (s.waits.has(node.id)) return true;
+    const flow = s.options.registry.get(node.typeId)?.structuredFlow;
+    if (!controlPins(flow).some((pin) => entryPinMatches(node, pin, next.targetPinId))) edges.push(...execSuccessorEdges(s.index, node.id));
+  }
+  return false;
 }
 
 /**

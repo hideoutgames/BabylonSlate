@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { TypeMembersPanel } from "./type-members-panel";
 import { TypeDetailsPanel } from "./type-details-panel";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
+import { tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -103,6 +105,35 @@ afterEach(() => {
 });
 
 describe("type asset member table", () => {
+  it.each(["enum", "structure"] as const)("takes no edit of a read-only %s, whose members can still be selected", async (kind) => {
+    harness.kind = kind;
+    harness.content = {
+      kind, guid: "e1", name: "Colors",
+      members: [{ id: "a", name: "None", value: 0 }, { id: "b", name: "Red", value: 1 }],
+      fields: [{ id: "a", name: "Health", typeId: "float" }, { id: "b", name: "Armor", typeId: "int" }],
+    };
+    const windows = (readOnly: boolean) => (
+      <KeybindProvider>
+        <EditorReadOnlyContext.Provider value={readOnly}>
+          <TypeAssetEditingProvider>
+            <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+            <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+          </TypeAssetEditingProvider>
+        </EditorReadOnlyContext.Provider>
+      </KeybindProvider>
+    );
+    const { unmount } = render(windows(true));
+    await tryEveryCommand();
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
+    expect(screen.getAllByRole("treeitem").some((row) => row.getAttribute("aria-selected") === "true")).toBe(true);
+    unmount();
+    // The same presses edit it once it can be edited.
+    render(windows(false));
+    await tryEveryCommand();
+    expect(applyAssetDocumentChange).toHaveBeenCalled();
+  }, 15_000);
+
   it("adds an enum member in the table", () => {
     render(
       <TypeAssetEditingProvider>
@@ -284,6 +315,47 @@ describe("type asset member table", () => {
     expect(again[kind === "enum" ? "members" : "fields"]!.map((row) => row.name)).toEqual(["Red", "Red_1", "Red_2", "Blue"]);
   });
 
+  it.each(["enum", "structure"] as const)("removes the selected %s row with Delete as its trash button does, but never while a field has the focus", (kind) => {
+    harness.kind = kind;
+    harness.content = kind === "enum"
+      ? { kind, guid: "e1", name: "Colors", members: [{ id: "red", name: "Red", value: 0 }, { id: "blue", name: "Blue", value: 4 }] }
+      : { kind, guid: "s1", name: "Stats", fields: [{ id: "red", name: "Red", typeId: "float" }, { id: "blue", name: "Blue", typeId: "float" }] };
+    const panels = () => (
+      <KeybindProvider>
+        <TypeAssetEditingProvider>
+          <TypeMembersPanel {...({} as IDockviewPanelProps)} />
+          <TypeDetailsPanel {...({} as IDockviewPanelProps)} />
+        </TypeAssetEditingProvider>
+      </KeybindProvider>
+    );
+    const { rerender } = render(panels());
+    const tree = screen.getByRole("tree");
+    const press = (target: HTMLElement) => {
+      act(() => target.focus());
+      fireEvent.keyDown(target, { key: "Delete", code: "Delete" });
+    };
+    // Nothing chosen, then a field of the row, its name being typed and a field of the Inspector.
+    press(tree);
+    selectRow("member:0");
+    if (kind === "enum") press(screen.getByRole("textbox", { name: "Red value" }));
+    press(screen.getByTestId("property-name"));
+    act(() => tree.focus());
+    fireEvent.keyDown(tree, { key: "F2", code: "F2" });
+    press(screen.getByTestId("tree-rename-member:0"));
+    fireEvent.keyDown(screen.getByTestId("tree-rename-member:0"), { key: "Escape", code: "Escape" });
+    expect(applyAssetDocumentChange).not.toHaveBeenCalled();
+    press(tree);
+    expect(applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+    const [, saved] = applyAssetDocumentChange.mock.calls.at(-1) as unknown as [string, Record<string, Array<{ name: string }>>];
+    const list = kind === "enum" ? "members" : "fields";
+    expect(saved[list]!.map((row) => row.name)).toEqual(["Blue"]);
+    // The selection went with the row: another press takes nothing.
+    harness.content = saved;
+    rerender(panels());
+    press(screen.getByRole("tree"));
+    expect(applyAssetDocumentChange).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a PinTypePicker for the selected structure field", () => {
     harness.kind = "structure";
     harness.content = {
@@ -449,12 +521,19 @@ describe("type asset member table", () => {
       rewrite: { typeDocumentId: "enum:assets/Colors.hasset", typeGuid: "s1", memberName: "Health",
         change: { kind: "removeStructField", fieldId: "health" } },
     },
-  ])("asks before removing a $kind member a graph uses, then deletes it with what uses it as one operation", ({ kind, content, user, remove, title, rewrite }) => {
+  ])("asks before removing a $kind member a graph uses, then deletes it with what uses it as one operation", async ({ kind, content, user, remove, title, rewrite }) => {
     harness.kind = kind;
     harness.content = content;
     harness.user = user;
-    render(<TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider>);
+    render(<KeybindProvider><TypeAssetEditingProvider><TypeMembersPanel {...({} as IDockviewPanelProps)} /></TypeAssetEditingProvider></KeybindProvider>);
     selectRow("member:0");
+    // The key asks what the trash button asks.
+    const tree = screen.getByRole("tree");
+    act(() => tree.focus());
+    fireEvent.keyDown(tree, { key: "Delete", code: "Delete" });
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("delete-references-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("delete-references-dialog")).toBeNull());
     fireEvent.click(screen.getByTestId(remove));
     expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Hero1");

@@ -403,8 +403,10 @@ const INVENTORY: Record<string, Row[]> = {
     method("ThinDepthPeelingRenderer", "_disposeTextures"),
   ],
   "instance-pool.ts": [
-    field("SubMesh", "_drawWrappers", "array"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
+    field("SubMesh", "_drawWrappers", "array"), method("SubMesh", "_getDrawWrapper"), method("DrawWrapper", "setEffect"), field("DrawWrapper", "defines", "null"),
+    referenced("Effect", "_refCount"), field("Node", "_internalMetadata"), field("InstancedMesh", "_sourceMesh", "object"),
     method("InstancedMesh", "_syncSubMeshes"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"), field("AbstractMeshDataInfo", "_currentLOD", "map"),
+    field("AbstractMesh", "_masterMesh", "null"),
   ],
   "instance-uploads.ts": [
     field("AbstractMesh", "_masterMesh", "null"),
@@ -535,6 +537,10 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("ThinParticleSystem", "_customWrappers"), method("GPUParticleSystem", "_recreateUpdateEffect"),
     patched("NodeMaterial", "_createEffectForParticles", "the particle Effect is created in the material's shader language",
       ["particleSystem, this.shaderLanguage"]),
+  ],
+  "draw-batch-world-block.ts": [
+    referenced("NodeMaterial", "_buildId"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
+    field("SubMesh", "_drawWrappers", "array"),
   ],
   "overlay-draw-batcher.ts": [
     field("Scene", "_blockEntityCollection", "boolean"), method("Mesh", "_getInstancesRenderList"), field("SubMesh", "_id", "number"),

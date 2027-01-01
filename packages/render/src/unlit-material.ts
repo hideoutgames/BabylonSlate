@@ -46,16 +46,17 @@ import {
 } from "./unlit-material-blocks";
 import { Light2DBlock, UnlitLinearColorBlock } from "./unlit-lighting-blocks";
 import { registerAlphaToCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
-import { drawBatchWorld } from "./draw-batch-world-block";
+import { DrawBatchClipBlock, drawBatchWorld, markMixesBatchTextures } from "./draw-batch-world-block";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 import { ViewVectorBlock } from "./view-vector-block";
+import { ObjectTable } from "./object-table";
 
 export type { UnlitBinding } from "./unlit-material-blocks";
 
 /**
  * The render state an unlit Material instance carries (Babylon keeps it on the Material): every mesh drawing with the
- * same key shares one instance, and every instance with the same texturing (`textured`, `msdf`) shares one program.
+ * same key shares one instance, and every instance with the same texturing (`textured`, `msdf`, `premultiplied`) shares one program.
  */
 export type UnlitMaterialKey = {
   /** Samples the mesh's bound texture. */
@@ -65,11 +66,13 @@ export type UnlitMaterialKey = {
    * fill in the binding's colour and its outline in `UnlitBinding.msdf`'s. Requires `textured`.
    */
   msdf?: boolean;
+  /** The bound texture holds its colour times its alpha: the surface draws the colour itself. Requires `textured`. */
+  premultiplied?: boolean;
   backFaceCulling: boolean;
   /** The scene's fog applies (editor helpers draw without it). */
   fog: boolean;
-  /** Who draws it: world content, an editor helper, or a preview; instances of different roles never share state. */
-  role: "world" | "helper" | "preview";
+  /** Who draws it: world content, an editor helper, a preview or a Post-Processing Panel's result; instances of different roles never share state. */
+  role: "world" | "helper" | "preview" | "panel";
   /** The Scene's image processing (the default), or a tilemap atlas's exact display colours (`atlasImageProcessing`). */
   imageProcessing?: "scene" | "atlas";
   /** Draws its triangles' edges (a debug overlay's). */
@@ -125,17 +128,22 @@ function matrixInput(name: string, value: NodeMaterialSystemValues, blocks: Node
 }
 
 /** What a surface samples (nothing, the bound texture, or the bound texture as an MSDF atlas) and how it is lit. */
-type SurfaceKind = { textured: boolean; msdf: boolean; lighting: "2d" | "3d" | null };
+type SurfaceKind = { textured: boolean; msdf: boolean; premultiplied: boolean; lighting: "2d" | "3d" | null };
 
 function surfaceKind(key: UnlitMaterialKey): SurfaceKind {
-  return { textured: key.textured, msdf: key.textured && key.msdf === true, lighting: key.lighting ?? null };
+  return { textured: key.textured, msdf: key.textured && key.msdf === true, premultiplied: key.textured && key.premultiplied === true, lighting: key.lighting ?? null };
+}
+
+/** Whether a batch samples its members' own textures: an MSDF glyph's coverage reads the size of its one atlas, and 3D lighting needs the samplers. */
+function mixesTextures({ textured, msdf, lighting }: Omit<SurfaceKind, "premultiplied">): boolean {
+  return textured && !msdf && lighting !== "3d";
 }
 
 /**
  * The surface's colour graph: position, UV and colour; lattice-deformable through a constant normal, or, lit in 3D,
  * through the mesh's own.
  */
-function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: SurfaceKind, blocks: NodeMaterialBlock[]): void {
+function buildSurface(material: NodeMaterial, { textured, msdf, premultiplied, lighting }: SurfaceKind, blocks: NodeMaterialBlock[]): void {
   const scene = material.getScene();
   const position = new InputBlock(`${NAME}_position`, undefined, Types.Vector3);
   position.setAsAttribute("position");
@@ -182,6 +190,8 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   surface.coverage = true;
   surface.textured = textured;
   surface.msdf = msdf;
+  surface.premultiplied = premultiplied;
+  surface.mixes = mixesTextures({ textured, msdf, lighting });
   if (textured) {
     const uv = new InputBlock(`${NAME}_uv`, undefined, Types.Vector2);
     uv.setAsAttribute("uv");
@@ -226,9 +236,11 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   const camera = new InputBlock(`${NAME}_camera`);
   camera.setAsSystemValue(NodeMaterialSystemValues.CameraParameters);
   camera.output.connectTo(output.geometryCamera);
-  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera);
+  const batchClip = new DrawBatchClipBlock(`${NAME}_batchClip`);
+  blocks.push(surface, fog, merge, imageProcessing, finish, output, viewPosition, camera, batchClip);
   material.addOutputNode(vertexOutput);
   material.addOutputNode(output);
+  material.addOutputNode(batchClip);
 }
 
 /**
@@ -413,7 +425,7 @@ function createVariant(owner: NodeMaterial, surface: SurfaceKind, kind: Authored
 }
 
 function instanceId(key: UnlitMaterialKey): string {
-  return JSON.stringify([key.textured, key.msdf === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
+  return JSON.stringify([key.textured, key.msdf === true, key.premultiplied === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
 }
 
 function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): UnlitInstance {
@@ -434,7 +446,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   material.needAlphaBlending = () => false;
   material.needAlphaTesting = () => false;
   // A Scene Layer's 2D visual blends whatever it draws, so it sorts with every other in its paint order (`overlay-paint-order.ts`).
-  material.needAlphaBlendingForMesh = (mesh) => unlitNeedsBlending(mesh) || drawsInOverlayPaintOrder(mesh);
+  material.needAlphaBlendingForMesh = (mesh) => drawsInOverlayPaintOrder(mesh) || unlitNeedsBlending(mesh);
   material.needAlphaTestingForMesh = (mesh) => {
     const binding = unlitBinding(mesh);
     return binding.cutoff > 0 && !binding.blend && !drawsInOverlayPaintOrder(mesh);
@@ -462,7 +474,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   rebindPerMesh(material, blocks);
   // CEL and Screen-Space Shadows are the light block's scene-level defines, set from the Scene's settings.
   if (kind.lighting === "3d") followLightingDefines(material);
-  shareCompiledProgram(material, JSON.stringify([NAME, "surface", kind.textured, kind.msdf, kind.lighting, material.shaderLanguage]));
+  shareCompiledProgram(material, JSON.stringify([NAME, "surface", kind.textured, kind.msdf, kind.premultiplied, kind.lighting, material.shaderLanguage]));
   // Opaque unlit meshes keep the cached stock shadow path. Registered with the build's final id (the build finishes
   // once its blocks' shader code has loaded), after the bind observers it snapshots.
   material.onBuildObservable.addOnce(() => registerCacheableShadowMaterial(material));
@@ -498,6 +510,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   });
   instanceOf.set(material, instance);
   markPerMeshBindingMaterial(material);
+  if (mixesTextures(kind)) markMixesBatchTextures(material);
   return instance;
 }
 
@@ -526,12 +539,26 @@ export function isUnlitMaterial(material: Material | null | undefined): material
   return !!material && instanceOf.has(material);
 }
 
+/** Whether `material` is an unlit Material instance that draws MSDF glyphs (`UnlitMaterialKey.msdf`). */
+export function isMsdfUnlitMaterial(material: Material): boolean {
+  const key = instanceOf.get(material)?.key;
+  return key !== undefined && surfaceKind(key).msdf;
+}
+
+/**
+ * Whether `material` blends every mesh it draws in its Scene's 2D paint order (`drawsInOverlayPaintOrder`), whatever the
+ * mesh's or its own state: its answer for such a mesh need not be asked again.
+ */
+export function blendsWholePaintOrder(material: Material): boolean {
+  return isUnlitMaterial(material);
+}
+
 /**
  * The instance whose `meshes` lists each mesh `setUnlitMaterial` bound, kept apart from the mesh's Material: a mesh
  * given another Material since (a 2D Material's fallback until its own Material loads) still leaves the list when it
  * is disposed, instead of keeping the disposed mesh, and everything it holds, for the rest of the session.
  */
-const memberOf = new WeakMap<AbstractMesh, UnlitInstance>();
+const memberOf = new ObjectTable<AbstractMesh, UnlitInstance>();
 
 /**
  * Draws `mesh` with the unlit Material for `key`, bound to `binding`: what it samples and its colour, alpha and cutoff.

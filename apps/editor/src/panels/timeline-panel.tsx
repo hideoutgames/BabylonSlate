@@ -8,6 +8,7 @@ import {
   type SerializedTimelineClip,
   type TimelineFrameRate,
   type TimelineKey,
+  previewTimelineTime,
 } from "@haptic/core";
 import {
   ChecklistDialog,
@@ -39,8 +40,9 @@ import {
   type NestedMenuItem,
   TablerClickIcon,
   TablerMovieIcon,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@haptic/ui/components/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -78,6 +80,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { IconActionButton } from "../components/icon-action-button";
+import { EditButton } from "../components/edit-button";
 import { useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useDeleteWithReferenceCheck } from "../components/use-delete-with-reference-check";
@@ -184,6 +187,9 @@ export function TimelinePanel(_props: IDockviewPanelProps) {
   return <ClipTimeline key={clip.id} scene={scene} clip={clip} commitClip={commitClip} tools={tools} proxies={proxies} shown={shown} />;
 }
 
+/** The menu items that change no clip. */
+const READ_ONLY_MENU_ITEMS = ["reveal", "select-key", "select-keys", "go-to-key", "copy-keys", "copy-track"];
+
 function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }: {
   scene: SerializedScene;
   clip: SerializedTimelineClip;
@@ -194,6 +200,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   /** The document is in front and no game covers the editor: playback runs only then. */
   shown: boolean;
 }) {
+  const readOnly = useEditorReadOnly();
   const session = useEditorSessionState();
   const keybinds = useKeybindings();
   const touch = useTouchUi();
@@ -228,6 +235,11 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   clipRef.current = clip;
   const rowIdRef = useRef(rowId);
   rowIdRef.current = rowId;
+  /** A row that is chosen takes over from the keys selected before it: the Inspector and Delete then mean the row. */
+  const selectRow = useCallback((id: string | null) => {
+    setSelection((current) => (current.size ? new Set() : current));
+    setRowId(id);
+  }, [setSelection, setRowId]);
 
   const actorNames = useMemo(() => sceneActorDisplayNames(scene), [scene]);
   const actorName = useCallback((actor: SerializedActor) => actorNames.get(actor.id) ?? actor.name, [actorNames]);
@@ -267,25 +279,22 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     [assetName, rowStructure, time],
   );
 
-  // Playback previews the clip at its Play Rate; it stops at the end unless Loop is on. Behind
+  // Playback previews the clip at its Play Rate, backwards below 0; it stops at the end it reaches unless Loop is on. Behind
   // another document or a game it only waits, and goes on from the same time once shown.
   useEffect(() => {
     if (!playing || !shown) return;
     let frame = 0;
     let last = performance.now();
-    if (playhead.get() >= clipRef.current.length) playhead.set(0);
+    const { length, playRate } = clipRef.current;
+    if (playRate < 0 ? playhead.get() <= 0 : playhead.get() >= length) playhead.set(playRate < 0 ? length : 0);
     const step = (now: number) => {
-      const current = clipRef.current;
-      const next = playhead.get() + ((now - last) / 1000) * current.playRate;
+      const next = previewTimelineTime(playhead.get(), (now - last) / 1000, clipRef.current, looping);
       last = now;
-      if (next >= current.length) {
-        if (looping && current.length > 0) playhead.set(next % current.length);
-        else {
-          playhead.set(current.length);
-          setPlaying(false);
-          return;
-        }
-      } else playhead.set(next);
+      playhead.set(next.time);
+      if (next.ended) {
+        setPlaying(false);
+        return;
+      }
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -295,16 +304,20 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   const selectedTrackRefs = useCallback((): TrackKeyRef[] =>
     [...selection].map((id) => keyRefFromId(id)).map((ref) => ({ trackId: ref.rowId, keyId: ref.keyId })), [selection]);
 
+  /** Keys that are chosen take over from the row chosen before them: Delete and Set Key then mean the keys and their tracks. */
+  const chooseKeys = (next: ReadonlySet<string>) => {
+    setSelection(next);
+    if (next.size > 0) setRowId(null);
+  };
+  const chooseTrackKeys = (refs: readonly TrackKeyRef[]) => chooseKeys(new Set(refs.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
   const selectKeys = (refs: KeyRef[], mode: KeySelectMode) => {
     const expanded = trackKeyRefs(clip, refs).map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }));
-    setSelection((() => {
-      const next = new Set(mode === "replace" ? [] : selection);
-      for (const id of expanded) {
-        if (mode === "toggle" && selection.has(id)) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    })());
+    const next = new Set(mode === "replace" ? [] : selection);
+    for (const id of expanded) {
+      if (mode === "toggle" && selection.has(id)) next.delete(id);
+      else next.add(id);
+    }
+    chooseKeys(next);
   };
 
   const moveKeys = (delta: number, phase: "start" | "move" | "end" | "cancel") => {
@@ -422,7 +435,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     if (!copied) return;
     const { clip: next, pasted } = pasteTimelineSelectedKeys(clip, copied, time, newId);
     commitClip(next);
-    setSelection(new Set(pasted.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+    chooseTrackKeys(pasted);
   };
   const deleteKeys = (refs: readonly TrackKeyRef[] = selectedTrackRefs()) => {
     commitClip(deleteTimelineEventKeys(deleteTimelineKeys(clip, refs), refs));
@@ -439,7 +452,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     if (!copied) return;
     const { clip: next, pasted } = pasteTimelineSelectedKeys(clip, copied, time, newId);
     commitClip(next);
-    setSelection(new Set(pasted.map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+    chooseTrackKeys(pasted);
   };
 
   const commitRef = useRef(commitClip);
@@ -453,6 +466,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   // While it shows this clip, the window is where Outliner rows join it.
   const { setTimelineDropTarget } = tools;
   useEffect(() => {
+    if (readOnly) return;
     setTimelineDropTarget({
       containsClientPoint: (x, y) => {
         const rect = rootRef.current?.getBoundingClientRect();
@@ -462,29 +476,32 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
       addActors,
     });
     return () => setTimelineDropTarget(null);
-  }, [addActors, setTimelineDropTarget]);
+  }, [addActors, readOnly, setTimelineDropTarget]);
 
   const selectedActors = selectedActorIds.filter((id) => scene.actors.some((actor) => actor.id === id));
   const focus = { focusWithinRef: rootRef };
-  useKeybindCommand("timeline.setKey", () => setKeys(targetTrackIds()), { ...focus, enabled: () => targetTrackIds().length > 0 });
+  const edits = { ...focus, edits: true };
+  useKeybindCommand("timeline.setKey", () => setKeys(targetTrackIds()), { ...edits, enabled: () => targetTrackIds().length > 0 });
   useKeybindCommand("timeline.previousKey", () => jumpToKey(-1), focus);
   useKeybindCommand("timeline.nextKey", () => jumpToKey(1), focus);
-  useKeybindCommand("edit.delete", deleteSelection, { ...focus, enabled: () => selection.size > 0 || (rowId !== null && rowId !== TIMELINE_EVENTS_ROW_ID) });
-  useKeybindCommand("edit.cut", () => cutKeys(), { ...focus, enabled: () => selection.size > 0 });
+  useKeybindCommand("edit.delete", deleteSelection, { ...edits, enabled: () => selection.size > 0 || (rowId !== null && rowId !== TIMELINE_EVENTS_ROW_ID) });
+  useKeybindCommand("edit.cut", () => cutKeys(), { ...edits, enabled: () => selection.size > 0 });
   useKeybindCommand("edit.copy", () => copyKeys(), { ...focus, enabled: () => selection.size > 0 });
-  useKeybindCommand("edit.duplicate", () => duplicateKeys(), { ...focus, enabled: () => selection.size > 0 });
-  useKeybindCommand("edit.paste", pasteKeys, focus);
+  useKeybindCommand("edit.duplicate", () => duplicateKeys(), { ...edits, enabled: () => selection.size > 0 });
+  useKeybindCommand("edit.paste", pasteKeys, edits);
   // The selection is made in the Outliner or the viewport, so this works while the window is shown.
   useKeybindCommand("timeline.addSelectedActors", () => addActors(selectedActors), {
     scopeRef: rootRef,
+    edits: true,
     enabled: () => selectedActors.some((id) => !clip.objects.some((object) => object.actorId === id)),
   });
 
   const { menu, closeMenu, openMenuAt } = useContextMenu({ items: () => [] });
+  const shownItems = (items: ContextMenuItem[]) => readOnly ? readOnlyMenuItems(items, READ_ONLY_MENU_ITEMS) : items;
   const rowKeyRefs = (id: string): TrackKeyRef[] => id === TIMELINE_EVENTS_ROW_ID
     ? timelineEventKeyRefs(clip)
     : findTimelineEventTrack(clip, id) ? timelineEventKeyRefs(clip, id) : timelineRowKeyRefs(clip, id);
-  const selectRowKeys = (id: string) => setSelection(new Set(rowKeyRefs(id).map((ref) => keyRefId({ rowId: ref.trackId, keyId: ref.keyId }))));
+  const selectRowKeys = (id: string) => chooseTrackKeys(rowKeyRefs(id));
   const addEventTrack = () => {
     const added = addTimelineEventTrack(clip, newId);
     commitClip(added.clip);
@@ -494,8 +511,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
       return next;
     });
     // The Inspector names it and adds its inputs.
-    setSelection(new Set());
-    setRowId(added.trackId);
+    selectRow(added.trackId);
   };
   const moveItems = (id: string): ContextMenuItem[] => [
     { id: "move-up", label: "Move Up", icon: <ArrowUpIcon />, disabled: moveTimelineRow(clip, id, -1) === clip, testId: "timeline-row-menu-up",
@@ -662,8 +678,8 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   // Row controls and menus run the latest handlers through stable callbacks,
   // so a playhead move rebuilds only the lane rows whose value or key changed
   // and the track list skips the others.
-  const latest = useRef({ rowById, rowMenuItems, openMenuAt, toggleKey, addEventTrack });
-  latest.current = { rowById, rowMenuItems, openMenuAt, toggleKey, addEventTrack };
+  const latest = useRef({ rowById, rowMenuItems, shownItems, openMenuAt, toggleKey, addEventTrack });
+  latest.current = { rowById, rowMenuItems, shownItems, openMenuAt, toggleKey, addEventTrack };
   const onToggleKey = useCallback((trackId: string) => latest.current.toggleKey(trackId), []);
   const onAddEventTrack = useCallback(() => latest.current.addEventTrack(), []);
   const onToggleRow = useCallback((id: string) => setCollapsed((current) => {
@@ -673,9 +689,9 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
     return next;
   }), []);
   const onRowContextMenu = useCallback((id: string, x: number, y: number) => {
-    const { rowById: byId, rowMenuItems: menuItems, openMenuAt: open } = latest.current;
+    const { rowById: byId, rowMenuItems: menuItems, shownItems: shown, openMenuAt: open } = latest.current;
     const row = byId.get(id);
-    if (row) open(x, y, menuItems(row));
+    if (row) open(x, y, shown(menuItems(row)));
   }, []);
 
   const parentOf = property.parentOf;
@@ -686,7 +702,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
         return {
           id: row.id, kind: "group", depth: 0, label: row.label, icon: <ZapIcon />, expanded: row.expanded, keys: row.keys,
           testId: `timeline-row-${row.id}`,
-          actions: <IconActionButton label="Add Custom Event Track" variant="ghost" size={touch ? "touch-icon" : "icon-xs"}
+          actions: <IconActionButton edits label="Add Custom Event Track" variant="ghost" size={touch ? "touch-icon" : "icon-xs"}
             onClick={(event) => { event.stopPropagation(); onAddEventTrack(); }} data-testid="timeline-add-event-track-row">
             <PlusIcon />
           </IconActionButton>,
@@ -695,7 +711,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
       if (row.eventTrack) {
         return {
           id: row.id, kind: "track", depth: 1, label: row.label, value: row.value, keys: row.keys, testId: `timeline-row-${row.id}`,
-          actions: <IconActionButton label={keyed ? `Remove Key on ${row.label}` : `Set Key on ${row.label}`}
+          actions: <IconActionButton edits label={keyed ? `Remove Key on ${row.label}` : `Set Key on ${row.label}`}
             variant="ghost" size={touch ? "touch-icon" : "icon-xs"}
             onClick={(event) => { event.stopPropagation(); onToggleKey(row.id); }} data-testid={`timeline-key-toggle-${row.id}`}>
             <DiamondIcon className={keyed ? "fill-current text-selection" : undefined} />
@@ -716,7 +732,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           keys: row.keys,
           muted: row.muted,
           testId: `timeline-row-${row.id}`,
-          actions: row.actor ? <IconActionButton label={`Add Track to ${row.label}`} variant="ghost" size={touch ? "touch-icon" : "icon-xs"}
+          actions: row.actor ? <IconActionButton edits label={`Add Track to ${row.label}`} variant="ghost" size={touch ? "touch-icon" : "icon-xs"}
             onClick={(event) => { event.stopPropagation(); setAddTrackActorId(row.actor!.id); }} data-testid={`timeline-add-track-${row.id}`}>
             <PlusIcon />
           </IconActionButton> : undefined,
@@ -734,7 +750,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
         ...(row.gradient ? { gradient: row.gradient } : {}),
         muted: row.muted,
         testId: `timeline-row-${row.id}`,
-        actions: <IconActionButton label={pending ? `Key Change on ${row.label}` : keyed ? `Remove Key on ${row.label}` : `Set Key on ${row.label}`}
+        actions: <IconActionButton edits label={pending ? `Key Change on ${row.label}` : keyed ? `Remove Key on ${row.label}` : `Set Key on ${row.label}`}
           variant="ghost" size={touch ? "touch-icon" : "icon-xs"} data-unkeyed={pending ? "true" : undefined}
           onClick={(event) => { event.stopPropagation(); onToggleKey(row.id); }} data-testid={`timeline-key-toggle-${row.id}`}>
           <DiamondIcon className={pending ? "fill-current text-brand-amber" : keyed ? "fill-current text-selection" : undefined} />
@@ -828,13 +844,13 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           value={Number(time.toFixed(2))} onChange={setTime} data-testid="timeline-time" />
         <span className="text-muted-foreground">of</span>
         <NumberField className="h-7 w-16 text-xs" aria-label="Clip Length" unit="s" min={MIN_TIMELINE_CLIP_LENGTH}
-          value={clip.length} onChange={(length) => commitClip({ ...clip, length: Math.max(MIN_TIMELINE_CLIP_LENGTH, length) })} data-testid="timeline-length" />
-        <Select value={String(clip.frameRate)} onValueChange={(value) => commitClip({ ...clip, frameRate: Number(value) as TimelineFrameRate })}>
+          disabled={readOnly} value={clip.length} onChange={(length) => commitClip({ ...clip, length: Math.max(MIN_TIMELINE_CLIP_LENGTH, length) })} data-testid="timeline-length" />
+        <Select disabled={readOnly} value={String(clip.frameRate)} onValueChange={(value) => commitClip({ ...clip, frameRate: Number(value) as TimelineFrameRate })}>
           <SelectTrigger size="sm" aria-label="Frame Rate" className="w-22" data-testid="timeline-frame-rate"><SelectValue>{`${clip.frameRate} fps`}</SelectValue></SelectTrigger>
           <SelectContent>{frameRateItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
         </Select>
         <Toggle size="sm" aria-label="Snap to Frames" pressed={snap} onPressedChange={setSnap} data-testid="timeline-snap"><MagnetIcon /></Toggle>
-        <Toggle size="sm" aria-label="Auto Key" pressed={autoKey} onPressedChange={setAutoKey} data-testid="timeline-auto-key">
+        <Toggle size="sm" aria-label="Auto Key" disabled={readOnly} pressed={autoKey} onPressedChange={setAutoKey} data-testid="timeline-auto-key">
           <CircleDotIcon className={autoKey ? "text-destructive" : undefined} />Auto Key
         </Toggle>
         <TransportButton label="Zoom to Fit" onClick={() => setFitToken((token) => token + 1)} testId="timeline-zoom-fit"><UnfoldHorizontalIcon /></TransportButton>
@@ -844,9 +860,9 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           <ToggleGroupItem value="curves" data-testid="timeline-view-curves">Curves</ToggleGroupItem>
         </ToggleGroup>
         <span className="flex-1" />
-        <NestedMenu items={trackMenu} trigger={<Button variant="ghost" size="sm" data-testid="timeline-add-menu">
+        <NestedMenu items={trackMenu} trigger={<EditButton variant="ghost" size="sm" data-testid="timeline-add-menu">
           <PlusIcon data-icon="inline-start" />Track<ChevronDownIcon data-icon="inline-end" />
-        </Button>} />
+        </EditButton>} />
       </ToolbarStrip>
       {clip.objects.length === 0 ? (
         <Empty className="min-h-0 flex-1 gap-3 p-4" data-testid="scene-timeline-empty">
@@ -859,7 +875,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           </EmptyHeader>
         </Empty>
       ) : view === "curves" ? (
-        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId} setRowId={setRowId} snap={snap} commitClip={commitClip} touch={touch} />
+        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId ?? selectedTrackRefs()[0]?.trackId ?? null} setRowId={selectRow} snap={snap} commitClip={commitClip} touch={touch} />
       ) : (
         <KeyframeTimeline
           rows={laneRows}
@@ -872,11 +888,11 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           onSelectKeys={selectKeys}
           onMoveKeys={moveKeys}
           selectedRowId={rowId}
-          onSelectRow={setRowId}
+          onSelectRow={selectRow}
           onToggleRow={onToggleRow}
           onRowContextMenu={onRowContextMenu}
-          onKeyContextMenu={(ref, x, y) => openMenuAt(x, y, keyMenuItems(ref))}
-          onEmptyContextMenu={(x, y) => openMenuAt(x, y, emptyMenuItems())}
+          onKeyContextMenu={(ref, x, y) => openMenuAt(x, y, shownItems(keyMenuItems(ref)))}
+          onEmptyContextMenu={(x, y) => openMenuAt(x, y, shownItems(emptyMenuItems()))}
           onLengthChange={(length, phase) => {
             // One undo step: every move replaces the clip at the drag's start length.
             if (phase === "start") lengthDrag.current = clip.length;

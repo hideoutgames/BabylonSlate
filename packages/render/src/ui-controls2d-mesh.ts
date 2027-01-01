@@ -4,11 +4,14 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DThumb, type UIControl2DProperties } from "@haptic/core";
+import { FrameSet, parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
+import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
+import { sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { copyMaterialOf } from "./unlit-material";
 import { updateUnlitBinding } from "./unlit-material-blocks";
@@ -17,19 +20,32 @@ import { VisualBundle } from "./visual-bundle";
 
 type Surface = { mesh: Mesh; role: "background" | "track" | "fill" | "thumb" | "indicator"; fallback: OverlayUnlitFallback };
 export type UIControl2DSource = { classId: string; properties: Record<string, unknown> | UIControl2DProperties };
+export interface UIControl2DList { first: number; count: number; up: boolean }
 export interface UIControl2DMesh {
   mesh: Mesh;
   classId: string;
   properties: UIControl2DProperties;
   surfaces: Surface[];
   expanded: boolean;
+  /** An open Dropdown list: which options show (`count` from `first` on), and whether it stands above the control. */
+  readonly list: Readonly<UIControl2DList>;
   focused: boolean;
   /** False while its Visibility, or that of something holding it, is Not Hit-Testable: pointers pass it. */
   hitTestable: boolean;
+  /** Whether it is on: no Enabled turns it off, neither its own nor that of a 2D Button that holds it. One that is off shows its disabled look. */
+  readonly enabled: boolean;
   update(source: UIControl2DSource): void;
-  setExpanded(expanded: boolean): void;
+  /** Opens the list where `room` says, all options below the control without it, at the selected one. */
+  setExpanded(expanded: boolean, room?: Pick<UIControl2DList, "count" | "up">): void;
+  /** Shows the options of an open list from `first` on, as far as it has more. */
+  scrollList(first: number): void;
+  /** The option an open list shows at `y` from the control's middle; null beside it. */
+  optionAt(y: number): number | null;
   setFocused(focused: boolean): void;
-  setHitTestable(hitTestable: boolean): void;
+  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a control in one that is off. */
+  setHitTestable(hitTestable: boolean, button?: SceneLayerHitTest): void;
+  /** Whether a 2D Button that holds it is off, which turns it off too. */
+  setTurnedOff(turnedOff: boolean): void;
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
@@ -52,8 +68,7 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
     const visual = controls.get(mesh);
     if (!visual) continue;
     for (const surface of visual.surfaces) {
-      const materialGuid = visual.properties[`${surface.role}MaterialGuid`];
-      const textureGuid = visual.properties[`${surface.role}TextureGuid`];
+      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
       const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
       // Only a User Interface Material; any other leaves the part as a missing one does.
       const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
@@ -74,6 +89,11 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
   }
 }
 
+/** Writes `vector` where it differs: Babylon marks one written with the values it has as changed, and its mesh is posed again. */
+function setVector(vector: Vector3, x: number, y: number, z: number): void {
+  if (vector.x !== x || vector.y !== y || vector.z !== z) vector.set(x, y, z);
+}
+
 /** Native SceneLayer surfaces and Text2D glyphs, shared by authoring and Play. */
 export function createUIControl2DMesh(scene: Scene, name: string, source: UIControl2DSource, assets?: MeshAssetContext, componentId?: string): Mesh {
   const bundle = new VisualBundle();
@@ -87,6 +107,9 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     surfaces.push({ mesh, role, fallback });
     return mesh;
   };
+  // A layer draws in paint order, a control's parts by their `alphaIndex` (`overlay-paint-order.ts`): there they lie at the
+  // control's own depth, since a nearer one would draw over what comes after the control. Any other scene tells them apart by depth.
+  const lift = (z: number) => sceneOverlayPaintOrder(scene) ? 0 : z;
   try {
     const mesh = surface("background", name, BACKGROUND_HEX);
     const background = surfaces[0]!;
@@ -99,7 +122,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const selection = surface("indicator", `${name}:selection`, SELECTION_HEX, SELECTION_ALPHA);
     for (const [index, child] of [track, fill, thumb, upperThumb, indicator, caret, selection].entries()) {
       child.parent = mesh;
-      child.position.z = -0.002 * (index + 1);
+      child.position.z = lift(-0.002 * (index + 1));
       child.metadata = { uiControl2DDecoration: true };
     }
     // Keep the parent at unit scale: component transforms and authored layout
@@ -118,7 +141,34 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     let selectionEnd = 0;
     let menu: Mesh[] = [];
     let menuKey = "";
-    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap") => {
+    /** Marks how much of a long list shows, and where. */
+    const listBar = bundle.ownRenderUser(createEnginePlane(`${name}:list-bar`, { size: 1 }, scene));
+    applyUserInterfaceFallback(listBar, Color3.White().asArray() as [number, number, number], 0.5);
+    listBar.parent = mesh;
+    listBar.isPickable = false;
+    listBar.alphaIndex = 33;
+    listBar.metadata = { uiControl2DDecoration: true };
+    listBar.setEnabled(false);
+    drawUnclipped(listBar); drawUnclipped(selectedOption);
+    /** The options an open list shows, kept inside what there is. */
+    const shownList = (): UIControl2DList => {
+      const { list, properties: { options } } = visual, count = Math.min(list.count, options.length);
+      return { up: list.up, count, first: Math.max(0, Math.min(options.length - count, list.first)) };
+    };
+    /** Scrolls an open list to the selected option. */
+    const revealSelected = () => {
+      const { first, count } = shownList(), { selectedIndex } = visual.properties;
+      if (selectedIndex >= 0) list.first = Math.max(selectedIndex - count + 1, Math.min(selectedIndex, first));
+    };
+    /** The middle of an open list's row, `row` counted from its top. */
+    const rowY = (row: number) => (list.up ? shownList().count - row : -(row + 1)) * visual.properties.height;
+    /**
+     * The parts and labels the render under way shows: switched once they are all known, and only where that differs, so
+     * a value a game moves every frame leaves the parts that stay shown unasked (each switch has a mesh's readiness
+     * asked again).
+     */
+    const shown = new FrameSet<Mesh>();
+    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap", z = lift(-0.02)) => {
       const p = visual.properties;
       const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
       let entry = labels.get(id);
@@ -138,30 +188,43 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         entry = { mesh: next, key };
         labels.set(id, entry);
       }
-      entry.mesh.position.set(x, y, -0.02);
+      setVector(entry.mesh.position, x, y, z);
       const measured = text2DMeshLayout(entry.mesh);
-      entry.mesh.scaling.setAll(fit === "shrink" && measured && measured.width > width ? width / measured.width : 1);
-      entry.mesh.setEnabled(true);
+      const scale = fit === "shrink" && measured && measured.width > width ? width / measured.width : 1;
+      setVector(entry.mesh.scaling, scale, scale, scale);
+      shown.add(entry.mesh);
       applyOverlayVisualStyle(entry.mesh, p);
     };
-    const place = (part: Mesh, width: number, height: number, x = 0, y = 0) => {
-      part.setEnabled(width > 0 && height > 0);
-      part.scaling.set(Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
-      part.position.x = x; part.position.y = y;
+    const place = (part: Mesh, width: number, height: number, x = 0, y = 0, z = part.position.z) => {
+      if (width > 0 && height > 0) shown.add(part);
+      setVector(part.scaling, Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
+      setVector(part.position, x, y, z);
     };
-    /** Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's. */
+    const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption, listBar];
+    const showParts = () => {
+      for (const part of parts) if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part));
+      for (const { mesh: text } of labels.values()) if (text.isEnabled(false) !== shown.has(text)) text.setEnabled(shown.has(text));
+    };
+    /**
+     * Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's.
+     * A disabled one takes none of them and lets none through (`UIControls2DInput.live`), as a disabled 2D Button; one in
+     * a 2D Button gives them to that button, as Unreal cuts a disabled widget from the path and goes on with its parents.
+     */
+    let button: SceneLayerHitTest | undefined;
+    let turnedOff = false;
     const stampPick = () => {
-      const interactive = visual.properties.enabled && visual.hitTestable && visual.classId !== "2DProgressBarComponent";
+      const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
       mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
-        overlayHitTest: interactive ? "block" : "ignore", overlayHasButton: false };
+        overlayHitTest: interactive ? button ?? "block" : "ignore", overlayHasButton: button !== undefined };
       return interactive;
     };
     const render = () => {
       const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
-      const discBackground = radio && !p.backgroundMaterialGuid && !p.backgroundTextureGuid;
+      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled);
+      const discBackground = radio && !backgroundMaterial && !backgroundTexture;
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
       if (dimensions !== shapeKey) {
@@ -175,8 +238,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         topLeftVertexData(discIndicator ? CreateDiscVertexData({ radius: 0.5, tessellation: 48 }) : CreatePlaneVertexData({ size: 1 })).applyToMesh(indicator);
         dimensions = shapeKey;
       }
-      for (const part of [track, fill, thumb, upperThumb, indicator, caret, selection]) part.setEnabled(false);
-      for (const entry of labels.values()) entry.mesh.setEnabled(false);
+      shown.clear();
       const interactive = stampPick();
       // The background and its option rows draw this binding: the colour reaches them at their next draws.
       // Written only when focus changes it.
@@ -207,8 +269,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const thumbSize = Math.min(p.width, p.height) * 0.65;
         place(thumb, thumbSize, thumbSize, (p.checked ? 1 : -1) * Math.max(0, p.width * 0.45 - p.height * 0.5));
       } else if (kind === "2DTextInputComponent") {
-        const shown = editingText ?? p.text;
-        label("label", shown || editingText !== null ? uiControl2DDisplayText(shown, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
+        const text = editingText ?? p.text;
+        label("label", text || editingText !== null ? uiControl2DDisplayText(text, p.inputType) : p.placeholder, p.width * 0.94, p.height * 0.9, 0, 0, "shrink");
       } else if (kind === "2DNumericInputComponent") {
         label("label", editingText ?? String(p.value), p.width * 0.78, p.height * 0.9, -p.width * 0.1, 0, "shrink");
         label("increment", "+", p.width * 0.2, p.height * 0.45, p.width * 0.4, p.height * 0.25);
@@ -237,39 +299,48 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           const height = Math.min(p.fontSize * 1.2, p.height * 0.85);
           if (selectionStart === selectionEnd) place(caret, Math.max(1.2, p.fontSize * 0.045), height, start);
           else place(selection, Math.max(0.1, end - start), height, (start + end) / 2);
-          caret.position.z = -0.06; selection.position.z = -0.025;
-          caret.alphaIndex = 24; selection.alphaIndex = 19;
+          setVector(caret.position, caret.position.x, caret.position.y, lift(-0.06));
+          setVector(selection.position, selection.position.x, selection.position.y, lift(-0.025));
+          caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
-      const nextMenuKey = visual.expanded ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor]) : "";
+      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = shownList();
+      const nextMenuKey = open ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor, first, count, list.up]) : "";
       if (nextMenuKey !== menuKey) {
         for (const part of menu) part.dispose();
         menu = []; menuKey = nextMenuKey;
-        if (visual.expanded && kind === "2DDropdownComponent") {
-          p.options.forEach((option, index) => {
-            const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
-            row.parent = mesh; background.fallback.apply(row);
-            row.position.set(0, -(index + 1) * p.height, -0.04);
-            row.alphaIndex = 30;
-            row.isPickable = interactive;
-            row.metadata = { ...mesh.metadata, uiControl2DOption: true };
-            applyOverlayVisualStyle(row, p);
-            menu.push(row);
-            label(`option-label:${index}`, option, p.width * 0.94, p.height * 0.9, 0, -(index + 1) * p.height, "ellipsis");
-            const text = labels.get(`option-label:${index}`)!.mesh;
-            text.position.z = -0.05;
-            for (const child of text.getChildMeshes()) child.alphaIndex = 32;
-          });
+        for (let at = 0; open && at < count; at++) {
+          const index = first + at;
+          const row = createEnginePlane(`${name}:option:${index}`, { width: p.width, height: p.height }, scene);
+          row.parent = mesh; background.fallback.apply(row);
+          drawUnclipped(row);
+          // An open list is nearer than the layer's elements at its Z-Order: it stays above those placed after the control.
+          row.position.set(0, rowY(at), -0.04);
+          row.alphaIndex = 30;
+          row.isPickable = interactive;
+          row.metadata = { ...mesh.metadata, uiControl2DOption: true };
+          applyOverlayVisualStyle(row, p);
+          menu.push(row);
         }
-      } else if (visual.expanded) {
-        p.options.forEach((_option, index) => labels.get(`option-label:${index}`)?.mesh.setEnabled(true));
       }
-      const selectedRow = menu[p.selectedIndex];
+      for (let at = 0; open && at < count; at++) {
+        const index = first + at;
+        label(`option-label:${index}`, p.options[index]!, p.width * 0.94, p.height * 0.9, 0, rowY(at), "ellipsis", -0.05);
+        const text = labels.get(`option-label:${index}`)!.mesh;
+        drawUnclipped(text);
+        for (const child of text.getChildMeshes()) child.alphaIndex = 32;
+      }
+      const selectedRow = menu[p.selectedIndex - first];
       if (selectedRow) {
-        place(selectedOption, p.width, p.height, 0, selectedRow.position.y);
-        selectedOption.position.z = -0.045;
+        place(selectedOption, p.width, p.height, 0, selectedRow.position.y, -0.045);
         applyOverlayVisualStyle(selectedOption, p);
-      } else selectedOption.setEnabled(false);
+      }
+      if (open && count < p.options.length) {
+        const width = Math.min(p.width * 0.03, p.height * 0.12), whole = count * p.height, share = whole / p.options.length;
+        place(listBar, width, share * count, p.width / 2 - width, rowY(0) + p.height / 2 - share * (first + count / 2), -0.055);
+        applyOverlayVisualStyle(listBar, p);
+      }
+      showParts();
       for (const row of menu) {
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };
@@ -278,13 +349,36 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       applyOverlayVisualStyle(mesh, p);
       refreshUIControl2DMaterials(mesh, assets);
     };
+    const list: UIControl2DList = { first: 0, count: Number.POSITIVE_INFINITY, up: false };
     const visual: UIControl2DMesh = {
       mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
-      expanded: false, focused: false, hitTestable: true,
-      update(next) { visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties); render(); },
-      setExpanded(expanded) { if (visual.expanded !== expanded) { visual.expanded = expanded; render(); } },
+      expanded: false, list, focused: false, hitTestable: true,
+      get enabled() { return visual.properties.enabled && !turnedOff; },
+      update(next) {
+        const { selectedIndex } = visual.properties;
+        visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties);
+        if (visual.expanded && visual.properties.selectedIndex !== selectedIndex) revealSelected();
+        render();
+      },
+      setExpanded(expanded, room = { count: Number.POSITIVE_INFINITY, up: false }) {
+        if (visual.expanded === expanded) return;
+        visual.expanded = expanded;
+        if (expanded) { Object.assign(list, room, { first: 0 }); revealSelected(); }
+        render();
+      },
+      scrollList(first) {
+        const before = shownList().first;
+        list.first = first; list.first = shownList().first;
+        if (visual.expanded && list.first !== before) render();
+      },
+      optionAt(y) {
+        const { height } = visual.properties, { first, count, up } = shownList();
+        const row = Math.floor(up ? count + 0.5 - y / height : -y / height - 0.5);
+        return visual.expanded && row >= 0 && row < count ? first + row : null;
+      },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
-      setHitTestable(hitTestable) { visual.hitTestable = hitTestable; stampPick(); },
+      setHitTestable(hitTestable, inButton) { visual.hitTestable = hitTestable; button = inButton; stampPick(); },
+      setTurnedOff(off) { if (turnedOff !== off) { turnedOff = off; render(); } },
       setEditing(text, start = 0, end = start) {
         if (editingText === text && selectionStart === start && selectionEnd === end) return;
         editingText = text; selectionStart = start; selectionEnd = end; render();

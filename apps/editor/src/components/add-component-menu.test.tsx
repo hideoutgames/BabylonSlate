@@ -49,6 +49,17 @@ describe("AddComponentMenu", () => {
     expect(onSelect).toHaveBeenLastCalledWith({ classId: "RagdollComponent" });
   });
 
+  it("shows the folder of each component Class whose name another one has", () => {
+    const component = (classId: string, label: string, path: string): AddComponentItem => ({ id: `class-${classId}`, classId, label, path, description: "Actor Component", category: "Project", properties: {} });
+    render(<AddComponentMenu open onOpenChange={vi.fn()} onSelect={vi.fn()} projectItems={[
+      component("Health", "Health", "Content/Health.class.hasset"), component("Health_2", "Health", "Content/Forest/Health_2.class.hasset"), component("Armor", "Armor", "Content/Armor.class.hasset"),
+    ]} />);
+    const text = (classId: string) => screen.getByTestId(`add-component-catalog-item-class-${classId}`).textContent;
+    expect(text("Health")).toContain("Health (Content)");
+    expect(text("Health_2")).toContain("Health (Content/Forest)");
+    expect(text("Armor")).not.toContain("(");
+  });
+
   it("passes classId and property overrides when a project Model is picked from search", () => {
     const onSelect = vi.fn();
     render(

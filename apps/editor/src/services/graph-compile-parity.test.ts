@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import type { ScriptBundleEntry } from "@haptic/bridge";
 import { createActor, createDefaultScene, type ProjectDocument, type SerializedActor, type SerializedGraph } from "@haptic/core";
@@ -35,7 +35,7 @@ async function newProject() {
     const { play, exported } = await compileBothWays(project, document);
     return { play: play.find(classId)!, exported: exported.find(classId)! };
   };
-  return { add, addClass, compiled, actorOf: (path: string) => createActor("hero", "Hero", { classId: classIdForGraphPath(path) }) };
+  return { document, add, addClass, compiled, actorOf: (path: string) => createActor("hero", "Hero", { classId: classIdForGraphPath(path) }) };
 }
 const begin = () => node("begin", "flow.event.beginPlay");
 
@@ -56,8 +56,8 @@ it("compiles for the Code the game ships, so Code it leaves out costs its graphs
   const hero = await addClass("Hero", { members, nodes: [start, get, set], edges: [...chain(start, set), wire("get", "value", "set", "value")] });
   const { play, exported } = await compiled([actorOf(hero.path)], (script) => script.classId === "Hero");
   // Play may load the Code later, and Code can change a vector it was handed, so Play hands out a kept value.
-  expect(play.source).toContain('ctx.keepVariable("From")');
-  expect(exported.source).toContain('ctx.getVariable("From")');
+  expect(play.source).toContain('ctx.$keepVariable("$From")');
+  expect(exported.source).toContain('ctx.$getVariable("$From")');
   expect(exported.source.replace("getVariable", "keepVariable")).toBe(play.source);
 });
 
@@ -76,4 +76,24 @@ it("calls an interface function by its current name from an Animation Object", a
   const { play, exported } = await compiled([actor], (script) => script.classId === `AnimGraph:${loco.header.guid}`);
   expect(play.source).toContain('"Speak Up"');
   expect(exported).toEqual(play);
+});
+
+it.each([["never edited", null], ["renamed before its first edit", "Gate"]])("ships a Code class that other Code names by the class its source declares, %s", async (_state, renamed) => {
+  const { document, add, compiled, actorOf } = await newProject();
+  // A game with Code packs the Default Font, whose file only the app serves.
+  document.settings.fonts.defaultFontGuid = null;
+  // The author's own project: Workspace Trust, which Code needs, is asked for in the app.
+  vi.spyOn(project.extensions, "assertTrustGatedNodesAllowed").mockImplementation(() => {});
+  // The file's name starts with a digit, so New Asset declares `_2D_Door` in it.
+  const door = await add("Code", "2D Door", null);
+  if (renamed) await project.registry!.renameAsset(door.header.guid, renamed);
+  const spawner = await add("Code", "Spawner", "code", { kind: "code", source: `export default class Spawner extends Actor {
+  async onBeginPlay() {
+    await Engine.Actor.spawnActor(_2D_Door);
+  }
+}
+` });
+  const { play, exported } = await compiled([actorOf(spawner.path)], (script) => script.classId === (renamed ?? "2D_Door"));
+  expect(exported?.source).toContain("class _2D_Door");
+  expect(exported.source).toBe(play.source);
 });

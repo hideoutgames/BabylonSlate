@@ -18,6 +18,7 @@ import {
   useSourceControl,
   useTabOrder,
 } from "../context/document-context";
+import { isPluginDocumentReadOnly } from "../lib/plugin-ui";
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { useProjectSearch } from "../context/project-search-context";
 import {
@@ -246,6 +247,7 @@ function DocumentShell({
 }) {
   const { sourceControl } = useSourceControl();
   const authoringLock = useAuthoringLock();
+  const { pluginDescriptors } = useRegistryState();
   // Navigation from outside the document (Session Report rows) moves the keyboard here.
   const shellRef = useRef<HTMLDivElement>(null);
   useDocumentFocusRequest(id, active, shellRef);
@@ -258,7 +260,9 @@ function DocumentShell({
     >
       {/* An authoring lock (Simulation, a pull) outranks source control: offer no Edit Anyway under it. */}
       {authoringLock.readOnly ? null : <DocumentLockBanner path={path} sourceControl={sourceControl} />}
-      <EditorReadOnlyContext.Provider value={authoringLock.readOnly}>
+      {/* A document in read-only content, or one a teammate holds the lock of until Edit Anyway, takes no edit, so its
+          fields do not offer one. */}
+      <EditorReadOnlyContext.Provider value={authoringLock.readOnly || isPluginDocumentReadOnly(pluginDescriptors, path) || sourceControl.isDocumentReadOnly(path)}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           {children}
           <UndoHistoryNotice documentId={id} />
@@ -486,11 +490,11 @@ export function DocumentWorkspace() {
           return (
             <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
-                <DataDefinitionEditingProvider>
-                  <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-data-definition" active={active}>
+                <DocumentShell id={id} path={doc.ref.path} testId="document-workspace-data-definition" active={active}>
+                  <DataDefinitionEditingProvider>
                     <RegisteredDockviewShell id={id} documentKind={doc.ref.kind} initialLayout={doc.layout} />
-                  </DocumentShell>
-                </DataDefinitionEditingProvider>
+                  </DataDefinitionEditingProvider>
+                </DocumentShell>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
           );
@@ -501,11 +505,11 @@ export function DocumentWorkspace() {
           return (
             <WorkspaceErrorBoundary key={id} active={active} renderProfileId={`document:${id}`}>
               <DocumentWorkspaceProvider documentId={id}>
-                <DataAssetEditingProvider>
-                  <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
+                <DocumentShell id={id} path={doc.ref.path} testId={`document-workspace-${doc.ref.kind}`} active={active}>
+                  <DataAssetEditingProvider>
                     <RegisteredDockviewShell id={id} documentKind={doc.ref.kind} initialLayout={doc.layout} />
-                  </DocumentShell>
-                </DataAssetEditingProvider>
+                  </DataAssetEditingProvider>
+                </DocumentShell>
               </DocumentWorkspaceProvider>
             </WorkspaceErrorBoundary>
           );

@@ -83,7 +83,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings, type CustomGlslPin } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, MATERIAL_COLOR_TEXTURE_PIN, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings, type CustomGlslPin } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -106,6 +106,16 @@ export interface BlockRealization {
    */
   fanIn?: Record<string, NodeMaterialConnectionPoint[]>;
   outputs: Record<string, NodeMaterialConnectionPoint>;
+  /** What a texture's source draws from: one for each way it is read (`materialTextureReads`), in that order. */
+  textureSources?: (QualityImageSourceBlock | CubeTextureSourceBlock)[];
+}
+
+/** The blocks a texture's source draws from, and its texture outputs at `pin` (`MaterialOperation.colorTexture`). */
+export function textureSourceBlocks(operation: MaterialOperation, name: string, pin: string): { sources: QualityImageSourceBlock[]; outputs: Record<string, NodeMaterialConnectionPoint> } {
+  const source = new QualityImageSourceBlock(name);
+  if (operation.colorTexture !== "too") return { sources: [source], outputs: { [pin]: source.source } };
+  const color = new QualityImageSourceBlock(`${name}_color`);
+  return { sources: [source, color], outputs: { [pin]: source.source, [pin + MATERIAL_COLOR_TEXTURE_PIN]: color.source } };
 }
 
 /**
@@ -1460,10 +1470,11 @@ function textureSampleAdapter(mips: TextureMips): BlockAdapter {
     };
     const blocks: NodeMaterialBlock[] = [block];
     if (!operation.inputs.texture) {
-      const source = new QualityImageSourceBlock(`${name}_texture`);
-      source.source.connectTo(block.source);
-      outputs.textureOut = source.source;
-      blocks.push(source);
+      const { sources, outputs: textures } = textureSourceBlocks(operation, `${name}_texture`, "textureOut");
+      Object.assign(outputs, textures);
+      (block.convertToLinearSpace ? sources.at(-1)! : sources[0]!).source.connectTo(block.source);
+      blocks.push(...sources);
+      return { blocks, inputs, outputs, textureSources: sources };
     }
     return { blocks, inputs, outputs };
   };
@@ -1571,14 +1582,15 @@ ADAPTERS["texture.sampleDerivatives"] = textureSampleAdapter("derivatives");
 ADAPTERS["texture.sampleCube"] = ({ name, operation, vertex }) => {
   const block = new CubeTextureSampleBlock(name, vertex === true);
   const outputs: Record<string, NodeMaterialConnectionPoint> = Object.fromEntries(block.outputs.map((output) => [output.name, output]));
-  const blocks: NodeMaterialBlock[] = [block];
+  const blocks: NodeMaterialBlock[] = [block], textureSources: CubeTextureSourceBlock[] = [];
   if (!operation.inputs.texture) {
     const picked = new CubeTextureSourceBlock(`${name}_texture`);
     picked.source.connectTo(block.source);
     outputs.textureOut = picked.source;
     blocks.push(picked);
+    textureSources.push(picked);
   }
-  return { blocks, inputs: { texture: block.source, direction: block.direction, lod: block.lod }, outputs };
+  return { blocks, inputs: { texture: block.source, direction: block.direction, lod: block.lod }, outputs, textureSources };
 };
 
 /** World-space geometry comes from the compiler's transform chain. */

@@ -6,6 +6,7 @@ import { AssetCreateProvider } from "@haptic/editor-kit";
 import { TIMELINE_CLIPS_META, timelineClipSummaries } from "@haptic/core";
 import { KeybindProvider } from "../context/keybind-context";
 import { TimelineClipsPanel } from "./timeline-panels";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {}
@@ -153,3 +154,12 @@ describe("Clips", () => {
     expect(lastScene().timelineClips!.map((clip) => [clip.name, clip.timelineAsset])).toEqual([["Intro", "new-guid"], ["Outro", undefined]]);
   });
 });
+
+it("takes no edit of a read-only Scene's clips, which can still be copied", async () => {
+  harness.clips = [{ id: "a", name: "Intro" }, { id: "b", name: "Outro" }].map((clip) => ({ ...clip, length: 5, frameRate: 30, objects: [], eventTracks: [] }) as unknown as SerializedTimelineClip);
+  harness.applySceneChange.mockClear();
+  render(<ReadOnlyEditor><TimelineClipsPanel {...panel} /></ReadOnlyEditor>);
+  const pressed = await tryEveryCommand();
+  expect(harness.applySceneChange).not.toHaveBeenCalled();
+  expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
+}, 15_000);

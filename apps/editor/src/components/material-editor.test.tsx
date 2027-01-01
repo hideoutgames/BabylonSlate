@@ -23,6 +23,7 @@ import {
   type MaterialNodePreviewTarget,
   type MaterialPreviewState,
 } from "@haptic/shader-graph";
+import { ReadOnlyEditor, tryEveryCommand, whatEdits } from "../testing/try-every-command";
 
 const harness: {
   content: Record<string, unknown>;
@@ -1576,3 +1577,30 @@ describe("Material Named Reroutes", () => {
     expect(screen.queryByTestId("material-preview-node")).toBeNull();
   });
 });
+
+it("takes no edit of a read-only Material Function's pins, nor of a Material's preview mesh", async () => {
+  harness.kind = "material-function";
+  harness.content = createDefaultMaterialFunctionDocument("Tint") as unknown as Record<string, unknown>;
+  const view = render(<ReadOnlyEditor><MaterialFunctionInterfacePanel {...panelProps} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  view.unmount();
+  harness.kind = "material";
+  harness.content = createDefaultMaterialDocument("Rock") as unknown as Record<string, unknown>;
+  render(<ReadOnlyEditor><MaterialPreviewPanel {...panelProps} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
+}, 15_000);
+
+it("takes no edit of a read-only Material Instance's parent, overrides and preview", async () => {
+  const { MaterialInstanceDetailsPanel, MaterialInstancePreviewPanel } = await import("./material-instance-editor");
+  harness.kind = "material-instance";
+  harness.content = { parentGuid: "surface-1", overrides: { Roughness: { kind: "float", value: 0.25 }, Gone: { kind: "float", value: 1 } } };
+  harness.instance = { status: "ready", error: null, rootGuid: "surface-1", domain: "surface", document: harness.content, parameters: [
+    { name: "Roughness", inherited: { kind: "float", value: 0.5 } },
+    { name: "Albedo", inherited: { kind: "texture", textureAssetGuid: null } },
+  ], hidden: [] };
+  const { readOnly, unreached } = await whatEdits(
+    () => <><MaterialInstanceDetailsPanel {...panelProps} /><MaterialInstancePreviewPanel {...panelProps} /></>,
+    () => harness.applyAssetDocumentChange.mock.calls.length, ["field: Roughness", "Reset Roughness", "Remove Unused", "choice: NoneClear reference", "Sphere"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

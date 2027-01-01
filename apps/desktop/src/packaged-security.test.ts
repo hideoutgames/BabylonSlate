@@ -99,6 +99,8 @@ describe("packaged renderer boundary", () => {
   });
   it("limits subframes to the Preview player at its own origin and grants the editor only clipboard writes", () => {
     expect(isPreviewFrameUrl("app://preview/player/index.html?preview=1&t=2")).toBe(true);
+    // The page it loads when it restarts once.
+    expect(isPreviewFrameUrl("app://preview/player/index.html?preview=1&t=2&haptic-restarted")).toBe(true);
     for (const url of ["https://example.com/", "app://babylonslate/index.html", "app://babylonslate/player/index.html", "app://other/player/index.html", "app://preview/index.html", "about:blank"]) {
       expect(isPreviewFrameUrl(url)).toBe(false);
     }

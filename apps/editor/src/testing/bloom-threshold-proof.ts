@@ -1,6 +1,6 @@
 /**
- * Test-build-only oracle for Bloom's threshold: a slab of one constant emissive level in a black Scene Linear view with
- * a Bloom Threshold of 1. Bloom adds light to the black beside the slab only where the slab passes the threshold. Each
+ * Test-build-only oracle for Bloom's threshold: a slab of one constant linear emissive level in a black view with a
+ * Bloom Threshold of `threshold`. Bloom adds light to the black beside the slab only where the slab passes the threshold. Each
  * level is drawn with both highlight extracts: Babylon's, and Haptic's that fogs its source (`fogged`), which a view
  * with volumetric lighting uses.
  */
@@ -10,16 +10,16 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
+import { normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings, type ColorPipelineMode } from "@haptic/core";
 import { MaterialLibrary, setSceneRenderSettings } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
-import { createDefaultMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument } from "@haptic/shader-graph";
 
 const WIDTH = 160;
 const HEIGHT = 120;
 
 /** The red byte of the slab's middle, the brightest one of the black beside it, 4 to 12 pixels from its edge, and the highlight extract the view drew with. */
-export async function runBloomThresholdProof(level: number, fogged: boolean): Promise<{ slab: number; beside: number; extract: "plain" | "fogged" }> {
+export async function runBloomThresholdProof(level: number, fogged: boolean, threshold = 1, mode: ColorPipelineMode = "sceneLinear"): Promise<{ slab: number; beside: number; extract: "plain" | "fogged" }> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -36,8 +36,8 @@ export async function runBloomThresholdProof(level: number, fogged: boolean): Pr
     setSceneRenderSettings(scene, {
       mode: "pbr",
       effects: normalizeRenderEffectsSettings({
-        colorPipeline: { mode: "sceneLinear" },
-        bloom: { enabled: true, threshold: 1, weight: 1, kernel: 32, scale: 0.5 },
+        colorPipeline: { mode },
+        bloom: { enabled: true, threshold, weight: 1, kernel: 32, scale: 0.5 },
         // Without fog of its own the march idles, so the slab keeps its exact level.
         ...(fogged ? { volumetricLighting: { enabled: true, density: 0 } } : {}),
       }),
@@ -46,7 +46,9 @@ export async function runBloomThresholdProof(level: number, fogged: boolean): Pr
     });
     const surface = createDefaultMaterialDocument("slab");
     surface.nodes.find((node) => node.id === "baseColor")!.properties.value = [0, 0, 0];
-    surface.nodes.find((node) => node.id === "output")!.properties[materialPinDefaultPropertyKey("emissive")] = [level, level, level];
+    // A Vector3 is the number it says, where a color set on the pin is decoded from sRGB.
+    surface.nodes.push({ id: "level", type: "const.vec3", position: { x: 0, y: 0 }, properties: { value: [level, level, level] } });
+    surface.edges.push({ id: "level-emissive", sourceNodeId: "level", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
     const acquired = new MaterialLibrary().acquire(scene, "slab", surface);
     if (acquired.ok === false) throw new Error(`The slab's Material did not compile: ${JSON.stringify(acquired.diagnostics)}`);
     await acquired.ready;

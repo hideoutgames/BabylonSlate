@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "#lib/utils"
 import { Button } from "#components/button"
+import { DialogNesting, DialogShield } from "#components/dialog-nesting"
 import { XIcon } from "lucide-react"
 
 // Local change: Base UI never sets aria-modal on a Dialog popup, so the editor
@@ -16,7 +17,9 @@ const DialogModalContext = React.createContext(true)
 function Dialog({ modal = true, ...props }: DialogPrimitive.Root.Props) {
   return (
     <DialogModalContext.Provider value={modal !== false}>
-      <DialogPrimitive.Root data-slot="dialog" modal={modal} {...props} />
+      <DialogNesting>
+        <DialogPrimitive.Root data-slot="dialog" modal={modal} {...props} />
+      </DialogNesting>
     </DialogModalContext.Provider>
   )
 }
@@ -83,7 +86,11 @@ function DialogContent({
   const modal = React.useContext(DialogModalContext)
   return (
     <DialogPortal container={portalContainer}>
-      {showOverlay && <DialogOverlay className={overlayClassName} />}
+      {showOverlay && (
+        <DialogShield>
+          <DialogOverlay className={overlayClassName} />
+        </DialogShield>
+      )}
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         aria-modal={modal ? true : undefined}

@@ -1,7 +1,8 @@
 import type { SerializedGraph } from "@haptic/core";
-import { formatEventMemberName, formatEventTitle } from "@haptic/editor-kit";
+import { formatEventTitle } from "@haptic/editor-kit";
 import type { GraphPasteElements, GraphPasteResult, PaletteNode } from "@haptic/graph-ui";
 import { isEventEntryNodeType, singletonEventKey } from "@haptic/scripting";
+import { storedEventName } from "../services/graph-class-symbols";
 import { scriptGraphTakesNode } from "../services/script-palette";
 import type { ScriptPaletteOptions } from "../services/script-palette-members";
 import { classAncestorGraphs, onRenamedPins, remapPastedNodes } from "./class-member-clipboard";
@@ -124,7 +125,7 @@ export function prepareClassGraphPaste(
       unavailable.push(pastedTitle(node, typeId));
       continue;
     }
-    const name = formatEventMemberName(String(node.data.name ?? node.data.title ?? ""));
+    const name = storedEventName(node.data);
     if (typeId === CUSTOM_EVENT && name && canRenameCustomEvent(pastedGraph, node.id)) {
       const unique = freeCustomEventName(name, takenNames);
       claim(typeId, { name: unique });

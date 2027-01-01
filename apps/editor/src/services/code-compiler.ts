@@ -5,6 +5,7 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { codeHeaderMembersToStore } from "@haptic/assets";
 import { codeSourceFileName, customCompositeError, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { DefaultSchemas, Diagnostic } from "@haptic/scripting";
@@ -19,7 +20,7 @@ import {
   compileCodeAsset,
   type CodeAncestor,
 } from "../lib/code-compile";
-import { codeHeaderWith, isEngineClassName, resolveCodeParent, type CodeHeader, type CodeParentCatalog } from "../lib/code-header";
+import { codeHeaderWith, codeParentName, isEngineClassName, resolveCodeParent, type CodeHeader, type CodeParentCatalog } from "../lib/code-header";
 import type { CodeSourceAnalysis, CodeSourceDiagnostic } from "../lib/code-source";
 import { codeEngineBaseOf, codeEngineMembersFor, engineClassDisplayName } from "../lib/code-members";
 import { codeUnreachableMemberDiagnostics } from "../lib/code-validation";
@@ -130,13 +131,14 @@ export function compileCodeDocumentsWith(
   options: CodeCompileOptions,
 ): { bundles: ScriptBundleEntry[]; diagnostics: Diagnostic[] } {
   const byClassId = new Map(documents.map((doc) => [classIdForGraphPath(doc.path), doc]));
+  const baseCatalog = options.parentCatalog ?? { codeClasses: new Map([...options.codeClassIds].map((id) => [id, [{ classId: id, path: id }]])), graphClasses: new Set<string>() };
   const analyses = new Map<string, CodeSourceAnalysis>();
   const analysisOf = (classId: string): CodeSourceAnalysis | null => {
     const doc = byClassId.get(classId);
     if (!doc) return null;
     let analysis = analyses.get(classId);
     if (!analysis) {
-      analysis = tools.analyze(normalizeCodeAsset(doc.content).source, doc.parentClassId?.trim() || "Object");
+      analysis = tools.analyze(normalizeCodeAsset(doc.content).source, codeParentName(doc.parentClassId?.trim() || "Object", baseCatalog));
       analyses.set(classId, analysis);
     }
     return analysis;
@@ -144,7 +146,6 @@ export function compileCodeDocumentsWith(
   const bundles: ScriptBundleEntry[] = [];
   const diagnostics: Diagnostic[] = [];
   // Each class's parent is what its `extends` names, resolved against the catalog with the compiled sources' own names.
-  const baseCatalog = options.parentCatalog ?? { codeClasses: new Map([...options.codeClassIds].map((id) => [id, [{ classId: id, path: id }]])), graphClasses: new Set<string>() };
   const ownNames = new Map<string, string>();
   for (const doc of documents) {
     if (normalizeCodeAsset(doc.content).sourceMissing) continue;
@@ -325,15 +326,21 @@ export async function compileCodeDocuments(
   return compileCodeDocumentsWith(await loadCodeTools(), documents, options);
 }
 
-/** A saved Code asset's header (`codeHeaderWith`), loading the Code tools on first use. */
+/**
+ * The header a save writes for a Code asset (`codeHeaderWith`, without the names its ids give: `codeHeaderMembersToStore`),
+ * loading the Code tools on first use. The registry fills the names in when it indexes the header.
+ */
 export async function codeHeaderForSave(
   payload: unknown,
   previousParent: string | null | undefined,
   assets: readonly ClassAssetRef[] = [],
   classId = "",
 ): Promise<CodeHeader> {
-  return codeHeaderWith(await loadCodeTools(), payload, previousParent, assets, classId);
+  const header = codeHeaderWith(await loadCodeTools(), payload, previousParent, assets, classId);
+  return { ...header, meta: codeHeaderMembersToStore(header.meta) };
 }
+
+const withInterfaceMethods = (interfaceMethods: NonNullable<CodeGraphCompileClass["interfaceMethods"]>) => interfaceMethods.length > 0 ? { interfaceMethods } : {};
 
 /**
  * The Code classes graphs compile against (`GraphCompileCacheOptions.codeClasses`): each one's parent and the Title
@@ -347,12 +354,14 @@ export function codeGraphCompileClasses(
   const byClass = new Map<string, CodeGraphCompileClass>();
   for (const asset of headers) {
     if (asset.header.type !== "Code") continue;
-    const functions = Array.isArray(asset.header.payload?.functions) ? asset.header.payload.functions as Array<{ name?: unknown; async?: unknown }> : [];
+    const functions = Array.isArray(asset.header.payload?.functions) ? asset.header.payload.functions as Array<{ name?: unknown; async?: unknown; implementsInterface?: { assetGuid: string; methodId: string } }> : [];
     const classId = classIdFromClassAsset(asset);
     byClass.set(classId, {
       classId,
       parentClassId: asset.header.parentClass ?? "Object",
       asyncFunctions: functions.flatMap((fn) => fn.async === true && typeof fn.name === "string" ? [fn.name] : []),
+      ...withInterfaceMethods(functions.flatMap((fn) => fn.implementsInterface && typeof fn.name === "string"
+        ? [{ interfaceGuid: fn.implementsInterface.assetGuid, methodId: fn.implementsInterface.methodId, method: fn.name }] : [])),
     });
   }
   for (const entry of entries) {
@@ -361,6 +370,7 @@ export function codeGraphCompileClasses(
       classId: entry.classId,
       parentClassId: entry.parentClassId ?? "Object",
       asyncFunctions: entry.entryPoints.flatMap((point) => !point.event && point.isAsync && point.title ? [point.title] : []),
+      ...withInterfaceMethods((entry.interfaceImplementations ?? []).map(({ interfaceGuid, method }) => ({ interfaceGuid, method }))),
     });
   }
   return [...byClass.values()];

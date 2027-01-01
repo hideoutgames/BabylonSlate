@@ -23,7 +23,7 @@ describe("Cube Texture Sample", () => {
   it("has its Texture read as a cube, and packed with the Material", () => {
     const doc = sky(), lowered = lowerMaterialDocument(doc);
     if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-    expect(lowered.plan.textures).toEqual([{ operationId: "cube", textureGuid: "sky", filter: "cube" }]);
+    expect(lowered.plan.textures).toEqual([{ operationId: "cube", textureGuid: "sky", read: "cube" }]);
     expect(lowered.plan.dependencies.textures).toEqual(["sky"]);
     expect(materialDependencies(doc).textures).toEqual(["sky"]);
     // The mip level is the GPU's choice until one is given.
@@ -64,7 +64,7 @@ describe("Cube Texture Parameter", () => {
     const doc = parameter();
     doc.nodes.find(({ id }) => id === "cube")!.properties.textureGuid = "left over";
     expect(problems(doc)).toEqual([]);
-    expect(planOf(doc).textures).toEqual([{ operationId: "parameter", textureGuid: "sky", filter: "cube" }]);
+    expect(planOf(doc).textures).toEqual([{ operationId: "parameter", textureGuid: "sky", read: "cube" }]);
     // As a Texture Parameter without a Texture: the Material compiles, and an Instance or script gives one.
     expect(problems(parameter(null))).toEqual([]);
     expect(planOf(parameter(null)).programHash).toBe(planOf(parameter()).programHash);
@@ -105,7 +105,7 @@ describe("Cube Texture Parameter", () => {
     doc.edges = doc.edges.filter(({ id }) => id !== "shown");
     doc.edges.push({ id: "on", sourceNodeId: "cube", sourcePinId: "textureOut", targetNodeId: "call", targetPinId: "picture" }, { id: "seen", sourceNodeId: "call", sourcePinId: "color", targetNodeId: "output", targetPinId: "emissive" });
     expect(problems(doc, { functions: { fn } })).toEqual([]);
-    expect(planOf(doc, { fn }).textures).toEqual([{ operationId: "cube", textureGuid: "sky", filter: "cube" }]);
+    expect(planOf(doc, { fn }).textures).toEqual([{ operationId: "cube", textureGuid: "sky", read: "cube" }]);
   });
 
   it("is named and changed to another type as every parameter is", () => {

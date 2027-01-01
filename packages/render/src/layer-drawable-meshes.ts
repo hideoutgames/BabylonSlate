@@ -26,12 +26,16 @@ import { journalFollows, openRenderChangeReader, RenderChange, type RenderChange
  *
  * Any change rebuilds the list from `scene.meshes` by index (`rewriteRenderList`, so a renderer observing it hears no
  * push). It is read where it is used: before each readiness admission, by the mesh loop after the before-render
- * observers, and by the cull. Every `FULL_CHECK_INTERVAL`th frame, and every frame while `verifyLayerDrawableMeshes`
+ * observers, and by the cull. Every `LAYER_FULL_CHECK_INTERVAL`th frame, and every frame while `verifyLayerDrawableMeshes`
  * is on, it is compared with the list a full filter builds: a difference in members or order is healed and counted.
  */
 
-/** Every this many frames the list is compared with a full filter and healed. */
-const FULL_CHECK_INTERVAL = 32;
+/**
+ * Every this many frames what a Scene Layer keeps between frames is compared with the full work it stands for, and
+ * healed: this list, the draw list (`layer-draw-list.ts`) and the draw batches (`overlay-draw-batcher.ts`). The checks
+ * are a safety net: a change that nothing heard shows until the next one, about half a second at 60 frames a second.
+ */
+export const LAYER_FULL_CHECK_INTERVAL = 32;
 
 /** How a layer's list was kept: rebuilds, full checks, and the differences they found and healed. */
 export interface LayerDrawableMeshWork {
@@ -93,7 +97,7 @@ class DrawableMeshes {
     const frame = this.scene.getEngine().frameId;
     if (frame !== this.checkFrame) {
       this.checkFrame = frame;
-      if (verifies || ++this.sinceCheck >= FULL_CHECK_INTERVAL) {
+      if (verifies || ++this.sinceCheck >= LAYER_FULL_CHECK_INTERVAL) {
         this.sinceCheck = 0;
         this.check();
       }

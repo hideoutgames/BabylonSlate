@@ -67,14 +67,14 @@ for (const mode of ["Play"] as const) {
     const canvas = page.getByTestId("play-canvas");
     await expect.poll(() => colorAt(canvas, 0, 300), { timeout: 30000 }).toBe("blue");
     await expect.poll(() => colorAt(canvas, 200, 300)).toBe("red");
-    // With controls to focus, Tab steps through them in order and opens the text field's editor.
+    // A click on the slider gives it the focus: Tab steps on from there in order and opens the text field's editor.
     const nativeInput = page.getByTestId("scene-layer-native-input");
-    await canvas.focus();
-    for (let step = 0; step < 3; step++) await page.keyboard.press("Tab");
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+    for (let step = 0; step < 2; step++) await page.keyboard.press("Tab");
     await expect(nativeInput).toHaveValue("Initial");
     await nativeInput.press("Escape");
     await expect(nativeInput).toHaveCount(0);
-    const box = (await canvas.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.5625, box.y + box.height / 3);

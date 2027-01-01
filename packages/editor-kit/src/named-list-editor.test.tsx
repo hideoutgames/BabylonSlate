@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { EditorReadOnlyContext } from "./editor-read-only";
 import { NamedListEditor } from "./named-list-editor";
 
 function StatefulList({ initial }: { initial: string[] }) {
@@ -13,6 +14,17 @@ afterEach(() => {
 });
 
 describe("NamedListEditor", () => {
+  it.each([
+    ["typed names", undefined],
+    ["picked rows", () => {}],
+  ])("takes no change to %s where the editor is read-only", (_, onAdd) => {
+    render(<EditorReadOnlyContext.Provider value><NamedListEditor values={["Default", "Loot"]} onChange={() => {}} onAdd={onAdd} /></EditorReadOnlyContext.Provider>);
+    const controls = [...screen.getAllByRole<HTMLButtonElement>("button"), ...screen.queryAllByRole<HTMLInputElement>("textbox")];
+    // Two rows, each a name with up, down and trash; then Add, with a field of its own for typed names.
+    expect(controls).toHaveLength(onAdd ? 9 : 10);
+    expect(controls.filter((control) => !control.disabled)).toEqual([]);
+  });
+
   it("keeps a repeated name being added, and says so, where the list holds one of each", () => {
     const onChange = vi.fn();
     render(<NamedListEditor values={["Default", "Loot"]} onChange={onChange} itemLabel="Sorting Layer" uniqueNames />);

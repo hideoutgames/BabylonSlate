@@ -175,6 +175,39 @@ describe("desired sizes", () => {
     expect(rect(result, "holder/texture")).toEqual({ x: 0, y: 0, width: 100, height: 50 });
   });
 
+  it.each([["2DBackgroundBlurComponent", {}], ["2DPostProcessingPanelComponent", {}], ["2DPostProcessingPanelComponent", { enabled: false }]])(
+    "gives a %s (%o) in a stack a cell, as a component holding another and as an empty actor with a Min Height", (classId, properties) => {
+      const left = { layoutSlot: { horizontalAlignment: "left" } };
+      const result = resolveOverlayLayout([
+        actor("root", [component("column", "2DVerticalBoxComponent", { width: 400, height: 600 }), component("bar", "2DSliderComponent", { width: 200, height: 40, ...left }, "column"),
+          component("panel", classId, { ...properties, ...left }, "column"), component("inside", "2DSliderComponent", { width: 100, height: 60 }, "panel")]),
+        actor("empty", [component("effect", classId, { ...properties, layoutSize: { minHeight: 200 } })], "root"),
+        actor("last", [component("text", "2DSliderComponent", { width: 200, height: 40 })], "root"),
+      ]);
+      expect(["root/bar", "root/panel", "root/inside", "empty", "last"].map((key) => { const { y, height } = rect(result, key); return [y, height]; })).toEqual([[280, 40], [230, 60], [230, 60], [100, 200], [-20, 40]]);
+      expect(result.entries.get("root/inside")!.interactive).toBe(true);
+    });
+
+  it.each(["2DSliderComponent", "2DJoystickComponent"])("keeps a %s in its cell, sized by its slot and by Size to Content, with Enabled off", (classId) => {
+    const column = (enabled: boolean) => resolveOverlayLayout([
+      actor("column", [component("box", "2DVerticalBoxComponent", { width: 400, height: 400 })]),
+      ...["first", "second", "third"].map((id) => actor(id, [component("control", classId, { width: 200, height: 40, radius: 20, ...(id === "second" ? { enabled } : {}) })], "column")),
+      { ...actor("panel", [component("surface", "2DPanelComponent")]), layoutContainer: { sizeToContent: true } }, actor("held", [component("control", classId, { width: 200, height: 40, radius: 20, enabled })], "panel"),
+    ]);
+    for (const id of ["first", "second", "third", "panel", "held"]) expect([id, rect(column(false), id)]).toEqual([id, rect(column(true), id)]);
+    expect(column(false).entries.get("second/control")!.interactive).toBe(false);
+  });
+
+  it.each([
+    ["2DVirtualizedListComponent", {}, [600, 400]], ["2DVirtualizedGridComponent", {}, [600, 400]],
+    ["2DScrollBoxComponent", { scrollAxis: "both" }, [600, 400]], ["2DScrollBoxComponent", { scrollAxis: "vertical" }, [50, 400]],
+  ] as const)("grows a %s (%o) with its actor's scale on each side its content never sizes, whatever mode is stored", (classId, properties, [width, height]) => {
+    const holder = actor("holder", [component("box", classId, { width: 300, height: 200, widthMode: "content", heightMode: "content", ...properties }), component("item", "2DPainterComponent", { width: 50, height: 60 }, "box")]);
+    holder.transform = { ...holder.transform, scale: [2, 2, 1] };
+    const result = rect(resolveOverlayLayout([holder]), "holder/box");
+    expect([result.width, result.height]).toEqual([width, height]);
+  });
+
   it.each(["2DPanelComponent", "2DButtonComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"])(
     "reports a slotted %s as its Padding alone when empty, whatever its scale or Size to Content", (classId) => {
       for (const sizeToContent of [false, true]) {
@@ -747,6 +780,20 @@ describe("Clipping", () => {
       expect(clipOf(result, "label")).toBeNull();
       expect(clipOf(result, "label/label-text")).toBeNull();
     }
+  });
+
+  it("says of a turned container's clip what the container itself keeps, also of one in another that stands turned alike", () => {
+    const quarter = Math.PI / 6, turned = { ...identitySerializedTransform(), rotation: [0, 0, Math.sin(quarter / 2), Math.cos(quarter / 2)] as [number, number, number, number] };
+    const page = { ...actor("page", [component("outer", "2DScrollBoxComponent", { width: 200, height: 100 }), component("inner", "2DScrollBoxComponent", { width: 100, height: 300, layoutSlot: { horizontalAlignment: "left" } }, "outer"), component("image", "2DPanelComponent", {}, "inner")]), transform: turned };
+    const clip = (key: string) => {
+      const { turned: box, ...upright } = resolveOverlayLayout([page]).entries.get(key)!.clip!;
+      return [rounded(upright), box && { ...rounded(box), angle: round(box.angle) }];
+    };
+    const [cos, sin] = [Math.cos(quarter), Math.sin(quarter)];
+    expect(clip("page/inner")).toEqual([rounded({ x: 0, y: 0, width: 200 * cos + 100 * sin, height: 200 * sin + 100 * cos }), { x: 0, y: 0, width: 200, height: 100, angle: round(quarter) }]);
+    // The inner box is taller than the outer one, which starts at its top.
+    expect(clip("page/image")[1]).toMatchObject({ width: 100, height: 100 });
+    expect(resolveOverlayLayout([{ ...page, transform: identitySerializedTransform() }]).entries.get("page/image")!.clip!.turned).toBeUndefined();
   });
 
   it("clips what a Clip container holds to its full rectangle, whatever its padding, and never its own visual", () => {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { AudioMixerPanel } from "./audio-mixer-board";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const harness = vi.hoisted(() => ({ content: {} as Record<string, unknown>, commit: vi.fn() }));
 vi.mock("../context/document-workspace-context", () => ({ useDocumentWorkspace: () => ({ documentId: "mixer" }) }));
@@ -68,3 +69,12 @@ describe("Audio Mixer window", () => {
     expect(harness.commit).toHaveBeenLastCalledWith("mixer", expect.objectContaining({ channels: [{ channelGuid: "steps", volume: 1 }] }), undefined);
   });
 });
+
+it("takes no edit of a read-only Audio Mixer", async () => {
+  harness.content = { globalVolume: 1, channels: [{ channelGuid: "music", volume: 0.5 }] };
+  render(<ReadOnlyEditor><AudioMixerPanel {...({} as IDockviewPanelProps)} /></ReadOnlyEditor>);
+  expect(fader("audio-mixer-channel-0").disabled).toBe(true);
+  await tryEveryCommand();
+  expect(harness.commit).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+}, 15_000);

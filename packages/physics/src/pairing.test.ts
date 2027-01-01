@@ -20,6 +20,15 @@ describe("physicsActorDiagnostics", () => {
     },
   );
 
+  it("counts a Sprite Collision Collider as a shape whatever Blocks an earlier shape left on it", () => {
+    const actor = (kind: string) => ({ id: "hero", components: [
+      { id: "body", classId: "RigidBodyComponent" },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind }, blocks: "light" } },
+    ] });
+    expect(physicsActorDiagnostics(actor("sprite"), { physicsWorld: "2d" })).toEqual([]);
+    expect(physicsActorDiagnostics(actor("box2d"), { physicsWorld: "2d" })).toEqual([expect.objectContaining({ code: "physics.body_without_collider" })]);
+  });
+
   it("accepts a Ragdoll beside Movement, which rests while the Ragdoll is on", () => {
     expect(physicsActorDiagnostics({ id: "hero", components: [
       { id: "ragdoll", classId: "RagdollComponent", properties: { enabled: true } },
@@ -338,6 +347,23 @@ describe("physicsActorDiagnostics", () => {
       expect(physicsActorDiagnostics(actor, { physicsWorld: "3d" })).toEqual([]);
       expect(physicsActorDiagnostics(actor)).toEqual([]);
       expect(physicsActorDiagnostics({ id: "tile", components: [mesh({ collisionMode: "none" })] }, { physicsWorld: "2d" })).toEqual([]);
+    });
+
+    it("warns for a Collider whose shape only the other Physics World has, which then completes no Rigid Body", () => {
+      const ball = (shape: string, collider = {}) => ({ id: "ball", components: [
+        { id: "rb", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+        { id: "col", classId: "ColliderComponent", properties: { shape: { kind: shape, radius: 50 }, ...collider } },
+      ] });
+      const codes = (shape: string, physicsWorld?: "2d" | "3d") => physicsActorDiagnostics(ball(shape), { physicsWorld }).map(({ code, componentId }) => [code, componentId]);
+      for (const [shape, world] of [["circle", "3d"], ["sphere", "2d"]] as const) {
+        expect(codes(shape, world)).toEqual([["physics.collider_other_world", "col"], ["physics.body_without_collider", "rb"]]);
+      }
+      expect(physicsActorDiagnostics(ball("circle"), { physicsWorld: "3d" })[0]!.message)
+        .toBe("This Collider does nothing: Circle is a 2D shape, but physics is 3D here. Choose another Shape Kind.");
+      // Right for its world, or a Class that either can hold.
+      expect([codes("circle", "2d"), codes("sphere", "3d"), codes("box", "2d"), codes("circle"), codes("sphere")]).toEqual([[], [], [], [], []]);
+      // Alone on its actor it says what is wrong with itself, not that a Rigid Body is missing.
+      expect(physicsActorDiagnostics({ id: "a", components: ball("circle").components.slice(1) }, { physicsWorld: "3d" }).map(({ code }) => code)).toEqual(["physics.collider_other_world"]);
     });
 
     it("does not let a 2D world's Mesh, Landscape or Dynamic Runtime Mesh complete a Rigid Body", () => {

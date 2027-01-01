@@ -10,10 +10,11 @@ import { renewBuildOrder, sortBuiltSince } from "./mesh-build-order";
 import { pooledLeafOf, setDrawnMaterial } from "./pooled-visuals";
 import { isPoolMember } from "./instance-pool";
 import { withNetMaterialChanges } from "./material-change-batch";
+import { componentTurnedOff, editorButtonMaterial } from "./scene-visual-classify";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, normalizeOverlayLayoutSlot, overlayActorRootBox, overlayNamedSlotComponent, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
-  isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_VISUAL_PARTS, waterKindForClass,
+  isUIControl2DClass, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_MATERIAL_KEYS, waterKindForClass,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
@@ -211,6 +212,8 @@ export class EditorSceneSync {
   /** An install changed what some visuals draw, and no apply has completed since. */
   private assetsNeedRebuild = false;
   private lastScene: SerializedScene | null = null;
+  /** The actors of the Scene applied last, or being applied, for what one of them says of another. */
+  private actorIndex: SceneActorIndex | undefined;
   /** The Scene Layer tab's Preview Size (`setOverlayCanvas`); null lays the layer out on its canvas. */
   private overlayCanvas: OverlayLayoutCanvas | null = null;
   private lastSceneActors: { actors: SerializedActor[]; length: number; byId: Map<string, SerializedActor> } | null = null;
@@ -515,7 +518,7 @@ export class EditorSceneSync {
       this.pendingVisuals.size > 0 || this.pendingTextureLoads.size > 0 || this.modelLoadsInFlight.size > 0) return false;
     const layoutOptions = this.overlayLayoutOptions();
     if (resolveOverlayLayout(sceneData.actors, layoutOptions).actors !== sceneData.actors) return false;
-    const actorIndex = new SceneActorIndex(sceneData.actors);
+    const actorIndex = this.actorIndex = new SceneActorIndex(sceneData.actors);
     const assets = this.meshAssetsForScene(sceneData);
     const moved: Array<{ actor: SerializedActor; mesh: Mesh }> = [];
     for (let index = 0; index < sceneData.actors.length; index++) {
@@ -685,7 +688,7 @@ export class EditorSceneSync {
     sceneData = { ...sceneData, actors: layout.actors };
     // One lazily built lookup answers the per-actor visual rules (streaming
     // labels, 2D buttons) instead of each actor scanning the Scene's actors.
-    const actorIndex = new SceneActorIndex(sceneData.actors);
+    const actorIndex = this.actorIndex = new SceneActorIndex(sceneData.actors);
     const assets = this.meshAssetsForScene(sceneData);
     const liveIds = new Set<string>();
     const nextKinds = new Map<string, string>();
@@ -1664,7 +1667,7 @@ export class EditorSceneSync {
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
       if (isUIControl2DClass(component.classId)) {
-        const visual = UI_CONTROL_2D_VISUAL_PARTS.some((part) => authoredMaterialGuid(component.properties[`${part}MaterialGuid`]))
+        const visual = UI_CONTROL_2D_MATERIAL_KEYS.some((key) => authoredMaterialGuid(component.properties[key]))
           ? visualForMeshComponent(root, actor.id, component.id) : null;
         if (visual) refreshUIControl2DMaterials(visual, { ...this.assets, resolveMaterial });
         continue;
@@ -1685,8 +1688,8 @@ export class EditorSceneSync {
         this.bindMaterialOverride(
           actor.id,
           visual,
-          // A button shows its Normal Material, or its Disabled one while Is Enabled is off.
-          authoredMaterialGuid(component.classId === "2DButtonComponent" ? overlayButtonCurrentMaterial(component.properties) : component.properties.materialGuid),
+          // A button shows its Normal Material, or its Disabled one while it is off.
+          authoredMaterialGuid(component.classId === "2DButtonComponent" ? editorButtonMaterial(component, componentTurnedOff(actor, component, this.actorIndex)) : component.properties.materialGuid),
           { unlit: true, userInterface: true },
         );
         continue;

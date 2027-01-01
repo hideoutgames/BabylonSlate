@@ -177,6 +177,8 @@ export interface AnimGraphInputs {
   poseData?: (graphKey: string, facts: AnimStateFacts | null) => AnimPoseData | undefined;
   /** Play and Stop Slot Animation requests since the last evaluation, in order. */
   slotRequests?: readonly AnimSlotRequest[];
+  /** The game's time as this tick ends, for the wind of Spring Bones. */
+  timeSeconds?: number;
 }
 
 export interface AnimStateFacts {
@@ -189,9 +191,12 @@ export interface AnimStateFacts {
   loopCount: number;
   justLooped: boolean;
   justFinished: boolean;
+  /** It plays backwards, or last did and rests at a Play Rate of 0: all but `normalisedTime` counts that way. */
+  backwards?: boolean;
   /**
-   * Unwrapped clip position: completed loops plus `normalisedTime`. Equals
-   * `normalisedTime` for non-looping states.
+   * How far the state has played: completed loops plus how far through this
+   * pass, which is `normalisedTime`, or 1 less it for a clip that plays
+   * backwards. Non-looping states count no loops.
    */
   totalNormalisedTime: number;
   /** `totalNormalisedTime` before this tick advanced the clip (the start position on entering a state). */
@@ -265,6 +270,8 @@ export interface AnimPlayerClock {
   timeMs: number;
   loopCount: number;
   normalised: number;
+  /** Which way it last played, which a Play Rate of 0 keeps. */
+  backwards?: boolean;
 }
 
 /** The whole graph's evaluation: the State Machine's, with its players, selectors and clip layers. */
@@ -1013,15 +1020,17 @@ function clipDiagnostics(
  *   `exitTime`, `exitTime + 1`, …; `1` fires at every loop completion and `0`
  *   on entering the state and at every wrap.
  * - Looping, `exitTime > 1`: fires once, when the unwrapped time passes it.
- * - Non-looping: `normalisedTime >= exitTime` (clamped at 1), so it stays true
- *   once reached.
+ * - Non-looping: how far it has played (at most 1) `>= exitTime`, so it stays
+ *   true once reached.
+ *
+ * A clip that plays backwards counts from its end.
  */
 export function animExitTimeReached(
   facts: AnimStateFacts,
   exitTime: number,
 ): boolean {
   const threshold = Number.isFinite(exitTime) ? Math.max(0, exitTime) : 0;
-  if (!facts.looping) return facts.normalisedTime >= threshold;
+  if (!facts.looping) return facts.totalNormalisedTime >= threshold;
   const from = facts.previousTotalNormalisedTime;
   const to = facts.totalNormalisedTime;
   if (threshold === 0 && from === 0) return true;

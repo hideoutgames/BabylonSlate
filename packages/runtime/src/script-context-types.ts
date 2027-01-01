@@ -45,7 +45,7 @@ import type {
   SceneLayer,
   TimelineClipObject,
 } from "@haptic/object-model";
-import type { ColliderShape, OverlapResult, PhysicsTransform, TeleportOptions, Vec3 } from "@haptic/physics";
+import type { ColliderShape, OverlapResult, PhysicsTransform, Vec3 } from "@haptic/physics";
 import type { AnimStateFacts } from "@haptic/anim-graph";
 import type { InfiniteLoopCounter, ScriptLoopLocation } from "@haptic/debugger";
 import type { ScriptAccessLocation } from "./destroyed-access";
@@ -59,6 +59,7 @@ import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugTrace } from "./script-debug";
 import type { EventDelegate } from "./script-dispatchers";
 import type { ScriptAssetLoadResult, ScriptColor } from "./script-host-services";
+import type { ScriptRun } from "./simulation-waits";
 
 /** A Vector2 and a Vector4 as graphs hold them; a Vector3 is physics' `Vec3`. */
 export type Vec2 = { x: number; y: number };
@@ -152,9 +153,11 @@ export interface ScriptContext {
   /**
    * Create Object: a new object of a plain Object class, after its On Init
    * ran; null for any other class. It lives while a reference reaches it.
-   * `values` (its Expose on Spawn inputs, by variable name) are set before On Init.
+   * `values`, by the names of its variables, are set before On Init.
    */
   createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
+  /** Create Object's own call: its Expose on Spawn inputs by the variables' keys. */
+  $createObject(classId: unknown, values?: Readonly<Record<string, unknown>>): EngineObject | null;
   /** Collect Garbage: a collection pass runs at the end of the current tick. */
   collectGarbage(): void;
   /**
@@ -163,7 +166,7 @@ export interface ScriptContext {
    */
   assertFailed(message: unknown, detail?: string): void;
   /** Assert Equal: reports a failure naming both values unless they are equal (`scriptValuesEqual`). */
-  assertEqual(actual: unknown, expected: unknown, message: unknown): void;
+  assertEqual(actual: unknown, expected: unknown, message: unknown, text?: (value: unknown) => unknown): void;
   print(
     message: string,
     key: string,
@@ -171,10 +174,37 @@ export interface ScriptContext {
     color: ScriptColor,
   ): void;
   drawDebug(payload: Record<string, unknown>): void;
+  /**
+   * For scripts people write: the variable of this object called `name`, as its Class, or a parent, declares it (an
+   * Animation Graph's own, in its graphs). A name that is no variable of the Class reads undefined and is reported
+   * once: the engine's own values, such as an actor's Visible, have functions of their own. Compiled graphs call
+   * `$getVariable`.
+   */
   getVariable(name: string): unknown;
-  /** `getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
-  keepVariable(name: string): unknown;
+  /** Sets the variable called `name`, as `getVariable` finds it; a name that is none stores nothing and is reported once. */
   setVariable(name: string, value: unknown): void;
+  /*
+   * What compiled graphs call. Each takes the key an object keeps the value under, a constant in the compiled code: a
+   * Class variable's (`classVariableKey`) or an engine property's own. No script calls them by hand: their names start
+   * with `$`, which also keeps them out of Code completion.
+   */
+  $getVariable(key: string): unknown;
+  /** `$getVariable` for a vector or Structure that stays in use after the nodes reading it: a copy when Code holds it too. */
+  $keepVariable(key: string): unknown;
+  /** Where the compiled driver notes the run it steps, one object for every script (`scriptRuns`). */
+  readonly $runs: { current: ScriptRun | null };
+  /**
+   * An output of a Sequence failed after it waited (`CHAIN_GROUP` in packages/scripting): reports it, and returns what the
+   * code that waits for the Sequence ends with once its other outputs are over, unless `$chainEndsAlone`.
+   */
+  $chainFailed(error: unknown): unknown;
+  /**
+   * Whether only the output whose wait ended with `error` ends: its wait was replaced by something that `run`, the
+   * Sequence's own, started, or ended because what it loaded for is gone. Another run of the graph that replaces it ends
+   * this one, and so do a destroyed owner and Stop.
+   */
+  $chainEndsAlone(error: unknown, run: ScriptRun | null): boolean;
+  $setVariable(key: string, value: unknown): void;
   /**
    * A compiled Code asset's entry point: runs `method` of the Code instance `call.classId` has for `ctx.self`
    * (`ctx` is the call's own context) with `args`, and hands its result to the engine as `call.result` says.
@@ -185,26 +215,33 @@ export interface ScriptContext {
    * `tickInterval` seconds when above 0 (both read each step, so changes apply from the next one).
    */
   codeTick(ctx: ScriptContext): unknown;
+  /** A reference to `target`'s variable called `name` (`implicitSelf`: this object's), which `tweenValue` moves. Null, and reported once, for a name that is none. */
   variableReference(target: EngineObject | null | undefined, name: string, implicitSelf?: boolean): TweenReference | null;
+  $variableReference(target: EngineObject | null | undefined, key: string, implicitSelf?: boolean): TweenReference | null;
   tweenValue(reference: TweenReference | null, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown): PromiseLike<boolean>;
   tweenProperty(target: unknown, property: string, type: TweenValueType, a: unknown, b: unknown, duration: number, curve: unknown, space?: unknown): PromiseLike<boolean>;
+  /** `getVariable` and `setVariable` on another object. */
+  getVariableFrom(target: EngineObject | null | undefined, name: string): unknown;
+  setVariableOn(target: EngineObject | null | undefined, name: string, value: unknown): void;
   /** `keeps` false: the reader only looks at the array, Map, vector or Structure, so it takes no ownership of it. */
-  getVariableFrom(target: EngineObject | null | undefined, name: string, keeps?: boolean): unknown;
-  setVariableOn(
-    target: EngineObject | null | undefined,
-    name: string,
-    value: unknown,
-  ): void;
+  $getVariableFrom(target: EngineObject | null | undefined, key: string, keeps?: boolean): unknown;
+  $setVariableOn(target: EngineObject | null | undefined, key: string, value: unknown): void;
   destroyActor(actor: EngineObject | null | undefined): void;
+  /**
+   * `teleport`, here and on the calls beside it: the actor's Kinematic body, and those of the actors attached to it, are
+   * put at the new pose. Without it the next physics step takes them there, and they push what is in their way.
+   */
   setActorLocation(
     actor: EngineObject | null | undefined,
     location: { x: number; y: number; z: number },
+    teleport?: boolean,
   ): void;
   setActorLocationXYZ(
     actor: EngineObject | null | undefined,
     x: number,
     y: number,
     z: number,
+    teleport?: boolean,
   ): void;
   /**
    * Get Actor Z-Order: the actor's draw order in a 2D view, its negated local Z (`zOrderFromDepth`), as the Z-Order
@@ -219,22 +256,26 @@ export interface ScriptContext {
   addActorWorldOffset(
     actor: EngineObject | null | undefined,
     offset: { x: number; y: number; z: number },
+    teleport?: boolean,
   ): void;
   addActorWorldOffsetXYZ(
     actor: EngineObject | null | undefined,
     dx: number,
     dy: number,
     dz: number,
+    teleport?: boolean,
   ): void;
   setActorRotation(
     actor: EngineObject | null | undefined,
     rotation: { pitch: number; yaw: number; roll: number },
+    teleport?: boolean,
   ): void;
   setActorRotationPYR(
     actor: EngineObject | null | undefined,
     pitch: number,
     yaw: number,
     roll: number,
+    teleport?: boolean,
   ): void;
   setActorScale(
     actor: EngineObject | null | undefined,
@@ -253,7 +294,7 @@ export interface ScriptContext {
       rotation?: { x: number; y: number; z: number; w: number };
       scale?: { x: number; y: number; z: number };
     } | null | undefined,
-    options?: TeleportOptions,
+    teleport?: boolean,
   ): void;
   /** Shared scalar scratch buffer populated by `*Scalar` rotation/quaternion helpers. */
   eulerScratch: typeof EULER_SCRATCH;
@@ -370,18 +411,18 @@ export interface ScriptContext {
   findNearestActor(origin: unknown, actors: unknown): { actor: Actor | null; distance: number };
   /** Get Direction to Actor: the unit vector from `from` to `to`; zero when either is empty or they share a location. */
   directionToActor(from: unknown, to: unknown): { x: number; y: number; z: number };
-  addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
-  addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number): void;
-  addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
-  addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
-  addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
-  addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number): void;
+  addActorLocalOffset(actor: unknown, offset: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorLocalOffsetXYZ(actor: unknown, dx: number, dy: number, dz: number, teleport?: boolean): void;
+  addActorLocalRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorLocalRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void;
+  addActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
+  addActorWorldRotationPYR(actor: unknown, pitch: number, yaw: number, roll: number, teleport?: boolean): void;
   /** Get Actor World Location: composed through every parent; 0 on every axis for an empty reference. */
   getActorWorldLocation(actor: unknown): { x: number; y: number; z: number };
   /** Set Actor World Location: writes the parent-relative location that puts the actor there. */
-  setActorWorldLocation(actor: unknown, location: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
+  setActorWorldLocation(actor: unknown, location: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined, teleport?: boolean): void;
   getActorWorldRotation(actor: unknown): { pitch: number; yaw: number; roll: number };
-  setActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined): void;
+  setActorWorldRotation(actor: unknown, rotation: Partial<Record<"pitch" | "yaw" | "roll", unknown>> | null | undefined, teleport?: boolean): void;
   /** Get Actor World Scale: the world pose's scale, the nearest one when a parent's scale shears it; 1 for an empty reference. */
   getActorWorldScale(actor: unknown): { x: number; y: number; z: number };
   setActorWorldScale(actor: unknown, scale: Partial<Record<"x" | "y" | "z", unknown>> | null | undefined): void;
@@ -540,11 +581,13 @@ export interface ScriptContext {
   /** Alias of `commandArgs` so function Input nodes can read `ctx.args`. */
   args: Record<string, unknown>;
   reportCommand(success: boolean, output: string): void;
+  /** The outputs of the method on `target`. With `waits`, an implementation that waits gives a wait of them, else their defaults. */
   callInterface(
     target: EngineObject | null | undefined,
     interfaceGuid: string,
     method: string,
     args?: Record<string, unknown>,
+    waits?: boolean,
   ): unknown;
   getComponent(actor: EngineObject | null | undefined, classId: string): unknown;
   getComponentById(
@@ -573,9 +616,12 @@ export interface ScriptContext {
   /** Remove Component: destroys the component and takes it off its actor; an object that is no component is reported. */
   removeComponent(component: unknown): void;
   spawnActor(classId: string, transform?: unknown): Actor | null;
-  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it; `values` are its Expose on Spawn values. */
+  /** Spawn Actor: the actor at once when its Class is prepared, else a wait for it. `values`, by the names of its variables, are set before its Begin Play. */
   spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  /** The spawn nodes' own calls: their Expose on Spawn inputs by the variables' keys. */
+  $spawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
+  $beginDeferredSpawnActorAsync(classId: string, transform?: unknown, values?: Readonly<Record<string, unknown>>): Actor | null | Promise<Actor | null>;
   finishDeferredSpawnActor(actor: unknown): Actor | null;
   isA(instance: unknown, classId: string): boolean;
   getSceneLoadingProgress(): number;
@@ -801,7 +847,8 @@ export interface ScriptContext {
     gamepadIndex: number;
     connected: boolean;
   }>;
-  sampleWater(position: Vec3, waterActor?: Actor | null): WaterSample & { actor: Actor | null };
+  /** `waterDepth`: how deep the found body is below its surface. */
+  sampleWater(position: Vec3, waterActor?: Actor | null): WaterSample & { actor: Actor | null; waterDepth: number };
   lineTrace(
     start: Vec3,
     end: Vec3,
@@ -874,6 +921,7 @@ export interface ScriptContext {
     actor: EngineObject | null | undefined,
     translation: Vec3,
     offset?: number,
+    collider?: EngineObject | null,
   ): void;
   /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
   playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };
@@ -1073,7 +1121,7 @@ export type ScriptExtras = Partial<BtScriptExtras> & {
 };
 
 /** The calling frame a nested dispatch inherits: delta and tick index. */
-export type CallerFrame = { deltaSeconds: number; tickIndex: number };
+export type CallerFrame = { deltaSeconds: number; tickIndex: number; /** The caller waits for an implementation that does. */ waits?: boolean };
 
 export type CompiledScript = ScriptBundleEntry;
 
@@ -1089,7 +1137,7 @@ export type LoadedScript = {
  * is a value set per call or a method reading the call from its context (`createScriptContextClass`).
  */
 export type HostContextKey =
-  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
+  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "registerSaveActor" | "assetRegistry" | "breakpoints" | "formatValue" | "checkInfiniteLoop" | "loopGuard" | "log" | "nullAccess" | "destroyedAccess" | "holdFrame" | "createObject" | "$createObject" | "collectGarbage" | "assertFailed" | "assertEqual" | "print"
   | "eventDelegate" | "bindDispatcher" | "unbindDispatcher" | "unbindAllDispatcher"
   | "setGlobalFloatParameter" | "setGlobalVector2Parameter" | "setGlobalVector3Parameter" | "setGlobalVector4Parameter" | "setGlobalColorParameter"
   | "getGlobalFloatParameter" | "getGlobalVector2Parameter" | "getGlobalVector3Parameter" | "getGlobalVector4Parameter" | "getGlobalColorParameter"
@@ -1119,7 +1167,7 @@ export type HostContextKey =
   | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks"
   | "clearTimer" | "setTimerPaused" | "timerExists" | "isTimerActive" | "isTimerPaused" | "timerRemaining" | "timerElapsed" | "clampToRange" | "isInRange" | "lerpFloatRange"
   | "mapFloatRange" | "evaluateCurve" | "curveTimeRange" | "floatCurveValueRange" | "getCurveObject"
-  | "curveObjectValue" | "curveObjectTimeRange" | "curveObjectValueRange" | "curveObjectKeyCount" | "curveObjectCurve" | "timelineClipControl" | "timelineClipState" | "getTimeline" | "getTimelineClip" | "getLoadedTimelineClips" | "createTimelineClip" | "timelineProxy" | "timelineProxyGet" | "getAllActorsOfClass" | "getActorOfClass" | "attachActor"
+  | "curveObjectValue" | "curveObjectTimeRange" | "curveObjectValueRange" | "curveObjectKeyCount" | "curveObjectCurve" | "timelineClipControl" | "timelineClipState" | "getTimeline" | "getTimelineClip" | "getLoadedTimelineClips" | "timelineProxy" | "timelineProxyGet" | "getAllActorsOfClass" | "getActorOfClass" | "attachActor"
   | "detachActor" | "getParent" | "getActorName" | "setOwner" | "getOwner" | "executeConsoleCommand" | "getFirstComponentOfType"
   | "getAllComponentsOfType" | "getSceneLoadingProgress" | "getTargetSceneName" | "releaseAssetLoad"
   | "getAssetLoadHandleState" | "getAssetLoadHandleProgress" | "getAssetLoadState" | "loadSceneAsync"

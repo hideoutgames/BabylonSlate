@@ -29,6 +29,7 @@ import docsIndex from "virtual:haptic-docs-index";
 import { documentationHost } from "../lib/documentation-index";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { SceneDetailsPanel } from "./scene-details-panel";
+import { whatEdits } from "../testing/try-every-command";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
 import * as componentPropertyRowsModule from "../lib/component-property-rows";
 import { clearTextEditorSessions, getTextEditorSession } from "../services/text-editor-sessions";
@@ -2613,3 +2614,11 @@ it("labels its own rows and lists while another tab's Inspector shows the same S
   expect(within(actor).getByTestId("text3d-text-text3d-editor")).toBeTruthy();
   expect(strayReferences(actor)).toEqual([]);
 });
+
+it("takes no edit of a read-only Scene's actor and its component cards", async () => {
+  const actor = createActor("crate", "Crate", { components: [createMeshComponent("mesh", "box"), createText3DComponent("label")] });
+  scene().actors = [actor];
+  harness.selectedActorIds = ["crate"];
+  const { readOnly, unreached } = await whatEdits(() => <SceneDetailsPanel {...({} as IDockviewPanelProps)} />, () => harness.applySceneChange.mock.calls.length, ["field: Position X", "field: Text", "Cast Shadows", "Move 3D Text Up", "Remove Mesh", "choice: Sphere", "menu: Paste"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

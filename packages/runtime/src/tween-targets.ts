@@ -63,7 +63,7 @@ export function unsupportedTweenTargetMessage(target: EngineObject, property: st
     ? `the ${humanizePropertyLabel(target.classId.replace(/Component$/, ""))} component${actor ? ` of ${actorLabel}` : ""}`
     : actorLabel || `a ${humanizePropertyLabel(target.classId)}`;
   const takes = TWEEN_TARGETS[property] ?? TWEEN_TARGETS[property.split(".")[0]!] ?? "an object it can tween";
-  return `Tween cancelled: ${label} is not ${takes}.`;
+  return `Tween not started: ${label} is not ${takes}.`;
 }
 
 export function isReadOnlyTweenProperty(target: EngineObject, key: string): boolean {

@@ -22,6 +22,9 @@ import {
   type ContextMenuItem,
   type TreeSelectOptions,
   type TreeViewNode,
+  useEditorReadOnly,
+  readOnlyMenuItems,
+  classTooltip,
 } from "@haptic/editor-kit";
 import {
   carriesLoadingPolicy,
@@ -106,6 +109,7 @@ import { classIdForGraphPath } from "../services/script-compiler";
 import { IconActionButton } from "../components/icon-action-button";
 import { usePhoneTouchSizing } from "../shell/use-platform-layout";
 import { subclassClassEntries } from "../lib/component-property-rows";
+import { classAssetLabels } from "../lib/class-asset-lookup";
 import { classParentLookup } from "../lib/content-browser-helpers";
 import {
   collectScriptInterfacesForPalette,
@@ -219,6 +223,8 @@ export type MembersForGraphOptions = {
   parentGraphs?: Record<string, SerializedGraph>;
   assetType?: string | null;
   classId?: string;
+  /** A project Class's name (`classAssetLabels`), for the rows that say which Class a member comes from. */
+  classNameOf?: (classId: string) => string | undefined;
   scriptInterfaces?: import("../lib/logic-graph-document").ScriptInterfaceCatalogEntry[];
 };
 
@@ -600,6 +606,9 @@ export function blueprintTreeNodes(
   return rows;
 }
 
+/** The menu items that change no Class. */
+const READ_ONLY_MENU_ITEMS = ["select", "deselect", "add-watch", "remove-watch", "copy", "open-parent"];
+
 function ClassMembersView({
   graph,
   onGraphChange,
@@ -631,13 +640,14 @@ function ClassMembersView({
   classId?: string;
   /** The path of the script's asset: with it, a variable's menu adds or removes a watch. */
   classPath?: string;
-  /** The Scene or Scene Layer a script is named by, in a watch; a Class goes by its class id. */
+  /** The name a watch gives this script: its asset's. */
   scriptName?: string;
   canvasDropApi?: GraphDropPoint | null;
   onOpenInherited?: (member: MyClassMember) => void;
   /** A Scene or Scene Layer Script's placed actors (`sceneActorRows`), from the live document. */
   sceneActors?: readonly SceneActorRow[];
 }) {
+  const readOnly = useEditorReadOnly();
   const watchStore = useWatchStore();
   const touchSizing = usePhoneTouchSizing();
   const keybinds = useKeybindings();
@@ -800,6 +810,7 @@ function ClassMembersView({
         parentClass: membersOptions?.parentClass,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         assetType: membersOptions?.assetType,
       }),
     [classId, graph, membersOptions],
@@ -811,6 +822,7 @@ function ClassMembersView({
         classId,
         parentOf: membersOptions?.parentOf,
         parentGraphs: membersOptions?.parentGraphs,
+        classNameOf: membersOptions?.classNameOf,
         scriptInterfaces: membersOptions?.scriptInterfaces,
       }),
     [classId, graph, membersOptions],
@@ -1027,6 +1039,7 @@ function ClassMembersView({
                 data-testid={`class-add-${section.id}-menu`}
               >
                 <IconActionButton
+                  edits
                   variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1058,6 +1071,7 @@ function ClassMembersView({
                 data-testid={event ? "add-event-menu" : "add-function-menu"}
               >
                 <IconActionButton
+                  edits
                   variant="ghost"
                   label={addLabel}
                   size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1073,6 +1087,7 @@ function ClassMembersView({
           ...row,
           trailing: (
             <IconActionButton
+              edits
               variant="ghost"
                   label={addLabel}
               size={touchSizing ? "touch-icon" : "icon-sm"}
@@ -1288,7 +1303,7 @@ function ClassMembersView({
     id: "paste",
     label: "Paste",
     shortcut: keybinds.get("edit.paste")?.[0],
-    disabled: !graph || !sessionState.hasCopiedClassMembers(),
+    disabled: readOnly || !graph || !sessionState.hasCopiedClassMembers(),
     testId: "class-menu-paste",
     onSelect: pasteMembers,
   });
@@ -1312,7 +1327,7 @@ function ClassMembersView({
   ): ContextMenuItem[] => {
     const member = rowById.get(id);
     const single = targets.length === 1;
-    return [
+    const items: ContextMenuItem[] = [
       ...(single && member?.kind === "variable"
         ? [
             { id: "get", label: "Get", onSelect: () => spawnAccess("get", id) },
@@ -1397,6 +1412,7 @@ function ClassMembersView({
           ]
         : []),
     ];
+    return readOnly ? readOnlyMenuItems(items, READ_ONLY_MENU_ITEMS) : items;
   };
 
   // The tree background and the section and folder rows only paste.
@@ -1413,15 +1429,18 @@ function ClassMembersView({
   });
   useKeybindCommand("edit.paste", pasteMembers, {
     ...treeKeys,
+    edits: true,
     enabled: () => Boolean(graph) && sessionState.hasCopiedClassMembers(),
   });
   useKeybindCommand("edit.duplicate", () => duplicateMembers(selectionIds), {
     ...treeKeys,
+    edits: true,
     enabled: () => canCopy(selectionIds),
   });
   // A row being renamed keeps the key: its name field edits text.
   useKeybindCommand("edit.delete", () => deleteMembers(selectionIds), {
     ...treeKeys,
+    edits: true,
     enabled: () => renamingId === null && selectionIds.length > 0 && canDelete(selectionIds),
   });
 
@@ -1504,7 +1523,8 @@ function ClassMembersView({
             }
             openMenuAt(x, y, entryMenuItems(id, targets, previous));
           }}
-          onExternalDrop={(id, clientX, clientY) => {
+          // A drop adds nodes to the graph.
+          onExternalDrop={readOnly ? undefined : (id, clientX, clientY) => {
             // Released on an input it snapped to: the Get, wired there, with no Get / Set choice.
             const value = valueDropOf(id);
             if (value && canvasDropApi?.valueDrag?.drop(clientX, clientY, value.node, value.pin.id)) return;
@@ -1686,6 +1706,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
       parentClass: host.parentClass,
       parentOf,
       parentGraphs: classGraphs,
+      classNameOf: classAssetLabels(assets),
       assetType: indexed?.header.type,
       scriptInterfaces: collectScriptInterfacesForPalette({
         assets,
@@ -1721,8 +1742,11 @@ export function MyClassPanel(props: MyClassPanelProps) {
     <PanelFrame data-testid="my-class-panel">
       <div className="flex h-full min-h-0 flex-col">
       {className ? (
-        <p className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground">
-          {embedded ? `${embedded.className} ${embedded.parentClass === "Scene" ? "Scene Script" : "Scene Layer Script"}` : className}
+        <p
+          className="shrink-0 px-3 pt-1 pb-1.5 text-xs text-muted-foreground"
+          title={embedded ? undefined : classTooltip(indexed?.header.name ?? className, className)}
+        >
+          {embedded ? `${embedded.className} ${embedded.parentClass === "Scene" ? "Scene Script" : "Scene Layer Script"}` : indexed?.header.name ?? className}
         </p>
       ) : null}
       <div className="relative min-h-0 flex-1">
@@ -1732,7 +1756,7 @@ export function MyClassPanel(props: MyClassPanelProps) {
         activeFunctionId={activeFunctionId}
         classId={className ?? undefined}
         classPath={docPath}
-        scriptName={embedded?.className}
+        scriptName={embedded?.className ?? indexed?.header.name}
         canvasDropApi={canvasDropApi}
         interfaceAssets={pickerInterfaceAssets}
         objectClasses={objectClasses}

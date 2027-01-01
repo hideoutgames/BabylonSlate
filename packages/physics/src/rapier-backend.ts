@@ -32,12 +32,13 @@ import { sameAxisLocks } from "./types";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { quatToPlanarAngle } from "./collider-bake";
 import { ownIgnoredActors, queryAdmitsEveryShape, queryAdmitsShape, queryIgnoresActor } from "./query-filter";
-import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose } from "./collider-validation";
+import { copyColliderDesc, linearSweepPoses, normalizedPhysicsPose, normalizePhysicsPoseInto } from "./collider-validation";
 import { colliderPairResponse } from "./collision-response";
-import { UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
+import { KeptRotation, KeptVector, UNITS_PER_METRE, type CollisionResponse } from "@haptic/core";
 import { copyConstraintDesc } from "./constraint-validation";
-import { characterLimits, CharacterSolver, keptFooting, type CharacterFooting, type CharacterLimits } from "./character-solver";
-import { RapierCharacterQueries } from "./rapier-characters";
+import { characterLimits, CharacterSolver, keptFooting, TELEPORT_EPS, type CharacterFooting, type CharacterLimits } from "./character-solver";
+import { bodiesCarriedBy } from "./carried-bodies";
+import { RapierCharacterQueries, shapeReach } from "./rapier-characters";
 
 type RapierEventQueue = {
   drainCollisionEvents(
@@ -118,6 +119,16 @@ type RapierApi = {
       halfExtents: { x: number; y: number },
       callback: (collider: RapierCollider) => boolean,
     ): void;
+    /** The nearest point of the nearest collider; not `solid`, a point inside one is carried to its boundary. */
+    projectPoint(
+      point: { x: number; y: number },
+      solid: boolean,
+      filterFlags?: QueryFilterFlags,
+      filterGroups?: InteractionGroups,
+      filterExcludeCollider?: RapierCollider,
+      filterExcludeRigidBody?: RapierRigidBody,
+      filterPredicate?: (collider: RapierCollider) => boolean,
+    ): { point: { x: number; y: number } } | null;
     /** `flipped`: the manifold's first shape is `collider2`'s, so its normal points at `collider1`. */
     contactPair(
       collider1: RapierCollider,
@@ -142,6 +153,7 @@ type RapierApi = {
     ball(radius: number): RapierColliderDesc;
     capsule(halfHeight: number, radius: number): RapierColliderDesc;
     polyline(points: Float32Array, indices?: Uint32Array): RapierColliderDesc;
+    trimesh(points: Float32Array, indices: Uint32Array): RapierColliderDesc;
   };
   Ray: new (
     origin: { x: number; y: number },
@@ -217,6 +229,7 @@ type RapierRigidBody = {
   setNextKinematicTranslation(t: { x: number; y: number }): void;
   setNextKinematicRotation(angle: number): void;
   setGravityScale(scale: number, wakeUp: boolean): void;
+  wakeUp(): void;
   setLinearDamping(damping: number): void;
   setAngularDamping(damping: number): void;
   setAdditionalMass(mass: number, wakeUp: boolean): void;
@@ -252,6 +265,8 @@ type BodyRecord = {
   colliders: Map<string, ColliderRecord>;
   wasSleeping: boolean;
   movedLastStep: boolean;
+  /** What `bodyReach` answers; null until asked, and again when its colliders change. */
+  reach: number | null;
 };
 
 type ColliderRecord = {
@@ -266,9 +281,6 @@ type CharacterRecord = {
   /** Where its last move ended, or a teleport put it. */
   position: { x: number; y: number };
 };
-
-/** A teleport shorter than this leaves a character on the ground it stands on (a script that turns it writes its pose). */
-const TELEPORT_EPS = 0.001 * UNITS_PER_METRE;
 
 function miss(): HitResult {
   return {
@@ -286,6 +298,9 @@ function miss(): HitResult {
  */
 /** Rays longer than this (100 m) are cast again from this far before their first hit, for single-precision accuracy. */
 const LONG_RAY_LENGTH = 100 * UNITS_PER_METRE;
+/** How near to a point the tree is asked for insides; each one found is then tested exactly. */
+const INSIDE_LOOKUP = 0.01;
+const NO_INSIDES: readonly ColliderRecord[] = [];
 
 export class Rapier2DPhysicsBackend implements PhysicsBackend {
   readonly kind = "2d" as const;
@@ -301,6 +316,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly characters = new Map<string, CharacterRecord>();
   private readonly characterQueries: RapierCharacterQueries;
   private readonly characterSolver = new CharacterSolver();
+  /** What hangs on the character being moved (`bodiesCarriedBy`). */
+  private readonly carried = new Set<string>();
+  private readonly isDynamicId = (bodyId: string): boolean => this.bodies.get(bodyId)?.desc.motionType === "dynamic";
   private readonly constraints = new Map<string, { desc: ConstraintDesc; joint: ImpulseJoint }>();
   private readonly bodyIdByHandle = new Map<number, string>();
   private readonly colliderIdByHandle = new Map<number, string>();
@@ -309,7 +327,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly pendingContacts: PhysicsContactEvent[] = [];
   /** Open blocking pairs and trigger overlaps by contact key; the pair is parsed once, when it opens (null if an id is empty). */
   private readonly blockingPairs = new Map<string, ContactPair | null>();
+  /** The overlaps Rapier holds now, in the pass before a query too. */
   private readonly triggerPairs = new Map<string, ContactPair | null>();
+  /** The overlaps told to `pollContacts`: a step tells what changed since the last one, whatever a query saw between. */
+  private readonly toldOverlaps = new Map<string, ContactPair | null>();
+  private readonly changedOverlaps = new Set<string>();
   /** Open overlaps of replaced colliders, which the next step must re-confirm. */
   private readonly refreshingTriggerKeys = new Set<string>();
   /** Per-actor contact reporting flag (`setContactReporting`); absent defaults to true. */
@@ -318,7 +340,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private readonly bodyCountByActor = new Map<string, number>();
   /** Live colliders requiring JS narrowphase hooks (layers using bits 16..31 or non-zero `overlapMask`). */
   private customHookColliders = 0;
+  /** Live insides of solid tiles. While there are none, no query asks for one or filters one out. */
+  private insides = 0;
   private disposed = false;
+  /** A pose a command applies at once. */
+  private readonly poseScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
   private queriesDirty = false;
   /** Whether the last step simulated time: while none passes (time dilation 0) touching pairs do not hit again. */
   private timePassed = true;
@@ -380,6 +406,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     this.colliderIdByHandle.clear();
     this.blockingPairs.clear();
     this.triggerPairs.clear();
+    this.toldOverlaps.clear();
+    this.changedOverlaps.clear();
     this.refreshingTriggerKeys.clear();
     this.pendingContacts.length = 0;
     this.eventQueue.free();
@@ -387,7 +415,14 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   }
 
   setGravity(gravity: Vec3): void {
+    const { x, y } = this.world.gravity;
+    if (gravity.x === x && gravity.y === y) return;
     this.world.gravity = { x: gravity.x, y: gravity.y };
+    for (const record of this.dynamicBodies) {
+      if (record.desc.gravityScale === 0) continue;
+      record.body.wakeUp();
+      this.markBodyAwake(record);
+    }
   }
 
   createBody(desc: RigidBodyDesc): void {
@@ -428,6 +463,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       colliders: new Map(),
       wasSleeping: false,
       movedLastStep: desc.motionType !== "static",
+      reach: null,
     };
     this.bodies.set(desc.id, record);
     this.bodyCountByActor.set(desc.actorId, (this.bodyCountByActor.get(desc.actorId) ?? 0) + 1);
@@ -511,22 +547,18 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   ): void {
     const record = this.bodies.get(bodyId);
     if (!record) return;
-    transform = normalizedPhysicsPose(transform);
+    const { position, rotation } = normalizePhysicsPoseInto(transform, this.poseScratch);
     for (const { desc, position: at, footing } of this.characters.values()) {
       if (desc.bodyId !== bodyId) continue;
-      if (Math.hypot(transform.position.x - at.x, transform.position.y - at.y) > TELEPORT_EPS) footing.grounded = false;
-      at.x = transform.position.x;
-      at.y = transform.position.y;
+      if (Math.hypot(position.x - at.x, position.y - at.y) > TELEPORT_EPS) footing.grounded = false;
+      at.x = position.x;
+      at.y = position.y;
     }
-    record.body.setTranslation(
-      { x: transform.position.x, y: transform.position.y },
-      true,
-    );
-    record.desc.transform = {
-      position: { ...transform.position, z: 0 },
-      rotation: { ...transform.rotation },
-    };
-    record.body.setRotation(quatToPlanarAngle(transform.rotation), true);
+    record.body.setTranslation(position, true);
+    const { position: p, rotation: r } = record.desc.transform;
+    p.x = position.x; p.y = position.y; p.z = 0;
+    r.x = rotation.x; r.y = rotation.y; r.z = rotation.z; r.w = rotation.w;
+    record.body.setRotation(quatToPlanarAngle(rotation), true);
     this.queriesDirty = true;
     if (options.velocity === "reset") {
       record.body.setLinvel({ x: 0, y: 0 }, true);
@@ -540,9 +572,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (!record) return;
     if (record.desc.motionType !== "kinematic")
       throw new Error("Only kinematic bodies accept motion targets");
-    const pose = normalizedPhysicsPose(transform);
-    record.body.setNextKinematicTranslation(pose.position);
-    record.body.setNextKinematicRotation(quatToPlanarAngle(pose.rotation));
+    const { position, rotation } = normalizePhysicsPoseInto(transform, this.poseScratch);
+    record.body.setNextKinematicTranslation(position);
+    record.body.setNextKinematicRotation(quatToPlanarAngle(rotation));
     this.markBodyAwake(record);
   }
 
@@ -564,6 +596,16 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     out.rotation.z = Math.sin(angle / 2);
     out.rotation.w = Math.cos(angle / 2);
     return true;
+  }
+
+  bodyReach(bodyId: string): number {
+    const record = this.bodies.get(bodyId);
+    if (!record) return 0;
+    if (record.reach === null) {
+      record.reach = 0;
+      for (const { desc: { shape, translation: at } } of record.colliders.values()) record.reach = Math.max(record.reach, (at ? Math.hypot(at.x, at.y) : 0) + shapeReach(shape));
+    }
+    return record.reach;
   }
 
   didBodyMoveLastStep(bodyId: string): boolean {
@@ -702,6 +744,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     ) {
       record.desc.gravityScale = tuning.gravityScale;
       record.body.setGravityScale(tuning.gravityScale, true);
+      // Rapier 0.21 leaves a sleeping body asleep whatever that says.
+      record.body.wakeUp();
     }
     this.markBodyAwake(record);
   }
@@ -787,7 +831,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
         // Two colliders touch with the smaller Friction and the larger Restitution, as on Havok.
         .setFrictionCombineRule(this.RAPIER.CoefficientCombineRule.Min)
         .setRestitutionCombineRule(this.RAPIER.CoefficientCombineRule.Max)
-        .setSensor(desc.isTrigger)
+        // An inside blocks nothing. What overlaps it is `pairResponse`'s to say.
+        .setSensor(desc.isTrigger || desc.shape.kind === "inside")
         .setCollisionGroups(custom ? 0xffffffff : this.nativeCollisionGroups(desc))
         .setActiveEvents(this.RAPIER.ActiveEvents.COLLISION_EVENTS)
         .setActiveHooks(
@@ -827,8 +872,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     for (const record of provisional) {
       this.colliders.set(record.desc.id, record);
       body.colliders.set(record.desc.id, record);
+      body.reach = null;
       this.colliderIdByHandle.set(record.collider.handle, record.desc.id);
       if (this.needsCustomHooks(record.desc)) this.customHookColliders++;
+      if (record.desc.shape.kind === "inside") this.insides++;
     }
     if (hadCustomHooks !== (this.customHookColliders > 0)) this.syncColliderHooks();
     this.distributeMass(body);
@@ -849,7 +896,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const own: RapierCollider[] = [];
     const hosted: RapierCollider[] = [];
     for (const { desc, collider } of record.colliders.values()) {
-      if (desc.isTrigger) continue;
+      if (desc.isTrigger || desc.shape.kind === "inside") continue;
       ((desc.actorId ?? record.desc.actorId) === record.desc.actorId ? own : hosted).push(collider);
     }
     const areaOf = (colliders: RapierCollider[]) => colliders.reduce((sum, collider) => sum + collider.volume(), 0);
@@ -883,10 +930,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (refresh) this.refreshColliderContacts(colliderId);
     else this.retireColliderContacts(colliderId);
     if (this.needsCustomHooks(record.desc)) this.customHookColliders--;
+    if (record.desc.shape.kind === "inside") this.insides--;
     this.colliderIdByHandle.delete(record.collider.handle);
     this.world.removeCollider(record.collider, true);
     this.colliders.delete(colliderId);
-    this.bodies.get(record.desc.bodyId)?.colliders.delete(colliderId);
+    const body = this.bodies.get(record.desc.bodyId);
+    if (body) { body.colliders.delete(colliderId); body.reach = null; }
     this.queriesDirty = true;
   }
 
@@ -953,13 +1002,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     }
     this.drainCollisionEvents();
     // A replaced collider's overlap that this step did not start again ended.
-    for (const key of this.refreshingTriggerKeys) {
-      const pair = this.triggerPairs.get(key);
-      if (!pair) continue;
-      this.triggerPairs.delete(key);
-      this.pendingContacts.push({ kind: "overlapEnd", ...pair });
-    }
+    for (const key of this.refreshingTriggerKeys) if (this.triggerPairs.delete(key)) this.changedOverlaps.add(key);
     this.refreshingTriggerKeys.clear();
+    this.tellOverlaps();
     this.bodiesChanged = false;
   }
 
@@ -991,6 +1036,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       if (refined) hit = refined;
       else offset = 0;
     }
+    if (this.insides > 0 && !(hit && offset + hit.timeOfImpact <= 0)) {
+      const inside = this.insidesAt(start, options)[0];
+      if (inside) return this.startsInside(inside, { x: start.x, y: start.y, z: 0 }, { x: -ux, y: -uy, z: 0 });
+    }
     if (!hit) return miss();
     const bodyId = this.bodyIdByHandle.get(hit.collider.parent()?.handle ?? -1);
     const actorId = this.colliderActorId(hit.collider);
@@ -1018,6 +1067,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const reported = new Set<string>();
     const collect = (collider: RapierCollider) => {
       if (!this.colliderIdByHandle.has(collider.handle) || (allowed && !allowed(collider))) return true;
+      return report(collider);
+    };
+    const report = (collider: RapierCollider) => {
       const actorId = this.colliderActorId(collider);
       const bodyId = this.bodyIdByHandle.get(collider.parent()?.handle ?? -1);
       if (actorId === null || !bodyId || !this.bodies.has(bodyId)) return true;
@@ -1035,6 +1087,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     if (radius > 0)
       this.world.intersectionsWithShape(point, 0, new this.RAPIER.Ball(radius), collect);
     else this.world.intersectionsWithPoint(point, collect);
+    // A ball that reaches past the inside meets the outline, and was found by it.
+    for (const inside of this.insidesAt(point, options)) report(inside.collider);
     return { actorIds, bodyIds };
   }
 
@@ -1069,6 +1123,12 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       undefined,
       this.queryFilter(options),
     );
+    if (this.insides > 0 && !(hit && hit.time_of_impact <= 0)) {
+      // A shape that meets no outline where it starts lies inside it with every one of its points, or with none.
+      const at = pointOfShape(shape, from, quatToPlanarAngle(sweep.start.rotation));
+      const inside = this.insidesAt(at, options)[0];
+      if (inside) return this.wayOut(inside, at);
+    }
     if (!hit) return miss();
     const bodyId = this.bodyIdByHandle.get(hit.collider.parent()?.handle ?? -1);
     return {
@@ -1082,15 +1142,53 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   }
 
   /**
-   * Collider predicate for `ignoreActorIds`, `ignoreActorSet`, `includeTriggers: false` and `onlyTriggers`; undefined
-   * when none applies.
+   * The solid tiles whose inside holds `point` and that the query may find: what every query kind asks for a start that
+   * no outline answers, so they agree. The outline around an inside is met first from outside, and by any shape across
+   * it, so nothing else needs the insides. Tested in double precision on rectangles that share their edges, where
+   * Rapier's own test leaves hairline gaps between two shapes.
+   */
+  private insidesAt(point: { x: number; y: number }, options?: LineTraceOptions): readonly ColliderRecord[] {
+    if (this.insides === 0 || options?.outlinesOnly || !queryAdmitsShape(false, options)) return NO_INSIDES;
+    const near: ColliderRecord[] = [];
+    this.world.collidersWithAabbIntersectingAabb({ x: point.x, y: point.y }, { x: INSIDE_LOOKUP, y: INSIDE_LOOKUP }, (collider) => {
+      const record = this.colliders.get(this.colliderIdByHandle.get(collider.handle) ?? "");
+      if (record?.desc.shape.kind === "inside") near.push(record);
+      return true;
+    });
+    const ignored = ownIgnoredActors(options);
+    return near.filter((record) => {
+      const actorId = this.colliderActorId(record.collider);
+      return (actorId === null || !queryIgnoresActor(ignored, options, actorId)) && insideHolds(record, point);
+    });
+  }
+
+  /** The hit of a query that starts inside solid tiles. */
+  private startsInside({ collider, desc }: ColliderRecord, location: Vec3, normal: Vec3): HitResult {
+    return { hit: true, location, normal, distance: 0, actorId: this.colliderActorId(collider), bodyId: desc.bodyId };
+  }
+
+  /** A sweep that starts inside reports the nearest way out, as Rapier does inside a solid shape: to the outline. */
+  private wayOut(inside: ColliderRecord, at: { x: number; y: number }): HitResult {
+    const { bodyId } = inside.desc;
+    const edge = this.world.projectPoint({ x: at.x, y: at.y }, false, undefined, undefined, undefined, undefined, (collider) => {
+      const desc = this.colliders.get(this.colliderIdByHandle.get(collider.handle) ?? "")?.desc;
+      return desc?.bodyId === bodyId && desc.shape.kind === "chain";
+    })?.point ?? at;
+    const dx = edge.x - at.x, dy = edge.y - at.y, length = Math.hypot(dx, dy);
+    return this.startsInside(inside, { x: edge.x, y: edge.y, z: 0 }, length > 0 ? { x: dx / length, y: dy / length, z: 0 } : { x: 0, y: 1, z: 0 });
+  }
+
+  /**
+   * Collider predicate for `ignoreActorIds`, `ignoreActorSet`, `includeTriggers: false` and `onlyTriggers`, and against
+   * the insides of solid tiles, which only `insidesAt` answers; undefined when none applies.
    */
   private queryFilter(options?: LineTraceOptions): ((collider: RapierCollider) => boolean) | undefined {
     const ignored = ownIgnoredActors(options);
-    if (!ignored && !options?.ignoreActorSet?.size && queryAdmitsEveryShape(options)) return undefined;
+    if (!ignored && !options?.ignoreActorSet?.size && queryAdmitsEveryShape(options) && this.insides === 0) return undefined;
     return (collider) => {
       const actorId = this.colliderActorId(collider);
       const desc = this.colliders.get(this.colliderIdByHandle.get(collider.handle) ?? "")?.desc;
+      if (desc?.shape.kind === "inside") return false;
       return (actorId === null || !queryIgnoresActor(ignored, options, actorId)) && queryAdmitsShape(desc?.isTrigger === true, options);
     };
   }
@@ -1128,7 +1226,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     // The controller's own shape, never a child shape that the body hosts.
     let collider: ColliderRecord | undefined;
     for (const c of bodyRecord.colliders.values()) {
-      if (!c.desc.isTrigger && (c.desc.actorId ?? bodyRecord.desc.actorId) === bodyRecord.desc.actorId) {
+      if (!c.desc.isTrigger && c.desc.shape.kind !== "inside" && (c.desc.actorId ?? bodyRecord.desc.actorId) === bodyRecord.desc.actorId) {
         collider = c;
         break;
       }
@@ -1139,9 +1237,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const start = startPose ? normalizedPhysicsPose(startPose) : undefined;
     const position = start?.position ?? { ...body.translation(), z: 0 };
     const rotation = start ? quatToPlanarAngle(start.rotation) : body.rotation();
+    const { carried } = this;
+    bodiesCarriedBy(bodyRecord.desc.id, this.constraints, this.isDynamicId, carried);
     this.characterQueries.begin(collider.collider, self.shape, body, rotation, dt, (candidate) => {
       const other = this.colliders.get(this.colliderIdByHandle.get(candidate.handle) ?? "")?.desc;
-      return other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger &&
+      return other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger && !carried.has(other.bodyId) && other.shape.kind !== "inside" &&
         (other.layer & self.mask) !== 0 && (self.layer & other.mask) !== 0 ? other : null;
     });
     const solver = this.characterSolver;
@@ -1184,6 +1284,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       case "chain": {
         const chain = chainGeometry(shape.points, shape.loop === true);
         return R.ColliderDesc.polyline(chain.vertices, chain.indices);
+      }
+      case "inside": {
+        const mesh = insideTriangles(shape.rects);
+        return R.ColliderDesc.trimesh(mesh.vertices, mesh.indices);
       }
       default:
         return null;
@@ -1237,7 +1341,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
    * `updateSceneQueries`). A zero-length step applies pending user changes and
    * collision detection without simulating time; kinematic targets stay
    * pending. Its contacts are those the next step would detect from the same
-   * poses, so they are recorded now and not repeated.
+   * poses, so they are recorded now and not repeated; an overlap is told by the
+   * step alone, which may start from other poses (`toldOverlaps`).
    */
   private flushSceneQueries(): void {
     if (!this.queriesDirty) return;
@@ -1271,6 +1376,21 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     return found;
   }
 
+  private tellOverlaps(): void {
+    if (this.changedOverlaps.size === 0) return;
+    for (const key of this.changedOverlaps) {
+      const open = this.triggerPairs.get(key), told = this.toldOverlaps.get(key);
+      if (open && !told) {
+        this.toldOverlaps.set(key, open);
+        this.pendingContacts.push({ kind: "overlapBegin", ...open });
+      } else if (!open && told) {
+        this.toldOverlaps.delete(key);
+        this.pendingContacts.push({ kind: "overlapEnd", ...told });
+      }
+    }
+    this.changedOverlaps.clear();
+  }
+
   private drainCollisionEvents(): void {
     this.eventQueue.drainCollisionEvents((handleA, handleB, started) => {
       this.recordCollisionEvent(handleA, handleB, started);
@@ -1296,6 +1416,10 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       if (!pair || (pair.colliderAId !== colliderId && pair.colliderBId !== colliderId)) continue;
       this.triggerPairs.delete(key);
       this.refreshingTriggerKeys.delete(key);
+    }
+    for (const [key, pair] of this.toldOverlaps) {
+      if (!pair || (pair.colliderAId !== colliderId && pair.colliderBId !== colliderId)) continue;
+      this.toldOverlaps.delete(key);
       if (!unheard.has(key)) this.pendingContacts.push({ kind: "overlapEnd", ...pair });
     }
   }
@@ -1327,7 +1451,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
   private pairResponse(handleA: number, handleB: number): CollisionResponse {
     const a = this.colliders.get(this.colliderIdByHandle.get(handleA) ?? "")?.desc;
     const b = this.colliders.get(this.colliderIdByHandle.get(handleB) ?? "")?.desc;
-    return a && b ? colliderPairResponse(a, b) : "ignore";
+    return a && b ? nativePairResponse(a, b) : "ignore";
   }
 
   /** Whether a character controller alone moves the body: a Dynamic one still simulates between its moves. */
@@ -1366,7 +1490,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       idB = swapCollider;
     }
     const key = contactKey(actorAId, idA, actorBId, idB);
-    const response = colliderPairResponse(colliderA.desc, colliderB.desc);
+    const response = nativePairResponse(colliderA.desc, colliderB.desc);
+    if (response === "ignore" && (colliderA.desc.shape.kind === "inside" || colliderB.desc.shape.kind === "inside")) return;
     // A character controller stops its capsule a skin short of every surface, so it never touches a Static or
     // Kinematic body; Rapier's contact margin would still report one once it arrives fast. As on Havok, no hit.
     if (response !== "overlap" && started &&
@@ -1380,22 +1505,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
           return;
         }
         this.triggerPairs.set(key, contactPair(actorAId, idA, actorBId, idB));
-        this.pendingContacts.push({
-          kind: "overlapBegin",
-          actorAId,
-          actorBId,
-          colliderAId: idA,
-          colliderBId: idB,
-        });
-      } else if (this.triggerPairs.delete(key)) {
-        this.pendingContacts.push({
-          kind: "overlapEnd",
-          actorAId,
-          actorBId,
-          colliderAId: idA,
-          colliderBId: idB,
-        });
-      }
+        this.changedOverlaps.add(key);
+      } else if (this.triggerPairs.delete(key)) this.changedOverlaps.add(key);
       return;
     }
     if (started) this.blockingPairs.set(key, contactPair(actorAId, idA, actorBId, idB));
@@ -1447,6 +1558,43 @@ function chainGeometry(
     indices[i * 2 + 1] = (i + 1) % open.length;
   }
   return { vertices: flatPoints(open), indices };
+}
+
+/** What a pair does in this world: the inside of solid tiles is there for overlaps, and blocks nothing. */
+function nativePairResponse(a: ColliderDesc, b: ColliderDesc): CollisionResponse {
+  const response = colliderPairResponse(a, b);
+  return response === "block" && (a.shape.kind === "inside" || b.shape.kind === "inside") ? "ignore" : response;
+}
+
+/** Whether a point of the world lies in one of the rectangles of an inside, edges included. */
+function insideHolds({ desc: { shape }, collider }: ColliderRecord, point: { x: number; y: number }): boolean {
+  if (shape.kind !== "inside") return false;
+  const at = collider.translation(), turn = collider.rotation();
+  const c = Math.cos(turn), s = Math.sin(turn), dx = point.x - at.x, dy = point.y - at.y;
+  const x = c * dx + s * dy, y = c * dy - s * dx, { rects } = shape;
+  for (let i = 0; i < rects.length; i += 4)
+    if (x >= rects[i]! && y >= rects[i + 1]! && x <= rects[i + 2]! && y <= rects[i + 3]!) return true;
+  return false;
+}
+
+/** The rectangles of an inside as one mesh: in 2D, Rapier's triangles are solid. */
+function insideTriangles(rects: Float64Array): { vertices: Float32Array; indices: Uint32Array } {
+  const vertices = new Float32Array(rects.length * 2), indices = new Uint32Array((rects.length / 4) * 6);
+  for (let rect = 0; rect < rects.length / 4; rect++) {
+    const [left, bottom, right, top] = rects.subarray(rect * 4, rect * 4 + 4) as unknown as [number, number, number, number];
+    vertices.set([left, bottom, right, bottom, right, top, left, top], rect * 8);
+    const first = rect * 4;
+    indices.set([first, first + 1, first + 2, first, first + 2, first + 3], rect * 6);
+  }
+  return { vertices, indices };
+}
+
+/** A point that belongs to a shape at a pose: its middle, or the first corner of a polygon or chain, whose middle may lie outside. */
+function pointOfShape(shape: ColliderDesc["shape"], at: { x: number; y: number }, angle: number): { x: number; y: number } {
+  const corner = shape.kind === "polygon" || shape.kind === "chain" ? shape.points[0] : undefined;
+  if (!corner) return at;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return { x: at.x + c * corner.x - s * corner.y, y: at.y + s * corner.x + c * corner.y };
 }
 
 /** Whether a replacement reports the same pairs: same trigger, filter and owner. */

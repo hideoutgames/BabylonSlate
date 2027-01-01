@@ -55,6 +55,7 @@ import { graphToolbarOverflow } from "./graph-toolbar-layout";
 import { leaveGraphCutLinks, setGraphToolMode, toggleGraphCutLinks, useGraphToolMode } from "./graph-tool-mode";
 import {
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   AssetOpenProvider,
   documentationMenuItem,
   doubleTapWindowMs,
@@ -63,6 +64,7 @@ import {
   useEditorReadOnly,
   type DocumentationNodeGraph,
   type DocumentationTarget,
+  type KeyChord,
   type NestedMenuItem,
   useDensityScale,
 } from "@haptic/editor-kit";
@@ -167,7 +169,7 @@ import {
   type GraphViewport,
 } from "./graph-viewport";
 import { formatGraphNodes, formatPinOffsetKey } from "./graph-format";
-import { graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
+import { GRAPH_WHOLE_NODE_PIN_SNAP, graphConnectionRadius, graphDistanceScale } from "./graph-distance-scale";
 import type { GraphFormatLayout } from "./format-layout";
 import { freeColumnPosition, freeNodePosition } from "./graph-placement";
 import {
@@ -234,7 +236,7 @@ import {
   lastUsedGraph,
   READ_ONLY_GRAPH_COMMANDS,
   GraphKeybindsContext,
-  graphCommandForEvent,
+  graphKeyPress,
   type GraphCommand,
 } from "./graph-keybinds";
 import {
@@ -1245,11 +1247,12 @@ function withoutEdgeSelection(edges: Edge[]): Edge[] {
 /**
  * Keeps XYFlow's `connectionRadius` (graph units, read when a wire drag starts) at the scaled on-screen pin snap
  * (`graphConnectionRadius`). Written to the store from here rather than passed as a prop, so a zoom that changes it
- * renders only this component; between zoom 0.25 and the ceiling it does not change at all.
+ * renders only this component; between zoom 0.25 and the ceiling it does not change at all. `wholeNodes`: a wire goes
+ * onto a whole node, so pins snap only from close by.
  */
-function ConnectionRadiusSync() {
+function ConnectionRadiusSync({ wholeNodes }: { wholeNodes: boolean }) {
   const storeApi = useStoreApi();
-  const radius = useStore((state) => graphConnectionRadius(state.transform[2]));
+  const radius = useStore((state) => wholeNodes ? GRAPH_WHOLE_NODE_PIN_SNAP : graphConnectionRadius(state.transform[2]));
   useEffect(() => {
     storeApi.setState({ connectionRadius: radius });
   }, [radius, storeApi]);
@@ -4878,6 +4881,7 @@ function GraphEditorCanvas({
   const openSelectionDocumentation = useCallback((event: KeyboardEvent): boolean | null => {
     const options = docsHost?.selectionKey(event);
     if (!docsHost || !options) return null;
+    if (event.repeat) return false;
     const first = graphStateRef.current.nodes.find((node) => node.selected);
     const target = first ? docsTargetOfNode(first.id) : null;
     if (!target || !docsHost.canOpen(target)) return false;
@@ -4911,13 +4915,22 @@ function GraphEditorCanvas({
       else engaged = false;
     };
     const onFocusIn = (event: FocusEvent) => { if (inside(event.target)) engage(); };
+    // The steps so far of a shortcut that has more.
+    let pending: KeyChord | null = null;
+    let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+    const waitForStep = (steps: KeyChord | null) => {
+      clearTimeout(pendingTimer);
+      pending = steps;
+      if (steps) pendingTimer = setTimeout(() => { pending = null; }, KEY_SEQUENCE_TIMEOUT_MS);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const { readOnly: locked, bindings, run, docs } = commandRef.current;
       if (event.defaultPrevented || event.isComposing) return;
-      if (!engaged) {
-        const wide = lastUsedGraph.canvas === root ? graphCommandForEvent(event, bindings) : null;
-        if (!wide || !LAST_USED_GRAPH_COMMANDS.has(wide)) return;
-      }
+      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
+      const press = graphKeyPress(event, bindings, pending, (command) =>
+        (engaged || LAST_USED_GRAPH_COMMANDS.has(command)) && (!locked || READ_ONLY_GRAPH_COMMANDS.has(command)));
+      if (!press) return;
+      if (!engaged && (lastUsedGraph.canvas !== root || (!press.command && !press.pending))) return;
       if (event.key === "Escape" && cutToolRef.current) {
         if (event.target instanceof Element && event.target.closest(KEY_EXEMPT_TARGETS)) return;
         if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
@@ -4935,22 +4948,33 @@ function GraphEditorCanvas({
         node.firstElementChild?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: left + 8, clientY: top + 8 }));
         return;
       }
-      const command = graphCommandForEvent(event, bindings);
-      // Breakpoints, the view and documentation are not graph data, so a read-only canvas still takes their keys.
-      if (command && locked && !READ_ONLY_GRAPH_COMMANDS.has(command)) return;
       if (event.target instanceof Element) {
         if (event.target.closest(KEY_EXEMPT_TARGETS)) return;
         const dialog = event.target.closest('[role="dialog"], [role="alertdialog"]');
         if (dialog && !dialog.contains(root)) return;
       }
       if (!root.isConnected || !(root.checkVisibility?.() ?? true)) return;
+      // A held key runs its command once, and neither goes on in a shortcut nor abandons it.
+      if (event.repeat && (pending || press.pending || press.command)) {
+        event.preventDefault();
+        return;
+      }
+      waitForStep(press.pending);
+      if (press.pending) {
+        event.preventDefault();
+        return;
+      }
       // The documentation key is the graph's even with nothing to open: the browser's own Help is never wanted here.
-      if (command ? run(command) : docs(event) !== null) event.preventDefault();
+      if (press.command ? run(press.command) : docs(event) !== null) event.preventDefault();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("keydown", onKeyDown);
+    const onBlur = () => waitForStep(null);
+    window.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("blur", onBlur);
+      waitForStep(null);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("focusin", onFocusIn, true);
       document.removeEventListener("keydown", onKeyDown);
@@ -5957,6 +5981,7 @@ function GraphEditorCanvas({
     {
       id: "copy" as const,
       label: "Copy",
+      shortcut: keybinds.copy[0],
       icon: <CopyIcon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: copySelection,
@@ -5965,6 +5990,7 @@ function GraphEditorCanvas({
     {
       id: "paste" as const,
       label: "Paste",
+      shortcut: keybinds.paste[0],
       icon: <ClipboardPasteIcon />,
       disabled: !copied,
       // The pointer is on the button, not on a place in the graph.
@@ -5974,6 +6000,7 @@ function GraphEditorCanvas({
     {
       id: "duplicate" as const,
       label: "Duplicate",
+      shortcut: keybinds.duplicate[0],
       icon: <CopyPlusIcon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: () => { duplicateSelection(); },
@@ -5982,6 +6009,7 @@ function GraphEditorCanvas({
     {
       id: "delete" as const,
       label: "Delete",
+      shortcut: keybinds.delete[0],
       icon: <Trash2Icon />,
       disabled: selectedNodes.length === 0 || selectionIsOnlyProtected,
       onClick: deleteSelection,
@@ -5991,6 +6019,7 @@ function GraphEditorCanvas({
       id: "breakLinks" as const,
       label: "Break Links",
       hint: "Break Links On the Selected Nodes or Blend Rule",
+      shortcut: keybinds.breakLinks[0],
       icon: <UnlinkIcon />,
       disabled: !hasBreakableLinks,
       onClick: breakSelectionLinks,
@@ -6054,6 +6083,7 @@ function GraphEditorCanvas({
             onToggleMenu={toggleFullMenu}
             mode={toolMode}
             onModeChange={setGraphToolMode}
+            cutLinksShortcut={keybinds.toggleCutLinks[0]}
           />
         )}
         {readOnly ? null : (
@@ -6162,7 +6192,7 @@ function GraphEditorCanvas({
             color="var(--input)"
             bgColor="var(--graph-canvas)"
           />
-          <ConnectionRadiusSync />
+          <ConnectionRadiusSync wholeNodes={connectDraggedToNode !== undefined} />
           <SelectedNodeSync selectedNodeId={selectedNodeId} />
           <SelectedEdgeSync selectedEdgeId={selectedEdgeId} />
           <SelectionInViewSync />

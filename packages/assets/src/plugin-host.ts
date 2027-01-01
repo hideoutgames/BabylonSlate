@@ -265,10 +265,12 @@ export function shadowEnginePlugins(
   ];
 }
 
+/** `installed` also holds the ones that are off, so a dependency among them is said to be off rather than missing. */
 export function resolvePluginGraph(
   plugins: readonly PluginGraphInput[],
   engineVersion: string = ENGINE_VERSION,
   noun: PluginGraphNoun = "plugin",
+  installed: readonly PluginGraphInput[] = plugins,
 ): { order: PluginGraphInput[]; diagnostics: PluginDiagnostic[] } {
   const byGuid = new Map(plugins.map((plugin) => [plugin.pluginGuid, plugin]));
   const diagnostics: PluginDiagnostic[] = [];
@@ -278,6 +280,18 @@ export function resolvePluginGraph(
     diagnostics.push(...pluginCompatibilityDiagnostics(plugin, plugins, engineVersion, noun));
     for (const dep of plugin.settings.pluginDependencies) {
       const found = byGuid.get(dep.guid);
+      const off = found ? undefined : installed.find((entry) => entry.pluginGuid === dep.guid);
+      if (off) {
+        blocked.add(plugin.pluginGuid);
+        diagnostics.push({
+          code: "plugin.dependency_blocked",
+          severity: "error",
+          pluginGuid: plugin.pluginGuid,
+          dependencyGuid: dep.guid,
+          message: `${packageName(plugin)} needs ${packageName(off)}, which is off, so it stays off too. Turn on ${packageName(off)}, or remove the dependency from ${packageName(plugin)}.`,
+        });
+        continue;
+      }
       if (!found) {
         blocked.add(plugin.pluginGuid);
         diagnostics.push({

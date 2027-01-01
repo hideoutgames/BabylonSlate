@@ -103,7 +103,6 @@ function renderHomepage(
       projects={[]}
       templates={[]}
       needsReconnect={false}
-      recoveryAvailable={false}
       onCreateEmpty={noop}
       onCreateFromTemplate={noop}
       onOpenExternal={noop}
@@ -111,8 +110,6 @@ function renderHomepage(
       onUpdateProject={noop}
       onRemoveFromList={noop}
       onReconnect={noop}
-      onRecover={noop}
-      onDismissRecovery={() => {}}
       onSettingsChanged={noop}
       {...overrides}
     />

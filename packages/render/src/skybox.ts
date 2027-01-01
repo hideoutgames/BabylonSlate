@@ -2,6 +2,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
@@ -146,6 +147,11 @@ export function createSkyboxMesh(
     cubeTexture.coordinatesMode = Texture.SKYBOX_MODE;
     withoutLazyIrradiance(cubeTexture);
     material.reflectionTexture = cubeTexture;
+    // The sky shows its pictures as they are, as an Atmosphere does: Environment Intensity (`scene.iblIntensity`, 0 with
+    // Image-Based Lighting off) scales the light a sky gives, and Babylon scales the picture with it.
+    material.onBindObservable.add(() => {
+      (ownedMaterial as unknown as { _uniformBuffer: UniformBuffer })._uniformBuffer.updateFloat2("vReflectionInfos", cubeTexture.level, 0);
+    });
     material.onDisposeObservable.add(() => {
       if (ownedMaterial.reflectionTexture === cubeTexture) {
         ownedMaterial.reflectionTexture = null;

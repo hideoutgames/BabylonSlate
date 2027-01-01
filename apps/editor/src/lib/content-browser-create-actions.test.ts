@@ -70,6 +70,37 @@ describe("Content Browser Create actions", () => {
     ]);
   });
 
+  it("reads a capitalized last word as a map too, and a name that only mentions one as a picture", () => {
+    expect(materialTextureGroups([
+      { guid: "c", name: "DoorBaseColor" }, { guid: "n", name: "DoorNormal" }, { guid: "r", name: "DoorRough" }, { guid: "m", name: "metal_plate" }, { guid: "only", name: "roughness" },
+      { guid: "w1", name: "Wall_01" }, { guid: "wn1", name: "Wall_Normal_01" }, { guid: "wn2", name: "Floor_normalmap" },
+    ])).toEqual([
+      { name: "Door", maps: { baseColor: "c", normal: "n", roughness: "r" }, firstGuid: "c" },
+      { name: "metal_plate", maps: { baseColor: "m" }, firstGuid: "m" },
+      { name: "roughness", maps: { roughness: "only" }, firstGuid: "only" },
+      { name: "Wall_01", maps: { baseColor: "w1", normal: "wn1" }, firstGuid: "w1" },
+      { name: "Floor", maps: { normal: "wn2" }, firstGuid: "wn2" },
+    ]);
+  });
+
+  it("reads the names of downloaded surfaces: a number or a size after the map, and both kinds of normal map", () => {
+    const textures = (...names: string[]) => names.map((name) => ({ guid: name, name }));
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_nor_dx_2k", "brick_nor_gl_2k", "brick_rough_2k"))).toEqual([
+      // Haptic reads green as up, as gl maps have it: that one is taken, whichever comes first.
+      { name: "brick_2k", maps: { baseColor: "brick_diff_2k", normal: "brick_nor_gl_2k", roughness: "brick_rough_2k" }, firstGuid: "brick_diff_2k" },
+    ]);
+    expect(materialTextureGroups(textures("Bricks001_2K_Color", "Bricks001_2K_NormalGL", "Bricks001_2K_NormalDX", "Bricks001_2K_Roughness"))).toEqual([
+      { name: "Bricks001_2K", maps: { baseColor: "Bricks001_2K_Color", normal: "Bricks001_2K_NormalGL", roughness: "Bricks001_2K_Roughness" }, firstGuid: "Bricks001_2K_Color" },
+    ]);
+    expect(materialTextureGroups(textures("Rock_albedo_01", "Rock_Normal_01", "Rock_rough_01", "Rock_rough_02", "slate_nor_dx_1k"))).toEqual([
+      { name: "Rock_01", maps: { baseColor: "Rock_albedo_01", normal: "Rock_Normal_01", roughness: "Rock_rough_01" }, firstGuid: "Rock_albedo_01" },
+      { name: "Rock_02", maps: { roughness: "Rock_rough_02" }, firstGuid: "Rock_rough_02" },
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
+    ]);
+    // A name that is only a map's word and a number keeps the word: the number alone would name nothing.
+    expect(materialTextureGroups(textures("Color_2", "Normal_2"))).toEqual([{ name: "Color_2", maps: { baseColor: "Color_2", normal: "Normal_2" }, firstGuid: "Color_2" }]);
+  });
+
   it("wires each map into a valid Material, and keeps the default Base Color without a color map", () => {
     const rock = textureMaterialDocument({
       name: "Rock",
@@ -84,6 +115,10 @@ describe("Content Browser Create actions", () => {
       "normal ← shading.normalMap",
       "roughness ← texture.sample",
     ]);
+    // Directions and amounts are read as they are stored; only colors convert from sRGB.
+    expect(Object.fromEntries(rock.nodes.filter((node) => node.type === "texture.sample").map((node) => [node.id, node.properties.colorSpace ?? "color"]))).toEqual({
+      "baseColor-sample": "color", "normal-sample": "data", "roughness-sample": "data", "metallic-sample": "data", "emissive-sample": "color",
+    });
     // Materials have no occlusion input: the AO Texture is not sampled.
     expect(rock.nodes.filter((node) => node.type === "param.texture").map((node) => node.properties.textureGuid).sort())
       .toEqual(["ra", "re", "rm", "rn", "rr"]);

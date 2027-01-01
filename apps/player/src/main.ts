@@ -4,7 +4,7 @@ import {
   type HostMemoryStats,
 } from "@haptic/vfs/device-memory";
 import { audioStats, installDirectViewReadSync, particleStats, setHostedFileVersion } from "@haptic/render";
-import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { loadGameFromFiles, loadGameFromHttp, onSecurePage } from "./artifact";
 import { withNames } from "./asset-names";
 import { pageBuildId, pageIsOutdated } from "./build-id";
 import { createDecoderPrefetch } from "./decoder-prefetch";
@@ -15,7 +15,7 @@ import type { PlayerDiagnostic, PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
-import { createGameStop } from "./game-stop";
+import { createGameStop, hearPreviewHost } from "./game-stop";
 import { endGameOnQuit } from "./quit";
 import { createStartupRestart } from "./startup-restart";
 import {
@@ -30,6 +30,7 @@ import {
   PREVIEW_ERROR_MESSAGE,
   PREVIEW_READY_MESSAGE,
   PREVIEW_REQUEST_PACK_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   PREVIEW_STOP_MESSAGE,
   PREVIEW_STOPPED_MESSAGE,
   isPreviewConsoleRequest,
@@ -57,8 +58,16 @@ const previewHosted = previewMode && window.parent !== window;
 const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
   "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
-/** A standalone game's one restart after a graphics context lost in its startup load; the editor's Preview Build has none. */
-const startupRestart = previewMode ? undefined : createStartupRestart();
+/** The one restart after a graphics context lost in the startup load, of an exported game and of a Preview Build's frame alike. */
+const pageRestart = createStartupRestart();
+const startupRestart: typeof pageRestart = {
+  ...pageRestart,
+  begin() {
+    // The host's tools and its Stop follow the page that comes.
+    if (previewHosted) window.parent.postMessage({ type: PREVIEW_RESTARTING_MESSAGE }, previewHostOrigin);
+    pageRestart.begin();
+  },
+};
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
@@ -72,6 +81,7 @@ function reportToPreviewHost(): void {
     previewHostOrigin,
   );
 }
+if (startupRestart.restarted) pageDiagnostics.push({ code: "player.restarted", severity: "warning", message: "The graphics were lost while the Startup Scene loaded, so the game started again." });
 /** The running game's stop, and its end (Event On End, its saves). */
 const gameStop = createGameStop((error) => {
   console.error("[player] The game did not stop cleanly.", error);
@@ -169,7 +179,7 @@ async function launchFromPreview(files: Map<string, Uint8Array>, traceByteBudget
 }
 
 async function launchFromHttp(): Promise<void> {
-  const launch = startLaunch();
+  const launch = onSecurePage(startLaunch);
   try {
     const game = await loadGameFromHttp(document.baseURI, fetch, startupAbort.signal, launch.loading);
     try { await launchLoaded(game, launch.worker); } catch (error) { game.dispose?.(); throw error; }
@@ -242,7 +252,6 @@ async function launchLoaded(
     const errors: unknown[] = [];
     for (const release of [
       () => gameStop.ending(ended, releaseSaves),
-      () => window.removeEventListener("message", onSessionMessage),
       () => window.clearInterval(memoryInterval),
       () => layoutObserver?.disconnect(),
       () => { void previewDiagnostics?.close(); },
@@ -391,10 +400,7 @@ async function launchLoaded(
     }
   };
   gameStop.started(stop);
-  function onSessionMessage(event: MessageEvent) {
-    if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin))
-      return;
-    if (stopped) return;
+  const receiveFromHost = (event: MessageEvent) => {
     if (previewMode && session.previewDiagnostics && event.data?.type === "haptic-preview-diagnostic-control") {
       if (previewDiagnostics) { previewDiagnostics.receive(event); return; }
       if (event.data?.action !== "open" || preparingDiagnostics) return;
@@ -431,16 +437,20 @@ async function launchLoaded(
       });
       return;
     }
-  }
-  window.addEventListener("message", onSessionMessage);
+  };
+  hearPreviewHost(window, {
+    isHost: (event) => isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin),
+    ended: () => stopped,
+    receive: receiveFromHost,
+  });
 }
 
 function bootFailure(error: unknown): void {
   if (startupAbort.signal.aborted) return;
   const message = withNames(error instanceof Error ? error.message : String(error), { assets: bootManifest?.assets });
   rootEl().dataset.error = message;
-  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart?.restarted });
-  startupRestart?.end();
+  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart.restarted });
+  startupRestart.end();
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: PREVIEW_ERROR_MESSAGE, message },
@@ -450,6 +460,8 @@ function bootFailure(error: unknown): void {
 }
 
 if (previewMode) {
+  // What the page already knows: that it is a restart.
+  if (pageDiagnostics.length > 0) reportToPreviewHost();
   let launched = false;
   window.addEventListener("message", (event) => {
     const pack = previewPackFromExpectedHostMessage(

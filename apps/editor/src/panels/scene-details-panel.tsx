@@ -138,6 +138,7 @@ import {
   prefabTemplateKey,
 } from "../lib/prefab-instance-sync";
 import { physicsConstraintTargets } from "../lib/physics-constraint-targets";
+import { classLabel as classMenuLabel } from "../lib/code-members";
 import { createActorDisplayNamesSelector } from "../lib/scene-actor-names";
 import { useRetainedValue } from "../lib/use-retained-value";
 import type { ComponentPropertyUpdate } from "../lib/component-property-row-helpers";
@@ -960,12 +961,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             .map((candidate) => ({
               id: candidate.id,
               label: actorDisplayNames.get(candidate.id)!,
-              description: candidate.classId,
+              description: classMenuLabel(candidate.classId, classLabel),
               group: "Actors",
             }))
-        : physicsConstraintTargets(scene, actor.id).filter((candidate) => !selected.has(candidate.id))),
+        : physicsConstraintTargets(scene, actor.id, classLabel).filter((candidate) => !selected.has(candidate.id))),
     ];
-  }, [actor, actorDisplayNames, constraintPickerOpen, constraintTargetPick, pickingCableTarget, pickingPortalLink, scene, selectedActors]);
+  }, [actor, actorDisplayNames, classLabel, constraintPickerOpen, constraintTargetPick, pickingCableTarget, pickingPortalLink, scene, selectedActors]);
   const constraintTargetItems = useRetainedValue(openConstraintTargets, NO_SEARCH_ITEMS);
 
   if (!scene) {
@@ -1243,6 +1244,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             data-testid="details-component-search"
           />
           <PanelHeaderAction
+            edits
             label={addComponentLabel}
             onClick={(event) => setAddComponentAnchor(anchorBelow(event.currentTarget))}
             data-testid="details-add-component"

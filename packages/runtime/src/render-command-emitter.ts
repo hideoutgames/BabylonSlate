@@ -17,6 +17,7 @@ import {
   decalBindings,
   reflectionProbeBindings,
   isInteractiveUIControl2DClass,
+  overlayActorRootVisual,
   isOverlayLayoutClass,
   isUIControl2DClass,
   normalizeWaterBody,
@@ -60,9 +61,11 @@ import { actorParentGuid } from "./actor-world-transform";
 import { overlayPanelLayoutDest } from "./scene-layer-layout";
 import { samePlainData } from "./plain-data";
 import { overlaySlotActor } from "./scene-layer-layout-inputs";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
+import type { PhysicsWorldKind } from "@haptic/physics";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { Painter2DRuntime } from "./painter2d-runtime";
 import { RenderCommandState, type TilemapCellWrite } from "./render-command-state";
@@ -74,6 +77,8 @@ import type { UIControls2DRuntime } from "./ui-controls2d-runtime";
 
 interface RenderCommandEmitterHost {
   world(): World;
+  /** The Physics World of the Scene; a Scene Layer's is always 2D. */
+  physicsKind(): PhysicsWorldKind;
   /** The actor belongs to a streamed Scene (its Skybox stays with the main Scene). */
   isStreamActor(actor: Actor): boolean;
   /** The main Scene, for its default camera and its view. */
@@ -140,14 +145,14 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   /** The component is one of the owner's Play renderables, so it has a native view. */
   rendersComponent(owner: Actor, component: ActorComponent): boolean {
     const buttons = actorOverlayButtons(owner, this.host.world());
-    return owner.components.some((entry) => entry === component && isPlayRenderable(entry, buttons));
+    return owner.components.some((entry) => entry === component && isPlayRenderable(entry, buttons, this.host.physicsKind()));
   }
 
   /** Send the Material a 2D Button draws now (its state's, `overlayButtonCurrentMaterial`), when it draws one at all. */
   emitOverlayButtonMaterial(button: ActorComponent, slotId: number): void {
     const owner = button.owner;
     if (!owner || owner.destroyed) return;
-    const renderables = playRenderablesOf(owner.components, actorOverlayButtons(owner, this.host.world()));
+    const renderables = playRenderablesOf(owner.components, actorOverlayButtons(owner, this.host.world()), this.host.physicsKind());
     if (!renderables.includes(button)) return;
     this.emitMaterialAssignments([button], slotId, playPartsNeeded(renderables));
   }
@@ -392,7 +397,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   }
 
   private sendRenderableTransforms(actor: Actor, slotId: number): void {
-    const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, this.host.world()));
+    const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, this.host.world()), this.host.physicsKind());
     const ids = new Set(renderables.map(component => component.guid));
     const components = new Map(actor.components.map(component => [component.guid, component]));
     this.host.emit({ type: "setComponentTransforms", slotId, parts: renderables.map(component => ({
@@ -423,7 +428,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     this.emitActorOccluders2D(actor, slotId);
     const renderables = playRenderablesOf(this.host.isStreamActor(actor)
       ? actor.components.filter((component) => component.classId !== "SkyboxComponent")
-      : actor.components, picks ? picks.buttons : actorOverlayButtons(actor, this.host.world()));
+      : actor.components, picks ? picks.buttons : actorOverlayButtons(actor, this.host.world()), this.host.physicsKind());
     if (renderables.length > 0) {
       const primary = renderables[0]!;
       const meshKind = playMeshKindOf(primary);
@@ -656,7 +661,9 @@ export function actorOverlayButtons(actor: Actor, world: World): OverlayButtons 
 
 /** The Material a component draws: its Material, or for a 2D Button the one of its current state. */
 function componentMaterialGuid(component: ActorComponent): unknown {
-  return component.classId === "2DButtonComponent" ? overlayButtonCurrentMaterial(Object.fromEntries(component.variables)) : component.getVariable("materialGuid");
+  if (component.classId !== "2DButtonComponent") return component.getVariable("materialGuid");
+  const properties: Record<string, unknown> = Object.fromEntries(component.variables);
+  return overlayButtonCurrentMaterial(layerElementTurnedOff(component) ? { ...properties, enabled: false } : properties);
 }
 
 /**
@@ -749,6 +756,48 @@ export function overlayButtonHelpers(world: World, actor: Actor): ActorComponent
   });
 }
 
+/** Whether a control or button is off: by its own Enabled, or by that of a 2D Button that holds it. */
+const isOff = (component: ActorComponent | undefined): boolean => component?.getVariable("enabled") === false || !!component && layerElementTurnedOff(component);
+
+/** A form control or joystick, which takes its own taps while it is on, whatever holds it. */
+const takesOwnTaps = (component: ActorComponent): boolean => component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId);
+
+/** A form control, joystick or 2D Button that is off: inside a button that is on it then leaves the tap to that one. */
+export const isLayerControlOff = (component: ActorComponent): boolean => !component.destroyed && isOff(component) &&
+  (component.classId === "2DButtonComponent" || takesOwnTaps(component));
+
+/**
+ * What the picks of other actors take from `actor`'s own 2D Buttons, to compare two of them: whether each is an element or
+ * makes the actor's visual clickable, which keeps a child actor's button from doing so also while it is off, and the Hit
+ * Test of one that is on.
+ */
+export function overlayButtonsGiven(actor: Actor, world: World): string {
+  const buttons = actorOverlayButtons(actor, world);
+  return liveOverlayButtons(actor).map((button) => `${button.guid}|${buttons?.elements.has(button.guid)}|${isOff(button) ? "off" : parseSceneLayerHitTest(button.getVariable("hitTest"), "block")}`).join();
+}
+
+/**
+ * The 2D Buttons that are on and a click on what holds child actor `actor` goes to, and the actor that draws it: those of
+ * the nearest parent with one, whose root visual is the button or is made clickable by it.
+ */
+function overlayButtonsHolding(actor: Actor, world: World): { owner: Actor; buttons: ActorComponent[] } | undefined {
+  const visited = new Set([actor]);
+  for (let parentId = actorParentGuid(actor); parentId;) {
+    const owner = world.findActor(parentId);
+    if (!owner || owner.destroyed || owner.sceneLayerId !== actor.sceneLayerId || visited.has(owner)) return undefined;
+    visited.add(owner);
+    const root = overlayActorRootVisual(owner);
+    if (root) {
+      const clicked = actorOverlayButtons(owner, world)?.clicked({ id: root.guid, classId: root.classId, parentId: root.parentId }).buttons ?? [];
+      const own = liveOverlayButtons(owner).filter((button) => clicked.includes(button.guid));
+      const buttons = (own.length ? own : overlayButtonHelpers(world, owner)).filter((button) => !isOff(button));
+      if (buttons.length) return { owner, buttons };
+    }
+    parentId = actorParentGuid(owner);
+  }
+  return undefined;
+}
+
 type OverlayPick = NonNullable<NonNullable<Extract<CommandMessage, { type: "assignMesh" }>["parts"]>[number]["pick"]>;
 
 /**
@@ -759,31 +808,49 @@ type OverlayPick = NonNullable<NonNullable<Extract<CommandMessage, { type: "assi
 function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | undefined; actor: OverlayPick; parts: ReadonlyMap<string, OverlayPick>; state: string } {
   const buttons = actorOverlayButtons(actor, world), own = liveOverlayButtons(actor);
   const takesPointer = layerActorTakesPointer(actor, (guid) => world.findActor(guid));
-  const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId });
+  // A disabled button and all in it leave the tap to the button that holds it, as Unreal cuts a disabled widget from the path.
+  const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
+    (id) => isOff(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
+  let childButtons: ActorComponent[] | undefined;
+  /** Child actors' buttons, which an actor whose every visual has a button of its own never asks for. */
+  const helpers = () => childButtons ??= overlayButtonHelpers(world, actor);
+  // With no button to make them clickable, each visual takes a tap by its own setting.
+  const unclicked = !own.length && !helpers().length;
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
+    // What is off and has no button of its own actor that is on goes to the button that holds its actor.
+    const off = !!component && isLayerControlOff(component), leaves = !!component && (off || !takesOwnTaps(component)) && (ownList.length ? ownList.every(isOff) : off);
+    const holder = leaves ? overlayButtonsHolding(actor, world) : undefined;
     // Own buttons take precedence over child actors'.
-    const list = ownList.length ? ownList : overlayButtonHelpers(world, actor);
+    const list = holder?.buttons ?? (ownList.length ? ownList : helpers());
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
+    // A disabled control in a button is one with it for the pointer.
+    const disabledInButton = off && component.classId !== "2DButtonComponent" && (!!holder || !!ownList.length && click?.holds === true);
     // Beside buttons, a visual none makes clickable, or one in front of its button, takes a hit only as its own Hit Test says.
-    const visualHitTest = component && click && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
+    const visualHitTest = component && click && !disabledInButton && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
     return {
-      hitTest: !takes || visualHitTest === "ignore" ? "ignore" : !list.length && visualHitTest ? visualHitTest : overlayHitTestOf(actor, list[0]),
+      hitTest: !takes || visualHitTest === "ignore" ? "ignore" : component && unclicked && !list.length ? visualHitTestOf(component) : !list.length && visualHitTest ? visualHitTest : overlayHitTestOf(actor, list[0]),
       hasButton: list.length > 0,
       ...(list.length === 1 ? { buttonComponentId: list[0]!.guid } : {}),
+      ...(holder ? { buttonActorGuid: holder.owner.guid } : {}),
+      ...(disabledInButton ? { disabledInButton } : {}),
+      // A disabled button turns off what it holds: a control shows that it is off, and the view takes nothing for it.
+      ...(component && (takesOwnTaps(component) || isUIControl2DClass(component.classId)) && layerElementTurnedOff(component) ? { turnedOff: true as const } : {}),
     };
   };
-  const drawn = playRenderablesOf(actor.components, buttons).filter((component) => !isOverlayLayoutClass(component.classId));
+  const drawn = playRenderablesOf(actor.components, buttons, "2d").filter((component) => !isOverlayLayoutClass(component.classId));
   // Not Hit-Testable (and what such an element holds) takes no pointer input: its picks fall through as Ignore does.
   const passes = (component: ActorComponent) => !takesPointer || !layerComponentTakesInput(component);
   const passed = (pick: OverlayPick): OverlayPick => ({ ...pick, hitTest: "ignore", notHitTestable: true });
   const base = pickOf(drawn.find(free) ?? drawn[0]), whole = !takesPointer || drawn.length > 0 && drawn.every(passes) ? passed(base) : base;
+  // Without a button of its own and with every control on, all an actor draws takes a hit alike.
+  const alike = !own.length && !drawn.some((component) => layerElementTurnedOff(component) || isLayerControlOff(component));
   const parts = new Map(drawn.map((component) => {
-    const pick = own.length ? pickOf(component) : base;
+    const pick = alike && !unclicked ? base : pickOf(component);
     return [component.guid, passes(component) ? passed(pick) : pick] as const;
   }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
-    pick.notHitTestable !== whole.notHitTestable));
+    pick.buttonActorGuid !== whole.buttonActorGuid || pick.notHitTestable !== whole.notHitTestable || pick.disabledInButton !== whole.disabledInButton || pick.turnedOff !== whole.turnedOff));
   return { buttons, actor: whole, parts, state: JSON.stringify([whole, [...parts], [...buttons?.drawn ?? []]]) };
 }
 
@@ -804,8 +871,15 @@ function overlayPanelVariables(component: ActorComponent): Record<string, unknow
 function playRenderablesOf(
   components: readonly ActorComponent[],
   buttons: OverlayButtons | undefined,
+  physics: PhysicsWorldKind,
 ): ActorComponent[] {
-  return components.filter(component => isPlayRenderable(component, buttons));
+  return components.filter(component => isPlayRenderable(component, buttons, physics));
+}
+
+/** How a visual that no button makes clickable takes a tap: by its Hit Test, and a joystick or control that works always. */
+function visualHitTestOf(component: ActorComponent): "ignore" | "block" | "passThrough" {
+  if (component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId)) return component.getVariable("enabled") === false ? "ignore" : "block";
+  return parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore");
 }
 
 function overlayHitTestOf(
@@ -1104,7 +1178,7 @@ function nonVisualParents(component: ActorComponent, components: ReadonlyMap<str
 export function drawsAsFirstSent(actor: Actor, world: World): boolean {
   if (actor.components.some((component) => component.getVariable("visible") === false)) return true;
   if (!actor.components.some((component) => component.parentId)) return false;
-  const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, world));
+  const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, world), "2d");
   const components = new Map(actor.components.map((component) => [component.guid, component]));
   const ids = new Set(renderables.map((component) => component.guid));
   return renderables.some((component) => nonVisualParents(component, components, ids).parentTransforms.length > 0);

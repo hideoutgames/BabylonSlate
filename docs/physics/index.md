@@ -11,6 +11,8 @@ Each scene simulates one physics world. Select nothing in the scene to show **Sc
 | Physics World | **3D (Havok)** or **2D (Rapier)**. New scenes follow their 3D or 2D viewport. |
 | Gravity | World gravity in units per second squared. Default 0, -981, 0 (9.81 m/s² down). |
 
+A script can change the scene's **Gravity** while the game runs. Every Dynamic body wakes then, also one that lay still, except with a **Gravity Scale** of 0; setting the value it already has wakes nothing.
+
 A 2D world simulates on the X/Y plane. Bodies in a Scene Layer never collide with bodies in the scene.
 
 ## Physics steps and frames
@@ -28,9 +30,9 @@ Set both in **Project Settings > Physics > Simulation**. They apply to every sce
 
 - Moving bodies, Movement characters and ragdolls, every bone together with the actor, are shown between their last two physics steps, blended by how far the frame is into the next step, so they move smoothly at any refresh rate. What you see is up to one physics step behind the simulation.
 - Scripts read the pose that is shown: [Get Actor Location](../scripting/class/get-actor-location.md) on a falling body, or a camera that follows it, moves as smoothly as the body is drawn. Traces and overlaps see the last step instead (see [Traces and queries](collision.md#traces-and-queries)).
-- Moving a body from a script, with **Set Actor Location**, **Teleport** or **Move Character**, places it there at once; it is blended again from that place once physics moves it.
+- An actor that a script moves, with **Set Actor Location**, **Teleport** or **Move Character**, is drawn at its new place at once; its body is blended again from there once physics moves it.
 - **Save Game** stores where the last physics step left a body, not the blended pose.
-- A small, fast body, such as a thrown ball, stops at a thin wall rather than passing through it between two steps: both physics worlds look ahead along a body's motion. No setting is needed.
+- A small, fast body, such as a thrown ball, stops at a thin wall rather than passing through it between two steps: both physics worlds look ahead along a body's motion. No setting is needed. Triggers differ: a 3D body overlaps a thin trigger it flies through, and a 2D body only one it is in at the end of a step. Make a 2D trigger at least as thick as the way a body goes in a step: its speed divided by the **Physics Rate**.
 - [Event On Hit](../scripting/class/event-on-hit.md) and the overlap events run after each step, so a frame can deliver several or none.
 - [Event Physics Tick](../scripting/class/event-physics-tick.md) runs before each step, so it too runs several times in some frames and not at all in others. It reads where the last step left each body, not the blended pose.
 - Movement keeps the input your scripts give in a frame for every step of that frame. See [Movement](movement.md).
@@ -47,7 +49,7 @@ An actor needs a **Rigid Body** and at least one **Collider** on the same actor.
 | Motion Type | Use it for |
 | --- | --- |
 | Static | Floors, walls and props that never move. |
-| Kinematic | Platforms and doors moved by scripts or animation. They push dynamic bodies but ignore forces. |
+| Kinematic | Platforms and doors moved by scripts or animation. They push and carry dynamic bodies but ignore forces. See [Moving a Kinematic body](#moving-a-kinematic-body). |
 | Dynamic | Objects moved by gravity, impulses and collisions. |
 
 On dynamic and kinematic bodies you can also set **Mass** (at least 0.001), **Gravity Scale**, **Linear Damping** and **Angular Damping**. A static body hides these rows.
@@ -92,7 +94,19 @@ A shape that is only for show, or one that others should pass through, needs no 
 - These nodes act from [Event Begin Play](../scripting/class/event-begin-play.md) on: an actor's body exists before its Begin Play runs, including an actor spawned while the game runs.
 - Velocity, impulse, force and torque move only a Dynamic body. On a Static or Kinematic Rigid Body they do nothing, and Play warns once per actor and node in the **Output Log** and the **Preview Session Report**.
 - Setting a Rigid Body or Collider variable from a graph, such as **Mass** or **Is Trigger**, applies during Play.
-- Moving an actor with a physics body from a script teleports the body.
+- Moving an actor with a Dynamic or Static body from a script puts the body at the new place. A Kinematic one is moved there instead, as below.
+
+### Moving a Kinematic body
+
+A script moves a Kinematic body with a node such as [Set Actor Location](../scripting/class/set-actor-location.md) or [Tween Actor Location](../scripting/class/tween-actor-location.md), or a Timeline does, a little every frame. The next physics step takes the body to its new place at the speed that needs, so a lift carries the Dynamic bodies on it and a door pushes those in its way. Nothing stops the body itself, not even a wall.
+
+- A slow frame runs several physics steps, and they share the way. Between them, in [Event Physics Tick](../scripting/class/event-physics-tick.md) and in hit and overlap events, the actor is where the last step took it. A move made there goes the whole way in the next step. It replaces only what it changes: along an axis it writes, or for the turn when it writes that, the frame's way ends where it says, and the rest goes on.
+- What is attached to the body goes along with it, triggers too.
+- A character that [Movement](movement.md) moves stands on a lift that rises or sinks. One that sinks by more than its **Ground Snap Distance** in a physics step, which is 600 units a second at the default settings, leaves it in the air, and it falls after the lift. A platform that moves sideways does not reliably carry it.
+- A script that moves the body and turns it Dynamic in the same event, such as one that lets a held object go, lets it fall from its new place. It keeps the speed of its last physics step, as a body does that is let go without a move, so a thrown object flies on.
+
+- A move of 1 meter in one frame is a hit at 60 meters per second, and hurls what it meets in 3D. For an instant move, turn on **Teleport** on the node, or use the [Teleport](../scripting/class/teleport.md) node: the body, and each Kinematic one attached to it, pushes nothing and leaves what stood on it behind.
+- A body that would have to go faster than 200 meters per second to get to its new place, or turn faster than 15 turns per second, is put there instead, as a Teleport does. At the default **Physics Rate** of 60, that is further than 3.33 meters or more than 90 degrees in one step.
 
 ## Scene Layers
 

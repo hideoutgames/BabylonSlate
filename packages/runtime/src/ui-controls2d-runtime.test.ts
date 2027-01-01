@@ -13,6 +13,7 @@ function fixture() {
     event: (component, name, args) => events.push({ id: component.guid, name, args }),
     update: (component, properties) => updates.push({ id: component.guid, properties }),
     expand: (component, expanded) => events.push({ id: component.guid, name: "expand", args: { expanded } }),
+    edit: (component) => events.push({ id: component.guid, name: "edit", args: {} }),
   });
   const add = (classId: string, variables: Record<string, unknown> = {}, layerId: string | null = "layer") => {
     const actor = new Actor({ guid: `actor-${actors.length}`, classId: "SceneLayerActor", sceneLayerId: layerId });
@@ -43,6 +44,20 @@ describe("SceneLayer control state", () => {
       { id: range.guid, name: "onUIRangeChanged", args: { lowerValue: 2, upperValue: 10 } },
     ]);
     expect(f.updates.at(-1)?.properties).toMatchObject({ lowerValue: 2, upperValue: 10 });
+  });
+
+  it("stops a range's value a graph sets past the other one there, as a drag does, and leaves the other alone", () => {
+    const f = fixture();
+    const range = f.add("2DRangeSliderComponent", { min: 0, max: 10, step: 1, lowerValue: 2, upperValue: 5 });
+    f.runtime.payload(range);
+    const set = (key: string, value: number) => { range.setVariable(key, value); f.runtime.refresh(range); return [range.getVariable("lowerValue"), range.getVariable("upperValue")]; };
+    expect(set("lowerValue", 9)).toEqual([5, 5]);
+    expect(set("lowerValue", 3)).toEqual([3, 5]);
+    expect(set("upperValue", 1)).toEqual([3, 3]);
+    expect(set("upperValue", 8)).toEqual([3, 8]);
+    // Set Range gives both, which it sorts.
+    f.runtime.invoke(range, "setUIControlRange", { lowerValue: 7, upperValue: 4 });
+    expect([range.getVariable("lowerValue"), range.getVariable("upperValue")]).toEqual([4, 7]);
   });
 
   it("increments from a partial last step to the whole step before it", () => {
@@ -266,9 +281,9 @@ describe("SceneLayer control runtime integration", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
       playScene: createDefaultScene(), sceneLayerLibrary: { background, modal }, onCommand: (command) => commands.push(command) });
     try {
-      runtime.realizePlayWorld(); runtime.createSceneLayer("background"); runtime.createSceneLayer("modal", 1);
+      runtime.realizePlayWorld(); runtime.createSceneLayer("background"); const top = runtime.createSceneLayer("modal", 1)!;
       const focused = () => runtime.getWorld().getActors().flatMap((actor) => actor.components).filter((component) => component.getVariable("focused") === true).map((component) => component.sourceId ?? component.guid);
-      runtime.applySceneLayerFocusNavigate(false);
+      runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: top.guid, actorGuid: `${top.guid}:modal`, componentId: "button", event: "onPressStart" });
       expect(focused()).toEqual(["button"]);
       runtime.applySceneLayerFocusNavigate(false);
       expect(focused()).toEqual(["input"]);
@@ -280,6 +295,7 @@ describe("SceneLayer control runtime integration", () => {
       runtime.applySceneLayerFocusNavigate(true);
       expect(focused()).toEqual(["button"]);
       // A press focuses a control too; the view hears of one that may not take the focus: Focus Enabled off, or a layer above that has targets.
+      // It also hears of one that has the focus already, as it asks only where it does not know.
       const press = (id: string) => {
         const component = runtime.getWorld().getActors().flatMap((actor) => actor.components).find((entry) => (entry.sourceId ?? entry.guid) === id)!;
         commands.length = 0;
@@ -287,7 +303,7 @@ describe("SceneLayer control runtime integration", () => {
         return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.componentId, command.focused, command.focusRefused]] : []);
       };
       expect(["excluded", "background-input", "input", "input"].map(press)).toEqual([
-        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], []]);
+        [["excluded", undefined, true]], [["background-input", undefined, true]], [["input", true, undefined]], [["input", true, undefined]]]);
     } finally { runtime.stop(); }
   });
 
@@ -377,9 +393,9 @@ describe("SceneLayer control runtime integration", () => {
     try {
       await runtime.loadScripts([{ assetGuid: "controls-script", classId: "Controls", parentClassId: "SceneLayerActor", anchors: [],
         source: `
-          export function Set(ctx) { const c = ctx.getComponentById(ctx.self, "slider"); const result = ctx.callComponentFunction(c, "setUIControlValue", { value: 7.1 }); ctx.setVariable("success", result.success); ctx.setVariable("readback", ctx.getVariableFrom(c, "value")); ctx.setVariable("defaults", [ctx.getVariableFrom(c, "width"), ctx.getVariableFrom(c, "enabled"), ctx.getVariableFrom(c, "opacity")]); }
-          export function Changed(ctx) { ctx.setVariable("eventValue", ctx.args.value); ctx.setVariable("changes", Number(ctx.getVariable("changes") || 0) + 1); }
-          export function Toggled(ctx) { ctx.setVariable("eventChecked", ctx.args.checked); }
+          export function Set(ctx) { const c = ctx.getComponentById(ctx.self, "slider"); const result = ctx.callComponentFunction(c, "setUIControlValue", { value: 7.1 }); ctx.$setVariable("success", result.success); ctx.$setVariable("readback", ctx.$getVariableFrom(c, "value")); ctx.$setVariable("defaults", [ctx.$getVariableFrom(c, "width"), ctx.$getVariableFrom(c, "enabled"), ctx.$getVariableFrom(c, "opacity")]); }
+          export function Changed(ctx) { ctx.$setVariable("eventValue", ctx.args.value); ctx.$setVariable("changes", Number(ctx.$getVariable("changes") || 0) + 1); }
+          export function Toggled(ctx) { ctx.$setVariable("eventChecked", ctx.args.checked); }
         `,
         entryPoints: [
           { name: "Set", event: "Set", isAsync: false },
@@ -458,12 +474,13 @@ describe("SceneLayer control runtime integration", () => {
       playScene: createDefaultScene(), sceneLayerLibrary: { form: layer }, onCommand: (command) => commands.push(command) });
     try {
       await runtime.loadScripts([{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [],
-        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }`,
-        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }],
+        source: `export function Moved(ctx) { if (ctx.args.value > 5) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setUIControlValue", { value: 5 }); }
+          export function Focus(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, "slider"), "setFocusTarget", {}); }`,
+        entryPoints: [{ name: "Moved", event: "onUIValueChanged", componentId: "slider", isAsync: false }, { name: "Focus", event: "Focus", isAsync: false }],
       }]);
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("form")!; runtime.start();
       const actor = runtime.getWorld().findActor(`${live.guid}:form`)!;
-      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial">) => {
+      const say = (message: Pick<Extract<ControlMessage, { type: "sceneLayerControl" }>, "action" | "value" | "serial" | "focusCount">) => {
         commands.length = 0;
         runtime.applySceneLayerControl({ type: "sceneLayerControl", layerId: live.guid, actorGuid: actor.guid, componentId: "slider", ...message });
         return commands.flatMap((command) => command.type === "setUIControl2D" ? [[command.uiControl.properties.value, command.focused, command.answers]] : []);
@@ -471,6 +488,11 @@ describe("SceneLayer control runtime integration", () => {
       expect(say({ action: "focus" }).at(-1)).toEqual([0, true, undefined]);
       expect(say({ action: "change", value: 8, serial: 1 }).at(-1)).toEqual([5, undefined, 1]);
       expect(say({ action: "blur", serial: 2 })).toEqual([[5, false, undefined], [5, undefined, 2]]);
+      // The game gives it the focus, of which the view has not heard as the player presses it and leaves it again: that is the focus the player left.
+      runtime.invokeScriptEvent("Form", "Focus", actor);
+      expect(actor.components[0]!.getVariable("focused")).toBe(true);
+      say({ action: "focus" });
+      expect(say({ action: "blur", serial: 3, focusCount: 1 })).toEqual([[5, false, undefined], [5, undefined, 3]]);
     } finally { runtime.stop(); }
   });
 

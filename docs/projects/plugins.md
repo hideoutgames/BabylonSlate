@@ -16,7 +16,7 @@ Open **Project Settings > Plugins**. Each plugin has a row with its name, icon, 
 | --- | --- |
 | Enable switch | Turn the plugin on or off for this project. |
 | Open | Open the plugin's settings document. |
-| Export | Save the plugin as a `.hplugin` file, or add it to Engine Plugins. |
+| Export | Save the plugin as a `.hplugin` file, or add a plugin of your own to Engine Plugins. |
 | Delete | Project plugins only. Permanently deletes the plugin from disk and closes its open assets. |
 | Show Plugin Content | Show plugin folders in the Content Browser. Hiding them keeps their assets available. |
 
@@ -26,9 +26,8 @@ When you disable a plugin, its assets leave the project: they disappear from the
 
 1. In **Project Settings > Plugins**, choose **New Plugin**.
 2. Enter a **Display Name** and choose **Create**.
-3. Turn the plugin on with its switch. A new plugin starts off, and its folder shows in the Content Browser only while it is on.
 
-Haptic creates the plugin's folder and turns on **Show Plugin Content**. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
+Haptic creates the plugin's folder, turns the plugin on in this project and turns on **Show Plugin Content**, so the folder is in the Content Browser. Add assets to the plugin by creating or importing them inside its folder in the Content Browser.
 
 To put existing project assets in a plugin, move them into its folder with **Move…** or by dragging them in the folder tree. Moved assets keep their identity, so everything that uses them still does. Haptic warns before a move that makes the plugin use content it would not carry with it, or that an export preset would leave out. See [Move assets](../editor/content-browser.md#move-assets).
 
@@ -46,7 +45,7 @@ Choose **Open** on a plugin to edit its settings in the **Inspector**.
 | Editor Utility Objects | Classes from the plugin that run in the editor while it is enabled. See [Editor Scripting](../scripting/editor-scripting.md). |
 | Plugin Dependencies | Other plugins this one needs. **Add Dependency** records their current version. A dependency that is not in the project shows its GUID and **Missing Plugin**. |
 
-A plugin whose dependency is missing, disabled or circular stays off, and its row shows **Missing Dependency**, **Blocked Dependency** or **Dependency Cycle**. A changed engine or dependency version shows only a warning.
+A plugin that cannot have a plugin it needs stays off, and its row says why: **Missing Dependency** when that plugin is not in the project, **Blocked Dependency** when that plugin is off or is itself kept off this way, and **Dependency Cycle** when plugins need each other. A changed engine or dependency version shows only a warning.
 
 See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 
@@ -57,7 +56,7 @@ See [Plugin Settings](../assets/plugin-settings.md) for the asset itself.
 - When the plugin's assets contain [Code](../assets/code.md) assets or [Execute Script](../scripting/typescript.md) code, **Import Scripts?** lists them before anything is installed. **Cancel** leaves the project as it was. A plugin whose assets cannot be read, such as one missing a file its assets store their content in, is not installed.
 - Plugins that come with Haptic are copied in from **Engine Plugins** without asking. Any other Engine Plugin whose assets contain Code assets or Execute Script asks first when you enable it in a project.
 - Creating a project asks once about all such Engine Plugins: **Include Scripts?** lists their assets. **Include** copies them into the new project; **Create Without** creates the project without them, and you can enable them in it later. Including them does not change whether the project is trusted: a project you create from scratch is trusted, while one made from a template is not, so its Execute Script waits until you [trust it](../scripting/typescript.md#trusted-projects).
-- **Export > Export to Engine Plugins** adds the plugin to your Engine Plugins on this device.
+- **Export > Export to Engine Plugins** adds the plugin to your Engine Plugins on this device. Those that come with Haptic are there already.
 
 ## Engine Plugins
 
@@ -69,11 +68,11 @@ If Haptic cannot read the plugins that come with it, **Engine Settings > Engine 
 
 | Control | Description |
 | --- | --- |
-| Enable *Plugin Name* By Default | Whether new projects start with the plugin on. |
+| Enable *Plugin Name* by Default | Whether new projects start with the plugin on. |
 | Export | Save the plugin as a `.hplugin` file. |
 | Delete | Plugins you added only. Bundled plugins cannot be removed. |
 
-With a project open, turning **Enable *Plugin Name* By Default** on or off asks where the change applies when the open project would change too: **Engine Only** (the default for new projects), **Project Only** (the open project) or **Project & Engine** (both). A plugin the project has no copy of is copied in when you enable it there. Turning a plugin off lists the project's assets that still use its content.
+With a project open, turning **Enable *Plugin Name* by Default** on or off asks where the change applies when the open project would change too: **Engine Only** (the default for new projects), **Project Only** (the open project) or **Project & Engine** (both). A plugin the project has no copy of is copied in when you enable it there. Turning a plugin off lists the project's assets that still use its content.
 
 ### Engine Content
 
@@ -83,26 +82,26 @@ With a project open, turning **Enable *Plugin Name* By Default** on or off asks 
 
 **Starter Content** is a bundled plugin with a starter Actor Class, **StarterActor**, and no artwork. It is off by default. Turn it on in **Project Settings > Plugins** to use it.
 
-### EditorPrimitives
+### Editor Primitives
 
-**EditorPrimitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Project** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
+**Editor Primitives** is a bundled plugin of basic shape [Models](../assets/model.md) for blocking out levels. It is off by default. Turn it on in **Project Settings > Plugins**, then drag a shape from **Place Actors > Project** or set it as the **Asset** of a [Mesh](../components/mesh.md) component.
 
 | Model | Shape |
 | --- | --- |
-| Cube | 1 × 1 × 1. |
-| Sphere | Diameter 1. |
-| Hemisphere | Diameter 1, the flat side down. |
-| Cylinder | Diameter 1, height 1. |
-| Cone | Base diameter 1, height 1, point up. |
-| Capsule | Diameter 1, height 2. |
-| Torus | A ring lying flat, outer diameter 1. |
-| Tube | An open pipe: outer diameter 1, inner diameter 0.5, height 1. |
-| Pyramid | Square base 1 × 1, height 1. |
-| Wedge | A 1 × 1 × 1 ramp that rises towards the actor's forward direction. |
-| Plane | 1 × 1, facing up. |
-| SubdividedPlane | 1 × 1, facing up, split into 64 × 64 squares, for surfaces whose Material moves vertices, such as water. **Auto LOD** is off, so distant views keep every vertex. |
-| Disc | Diameter 1, facing up. |
+| Cube | 100 × 100 × 100. |
+| Sphere | Diameter 100. |
+| Hemisphere | Diameter 100, the flat side down. |
+| Cylinder | Diameter 100, height 100. |
+| Cone | Base diameter 100, height 100, point up. |
+| Capsule | Diameter 100, height 200. |
+| Torus | A ring lying flat, outer diameter 100. |
+| Tube | An open pipe: outer diameter 100, inner diameter 50, height 100. |
+| Pyramid | Square base 100 × 100, height 100. |
+| Wedge | A 100 × 100 × 100 ramp that rises towards the actor's forward direction. |
+| Plane | 100 × 100, facing up. |
+| SubdividedPlane | 100 × 100, facing up, split into 64 × 64 squares, for surfaces whose Material moves vertices, such as water. **Auto LOD** is off, so distant views keep every vertex. |
+| Disc | Diameter 100, facing up. |
 
-- Sizes are in units. Every shape is centred on its pivot, except the Hemisphere, Plane, SubdividedPlane and Disc, which have their flat side at the pivot. Scale the actor to resize a shape.
+- Sizes are in [world units](../start/units.md), so 100 is 1 m. Every shape is centred on its pivot, except the Hemisphere, Plane, SubdividedPlane and Disc, which have their flat side at the pivot. Scale the actor to resize a shape.
 - Each Model has one empty material slot, so it draws the grey checker. Set **Material** on the Mesh component to give one actor a Material.
 - Each Model has a simple collision shape that fits it. The Torus's and the Tube's fill their hole: set the Mesh to **Use Complex Collision** to pass through it.

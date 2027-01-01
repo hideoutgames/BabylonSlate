@@ -78,7 +78,7 @@ import { installPlayViewCulling } from "./play-view-culling";
 import { openFirstDrawStats, programInventory, trackFirstDraws } from "./first-draw-stats";
 import { restoreGlCallSavings, saveGlCalls, setGlCallSaving } from "./gl-call-savings";
 import { engineGpuBusyProbe, existingGpuBusyProbe } from "./gpu-busy-probe";
-import { engineFrameBackpressure } from "./frame-backpressure";
+import { DEFAULT_FRAMES_IN_FLIGHT, engineFrameBackpressure } from "./frame-backpressure";
 import { invalidateBackbufferDepthStencil } from "./backbuffer-invalidate";
 import { engineFramePhase, engineFrameRequests, playFramePhase, viewFramePacing } from "./engine-frame-phase";
 import { ViewFrames } from "./view-frames";
@@ -86,7 +86,8 @@ import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
 import { HELD_FRAME_LABELS, HELD_FRAME_OTHER, HeldFrameReasons } from "./held-frames";
-import { spawnsLights2D, type SpawnableLight } from "./spawnable-lights";
+import { onAreaLightTable, requestAreaLightTable, setAreaLightTableBase } from "./area-light-table";
+import { spawnsLights2D, spawnsLitVariants, spawnsRectLights, type SpawnableLight } from "./spawnable-lights";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
@@ -152,9 +153,6 @@ import {
   sceneClearColor,
 } from "./editor-clear-color";
 import {
-  applySceneToBabylonScene,
-} from "./scene-loader";
-import {
   accountedGeometryBytesForScene,
   holdSceneInstanceCompiles,
 } from "./glb-anim";
@@ -181,7 +179,6 @@ import {
   bindResourceCacheToHandle,
   acquireMaterialTexture,
   assetTextureSampling, environmentContainer, materialTextureSampling,
-  MATERIAL_TEXTURE_SAMPLING,
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
@@ -228,6 +225,7 @@ import {
   applyPainter2DCommand,
   applyUIControl2DCommand,
   applyText2DAppearCommand,
+  applyText2DEffectsPausedCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
   applyLightCommand,
@@ -502,6 +500,7 @@ function initializeEngine(
   // Views mounted while any Play view is live keep Play's main-thread decoding.
   const mainThreadDecoding = mainThreadDecodingViews > 0;
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,
@@ -1059,6 +1058,17 @@ function initializeEngine(
   const hasReadyContent = () => !worldLoading || (sceneLayerCompositor?.layers().some((layer) => layerLoads.get(layer.layerId)?.ready !== false) ?? false);
   // renderLoop passes the loading permit it already evaluated for this frame.
   const frameBackpressure = engineFrameBackpressure(engine);
+  /** Whether a debug command of this view changed the Engine, which is the project's and outlives Play. */
+  let engineDebugged = false;
+  /** What the console changes lasts for the session. The probes go first: one that runs holds the frame limit and puts back what it found. */
+  const restoreEngineDebug = () => {
+    if (!engineDebugged) return;
+    existingGpuProbe(engine)?.off();
+    existingGpuProbe(engine)?.setLoad(0);
+    existingGpuBusyProbe(engine)?.stop();
+    setDiscardSamples(engine, true);
+    frameBackpressure.setMode(DEFAULT_FRAMES_IN_FLIGHT);
+  };
   /** Work that needs this view's frames at its full cap (Half Rate When Idle): loading, recordings, captures, readbacks. */
   const noteFrameDemand = () => {
     if (worldLoading || pendingPresentations.size > 0 || hasPendingOwners() || performanceFeed.active || frameReportFeed.active ||
@@ -1414,11 +1424,11 @@ function initializeEngine(
     : null;
   onRollback(() => playFreeCam?.dispose());
   // Assigned once SceneLayer picking exists; a HUD control keeps its drag.
-  let overlayBlocksPointer: (canvasX: number, canvasY: number) => boolean = () => false;
+  let overlayBlocksPointer: (canvasX: number, canvasY: number, finger: boolean) => boolean = () => false;
   const playFreeCamInput: PlayFreeCamInputHandle | null = playFreeCam
     ? attachPlayFreeCamInput(canvas, playFreeCam, {
         mode: options.viewportMode ?? "3d",
-        blockPointer: (x, y) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y),
+        blockPointer: (x, y, finger) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y, finger),
       })
     : null;
   onRollback(() => playFreeCamInput?.dispose());
@@ -1493,7 +1503,7 @@ function initializeEngine(
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
     textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
-    acquireTexture: (guid, consumerScene, filter) => {
+    acquireTexture: (guid, consumerScene, read) => {
       if (binding.renderTargetTextures?.has(guid)) {
         return renderTargetCaptures.acquireTexture(guid, consumerScene);
       }
@@ -1501,12 +1511,12 @@ function initializeEngine(
       if (!bytes) return null;
       // A Scene Layer whose Materials sample textures draws them as without Pixel Art (`setPixelArtTextureFilter`).
       noteSceneMaterialTextures(consumerScene);
-      return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
+      return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(read));
     },
-    textureReady: (guid, filter) => {
+    textureReady: (guid, read) => {
       if (binding.renderTargetTextures?.has(guid)) return false;
       const bytes = binding.textureBytes?.get(guid);
-      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(filter)));
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(read)));
     },
     onTextureError: reportMaterialDiagnostic,
     warmReplacement: (materialScene, material) => warmDecalMaterials(materialScene, [material]),
@@ -1731,6 +1741,8 @@ function initializeEngine(
       "layers.clears": sceneLayerCompositor?.depthClears === false ? "off" : "on",
       // Whether a layer leaves out a depth-stencil clear the backbuffer already holds (`layerdebug skipclears`).
       "layers.skipclears": sceneLayerCompositor?.skipClears === false ? "off" : "on",
+      // Whether one draw of a layer samples several textures (`layerdebug mixtextures`).
+      "layers.mixtextures": sceneLayerCompositor?.mixTextures ? "on" : "off",
     };
   };
   // `postprocessing off` stops drawing the post-processing passes' programs and the Material variants they draw; they
@@ -1969,10 +1981,11 @@ function initializeEngine(
     layerTakesInput,
   );
   onRollback(() => uiControls.reset());
-  /** Lets go of every stick and control the player can no longer use: each frame, and at once where frames wait or a layer goes. */
+  /** Lets go of every stick, control and scroll drag the player can no longer use: each frame, and at once where frames wait or a layer goes. */
   const refreshLayerInput = () => {
     joysticks.refresh();
     uiControls.refresh();
+    refreshScrollDrag();
   };
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
   onRollback(() => overlayLayouts.dispose());
@@ -2000,29 +2013,30 @@ function initializeEngine(
   };
   notifyOverlayResize();
 
-  const overlayPointerWalk = (canvasX: number, canvasY: number) => {
+  const overlayPointerWalk = (canvasX: number, canvasY: number, finger: boolean) => {
     if (!sceneLayerCompositor || !acceptsGameInput()) return null;
     const mapped = mapCanvasPointer(scene, canvasX, canvasY, pointerCanvas());
     const canvasSize = pointerCanvas();
     return walkOverlayPointerHits(
       sceneLayerCompositor.pickHits(mapped.x, mapped.y, {
-        minTargetPx: options.touchMinTargetPx ?? 44,
+        minTargetPx: finger ? options.touchMinTargetPx ?? 44 : 0,
         canvasCssHeight: canvasSize.height,
       }),
     );
   };
   /** A blocking HUD hit owns the pointer, as it does for world input. */
-  overlayBlocksPointer = (canvasX, canvasY) => overlayPointerWalk(canvasX, canvasY)?.blocked ?? false;
+  overlayBlocksPointer = (canvasX, canvasY, finger) => overlayPointerWalk(canvasX, canvasY, finger)?.blocked ?? false;
 
   const dispatchOverlayPointer = (
     phase: OverlayPointerPhase,
     canvasX: number,
     canvasY: number,
-    pointerId?: number,
+    pointerId: number,
+    finger: boolean,
   ): boolean => {
-    const walked = overlayPointerWalk(canvasX, canvasY);
+    const walked = overlayPointerWalk(canvasX, canvasY, finger);
     if (!walked) return false;
-    if (phase === "down" && !binding.paused && pointerId !== undefined) {
+    if (phase === "down" && !binding.paused) {
       if (uiControls.down(pointerId, walked.targets, canvasX, canvasY)) return true;
       if (joysticks.down(pointerId, walked.targets, canvasX, canvasY)) return true;
     }
@@ -2359,6 +2373,11 @@ function initializeEngine(
   });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
+  /** Loads the tables of a rectangular light Play may spawn ahead, so the frame that shows it need not wait for them. */
+  const prepareSpawnableRectLights = () => { if (spawnsRectLights(spawnableLights.values())) requestAreaLightTable(); };
+  prepareSpawnableRectLights();
+  // A view that draws on demand draws again once they are there.
+  scene.onDisposeObservable.addOnce(onAreaLightTable(() => scheduler.invalidate("asset")));
   /**
    * How every environment application reads the Scene: Play lights Shading Mode 2D surfaces when a Class may spawn a
    * 2D Light. The hosts apply the environment again after each load, which must not undo what the load decided.
@@ -2377,7 +2396,10 @@ function initializeEngine(
     if (change.touches("assets")) installMeshAssets(union.assets!);
     if (change.touches("materialDocuments") || change.touches("materialFunctions"))
       installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
-    if (change.touches("spawnableLights")) spawnableLights = union.spawnableLights ?? new Map();
+    if (change.touches("spawnableLights")) {
+      spawnableLights = union.spawnableLights ?? new Map();
+      prepareSpawnableRectLights();
+    }
     if (sweepModels) {
       const models = new Set(binding.modelSources?.keys());
       releaseUnownedGlbSources(scene, models);
@@ -2545,7 +2567,9 @@ function initializeEngine(
       scheduler.invalidate("asset");
       return;
     }
-    applySceneToBabylonScene(scene, sceneData, binding);
+    // A game is always in Play mode: its meshes come from the runtime, never from the document.
+    if (!editorFeatures) throw new Error("A game's view shows a Scene in Play mode only.");
+    editorFeatures.applySceneDocument(scene, sceneData, binding);
     rebuildPostProcessStack();
     scheduler.invalidate("asset");
   };
@@ -2974,7 +2998,7 @@ function initializeEngine(
       endStartingDraw();
       // The systems a spawn may play draw their programs in it too, and are retired once it is done.
       particleService?.prepareSpawnableSystems();
-      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 || sceneHasPortals(scene) ||
+      const draws = releaseStagedSpawnables !== null || spawnsLitVariants(spawnableLights.values()) || sceneHasPortals(scene) ||
         scene.lights.some((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX)) ||
         (particleService?.holdsPlayingComponents() ?? false);
       // High and Full Quality captures prepare their views in the starting state, so their variants share its Effects; manual
@@ -3808,6 +3832,7 @@ function initializeEngine(
 
   const {
     ownsGamePointer,
+    refreshScrollDrag,
     resetJoysticks,
     releaseMouse,
     setInputMode,
@@ -3923,6 +3948,7 @@ function initializeEngine(
       engine.onResizeObservable.remove(repeatedFramesResize);
       stubWebGlDraws(engine, false);
       timeWebGlCalls(engine, false);
+      restoreEngineDebug();
       finalAuthoringDrain?.abort(new Error("The game view stopped during final scene capture."));
       runtimeMaterialEdits.dispose();
       performanceFeed.dispose();
@@ -4203,15 +4229,12 @@ function initializeEngine(
         const pending = pendingOverlayAssign.get(command.slotId);
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
+        // A visual prepared first may have taken its place since the last frame: it waits for this answer now.
+        uiControls.renew();
         applyUIControl2DCommand(binding, command);
         const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-        if (mesh) {
-          uiControls.syncValue(mesh, command.answers);
-          if (command.focusRefused) uiControls.refuseFocus(mesh);
-          if (command.editing === "end") uiControls.endEditing(mesh);
-          else if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
-          if (command.expanded !== undefined && acceptsGameInput()) uiControls.syncExpanded(mesh, command.expanded);
-        }
+        // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.
+        if (mesh) uiControls.receive(mesh, command, acceptsGameInput());
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DAppear") {
@@ -4225,6 +4248,10 @@ function initializeEngine(
           }
         }
         applyText2DAppearCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setText2DEffectsPaused") {
+        applyText2DEffectsPausedCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DLetterPoses") {
@@ -4303,7 +4330,7 @@ function initializeEngine(
         mouseLock?.setInputMode(command.mode);
       }
       if (command.type === "setMouseLock") mouseLock?.setAllowed(command.allowed, command.ask);
-      if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
+      if (command.type === "sceneLayerFocusHeld") uiControls.focusHeld = command.held;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);
@@ -4553,6 +4580,7 @@ function initializeEngine(
         } else if (overlayIdentity && overlayScene) {
           applyAssignMesh(overlayScene, binding, command);
           disposeWorldOverlayLeftovers(scene, command.slotId);
+          uiControls.renew();
         } else {
           applyAssignMesh(scene, binding, command);
         }
@@ -4631,7 +4659,7 @@ function initializeEngine(
           viewBlend.blend.dispose();
           viewBlend = null;
         }
-        applyPossessCamera(scene, binding, command.slotId);
+        applyPossessCamera(scene, binding, command.slotId, command.componentId);
         const target = scene.activeCamera;
         if (blendFrom && command.blend && target && target !== previousCamera && target.mode === blendFrom.mode) {
           const blend = new ViewBlend(scene, blendFrom, command.blend.seconds, parseEasingCurve(command.blend.curve));
@@ -4651,8 +4679,14 @@ function initializeEngine(
       }
       if (command.type === "setPostProcessingDebug") setPostProcessingEnabled(command.enabled);
       if (command.type === "setPreserveDrawingBufferDebug") setPreserveDrawingBufferSetting(command.enabled);
-      if (command.type === "setFramesInFlightDebug") engineFrameBackpressure(engine).setMode(command.mode);
-      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) scheduler.invalidate("asset");
+      if (command.type === "setFramesInFlightDebug") {
+        frameBackpressure.setMode(command.mode);
+        engineDebugged = true;
+      }
+      if (command.type === "setDiscardSamplesDebug" && setDiscardSamples(engine, command.enabled)) {
+        engineDebugged = true;
+        scheduler.invalidate("asset");
+      }
       if (command.type === "setHoldFramesDebug") repeatedFrames?.setEnabled(command.enabled);
       if (command.type === "resetRenderingDebug") {
         if (command.what === "graph") worldRenderer.rebuildGraph();
@@ -4669,9 +4703,10 @@ function initializeEngine(
         // Measured per rendered frame: a capped, held or skipped Engine frame submitted nothing of its own.
         const probe = engineGpuBusyProbe(engine, () => frameBackpressure.renderedThisFrame());
         if (command.enabled) probe?.start(); else probe?.stop();
+        engineDebugged = true;
       }
       if (command.type === "setLayerDebug" && sceneLayerCompositor) {
-        const key = command.part === "clears" ? "depthClears" : "skipClears";
+        const key = command.part === "clears" ? "depthClears" : command.part === "skipclears" ? "skipClears" : "mixTextures";
         if (sceneLayerCompositor[key] !== command.enabled) {
           sceneLayerCompositor[key] = command.enabled;
           scheduler.invalidate("asset");
@@ -4685,12 +4720,14 @@ function initializeEngine(
       }
       if (command.type === "setGpuLoadDebug" && (command.units > 0 || existingGpuProbe(engine))) {
         engineGpuProbe(engine).setLoad(command.units);
+        engineDebugged = true;
         scheduler.invalidate("asset");
       }
       if (command.type === "setGpuProbeDebug") {
         if (command.action === "off") existingGpuProbe(engine)?.off();
         else {
           const probe = engineGpuProbe(engine);
+          engineDebugged = true;
           // The shadow counters read the Scene of the view the command reached.
           probe.setShadowSource(() => {
             if (scene.isDisposed) return null;
@@ -5047,7 +5084,7 @@ function initializeEngine(
           preparation.signal?.throwIfAborted();
           const prepared = acquired.row;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
-          // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
+          // The samplings the scope's Materials take each texture in (`MaterialTextureRead`).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
           for (const [, document] of prepared.materialDocuments ?? []) {
             const lowered = materialLibrary.planFor(scene, document);
@@ -5055,7 +5092,7 @@ function initializeEngine(
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
               if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
-              samplings.set(binding.filter ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.filter)));
+              samplings.set(binding.read ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.read)));
             }
           }
           // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
@@ -5073,7 +5110,7 @@ function initializeEngine(
             // takes its own sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a
             // sampling nobody may take would upload it again. Otherwise warm the sampling Materials take.
             if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
-            return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
+            return [{ guid, bytes, isCube, sampling: assetTextureSampling(engine, guid, materialTextureSampling("linearColor")) }];
           });
           let done = 0;
           const total = textures.length + (prepared.materialDocuments?.size ?? 0) + (prepared.assets?.modelSources?.size ?? 0);
@@ -5356,8 +5393,8 @@ function initializeEngine(
     whenWorldShown: (sceneLoadId) => !options.playMode || disposed || worldShownSettled || sceneLoadId !== worldLoadId
       ? Promise.resolve() : new Promise<void>((resolve) => { worldShownWaiters.push(resolve); }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),
-    resetAudioSession: () => {
-      audioService?.resetSession();
+    startAudioScene: () => {
+      audioService?.startScene();
     },
     setAudioReverbField: (bytes) => {
       audioService?.setReverbField(bytes);
@@ -5573,12 +5610,13 @@ export function createAppEngine(
   canvas: HTMLCanvasElement,
   options: Pick<
     CreateEngineOptions,
-    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath"
+    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath" | "areaLightsBasePath"
   > = {},
   /** The project's Large World Rendering (`RenderProjectSettings.largeWorldRendering`): fixed for the Engine's life. */
   largeWorldRendering = false,
 ): Engine {
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,

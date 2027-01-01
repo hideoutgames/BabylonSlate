@@ -159,7 +159,7 @@ export const inputNodes: NodeDefinition[] = [
     ],
     // The first 2D Joystick's own Movement Vector 2D (zero before its first tick); no actor or none reads zero.
     codegen: (ctx) => ({
-      out: `(ctx.getVariableFrom(ctx.getComponent(${ctx.input("target")}, "2DJoystickComponent"), "movementVector2D") ?? { x: 0, y: 0 })`,
+      out: `(ctx.$getVariableFrom(ctx.getComponent(${ctx.input("target")}, "2DJoystickComponent"), "movementVector2D") ?? { x: 0, y: 0 })`,
     }),
   },
   {
