@@ -44,6 +44,7 @@ import {
   leftOutReferenceProblems,
   missingBuiltInAssetError,
   leftOutSettingProblems,
+  OPEN_SCENE,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -137,7 +138,9 @@ export async function exportProjectGameArtifact(
   const unsaved = available.filter((asset) => unsavedPaths.has(asset.path));
   const startupOutside = startupSceneGuid && !available.some((asset) => asset.header.guid === startupSceneGuid)
     ? (await listEveryPlugin()).filter((asset) => asset.header.guid === startupSceneGuid && leftOutRoots.has(asset.rootId)) : [];
-  const settingProblems = leftOutSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
+  // Start in Open Scene plays another Scene than the setting names.
+  const openScene = startupSceneGuid !== (exportDocument?.settings.startupSceneGuid ?? null);
+  const settingProblems = leftOutSettingProblems([[openScene ? OPEN_SCENE : "Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
     assetsFromIndexed([...unsaved, ...startupOutside]), { unsavedPaths, plugins });
   if (settingProblems.length > 0) return { ok: false as const, error: settingProblems.join("\n") };
   const renderSettings = resolveRenderSettings(

@@ -247,7 +247,11 @@ function namedAsset(asset: ExportIndexedAsset): string {
 /** Why an export leaves out a new asset no save has written, and what includes it. */
 const NOT_SAVED = "it is not saved yet. Save All to include it";
 
-function settingNamesLeftOut(label: string, asset: ExportIndexedAsset, why: string): string {
+/** In place of a Project Settings row: the Scene that Start in Open Scene plays. */
+export const OPEN_SCENE = Symbol("open Scene");
+
+function settingNamesLeftOut(label: string | typeof OPEN_SCENE, asset: ExportIndexedAsset, why: string): string {
+  if (label === OPEN_SCENE) return `The open ${namedAsset(asset)} is left out: ${why}.`;
   return `Project Settings > ${label} names ${namedAsset(asset)}, which the export leaves out: ${why}.`;
 }
 
@@ -261,11 +265,11 @@ function leftOutReason(asset: ExportIndexedAsset, { unsavedPaths, plugins }: Lef
 }
 
 /**
- * The Project Settings (their row's label and the guid they hold) that name one of `leftOut`, the assets the export
- * leaves out. For those `leftOutReferenceProblems` never sees: without its Startup Scene nothing is walked, and the App
+ * The Project Settings (their row's label and the guid they hold; `OPEN_SCENE`: the open Scene, which no row names) that
+ * name one of `leftOut`, the assets the export leaves out. For those `leftOutReferenceProblems` never sees: without its Startup Scene nothing is walked, and the App
  * Icon is not part of what the game loads.
  */
-export function leftOutSettingProblems(settings: ReadonlyArray<readonly [label: string, guid: string | null]>, leftOut: readonly ExportIndexedAsset[], from: LeftOutFrom): string[] {
+export function leftOutSettingProblems(settings: ReadonlyArray<readonly [label: string | typeof OPEN_SCENE, guid: string | null]>, leftOut: readonly ExportIndexedAsset[], from: LeftOutFrom): string[] {
   return settings.flatMap(([label, guid]) => {
     const asset = leftOut.find((entry) => entry.guid === guid);
     return asset ? [settingNamesLeftOut(label, asset, leftOutReason(asset, from))] : [];

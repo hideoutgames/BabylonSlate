@@ -573,7 +573,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("workshop", "Scene", "Workshop", "Workshop.scene.hasset"),
   ];
   /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d"), options: Partial<Parameters<typeof exportProjectGameArtifact>[2]> = {}) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
@@ -593,6 +593,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     return exportProjectGameArtifact(projectService, project, {
       platform: "web", scalability: defaultScalabilitySettings(),
       playerFiles: new Map([["index.html", new TextEncoder().encode("<html><title>Game</title></html>")], ["player.js", new TextEncoder().encode("")]]),
+      ...options,
     });
   }
   async function exportArena(...args: Parameters<typeof arenaArtifact>) {
@@ -626,6 +627,15 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
   ])("fails, naming %s", async (_case, scene, edit, message) => {
     expect(await exportArena(scene, edit)).toBe(message);
+  });
+
+  it("names the open Scene, not the Startup Scene setting, when a Preview Build of it finds its plugin disabled or the Scene unsaved", async () => {
+    const message = 'The open Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset) is left out: its plugin "Tools" is disabled.';
+    expect(await exportArena({}, undefined, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    expect(await exportArena({}, (settings) => { settings.startupSceneGuid = null; }, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    const cave = indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset");
+    expect(await exportArena({}, undefined, [], [cave], undefined, { previewBuild: true, startupSceneGuid: "new" })).toBe(
+      'The open Scene "Cave" (assets/Cave.scene.hasset) is left out: it is not saved yet. Save All to include it.');
   });
 
   it("warns about a Soft reference, and says nothing of an asset the game does not ship", async () => {
