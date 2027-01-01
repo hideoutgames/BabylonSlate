@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { createSeededRng, OVERLAY_SURFACE_SIZE, TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
@@ -450,6 +451,16 @@ describe("Scene Layer draw batching", () => {
     layerDraws(engine, compositor, 3);
     expect(lists.mock.calls.filter(([list]) => list)).toEqual([]);
   });
+
+  it("checks the visuals it keeps without naming each, or making a function for each of its values", async () => {
+    const bytes = async (count: number) => {
+      const { engine, compositor } = await resting(count);
+      // Every visual in each frame, in place of some.
+      verifyRetainedOverlayBatches(true);
+      try { return allocatedBytesPerCall(() => engineFrame(engine, () => compositor.render()), 200); } finally { verifyRetainedOverlayBatches(false); }
+    };
+    expect((await bytes(110) - await bytes(10)) / 100).toBeLessThan(600);
+  }, 60_000);
 
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {
     // A list's rows scrolled out of its box, and one off the target.

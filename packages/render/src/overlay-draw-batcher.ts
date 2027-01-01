@@ -2174,24 +2174,23 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /** What of `kept` differs from the full path's readings of it, the gate's answer or what its batch's slot holds for it. */
   private checkMember(kept: Entry, batch: Batch | null, index: number, eye: Eye): Miss | null {
-    const where = `member ${kept.subMesh.getMesh().name}`;
     const entry = (this.checkEntry ??= createEntry(kept.subMesh, null));
     try {
       entry.subMesh = kept.subMesh;
       entry.alone = this.classify(entry, eye);
       const found = differs(kept, entry);
-      if (found) return { kind: found, where };
+      if (found) return missedMember(found, kept);
       // Its texture's place in a set is grouping's to give: the one it has must hold that texture.
       entry.at = kept.at;
-      if (kept.mesh && (entry.mixed ? !samplesAs(entry.mixed, kept.set?.textures[kept.at]) : kept.set !== null || kept.at !== 0)) return { kind: "textureSet", where };
+      if (kept.mesh && (entry.mixed ? !samplesAs(entry.mixed, kept.set?.textures[kept.at]) : kept.set !== null || kept.at !== 0)) return missedMember("textureSet", kept);
       this.bound(entry);
-      if (!sameBounds(kept, entry) || !sameOverlayClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
-      if (kept.cut.some((value, index) => value !== entry.cut[index])) return { kind: "clipPixels", where };
+      if (!sameBounds(kept, entry) || !sameOverlayClip(kept.scissor, entry.scissor)) return missedMember("bounds", kept);
+      if (!sameValues(kept.cut, entry.cut)) return missedMember("clipPixels", kept);
       // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
       // A draw found not ready is asked again every pass anyway.
       if (kept.mesh && kept.readyKnown && kept.ready) {
         const effect = kept.subMesh.effect;
-        if (!drawsNow(kept) || kept.subMesh.effect !== effect) return { kind: "readiness", where };
+        if (!drawsNow(kept) || kept.subMesh.effect !== effect) return missedMember("readiness", kept);
       }
       const slot = batch?.slot;
       if (!slot || batch.entries.length < 2 || batch.serial < 0 || slot.owner !== batch || slot.serial !== batch.serial || kept.unfilled) return null;
@@ -2271,7 +2270,6 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const vertices = kept.filledVertices, count = kept.filledIndices;
     if (entry.bake!.copy.length !== vertices * 3 || entry.indices!.length !== count) return "counts";
     const arrays = this.checkArrays;
-    const grown = (array: Float32Array, length: number) => (array.length >= length ? array : new Float32Array(length));
     arrays.positions = grown(arrays.positions, vertices * 3);
     arrays.worlds = grown(arrays.worlds, vertices * WORLD_FLOATS);
     arrays.styles = grown(arrays.styles, vertices * STYLE_FLOATS);
@@ -2282,10 +2280,6 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     styleOf(entry);
     this.spans.clear();
     writeMember(arrays, entry, 0, 0, kept.vertexAt, this.spans);
-    const differ = (held: ArrayLike<number>, at: number, expected: ArrayLike<number>, length: number): boolean => {
-      for (let index = 0; index < length; index += 1) if (held[at + index] !== expected[index]) return true;
-      return false;
-    };
     const from = kept.vertexAt;
     if (differ(slot.positions, from * 3, arrays.positions, vertices * 3)) return "positions";
     if (differ(slot.worlds, from * WORLD_FLOATS, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
@@ -2302,6 +2296,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
 /** A difference `check` found: the kind of input missed, and which draw or batch it was missed for. */
 type Miss = { kind: string; where: string };
+
+/** A miss of member `kept`, named only now: most checks find none. */
+const missedMember = (kind: string, kept: Entry): Miss => ({ kind, where: `member ${kept.subMesh.getMesh().name}` });
 
 /** Every kind of change: what a poll, a new member or a pass-wide change stands for. */
 const ANY_CHANGE = -1;
@@ -2324,6 +2321,24 @@ function markDirty(entry: Entry, kinds: number = ANY_CHANGE): void {
   record.dirty.push(entry);
 }
 
+/** Whether two lists hold the same: the check walks some members' in every frame, so without a function or a boxed number for each. */
+function sameValues<T>(a: ArrayLike<T>, b: ArrayLike<T>): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
+
+/** `array`, or a larger one where it has less room than `length`. */
+function grown(array: Float32Array, length: number): Float32Array {
+  return array.length >= length ? array : new Float32Array(length);
+}
+
+/** Whether `held`, from `at` on, holds other than the first `length` of `expected`. */
+function differ(held: ArrayLike<number>, at: number, expected: ArrayLike<number>, length: number): boolean {
+  for (let index = 0; index < length; index += 1) if (held[at + index] !== expected[index]) return true;
+  return false;
+}
+
 /** Which reading of a kept member differs from the full path's (`fresh`), or null when none does. */
 function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.alone !== fresh.alone || kept.mesh !== fresh.mesh) return "classification";
@@ -2334,9 +2349,9 @@ function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.mixed !== fresh.mixed || kept.flips !== fresh.flips) return "texture";
   if (kept.text !== fresh.text) return "glyphBinding";
   if (!sameOverlayClip(kept.clip, fresh.clip)) return "clip";
-  if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || kept.extras.some((data, kind) => data !== fresh.extras[kind])) return "vertexData";
+  if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || !sameValues(kept.extras, fresh.extras)) return "vertexData";
   const a = kept.bake!, b = fresh.bake!;
-  if (a.copy.length !== b.copy.length || a.copy.some((value, index) => value !== b.copy[index])) return "positions";
+  if (a.copy.length !== b.copy.length || differ(a.copy, 0, b.copy, b.copy.length)) return "positions";
   for (let index = 0; index < WORLD_FLOATS; index += 1) if (a.world![index] !== b.world![index]) return "transform";
   // What `sameDraw` compares now, against what the kept grouping compared.
   stampDraw(fresh);
