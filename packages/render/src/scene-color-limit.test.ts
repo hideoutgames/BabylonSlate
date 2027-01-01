@@ -53,6 +53,13 @@ describe("the limit of a scene color", () => {
     for (const color of encoded.filter((value) => value !== "gl_FragColor")) expect(color).toMatch(/^vec4\(max\(.*\.rgb, vec3\(0\.0\)\), .*\.a\)$/);
   });
 
+  it.each(["surface", "ui"] as const)("shows a %s Material's color below 0 as 0, whose power is no number", async (domain) => {
+    const source = (await fragment(domain)).split("void main(void)")[1]!;
+    const shown = [...source.matchAll(domain === "ui" ? /gl_FragColor\s+= toGammaSpace\((.*)\);/g : / = applyImageProcessing\((.*)\);/g)].map(([, color]) => color!);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatch(/^vec4\(max\((\w+)\.rgb, vec3\(0\.0\)\), \1\.a\)$/);
+  });
+
   it.each(["drawn", "captured for its light"])("holds the Atmosphere as it is %s, however bright its sun", (kind) => {
     const source = ShaderStore.ShadersStore[`${kind === "drawn" ? SKY_SHADER : SKY_CAPTURE_SHADER}FragmentShader`]!;
     expect(source.slice(source.lastIndexOf("gl_FragColor"))).toMatch(/^gl_FragColor = vec4\(clamp\(sky(Hazed|Radiance)\(.*\), -64000\.0, 64000\.0\), 1\.0\);/);

@@ -31,7 +31,8 @@ import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Material } from "@babylonjs/core/Materials/material";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
-import { ColorEncodingBlock } from "./color-encoding-block";
+import { ColorEncodingBlock, encodableColor } from "./color-encoding-block";
+import { checkedShader } from "./checked-shader";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
@@ -2268,6 +2269,15 @@ export class LinearSurfaceImageProcessingBlock extends ImageProcessingBlock {
     super.prepareDefines(defines, material);
     if (!defines.IMAGEPROCESSINGPOSTPROCESS) defines.IMAGEPROCESSING = true;
   }
+
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    const before = state.compilationString;
+    super._buildBlock(state);
+    const color = this.output.associatedVariableName;
+    state.compilationString = before + checkedShader(state.compilationString.slice(before.length), "image processing of a surface")
+      .replace(`applyImageProcessing(${color})`, `applyImageProcessing(${encodableColor(color)})`).value;
+    return this;
+  }
 }
 
 RegisterClass(
@@ -2321,6 +2331,14 @@ class UserInterfaceFragmentOutputBlock extends FragmentOutputBlock {
     this.convertToLinearSpace = false;
     this.convertToGammaSpace = !material.imageProcessingConfiguration.applyByPostProcess;
     super.prepareDefines(defines, material);
+  }
+
+  protected override _buildBlock(state: NodeMaterialBuildState): this {
+    const before = state.compilationString;
+    super._buildBlock(state);
+    state.compilationString = before + checkedShader(state.compilationString.slice(before.length), "encoding of a User Interface color")
+      .replace("toGammaSpace(gl_FragColor)", `toGammaSpace(${encodableColor("gl_FragColor")})`).value;
+    return this;
   }
 }
 

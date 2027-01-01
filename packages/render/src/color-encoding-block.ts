@@ -8,6 +8,9 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 
+/** GLSL for the color `value` (a variable) as an encoding takes it: below 0 there is none, as the power of it is no number. */
+export const encodableColor = (value: string): string => `vec4(max(${value}.rgb, vec3(0.0)), ${value}.a)`;
+
 /**
  * A colour moved between linear and display space on its RGB, alpha kept: `display` encodes (`toGammaSpace`, the
  * encoding a fragment output's `convertToGammaSpace` applies), `linear` decodes (`toLinearSpace`). Every Material
@@ -30,7 +33,7 @@ export class ColorEncodingBlock extends NodeMaterialBlock {
     super._buildBlock(state);
     state._emitFunctionFromInclude("helperFunctions", `//${this.name}`);
     const convert = this.to === "display" ? "toGammaSpace" : "toLinearSpace", color = this.input.associatedVariableName;
-    state.compilationString += `${state._declareOutput(this.output)} = ${convert}(vec4(max(${color}.rgb, vec3(0.0)), ${color}.a));\n`;
+    state.compilationString += `${state._declareOutput(this.output)} = ${convert}(${encodableColor(color)});\n`;
     return this;
   }
 }

@@ -97,6 +97,8 @@ const ROWS: Row[] = [
   ["If of colors", { nodes: [["yes", "const.vec3", { value: [0.1, 0.4, 0.9] }], ["node", "logic.if", { a: [1] }]], wires: [["yes", "out", "node", "greater"]], read: ["node", "out"], range: [0, 1] }, [0.1, 0.4, 0.9]],
   ["Append Vector, a Vector2 and a Float", { nodes: [["xy", "const.vec2", { value: [0.2, 0.4] }], ["node", "vector.append", { b: [0.9] }]], wires: [["xy", "out", "node", "a"]], read: ["node", "out"], range: [0, 1] }, [0.2, 0.4, 0.9]],
   ["Append Vector, a Float and a Vector2", { nodes: [["yz", "const.vec2", { value: [0.2, 0.4] }], ["node", "vector.append", { a: [0.9] }]], wires: [["yz", "out", "node", "b"]], read: ["node", "out"], range: [0, 1] }, [0.9, 0.2, 0.4]],
+  // Shown as a color, it is encoded for the display by a power, which a number below 0 has none of.
+  ["A color below 0", wide("math.multiply", "a", [-1, 0.5, 0.25], { b: [1] }, [0, 1]), [0, 0.5, 0.25]],
   ["Divide by 0", wide("math.divide", "a", [0, 0.00001, 0.00002], { b: [0] }, [0, 3]), [0, 1, 2]],
   ["Normalize a vector of no length", wide("vector.normalize", "value", [0, 0, 0], {}, [-1, 1]), [0, 0, 0]],
   ["Normalize", wide("vector.normalize", "value", [0, 3, -4], {}, [-1, 1]), [0, 0.6, -0.8]],
