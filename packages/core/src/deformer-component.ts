@@ -41,14 +41,6 @@ export function parseDeformerProperties(value: unknown): DeformerProperties {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const resolution = tuple(source.resolution, [2, 2, 2]).map((axis) => holdToRange(axis, DEFORMER_RANGES.resolution)) as [number, number, number];
   const offsets = Array.isArray(source.offsets) ? source.offsets : [];
-  const boundsMin = tuple(source.boundsMin, [-DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT]);
-  const boundsMax = tuple(source.boundsMax, [DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT]);
-  for (const axis of [0, 1, 2] as const) {
-    if (boundsMax[axis] - boundsMin[axis] < 0.0001) {
-      boundsMin[axis] = -DEFORMER_HALF_EXTENT;
-      boundsMax[axis] = DEFORMER_HALF_EXTENT;
-    }
-  }
   return {
     targetMeshComponentId: typeof source.targetMeshComponentId === "string" ? source.targetMeshComponentId.trim() : "",
     enabled: source.enabled === true,
@@ -57,9 +49,23 @@ export function parseDeformerProperties(value: unknown): DeformerProperties {
     offsets: Array.from({ length: resolution[0] * resolution[1] * resolution[2] * 3 }, (_, i) =>
       typeof offsets[i] === "number" && Number.isFinite(offsets[i]) ? coordinate(offsets[i]) : 0),
     fitToMesh: source.fitToMesh !== false,
-    boundsMin,
-    boundsMax,
+    boundsMin: tuple(source.boundsMin, [-DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT, -DEFORMER_HALF_EXTENT]),
+    boundsMax: tuple(source.boundsMax, [DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT, DEFORMER_HALF_EXTENT]),
   };
+}
+
+/**
+ * `properties` with a cage that holds something: an axis whose Max is not above its Min takes the default bounds. Only for
+ * use, never for storing: a cage moved one bound after the other is such a cage in between.
+ */
+export function withUsableCage<T extends Pick<DeformerProperties, "boundsMin" | "boundsMax">>(properties: T): T {
+  const boundsMin = [...properties.boundsMin] as T["boundsMin"], boundsMax = [...properties.boundsMax] as T["boundsMax"];
+  for (const axis of [0, 1, 2] as const) {
+    if (boundsMax[axis] - boundsMin[axis] >= 0.0001) continue;
+    boundsMin[axis] = -DEFORMER_HALF_EXTENT;
+    boundsMax[axis] = DEFORMER_HALF_EXTENT;
+  }
+  return { ...properties, boundsMin, boundsMax };
 }
 
 /** Changing cage topology resets offsets rather than reinterpreting old point indices. */
@@ -83,7 +89,7 @@ export function deformerBindings(_actorId: string, components: readonly Serializ
   const bindings: DeformerBinding[] = [];
   for (const component of components) {
     if (component.classId !== DEFORMER_COMPONENT_CLASS_ID) continue;
-    const properties = parseDeformerProperties(component.properties);
+    const properties = withUsableCage(parseDeformerProperties(component.properties));
     if (!properties.enabled) continue;
     const target = deformerTargetMesh(components, properties.targetMeshComponentId);
     if (!target || claimed.has(target.id)) continue;
