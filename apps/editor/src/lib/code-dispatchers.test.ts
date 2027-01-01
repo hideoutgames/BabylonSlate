@@ -231,6 +231,15 @@ describe("declaring an Event Dispatcher in Code", () => {
     ]);
   });
 
+  it("numbers the values without a label among themselves, so a labelled one put in front moves no wire", async () => {
+    const ids = async (values: string) => (await savedCodeHeader({ source: `export default class Bell extends Actor {
+  rang = new EventDispatcher<[${values}]>();
+}
+` }, "Actor", [], "Bell")).meta.dispatchers![0]!.pins!.map((pin) => pin.id);
+    expect(await ids("hp: number, number, string")).toEqual(["code:rang:hp", "code:rang:0", "code:rang:1"]);
+    expect(await ids("who: Actor, hp: number, number, string")).toEqual(["code:rang:who", "code:rang:hp", "code:rang:0", "code:rang:1"]);
+  });
+
   it("reports the forms that declare no dispatcher, and the names it may not take", async () => {
     const problems = async (source: string, parent = "Actor", extra: CodeDoc[] = []) =>
       (await compileCode([...extra, { name: "Box", parent, source }])).diagnostics.filter((entry) => entry.assetGuid === "assets/Box.code.hasset").map((entry) => [entry.code, entry.message]);

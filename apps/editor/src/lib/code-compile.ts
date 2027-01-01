@@ -87,18 +87,19 @@ export interface CodeCompileInput {
 
 /**
  * A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's id, name and type, in order. The
- * id comes from its label in the source, as a method parameter's does, or from its place without one, so a graph's wires
- * and typed values never hang on the name shown.
+ * id comes from its label in the source, as a method parameter's does, or from its place among those without one, so a
+ * graph's wires and typed values never hang on the name shown.
  */
 export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "name" | "values">, types?: CodeTypeNames): ClassHeaderPin[] {
   const used: string[] = [];
-  return dispatcher.values.map((value, index) => {
+  let unlabelled = 0;
+  return dispatcher.values.map((value) => {
     // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
     const name = value.label ? formatMemberName(value.label) : nextCopyName("NewInput", used);
     used.push(name);
     const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
     return {
-      id: `code:${dispatcher.name}:${value.label || index}`, name, typeId,
+      id: `code:${dispatcher.name}:${value.label || unlabelled++}`, name, typeId,
       ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const,
     };
   });
