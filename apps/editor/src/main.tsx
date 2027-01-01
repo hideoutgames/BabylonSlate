@@ -128,7 +128,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialValuesProof")) {
   void import("./testing/material-values-proof").then(({ runMaterialValuesProof }) => Object.assign(window, { __materialValuesProof: runMaterialValuesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOverflowProof")) {
-  void import("./testing/material-overflow-proof").then(({ runMaterialOverflowProof }) => Object.assign(window, { __materialOverflowProof: runMaterialOverflowProof }));
+  void import("./testing/material-overflow-proof").then(({ runMaterialOverflowProof, runBloomExtractProof }) => Object.assign(window, { __materialOverflowProof: runMaterialOverflowProof, __bloomExtractProof: runBloomExtractProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldTangentProof")) {
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("disposedInstanceProof")) {

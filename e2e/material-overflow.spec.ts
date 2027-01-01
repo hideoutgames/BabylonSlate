@@ -1,19 +1,21 @@
 import { expect, test } from "@playwright/test";
-import type { MaterialOverflowCase, runMaterialOverflowProof } from "../apps/editor/src/testing/material-overflow-proof";
+import type { MaterialOverflowCase, runBloomExtractProof, runMaterialOverflowProof } from "../apps/editor/src/testing/material-overflow-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 
 const divide = { a: [1], b: [0] }, negative = { a: [-50_000], b: [1] }, burn = { base: [0.2], blend: [0] };
-/**
- * As bright as the screen shows, and a glow around it. A sum past a half float is infinite on a GPU, and no number in the
- * software renderer, which is read as black: there only what it does to its surroundings is told.
- */
+/** As bright as the screen shows, and a glow around it. */
 const BRIGHT: Record<string, MaterialOverflowCase> = {
   "a division by 0": { node: ["math.divide", divide], to: "baseColor" },
   "a division by 0 on a lit surface": { node: ["math.divide", divide], to: "emissive", lit: true },
   "Color Dodge under white": { node: ["color.blendColorDodge", { base: [0.7], blend: [1] }], to: "baseColor" },
-  "two additive surfaces": { node: ["math.divide", divide], to: "baseColor", blendMode: "additive", slabs: 2 },
+  // A half float holds their sum, 65,000, but not with the glow on it.
+  "two additive surfaces": { node: ["math.multiply", { a: [32_500], b: [1] }], to: "baseColor", blendMode: "additive", slabs: 2 },
+};
+/** A sum past a half float: infinite on a GPU, and no number in the software renderer, which is read as 0. */
+const PAST: Record<string, MaterialOverflowCase> = {
+  "two additive surfaces of a division by 0": { node: ["math.divide", divide], to: "baseColor", blendMode: "additive", slabs: 2 },
 };
 /** Black, and what is around it as it was: the blurs of Bloom spread an invalid color over all they reach. */
 const DARK: Record<string, MaterialOverflowCase> = {
@@ -35,9 +37,11 @@ for (const fogged of [false, true]) {
       (window as unknown as { __materialOverflowProof: typeof runMaterialOverflowProof }).__materialOverflowProof(cases, fogged), { cases: Object.values(cases), fogged });
     const white = [255, 255, 255], black = [0, 0, 0];
     const bright = await draw(BRIGHT);
-    Object.entries(BRIGHT).forEach(([name, { slabs }], index) => {
-      const shown = slabs ? bright[index]!.slab : white;
-      expect.soft(bright[index], name).toEqual({ slab: shown, glow: shown, beyond: black });
+    Object.keys(BRIGHT).forEach((name, index) => expect.soft(bright[index], name).toMatchObject({ slab: white, glow: white, beyond: black }));
+    const past = await draw(PAST);
+    Object.keys(PAST).forEach((name, index) => {
+      const shown = past[index]!.slab[0] ? white : black;
+      expect.soft(past[index], name).toMatchObject({ slab: shown, glow: shown, beyond: black });
     });
     const dark = await draw(DARK);
     Object.keys(DARK).forEach((name, index) => {
@@ -49,3 +53,20 @@ for (const fogged of [false, true]) {
     });
   });
 }
+
+test("Bloom takes no more from a color than its own targets hold, and nothing from one that is no number", async ({ page }) => {
+  await page.goto("/?test=1&materialOverflowProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __bloomExtractProof?: unknown }).__bloomExtractProof === "function");
+  // A packed float ends at 64,512 in blue, sooner than the scene's half float.
+  const taken: Array<[color: [number, number, number], highlight: [number, number, number]]> = [
+    [[65_000, 65_000, 65_000], [64_000, 64_000, 64_000]],
+    [[Infinity, 2, 3], [64_000, 2, 3]],
+    [[-Infinity, 2, 3], [0, 2, 3]],
+    [[NaN, 2, 3], [0, 2, 3]],
+    [[2, 3, 4], [2, 3, 4]],
+    [[0.5, 0.5, 0.5], [0, 0, 0]],
+  ];
+  const read = await page.evaluate((colors) => (window as unknown as { __bloomExtractProof: typeof runBloomExtractProof }).__bloomExtractProof(colors), taken.map(([color]) => color));
+  const highlights = taken.map(([, highlight]) => highlight);
+  expect(read).toEqual([highlights, highlights]);
+});

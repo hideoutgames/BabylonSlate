@@ -4,7 +4,11 @@
  * the slab's middle, one in its glow and one past the glow's reach.
  */
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Constants } from "@babylonjs/core/Engines/constants";
 import { Engine } from "@babylonjs/core/Engines/engine";
+import { EffectRenderer, EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -102,5 +106,36 @@ export async function runMaterialOverflowProof(cases: readonly MaterialOverflowC
     scene.dispose();
     engine.dispose();
     canvas.remove();
+  }
+}
+
+/**
+ * What Bloom's highlight extract takes from each color, at a Threshold of 1, read as 32-bit floats: the one alone, then the
+ * one that fogs its source, under fog that lets all of it through.
+ */
+export async function runBloomExtractProof(colors: ReadonlyArray<readonly [number, number, number]>): Promise<number[][][]> {
+  const engine = new Engine(document.createElement("canvas"), false);
+  const scene = new Scene(engine), renderer = new EffectRenderer(engine);
+  const row = (texels: ReadonlyArray<readonly number[]>) => RawTexture.CreateRGBATexture(new Float32Array(texels.flat()), texels.length, 1, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
+  try {
+    const source = row(colors.map((color) => [...color, 1])), fog = row([[0, 0, 0, 1]]), results = [];
+    for (const fragmentShader of ["extractHighlights", "hapticFoggedHighlights"]) {
+      const target = new RenderTargetTexture("extract", { width: colors.length, height: 1 }, scene, { type: Constants.TEXTURETYPE_FLOAT, generateDepthBuffer: false, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE });
+      const extract = new EffectWrapper({ engine, name: "extract", useShaderStore: true, fragmentShader, uniforms: ["threshold", "exposure", "fogActive"], samplers: ["textureSampler", "fogSampler"] });
+      extract.onApplyObservable.add(() => {
+        extract.effect.setTexture("textureSampler", source);
+        extract.effect.setTexture("fogSampler", fog);
+        for (const name of ["threshold", "exposure", "fogActive"]) extract.effect.setFloat(name, 1);
+      });
+      await extract.effect.whenCompiledAsync();
+      renderer.render(extract, target);
+      const read = Array.from(await target.readPixels() as Float32Array);
+      results.push(colors.map((_, index) => read.slice(index * 4, index * 4 + 3)));
+    }
+    return results;
+  } finally {
+    renderer.dispose();
+    scene.dispose();
+    engine.dispose();
   }
 }
