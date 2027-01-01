@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createActor, createDefaultScene, createMeshComponent, createSceneStreamingActor, identitySerializedTransform, MAIN_SCENE_FILE, PROJECT_FILE,
   type GraphClassMember, type SaveGameDefinition, type SerializedActor, type SerializedGraph,
 } from "../packages/core/src/index";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
+import { createDefaultAudioChannelPayload, createDefaultAudioPayload } from "../packages/assets/src/audio-payload";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
@@ -14,6 +16,7 @@ import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
 const HUB = "00000000-0000-4000-8000-000000000001";
 const CAVE = "20000000-0000-4000-8000-000000000001";
 const ROOM = "20000000-0000-4000-8000-000000000002";
+const MUSIC = "20000000-0000-4000-8000-000000000003", MIXER = "60000000-0000-4000-8000-000000000001", SONGS = "60000000-0000-4000-8000-000000000002";
 const variable = (id: string, name: string, typeId: string, defaultValue: unknown): GraphClassMember => ({ id, kind: "variable", name, typeId, defaultValue });
 
 /** Runs `body` on `event`. */
@@ -28,8 +31,8 @@ const script = (event: string, body: string, y = 0): Pick<SerializedGraph, "node
 /** Adds to the game's transcript, which the screen shows as one line. */
 const SAY = `const game = ctx.getGameInstance();
 const say = (text) => {
-  game.setVariable("Transcript", game.getVariable("Transcript") + text + "; ");
-  ctx.print(game.getVariable("Transcript"), "transcript", 300, { x: 1, y: 1, z: 1, w: 1 });
+  ctx.setVariableOn(game, "Transcript", ctx.getVariableFrom(game, "Transcript") + text + "; ");
+  ctx.print(ctx.getVariableFrom(game, "Transcript"), "transcript", 300, { x: 1, y: 1, z: 1, w: 1 });
 };
 const count = (classId) => ctx.getAllActorsOfClass(classId).length;
 const place = (actor) => ((at) => [at.x, at.y])(ctx.getActorWorldLocation(actor)).map(Math.round).join(" ");
@@ -43,10 +46,13 @@ const outcome = (result) => result.ok ? "ok" : result.error.code;
 const FLOW: SerializedGraph = {
   ...((parts) => ({ nodes: parts.flatMap((part) => part.nodes), edges: parts.flatMap((part) => part.edges) }))([
     script("flow.event.firstSceneLoaded", `${SAY}
+ctx.setGlobalVolume(0.5);
+ctx.setChannelVolume(ctx.getVariableFrom(game, "Songs"), 0.4);
+ctx.setVariableOn(game, "Playing", ctx.playSound(ctx.getVariableFrom(game, "Music"), 1).Id);
 const loaded = await ctx.loadGame();
 if (loaded.ok) {
   say("found a save with " + ctx.getSaveData().coins + " coins, actors restored " + loaded.value.actorsRestored);
-  game.setVariable("Resuming", true);
+  ctx.setVariableOn(game, "Resuming", true);
   ctx.changeScene(loaded.value.savedScene);
   return;
 }
@@ -58,15 +64,15 @@ await ctx.loadSceneBlocking(door);
 say("streamed in " + count("Chair") + " at " + place(ctx.getActorOfClass("Chair")));
 await ctx.unloadSceneBlocking(door);
 say("streamed out " + count("Chair"));
-ctx.changeScene(game.getVariable("Cave"));
+ctx.changeScene(ctx.getVariableFrom(game, "Cave"));
 `),
     script("flow.event.sceneFinishLoading", `${SAY}
 const hero = ctx.getActorOfClass("Hero");
 if (!hero) return;
 const keeper = ctx.getActorOfClass("NightKeeper");
-say("in the Cave, keeper awake " + keeper.getVariable("Awake") + " with a " + keeper.getVariable("Lamp") + ", chairs " + count("Chair"));
-const show = (when) => say(when + ": hero at " + place(hero) + " health " + hero.getVariable("Health") + ", gems " + ctx.getAllActorsOfClass("Gem").map((gem) => gem.getVariable("Worth") + " at " + place(gem)).join(" and ") + ", coins " + ctx.getSaveData().coins);
-if (game.getVariable("Resuming")) {
+say("in the Cave, keeper awake " + ctx.getVariableFrom(keeper, "Awake") + " with a " + ctx.getVariableFrom(keeper, "Lamp") + ", chairs " + count("Chair"));
+const show = (when) => say(when + ": hero at " + place(hero) + " health " + ctx.getVariableFrom(hero, "Health") + ", gems " + ctx.getAllActorsOfClass("Gem").map((gem) => ctx.getVariableFrom(gem, "Worth") + " at " + place(gem)).join(" and ") + ", coins " + ctx.getSaveData().coins);
+if (ctx.getVariableFrom(game, "Resuming")) {
   const loaded = await ctx.loadGame();
   say("resumed " + outcome(loaded) + ", actors restored " + loaded.value?.actorsRestored);
   show("back");
@@ -75,12 +81,12 @@ if (game.getVariable("Resuming")) {
   return;
 }
 ctx.setActorLocation(hero, { x: 120, y: 40, z: 0 });
-hero.setVariable("Health", 35);
-ctx.spawnActor(game.getVariable("Gem"), { position: { x: 300, y: 0, z: 0 } }).setVariable("Worth", 9);
+ctx.setVariableOn(hero, "Health", 35);
+ctx.setVariableOn(ctx.spawnActor(ctx.getVariableFrom(game, "Gem"), { position: { x: 300, y: 0, z: 0 } }), "Worth", 9);
 ctx.getSaveData().coins = 7;
 say("saved " + outcome(await ctx.saveGame()));
 ctx.setActorLocation(hero, { x: -500, y: 0, z: 0 });
-hero.setVariable("Health", 1);
+ctx.setVariableOn(hero, "Health", 1);
 ctx.destroyActor(ctx.getActorOfClass("Gem"));
 ctx.getSaveData().coins = 0;
 say("loaded " + outcome(await ctx.loadGame()));
@@ -92,6 +98,8 @@ say("done");
     variable("transcript", "Transcript", "string", ""), variable("resuming", "Resuming", "bool", false),
     // What the scripts name reaches the game through these: a Preview Build holds only what something refers to.
     { ...variable("cave", "Cave", "asset", CAVE), typeClassId: "Scene" }, { ...variable("gem", "Gem", "class", "Gem"), typeClassId: "Actor" },
+    { ...variable("music", "Music", "asset", MUSIC), typeClassId: "Audio" }, variable("playing", "Playing", "int", 0),
+    { ...variable("songs", "Songs", "asset", SONGS), typeClassId: "AudioChannel" },
   ],
 };
 
@@ -104,6 +112,7 @@ async function gameFiles() {
   const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));
   project.settings.gameInstanceClass = "Flow";
   project.settings.saveGame = { definitionGuid: definition.id, defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false };
+  project.settings.audio = { ...project.settings.audio, audioMixerGuid: MIXER };
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
   files.set("assets/Progress.savegame.hasset", await encodeAssetDocument({ guid: definition.id, name: "Progress", type: "SaveGame", version: 1, payload: { ...definition } }));
   const saved = (...variables: string[]) => ({ id: "save", classId: "SaveGameComponent", properties: { saveTransform: true, persistDestruction: true, actorVariables: variables } });
@@ -111,7 +120,7 @@ async function gameFiles() {
     ["Flow", "GameInstance", FLOW],
     ["Hero", "Actor", { nodes: [], edges: [], members: [variable("health", "Health", "int", 100)], components: [saved("health")] }],
     ["Gem", "Actor", { nodes: [], edges: [], members: [variable("worth", "Worth", "int", 1)], components: [saved("worth")] }],
-    ["Keeper", "Actor", { ...script("flow.event.beginPlay", `ctx.self.setVariable("Awake", true);`), members: [variable("awake", "Awake", "bool", false)] }],
+    ["Keeper", "Actor", { ...script("flow.event.beginPlay", `ctx.setVariable("Awake", true);`), members: [variable("awake", "Awake", "bool", false)] }],
     // Nothing but a variable: it runs its parent's event.
     ["NightKeeper", "Keeper", { nodes: [], edges: [], members: [variable("lamp", "Lamp", "string", "lantern")] }],
     ["Chair", "Actor", { nodes: [], edges: [] }],
@@ -131,7 +140,21 @@ async function gameFiles() {
     files.set(path, await encodeAssetDocument({ guid, type: "Scene", name, version: versions.currentVersion("Scene"), payload: document as unknown as Record<string, unknown> }));
   };
   const box = (id: string) => createMeshComponent(id, "box");
-  await scene(MAIN_SCENE_FILE, HUB, "Hub", [createSceneStreamingActor("door", ROOM, "Room", at(150))]);
+  files.set("assets/Mixer.audiomixer.hasset", await encodeAssetDocument({
+    guid: MIXER, type: "AudioMixer", name: "Mixer", version: versions.currentVersion("AudioMixer"), payload: { globalVolume: 1, channels: [{ channelGuid: SONGS, volume: 1 }] },
+  }, { dependencies: [SONGS] }));
+  files.set("assets/Songs.audiochannel.hasset", await encodeAssetDocument({
+    guid: SONGS, type: "AudioChannel", name: "Songs", version: versions.currentVersion("AudioChannel"), payload: { ...createDefaultAudioChannelPayload() },
+  }));
+  files.set("assets/Music.audio.hasset", await encodeAssetDocument({
+    guid: MUSIC, type: "Audio", name: "Music", version: versions.currentVersion("Audio"),
+    payload: { ...createDefaultAudioPayload(), loop: true, audioChannelGuid: SONGS, clips: [{ chunkId: "source", name: "beep", weight: 1 }] },
+  }, { dependencies: [SONGS], extraChunks: [{ id: "source", kind: "audio", mime: "audio/wav", data: new Uint8Array(await readFile(new URL("./fixtures/beep.wav", import.meta.url))) }] }));
+  // The Hub hums while it is there; the music of the Game Instance goes on in the Cave.
+  await scene(MAIN_SCENE_FILE, HUB, "Hub", [
+    createSceneStreamingActor("door", ROOM, "Room", at(150)),
+    createActor("hum", "Hum", { classId: "Actor", components: [{ id: "hum-sound", classId: "AudioComponent", properties: { audioAssetGuid: MUSIC, playOnStart: true, loop: true } }] }),
+  ]);
   await scene("assets/Room.scene.hasset", ROOM, "Room", [createActor("chair", "Chair", { classId: "Chair", transform: at(50, 50), components: [box("chair-mesh")] })]);
   await scene("assets/Cave.scene.hasset", CAVE, "Cave", [
     createActor("hero", "Hero", { classId: "Hero", components: [{ ...saved("health"), id: "hero-save", sourceId: "save" }] }),
@@ -146,6 +169,16 @@ async function expectTranscript(page: Page, preview: boolean, transcript: string
   expect((await overlay.innerText()).trim()).toBe(transcript.trim());
 }
 
+/** In the Cave the music plays, and the hum of the Hub no longer does: one sound, once a click has let it out, at the volumes set in the Hub. */
+async function expectMusicAlone(page: Page, preview: boolean) {
+  const root = (preview ? page.frameLocator('[data-testid="preview-build-iframe"]') : page).locator("body");
+  await (preview ? root.locator("canvas").first() : page.getByTestId("play-overlay").locator("canvas").first()).click({ position: { x: 40, y: 200 } });
+  await expect.poll(() => root.evaluate(() => {
+    const { unlocked, queued, voices, lastGain } = (window as Window & { __hapticAudioStats?: { unlocked: boolean; queued: number; voices: number; lastGain: number | null } }).__hapticAudioStats!;
+    return { unlocked, queued, voices, gain: Math.round((lastGain ?? 0) * 100) };
+  })).toEqual({ unlocked: true, queued: 0, voices: 1, gain: 20 });
+}
+
 test("a game streams a room, changes Scene, saves and comes back to its save the same in Play and in a Preview Build", async ({ page }) => {
   test.setTimeout(240_000);
   await openMinimalTestProject(page, await gameFiles());
@@ -155,6 +188,7 @@ test("a game streams a room, changes Scene, saves and comes back to its save the
   for (const transcript of [FIRST, SECOND]) {
     await clickPlayAndWaitForOverlay(page);
     await expectTranscript(page, false, transcript);
+    await expectMusicAlone(page, false);
     await page.getByTestId("play-overlay-close").click();
   }
   await page.getByTestId("debug-menu").click();
@@ -163,6 +197,7 @@ test("a game streams a room, changes Scene, saves and comes back to its save the
     await page.getByTestId("play-preview").click();
     await waitForPreviewBuildBoot(page);
     await expectTranscript(page, true, transcript);
+    await expectMusicAlone(page, true);
     await page.getByTestId("preview-build-close").click();
   }
 });

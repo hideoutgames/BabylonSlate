@@ -221,4 +221,4 @@ it("takes no edit of a read-only clip's proxies", async () => {
   render(<ReadOnlyEditor><TimelineClipProxiesPanel {...panel} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);

@@ -32,6 +32,28 @@ function continuations(s: CodegenState, input: ExecInput): ExecTarget[] {
     ? execSuccessorEdges(s.index, node.id, pin.id).slice(-1) : []);
 }
 
+/** Whether the chain that `edge` starts waits before it ends or leads back to a node already on its way (`visited`). */
+export function waitsAlong(s: CodegenState, edge: ExecTarget, visited: ExecPath): boolean {
+  if (s.waits.size === 0) return false;
+  const seen = new Set<string>();
+  const edges = [edge];
+  for (let next = edges.pop(); next; next = edges.pop()) {
+    const node = s.index.node(next.targetNodeId);
+    if (!node) continue;
+    const { key } = execInput(node, next.targetPinId);
+    if (visited.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    if (s.shouldStrip(node)) {
+      edges.push(...stripExecSuccessors(s.index, node));
+      continue;
+    }
+    if (s.waits.has(node.id)) return true;
+    const flow = s.options.registry.get(node.typeId)?.structuredFlow;
+    if (!controlPins(flow).some((pin) => entryPinMatches(node, pin, next.targetPinId))) edges.push(...execSuccessorEdges(s.index, node.id));
+  }
+  return false;
+}
+
 /**
  * Where the exclusive chains from `start` meet again: by the last node all of them pass (the immediate dominator), the
  * inputs that several of its wires lead to, each before those it leads to itself. A wire back to `visited`, or to a node

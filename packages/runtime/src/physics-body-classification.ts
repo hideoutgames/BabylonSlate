@@ -1,3 +1,4 @@
+import { isLightOnlyCollider } from "@haptic/core";
 import { parseRigidBodyProperties, type PhysicsWorldKind } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
@@ -116,7 +117,7 @@ export class PhysicsBodyClassifier {
       switch (component.classId) {
         case "ColliderComponent":
           // A Light Only Collider makes no physics collider.
-          if (component.getVariable("isTrigger") !== true && (is3d || component.getVariable("blocks") !== "light")) return true;
+          if (component.getVariable("isTrigger") !== true && (is3d || !isLightOnlyCollider(component.getVariable("blocks"), component.getVariable("shape")))) return true;
           break;
         case "TilemapComponent":
         case "BlockingVolumeComponent":
@@ -169,9 +170,13 @@ export class PhysicsBodyClassifier {
   }
 
   rigidComponent(actor: Actor): ActorComponent | undefined {
-    const live = (c: ActorComponent) => !c.destroyed && c.owner === actor;
-    return actor.components.find((c) => c.classId === "RigidBodyComponent" && live(c))
-      ?? (this.kind === "3d" ? actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && live(c)) : undefined);
+    let buoyancy: ActorComponent | undefined;
+    for (const component of actor.components) {
+      if (component.destroyed || component.owner !== actor) continue;
+      if (component.classId === "RigidBodyComponent") return component;
+      if (component.classId === "WaterBuoyancyComponent" && this.kind === "3d") buoyancy ??= component;
+    }
+    return buoyancy;
   }
 
   rigidProps(

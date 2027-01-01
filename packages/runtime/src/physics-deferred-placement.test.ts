@@ -40,23 +40,45 @@ function countPlacements(backend: PhysicsBackend) {
   return counts;
 }
 
+type Overlap = [kind: string, tick: number];
+/**
+ * Whether a pair's begins and ends are those of a run that placed each move at once. A body the step takes out of an
+ * overlap ends it a tick later than one a query had put outside before, and not at all when it is back by then: an end
+ * that the next tick takes back may be missing here, and nothing more may be there.
+ */
+function sameOverlaps(events: readonly Overlap[], placed: readonly Overlap[]): boolean {
+  let at = 0;
+  for (let i = 0; i < placed.length; i++) {
+    const [kind, tick] = placed[i]!, event = events[at], next = placed[i + 1];
+    if (event?.[0] === kind && Math.abs(event[1] - tick) <= 1) at++;
+    else if (kind === "overlapEnd" && next && next[1] - tick <= 1) i++;
+    else return false;
+  }
+  return at === events.length;
+}
+
 describe("scripted moves of kinematic and static bodies", () => {
-  it.each(["kinematic", "static"])("places a %s body natively once for every move of a tick, and not again while it rests", async (motionType) => {
+  it.each([["kinematic", 0, 1], ["static", 1, 0]])("moves a %s body natively once for every move of a tick, and not again while it rests", async (motionType, placed, sent) => {
     const backend = await havok(), native = countPlacements(backend);
+    const targets = vi.spyOn(backend, "setBodyTargetTransform");
     const { spawn, sync, step, move, at } = setup(backend);
     try {
       const actor = spawn("lift", 0, motionType);
       step();
-      const teleports = native.teleports;
-      for (const x of [2 * M, 3 * M, 4 * M]) move(actor, x);
+      step();
+      const teleports = native.teleports, before = targets.mock.calls.length;
+      for (const x of [2 * M, 2.5 * M, 3 * M]) move(actor, x);
       expect(native.placed).toBe(0);
       step();
-      expect(native.placed).toBe(1);
-      step();
-      step();
-      expect(native.placed).toBe(1);
+      // A static body is put there; a kinematic one is sent there, to push what is in its way.
+      expect([native.placed, targets.mock.calls.length - before]).toEqual([placed, sent]);
+      // Then it is told to stop there, and left alone.
+      for (let i = 0; i < 3; i++) step();
+      const settled = targets.mock.calls.length;
+      for (let i = 0; i < 3; i++) step();
+      expect([native.placed, targets.mock.calls.length]).toEqual([placed, settled]);
       expect(native.teleports).toBe(teleports);
-      expect(at(4 * M)).toEqual(["lift"]);
+      expect(at(3 * M)).toEqual(["lift"]);
       expect(at(0)).toEqual([]);
     } finally { sync.dispose(); }
   });
@@ -229,10 +251,11 @@ describe("scripted moves of kinematic and static bodies", () => {
   it.each(["2d", "software", "3d"])("shows scripts of random moves, turns and queries the same with moves queued as with each placed at once, %s", async (kind) => {
     // The break: a move that waits is seen, or steps, where or when a placed one is not.
     const planar = kind === "2d";
+    let contacts = 0;
     const run = async (seed: number, atOnce: boolean) => {
       const { spawn, sync, step, move } = setup(kind === "software" ? createSoftwarePhysicsBackend("3d", { x: 0, y: 0, z: 0 }) : await createPhysicsBackend({ kind: planar ? "2d" : "3d", gravity: { x: 0, y: 0, z: 0 } }));
       const rng = createSeededRng(seed), int = (count: number) => Math.floor(rng.nextFloat() * count), place = () => (int(13) - 6) * 0.5 * M;
-      const seen: unknown[] = [];
+      const seen: unknown[] = [], overlaps = new Map<string, Overlap[]>();
       try {
         const shape = { shape: planar ? { kind: "box2d", halfExtents: { x: 40, y: 40 } } : { kind: "box", halfExtents: { x: 40, y: 40, z: 40 } } };
         const actors = Array.from({ length: 9 }, (_, index) => spawn(`body-${index}`, place(), index % 3 === 0 ? "static" : "kinematic", { ...shape, isTrigger: index % 3 === 1 }));
@@ -242,25 +265,33 @@ describe("scripted moves of kinematic and static bodies", () => {
           else if (roll < 0.7) { const x = actor.transform.position.x; move(actor, place()); move(actor, x); }
           else if (roll < 0.8) { const half = rng.nextFloat() * 1.5; Object.assign(actor.transform.rotation, { z: Math.sin(half), w: Math.cos(half) }); move(actor, place()); }
           else if (roll < 0.9) seen.push(["overlap", [...sync.sphereOverlap({ x: place(), y: 0, z: 0 }, M / 2).actorIds].sort()]);
-          else seen.push(["velocity", sync.actorBodyVelocity(actor.guid)!.linear.x]);
+          else seen.push(["velocity", Math.round(sync.actorBodyVelocity(actor.guid)!.linear.x)]);
           if (atOnce) sync.getBackend();
         };
         step();
         for (let tick = 0; tick < 30; tick++) {
           if (tick % 5 < 4) for (let count = int(7); count > 0; count--) op();
           step(tick % 3 ? undefined : () => { op(); return true; });
-          seen.push([tick, sync.getBackend().pollContacts().map((event) => [event.kind, event.actorAId, event.actorBId].join(" ")).sort()]);
+          for (const { kind: event, actorAId, actorBId } of sync.getBackend().pollContacts()) {
+            if (event === "hit") continue;
+            const pair = [actorAId, actorBId].sort().join(" ");
+            overlaps.set(pair, [...(overlaps.get(pair) ?? []), [event, tick]]);
+            contacts++;
+          }
           seen.push(actors.map((actor) => [actor.transform.position.x, actor.transform.position.y, actor.transform.rotation.z].map((value) => Math.round(value * 100) + 0)));
         }
       } finally { sync.dispose(); }
-      return seen;
+      return { seen, overlaps };
     };
-    let contacts = 0;
     for (let seed = 1; seed <= 12; seed++) {
-      const queued = await run(seed, false);
-      expect(queued, `seed ${seed}`).toEqual(await run(seed, true));
-      contacts += queued.filter((entry) => Array.isArray(entry) && Array.isArray(entry[1]) && typeof entry[0] === "number").reduce((sum: number, entry) => sum + (entry as unknown[][])[1]!.length, 0);
+      const queued = await run(seed, false), placed = await run(seed, true);
+      expect(queued.seen, `seed ${seed}`).toEqual(placed.seen);
+      expect([...queued.overlaps.keys()].sort(), `pairs of seed ${seed}`).toEqual([...placed.overlaps.keys()].sort());
+      for (const [pair, events] of queued.overlaps) {
+        const others = placed.overlaps.get(pair)!;
+        expect(sameOverlaps(events, others), `${pair} of seed ${seed}: ${JSON.stringify([events, others])}`).toBe(true);
+      }
     }
-    expect(contacts).toBeGreaterThan(100);
+    expect(contacts).toBeGreaterThan(200);
   }, 20_000);
 });

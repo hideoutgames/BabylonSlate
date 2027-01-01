@@ -48,6 +48,7 @@ import { ProjectSearchProvider, useProjectSearch } from "../context/project-sear
 import { useValidation, ValidationProvider } from "../context/validation-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import { EditorUtilityRuntime } from "../components/editor-utility-runtime";
+import { EditorToolsProvider } from "../context/editor-tools-context";
 import { EditorExtensionsRuntime } from "../components/editor-extensions-runtime";
 import { ExtensionCommandHost } from "../components/extension-commands";
 import { ModelThumbnailCaptureHost } from "../components/model-thumbnail-capture-host";
@@ -660,23 +661,25 @@ export default function EditorRoute({
                     <WatchesProvider>
                       <PlayProvider>
                         <MaterialRenderControlProvider>
-                          <EditorUtilityRuntime />
-                          <LayoutWriter />
-                          <EditorExtensionsRuntime />
-                          <TestAudioHostStats />
-                          <TestParticleHostStats />
-                          <ModelThumbnailCaptureHost />
-                          <ProjectSearchProvider>
-                            <ExtensionCommandHost>
-                              <PlayAwareKeybinds>
-                                <DocumentationProvider>
-                                  {gallery
-                                    ? <ComponentGallery />
-                                    : profileRegion("editor-layout", <EditorLayout />)}
-                                </DocumentationProvider>
-                              </PlayAwareKeybinds>
-                            </ExtensionCommandHost>
-                          </ProjectSearchProvider>
+                          <EditorToolsProvider>
+                            <EditorUtilityRuntime />
+                            <LayoutWriter />
+                            <EditorExtensionsRuntime />
+                            <TestAudioHostStats />
+                            <TestParticleHostStats />
+                            <ModelThumbnailCaptureHost />
+                            <ProjectSearchProvider>
+                              <ExtensionCommandHost>
+                                <PlayAwareKeybinds>
+                                  <DocumentationProvider>
+                                    {gallery
+                                      ? <ComponentGallery />
+                                      : profileRegion("editor-layout", <EditorLayout />)}
+                                  </DocumentationProvider>
+                                </PlayAwareKeybinds>
+                              </ExtensionCommandHost>
+                            </ProjectSearchProvider>
+                          </EditorToolsProvider>
                         </MaterialRenderControlProvider>
                       </PlayProvider>
                     </WatchesProvider>

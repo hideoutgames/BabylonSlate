@@ -81,7 +81,8 @@ Your edits show in the Scene viewport as you make them, without saving first.
 - **Bucket** with an autotile fills the connected tiles of the autotile you tap, whatever their pieces.
 - Painting single tiles never changes the tiles around them, so you can place a special piece by hand. It stays until one of its Tileset's autotiles changes.
 - Changing an autotile in its Tileset repicks the autotile cells of every map that uses it, on every layer. The open Tilemap shows the new pieces at once and saves them with your next edit; the viewport, Play and exported games show them too.
-- Tiles you add to a Tileset, by importing a larger sheet, opening the Tileset so that it takes the new size, and saving it, are there for every map that uses it without opening the map: autotiles pick them, and [Set Tile](../scripting/class/set-tile.md) places them.
+- Tiles you add to a Tileset, by importing a larger sheet, are there for every map that uses it without opening the map: autotiles pick them, and [Set Tile](../scripting/class/set-tile.md) places them. Add them in new rows below: a wider sheet numbers its tiles anew.
+- After you import the sheet again at another resolution, set the Tileset's **Tile Width** and **Tile Height** for the new size. Until then maps show the wrong parts of it. See [A sheet at another resolution](../assets/tileset.md#a-sheet-at-another-resolution).
 
 ## Map and layer settings
 
@@ -98,7 +99,7 @@ Your edits show in the Scene viewport as you make them, without saving first.
 
 | Setting | Description |
 | --- | --- |
-| Layer Name | The layer's name. |
+| Layer Name | The layer's name, by which scripts find it ([Set Tile](../scripting/class/set-tile.md)). Each layer has its own: a name another layer has gets a number. |
 | Visible | Hidden layers keep their tiles but do not draw, in the editor or the game. |
 | Collision | Makes this layer's tile shapes that block physics collide. On for new layers. |
 | Blocks Light | Makes this layer's tile shapes that block light cast 2D light shadows. On for new layers. |
@@ -126,6 +127,8 @@ The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Orde
 ## Collision
 
 Each layer with **Collision** on becomes solid ground from its tiles' shapes that block physics, with no Rigid Body or Collider needed. Neighbouring solid tiles (a box over the whole tile) merge into one outline, so characters slide along a floor without catching on tile edges. Turn **Collision** off for background and decoration layers; their Light Only shapes still cast 2D shadows unless you also turn **Blocks Light** off. Solid tiles merge only with tiles that block the same way: a Physics Only tile next to a Light Only one shares no outline for either. Use a scene whose **Physics World** is **2D (Rapier)**.
+
+Neighbouring whole tiles are an outline, hollow inside; ramps and other partial shapes are solid. What starts wholly inside the outline, such as a body you place there or a trace, meets nothing until it reaches the edge, and **Sphere Overlap Actors** does not find the Tilemap there. To ask whether a place is solid, use [World to Tile](../scripting/class/world-to-tile.md) and [Get Tile](../scripting/class/get-tile.md).
 
 ## Things to know
 

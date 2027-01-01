@@ -13,6 +13,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
+import { setMeshFileMatrix } from "./mesh-file-axes";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { VisualBundle } from "./visual-bundle";
@@ -363,7 +364,7 @@ const summaries = new WeakMap<object, FoliageSummary>();
  * Foliage component's properties (and the batches inside) rather than mutate
  * them in place; an in-place edit would keep the old summary and the visual
  * would not rebuild. The existing hosts do: the scene property command spreads
- * (`withProperty`), `appendFoliageInstance` and the erase brush return new
+ * (`withProperty`), `appendFoliageInstances` and the erase brush return new
  * objects, and overlay layout copies every component's properties.
  */
 function foliageSummary(properties: unknown): FoliageSummary {
@@ -572,6 +573,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
           const mesh = geometry.clone(`${name}:foliage:${batchIndex}:${sourceMesh.uniqueId}:${cell}`, batchRoot, true);
           bundle.ownRenderUser(mesh);
           isolateFoliageGeometry(mesh, geometry);
+          setMeshFileMatrix(mesh, modelMatrix);
           mesh.sideOrientation = mirrored ? turnedOver(outward) : outward;
           mesh.position.setAll(0); mesh.rotation.setAll(0); mesh.rotationQuaternion = Quaternion.Identity(); mesh.scaling.setAll(1);
           mesh.skeleton = null; mesh.morphTargetManager = null;

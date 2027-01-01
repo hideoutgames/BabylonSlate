@@ -27,15 +27,20 @@ import {
   compileGraph,
   compilePoseDataGraph,
   compileTransitionRuleGraph,
+  CALL_INTERFACE,
+  calledInterfaceMethod,
   collectLatentFunctions,
+  defaultValueForMember,
   enumValueOrFirstMember,
   slotValueForRuntime,
   type TypeSchemas,
   isLatentFunctionKey,
+  isLatentInterfaceMethod,
   isLogicGraphPayload,
   jsIdent,
   latentSourcesFromSerializedGraph,
   type CompiledEntryPoint,
+  type InterfaceMethodRef,
   type LatentFunctionSource,
   type LogicGraph,
 } from "@haptic/scripting";
@@ -202,6 +207,7 @@ export function compileGraphDocument(
       latentFunctions,
       parentOf,
     );
+  const isLatentInterfaceCall = (properties: Record<string, unknown>) => isLatentInterfaceMethod(calledInterfaceMethod(properties), latentFunctions);
   const logic = materializeLogicGraph(
     bound ?? content,
     graphId,
@@ -237,6 +243,7 @@ export function compileGraphDocument(
     instrumentExecutionTrace: options.instrumentExecutionTrace,
     changedByCode: options.changedByCode,
     isLatentFunction,
+    isLatentInterfaceCall,
     transformScriptBody: options.transformScriptBody,
   });
   if (logic.nodes.length > 0) compiledPieces.push(compileEvents());
@@ -268,6 +275,7 @@ export function compileGraphDocument(
           changedByCode: options.changedByCode,
           localPreamble: localVariablePreamble(locals.map((local) => withVariableRuntimeDefault(local, runtimeValues.schemas))),
           isLatentFunction,
+          isLatentInterfaceCall,
           transformScriptBody: options.transformScriptBody,
         }),
       );
@@ -371,15 +379,19 @@ function withEntryTitle(
 }
 
 /**
- * A variable's default as the game reads it: a single Enum variable is never empty (unset or empty, it starts as its
- * enum's first member), and every Enum value in it is a member name, not the member id the document stores.
+ * A variable's default as the game reads it: a single variable whose document stores none, as an Object one's does not,
+ * starts at its type's default, so an object never set is the same null a node without one returns. A single Enum
+ * variable is never empty (unset or empty, it starts as its enum's first member), and every Enum value in it is a
+ * member name, not the member id the document stores.
  */
 function withVariableRuntimeDefault<T extends Pick<GraphClassMember, "typeId" | "typeClassId" | "container" | "keyTypeId" | "keyTypeClassId" | "defaultValue">>(
   member: T,
   schemas: RuntimeValueContext["schemas"],
 ): T {
-  const single = member.typeId === "enum" && member.container !== "array" && member.container !== "map";
-  const stored = single ? enumValueOrFirstMember(member.defaultValue, member.typeClassId, schemas.enums) : member.defaultValue;
+  const single = member.container !== "array" && member.container !== "map";
+  const stored = !single ? member.defaultValue
+    : member.typeId === "enum" ? enumValueOrFirstMember(member.defaultValue, member.typeClassId, schemas.enums)
+      : member.defaultValue === undefined ? defaultValueForMember(member.typeId, member.typeClassId, schemas) : member.defaultValue;
   const defaultValue = slotValueForRuntime(member, stored, schemas);
   return defaultValue === member.defaultValue ? member : { ...member, defaultValue };
 }
@@ -642,10 +654,19 @@ export type GraphCompileCacheOptions = {
    * of its own (`namedInterfacesFingerprint`).
    */
   scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
+  /**
+   * The parent of every project Class, also of one that is not compiled here: whether an override in a Class Play loads on
+   * demand waits decides what its callers compile to. Only the answer per call enters a cache key (`latentCallFingerprint`).
+   */
+  classParentOf?: (classId: string) => string | null | undefined;
 };
 
 /** A Code class as graphs compile against it: its parent and the Title Case names of its `async` methods. */
-export type CodeGraphCompileClass = { classId: string; parentClassId: string; asyncFunctions: readonly string[] };
+export type CodeGraphCompileClass = {
+  classId: string; parentClassId: string; asyncFunctions: readonly string[];
+  /** The interface methods its methods implement, by the names of both. */
+  interfaceMethods?: readonly InterfaceMethodRef[];
+};
 
 function typeSchemasFingerprint(
   enums: GraphCompileCacheOptions["enums"],
@@ -1003,6 +1024,9 @@ function projectLatentFunctions(
     parentClassId?: string | null;
   }>,
   codeClasses: readonly CodeGraphCompileClass[] = [],
+  /** Every project Class's graph, a closed one's from its header: any of them can be what a call of the documents runs. */
+  projectGraphs: Readonly<Record<string, SerializedGraph>> = {},
+  classParentOf?: GraphCompileCacheOptions["classParentOf"],
 ): {
   latentFunctions: Set<string>;
   parentOf: (classId: string) => string | null;
@@ -1013,13 +1037,25 @@ function projectLatentFunctions(
   for (const code of codeClasses) {
     parentByClass.set(code.classId, code.parentClassId);
     for (const functionName of code.asyncFunctions) sources.push({ classId: code.classId, functionName, latent: true, nodes: [] });
+    for (const method of code.interfaceMethods ?? []) {
+      const functionName = method.method ?? "";
+      sources.push({ classId: code.classId, functionName, implements: method, latent: code.asyncFunctions.includes(functionName), nodes: [] });
+    }
   }
+  const compiled = new Set<string>();
   for (const doc of documents) {
     const classId = documentClassId(doc);
+    compiled.add(classId);
     parentByClass.set(classId, doc.parentClassId ?? null);
     if (!isLogicGraphPayload(doc.content)) {
       sources.push(...latentSourcesFromSerializedGraph(classId, doc.content));
     }
+  }
+  // A Class that is not compiled here can implement an interface, or override a function, that a document calls.
+  for (const [classId, graph] of Object.entries(projectGraphs)) {
+    if (compiled.has(classId)) continue;
+    sources.push(...latentSourcesFromSerializedGraph(classId, graph));
+    if (!parentByClass.has(classId)) parentByClass.set(classId, classParentOf?.(classId) ?? null);
   }
   const parentOf = (classId: string) => parentByClass.get(classId) ?? null;
   const latentFunctions = collectLatentFunctions(
@@ -1036,7 +1072,7 @@ function projectLatentFunctions(
 const CALL_FUNCTION_NODE = "functions.call";
 
 /**
- * Every Call Function and Call Parent Function in the document with whether this compile awaits it. Latent
+ * Every Call Function, Call Parent Function and Call Interface in the document with whether this compile awaits it. Latent
  * analysis changes a document's code only through these answers, so the key holds them rather than the compiled
  * set's whole latent set and lineage: the same document compiles to the same key in a closure, in the project and
  * on Compile on Save, while a latent change anywhere it calls (a callee's Delay, a reparented class) still
@@ -1059,6 +1095,11 @@ function latentCallFingerprint(
         })));
   const calls = new Set<string>();
   for (const node of nodes) {
+    if (node.typeId === CALL_INTERFACE) {
+      const method = calledInterfaceMethod(node.properties);
+      calls.add(JSON.stringify(["interface", method, isLatentInterfaceMethod(method, latent)]));
+      continue;
+    }
     if (node.typeId !== CALL_FUNCTION_NODE && node.typeId !== CALL_PARENT_FUNCTION_NODE_ID) continue;
     const { functionName, runtime } = node.properties;
     const classId = node.typeId === CALL_FUNCTION_NODE ? node.properties.classId : parentClassId;
@@ -1106,7 +1147,7 @@ function stampedProject(documents: ReadonlyArray<ClassCompileDocument>, options:
   const parentByClass = new Map(documents.map((doc) => [documentClassId(doc), doc.parentClassId ?? null] as const));
   const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs, scriptInterfaces: options.scriptInterfaces };
   const stamped = documents.map((doc) => withMemberReferences(doc, documentClassId(doc), stampContext));
-  return { stamped, project: projectLatentFunctions(stamped, options.codeClasses) };
+  return { stamped, project: projectLatentFunctions(stamped, options.codeClasses, authoredSpawnGraphs, options.classParentOf) };
 }
 
 export function compileGraphDocuments(

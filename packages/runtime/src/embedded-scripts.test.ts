@@ -15,7 +15,7 @@ function lifecycleScript(classId: string, parentClassId: "Scene" | "SceneLayer")
     classId, parentClassId, assetGuid: classId.split(":")[1]!, anchors: [],
     variables: [{ name: "score", type: "int", defaultValue: 5 }],
     source: `export function begin(ctx) {
-        ctx.self.setVariable("began", ctx.self.getVariable("score"));
+        ctx.self.setVariable("began", ctx.self.getVariable("$score"));
         ctx.log("log", "Script", "begin:" + ${JSON.stringify(classId)} + ":" + ctx.self.guid);
       }
       export function tick(ctx) { ctx.self.setVariable("ticks", Number(ctx.self.getVariable("ticks") ?? 0) + 1); }
@@ -184,7 +184,7 @@ describe("SceneScript and SceneLayerScript", () => {
     const main = runtime.getWorld().currentScene!;
     const purse = runtime.getWorld().findActor("hero")!.components[0]!;
     runtime.stop();
-    expect([main.getVariable("Saved"), purse.getVariable("Saved")]).toEqual([true, true]);
+    expect([main.getVariable("$Saved"), purse.getVariable("$Saved")]).toEqual([true, true]);
     expect([main.destroyed, purse.destroyed]).toEqual([true, true]);
   });
 

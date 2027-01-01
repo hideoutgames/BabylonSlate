@@ -72,6 +72,8 @@ describe("utility helper nodes", () => {
     ["math.bitwiseNot", { value: 0 }, -1],
     ["math.shiftLeft", { value: 3, shift: 2 }, 12],
     ["math.shiftRight", { value: -8, shift: 1 }, -4],
+    ["math.shiftLeft", { value: 3, shift: -1 }, -2147483648],
+    ["math.shiftRight", { value: 1073741824, shift: -2 }, 1],
     ["math.floatInterpTo", { current: 0, target: 10, deltaTime: 0.1, interpSpeed: 5 }, 5],
     ["math.floatInterpTo", { current: 0, target: 10, deltaTime: 1, interpSpeed: 5 }, 10],
     ["math.floatInterpTo", { current: 0, target: 10, deltaTime: 0.1, interpSpeed: 0 }, 10],

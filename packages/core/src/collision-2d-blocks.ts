@@ -26,3 +26,11 @@ export function collision2DBlocksPhysics(blocks: Collision2DBlocks): boolean {
 export function collision2DBlocksLight(blocks: Collision2DBlocks): boolean {
   return blocks !== "physics";
 }
+
+/**
+ * Whether a 2D Collider with these stored properties is Light Only, so makes no physics collider. Never with Sprite
+ * Collision, whose shapes carry their own Blocks: the value an earlier shape left there is not shown and counts for nothing.
+ */
+export function isLightOnlyCollider(blocks: unknown, shape: unknown): boolean {
+  return blocks === "light" && (shape as { kind?: unknown } | null | undefined)?.kind !== "sprite";
+}

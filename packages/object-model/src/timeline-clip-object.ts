@@ -54,6 +54,8 @@ export class TimelineClipObject extends EngineObject {
   restore: Map<string, TimelineRestore> | null = null;
   /** No play is under way, not even a paused one: the next takes what the game set meanwhile as what to restore. */
   resting = true;
+  /** It has not played, nor been moved by Set Position, since it was made or stopped: Play starts it at the end it comes from. */
+  rewound = true;
   /** Counts playback changes, so a key's listener that moves the clip ends that step's firing. */
   generation = 0;
 

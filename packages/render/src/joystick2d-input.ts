@@ -138,8 +138,9 @@ export class Joystick2DInput {
     this.ignoredPointers.clear();
   }
 
+  /** One that is off, or that a disabled button holds, takes no input. */
   private usable(visual: Joystick2DMesh): boolean {
-    return visual.properties.enabled && !visual.mesh.isDisposed() && visual.mesh.isEnabled() && visual.mesh.isVisible && visual.mesh.visibility > 0;
+    return visual.properties.enabled && !visual.turnedOff && !visual.mesh.isDisposed() && visual.mesh.isEnabled() && visual.mesh.isVisible && visual.mesh.visibility > 0;
   }
 
   /** Strongest value per control for the pointers currently captured; rebuilt in place by each publish. */

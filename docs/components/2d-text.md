@@ -75,6 +75,7 @@ What differs, and why:
 
 - Scene Layers only.
 - With Wrap Width 0 the text box is as wide as the longest line, and with Wrap Height 0 as tall as the lines; it is centred on the actor's position, and Alignment places shorter lines inside it. A text inside a parent is drawn exactly in the cell its slot gives it.
+- Letters are drawn one by one, from left to right. This suits Latin, Greek, Cyrillic, Chinese, Japanese and Korean text. Scripts whose letters join, stack or run from right to left do not read correctly, such as Arabic, Hebrew, Hindi and Thai.
 - Characters with nothing to show, such as a zero-width space or a soft hyphen, take no room. An emoji joined from several, such as a family, draws its parts side by side.
 - Size, Wrap Width and Wrap Height are in pixels, which are the layer's units: a Wrap Width of 200 is as wide as a 2D Panel 200 pixels wide.
 - Dragging the handles of the box in the viewport changes Wrap Width and Wrap Height. It does not scale the letters.

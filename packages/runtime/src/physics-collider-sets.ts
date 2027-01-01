@@ -209,7 +209,8 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       ]),
     );
     return {
-      ...parseColliderProperties(tuning, this.backend.kind),
+      // Sprite Collision ignores the Collider's own Blocks, so the parser is told of it.
+      ...parseColliderProperties(shape.kind === "sprite" ? { ...tuning, shape } : tuning, this.backend.kind),
       shape,
     };
   }
@@ -229,6 +230,27 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
       this.ordinaryByComponent.set(component, prepared);
     }
     return prepared.shape;
+  }
+
+  /** The solid Collider components of `actor` that are capsules, in its component order. */
+  capsuleColliders(actor: Actor): ActorComponent[] {
+    return actor.components.filter((component) => component.classId === "ColliderComponent" && !component.destroyed && component.owner === actor &&
+      component.getVariable("isTrigger") !== true && this.capsuleShape(component) !== null);
+  }
+
+  /** Where and how large `actor`, of world scale `scale`, holds its capsule Collider `collider`; null for one that is no capsule, or scaled flat. */
+  colliderCapsule(collider: ActorComponent, scale: Vec3): MovementCapsule | null {
+    const shape = this.capsuleShape(collider);
+    const { position, scale: own } = componentActorTransform(collider);
+    return shape && colliderCapsule({ shape, position, scale: own }, scale);
+  }
+
+  private capsuleShape(collider: ActorComponent): AuthoredColliderShape | null {
+    // A shape the world cannot hold is no capsule.
+    try {
+      const shape = this.ordinaryShape(collider);
+      return shape.kind === "capsule" ? shape : null;
+    } catch { return null; }
   }
 
   /**
@@ -406,7 +428,7 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
     if (blocking)
       this.collectBlockingVolumeCollider(actor, bodyId, blocking, scale, colliders);
     if (shrunkAway) return;
-    this.tiles.collectTilemap(actor, bodyId, scale, colliders);
+    this.tiles.collectTilemaps(actor, bodyId, scale, colliders);
     this.meshes.collectMeshColliders(actor, bodyId, scale, colliders);
     this.meshes.collectLandscapeColliders(actor, bodyId, scale, colliders);
     this.meshes.collectDynamicMeshColliders(actor, bodyId, scale, colliders);

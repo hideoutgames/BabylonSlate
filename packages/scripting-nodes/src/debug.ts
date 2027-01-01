@@ -1,6 +1,10 @@
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody } from "@haptic/core";
 import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
+  isCopiedByValue,
+  anyInputText,
+  ASSERT_EQUAL_NODE_TYPE,
+  tagTextFunction,
   pin,
   type NodeDefinition,
   EXEC,
@@ -146,7 +150,7 @@ export const debugNodes: NodeDefinition[] = [
     },
   },
   {
-    id: "debug.assertEqual",
+    id: ASSERT_EQUAL_NODE_TYPE,
     title: "Assert Equal",
     category: "debug",
     developmentOnlyByDefault: true,
@@ -158,7 +162,9 @@ export const debugNodes: NodeDefinition[] = [
       pin("message", "Message", "in", STRING, "data", true, ""),
     ],
     codegen: (ctx) => {
-      ctx.emit(`ctx.assertEqual(${ctx.input("actual")}, ${ctx.input("expected")}, ${ctx.input("message")});`);
+      // A report writes a tag's path, as Print does.
+      const text = tagTextFunction(ctx.inputType?.("actual") ?? ctx.inputType?.("expected"), ctx.hoist);
+      ctx.emit(`ctx.assertEqual(${ctx.input("actual")}, ${ctx.input("expected")}, ${ctx.input("message")}${text ? `, ${text}` : ""});`);
     },
   },
   {
@@ -206,7 +212,7 @@ export const debugNodes: NodeDefinition[] = [
       ),
     codegen: (ctx) => {
       ctx.emit(
-        `ctx.print(ctx.formatValue(${ctx.input("value")}), ${ctx.input("key")}, ${ctx.input("duration")}, ${ctx.input("color")});`,
+        `ctx.print(${anyInputText(ctx, "value")}, ${ctx.input("key")}, ${ctx.input("duration")}, ${ctx.input("color")});`,
       );
     },
   },
@@ -295,21 +301,24 @@ export const debugNodes: NodeDefinition[] = [
       // Row names can equal the exec pins' names, so look up the prefixed ids.
       // Any container or wildcard value handed to user JS may escape and be aliased,
       // so mark it shared for COW mutators before invoking the user body.
-      let needsCowShare = false;
       const inputArgs = inputs.map((i) => {
-        const expr = ctx.input(`in_${i.name}`);
+        let expr = ctx.input(`in_${i.name}`);
+        // A default every use shares (an unconnected input's, here or where the value was made) gives way to a copy.
+        if (isCopiedByValue(i.type)) {
+          hoistCowHelpers(ctx);
+          const stored = ctx.readReference?.(`in_${i.name}`);
+          expr = `__cowScript(${expr}${stored ? `, () => ${stored}` : ""})`;
+        }
         if (
           i.type.kind === "array" ||
           i.type.kind === "map" ||
           i.type.kind === "resolvingWildcard" ||
           i.type.kind === "boxedWildcard"
         ) {
-          needsCowShare = true;
           return `__cowShare(${expr})`;
         }
         return expr;
       });
-      if (needsCowShare) hoistCowHelpers(ctx);
       const args = ["ctx", ...inputArgs].join(", ");
       if (isAsync) ctx.requestAsync();
       const call = isAsync ? `(yield ${fnName}(${args}))` : `${fnName}(${args})`;

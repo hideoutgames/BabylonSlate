@@ -300,7 +300,7 @@ describe("dirty-tracked PhysicsWorldSync review fixes", () => {
     expect(second).toBe(first);
     expect(second.get("rider")).toBe(pose);
       expect(pose).toMatchObject({ position: { x: 6, y: 0, z: 0 } });
-      expect([...second.keys()]).toEqual(["carrier", "rider"]);
+      expect([...second]).toEqual(["carrier", "rider"]);
   });
 
   it("ignores custom gameplay variable writes and skips stationary kinematic targets after settling", () => {

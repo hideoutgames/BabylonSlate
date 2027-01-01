@@ -16,7 +16,8 @@ function finiteVector(value: Vec3): boolean {
 /** The quaternion's length, or a throw unless the position is finite and the quaternion nonzero. */
 function validPoseRotationLength(pose: PhysicsTransform): number {
   const q = pose.rotation;
-  const length = Math.hypot(q.x, q.y, q.z, q.w);
+  // Not `Math.hypot`, which allocates: a step asks this of every body it moves.
+  const length = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
   if (
     !finiteVector(pose.position) ||
     !Number.isFinite(length) ||

@@ -57,14 +57,14 @@ describe("Seeded Random nodes", () => {
       graphNode(registry, "roll", "random.seededIntInRange", { "default:min": 1, "default:max": 6 }),
     ], [wire("seed", "value", "roll", "seed"), wire("roll", "value", "output", "Value")]);
     const { actor, run, errors } = await dice(roll);
-    actor.setVariable("Seed", { Seed: "loot", Step: 0 });
+    actor.setVariable("$Seed", { Seed: "loot", Step: 0 });
 
     const first = drawSeeded({ Seed: "loot", Step: 0 }, "range:int", 1, 6);
     const second = drawSeeded(first.seed, "range:int", 1, 6);
     expect([run("Roll").Value, run("Roll").Value]).toEqual([first.value, second.value]);
-    expect(actor.getVariable("Seed")).toEqual({ Seed: "loot", Step: 2 });
+    expect(actor.getVariable("$Seed")).toEqual({ Seed: "loot", Step: 2 });
     // A Seed saved at Step 1 resumes with the second roll.
-    actor.setVariable("Seed", { Seed: "loot", Step: 1 });
+    actor.setVariable("$Seed", { Seed: "loot", Step: 1 });
     expect(run("Roll").Value).toBe(second.value);
     expect(errors).toEqual([]);
   });
@@ -83,11 +83,11 @@ describe("Seeded Random nodes", () => {
     ], [wire("input", "exec", "call", "exec"), wire("call", "then", "output", "then"), wire("seed", "value", "call", "Seed"),
       wire("call", "Value", "output", "Value"), wire("call", "Step", "output", "Step")]);
     const { actor, run, errors } = await dice(rollWith, caller);
-    actor.setVariable("Seed", { Seed: "fx", Step: 4 });
+    actor.setVariable("$Seed", { Seed: "fx", Step: 4 });
 
     // Step is read after the draw on the same Input, so it already sees the advanced Seed.
     expect(run("Caller")).toEqual({ Value: new RandomStream("fx", 4).nextFloat(), Step: 5 });
-    expect(actor.getVariable("Seed")).toEqual({ Seed: "fx", Step: 5 });
+    expect(actor.getVariable("$Seed")).toEqual({ Seed: "fx", Step: 5 });
     expect(errors).toEqual([]);
   });
 
@@ -103,10 +103,10 @@ describe("Seeded Random nodes", () => {
       graphNode(registry, "call", "functions.call", call("Bump", [count])),
     ], [wire("input", "exec", "call", "exec"), wire("call", "then", "output", "then"), wire("hits", "value", "call", "Count")]);
     const { actor, run, errors } = await dice(bump, caller);
-    actor.setVariable("Hits", 1);
+    actor.setVariable("$Hits", 1);
 
     run("BumpHits");
-    expect(actor.getVariable("Hits")).toBe(5);
+    expect(actor.getVariable("$Hits")).toBe(5);
     expect(errors).toEqual([]);
   });
 });

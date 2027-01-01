@@ -91,7 +91,7 @@ describe("InsideFrustumWatches", () => {
       await runtime.loadScripts([{ assetGuid: "crate-script", classId: "CrateActor", parentClassId: "Actor", anchors: [],
         entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
         source: `export function onTick(ctx) {
-          ctx.setVariable("seen", ctx.getVariableFrom(ctx.getComponentById(ctx.self, "body"), "insideFrustum"));
+          ctx.$setVariable("seen", ctx.$getVariableFrom(ctx.getComponentById(ctx.self, "body"), "insideFrustum"));
         }`,
       }]);
       runtime.realizePlayWorld();

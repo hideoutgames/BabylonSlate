@@ -404,6 +404,9 @@ export class OwnerAdmission {
       if (!first) return;
       visited = first.order;
       this.drain(first.owner);
+      // An actor that waited from before it entered the world, as in a Scene loaded during a tick, is ahead of its
+      // components, which join as it enters: they still begin with it, not after every other actor.
+      if (first.owner instanceof Actor) for (const component of [...first.owner.components]) this.drain(component);
     }
   }
 

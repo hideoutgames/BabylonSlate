@@ -48,7 +48,8 @@ export class SceneLayerVirtualization {
         if (ancestors.depth >= OVERLAY_VIRTUALIZED_NESTING_LIMIT) { this.waiting.add(layerId); break; }
         const key = overlayLayoutKey(owner.guid, component.guid), entry = entries.get(key);
         const p = parseOverlayContainerProperties(Object.fromEntries(component.variables));
-        if (!entry?.virtual || entry.interactive === false) continue;
+        // One that a 2D Button turns off keeps its items, as it still draws.
+        if (!entry?.virtual || !entry.realized || entry.drawn === false || component.getVariable("enabled") === false) continue;
         if (!overlayVirtualizedItemsRealize(p.itemClassId, ancestors.depth, ancestors.classes)) {
           if (p.itemClassId) this.waiting.add(layerId);
           continue;

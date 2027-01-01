@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, resolveRenderSettings, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -82,6 +83,57 @@ describe("exportProjectGameArtifact Scalability", () => {
     expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
     expect(await startsWith({ quality: { water: own.quality.water } }, previewBuild)).toMatchObject({ ...deviceStart, quality: { ...device.quality, water: own.quality.water } });
     expect(await startsWith(own, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+  });
+});
+
+describe("a project's settings in a package and a Preview Build", () => {
+  /** The 20 game settings compared here, which `PlayOverlay` takes as they are, by their names in the package's manifest. */
+  const gameSettings = (settings: ProjectSettings) => ({
+    playFrameCap: settings.playFrameCap, garbageCollectionIntervalSeconds: settings.garbageCollectionIntervalSeconds,
+    physicsRate: settings.physics.physicsRate, maxPhysicsStepsPerFrame: settings.physics.maxPhysicsStepsPerFrame, collisionPresets: settings.physics.collisionPresets,
+    touchMinTargetPx: settings.touchMinTargetPx, pixelsPerUnit: settings.twoD.pixelsPerUnit, sortingLayers: settings.twoD.sortingLayers,
+    pixelPerfect: settings.twoD.pixelPerfect, nearestTextures: settings.twoD.nearestTextures,
+    occlusionEnabled: settings.audio.occlusionEnabled, reverbWetScale: settings.audio.reverbWetScale, reverbDecayScale: settings.audio.reverbDecayScale, reverbDampingScale: settings.audio.reverbDampingScale,
+    colorPalettes: settings.colorPalettes, focusNavigation: settings.focusNavigation, sceneLayerPostProcessStack: settings.sceneLayerPostProcessStack,
+    globalFallback: settings.fonts.globalFallback,
+    ...(settings.infiniteLoopDetection === undefined ? {} : { infiniteLoopDetection: settings.infiniteLoopDetection, loopCount: settings.loopCount }),
+  });
+
+  it.each([["a package", false], ["a Preview Build", true]])("for the frame cap, physics, 2D, audio, touch, palettes, fonts, focus, loop detection and rendering reach %s with the values Play takes, each but the Scene Layers' Post Process stack other than its default", async (_name, previewBuild) => {
+    const project = createEmptyProject("Settings"), { settings } = project, before = structuredClone(gameSettings(settings)), plain = structuredClone(settings.render);
+    settings.startupSceneGuid = "scene";
+    settings.exportPresets = [{ ...defaultExportPreset(), bundleDebugger: true }];
+    settings.playFrameCap = 30;
+    settings.garbageCollectionIntervalSeconds = 7;
+    Object.assign(settings.physics, { physicsRate: 120, maxPhysicsStepsPerFrame: 6, collisionPresets: [...settings.physics.collisionPresets, { id: "ghost", name: "Ghost", layer: 2, mask: 0, overlapMask: 1 }] });
+    settings.touchMinTargetPx = 60;
+    Object.assign(settings.twoD, { pixelsPerUnit: 16, sortingLayers: ["Background", "Default", "Front"], pixelPerfect: true, nearestTextures: true });
+    Object.assign(settings.audio, { occlusionEnabled: false, reverbWetScale: 0.5, reverbDecayScale: 0.25, reverbDampingScale: 0.75 });
+    settings.colorPalettes = [{ id: "ui", name: "UI", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }];
+    settings.focusNavigation = { ...settings.focusNavigation, enabled: !settings.focusNavigation.enabled, repeatDelay: 0.9, wrap: !settings.focusNavigation.wrap };
+    settings.fonts.globalFallback = "serif";
+    settings.infiniteLoopDetection = false;
+    settings.loopCount = 1234;
+    settings.render = {
+      ...plain, mode: "cel", customResolution: !plain.customResolution, width: 800, height: 450, blackBars: !plain.blackBars, upscaling: "pixelated",
+      nativeResolutionSceneLayers: !plain.nativeResolutionSceneLayers, largeWorldRendering: !plain.largeWorldRendering, occlusionCulling: !plain.occlusionCulling,
+      environmentLighting: { ...plain.environmentLighting!, intensity: 0.3 }, effects: { ...plain.effects!, contrast: 1.7 }, antiAliasing: { method: "fxaa" },
+    };
+    const scene = createDefaultScene("3d"), assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
+    const result = await exportProjectGameArtifact({
+      guid: "project-guid", plugins: [], registry: registryOf(assets), extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets, loadDocument: async () => scene, loadDocumentWithChunks: async () => ({ document: scene, header: assets[0]!.header, chunks: new Map() }), readAssetChunk: async () => null,
+    } as unknown as ProjectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(), previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const manifest = parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!));
+    expect(manifest).toMatchObject(gameSettings(settings));
+    // `useRenderSettings` gives Play the same.
+    expect(manifest.render).toEqual(resolveRenderSettings(settings.render, defaultScalabilitySettings()));
+    for (const name of ["mode", "customResolution", "width", "height", "blackBars", "upscaling", "nativeResolutionSceneLayers", "largeWorldRendering", "occlusionCulling", "environmentLighting", "effects", "antiAliasing"] as const) expect([name, manifest.render[name]]).not.toEqual([name, plain[name]]);
+    for (const [name, value] of Object.entries(gameSettings(settings))) if (name !== "sceneLayerPostProcessStack") expect([name, value]).not.toEqual([name, before[name as keyof typeof before]]);
   });
 });
 
@@ -519,21 +571,21 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
   ];
-  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = []) {
+  /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
     edit(project.settings);
-    const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others];
-    const document = createDefaultScene("3d");
+    const assets = [indexedAsset("scene", "Scene", "Arena", "assets/Arena.scene.hasset", scene), ...others, ...unsaved];
     const projectService = {
       guid: "project-guid",
+      unsavedAssetPaths: unsaved.map((asset) => asset.path),
       plugins: [{ pluginGuid: "tools", source: "project", settings: createDefaultPluginSettings({ pluginGuid: "tools", displayName: "Tools" }) }],
       registry: registryOf(assets),
       extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {}, offExtensionWith: (ref: string) => ref === "Talker" ? { name: "Dialogue", on: false } : null },
       listExportAssets: async (enabled: ReadonlySet<string>) => enabled.has("tools") ? [...assets, ...tools] : assets,
-      loadDocument: async () => document,
+      loadDocument: async (kind: string) => kind === "graph" ? { nodes: [], edges: [], members: [] } : document,
       loadDocumentWithChunks: async () => ({ document, header: assets[0]!.header, chunks: new Map() }),
       readAssetChunk: async () => null,
     } as unknown as ProjectService;
@@ -578,6 +630,69 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     ]);
     const unused = indexedAsset("unused", "Scene", "Workshop", "assets/Workshop.scene.hasset", { classReferences: ["Lever"], requiredClassReferences: ["Lever"] });
     expect(await exportArena({}, undefined, [unused])).toEqual([]);
+  });
+
+  it("leaves out a new asset that was never saved, as the Packaging window says", async () => {
+    const action = (name: string) => indexedAsset(name, "InputAction", name, `assets/${name}.inputaction.hasset`);
+    const game = await arenaArtifact({}, undefined, [action("Jump")], [action("Dash")]);
+    if (!game.ok) throw new Error(game.error);
+    expect(game.value.manifest.assets.flatMap((entry) => entry.type === "InputAction" ? [entry.name] : [])).toEqual(["Jump"]);
+    expect(game.value.warnings).toEqual([]);
+  });
+
+  it("says that what the game needs is only unsaved, and how to include it", async () => {
+    const crate = indexedAsset("crate", "Texture", "Crate", "assets/Crate.hasset");
+    const boss = indexedAsset("boss", "Class", "Boss Game", "assets/BossGame.class.hasset", { parentClass: "GameInstance" });
+    expect(await exportArena({ dependencies: ["crate"], requiredDependencies: ["crate"] }, undefined, [], [crate])).toBe(
+      'Scene "Arena" requires Texture "Crate" (assets/Crate.hasset), which the export could not pack: it is not saved yet. Save All to include it.');
+    expect(await exportArena({}, (settings) => { settings.gameInstanceClass = "BossGame"; }, [], [boss])).toBe(
+      'Project Settings > Game Instance names Class "Boss Game" (assets/BossGame.class.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    expect(await exportArena({ dependencies: ["crate"] }, undefined, [], [crate])).toEqual([
+      'Scene "Arena" uses Texture "Crate" (assets/Crate.hasset), which the export left out: it is not saved yet. Save All to include it.']);
+  });
+
+  describe("when a Project Setting names an asset that is only unsaved", () => {
+    const stack = (materialGuid: string) => [{ id: "pass", materialGuid, enabled: true }] as unknown as ProjectSettings["sceneLayerPostProcessStack"];
+    it.each<[string, IndexedAsset, (settings: ProjectSettings) => void, string]>([
+      ["Startup Scene", indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset"), (settings) => { settings.startupSceneGuid = "new"; }, 'Scene "Cave" (assets/Cave.scene.hasset)'],
+      ["App Icon", indexedAsset("new", "Texture", "Badge", "assets/Badge.hasset"), (settings) => { settings.appIdentity.iconTextureGuid = "new"; }, 'Texture "Badge" (assets/Badge.hasset)'],
+      ["Game Instance", indexedAsset("new", "Class", "Boss Game", "assets/BossGame.class.hasset", { parentClass: "GameInstance" }), (settings) => { settings.gameInstanceClass = "BossGame"; }, 'Class "Boss Game" (assets/BossGame.class.hasset)'],
+      ["Audio Mixer", indexedAsset("new", "AudioMixer", "Mix", "assets/Mix.hasset"), (settings) => { settings.audio.audioMixerGuid = "new"; }, 'Audio Mixer "Mix" (assets/Mix.hasset)'],
+      ["Default Definition", indexedAsset("new", "SaveGame", "Progress", "assets/Progress.hasset"), (settings) => { settings.saveGame.definitionGuid = "new"; }, 'Save Game "Progress" (assets/Progress.hasset)'],
+      ["LUT Texture", indexedAsset("new", "Texture", "Warm", "assets/Warm.hasset"), (settings) => { settings.render.effects!.colorGrading = { enabled: true, lutTextureGuid: "new" }; }, 'Texture "Warm" (assets/Warm.hasset)'],
+      ["Scene Layer Post-Processing", indexedAsset("new", "Material", "Scanlines", "assets/Scanlines.hasset"), (settings) => { settings.sceneLayerPostProcessStack = stack("new"); }, 'Material "Scanlines" (assets/Scanlines.hasset)'],
+    ])("stops and says so for the %s", async (label, asset, edit, named) => {
+      expect(await exportArena({}, edit, [], [asset])).toBe(
+        `Project Settings > ${label} names ${named}, which the export leaves out: it is not saved yet. Save All to include it.`);
+    });
+
+    it("says so for the Default Font once a text needs it", async () => {
+      const font = indexedAsset("new", "Font", "Runes", "assets/Runes.hasset");
+      const text = { ...createDefaultScene("3d"), actors: [createActor("sign", "Sign", { components: [createText2DComponent("text")] })] };
+      expect(await exportArena({}, (settings) => { settings.fonts.defaultFontGuid = "new"; }, [], [font], text)).toBe(
+        'Project Settings > Default Font names Font "Runes" (assets/Runes.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    });
+
+    it("says so for the LUT Texture of a Scene that turns on Color Grading the project has off", async () => {
+      const lut = indexedAsset("new", "Texture", "Warm", "assets/Warm.hasset"), scene = createDefaultScene("3d");
+      scene.settings.effectsOverrides = { colorGrading: { enabled: true } };
+      expect(await exportArena({}, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "new" }; }, [], [lut], scene)).toBe(
+        'Project Settings > LUT Texture names Texture "Warm" (assets/Warm.hasset), which the export leaves out: it is not saved yet. Save All to include it.');
+    });
+
+    it("names the Startup Scene and the App Icon together, and a Scene no save has written is not one that is gone", async () => {
+      const scene = indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset"), icon = indexedAsset("icon", "Texture", "Badge", "assets/Badge.hasset");
+      const both = (await exportArena({}, (settings) => { settings.startupSceneGuid = "new"; settings.appIdentity.iconTextureGuid = "icon"; }, [], [scene, icon])) as string;
+      expect(both.split("\n")).toEqual([expect.stringContaining('Startup Scene names Scene "Cave"'), expect.stringContaining('App Icon names Texture "Badge"')]);
+      expect(await exportArena({}, (settings) => { settings.startupSceneGuid = "gone"; }, [], [scene])).toBe(MISSING_STARTUP_SCENE_MESSAGE);
+    });
+  });
+
+  it("stops for a saved subsystem whose parent Class is only unsaved, which the game would start without", async () => {
+    const clock = indexedAsset("clock", "Class", "Clock", "assets/Clock.class.hasset", { parentClass: "BaseClock", requiredClassReferences: ["BaseClock"], classReferences: ["BaseClock"] });
+    const base = indexedAsset("base", "Class", "Base Clock", "assets/BaseClock.class.hasset", { parentClass: "GameSubsystem" });
+    expect(await exportArena({}, undefined, [clock], [base])).toBe(
+      'Class "Clock" requires Class "Base Clock" (assets/BaseClock.class.hasset), which the export could not pack: it is not saved yet. Save All to include it.');
   });
 });
 

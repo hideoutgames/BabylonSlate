@@ -604,7 +604,7 @@ export function BehaviourTreeBlackboardPanel(_props: IDockviewPanelProps) {
             {Object.entries(blackboardWatch).map(([key, value]) => (
               <div key={key}>
                 <SelectableText>
-                  {key}: {formatValue(value)}
+                  {key}: {formatValue(value, { plainReferences: true })}
                 </SelectableText>
               </div>
             ))}

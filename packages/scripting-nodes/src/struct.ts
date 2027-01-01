@@ -17,6 +17,7 @@ import { carriesLoadingPolicy, isSoftLoading } from "@haptic/core";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { memberArgPinId, objectLiteralKey } from "./member-pins";
 import { titleCaseEnumMember } from "./enum";
+import { ownMember } from "./hoisted-helper";
 import { missingValue } from "./type-default";
 import { bindUnboxedComponents, withSetup } from "./unboxed-helpers";
 
@@ -95,7 +96,7 @@ function makeStructLiteral(
 
 /** A field the value lacks, such as one added to the Structure after the value was made, reads as the field's default. */
 function breakFieldRead(ctx: CodegenContext, value: string, field: StructPinField): string {
-  const read = `(${value})?.[${JSON.stringify(field.name)}]`;
+  const read = ownMember(ctx, value, field.name);
   const fallback = ctx.fieldDefaultLiteral?.(structGuidOf(ctx.node.properties), field.name) ?? missingValue(ctx, pinTypeForVariable(field));
   return fallback === "null" ? `(${read} ?? null)` : `(${read} ?? ${fallback})`;
 }

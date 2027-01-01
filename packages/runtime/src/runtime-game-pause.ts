@@ -4,12 +4,12 @@ import { Actor, ActorComponent, GameInstance, SceneLayer, type EngineObject, typ
 /**
  * Game pause (Set Game Paused). Ticks keep running, but only what ticks on pause takes part: the
  * Game Instance with Tick on Pause, actors with Tick on Pause or in a Scene Layer with it, their
- * components, Delays and tweens, and those layers' SceneLayerScripts. Everything else holds:
- * physics, game time, timelines, animation graphs, behaviour trees, navigation and particles.
+ * components, Delays, tweens, Animation Graphs and Timeline Clips, and those layers' SceneLayerScripts.
+ * Everything else holds: physics, game time, behaviour trees, navigation and particles.
  * Sounds hold unless their owner ticks on pause.
  */
 
-/** Whether `owner`'s ticks, Delays and tweens run while the game is paused. */
+/** Whether `owner`'s ticks, Delays, tweens, animations and Timeline Clips run while the game is paused. */
 export function ticksWhilePaused(world: World, owner: EngineObject | null | undefined): boolean {
   if (!owner) return false;
   if (owner instanceof Actor) return world.ticksWhilePaused(owner);
@@ -19,13 +19,13 @@ export function ticksWhilePaused(world: World, owner: EngineObject | null | unde
   return false;
 }
 
-/** The object a voice's emitter guid names: an actor, the Game Instance or a Scene Layer. */
-function voiceOwner(world: World, guid: string | null): EngineObject | null {
+/** The object a voice's emitter guid names: an actor, the Game Instance, a Game Subsystem or a Scene Layer; null once it has left. */
+export function voiceOwner(world: World, guid: string | null): EngineObject | null {
   if (!guid) return null;
   const actor = world.findActor(guid);
   if (actor) return actor;
   if (world.gameInstance?.guid === guid) return world.gameInstance;
-  return world.findSceneLayer(guid) ?? null;
+  return world.findSceneLayer(guid) ?? world.getGameSubsystems().find((subsystem) => subsystem.guid === guid) ?? null;
 }
 
 export interface GamePauseHost {

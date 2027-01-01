@@ -440,7 +440,7 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
   };
 
   const rowMenuItems = (rowId: string, anchor: () => { x: number; y: number }): NestedMenuItem[] =>
-    readOnly ? readOnlyMenuItems(editingMenuItems(rowId, anchor)) : editingMenuItems(rowId, anchor);
+    readOnly ? readOnlyMenuItems(editingMenuItems(rowId, anchor), ["component-events"]) : editingMenuItems(rowId, anchor);
   const editingMenuItems = (
     rowId: string,
     anchor: () => { x: number; y: number },
@@ -510,6 +510,8 @@ export function ActorPrefabPanel(_props: IDockviewPanelProps) {
                 id: row.id,
                 label: row.name,
                 muted: row.overwritten,
+                // An implemented one only goes to its node, which a read-only Class allows.
+                disabled: readOnly && !row.overwritten,
                 testId: `prefab-row-event-${row.eventType}${row.eventType === "flow.event.custom" ? `-${row.name}` : ""}`,
                 onSelect: () => openComponentEvent(row),
               })),

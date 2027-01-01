@@ -76,6 +76,7 @@ import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-
 import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
+import { editorToolSources } from "../lib/editor-tool-sources";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
@@ -285,6 +286,14 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
     throw new PlaySourceError(`Could not load ${label} ${path}: ${error instanceof Error ? error.message : String(error)}`, [{ assetGuid: path }], error);
   }
   console.error(`[play] failed to load ${label} ${path}`, error);
+}
+
+/** The compiled editor tools, and the assets they were compiled from (`editorToolSources`, by id), for telling when they change. */
+export interface EditorUtilityCompile {
+  scripts: ScriptBundleEntry[];
+  sources: string[];
+  /** Why each class that gave no script did not compile, by class id. */
+  failures: ReadonlyMap<string, string>;
 }
 
 /**
@@ -638,9 +647,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 
-  const compileEditorUtilityScripts = async (): Promise<
-    ScriptBundleEntry[]
-  > => {
+  const compileEditorUtilityScripts = async (): Promise<EditorUtilityCompile> => {
     const assets = projectService.registry?.list() ?? [];
     const headers = Object.fromEntries(
       assets.map((asset) => [
@@ -658,7 +665,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((plugin) => plugin.settings),
     );
     const classIds = new Set(registered.map((id) => id.trim()).filter(Boolean));
-    if (classIds.size === 0) return [];
+    if (classIds.size === 0) return { scripts: [], sources: [], failures: new Map() };
     // The host holds the registered classes, their parents (whose variables and events they inherit) and every Editor
     // Function Library, which a utility may call, whether a graph or Code. With them, the other Function Libraries those
     // call, and the ones these call in turn. Only the registered ones get an object (`createEditorUtilityObjects`).
@@ -695,19 +702,33 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         if (called.has(classId) || code.some((source) => named.test(source))) for (const id of walkAncestry(classId, parentOf)) wanted.add(id);
       }
     }
+    const settings = options.projectDocument()?.settings;
+    const open = [...documentService.getState().openDocuments.values()];
+    const saveGame = settings?.saveGame?.definitionGuid;
+    const sources = editorToolSources([...documents, ...codeDocuments], { open: new Map(open.map((doc) => [doc.ref.path, doc.content])), assets }, saveGame ? [saveGame] : []);
     const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
     // Code compiles as Play compiles it.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
-    const settings = options.projectDocument()?.settings;
     const { classes } = await graphCompileInputs({
       assets,
-      documents: [...documentService.getState().openDocuments.values()],
+      documents: open,
       settings,
       loadDocument: (kind, path) => projectService.loadDocument(kind, path),
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
       scripts: selected.map((document) => document.content),
     });
-    return [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles];
+    const reasons = new Map<string, string>();
+    for (const document of codeDocuments) {
+      const messages = code.diagnostics.filter((entry) => entry.severity === "error" && entry.assetGuid === document.path).map((entry) => entry.message);
+      if (messages.length > 0) reasons.set(classIdForGraphPath(document.path), messages.join(" "));
+    }
+    const graphs = compileGraphDocuments(selected, { ...classes, cache: compileCache,
+      onCodegenError: (document, error) => { reasons.set(classIdForGraphPath(document.path), error instanceof Error ? error.message : String(error)); } });
+    const scripts = [...graphs, ...code.bundles];
+    const compiled = new Set(scripts.map((script) => script.classId));
+    const failures = new Map(assets.filter((asset) => read.has(asset.header.guid)).map((asset) => classIdForGraphPath(asset.path))
+      .filter((classId) => !compiled.has(classId)).map((classId) => [classId, reasons.get(classId) ?? "Its file could not be read."]));
+    return { scripts, sources, failures };
   };
 
   const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{
@@ -1061,6 +1082,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     const tilesets = tilesetPayloadsFromGuids(
       [...loadedSets.keys()],
       (guid) => loadedSets.get(guid) ?? null,
+      (textureGuid) => texturePixelSizeFromHeader(projectService.registry?.getByGuid(textureGuid)),
     );
     // The viewports and nav bake show each map as the current Tilesets resolve it.
     return { tilemaps: refreshStaleTilemaps(tilemaps, tilesets), tilesets };

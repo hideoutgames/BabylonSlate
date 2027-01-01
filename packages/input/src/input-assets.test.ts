@@ -208,8 +208,13 @@ describe("asset input runtime", () => {
       held: false,
       released: true,
       heldSeconds: 0,
-      lastHeldSeconds: 0.25,
+      // From the tick that started it to this one.
+      lastHeldSeconds: 0.5,
     });
+    // One held for no more than a tick lasted that tick, and a tap between two ticks nothing that counts.
+    resolver.resolve([key("Space", "down")], 0.25);
+    expect(resolver.resolve([key("Space", "up")], 0.1).inputs.jump.lastHeldSeconds).toBe(0.1);
+    expect(resolver.resolve([key("Space", "down"), key("Space", "up")], 0.25).inputs.jump.lastHeldSeconds).toBe(0);
     expect(resolver.resolve([], 0.25).inputs.jump.released).toBe(false);
     expect(
       new InputResolver(inputMappingsFromAssets([])).resolve([]).inputs,

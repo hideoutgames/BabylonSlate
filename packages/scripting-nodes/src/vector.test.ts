@@ -297,7 +297,7 @@ describe("vector nodes", () => {
     let reads = 0;
     const logs: string[] = [];
     (loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: () => {
+      $getVariable: () => {
         reads += 1;
         return { x: reads, y: reads * 10, z: reads * 100 };
       },
@@ -356,7 +356,7 @@ describe("vector nodes", () => {
     const logs: string[] = [];
     const body = source.replace(/export\s+function\s+/g, "function ");
     (new Function(`${body}\nreturn onTick;`)() as (ctx: unknown) => void)({
-      getVariable: () => count++,
+      $getVariable: () => count++,
       formatValue: (value: unknown) => String(value),
       log: (_severity: string, _category: string, message: string) => logs.push(message),
     });
@@ -406,7 +406,7 @@ describe("vector nodes", () => {
     if (typeId !== "math.add") return;
     const logs: unknown[] = [];
     (loadModule(compiled(16)).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: () => ({ x: 1, y: 2, z: 3 }), formatValue: (value: unknown) => value, log: (_s: string, _c: string, message: unknown) => logs.push(message),
+      $getVariable: () => ({ x: 1, y: 2, z: 3 }), formatValue: (value: unknown) => value, log: (_s: string, _c: string, message: unknown) => logs.push(message),
     });
     expect(logs).toEqual([{ x: 65536, y: 131072, z: 196608 }]);
   });
@@ -436,7 +436,7 @@ describe("vector nodes", () => {
     let limit = { x: 1, y: 7, z: 0 };
     const logs: string[] = [];
     (loadModule(compileGraph(graph, { assetGuid: "a", registry }).source).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: () => limit,
+      $getVariable: () => limit,
       formatValue: (value: unknown) => String(value),
       log: (_severity: string, _category: string, message: string) => {
         logs.push(message);

@@ -22,15 +22,19 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Depth Fade](depth-fade.md) | Returns 0 where the surface touches what is behind it, rising to 1 once that is Distance behind. |
 | [Environment Sample](environment-sample.md) | Returns the color of the scene's environment lighting in a direction, blurred by roughness. |
 | [Mirror Reflection](mirror-reflection.md) | Returns the reflection a Mirror component shows at the current point of its surface. |
+| [Object Orientation](object-orientation.md) | Returns the direction the mesh's own up axis (Y) points in the world. |
 | [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
+| [Object Scale](object-scale.md) | Returns the scale of the mesh in the world along its own X, Y and Z axes. |
 | [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
 | [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
+| [Reflection Vector](reflection-vector.md) | Returns the direction the camera sees mirrored in the surface. |
 | [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |
 | [Scene Depth](scene-depth.md) | Returns how deep into the view the rendered scene is: behind a surface, or at a position on the screen. |
 | [Scene Normal](scene-normal.md) | Returns the world-space normal of the scene geometry at a position on the screen. |
 | [Screen Size](screen-size.md) | Returns the width and height of the screen in pixels. |
 | [Screen UV](screen-uv.md) | Returns where the current pixel sits on the screen, from 0 to 1 on each axis. |
 | [Time](time.md) | Returns the elapsed time in seconds, for animating a material. |
+| [Two Sided Sign](two-sided-sign.md) | Returns 1 on the outside of the mesh and -1 on its inside. |
 | [UV](uv.md) | Returns the texture coordinates of the surface, particle quad, text glyph or 2D element being drawn. |
 | [Vertex Color](vertex-color.md) | Returns the vertex color painted on the mesh, including alpha. |
 | [Vertex Normal (Local)](vertex-normal-local.md) | Returns the vertex normal in the mesh's local space, including morph target changes. |
@@ -85,6 +89,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Arctangent 2 (Radians)](arctangent-2.md) | Returns the angle in radians of the point (X, Y), measured from the positive X axis. |
 | [Ceiling](ceiling.md) | Rounds the input up to the nearest whole number. |
 | [Clamp](clamp.md) | Limits a value so that it stays between a minimum and a maximum. |
+| [Constant Bias Scale](constant-bias-scale.md) | Adds Bias to Value, then multiplies by Scale. |
 | [Cosine (Degrees)](cosine-degrees.md) | Returns the cosine of an angle in degrees. |
 | [Cosine (Radians)](cosine.md) | Returns the cosine of an angle in radians. |
 | [Degrees to Radians](degrees-to-radians.md) | Converts the input from degrees to radians. |
@@ -95,6 +100,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Fraction](fraction.md) | Returns the part of the input after the decimal point. |
 | [Inverse Square Root](inverse-square-root.md) | Returns 1 divided by the square root of Value. |
 | [Logarithm](logarithm.md) | Returns the natural logarithm of the input. |
+| [Logarithm (Base 10)](logarithm-base-10.md) | Returns the base-10 logarithm of Value. |
 | [Logarithm (Base 2)](logarithm-base-2.md) | Returns the base-2 logarithm of Value. |
 | [Maximum](maximum.md) | Returns the larger of two values, component by component. |
 | [Minimum](minimum.md) | Returns the smaller of two values, component by component. |
@@ -125,14 +131,17 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Append Vector](append-vector.md) | Joins two values into one longer vector: the channels of A, then those of B. |
 | [Combine](combine.md) | Builds a Vector2, Vector3 or Color from separate Float values. |
 | [Cross Product](cross-product.md) | Returns the vector perpendicular to both A and B. |
+| [Derive Normal Z](derive-normal-z.md) | Works out the Z of a tangent-space normal from its X and Y. |
 | [Distance](distance.md) | Returns the straight-line distance between two Vector3 positions. |
 | [Dot Product](dot-product.md) | Returns the dot product of two Vector3 values. |
 | [Length](length.md) | Returns the length of a Vector3. |
 | [Normalize](normalize.md) | Scales a vector to a length of 1 without changing its direction. |
 | [Reflect](reflect.md) | Reflects Incident around Normal and returns the bounced direction. |
 | [Refract](refract.md) | Bends the Incident direction as it passes through a surface with the given Normal and Eta. |
+| [Rotate About Axis](rotate-about-axis.md) | Returns how far a position moves when it turns about an axis. |
 | [Split](split.md) | Splits a Vector2, Vector3 or Color into separate Float components. |
 | [Component Mask (X)](component-mask.md) | Extracts chosen components from a Vector4 and outputs them as a Float or a smaller vector. |
 | [Swizzle (XYZ)](swizzle.md) | Reorders or repeats the components of a vector. |
@@ -145,6 +154,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Equal](equal.md) | Returns 1 where A equals B and 0 where it does not. |
 | [Greater or Equal](greater-or-equal.md) | Returns 1 where A is greater than or equal to B and 0 otherwise. |
 | [Greater Than](greater-than.md) | Returns 1 where A is greater than B and 0 otherwise. |
+| [If](if.md) | Compares A and B, and returns the value given for greater, equal or less. |
 | [Less or Equal](less-or-equal.md) | Returns 1 where A is less than or equal to B and 0 otherwise. |
 | [Less Than](less-than.md) | Returns 1 where A is less than B and 0 otherwise. |
 | [Not](not.md) | Returns 0 where Value is true and 1 where it is not. |
@@ -192,12 +202,23 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 
 | Node | Description |
 | --- | --- |
+| [Black Body](black-body.md) | Returns the color something glows with at a temperature, such as embers, lava or a lamp. |
+| [Blend Color Burn](blend-color-burn.md) | Darkens Base by Blend and strengthens its contrast, as Color Burn does in an image editor. |
+| [Blend Color Dodge](blend-color-dodge.md) | Brightens Base by Blend, most where Base is bright, as Color Dodge does in an image editor. |
+| [Blend Difference](blend-difference.md) | Returns how far Base and Blend are apart. |
+| [Blend Exclusion](blend-exclusion.md) | Inverts Base by Blend, with less contrast than Blend Difference. |
+| [Blend Hard Light](blend-hard-light.md) | Darkens Base where Blend is dark and lightens it where Blend is light, like a harsh light. |
+| [Blend Linear Burn](blend-linear-burn.md) | Darkens Base by as much as Blend is below white. |
+| [Blend Linear Light](blend-linear-light.md) | Darkens or brightens Base by twice as much as Blend is below or above mid grey. |
 | [Blend Overlay](blend-overlay.md) | Darkens the dark parts of Base and lightens the light parts by Blend. |
+| [Blend Pin Light](blend-pin-light.md) | Replaces only the parts of Base that are lighter than a dark Blend, or darker than a light one. |
 | [Blend Screen](blend-screen.md) | Lightens Base by Blend, as the Screen blend mode of an image editor does. |
+| [Blend Soft Light](blend-soft-light.md) | Darkens Base a little where Blend is dark and lightens it where Blend is light, like a soft light. |
 | [Contrast](contrast.md) | Pushes a color away from or toward mid grey. |
 | [Desaturate](desaturate.md) | Blends a color toward grey by the amount set in Level. |
 | [Gradient](gradient.md) | Maps a Value from 0 to 1 onto a color gradient that you edit in the **Inspector**. |
 | [HSL to RGB](hsl-to-rgb.md) | Converts hue, saturation and lightness to a color. |
+| [Hue Shift](hue-shift.md) | Turns the hue of a color round the color wheel. |
 | [Luminance](luminance.md) | Returns how bright a color is, as one Float. |
 | [Posterize](posterize.md) | Rounds Value down to a fixed number of even steps, for banded shading. |
 | [RGB to HSL](rgb-to-hsl.md) | Converts a color to hue, saturation and lightness. |

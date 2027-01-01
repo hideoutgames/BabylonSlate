@@ -7,13 +7,13 @@ import { variablesAtRelease } from "./testing/released-variables";
 
 const counter: CompiledScript = {
   assetGuid: "counter", classId: "Counter", parentClassId: "ActorComponent", anchors: [],
-  variables: [{ name: "count", type: "int", defaultValue: 3 }],
+  variables: [{ id: "v-count", name: "count", type: "int", defaultValue: 3 }],
   entryPoints: ["onBeginPlay", "onTick", "onDestroyed"].map((name) => ({ name, event: name, isAsync: false })),
   source: `export function onBeginPlay(ctx) {
     if (!ctx.self.owner.world) throw new Error("Owner must be spawned");
     ctx.self.setVariable("begins", (ctx.self.getVariable("begins") ?? 0) + 1);
   }
-  export function onTick(ctx) { ctx.self.setVariable("count", ctx.self.getVariable("count") + 1); }
+  export function onTick(ctx) { ctx.self.setVariable("$count", ctx.self.getVariable("$count") + 1); }
   export function onDestroyed(ctx) { ctx.self.setVariable("ends", (ctx.self.getVariable("ends") ?? 0) + 1); }`,
 };
 
@@ -23,7 +23,7 @@ it("runs authored ActorComponent scripts on independent component instances and 
     playScene: {
       name: "Components", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [],
       actors: [createActor("owner", "Owner", { components: [
-        { id: "a", classId: "Counter", properties: { count: 8 } },
+        { id: "a", classId: "Counter", properties: {}, variables: { "v-count": 8 } },
         { id: "b", classId: "Counter", properties: {} },
       ] })],
     },
@@ -37,10 +37,10 @@ it("runs authored ActorComponent scripts on independent component instances and 
     expect(a!.getVariable("begins")).toBe(1);
     expect(b!.getVariable("begins")).toBe(1);
     runtime.tick();
-    expect(a!.getVariable("count")).toBe(9);
-    expect(b!.getVariable("count")).toBe(4);
-    a!.setVariable("count", 20);
-    expect(b!.getVariable("count")).toBe(4);
+    expect(a!.getVariable("$count")).toBe(9);
+    expect(b!.getVariable("$count")).toBe(4);
+    a!.setVariable("$count", 20);
+    expect(b!.getVariable("$count")).toBe(4);
     const [releasedA, releasedB] = [variablesAtRelease(a!), variablesAtRelease(b!)];
     runtime.getWorld().destroyActor(actor.guid);
     runtime.tick();
@@ -73,8 +73,8 @@ it("starts prefab and dynamically added components once and ends both on Play st
     expect(prefab.getVariable("begins")).toBe(1);
     expect(added.getVariable("begins")).toBe(1);
     runtime.tick();
-    expect(prefab.getVariable("count")).toBe(4);
-    expect(added.getVariable("count")).toBe(4);
+    expect(prefab.getVariable("$count")).toBe(4);
+    expect(added.getVariable("$count")).toBe(4);
     runtime.stop();
     runtime.stop();
     expect(prefab.getVariable("ends")).toBe(1);

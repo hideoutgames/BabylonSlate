@@ -629,6 +629,34 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
     }
   });
 
+  // The owner's rule: a new Move to stops the one under way, whatever its own result.
+  it.each(["3D", "a dynamic body", "2D"].flatMap((where) => ["graph", "Behaviour Tree"].flatMap((by) =>
+    ["off the mesh", "without a Nav Agent"].map((why) => [by, why, where] as const))))("stops a walking actor where it is when a %s's Move to fails %s, in %s", async (by, why, where) => {
+    const flat = where === "2D", walker = agent("walker", [-5 * M, 0, 0]);
+    if (where === "a dynamic body") walker.components.push({ id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0, linearDamping: 0 } },
+      { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 0.3 * M } } });
+    const mesh = await generateNavMesh(flat ? { ...recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }), settings: { plane: "xy" } } : ground);
+    const runtime = await play([walker], mesh, flat ? "2d" : "3d", 1 / 30);
+    try {
+      const actor = runtime.getWorld().findActor("walker")!, x = () => actor.transform.position.x;
+      const navigation = (runtime as unknown as { navigation: import("./runtime-navigation").RuntimeNavigation }).navigation;
+      const results: string[] = [], run = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(); };
+      const graph = (name: string, to: number) => (navigation.waitMove(navigation.beginMove("walker", { x: to * M, y: 0, z: 0 }, true)) as PromiseLike<string>).then((result) => { results.push(`${name} ${result}`); });
+      void graph("first", 8);
+      run(30);
+      const from = x();
+      expect(from).toBeGreaterThan(-4.5 * M);
+      if (why === "without a Nav Agent") actor.components.splice(actor.components.findIndex((component) => component.classId === "NavAgentComponent"), 1)[0]!.destroyed = true;
+      const goal = why === "off the mesh" ? 30 : 8;
+      if (by === "graph") void graph("second", goal);
+      else expect(navigation.tickMoveTo(actor, {}, {}, { x: goal * M, y: 0, z: 0 })).toBe("failure");
+      run(60);
+      // As after Stop Movement: 3.5 m a second brakes over about 0.7 m.
+      expect(x() - from).toBeLessThan(0.8 * M);
+      expect(results).toEqual(["first Aborted", ...(by === "graph" ? ["second Failed"] : [])]);
+    } finally { runtime.stop(); }
+  });
+
   describe("a Behaviour Tree's walk that something else ends", () => {
     type Point = { x: number; y: number; z: number };
     async function tasks() {

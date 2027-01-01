@@ -1,7 +1,7 @@
 import { overlayActorDraws } from "@haptic/core";
 import type { Actor, World } from "@haptic/object-model";
 import { actorParentGuid } from "./actor-world-transform";
-import type { RenderCommandEmitter } from "./render-command-emitter";
+import { isLayerControlOff, type RenderCommandEmitter } from "./render-command-emitter";
 import { overlaySlotActor } from "./scene-layer-layout-inputs";
 import { isInWorld, type SceneLayerStructureChange } from "./scene-layer-structure-changes";
 import { componentOwners } from "./world-component-index";
@@ -28,6 +28,8 @@ export class SceneLayerButtonHelpers {
   private readonly slotted = new Set<Actor>();
   /** Each helper with the parent it had when last read: one that lost its last helper is found here. */
   private readonly helpers = new Map<Actor, Actor | null>();
+  /** Child actors with a control or button that is off: a tap on it goes to the button that holds the actor (`overlayButtonsHolding`). */
+  private readonly off = new Set<Actor>();
 
   constructor(host: SceneLayerButtonHelpersHost) {
     this.host = host;
@@ -41,6 +43,7 @@ export class SceneLayerButtonHelpers {
   /** A layer actor got its render slot, and was left out until then. */
   noteSlot(actor: Actor): void {
     this.slotted.add(actor);
+    this.readOff(actor);
   }
 
   sync(change: SceneLayerStructureChange | "all" | null): void {
@@ -51,6 +54,10 @@ export class SceneLayerButtonHelpers {
       this.dirty = false;
       for (const parent of this.helpers.values()) if (parent) affected.add(parent);
       this.helpers.clear();
+      for (const actor of this.off) affected.add(actor);
+      // One that joined a parent in the same tick is not among them yet.
+      for (const actor of change === "all" ? this.host.world.getActors() : [...this.off, ...change?.actors ?? []]) this.readOff(actor);
+      for (const actor of this.off) affected.add(actor);
       for (const actor of componentOwners(this.host.world, "2DButtonComponent")) this.read(actor, affected);
     } else if (change !== null) this.follow(change, affected);
     const { slot, render } = this.host;
@@ -58,6 +65,23 @@ export class SceneLayerButtonHelpers {
       const slotId = actor.destroyed ? undefined : slot(actor);
       if (slotId !== undefined) render.refreshOverlayButtons(actor, slotId);
     }
+  }
+
+  private readOff(actor: Actor): void {
+    if (!actor.destroyed && actor.sceneLayerId && actorParentGuid(actor) && actor.components.some(isLayerControlOff)) this.off.add(actor);
+    else this.off.delete(actor);
+  }
+
+  /** Whether one of `holders` holds `actor`, at any depth. */
+  private stands(actor: Actor, holders: ReadonlySet<Actor>): boolean {
+    const visited = new Set<Actor>();
+    for (let at: Actor | undefined = actor; at && !visited.has(at);) {
+      visited.add(at);
+      const parentId = actorParentGuid(at);
+      at = parentId ? this.host.world.findActor(parentId) : undefined;
+      if (at && holders.has(at)) return true;
+    }
+    return false;
   }
 
   /** Whether `actor` is a helper now, kept with its parent; both, and the parent it had, are `affected`. */
@@ -81,7 +105,7 @@ export class SceneLayerButtonHelpers {
    * everything under it inherits of Visibility.
    */
   private follow({ actors, parents }: SceneLayerStructureChange, affected: Set<Actor>): void {
-    if (this.helpers.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent"))) return;
+    if (this.helpers.size === 0 && this.off.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent" || isLayerControlOff(component)))) return;
     const { world } = this.host;
     const near = new Set<Actor>();
     const under = (actor: Actor) => {
@@ -94,6 +118,13 @@ export class SceneLayerButtonHelpers {
       const parent = world.findActor(guid);
       if (parent) near.add(parent);
     }
-    for (const actor of near) this.read(actor, affected);
+    for (const actor of near) {
+      this.read(actor, affected);
+      if (this.off.has(actor)) affected.add(actor);
+      this.readOff(actor);
+      if (this.off.has(actor)) affected.add(actor);
+    }
+    // The button that holds one may be a parent's helper, which is beside it.
+    for (const actor of this.off) if (!near.has(actor) && this.stands(actor, near)) affected.add(actor);
   }
 }

@@ -61,6 +61,8 @@ When you connect a wire to an input of a type it does not fit, and one of the no
 | Vector4 | String | [To String (Vector4)](class/to-string-vector4.md) |
 | Rotator | String | [To String (Rotator)](class/to-string-rotator.md) |
 | Color | String | [To String (Color)](class/to-string-color.md) |
+| Tag | String | [To String (Tag)](class/to-string-tag.md), which gives the tag's path |
+| Enum | String | [To String (Enum)](class/to-string-enum.md), set to that Enum |
 | Vector2 | Vector3 | [Vector2 to Vector3](class/vector2-to-vector3.md), with Z 0 |
 | Vector3 | Vector2 | [Vector3 to Vector2](class/vector3-to-vector2.md), which drops Z |
 | Palette Color | Color | [Get Palette Color](class/get-palette-color.md), which reads the color |
@@ -70,7 +72,7 @@ Other pairs are refused, for example a Float on a Bool input, a String on a numb
 
 ## Numbers as text
 
-To String, [Format String](class/format-string.md), [Print](class/print.md) and [Log](class/log.md) round numbers for display: whole numbers show in full, other numbers show at most 6 significant digits without trailing zeros, and anything closer to 0 than 0.000000001 shows as 0. So 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90. The value itself is not rounded, and [Assert Equal](class/assert-equal.md) still compares exactly; when it fails, its message shows both numbers with every digit.
+To String, [Format String](class/format-string.md), [Print](class/print.md) and [Log](class/log.md) round numbers for display: whole numbers show in full, other numbers show at most 6 significant digits without trailing zeros, or round to a whole number when they have more whole digits than that (1234567.8 shows as 1234568), and anything closer to 0 than 0.000000001 shows as 0. So 0.1 + 0.2 shows as 0.3 and 89.99999999999999 as 90. The value itself is not rounded, and [Assert Equal](class/assert-equal.md) still compares exactly; when it fails, its message shows both numbers with every digit.
 
 ## Wildcards
 

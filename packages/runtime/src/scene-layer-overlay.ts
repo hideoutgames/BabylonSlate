@@ -9,6 +9,7 @@ import {
   isUIControl2DClass,
   isVirtualizedOverlayClass,
   OVERLAY_NAMED_SLOT_CLASS_ID,
+  overlayComponentOff,
   overlayLayoutKey,
   sceneLayerLayoutCanvas,
   sceneLayerPlayCanvas,
@@ -30,7 +31,7 @@ import {
   Actor,
   ActorComponent,
   attachSerializedComponents,
-  hydrateClassVariableValue,
+  hydrateContainers,
   type SceneActorHooks,
   type SceneLayer,
   type World,
@@ -49,6 +50,7 @@ import { holdsLayoutDesign, moveBetweenPoses } from "./scene-layer-layout-inputs
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
 import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { SceneLayerWrites } from "./scene-layer-writes";
+import { sceneLayerTurnedOff } from "./scene-layer-turned-off";
 import { SceneLayerVirtualization } from "./scene-layer-virtualization";
 import { SceneLayerPostProcessPanels } from "./scene-layer-post-process-panels";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -138,8 +140,8 @@ export class SceneLayerOverlay {
   private readonly opacity: SceneLayerOpacity;
   private actorGuids: ActorGuidIndex | null = null;
   private readonly focus: SceneLayerFocusNavigation;
-  /** What the host last heard of `focus.hasTargets` (`sceneLayerFocusTargets`). */
-  private sentFocusTargets = false;
+  /** What the host last heard of `focus.hasFocus` (`sceneLayerFocusHeld`). */
+  private sentFocusHeld = false;
   /** The 2D Buttons' Hovered and Pressed, and the state Material they draw. */
   private readonly buttons: SceneLayerButtonStates;
   private readonly buttonHelpers: SceneLayerButtonHelpers;
@@ -169,6 +171,10 @@ export class SceneLayerOverlay {
    * the focus back: that the view must hear.
    */
   private answerBlur: (() => void) | null = null;
+  /** How many times a form control was given the focus, as the view is told with each (`setUIControl2D.focusCount`). */
+  private focusCount = 0;
+  /** The count as a press in the view last left the focus with a control: the view knows of all up to it before it is told. */
+  private pressedFocusCount = 0;
 
   constructor(deps: SceneLayerOverlayDeps, host: SceneLayerOverlayHost) {
     this.deps = deps;
@@ -225,8 +231,10 @@ export class SceneLayerOverlay {
       event: (actor, component, event) => {
         if (isUIControl2DClass(component.classId) && (event === "onFocusEnter" || event === "onFocusLeave")) {
           const slotId = host.slot(actor);
+          if (event === "onFocusEnter") this.focusCount += 1;
           if (slotId !== undefined) host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-            uiControl: { classId: component.classId, properties: uiControls.payload(component) }, focused: event === "onFocusEnter" });
+            uiControl: { classId: component.classId, properties: uiControls.payload(component) },
+            ...(event === "onFocusEnter" ? this.focusedState() : { focused: false }) });
         }
         if (event === "onFocusLeave") {
           uiControls.noteList(component, false);
@@ -239,7 +247,7 @@ export class SceneLayerOverlay {
       bounds: (actor, component) => {
         const entry = focusLayoutEntry(this.layout, world, actor, component);
         const visual = entry?.componentId ? world.findActor(entry.actorId)?.components.find((target) => target.guid === entry.componentId) : undefined;
-        if (visual?.getVariable("visible") === false || visual?.getVariable("enabled") === false) return null;
+        if (visual && (visual.getVariable("visible") === false || overlayComponentOff(visual.classId, visual.getVariable("enabled")))) return null;
         return entry?.rect;
       },
       activation: (component, held) => this.buttons.activation(component, held),
@@ -394,9 +402,15 @@ export class SceneLayerOverlay {
     this.buttonHelpers.noteSlot(actor);
   }
 
-  /** A write changed the Opacity of a layer actor's component, or what holds the actor or its children (a Slot Name): the next publish sends what its subtree inherits. */
+  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
+  }
+
+  /** A write changed what holds a layer actor or its children (a Slot Name): what its subtree inherits follows. */
+  noteSeat(actor: Actor): void {
+    this.noteOpacity(actor);
+    sceneLayerTurnedOff(this.deps.world).note(actor);
   }
 
   /**
@@ -494,6 +508,8 @@ export class SceneLayerOverlay {
       }
       this.deps.render.flushComponentTransforms(true);
       const structure = this.structure.take();
+      // What a 2D Button turned off or on with itself: whose tap it is, and how it looks.
+      for (const component of sceneLayerTurnedOff(world).take()) this.followTurnedOff(component);
       if (this.layout.takeVisibilityChange()) this.buttonHelpers.note();
       this.buttonHelpers.sync(structure);
       // After layout: virtualization may have spawned or retired panel content.
@@ -507,6 +523,14 @@ export class SceneLayerOverlay {
       this.structure.reset();
       throw error;
     } finally { this.applyingLayouts = false; }
+  }
+
+  /** A 2D Button that holds `component` turned it off or on. */
+  private followTurnedOff(component: ActorComponent): void {
+    const { owner } = component, slotId = owner && !owner.destroyed && !component.destroyed ? this.host.slot(owner) : undefined;
+    if (!owner || slotId === undefined) return;
+    this.buttonHelpers.noteSlot(owner);
+    if (component.classId === "2DButtonComponent") this.deps.render.emitOverlayButtonMaterial(component, slotId);
   }
 
   /**
@@ -543,10 +567,24 @@ export class SceneLayerOverlay {
     const component = actor.components.find(c => c.guid === componentId && isOverlayScrollClass(c.classId) && !c.destroyed);
     const state = this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.scroll;
     if (!component || !state) return;
+    const from = { x: state.x, y: state.y };
     component.setVariable("scrollX", Math.max(0, Math.min(state.maxX, state.x + (Number.isFinite(deltaX) ? deltaX : 0))));
     component.setVariable("scrollY", Math.max(0, Math.min(state.maxY, state.y + (Number.isFinite(deltaY) ? deltaY : 0))));
     this.applyLayouts();
+    this.closeScrolledList(component, from);
     this.host.publishSnapshot();
+  }
+
+  /**
+   * `box` scrolled from where it stood: a Dropdown in it closes its open list, for the list is cut
+   * by no box and would stay over what lies where its control went out of this one.
+   */
+  private closeScrolledList(box: ActorComponent, from: { x: number; y: number } | null): void {
+    const owner = box.owner!, entries = this.layout.entries(owner.sceneLayerId!), key = overlayLayoutKey(owner.guid, box.guid);
+    const to = entries.get(key)?.scroll;
+    if (!from || !to || from.x === to.x && from.y === to.y) return;
+    this.deps.uiControls.closeList((control) => control.owner?.sceneLayerId === owner.sceneLayerId &&
+      !!entries.get(overlayLayoutKey(control.owner!.guid, control.guid))?.scrollAncestors?.includes(key));
   }
 
   /** The output in design pixels (`sceneLayerOutputDesignSize`), the Play canvas in pixels and its safe-area insets. */
@@ -583,21 +621,34 @@ export class SceneLayerOverlay {
     this.host.syncOverlayPhysics();
   }
 
+  /** The focus may have changed, in a tick or between two: the host hears at once whose the next Tab is. */
+  private followFocus(): void {
+    if (this.focus.hasFocus !== this.sentFocusHeld) this.tellFocusHeld();
+  }
+
+  /** The host hears whose Tab is: on a change, and as the answer to each Tab it sent, after which it takes the focus as held. */
+  tellFocusHeld(): void {
+    this.sentFocusHeld = this.focus.hasFocus;
+    this.host.emit({ type: "sceneLayerFocusHeld", held: this.sentFocusHeld });
+  }
+
   focusNavigate(reverse: boolean): void {
     const focused = this.focus.advance(reverse);
+    this.tellFocusHeld();
     const actor = focused?.owner;
     const slotId = actor ? this.host.slot(actor) : undefined;
     // A single remaining target may not transition. Acknowledge it so the host
     // can reopen a text editor after Tab without inventing another focus order.
     if (focused && isUIControl2DClass(focused.classId) && slotId !== undefined) {
       this.host.emit({ type: "setUIControl2D", slotId, componentId: focused.guid,
-        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, focused: true, editing: "select" });
+        uiControl: { classId: focused.classId, properties: this.deps.uiControls.payload(focused) }, ...this.focusedState(), editing: "select" });
     }
   }
 
   /**
    * What the player did to a form control in the view. Refused in Scene Only, by the host (`refused`) and while the
-   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for.
+   * actor may not run: then nothing comes of it, but the view still gets the answer the control waits for. That of a
+   * `blur` which took no focus away says that the control still has it.
    */
   control(message: Extract<ControlMessage, { type: "sceneLayerControl" }>): void {
     const actor = this.deps.world.findActor(message.actorGuid);
@@ -607,22 +658,34 @@ export class SceneLayerOverlay {
     // The view did it already, also as it lost the input: a pause and Scene Only close the list there.
     if (message.action === "expand" || message.action === "collapse") { this.deps.uiControls.noteList(component, message.action === "expand"); return; }
     const takes = !message.refused && this.deps.layersTakeInput() && this.deps.admission.canTickActor(actor);
-    const say = (state: { focusRefused?: true; answers?: number }) => {
+    const say = (state: { focusRefused?: true; answers?: number; focused?: true; focusCount?: number }) => {
       const slotId = component.destroyed ? undefined : this.host.slot(actor);
       if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...state });
     };
     // Once: after every update the value, text or blur caused, as the view ignores what it hears of it until then.
     let answered = message.serial === undefined;
-    const answer = () => { if (!answered) { answered = true; say({ answers: message.serial }); } };
+    const answer = (state = {}) => { if (!answered) { answered = true; say({ answers: message.serial, ...state }); } };
     if (message.action === "focus") {
+      const before = this.focusCount;
+      if (takes) { this.focus.setFocus(component); this.followFocus(); }
       // The view drew it as focused at the press.
-      if (!(takes && this.focus.setFocus(component)) && this.focus.getFocused() !== component) say({ focusRefused: true });
-    } else if (takes) {
-      if (message.action === "blur") {
+      if (!this.focus.holds(component)) say({ focusRefused: true });
+      else {
+        this.pressedFocusCount = this.focusCount;
+        // It had the focus already, of which the view may not have heard.
+        if (this.focusCount === before) say(this.focusedState());
+      }
+    } else if (message.action === "blur") {
+      // A focus the game gave that the view had not heard of, as after a short Scene Only, is not the one the player left.
+      const newer = this.focusCount > Math.max(message.focusCount ?? 0, this.pressedFocusCount);
+      if (takes && !newer) {
         this.answerBlur = answer;
         try { this.focus.clearFocus(component); } finally { this.answerBlur = null; }
-      } else if (message.action === "activate") {
+        this.followFocus();
+      } else if (this.focus.holds(component)) answer(this.focusedState());
+    } else if (takes) {
+      if (message.action === "activate") {
         if (this.focus.getFocused() === component) this.host.scripts().invokeEvent(actor.classId, "onFocusActivate", actor, {}, component.guid);
       } else this.deps.uiControls.input(component, message);
     }
@@ -642,7 +705,7 @@ export class SceneLayerOverlay {
     if (!resolved) return;
     if (resolved.button) {
       // A button keeps its Hovered and Pressed from these events, and runs them only while it takes input.
-      if (message.event === "onPressStart" && this.buttons.takesInput(resolved.button)) this.focus.setFocus(resolved.button);
+      if (message.event === "onPressStart" && this.buttons.takesInput(resolved.button)) { this.focus.setFocus(resolved.button); this.followFocus(); }
       this.buttons.pointer(resolved.button, message.event, source);
       return;
     }
@@ -664,10 +727,7 @@ export class SceneLayerOverlay {
   tickFocus(events: readonly RawInputEvent[], device: InputResolver, dt: number): void {
     // Scene Only: the focused control loses focus (and a held activation ends without a Click), and nothing navigates.
     this.focus.tick(events, device, dt, this.deps.layersTakeInput());
-    if (this.focus.hasTargets !== this.sentFocusTargets) {
-      this.sentFocusTargets = this.focus.hasTargets;
-      this.host.emit({ type: "sceneLayerFocusTargets", available: this.sentFocusTargets });
-    }
+    this.followFocus();
     // A button that stopped taking input (Is Enabled, Visibility) ends its press; changed states send their Material.
     this.buttons.tick();
   }
@@ -680,15 +740,26 @@ export class SceneLayerOverlay {
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
     if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
-    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
+    // Which button a tap on a disabled button or joystick goes to.
+    if (propertyName === "enabled" && (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent")) this.buttonHelpers.noteSlot(owner);
+    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteSeat(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
+      const laidOut = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
+      const from = laidOut ? { x: laidOut.x, y: laidOut.y } : null;
       this.applyLayouts();
+      this.closeScrolledList(component, from);
       const scroll = this.scrollOffset(component);
       if (scroll) { component.setVariable("scrollX", scroll.x); component.setVariable("scrollY", scroll.y); }
     } else if (isVirtualizedOverlayClass(component.classId)) this.applyLayouts();
     else this.requestLayouts();
     return isOverlayLayoutClass(component.classId);
+  }
+
+  /** A form control's property changed, which `UIControls2DRuntime` has sent: its layer lays out, and Enabled says whether a tap on it goes to the button that holds it. */
+  refreshControl(owner: Actor, propertyName?: string): void {
+    if (propertyName === undefined || propertyName === "enabled") this.buttonHelpers.noteSlot(owner);
+    this.requestLayouts();
   }
 
   /** Where the last layout placed a live layer actor for the view (its entry's rectangle, layer units); null before it or for anything else. */
@@ -734,11 +805,14 @@ export class SceneLayerOverlay {
     if (!this.deps.layersTakeInput()) return false;
     // Laid out first: what the graph has just shown can take the focus, and scrolls into view from its place.
     this.applyLayouts();
-    return this.focus.setFocus(target);
+    const given = this.focus.setFocus(target);
+    this.followFocus();
+    return given;
   }
 
   clearFocus(target: unknown): void {
     this.focus.clearFocus(target);
+    this.followFocus();
   }
 
   /** Begin Editing: a 2D Text Input takes the focus and the host opens its editor, as for a tap. A read-only field has no editor. */
@@ -754,10 +828,16 @@ export class SceneLayerOverlay {
     if (target instanceof ActorComponent && target.classId === "2DTextInputComponent" && !target.destroyed) this.emitEditing(target, "end");
   }
 
-  private emitEditing(component: ActorComponent, editing: "caret" | "end"): void {
+  /** Focus navigation activated the focused text or number: the host opens its editor, as Enter does, or confirms the one that is open. */
+  toggleEditing(component: ActorComponent): void { this.emitEditing(component, "toggle"); }
+
+  /** What the view is told of the form control that has the focus. */
+  private focusedState(): { focused: true; focusCount: number } { return { focused: true, focusCount: this.focusCount }; }
+
+  private emitEditing(component: ActorComponent, editing: "caret" | "end" | "toggle"): void {
     const slotId = component.owner ? this.host.slot(component.owner) : undefined;
     if (slotId !== undefined) this.host.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
-      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "caret" ? { focused: true } : {}), editing });
+      uiControl: { classId: component.classId, properties: this.deps.uiControls.payload(component) }, ...(editing === "end" ? {} : this.focusedState()), editing });
   }
 
   /** Drop a removed layer's layout, virtualization and focus state. */
@@ -810,10 +890,7 @@ export class SceneLayerOverlay {
     let actor: Actor | null = null;
     try {
       const variables = structuredClone(defaults);
-      for (const variable of world.classRegistry.inheritedVariables(classId)) {
-        if (!Object.hasOwn(variables, variable.name) || !variable.container) continue;
-        variables[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: variables[variable.name] });
-      }
+      hydrateContainers(variables, world.classRegistry.inheritedVariables(classId));
       actor = world.createActor({
         classId, sceneLayerId: parent.sceneLayerId,
         variables: { ...variables, parentId: parent.guid },
@@ -893,7 +970,7 @@ export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostD
   const { overlay } = deps;
   return {
     requestSceneLayerLayout: (slotted) => {
-      if (slotted) overlay.noteOpacity(slotted);
+      if (slotted) overlay.noteSeat(slotted);
       overlay.requestLayouts();
     },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),

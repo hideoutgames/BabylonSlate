@@ -16,7 +16,7 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place, shows its **Disabled Material** where it has one, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the closed control, and of each row in the open list, in pixels. Default 400 by 60. |
 | Placeholder | Shown while nothing is selected. |
 | Selected Index | The chosen option, counting from 0. -1 selects nothing and shows the Placeholder. Default -1. |
@@ -25,6 +25,7 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the control and its rows. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off, or **Is Enabled** of a [2D Button](2d-button.md) that holds it: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. |
 | Indicator Material, Indicator Texture | Replace the plus or minus sign at the right edge. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |
 
@@ -32,6 +33,8 @@ Among the settings, above **Placeholder**, the **Options** list holds the choice
 
 - Scene Layers only.
 - Tapping the control opens the list below it, with the selected option marked in blue. Tapping a row selects it and closes the list.
+- Where the list does not fit below, it opens above if there is more room. A list too long for either shows as many options as fit, with a bar at its right edge: scroll it with the mouse wheel or by dragging it. It opens at the selected option and follows the selection.
+- The open list shows whole over a [2D Scroll Box](2d-scroll-box.md) or a clipping container that holds the control. It closes when a Scroll Box that holds the control scrolls.
 - Each option takes one line. Text too long for the control ends with an ellipsis (…), in the list and in the closed control.
 - With focus, <kbd>Space</kbd>, <kbd>Enter</kbd> or the bottom face button of a gamepad (the project's **Activate Input**) opens and closes the list, once per press however long it is held. While the list is open, up and down on the keyboard or a gamepad change the selection. While it is closed, left and right on the keyboard or a gamepad change it, and up and down move the focus. The selection stops at the first and last option. <kbd>Home</kbd> and <kbd>End</kbd> pick the first and last option. <kbd>Escape</kbd> closes the list.
 - Change the choice from a graph with **Set Selected Index**.

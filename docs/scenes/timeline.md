@@ -125,10 +125,10 @@ Below a track or an actor's row, **Values** shows the value at the playhead: the
 In Play and in a build, each clip plays on the actors of its Scene or Scene Layer. Every copy of a Scene Layer plays its own clips on its own actors.
 
 - With **Auto Play** on, the clip starts on the first step after its Scene or layer begins play, so its script's **Begin Play** runs first. Otherwise a script starts it.
-- **Play Rate** sets the speed: 2 plays twice as fast.
+- **Play Rate** sets the speed: 2 plays twice as fast, and -1 backwards, from the end to the start.
 - **Loop Mode**: **Once** stops at the end, **Loop** starts over and **Ping Pong** turns around at each end.
 - **When Finished** applies when a **Once** clip reaches its end: **Keep State** leaves the last values, and **Restore State** puts every animated property back as it was when the clip started playing. A clip that **Stop Timeline Clip** or **Set Timeline Clip Position** moved before that puts back what was there before it first touched the property, unless the game changed it since. A pause does not count as a new start.
-- Clips follow the game's time, so they pause with the game. Muted tracks do not play, and **Location**, **Rotation** and **Scale** are relative to the actor's parent.
+- Clips follow the game's time, so they pause with the game. The clips of a Scene Layer with **Tick on Pause**, and a clip that an object with **Tick on Pause** created, play on: see [Set Game Paused](../scripting/class/set-game-paused.md). Muted tracks do not play, and **Location**, **Rotation** and **Scale** are relative to the actor's parent.
 
 A clip moves before actors tick, so an actor's **Tick** sees the clip's values for that step and can override them.
 
@@ -141,10 +141,11 @@ In the Scene's [Scene Script](../scripting/scene-scripts.md), or a Scene Layer's
 | [Play Timeline Clip](../scripting/class/play-timeline-clip.md) | Plays forwards from where the clip is. A **Once** clip at its end starts over. |
 | [Play Timeline Clip From Start](../scripting/class/play-timeline-clip-from-start.md) | Plays forwards from the start. |
 | [Reverse Timeline Clip](../scripting/class/reverse-timeline-clip.md) | Plays backwards from where the clip is. |
+| [Reverse Timeline Clip From End](../scripting/class/reverse-timeline-clip-from-end.md) | Plays backwards from the clip's end. |
 | [Pause Timeline Clip](../scripting/class/pause-timeline-clip.md) | Stops where it is. |
-| [Stop Timeline Clip](../scripting/class/stop-timeline-clip.md) | Stops and goes back to the start, or to the end while reversing. |
+| [Stop Timeline Clip](../scripting/class/stop-timeline-clip.md) | Stops and goes back to where the clip plays from: the start, or the end while it plays backwards. |
 | [Set Timeline Clip Position](../scripting/class/set-timeline-clip-position.md) | Jumps to a time, in seconds, and shows the values there. |
-| [Set Timeline Clip Play Rate](../scripting/class/set-timeline-clip-play-rate.md) | Sets the speed; it cannot be negative. |
+| [Set Timeline Clip Play Rate](../scripting/class/set-timeline-clip-play-rate.md) | Sets the speed; below 0 it plays the other way. |
 | [Set Timeline Clip Loop Mode](../scripting/class/set-timeline-clip-loop-mode.md) | Sets **Once**, **Loop** or **Ping Pong**. |
 | [Get Timeline Clip Position](../scripting/class/get-timeline-clip-position.md), [Length](../scripting/class/get-timeline-clip-length.md) and [Play Rate](../scripting/class/get-timeline-clip-play-rate.md) | Return the time, the **Length** and the speed. |
 | [Is Timeline Clip Playing](../scripting/class/is-timeline-clip-playing.md) and [Is Timeline Clip Reversed](../scripting/class/is-timeline-clip-reversed.md) | Return whether it plays, and whether in reverse. |

@@ -44,6 +44,26 @@ describe("resolveSortingLayer", () => {
     expect(resolved.layerIndex).toBe(-1);
     expect(resolved.sortKey).toBe(computeSortKey(1, 0));
   });
+
+  it.each([
+    { name: "a layer added at the end", list: ["Background", "Default", "Foreground", "UI", "Effects"], groups: [0, 1, 2, 3, 3] },
+    { name: "layers added before and between", list: ["Sky", "Background", "Props", "Default", "Actors", "Foreground", "UI"], groups: [0, 0, 1, 1, 1, 2, 3] },
+    { name: "Background moved after Default", list: ["Default", "Background"], groups: [1, 1] },
+    { name: "UI moved before Default", list: ["UI", "Foreground", "Default"], groups: [1, 1, 1] },
+    { name: "UI moved to the back", list: ["UI", "Background", "Default"], groups: [0, 0, 1] },
+    { name: "a list without Default", list: ["Sky", "Background", "Main", "UI", "Effects"], groups: [0, 0, 1, 3, 3] },
+    { name: "only Default", list: ["Default"], groups: [1] },
+  ])("draws the layers in the order of the list: $name", ({ list, groups }) => {
+    const resolved = list.map((layer) => ({ layer, ...resolveSortingLayer(list, layer, 0) }));
+    expect(resolved.map((entry) => entry.renderingGroupId)).toEqual(groups);
+    // Groups draw in number order, and the sort key decides inside one.
+    const drawn = [...resolved].reverse().sort((a, b) => a.renderingGroupId - b.renderingGroupId || a.sortKey - b.sortKey);
+    expect(drawn.map((entry) => entry.layer)).toEqual(list);
+  });
+
+  it("draws a layer the project no longer lists as Default, whatever its name", () => {
+    expect(resolveSortingLayer(["Default", "Effects"], "UI", 2)).toEqual({ layerIndex: -1, renderingGroupId: 1, sortKey: computeSortKey(0, 2) });
+  });
 });
 
 describe("applySorting", () => {

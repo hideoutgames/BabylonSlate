@@ -14,12 +14,12 @@ type BtNode = BehaviourTreeDocument["nodes"][number];
 const btNode = (id: string, kind: BtNode["kind"], classId: string, children: string[] = [], properties: Record<string, unknown> = {}): BtNode =>
   ({ id, kind, classId, children, decorators: [], services: [], properties });
 
-/** Chase while `alert` is set (aborting lower-priority Idle when it becomes set), else Idle. Both wait for 10 s. */
-function alertTree(blackboardGuid: string | null): BehaviourTreeDocument {
+/** Chase while the key (`alert`) is set (aborting lower-priority Idle when it becomes set), else Idle. Both wait for 10 s. */
+function alertTree(blackboardGuid: string | null, key = "alert"): BehaviourTreeDocument {
   const high = btNode("high", "sequence", "bt.composite.sequence", ["chase"]);
   high.decorators.push({
     id: "watch", classId: "bt.decorator.blackboardIsSet", abortMode: "lowerPriority",
-    properties: { key: "alert" },
+    properties: { key },
   });
   return {
     name: "Guard Tree", rootId: "root", blackboardGuid,
@@ -113,6 +113,31 @@ describe("Get and Set Blackboard Value", () => {
       expect(runningNodes(scenario.commands).filter((node) => node !== null)).toEqual(["chase"]);
       expect(scenario.diagnostics()).toEqual([]);
     } finally { scenario.stop(); }
+  });
+
+  it.each(["constructor", "prototype", "__proto__", "toString"])("a key called %s is not set until something sets it, a graph's node or the tree's own task", async (key) => {
+    for (const setter of ["graph", "task"]) {
+      const tree = alertTree("board-1", key), scenario = await startGraphScenario({
+        dt: 0.1,
+        scripts: [compileClassScript({ registry, classId: "Guard", graph: guardGraph([getValue("before", key), ...(setter === "graph" ? [setValue("set", key, true), getValue("after", key)] : [])], { delaySeconds: 0.25 }) })],
+        actors: [createActor("guard", "Guard", { classId: "Guard", components: [{ id: "bt-1", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } }] })],
+        runtime: {
+          behaviourTrees: { "tree-1": setter === "graph" ? tree : { ...tree, nodes: [
+            ...tree.nodes.map((node) => node.id === "low" ? { ...node, children: ["pause", "set", "idle"] } : node),
+            btNode("pause", "task", "bt.task.wait", [], { durationMs: 450 }), btNode("set", "task", "bt.task.setBlackboard", [], { key, value: true }),
+          ] } },
+          blackboards: { "board-1": { name: "Guard Board", keys: [{ name: key, type: { kind: "bool" } }] } },
+        },
+      });
+      try {
+        followBehaviourTree(scenario.runtime, scenario.commands, "tree-1");
+        await scenario.tick(8);
+        const ran = runningNodes(scenario.commands).filter((node, index, all) => node !== null && node !== all[index - 1]);
+        expect(ran, setter).toEqual(setter === "graph" ? ["idle", "chase"] : ["pause", "idle", "chase"]);
+        expect(scenario.logs("Probe"), setter).toEqual(["null", "true", ...(setter === "graph" ? ["true", "true"] : [])]);
+        expect(scenario.diagnostics(), setter).toEqual([]);
+      } finally { scenario.stop(); }
+    }
   });
 
   it("a key holding a destroyed actor reads as None after the next periodic collection, without any created object", async () => {

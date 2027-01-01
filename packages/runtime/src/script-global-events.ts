@@ -19,8 +19,8 @@ export interface GlobalEventReceiverSpec {
   /** `self` of the runs; the key itself for an object, the actor for an Animation Object or a Behaviour Tree Task. */
   readonly self: EngineObject | null;
   /**
-   * Scripts keyed by exactly `classId` answer, never its ancestors (an Animation Graph's Animation Object, a Behaviour
-   * Tree Task class): those hosts run only their own class's events. Otherwise the nearest class in the lineage that
+   * Scripts keyed by exactly `classId` answer, never its ancestors (an Animation Graph's Animation Object, which runs
+   * only its own class's events). Otherwise the nearest class in the lineage that
    * has the event runs, as for every lifecycle event.
    */
   readonly exact?: boolean;

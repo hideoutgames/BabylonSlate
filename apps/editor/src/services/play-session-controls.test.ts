@@ -60,8 +60,8 @@ async function simulate() {
     scripts: [{ assetGuid: "form-script", classId: "Form", parentClassId: "SceneLayerActor", anchors: [], source: `
       const number = (ctx) => ctx.getComponentById(ctx.self, "number");
       export function Set7(ctx) { ctx.callComponentFunction(number(ctx), "setUIControlValue", { value: 7 }); }
-      export function Off(ctx) { ctx.setVariableOn(number(ctx), "enabled", false); }
-      export function On(ctx) { ctx.setVariableOn(number(ctx), "enabled", true); }
+      export function Off(ctx) { ctx.$setVariableOn(number(ctx), "enabled", false); }
+      export function On(ctx) { ctx.$setVariableOn(number(ctx), "enabled", true); }
       export function Focus(ctx) { ctx.callComponentFunction(number(ctx), "setFocusTarget", {}); }`,
       entryPoints: events.map((name) => ({ name, event: name, isAsync: false })) }],
   });
@@ -123,4 +123,13 @@ it("gives a control the focus after a Simulation's Edit mode, in which the game 
   expect(values()).toEqual([5, 5]);
   key("ArrowRight");
   expect(values()).toEqual([6, 6]);
+}, 60_000);
+
+it("works by keys the number a Simulation's game gave the focus in Edit mode", async () => {
+  const { session: play, values, run, key } = await simulate();
+  await play.setInputMode("edit");
+  run("Focus");
+  await play.setInputMode("game");
+  key("ArrowRight");
+  expect(values()).toEqual([1, 1]);
 }, 60_000);

@@ -19,7 +19,7 @@ import {
 import { arrayMutator } from "./array-map";
 import { outputPinType, shareIfContainerType } from "./cow-helpers";
 import { MUTATOR_TARGET_PIN } from "./container-mutator";
-import { hoistedCall } from "./hoisted-helper";
+import { hoistedCall, ownMember } from "./hoisted-helper";
 import { missingValue } from "./type-default";
 import { VALUE_HELPERS, VALUE_KEY_KINDS } from "./map";
 
@@ -32,7 +32,7 @@ function constant(ctx: Pick<CodegenContext, "poolConstant">, literal: string): s
   return ctx.poolConstant?.(literal) ?? literal;
 }
 
-type FieldContext = Pick<CodegenContext, "poolConstant" | "defaultLiteral" | "fieldDefaultLiteral">;
+type FieldContext = Pick<CodegenContext, "hoist" | "poolConstant" | "defaultLiteral" | "fieldDefaultLiteral">;
 
 /** What an item of type `itemType` that lacks the field reads for it, as Break Structure does: the field's default. */
 function fieldDefault(ctx: FieldContext, itemType: PinType | undefined, name: string, type: PinType): string {
@@ -42,7 +42,7 @@ function fieldDefault(ctx: FieldContext, itemType: PinType | undefined, name: st
 /** The picked field's value in item `item`, as Break Structure reads it. */
 function fieldRead(ctx: FieldContext, item: string, itemType: PinType | undefined, name: string, type: PinType): string {
   const fallback = fieldDefault(ctx, itemType, name, type);
-  const read = `(${item})?.[${JSON.stringify(name)}]`;
+  const read = ownMember(ctx, item, name);
   return `(${read} ?? ${fallback.startsWith("{") ? constant(ctx, fallback) : fallback})`;
 }
 
@@ -80,11 +80,13 @@ function findByFieldCodegen(ctx: CodegenContext): Record<string, string> {
   const byValue = VALUE_KEY_KINDS.has(type.kind);
   if (byValue) ctx.hoist(VALUE_HELPERS);
   const fallback = fieldDefault(ctx, itemType, field.name, type);
+  // A name every object inherits is read only where the item holds it itself (`ownMember`).
+  const inherited = field.name in Object.prototype;
   const scan = hoistedCall(
     ctx,
-    byValue ? "__arr_findByFieldValue" : "__arr_findByField",
+    `${byValue ? "__arr_findByFieldValue" : "__arr_findByField"}${inherited ? "Own" : ""}`,
     "a, k, d, v",
-    `{ if (a != null) for (let i = 0; i < a.length; i++) { const f = a[i]?.[k]; if (${byValue ? "__valueEquals(f ?? d, v)" : "(f ?? d) === v || (v !== v && f !== f)"}) return [i, a[i]]; } return [-1]; }`,
+    `{ if (a != null) for (let i = 0; i < a.length; i++) { const f = ${inherited ? "a[i] != null && Object.hasOwn(a[i], k) ? a[i][k] : undefined" : "a[i]?.[k]"}; if (${byValue ? "__valueEquals(f ?? d, v)" : "(f ?? d) === v || (v !== v && f !== f)"}) return [i, a[i]]; } return [-1]; }`,
     [ctx.input("array"), JSON.stringify(field.name), fallback.startsWith("{") ? constant(ctx, fallback) : fallback, ctx.input("value")],
   );
   // Item, Index and Found read by one statement share a single scan.

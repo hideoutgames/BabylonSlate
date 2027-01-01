@@ -358,6 +358,8 @@ export type PlaySessionOptions = {
   collisionPresets?: readonly import("@haptic/core").CollisionPreset[];
   /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
   colorPalettes?: readonly import("@haptic/core").ColorPalette[];
+  /** The project's tags (`ProjectSettings.tags`), for the debugger's text of variables that hold some. */
+  tags?: import("@haptic/core").TagRegistry;
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`), for the runtime's camera rays. */

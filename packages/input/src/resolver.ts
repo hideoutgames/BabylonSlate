@@ -368,6 +368,18 @@ export class InputResolver {
     return follower;
   }
 
+  /**
+   * A follower that holds what this resolver holds as of its last tick, and hears its own events from there on. Gestures
+   * in progress and the last motion reading stay behind.
+   */
+  fork(): InputResolver {
+    const fork = InputResolver.follower(this);
+    Object.assign(fork.state, structuredClone(this.state));
+    fork.inputStates = structuredClone(this.inputStates);
+    for (const [pad, keys] of this.padKeys) fork.padKeys.set(pad, [...keys]);
+    return fork;
+  }
+
   /** Clear physical/derived input without advancing time or changing binding overrides. */
   reset(): ResolvedInputTick {
     this.state.heldKeys.clear();
@@ -460,9 +472,10 @@ export class InputResolver {
         started: !!accumulated?.started || (held && !previous?.held),
         released: !!accumulated?.released || (!held && !!previous?.held),
         heldSeconds: held ? (previous?.held ? previous.heldSeconds : 0) : 0,
+        // From the tick that started it to this one, which a tap within this tick has not reached.
         lastHeldSeconds:
           !held && previous?.held
-            ? previous.heldSeconds
+            ? previous.heldSeconds + (accumulated?.started ? 0 : dt)
             : (previous?.lastHeldSeconds ?? 0),
         ...(accumulated?.cancelled || (cancelling && !held && previous?.held) ? { cancelled: true as const } : {}),
       };

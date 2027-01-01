@@ -49,6 +49,7 @@ import {
   type CollisionTriangleMesh,
   type CollisionPreset,
   type ColorPalette,
+  type TagRegistry,
 } from "@haptic/core";
 import { cn } from "@haptic/ui/lib/utils";
 import { SelectableText } from "@haptic/editor-kit";
@@ -235,6 +236,8 @@ export interface PlayOverlayProps {
   collisionPresets?: readonly CollisionPreset[];
   /** Project color palettes (`ProjectSettings.colorPalettes`), read only during Play. */
   colorPalettes?: readonly ColorPalette[];
+  /** The project's tags (`ProjectSettings.tags`), for the debugger's text of variables that hold some. */
+  tags?: TagRegistry;
   sortingLayers?: readonly string[];
   pixelPerfect?: boolean;
   /** Pixel-Perfect Mode with Nearest Texture Filtering (`pixelMatchedCameras`): the runtime's rays follow it. */
@@ -514,6 +517,7 @@ function PlayOverlayView({
   pixelsPerUnit,
   collisionPresets,
   colorPalettes,
+  tags,
   sortingLayers,
   pixelPerfect,
   pixelMatchedCameras,
@@ -975,6 +979,8 @@ function PlayOverlayView({
   collisionPresetsRef.current = collisionPresets;
   const colorPalettesRef = useRef(colorPalettes);
   colorPalettesRef.current = colorPalettes;
+  const tagsRef = useRef(tags);
+  tagsRef.current = tags;
   const touchMinTargetPxRef = useRef(touchMinTargetPx);
   touchMinTargetPxRef.current = touchMinTargetPx;
   const pixelPerfectRef = useRef(pixelPerfect);
@@ -1221,6 +1227,7 @@ function PlayOverlayView({
           pixelsPerUnit: pixelsPerUnitRef.current,
           collisionPresets: collisionPresetsRef.current,
           colorPalettes: colorPalettesRef.current,
+          tags: tagsRef.current,
           sortingLayers: sortingLayersRef.current,
           touchMinTargetPx: touchMinTargetPxRef.current,
           pixelPerfect: pixelPerfectRef.current,

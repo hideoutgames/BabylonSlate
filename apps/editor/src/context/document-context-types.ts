@@ -48,7 +48,7 @@ import type { ListedProject, UpdateListedProjectOptions } from "../lib/listed-pr
 import type { AssetThumbnailWriteIdentity } from "../lib/asset-thumbnail-revision";
 import type { DocumentAuthoringLock, DocumentService, DocumentIdentityListener, LayoutActivity, OpenDocument } from "../services/document-service";
 import type { DocumentTransitionGate } from "../services/document-transition-gate";
-import type { GameScriptCompileOptions } from "../services/play-content-service";
+import type { EditorUtilityCompile, GameScriptCompileOptions } from "../services/play-content-service";
 import type { PlayContentDocument } from "../services/play-asset-sources";
 import type { RuntimeValueContext } from "../lib/runtime-document-values";
 import type { BlobReclaimResult, PluginImportOptions, PluginImportResult, ProjectService } from "../services/project-service";
@@ -137,8 +137,8 @@ export type CloseProjectResult =
  */
 export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "moved" | "source-changed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
 
-/** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
-export type SaveFailedPurpose = "save" | "play" | "preview";
+/** What a Save All the user asked for was for: Play, Preview Build and Packaging do not start while documents stay unsaved. */
+export type SaveFailedPurpose = "save" | "play" | "preview" | "packaging";
 
 /** `recoveryNotice`: documents changed since the project opened (by label), or a journal that could not be read. */
 export type RecoveryNotice = { kind: "changed"; documents: string[] } | { kind: "unreadable" };
@@ -190,6 +190,8 @@ export interface DocumentContextValue {
   lockAuthoring: DocumentService["lockAuthoring"];
   beginSimulationDocument: (id: string) => SimulationDocumentTransaction;
   getAuthoringLock: DocumentService["getAuthoringLock"];
+  /** Why nothing can be saved now, such as during a Simulation; null when Save All would save. Play at a breakpoint locks edits alone. */
+  getSaveRefusal: () => string | null;
   subscribeAuthoringLock: DocumentService["onAuthoringLockChange"];
   lockAuthoringWrites: ProjectService["lockAuthoringWrites"];
   withSceneWrite: ProjectService["withSceneWrite"];
@@ -654,7 +656,7 @@ export interface DocumentContextValue {
   checkOpenGraphs: OpenGraphChecks["check"];
   /** Calls `listener` with what a save or an export found on the open graph documents. */
   subscribeGraphChecks: OpenGraphChecks["subscribe"];
-  compileEditorUtilityScripts: () => Promise<ScriptBundleEntry[]>;
+  compileEditorUtilityScripts: () => Promise<EditorUtilityCompile>;
   loadAssetDocument: (
     kind: AssetDocumentKind,
     path: string,

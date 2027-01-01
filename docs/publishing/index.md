@@ -5,16 +5,15 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs; while something is unsaved, the **Packaging** window says so and lists it. Project Settings are packaged as they are, saved or not.
-3. Bake each NavMesh your scenes use. Packaging does not bake navigation.
-4. Try a [Preview Build](preview-build.md) to check the packaged game.
+2. Bake each NavMesh your scenes use. Packaging does not bake navigation.
+3. Try a [Preview Build](preview-build.md) to check the packaged game.
 
 ## Package the game
 
 1. In the toolbar, choose **Settings > Packaging** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
 3. Check the summary: the output file, **Startup Scene**, **Scalability From** and **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game) and whether it comes from this device or the project), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
-4. Choose **Package**.
+4. Choose **Package**. If anything is unsaved, Haptic lists it and asks you to save, because Packaging uses the saved project. Choose **Save & Package**, which saves everything first, or **Cancel**, which packages nothing. While nothing can be saved, such as during a Simulation, the window says why instead of asking. With **Auto Increment Build Number** on, the new number is an unsaved change after each package, so the next one asks.
 5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the **Display Name** from **App Identity**, or the project name when it is empty. For desktop ZIPs, see [Desktop games](#desktop-games).
@@ -25,6 +24,8 @@ If packaging fails, the reason appears in the **Packaging** window. A part of th
 - A Save Game node that names a field the default Save Game no longer has.
 - An error in a Scene, Scene Layer or Timeline Clip the game includes, or in a [Behaviour Tree](../assets/behaviour-tree.md) it includes, such as a node that has no children. Play lists these as **Content Errors**.
 - A Project Setting that names an asset that no longer exists, or an asset the game requires that is missing or cannot be read.
+- A Texture that an [Area Rect Light](../components/area-rect-light.md) emits and whose emission is not prepared. Open the Texture and choose **Prepare Emission**.
+- An [App Icon](#app-icon) Texture that no longer exists. This one stops packaging only, because a Preview Build does not use the icon.
 
 Packaging finishes and saves even when the export has warnings, such as a Model whose complex collision can't be built or a file count above **File Count Warn**. The **Packaging** window then lists them under **N Packaging Warnings**, and each one also goes to the **Output Log**.
 
@@ -241,12 +242,13 @@ A folder or path built while the game runs, for example joined from strings or r
 | Line Trace debug lines | Never drawn | Drawn when **Draw Debug** is on |
 | Stats display | None | Available |
 | Infinite Loop Detection | Off | Follows Project Settings |
+| Log nodes, warnings and errors in the browser's console | None | Written |
 
 Your own console commands work in both.
 
 ## When the game loses its graphics while it starts
 
-A phone or tablet that runs short of memory can take the graphics away from a game for a moment, and so can a computer whose graphics driver fails. If that happens while the Startup Scene loads, the packaged game restarts by itself, once: the player sees it start loading again. If it happens a second time, or while a later scene loads, the game [stops with an error](#when-the-game-stops-with-an-error). Play and Preview Build never restart.
+A phone or tablet that runs short of memory can take the graphics away from a game for a moment, and so can a computer whose graphics driver fails. If that happens while the Startup Scene loads, the packaged game restarts by itself, once: the player sees it start loading again. If it happens a second time, or while a later scene loads, the game [stops with an error](#when-the-game-stops-with-an-error). A [Preview Build](preview-build.md) restarts once in the same way, and its **Preview Session Report** then warns that the graphics were lost and the game started again. Play in the editor never restarts.
 
 The restart begins the whole game again, so check what your game does before its first scene has loaded:
 
@@ -257,7 +259,9 @@ The restart begins the whole game again, so check what your game does before its
 
 ## When the game stops with an error
 
-If a packaged game cannot start, cannot load a scene or its game code stops for good, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
+If a packaged game cannot start, its game code stops for good, or a scene it has downloaded cannot be shown, it shows **The game stopped because of an error.** with the first line of the error under it, on every platform. Ask players to tap **Copy Error Details** and send you what it copies. The button reads **Copied** once the report is on the clipboard. Where the device refuses the clipboard, it reads **Copy Failed** and shows the report on screen to select and copy by hand.
+
+When a file of a scene the game changes to later cannot be downloaded, the game does not stop and shows no message: it goes on in the scene it was in. With **Bundle Debugger** on, the browser's console says which file is missing. [Get Scene Loading Progress](../scripting/class/get-scene-loading-progress.md) says how a script can tell.
 
 An error in one of your scripts does not stop a running game, in **Play**, a Preview Build or a packaged game. Only a script caught in an infinite loop ends it, in a [build that detects them](#release-and-debugger-builds).
 
@@ -270,7 +274,7 @@ The report is plain text. It holds:
 - the full error message and its stack trace, with any underlying causes, and the last error the game code reported;
 - the browser or system the game ran on, whether it was cross-origin isolated, the graphics card name when the game got as far as creating its graphics, and the time.
 
-The screen and the report name your assets by type, name and project path, and actors by name, instead of showing their ids. When a file of the game is missing or damaged, for example a data file left out of an upload, the error says which one, for example `Scene "Second" (Levels/Second.hasset) has no data file assets/data-1-4f0c2a9be317.bin in this export.` An id stays where the export has no name for it, such as an asset that is not part of the export.
+The screen and the report name your assets by type, name and project path, and actors by name, instead of showing their ids. When a file of the game is missing or damaged, for example a data file left out of an upload, the error says which one, for example `Scene "Main" (assets/Main.hasset) could not be downloaded: where the game is hosted, its data file assets/data-1-4f0c2a9be317.bin was not handed out (HTTP 404).` An id stays where the export has no name for it, such as an asset that is not part of the export.
 
 It never includes your project's files. Each part is cut off after 4000 characters. The stack trace names places in the packaged game's code, which is minified, so it points at the failing step rather than at your source.
 

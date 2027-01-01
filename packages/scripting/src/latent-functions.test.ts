@@ -242,11 +242,13 @@ describe("latentSourcesFromSerializedGraph", () => {
       {
         classId: "Hero",
         functionName: "Wait",
+        memberId: "fn-1",
         nodes: [{ typeId: "timers.delay", properties: { "default:duration": 0.25 } }],
       },
       {
         classId: "Hero",
         functionName: "Jump",
+        memberId: "fn-2",
         nodes: [],
       },
     ]);

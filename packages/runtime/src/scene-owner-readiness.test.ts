@@ -154,7 +154,7 @@ describe("scene owner readiness", () => {
           ctx.self.setVariable("ownResult", ctx.invokeFunction(ctx.self, "touch", {}));
           ctx.self.setVariable("staticResult", ctx.invokeFunction("WorldActor", "constant", {}));
           ctx.self.setVariable("genericResult", ctx.invokeFunction(ctx.self.getVariable("generic"), "touch", {}));
-          ctx.setVariableOn(ctx.self.getVariable("text"), "text", "Prepared");
+          ctx.$setVariableOn(ctx.self.getVariable("text"), "text", "Prepared");
           ctx.callComponentFunction(ctx.self.getVariable("text"), "setText", { text: "Prepared Again" });
         }
         export function exit(ctx) {

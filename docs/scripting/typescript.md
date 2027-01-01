@@ -33,6 +33,8 @@ died = newHealth <= 0;
 - Outputs start at their type's default value, such as 0, false or an empty string, and keep whatever you assign.
 - An early `return` ends the body; outputs keep the values assigned so far.
 - Arrays arrive as JavaScript arrays and Maps as JavaScript `Map` objects. Objects keep their identity, so you can pass them on to other pins.
+- What you change in an array, a Map, a vector or a Structure that comes from a variable changes the variable, also while it still holds its default. A variable a [Code](code.md) class declares can give a copy instead: set it to keep a change.
+- The default of an input with nothing connected is a copy of your own. The next run starts with the default again.
 - The body runs in strict mode. Assign outputs directly. Declaring an output, an input or `ctx` again in the body's own scope, with `let`, `const`, `var`, `function` or `class`, hides it: the output keeps its default value, or the body no longer sees the input or `ctx`. This is an error, shown in **Compiler Results** with the name, and the graph doesn't compile until you fix it. A declaration inside a block or an inner function is fine, except `var`, which belongs to the whole body.
 - The body runs straight through: **Out** continues as soon as it finishes, so `await` is not available.
 
@@ -43,6 +45,24 @@ Haptic removes the types when it compiles the script and does not check them. A 
 ## The script API
 
 The body can also use `ctx`, the script API that graph nodes run and that a Code class has as [`this.ctx`](code.md#the-object-and-the-script-api). It is untyped and only valid while the body runs, so use pins and regular nodes where they can do the same.
+
+These calls read and set variables by the names you see in the **Class** window:
+
+| Call | What it does |
+| --- | --- |
+| `ctx.getVariable("Health")` | Reads a variable of this object. |
+| `ctx.setVariable("Health", 5)` | Sets it. |
+| `ctx.getVariableFrom(enemy, "Health")` | Reads a variable of another object. |
+| `ctx.setVariableOn(enemy, "Health", 5)` | Sets it. |
+| `await ctx.tweenValue(ctx.variableReference(enemy, "Health"), "float", 0, 50, 2, "linear")` | Moves it from 0 to 50 in two seconds. |
+| `await ctx.spawnActorAsync("Enemy", transform, { Health: 50 })` | Spawns an actor whose variables start at these values. |
+| `await ctx.beginDeferredSpawnActorAsync("Enemy", transform, { Health: 50 })` | The same, but the actor begins play only when you pass it to `ctx.finishDeferredSpawnActor`. |
+| `ctx.createObject("Item", { Count: 3 })` | Creates an object whose variables start at these values. |
+
+- They reach the variables a Class or its parent declares, whatever they are called. A name that is none of them reads `undefined` and sets nothing, and the **Output Log** warns once.
+- On a component they also reach its properties, by the names their **Get** nodes show: with a Fog Volume component on the input `fog`, `ctx.setVariableOn(fog, "Density", 0.4)` sets its Density as the **Set** node does.
+- The engine's own values of an actor, such as whether it is visible, are no variables: use the functions for them, such as `ctx.setActorHidden(actor, true)`.
+- An object has a `getVariable` of its own, which is the engine's and does not take these names. Use `ctx.getVariableFrom`.
 
 ## Extension libraries
 

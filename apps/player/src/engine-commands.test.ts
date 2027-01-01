@@ -60,7 +60,7 @@ describe("applyPlayerActiveScene", () => {
     const second = new Uint8Array([2]);
     let reverb: Uint8Array | null = first;
     const handle = { loadScene: () => {}, applySceneEnvironment: () => {},
-      resetAudioSession: () => { reverb = first; },
+      startAudioScene: () => { reverb = first; },
       setAudioReverbField: (bytes: Uint8Array | null) => { reverb = bytes; } };
     const scenes = new Map(["first", "second", "dry"].map((guid) => [guid, createDefaultScene()]));
     const fields = new Map([["first", first], ["second", second]]);
@@ -80,7 +80,7 @@ describe("applyPlayerActiveScene", () => {
       applySceneEnvironment: (scene: { name: string }) => {
         loaded.push(`env:${scene.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {
@@ -112,7 +112,7 @@ describe("applyPlayerActiveScene", () => {
       applySceneEnvironment: (scene: { name: string }) => {
         loaded.push(`env:${scene.name}`);
       },
-      resetAudioSession: () => {
+      startAudioScene: () => {
         loaded.push("reset-audio");
       },
       resetParticleSession: () => {

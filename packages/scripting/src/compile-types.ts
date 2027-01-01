@@ -96,6 +96,8 @@ export type CompileOptions = {
    * target class + export name.
    */
   isLatentFunction?: (classId: string, functionName: string) => boolean;
+  /** Whether an implementation of the interface method a Call Interface node with `properties` calls waits (`isLatentInterfaceMethod`). */
+  isLatentInterfaceCall?: (properties: Record<string, unknown>) => boolean;
   /**
    * Strips the types from each Execute Script body before it is inlined. Without it a body
    * compiles as plain JavaScript, so TypeScript-only syntax fails to parse.

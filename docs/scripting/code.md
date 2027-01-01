@@ -147,6 +147,7 @@ export default class Sensor extends Actor {
 | `uiSelectionChanged` | `index: number, value: string` | 2D Dropdown |
 
 - The parameters are the values the event node gives, in the order the node shows them. To tell components apart, compare `component` with one you hold, such as [`this.play`](#components-by-name), or read its name with `Engine.Object.getDisplayName(component)`.
+- `hit`, `beginOverlap` and `endOverlap` run once for each Collider of the actor that touches or overlaps, with that Collider as `component`. An actor that stands on three of its Colliders runs `hit` three times a physics step. To react once, compare `component` with the one you mean.
 - They run when the graph event would, with the same values: not at all while the actor's **Generate Hit Events** or **Generate Overlap Events** is off, and never after the actor is destroyed. A component that is gone by then is passed as `null`.
 - A pointer on a Scene Layer actor with several 2D Buttons that does not say which one reaches the actor itself, as it reaches an event node set to no component in a graph: `mouseEnter`, `mouseLeave`, `click`, `pressStart` and `pressEnd` then run with `component` `null`, on the actor's own class only.
 - An Actor Component class (and a [Code Component](../components/code-component.md)) has the same methods: they run for the events of the components of the actor it is on, with `this.self` the component and `this.owner` the actor. The actor's own method runs first, then each component's, in the actor's component order.
@@ -194,7 +195,7 @@ Errors stop **Play** and packaging and mark the asset **Compile Error**; warning
 | --- | --- |
 | `this.self` | The engine object the class runs on: the actor, the component, the Game Instance or the object. For a Behaviour Tree node, the actor whose tree runs it; for an Editor Utility Object, the one object the editor starts for its class; for a Function Library or a Debug Command, null. |
 | `this.owner` | For a component, its actor; otherwise null. |
-| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit), the [components' members](#components-in-code) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. |
+| `this.ctx` | The script API graph nodes run, untyped. Prefer the [members you inherit](#members-you-inherit), the [components' members](#components-in-code) and the [engine functions](#calling-engine-functions), such as `this.addActorLocalRotation(…)` or `await Engine.Timers.delay(1)`, which your code editor checks. Its [variable calls](typescript.md#the-script-api) take a field by the name graphs show, `"Max Health"` for `maxHealth`. |
 | `this.deltaSeconds` | The seconds the current tick covers. |
 | `this.log(...values)` | Writes the values to the **Output Log**. |
 | `this.print(value, duration?)` | Shows the value on screen for `duration` seconds (2 by default), as **Print** does. |
@@ -216,8 +217,8 @@ In a Code tab, typing `this.` suggests the class's own fields and methods first,
 On an empty line in the class body (not inside a method), start typing a method name or ask for completions (the completion key in **Keybinds**, or **Complete** on the touch key bar). The list offers a constructor when the class has none, and every method of the class's parents that it does not define yet, with its parameters and return type: the Parent's events and functions, and the public methods of Code assets it extends. After them come the methods you [inherit from the engine](#members-you-inherit), marked **Engine Member**, such as `getActorLocation`. Choosing one writes the whole method, marked `override`, its body calling `super` (and returning the parent's result where there is one), and puts the cursor in the body:
 
 ```ts
-override setActorLocation(location: HapticVector3): void {
-  super.setActorLocation(location);
+override setActorLocation(location: HapticVector3, teleport?: boolean): void {
+  super.setActorLocation(location, teleport);
 }
 ```
 
@@ -342,7 +343,7 @@ override tick(deltaSeconds: number) {
 
 | Field | Value |
 | --- | --- |
-| `value` | `true` or `false` for an action; a number, or `{ x, y }`, for an axis. |
+| `value` | `true` or `false` for an action; a number, or `{ x, y }`, for an axis. `started` gets the last value of the tick that was not at rest, also for a quick tap, and `released` the one at rest. |
 | `heldSeconds` | How long the current press has lasted; 0 once it is released. |
 | `lastHeldSeconds` | How long the last press lasted, so `released` reads it here. |
 
@@ -354,7 +355,7 @@ The other input events bind the same way, each handler receiving the event's val
 | `bindGamepadConnected(handler)`, `bindGamepadDisconnected(handler)` | [Event On Gamepad Connected](class/event-on-gamepad-connected.md), [Disconnected](class/event-on-gamepad-disconnected.md) | `{ index }` |
 | `bindTouch({ began, moved, ended })` | [Event On Touch Began](class/event-on-touch-began.md), [Moved](class/event-on-touch-moved.md), [Ended](class/event-on-touch-ended.md) | `{ touch, finger, position }`, plus `delta` when moved and `cancelled` when ended |
 
-- **When**: a binding runs in its object's tick, before `tick`, where a graph Class's input events run, so it follows the same rules: nothing while the actor's tick is off or the game is paused (unless it has **Tick on Pause**), and nothing for an object that is still loading or in a paused Scene Layer, and nothing for an object the [input mode](class/set-input-mode.md) gives no input (one `released` first for what it held when the mode changed, and nothing from a key, button or finger still held when input returns until it is pressed again). Bindings run after the input events of the object's graph Class, in the order the code bound them. Within one tick a binding runs `released`, `started`, then `held` when the input is held again, and `started` then `released` for a quick tap, as the event node does.
+- **When**: a binding runs in its object's tick, before `tick`, where a graph Class's input events run, so it follows the same rules: nothing while the actor's tick is off or the game is paused (unless it has **Tick on Pause**), and nothing for an object that is still loading or in a paused Scene Layer, and nothing for an object the [input mode](class/set-input-mode.md) gives no input (one `released` first for what it held when the pause began or the mode changed, and nothing from a key, button or finger still held when the game resumes or input returns until it is pressed again). Bindings run after the input events of the object's graph Class, in the order the code bound them. Within one tick a binding runs `released`, `started`, then `held` when the input is held again, and `started` then `released` for a quick tap, as the event node does.
 - **On the object**: a handler runs as a call on the object whose method bound it, so `this.ctx`, the engine functions and `await` work in it.
 - **Lifetime**: each function returns a function that unbinds. Binding the same handlers object again does nothing, and a binding ends when its object is destroyed or the code is reloaded. A class with no object, such as a Function Library or a Debug Command, cannot bind, and binding in a constructor is not possible: there is no call in progress yet.
 - **Behaviour Tree nodes** bind on the actor whose tree runs them, and the bindings run in that actor's tick. An actor whose class runs no script never ticks, so binding there is an error naming your class and line; bind input in the actor's own class instead.
@@ -729,7 +730,7 @@ Here `Interactable` is a Script Interface with an **Interact** function (input *
 - **The name** after `implements` is the Script Interface's name in the **Content Browser**; a name with spaces has underscores (`Can_Open`). Name several with commas. A name that is no Script Interface is the error **Unknown interface Name.**, as is a name two Script Interfaces share.
 - **Each function** is the public method named after it in camelCase: **Interact** is `interact`, **Take Damage** is `takeDamage`. Its parameters are the function's inputs, in order. It returns the function's one output, an object with a field per output when it has several (named in camelCase, such as `{ text, count }`), or nothing. A function no method implements is an error naming the interface and the function, or a warning when the function's **Require Implementation** is off, in which case calling it returns its outputs' defaults; a method of a Code class it extends counts. A method that takes more required parameters than the function has inputs is a warning: the extra ones are `undefined`. A function whose method would be one of the Parent's events or functions, such as **Begin Play** or **Begin Overlap** on an Actor, is an error naming the interface, the function and the member: that method is the engine's, so **Call Interface** could never reach it. Rename the function in the Script Interface.
 - **Graphs** treat the class as a graph Class implementing the interface: [Call Interface Function](class/call-interface-function.md) on one of its objects runs the method, and **Show References** on the Script Interface lists the Code asset. A Class or Code class that extends it inherits the implementation; one that overrides the method runs its own.
-- **Call Interface does not wait**: an `async` method runs, but the caller reads the outputs' defaults, as for a graph implementation that waits.
+- **Call Interface waits** for an `async` method, as for a graph implementation that waits, and reads what it returns. A plain method returns at once.
 - The method is also a function of the class, with the interface function's name and pins: graphs can call it with **Call**, and other Code calls it on the object.
 
 To call an interface from Code on any object, whatever its class:
@@ -744,7 +745,7 @@ override beginPlay() {
 }
 ```
 
-- `Engine.Interfaces.call(target, Interface, "function", ...inputs)` does what **Call Interface** does: it runs the function on an object whose class implements the interface, graph or Code, and returns its result as described above. An object that does not implement it, or none, runs nothing and returns the outputs' defaults (0, empty text, false…).
+- `Engine.Interfaces.call(target, Interface, "function", ...inputs)` does what **Call Interface** does: it runs the function on an object whose class implements the interface, graph or Code, and returns its result as described above. When the implementation waits, a graph's or an `async` method, it returns a Promise of the result, so write `await` before the call where you need it; `await` also takes the result of one that does not wait. An object that does not implement it, or none, runs nothing and returns the outputs' defaults (0, empty text, false…).
 - `Engine.Interfaces.implements(target, Interface)` says whether the object's class, or a class it extends, implements the interface; it is false for none and for a destroyed object.
 - When you know the object's class, calling the function on the object also works: `door.interact("a guard")` ([Other objects](#other-objects)).
 - In an [external editor](#edit-in-an-external-editor), each Script Interface is a TypeScript interface, so `implements Interactable` checks your methods' parameters and results, and `Engine.Interfaces.call` checks the function's name and inputs.

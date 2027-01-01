@@ -102,12 +102,17 @@ describe("Scene Layer Visibility in Play", () => {
 
   it("keeps focus navigation off Not Hit-Testable buttons and what a Self and All Children one holds", () => {
     const focusable = (parent?: string) => {
-      const { runtime } = layer({ parent });
+      const { runtime, actor } = layer({ parent });
       try {
         const focused = () => runtime.getWorld().getActors().flatMap((owner) => owner.components).filter((component) => component.getVariable("focused") === true)
           .map((component) => component.sourceId ?? component.guid);
         const seen = new Set<string>();
-        for (let step = 0; step < 4; step++) { runtime.applySceneLayerFocusNavigate(false); focused().forEach((id) => seen.add(id)); }
+        // From each that a press gives the focus, Tab through the others.
+        for (const id of ["parent", "child"]) {
+          const owner = actor(id);
+          for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: owner.sceneLayerId!, actorGuid: owner.guid, componentId: `${id}-hit`, event });
+          for (let step = 0; step < 4; step++) { focused().forEach((found) => seen.add(found)); runtime.applySceneLayerFocusNavigate(false); }
+        }
         return [...seen].sort();
       } finally { runtime.stop(); }
     };
@@ -135,17 +140,19 @@ describe("Scene Layer Visibility in Play", () => {
     try {
       runtime.realizePlayWorld(); const live = runtime.createSceneLayer("hud")!; runtime.start();
       const find = (id: string) => runtime.getWorld().getActors().flatMap((actor) => actor.components).find((component) => (component.sourceId ?? component.guid) === id)!;
-      /** The actors pointers find, a form control or stick by what has no Hit Test of its own, and what Tab reaches. */
+      /** The actors pointers find, a form control or stick by what has no Hit Test of its own, and what a press and Tab from there give the focus. */
       const taken = (state?: [id: string, visibility: string]) => {
         runtime.getWorld().findActor(`${live.guid}:list`)!.setVariable("visibility", state?.[0] === "list" ? state[1] : undefined);
         for (const id of ["box", "slot", "back", "volume-slider"]) find(id).setVariable("visibility", state?.[0] === id ? state[1] : undefined);
-        runtime.applySceneLayerFocusNavigate(false); runtime.tick();
+        runtime.tick();
         const tapped = ["play", "volume", "stick", "quit", "card"].filter((id) => {
           const sent = commands.flatMap((command) => command.type === "assignMesh" && command.actorGuid === `${live.guid}:${id}` ? [command] : []).at(-1)!;
           const pick = sent.parts?.[0]?.pick ?? sent;
           return pick.hitTest === "block" && !pick.notHitTestable;
         });
         const focused = new Set<string>();
+        for (const id of ["play", "quit"]) for (const event of ["onPressStart", "onPressEnd"] as const)
+          runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: live.guid, actorGuid: `${live.guid}:${id}`, componentId: `${id}-hit`, event });
         for (const back of [true, true, true, false, false, false]) {
           runtime.applySceneLayerFocusNavigate(back);
           for (const actor of runtime.getWorld().getActors()) for (const component of actor.components) if (component.getVariable("focused") === true) focused.add(component.sourceId ?? component.guid);

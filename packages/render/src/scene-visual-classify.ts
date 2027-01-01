@@ -4,7 +4,7 @@
  */
 import {
   componentRenderTransformOf, componentSurface, EDITOR_VISUAL_COMPONENT_CLASS_IDS, type EditorVisualComponentClassId, identitySerializedTransform, isIdentityRenderTransform, isOverlayElementActor, isOverlayLayoutClass,
-  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, overlayButtonHasMaterial, overlayButtons, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID,
+  MIRROR_CLASS_ID, OVERLAY_BUTTON_CLASS_ID, overlayButtonCurrentMaterial, overlayButtonHasMaterial, overlayButtons, overlayTurnedOff, PORTAL_CLASS_ID, POST_PROCESSING_PANEL_CLASS_ID, SPRING_ARM_COMPONENT_CLASS_ID,
   UNASSIGNED_SCENE_LABEL, UNITS_PER_METRE, waterKindForClass, type SerializedActor,
   type SerializedComponent, type SerializedTransform,
 } from "@haptic/core";
@@ -39,6 +39,7 @@ export class SceneActorIndex {
   private byId: Map<string, SerializedActor> | undefined;
   private labelParents: Set<string> | undefined;
   private elementParents: Set<string> | undefined;
+  private off: ReturnType<typeof overlayTurnedOff> | undefined;
 
   constructor(actors: readonly SerializedActor[]) {
     this.actors = actors;
@@ -68,6 +69,12 @@ export class SceneActorIndex {
   hasElementChild(parentId: string): boolean {
     this.elementParents ??= new Set(this.actors.flatMap((actor) => actor.parentId != null && isOverlayElementActor(actor) ? [actor.parentId] : []));
     return this.elementParents.has(parentId);
+  }
+
+  /** The ids of an actor's components that a 2D Button holding them turns off. */
+  turnedOff(actorId: string): ReadonlySet<string> | undefined {
+    this.off ??= overlayTurnedOff(this.actors);
+    return this.off.get(actorId);
   }
 }
 
@@ -101,6 +108,16 @@ export function drawnOverlayButtons(actor: SerializedActor, allActors?: SceneAct
   if (button.id === actor.id && overlayButtonHasMaterial(button.properties)) return new Set([button.id]);
   return overlayButtons(actor, { parent: actor.parentId ? findSceneActor(allActors, actor.parentId) : undefined, holdsActors: hasElementChild(allActors, actor.id) }).drawn;
 }
+
+/** Whether a 2D Button that holds `component` of `actor` is off, which turns it off too (`overlayTurnedOff`): it shows its disabled look, as in Play. */
+export function componentTurnedOff(actor: SerializedActor, component: SerializedComponent, allActors?: SceneActorSource): boolean {
+  const off = allActors instanceof SceneActorIndex ? allActors.turnedOff(actor.id) : overlayTurnedOff(allActors ?? [actor]).get(actor.id);
+  return off?.has(component.id) === true;
+}
+
+/** The Material a 2D Button shows in the editor: its Normal one, or its Disabled one while it is off. */
+export const editorButtonMaterial = (component: SerializedComponent, turnedOff: boolean): string | null =>
+  overlayButtonCurrentMaterial(turnedOff ? { ...component.properties, enabled: false } : component.properties);
 
 export function visualComponentsOf(
   actor: SerializedActor,

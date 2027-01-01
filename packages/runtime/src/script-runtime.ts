@@ -9,6 +9,7 @@ import {
   isCreatableObjectChain,
   isLockedEngineClassId,
   hydrateClassVariableValue,
+  variableKey,
   type Actor,
   type EngineObject,
   type ClassKind,
@@ -272,24 +273,27 @@ export class ScriptRuntime {
 
   /** Tick the main Scene's script and each ready Scene Layer's, once their Begin Play has run. */
   /** While the game is paused, only the SceneLayerScripts of layers with Tick on Pause tick. */
-  tickEmbeddedScripts(dt: number, gamePaused = false): void {
+  tickEmbeddedScripts(dt: number): void {
     const world = this.host.world();
     const ctx = this.embeddedTickCtx;
     ctx.dt = dt;
     ctx.tickIndex = world.clock.tickIndex;
     ctx.world = world;
-    const tickCtx = ctx as TickContext;
-    if (!gamePaused) {
+    const tickCtx = ctx as TickContext, { gamePaused } = world;
+    // As the World does for its own: what the pause stops hears its input let go as the pause begins.
+    const rest = !gamePaused ? tickCtx : world.pauseBegins ? { ...tickCtx, inputOnly: true } : null;
+    if (rest) {
       const scene = world.currentScene;
       if (scene && !scene.destroyed && scene.ticks && this.admission.isCreated(scene) && this.admission.canRun(scene)) {
-        scene.callOnTick(tickCtx);
+        scene.callOnTick(rest);
       }
     }
     // A copy: a Tick may remove its layer.
     for (const layer of [...world.getSceneLayers()]) {
-      if (gamePaused && !layer.tickOnPause) continue;
+      const own = layer.tickOnPause ? tickCtx : rest;
+      if (!own) continue;
       if (!layer.destroyed && layer.ticks && this.admission.isCreated(layer) && this.admission.canRun(layer)) {
-        layer.callOnTick(tickCtx);
+        layer.callOnTick(own);
       }
     }
   }
@@ -451,9 +455,10 @@ export class ScriptRuntime {
   private applyClassDefaults(owner: EngineObject): void {
     const classes = this.host.world().classRegistry;
     for (const variable of classes.inheritedVariables(owner.classId)) {
-      if (owner.variables.has(variable.name)) continue;
+      const key = variableKey(variable);
+      if (owner.variables.has(key)) continue;
       const value = hydrateClassVariableValue(variable);
-      if (value !== undefined) owner.setVariable(variable.name, value);
+      if (value !== undefined) owner.setVariable(key, value);
     }
     const interfaces = new Set(owner.implementedInterfaces);
     for (const iface of classes.inheritedInterfaces(owner.classId)) {
@@ -491,7 +496,7 @@ export class ScriptRuntime {
       parentClassId,
       kind,
       variables: [
-        ...Object.entries(script.actorDefaults?.properties ?? {}).map(([name, defaultValue]) => ({ name, type: "unknown", defaultValue })),
+        ...Object.entries(script.actorDefaults?.properties ?? {}).map(([name, defaultValue]) => ({ name, engineOwned: true as const, type: "unknown", defaultValue })),
         ...classDefaults,
         ...(script.variables ?? []).map((variable) => ({
         ...(variable.id ? { id: variable.id } : {}),

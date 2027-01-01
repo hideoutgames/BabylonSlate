@@ -1,3 +1,5 @@
+export { classVariableKey, classVariableNameOf } from "./class-variable-key";
+export { setOwnValue } from "./own-value";
 export * from "./storage-port";
 export * from "./map-with-concurrency";
 export * from "./command-bus";
@@ -179,6 +181,7 @@ export * from "./spline-component";
 export * from "./render-target";
 export * from "./overlay-layout";
 export * from "./overlay-opacity";
+export * from "./overlay-turned-off";
 export * from "./overlay-paint-order";
 export * from "./overlay-slot";
 export * from "./overlay-canvas-slot";

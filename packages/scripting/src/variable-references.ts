@@ -1,3 +1,4 @@
+import { classVariableKey } from "@haptic/core";
 import type { GraphNode, GraphPin } from "./ir";
 import type { NodeRegistry } from "./node-registry";
 import type { ClassMemberSymbol } from "./type-context";
@@ -26,6 +27,17 @@ export function graphNodeTitle(node: GraphNode, registry: Pick<NodeRegistry, "ge
   return (variable ? variableAccessTitle(node.typeId, variable) : undefined) ?? registry?.get(node.typeId)?.title ?? node.typeId;
 }
 
+/**
+ * The key a variable node reads and writes on its object: an engine property's own, else its Class variable's. Undefined
+ * for a function's local variable, which is no object's.
+ */
+export function storedVariableKey(properties: Readonly<Record<string, unknown>>): string | undefined {
+  if (properties.scope === "local") return undefined;
+  const { propertyKey, variableName } = properties;
+  if (typeof propertyKey === "string" && propertyKey.length > 0) return propertyKey;
+  return classVariableKey((typeof variableName === "string" && variableName.trim()) || "Value");
+}
+
 /** The function Input node, whose Pass-By-Reference outputs forward the caller's storage. */
 export const FUNCTION_INPUT_NODE_TYPE = "flow.function.input";
 
@@ -40,6 +52,12 @@ export function isByReferenceFunctionInput(node: GraphNode, pin: GraphPin): bool
 
 /** Where a Call node puts the references for its Pass-By-Reference arguments, beside their values. */
 export const BY_REFERENCE_ARGS_KEY = "__refs";
+
+/**
+ * Where a function's result names the execution output its run reached, beside the values, when it has several and that is
+ * not the first. Without it a Call goes on from the first: the run reached that one, or none.
+ */
+export const REACHED_OUTPUT_KEY = "__reached";
 
 /**
  * Expression for the reference a caller passed for a Pass-By-Reference function input, or null when the

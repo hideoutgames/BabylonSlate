@@ -708,11 +708,16 @@ export class ParticleService {
     this.updateHalt(() => { this.timeScale = next; });
   }
 
+  /** Whether the effect's component or its actor is hidden. */
+  private hiddenNow(entry: LiveComponent): boolean {
+    return entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
+  }
+
   /** Hides or shows each effect with its component and its actor, before the frame draws. */
   private followHidden(): void {
     for (const entry of this.live.values()) {
       if (entry.warm) continue;
-      const hidden = entry.command.hidden === true || this.slotHidden?.(entry.command.slotId) === true;
+      const hidden = this.hiddenNow(entry);
       if (hidden !== (entry.hidden === true)) this.setHidden(entry, hidden);
       // Babylon steps a hidden CPU slot too, and would emit what the last frame queued, or a new run's first rate, unseen.
       if (hidden) visitRecords(entry, undefined, muteRecord);
@@ -727,7 +732,10 @@ export class ParticleService {
     entry.hidden = hidden;
     const nodes = [entry.node, ...entry.ghosts.map((ghost) => ghost.node), ...entry.spawned.map((spawned) => spawned.node)];
     for (const node of nodes) if (node) node.isVisible = !hidden;
-    if (!hidden) visitRecords(entry, undefined, showRecord);
+    if (hidden) return;
+    visitRecords(entry, undefined, showRecord);
+    // What waited for it to show starts with this frame's others (`startSystems`).
+    if (entry.state === "playing") this.waitingToStart.add(entry);
   }
 
   /** Paused, or time scale 0: systems hold still and wait to start. */
@@ -1105,9 +1113,9 @@ export class ParticleService {
     }
   }
 
+  /** Ends every effect, at a change of Scene. The time scale stays: the worker keeps its own and sends only changes. */
   resetSession(): void {
     for (const entry of this.live.values()) this.retire(entry);
-    this.timeScale = 1;
     for (const warm of this.warmSystems.values()) {
       this.retireWarm(warm, false);
       for (const effect of warm.programs.splice(0)) effect.dispose();
@@ -1811,13 +1819,17 @@ export class ParticleService {
 
   /**
    * Starts a playing entry's ready systems. While paused they wait for `setPaused(false)`:
-   * prewarm at `updateSpeed` 0 would simulate nothing and never run again.
+   * prewarm at `updateSpeed` 0 would simulate nothing and never run again. A CPU system with Pre Warm waits until its
+   * effect shows, as a GPU one pre-warms in its first draw: hidden, it would emit nothing, or its particles would die unseen.
    */
   private startSystems(entry: LiveComponent): void {
     if (entry.warm || this.halted || entry.scene && isSceneStreamSlotPending(entry.scene, entry.command.slotId)) return;
     this.waitingToStart.delete(entry);
     let unready = false;
-    if (entry.systems.some((record) => !record.started && (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles)) {
+    const hidden = this.hiddenNow(entry);
+    const prewarms = (record: SlotRecord) => (record.system as ParticleSystem | GPUParticleSystem).preWarmCycles > 0;
+    const waitsToShow = (record: SlotRecord) => hidden && !record.gpu && prewarms(record);
+    if (entry.systems.some((record) => !record.started && prewarms(record) && !waitsToShow(record))) {
       // Pre Warm simulates its seconds at once, where the emitter stands: a new actor's is at the origin until its first pose.
       if (this.slotPosed?.(entry.command.slotId) === false) {
         this.waitingToStart.add(entry);
@@ -1832,6 +1844,11 @@ export class ParticleService {
       // A start observer may Stop or replace the entry.
       if (!this.current(entry, entry.generation) || !entry.desiredPlaying || entry.state !== "playing") break;
       if (record.started || record.pending) continue;
+      if (waitsToShow(record)) {
+        // Showing it starts it (`setHidden`): no frame asks for it until then.
+        if (!entry.hidden) this.setHidden(entry, true);
+        continue;
+      }
       // A system starts once it can draw. Until its programs and textures are ready Babylon draws nothing for it (a
       // steady frame does not wait for it), while its clock would run: a one-shot would spend its Duration, or end,
       // unseen. It waits, from frame to frame, within a stall bound.

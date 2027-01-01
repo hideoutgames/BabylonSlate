@@ -515,7 +515,7 @@ export function featureTestCodeHostGraph(spinGuid: string, inputGuid: string): S
       // The Spin component writes its speed here and hears the Text Changed.
       comp("ft-code-host-label", "Text3DComponent", { text: "", size: m(0.3), alignment: "center" }, tfm([0, 1.2, 0]), { name: "Label" }),
       // The component's own Speed replaces the class's 45.
-      comp("ft-code-host-spin", "CodeComponent", { codeGuid: spinGuid, Speed: 120 }, undefined, { name: "Spin" }),
+      { ...comp("ft-code-host-spin", "CodeComponent", { codeGuid: spinGuid }, undefined, { name: "Spin" }), variables: { "code:speed": 120 } },
       // Input in Code: nothing moves until FT_ScriptNudge or FT_ScriptPulse is pressed.
       comp("ft-code-host-input", "CodeComponent", { codeGuid: inputGuid }, undefined, { name: "Input" }),
     ],

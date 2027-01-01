@@ -20,68 +20,86 @@ function firstMemberName(guid: string, schemas: DefaultSchemas | undefined): str
   return schemas?.enums[guid]?.members.find((member) => enumMemberId(member) === id)?.name ?? id;
 }
 
-function objectLiteral(fields: ReadonlyArray<readonly [name: string, literal: string]>, freeze: boolean): string {
+function objectLiteral(fields: ReadonlyArray<readonly [name: string, literal: string]>): string {
   // A plain `__proto__` key would set the prototype; a computed one is a field.
-  const text = `{ ${fields.map(([name, literal]) => `${name === "__proto__" ? '["__proto__"]' : JSON.stringify(name)}: ${literal}`).join(", ")} }`;
-  return freeze ? `Object.freeze(${text})` : text;
+  return `{ ${fields.map(([name, literal]) => `${name === "__proto__" ? '["__proto__"]' : JSON.stringify(name)}: ${literal}`).join(", ")} }`;
 }
 
 /** `value`, as the game holds it, as JavaScript: a stored Map's entries become a Map, a Structure's missing fields their defaults. */
-function valueLiteral(type: PinType, value: unknown, schemas: DefaultSchemas | undefined, freeze: boolean, visiting: ReadonlySet<string>): string {
-  if (value === undefined || value === null) return literalOf(type, schemas, freeze, visiting);
+function valueLiteral(type: PinType, value: unknown, schemas: DefaultSchemas | undefined, visiting: ReadonlySet<string>): string {
+  if (value === undefined || value === null) return literalOf(type, schemas, visiting);
   if (type.kind === "array" && Array.isArray(value)) {
-    return `[${value.map((item) => valueLiteral(type.element, item, schemas, freeze, visiting)).join(", ")}]`;
+    return `[${value.map((item) => valueLiteral(type.element, item, schemas, visiting)).join(", ")}]`;
   }
   if (type.kind === "map") {
     const entries = parseMapDefaultEntries(value);
     if (entries.length === 0) return "new Map()";
     return `new Map([${entries.map((entry) =>
-      `[${valueLiteral(type.key, entry.key, schemas, freeze, visiting)}, ${valueLiteral(type.value, entry.value, schemas, freeze, visiting)}]`).join(", ")}])`;
+      `[${valueLiteral(type.key, entry.key, schemas, visiting)}, ${valueLiteral(type.value, entry.value, schemas, visiting)}]`).join(", ")}])`;
   }
   const fields = type.kind === "structRef" && type.guid !== "engine:TagContainer" ? structFields(type.guid, schemas) : undefined;
   if (type.kind === "structRef" && fields && typeof value === "object" && !Array.isArray(value) && !visiting.has(type.guid)) {
     const next = new Set(visiting).add(type.guid);
     const record = value as Record<string, unknown>;
     return objectLiteral(fields.filter((field) => field.name).map((field) => [field.name, Object.hasOwn(record, field.name)
-      ? valueLiteral(pinTypeForVariable(field), record[field.name], schemas, freeze, next)
-      : fieldLiteral(field, schemas, freeze, next)]), freeze);
+      ? valueLiteral(pinTypeForVariable(field), record[field.name], schemas, next)
+      : fieldLiteral(field, schemas, next)]));
   }
-  const text = JSON.stringify(value);
-  return freeze && typeof value === "object" ? `Object.freeze(${text})` : text;
+  return JSON.stringify(value);
 }
 
-function fieldLiteral(field: StructField, schemas: DefaultSchemas | undefined, freeze: boolean, visiting: ReadonlySet<string>): string {
+function fieldLiteral(field: StructField, schemas: DefaultSchemas | undefined, visiting: ReadonlySet<string>): string {
   const type = pinTypeForVariable(field);
-  if (field.defaultValue === undefined) return literalOf(type, schemas, freeze, visiting);
+  if (field.defaultValue === undefined) return literalOf(type, schemas, visiting);
   const known = { enums: {}, structs: {}, ...schemas };
   const stored = projectStoredDataDefault(field, field.defaultValue, known).value;
-  return valueLiteral(type, slotValueForRuntime(field, stored, known), schemas, freeze, visiting);
+  return valueLiteral(type, slotValueForRuntime(field, stored, known), schemas, visiting);
 }
 
-function literalOf(type: PinType, schemas: DefaultSchemas | undefined, freeze: boolean, visiting: ReadonlySet<string>): string {
+function literalOf(type: PinType, schemas: DefaultSchemas | undefined, visiting: ReadonlySet<string>): string {
   if (type.kind === "enumRef") return JSON.stringify(firstMemberName(type.guid, schemas));
   if (type.kind === "structRef" && type.guid !== "engine:TagContainer" && !visiting.has(type.guid)) {
     const fields = structFields(type.guid, schemas)?.filter((field) => field.name);
     if (fields?.length) {
       const next = new Set(visiting).add(type.guid);
-      return objectLiteral(fields.map((field) => [field.name, fieldLiteral(field, schemas, freeze, next)]), freeze);
+      return objectLiteral(fields.map((field) => [field.name, fieldLiteral(field, schemas, next)]));
     }
   }
-  const literal = defaultValueLiteral(type);
-  return freeze && literal.startsWith("{") ? `Object.freeze(${literal})` : literal;
+  return defaultValueLiteral(type);
 }
 
 /**
  * The value a missing `type` reads as, as JavaScript the game runs: an Enum's first member, by name, and a new value of a
- * Structure, each field at its default. An Enum or Structure the project does not have keeps its empty value. `freeze`
- * freezes every object in it, for a constant several reads share.
+ * Structure, each field at its default. An Enum or Structure the project does not have keeps its empty value.
  */
-export function typeDefaultLiteral(type: PinType, schemas?: DefaultSchemas, freeze = false): string {
-  return literalOf(type, schemas, freeze, new Set());
+export function typeDefaultLiteral(type: PinType, schemas?: DefaultSchemas): string {
+  return literalOf(type, schemas, new Set());
+}
+
+/** `value`, a default stored on a pin, as JavaScript of `type`: as JSON, but a Map's entries, here or inside it, as a Map. */
+export function storedValueLiteral(type: PinType, value: unknown, schemas?: DefaultSchemas): string {
+  const plain = JSON.stringify(value);
+  if (value === null || typeof value !== "object") return plain;
+  if (type.kind === "map") {
+    const entries = parseMapDefaultEntries(value);
+    if (entries.length === 0) return "new Map()";
+    return `new Map([${entries.map((entry) => `[${storedValueLiteral(type.key, entry.key, schemas)}, ${storedValueLiteral(type.value, entry.value, schemas)}]`).join(", ")}])`;
+  }
+  if (type.kind === "array" && Array.isArray(value)) {
+    const items = value.map((item) => storedValueLiteral(type.element, item, schemas));
+    return items.some((item) => item.includes("new Map(")) ? `[${items.join(", ")}]` : plain;
+  }
+  const fields = type.kind === "structRef" && !Array.isArray(value) ? structFields(type.guid, schemas) : undefined;
+  if (!fields) return plain;
+  const parts = Object.entries(value).map(([name, entry]) => {
+    const field = fields.find((candidate) => candidate.name === name);
+    return [name, field && entry !== undefined ? storedValueLiteral(pinTypeForVariable(field), entry, schemas) : JSON.stringify(entry) ?? "undefined"] as const;
+  });
+  return parts.some(([, literal]) => literal.includes("new Map(")) ? objectLiteral(parts) : plain;
 }
 
 /** What a value of Structure `guid` that lacks the field called `name` reads for it, or undefined for an unknown field. */
 export function structFieldDefaultLiteral(guid: string, name: string, schemas?: DefaultSchemas): string | undefined {
   const field = structFields(guid, schemas)?.find((entry) => entry.name === name);
-  return field && fieldLiteral(field, schemas, false, new Set([guid]));
+  return field && fieldLiteral(field, schemas, new Set([guid]));
 }

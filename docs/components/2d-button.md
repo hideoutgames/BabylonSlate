@@ -29,7 +29,7 @@ To build a menu in one Class, add a [2D Vertical Box](2d-vertical-box.md), a 2D 
 | Pressed Material | Drawn while the button is held down. Empty draws the Normal Material. |
 | Disabled Material | Drawn while **Is Enabled** is off. Empty draws the Normal Material. |
 | Focused Material | Drawn while the button has keyboard or gamepad focus. Empty draws the Normal Material. |
-| Is Enabled | Off, the button takes no clicks, hover or focus, and draws its Disabled Material. Default on. |
+| Is Enabled | Off, the button takes no clicks, hover or focus, and draws its Disabled Material. Everything it holds is off with it ([below](#is-enabled)). Default on. |
 | Focus Enabled | Lets keyboard and gamepad navigation reach this button. Default on. |
 | Initial Focus | Gives this button focus when the layer becomes active. Default off. |
 | Focus Up, Focus Down, Focus Left, Focus Right | Which element receives focus in that direction. Automatic picks the nearest one. Or pick another focus target in the layer. A chosen target that is hidden or disabled stops navigation. |
@@ -40,7 +40,7 @@ To build a menu in one Class, add a [2D Vertical Box](2d-vertical-box.md), a 2D 
 
 A button is always in one state, and draws that state's Material:
 
-1. **Disabled** while Is Enabled is off.
+1. **Disabled** while Is Enabled is off, its own or that of a button that holds it.
 2. **Pressed** while a mouse button or finger holds it down, or while the focus Activate input (<kbd>Enter</kbd>, <kbd>Space</kbd>, the bottom face button or the project's Activate Input) holds it down while it has focus.
 3. **Hovered** while the pointer is over it. On a touch screen that is only while a finger presses it.
 4. **Focused** while it has keyboard or gamepad focus.
@@ -51,8 +51,8 @@ The first that applies wins: a button that is hovered and focused draws its Hove
 - The button draws its laid-out rectangle, the same one its taps use, behind the elements it holds. Beside another visual on the same actor (a 2D Panel, say), it draws in component order with it.
 - A button whose actor only makes its parent clickable never draws a Material.
 - A button placed inside another element is the size of its label plus its Content Padding, so a button with a Normal Material and a text child shows a colored rectangle hugging the text.
-- The editor shows the Normal Material, or the Disabled Material while Is Enabled is off. The other states show only in Play.
-- Taps, clicks and hover reach at least 44 points on screen across, so a smaller button takes them a little outside its rectangle too.
+- The editor shows the Normal Material, or the Disabled Material while the button is off. The other states show only in Play.
+- A finger reaches at least 44 points on screen across, so a smaller button takes taps a little outside its rectangle too. A mouse or pen has to be on the button.
 - A press ends when the pointer or the Activate input is released or cancelled, when the button is turned off or hidden, and when focus moves away from a button the Activate input holds. A press ended any way but a release over the button (or, for the Activate input, a release while it still has focus) runs On Press End but no On Click.
 
 ### Is Enabled
@@ -62,10 +62,17 @@ With **Is Enabled** off, the button:
 - runs no On Mouse Enter, On Mouse Leave, On Press Start, On Press End or On Click;
 - cannot take focus: navigation skips it, and it loses focus if it had it;
 - reads false for **Hovered** and **Pressed**, and draws its Disabled Material (or the Normal Material);
-- still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal. With Pass Through or Ignore, taps go on as usual;
+- still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal; inside another button, a tap on it goes to that button. With Pass Through or Ignore, taps go on as usual;
 - keeps its place in the layout, and the elements it holds still draw.
 
 A script that turns it off while it is held ends the press without On Click.
+
+Everything the button holds is off with it, as in Unreal: other 2D Buttons, form controls, joysticks and Scroll Boxes, as child components or on its child actors, at any depth.
+
+- They take no clicks, drags or scrolling, and no focus: navigation skips them, and one that has the focus loses it.
+- Buttons and form controls show their **Disabled Material**, where they have one.
+- Their own **Is Enabled** or **Enabled** keeps its value, so they work again as soon as the button is on. The focus does not come back by itself: call **Set Focus**.
+- An image or panel with an empty button on it, or beside it on the same actor, is a button too, so what the image or panel holds is off with that button. A button alone on a child actor only makes its parent clickable: turning it off changes nothing else there.
 
 ## Notes
 
@@ -73,7 +80,7 @@ A script that turns it off while it is held ends the press without On Click.
 - In a Scene Layer Actor class, the button adds [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). They fire for mouse and touch, and On Press Start, On Press End and On Click also for the Activate input on a focused button.
 - Releasing always runs On Press End. On Click runs only when the pointer is still over the button at release.
 - Each finger, mouse or pen is tracked on its own, so several buttons can be held at once (a move button and a jump button, say), and lifting one finger ends only its own press. When several fingers hold the same button, it stays pressed until the last one lifts: On Press Start runs on the first finger, and On Press End and On Click run once, on the last, with On Click only if that finger is still over the button. **Hovered** and **Pressed** are on while any pointer hovers or holds it.
-- Pressing a button also gives it focus.
+- Pressing a button also gives it focus, and it keeps it: <kbd>Space</kbd> or <kbd>Enter</kbd> then clicks it again. See [Keyboard and gamepad focus](../scenes/scene-layers.md#keyboard-and-gamepad-focus).
 - Focus adds [Event On Focus Enter](../scripting/class/event-on-focus-enter.md), [Event On Focus Leave](../scripting/class/event-on-focus-leave.md) and [Event On Focus Activate](../scripting/class/event-on-focus-activate.md), the read-only **Focused** variable, and the **Set Focus** and **Clear Focus** functions. Set Focus in On Press End or On Focus Leave wins over the move that ran the event.
 - The read-only **Hovered** and **Pressed** variables say whether the pointer is over the button and whether it is held down, by the pointer or the Activate input. **Is Enabled** and each state's Material are variables too, so a graph can turn the button off or change how it looks.
 - The Hit Test value is also a variable, so a graph can change it. An actor with several buttons gets one set of events per button.

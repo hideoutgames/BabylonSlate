@@ -141,8 +141,8 @@ export function onTick(ctx) {
 export function onTick(ctx) {
   if (ctx.tickIndex === 0) ctx.callComponentFunction(ctx.getComponentById(ctx.self, "flame"), "playParticles", {});
   const smoke = ctx.getComponentById(ctx.self, "smoke");
-  if (ctx.tickIndex === 1) ctx.setVariableOn(smoke, "orderInLayer", 4);
-  if (ctx.tickIndex === 2) ctx.setVariableOn(smoke, "particleSystemGuid", null);
+  if (ctx.tickIndex === 1) ctx.$setVariableOn(smoke, "orderInLayer", 4);
+  if (ctx.tickIndex === 2) ctx.$setVariableOn(smoke, "particleSystemGuid", null);
 }`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
     const assigned = () => commands.splice(0).flatMap((command) => command.type === "assignParticle"
       ? [[command.componentId, command.particleSystemGuid, command.orderInLayer]] : []);
@@ -179,7 +179,7 @@ export function onTick(ctx) {
 export function onTick(ctx) {
   const flame = ctx.getComponentById(ctx.self, "flame");
   if (ctx.tickIndex === 0) ctx.callComponentFunction(flame, "${before}", {});
-  if (ctx.tickIndex === 1) ctx.setVariableOn(flame, "${property}", ${JSON.stringify(value)});
+  if (ctx.tickIndex === 1) ctx.$setVariableOn(flame, "${property}", ${JSON.stringify(value)});
   if (ctx.tickIndex === 2) ctx.log("log", "playing", String(ctx.callComponentFunction(flame, "isParticlesPlaying", {}).playing));
 }`, entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] }]);
     runtime.realizePlayWorld();

@@ -2,7 +2,7 @@ import { isExtensionAssetType } from "./document";
 import { normalizeClassMemberCategory } from "./class-member-category";
 import { normalizeMaterialInstanceOverrides, type MaterialInstanceOverrides } from "./material-parameter-value";
 import type { SerializedComponent } from "./scene";
-import type { DelegateSignatureType } from "./project";
+import type { DelegateSignatureType, GraphClassMemberCall } from "./project";
 import { declaredValueUnit } from "./value-units";
 import { normalizeRootScale, type RootScale } from "./prefab-root-scale";
 
@@ -114,6 +114,8 @@ export type ClassHeaderFunction = {
   category?: string;
   /** A function a Call waits for: a Code class's `async` method, or a graph Class's latent function in its saved header (`GraphClassMember.async`). */
   async?: true;
+  /** What a graph Class's function without a wait of its own calls, which decides whether it waits (`GraphClassMember.calls`). */
+  calls?: GraphClassMemberCall[];
   /** A Function Library's function that needs a running game: the first node that does (`GraphClassMember.needsGame`). */
   needsGame?: string;
 };
@@ -313,6 +315,7 @@ export function classHeaderMeta(graph: {
     implementsInterface?: { assetGuid: string; methodId: string };
     overrides?: { classId: string; memberId: string };
     async?: boolean;
+    calls?: GraphClassMemberCall[];
     needsGame?: string;
     category?: string;
     loading?: "soft";
@@ -344,6 +347,7 @@ export function classHeaderMeta(graph: {
       if (member.sealed === true) fn.sealed = true;
       if (member.pure === true) fn.pure = true;
       if (member.async === true) fn.async = true;
+      if (member.calls?.length) fn.calls = member.calls;
       if (member.needsGame) fn.needsGame = member.needsGame;
       if (member.implementsInterface?.assetGuid && member.implementsInterface.methodId) {
         fn.implementsInterface = {

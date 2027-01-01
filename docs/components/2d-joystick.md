@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Input > 2D Joyst
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the joystick takes no input. It keeps its place and look, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Background Material | Material for the fixed base: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Empty draws a plain circle. |
 | Joystick Material | Material for the moving stick: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Empty draws a plain circle. |
 | Background Radius | Radius of the base in pixels, 1 or more. Default 150. |

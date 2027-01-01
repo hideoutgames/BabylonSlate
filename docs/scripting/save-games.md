@@ -55,7 +55,7 @@ To save an actor's position and selected variables, add a [Save Game](../compone
 
 Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
-A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. A saved variable that names an actor spawned during play without a Save Game component, or in a streamed Scene or a Scene Layer, or a component of it, is saved as empty too: the save does not hold that actor, so no load could find it again. The same goes for the effects of [Spawn Particles at Location](class/spawn-particles-at-location.md) and [Spawn Particles Attached](class/spawn-particles-attached.md), and for a spawned actor whose Save Game component was removed. An actor whose parent was destroyed, or is one the save does not hold, is saved without a parent, where it stands. When a save leaves out an actor that is still there, the **Preview Session Report** warns once for each variable, and once for each actor saved without its parent.
+A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. A saved variable that names an actor spawned during play without a Save Game component, or in a streamed Scene or a Scene Layer, or a component of it, is saved as empty too: the save does not hold that actor, so no load could find it again. The same goes for the effects of [Spawn Particles at Location](class/spawn-particles-at-location.md) and [Spawn Particles Attached](class/spawn-particles-attached.md). A spawned actor whose Save Game component was removed is left out of saved variables and of Actor Reference fields alike. An actor whose parent was destroyed, or is one the save does not hold, is saved without a parent, where it stands. When a save leaves out an actor that is still there, the **Preview Session Report** warns once for each variable or field, and once for each actor saved without its parent.
 
 A save does not hold the bone an actor is attached to ([Attach to Bone](class/attach-to-bone.md)). An actor on a bone of an actor the save does not hold is saved at the place of that actor. One whose holder is saved keeps its parent, but after a load in a new session it stands at the holder's origin until you attach it again.
 
@@ -66,6 +66,18 @@ Saved games keep an actor's variable values when you rename the variable in its 
 - A variable you add, or select after saving, keeps its current value when an older save loads.
 - A Structure value in a save (a variable's or a Save Game field's) keeps loading after you change the Structure: a renamed field keeps its value, a deleted field's value is ignored and reported, a field whose new type cannot hold its saved value takes its default and is reported, and an added field takes its default.
 - If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value still load: that value is ignored, and the load reports it once, as for a deleted variable.
+
+A save also loads after you change the level it was made in. The load restores the rest, leaves out what the Scene no longer has, and warns once for each in the **Preview Session Report**:
+
+- The state of a saved actor that you deleted from the Scene, or whose Save Game component you removed, is ignored. An actor without the component stays as it is.
+- A saved variable or an Actor Reference field that names a deleted actor is empty, and so is a saved variable that names a deleted component. In an array or a Map only that entry is empty.
+- An actor that was attached to a deleted actor has no parent. It stands where it stood when that parent's place is in the save too, and otherwise where the Scene has it.
+- With **Save Transform** turned off since, the saved position is ignored.
+
+Two changes to your Classes still stop a save from loading, with the error `incompatible`. Nothing is restored then, and the game stays as it is:
+
+- You deleted the Class of an actor that the save holds as spawned by a script.
+- An actor placed in the Scene is of another Class than in the save. If the game has destroyed it before the load, it is left out instead, as a deleted one is.
 
 ## Games with several levels
 

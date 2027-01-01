@@ -1,12 +1,12 @@
 /**
- * An exported game that loses its graphics context while its startup Scene loads (a phone or tablet short of memory, a
- * graphics process that is replaced) starts again once, by loading its own page again.
+ * An exported game, or a Preview Build, that loses its graphics context while its startup Scene loads (a phone or
+ * tablet short of memory, a graphics process that is replaced) starts again once, by loading its own page again.
  *
  * The page's address carries that it did, so marking and restarting are one step: no storage can refuse the mark, lose
  * it over the reload, or keep it for a later start, and every host answers the marked address with the same page (web
- * hosts, `app://game/` on desktop and iOS, Android's asset host; a host that reloads a page whose process died keeps
- * the address). The mark goes once the startup Scene runs or the game stops with its error screen, so the next start
- * has its restart again.
+ * hosts, `app://game/` on desktop and iOS, Android's asset host, the editor's player page in a Preview Build; a host
+ * that reloads a page whose process died keeps the address). The mark goes once the startup Scene runs or the game
+ * stops with its error screen, so the next start has its restart again.
  */
 export interface StartupRestart {
   /** This page is the restart, so another loss in its startup load stops the game. */

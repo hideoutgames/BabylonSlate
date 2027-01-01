@@ -16,6 +16,7 @@ import {
   overlayInheritedOpacity,
   OVERLAY_BUTTON_MATERIAL_KEYS,
   OVERLAY_BUTTON_STATES,
+  overlayTurnedOff,
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
@@ -499,6 +500,10 @@ describe("FeatureTest starter", () => {
     expect(stated.some(({ button }) => button.properties.enabled !== false)).toBe(true);
     const disabled = stated.find(({ button }) => button.properties.enabled === false)!;
     expect(disabled).toBeDefined();
+    // What it holds is off with it, also on child actors: a Checkbox that is on, which has a disabled look.
+    const off = overlayTurnedOff(layer.actors);
+    expect(layer.actors.flatMap((actor) => actor.components.filter((component) => off.get(actor.id)?.has(component.id) && component.classId === "2DCheckboxComponent" && component.properties.enabled !== false))
+      .map((component) => component.properties.disabledMaterialGuid)).toEqual([disabled.button.properties.disabledMaterialGuid]);
     // Every state's Material is a distinct User Interface Material Instance.
     const live = stated.find(({ button }) => button.properties.enabled !== false)!;
     const guids = OVERLAY_BUTTON_STATES.map((state) => live.button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] as string);
@@ -887,6 +892,28 @@ describe("FeatureTest starter", () => {
     expect(knockerBundle?.entryPoints.filter((point) => point.event === undefined).map((point) => point.name)).toEqual(["Knock"]);
   }, 60_000);
 
+  it("stores every placed Class variable's value by its member id, never among the engine's properties", async () => {
+    const registry = reopened.registry!, context = registryRuntimeValueContext(registry.list()), misplaced: string[] = [];
+    let placed = 0;
+    for (const asset of registry.list().filter((entry) => ["Scene", "SceneLayer", "Class"].includes(entry.header.type))) {
+      const visit = (value: unknown): void => {
+        if (!value || typeof value !== "object") return;
+        const { classId, properties, defaults, variables } = value as { classId?: unknown; properties?: Record<string, unknown>; defaults?: object; variables?: object };
+        if (typeof classId === "string" && !Array.isArray(value)) {
+          // A Code Component's variables are those of the Code class it names.
+          const code = typeof properties?.codeGuid === "string" ? registry.getByGuid(properties.codeGuid) : undefined;
+          const names = new Set(context.classVariables(code ? classIdFromClassAsset(code) : classId).map((variable) => variable.name));
+          for (const key of Object.keys({ ...properties, ...defaults })) if (names.has(key)) misplaced.push(`${asset.path}: ${classId} ${key}`);
+          if (!Array.isArray(variables)) placed += Object.keys(variables ?? {}).length;
+        }
+        Object.values(value).forEach(visit);
+      };
+      visit((await registry.readAssetDocument(asset.header.guid)).payload);
+    }
+    expect(misplaced).toEqual([]);
+    expect(placed).toBeGreaterThan(0);
+  });
+
   it("wires every script graph to nodes and pins that exist", async () => {
     // A wire naming a pin its node lacks is dropped when the graph loads, so the code after it never runs and no
     // diagnostic says so; a node type nothing registers compiles to nothing.
@@ -930,7 +957,7 @@ describe("FeatureTest starter", () => {
       onGameScriptsCompiled: () => {},
     });
     // As the editor's utility host starts them: the registered utilities' scripts, one object each, its events on it.
-    const scripts = await playContent.compileEditorUtilityScripts();
+    const { scripts } = await playContent.compileEditorUtilityScripts();
     const classes = new ClassRegistry();
     const logs: string[] = [];
     const host = new ScriptHost({

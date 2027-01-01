@@ -32,7 +32,7 @@ test("SceneLayer compiled Tweens fade, tint and move rendered components after o
     ["tint", "tween.tint", "2DMaterialComponent", { "default:a": { x: 1, y: 1, z: 1, w: 1 }, "default:b": { x: 1, y: 0, z: 0, w: 1 } }],
     ["move", "tween.componentPosition", "2DMaterialComponent", { "default:a": { x: -800, y: -300, z: 0 }, "default:b": { x: 800, y: -300, z: 0 } }],
   ];
-  // One key edge runs every Tween through a Sequence; an event can be on a graph once.
+  // One key edge starts every Tween through a Sequence, all at once; an event can be on a graph once.
   // No Tick loop or renderer mutation performs any part of the interpolation.
   const graph: SerializedGraph = {
     members: [], components,

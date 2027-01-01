@@ -191,8 +191,8 @@ describe("Animation Graph debugging", () => {
     anchors: [], entryPoints: [{ name: "evaluate", event: "onAnimRule", isAsync: false }],
   });
   const scripts = () => [
-    rule("idle-run", 'ctx.getVariable("go") === true'),
-    rule("run-idle", 'ctx.getVariable("go") !== true'),
+    rule("idle-run", 'ctx.$getVariable("go") === true'),
+    rule("run-idle", 'ctx.$getVariable("go") !== true'),
   ];
 
   async function startHeroes(extra: CompiledScript[] = []) {
@@ -217,13 +217,13 @@ describe("Animation Graph debugging", () => {
     ];
     const { runtime, commands } = start({ playScene: heroes(), animGraphs: { loco: graph, face: createDefaultAnimGraph("Face") } });
     runtime.tick();
-    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("Speed", 3);
+    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("$Speed", 3);
     const reports = () => commands.flatMap((command) => command.type === "debugVariables" ? [[command.instanceId, command.values]] : []);
     runtime.applyDebugObserve(anim("loco"), "anim-3");
     expect(reports()).toEqual([["anim-3", [["Speed", "3"], ["Aim", "{x: 0, y: 1, z: 0}"]]]]);
     runtime.tick();
-    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("Speed", 4.5);
-    runtime.getWorld().findActor("h1")!.components[0]!.setVariable("Speed", 9);
+    runtime.getWorld().findActor("h2")!.components[0]!.setVariable("$Speed", 4.5);
+    runtime.getWorld().findActor("h1")!.components[0]!.setVariable("$Speed", 9);
     runtime.tick();
     expect(reports().slice(1)).toEqual([["anim-3", [["Speed", "4.5"]]]]);
   });

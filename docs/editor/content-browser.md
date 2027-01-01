@@ -94,17 +94,17 @@ New assets are named after their source. If an asset of the same type in the fol
 | Create Animation Graph | One Skeleton or Model | A 3D [Animation Graph](../assets/animation-graph.md) on the Skeleton (a Model's own Skeleton), named after it without `_Skeleton`. |
 | Create Blend Space | One Skeleton or Model | A [Blend Space](../assets/blend-space.md) on the Skeleton (a Model's own Skeleton), named `<Name> Locomotion`. |
 
-**Create Material** reads the end of each Texture's name:
+**Create Material** reads each Texture's name:
 
 | Name ends in | Wired to |
 | --- | --- |
-| `_normal`, `_norm`, `_nrm`, `_nor` | **Normal**, through a Normal Map node |
+| `_normal`, `_norm`, `_nrm`, `_nor`, or has the word normal or normalmap anywhere | **Normal**, through a Normal Map node |
 | `_roughness`, `_rough`, `_rgh` | **Roughness** (red channel) |
-| `_metallic`, `_metalness`, `_metal`, `_mtl` | **Metallic** (red channel) |
+| `_metallic`, `_metalness`, `_mtl` | **Metallic** (red channel) |
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
-A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`. [Import](importing.md#textures) picks each Texture's **Usage** by the same rule. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
+A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`, and `Wall_01` and `Wall_Normal_01` one named `Wall_01`. [Import](importing.md#textures) picks the **Usage** of normal, roughness, metalness and occlusion maps by the same words. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
 
 ## New folders
 

@@ -1,4 +1,4 @@
-import type { Transform } from "@haptic/core";
+import type { FrameMap, Transform } from "@haptic/core";
 import type { Vec3 } from "@haptic/physics";
 import type { Actor, ActorComponent } from "@haptic/object-model";
 import { actorParentGuid, composeParentChildTransform } from "./actor-world-transform";
@@ -72,7 +72,7 @@ export class PhysicsHosting {
    * ancestors in between do not host; a destroyed parent ends the chain.
    * Returns whether the assignment changed.
    */
-  assign(sources: ReadonlyMap<Actor, ActorComponent | null>): boolean {
+  assign(sources: FrameMap<Actor, ActorComponent | null>): boolean {
     const previous = this.hostByActor;
     this.hostByActor = this.hostScratch;
     this.hostScratch = previous;

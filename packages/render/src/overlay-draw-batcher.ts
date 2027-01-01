@@ -11,7 +11,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
-import type { OverlayLayoutRect } from "@haptic/core";
+import { sameOverlayClip, type OverlayLayoutRect } from "@haptic/core";
 import {
   DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   isDrawBatchTextMaterial, markDrawBatchMesh,
@@ -555,15 +555,9 @@ function keepsUvs(texture: BaseTexture): boolean {
   return matrix.isIdentityAs3x2() || matrix.isIdentity();
 }
 
-/** Whether two clips scissor the same: their rectangles (each layout entry carries its own copy). */
-function sameClip(a: OverlayLayoutRect | null, b: OverlayLayoutRect | null): boolean {
-  if (a === b) return true;
-  return !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-}
-
 /** Whether `a` and `b` (both batchable) bind and draw the same: one draw can draw both. */
 function sameDraw(a: Entry, b: Entry): boolean {
-  if (a.material !== b.material || !sameClip(a.scissor, b.scissor) || a.layout !== b.layout) return false;
+  if (a.material !== b.material || !sameOverlayClip(a.scissor, b.scissor) || a.layout !== b.layout) return false;
   const meshA = a.mesh!, meshB = b.mesh!;
   if (meshA.sideOrientation !== meshB.sideOrientation) return false;
   // A glyph's visibility goes with its vertices; what its text binds once for a draw is its atlas, mode and field.
@@ -1270,7 +1264,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         before.minX = entry.minX; before.minY = entry.minY; before.maxX = entry.maxX; before.maxY = entry.maxY;
         this.bound(entry);
         // Its clip cuts it now, or no longer does: it draws with others.
-        if (!sameClip(scissor, entry.scissor)) regroup = true;
+        if (!sameOverlayClip(scissor, entry.scissor)) regroup = true;
         if (!sameBounds(before, entry)) {
           const batch = entry.batch >= 0 && entry.batch < record.batchCount ? batches[entry.batch]! : null;
           // One that covered nothing is in no batch.
@@ -1893,7 +1887,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       const found = differs(kept, entry);
       if (found) return { kind: found, where };
       this.bound(entry);
-      if (!sameBounds(kept, entry) || !sameClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
+      if (!sameBounds(kept, entry) || !sameOverlayClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
       // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
       // A draw found not ready is asked again every pass anyway.
       if (kept.mesh && kept.readyKnown && kept.ready) {
@@ -2034,7 +2028,7 @@ function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.binding !== fresh.binding) return "binding";
   if (kept.cell !== fresh.cell) return "cell";
   if (kept.text !== fresh.text) return "glyphBinding";
-  if (!sameClip(kept.clip, fresh.clip)) return "clip";
+  if (!sameOverlayClip(kept.clip, fresh.clip)) return "clip";
   if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || kept.extras.some((data, kind) => data !== fresh.extras[kind])) return "vertexData";
   const a = kept.bake!, b = fresh.bake!;
   if (a.copy.length !== b.copy.length || a.copy.some((value, index) => value !== b.copy[index])) return "positions";

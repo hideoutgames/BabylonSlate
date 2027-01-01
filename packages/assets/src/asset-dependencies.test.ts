@@ -1026,6 +1026,8 @@ describe("sceneComponentAssetGuids", () => {
     expect(named("2DSliderComponent", ["background", "track", "fill", "thumb", "indicator"])).toEqual([
       ["background-material", "track-material", "fill-material", "thumb-material", "indicator-material"],
       ["background-texture", "track-texture", "fill-texture", "thumb-texture", "indicator-texture"], 10]);
+    // A script may switch a control off, so its Disabled Material ships with one that is on.
+    expect(sceneComponentAssetGuids(scene(["2DCheckboxComponent", { enabled: true, backgroundMaterialGuid: "back", disabledMaterialGuid: "gray" }]), "Material")).toEqual(["back", "gray"]);
     expect(named("2DJoystickComponent", ["background", "joystick"])).toEqual([
       ["background-material", "joystick-material"], ["background-texture", "joystick-texture"], 4]);
   });

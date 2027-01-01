@@ -176,7 +176,7 @@ When a node runs for that object, its outline turns orange and fades over a quar
 
 The execution wire that was taken lights up, and so do the data wires the node read, including those that pass through [pure nodes](../scripting/index.md#nodes-and-pins). Nodes without execution pins never get an outline of their own.
 
-Hover a data pin on a computer (the tip opens at once), or tap its name on a touch screen (tap it again, or anywhere else, to close it), to see the last value it held: `3.5`, a piece of text, or the class and id of an object. Numbers show four decimals at most and long text is cut after about 100 characters. A pin that has not run yet shows **No value yet**. A pin that is not wired shows the value typed on the node itself, so it has no tip. Pins inside a chain of [pure nodes](../scripting/index.md#nodes-and-pins), such as a variable getter feeding a **Multiply** that feeds a **Clamp**, show the value of the chain's latest run, so you can follow a value from link to link. A pure node that nothing ran through has no value yet.
+Hover a data pin on a computer (the tip opens at once), or tap its name on a touch screen (tap it again, or anywhere else, to close it), to see the last value it held: `3.5`, a piece of text, the path of a Tag, or the class and id of an object. Numbers show four decimals at most and long text is cut after about 100 characters. A pin that has not run yet shows **No value yet**. A pin that is not wired shows the value typed on the node itself, so it has no tip. Pins inside a chain of [pure nodes](../scripting/index.md#nodes-and-pins), such as a variable getter feeding a **Multiply** that feeds a **Clamp**, show the value of the chain's latest run, so you can follow a value from link to link. A pure node that nothing ran through has no value yet.
 
 An Animation Graph's **Animation Object** window works the same way for the object you picked.
 
@@ -317,7 +317,7 @@ The report closes only when you close it: choose **Close** or the close button i
 
 ## Runaway loops
 
-**Project Settings > General > Infinite Loop Detection** (on by default) stops Play or Preview Build when the loops of graphs and [Code](../scripting/code.md) assets run more than **Loop Count** times (default 1,000,000) in one tick, all loops of the tick counted together, and reports the node, or the Code asset's line. A loop that waits (a **Delay**, an `await`) counts toward each tick it runs in. Release exports do not check.
+**Project Settings > General > Infinite Loop Detection** (on by default) ends the game when the loops of graphs and [Code](../scripting/code.md) assets run more than **Loop Count** times (default 1,000,000) in one tick, all loops of the tick counted together, and reports the node, or the Code asset's line. A loop that waits (a **Delay**, an `await`) counts toward each tick it runs in. Play closes and opens the report at once. A Preview Build shows the game's error screen, as an export with **Bundle Debugger** on does, and opens the report when you press **Stop**. Release exports do not check.
 
 ## In this section
 

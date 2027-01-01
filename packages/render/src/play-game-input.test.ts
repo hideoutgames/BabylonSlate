@@ -80,11 +80,13 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
   const uiControls = {
     owns: (id: number) => controlPointers.has(id),
     allowsScroll: () => true,
+    scrollList: () => false,
     move: () => false,
     release: vi.fn(() => false),
     reset: vi.fn(), deactivate: vi.fn(),
     cancelForScroll: vi.fn(),
     keyDown: vi.fn(),
+    heldKeys: new Set<string>(),
     ownsElement: (element: unknown) => element === editor,
     escapeCloses: vi.fn(() => false),
   };
@@ -112,7 +114,7 @@ function fixture({ compositor = true, hostOwnsEscape = false, inDocument = true,
     pointerCanvas: () => ({ width: 100, height: 100 }),
     sceneLayerCompositor: compositor
       ? {
-          pickHits: () => [],
+          blockerAt: () => undefined,
           pointerReaches: () => true,
           sortedLayers: () => [{ layerId: "hud", viewBounds: { width: 100, height: 100 }, cameraState: { x: 0, y: 0, rotation: 0, zoom: 1 } }],
         } as unknown as SceneLayerCompositor

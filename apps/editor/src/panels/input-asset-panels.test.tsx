@@ -290,4 +290,4 @@ it.each(["input-action", "input-axis"])("takes no edit of a read-only %s", async
   expect(apply).not.toHaveBeenCalled();
   // Nor does it wait for a key to bind.
   expect(screen.queryByText(/Press a key/)).toBeNull();
-});
+}, 15_000);

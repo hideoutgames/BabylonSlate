@@ -17,6 +17,7 @@ import {
   postProcessPanelTargetSize,
   ScenePostProcessPanels,
 } from "./post-process-panels";
+import { blend } from "./test-support/blended-write";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { renderLayoutWorldMatrix, setNodeRenderTransform } from "./render-transform";
 
@@ -124,6 +125,10 @@ describe("ScenePostProcessPanels", () => {
     expect(quad.isEnabled()).toBe(true);
     expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([100, 50, 400, 200]);
     expect(quad.isPickable).toBe(false);
+    // Its image holds premultiplied colour, here half-opaque orange, over half-opaque blue in the layer's own target: the
+    // orange is not weakened by its alpha again, and what shows through the two is a quarter.
+    const covered = blend(quad.material!.alphaMode, [0.5, 0.25, 0, 0.5], [0, 0, 0.5, 0.5]);
+    for (const [channel, value] of [0.5, 0.25, 0.25, 0.75].entries()) expect(covered[channel]).toBeCloseTo(value, 6);
   });
 
   it("clamps a partly off-screen panel's target and clips content of a panel wholly off screen", () => {
@@ -386,6 +391,51 @@ describe("Post-Processing Panels under a render transform", () => {
       near(world(resultQuad(scene, 1), x / STEP, y / STEP), world(visual, x, y));
     }
     expect(world(visual, 50, 50)).not.toEqual(laidOut(visual, 50, 50));
+  });
+
+  it("turns with its actor's own rotation, one above it and the Layer Camera's: its upright picture, turned, and hit as it shows", () => {
+    const { scene, camera: layerCamera, panels, actor, views, frame } = layer();
+    const holder = actor(9, [0, 0], [1, 1]);
+    const { root, visual } = actor(1, [0, 0], [4, 2], holder.root);
+    panels.set([panel(1, [1])]);
+    const turned = (own: number, above: number, view: number) => {
+      root.rotation.z = own; holder.root.rotation.z = above; layerCamera.rotation.z = view;
+      frame(); frame();
+      const camera = views[0]!.camera;
+      // The target is the panel's own rectangle, not the upright box around it, and holds the whole of the content.
+      expect(panels.views()).toEqual([{ slotId: 1, width: 40, height: 20, presented: true, rect: { x: 80, y: 40, width: 40, height: 20 } }]);
+      for (const [x, y] of square) {
+        near(ndc(camera, ...world(visual, x, y) as [number, number]), [Math.sign(x), Math.sign(y)]);
+        near(world(resultQuad(scene, 1), x / STEP, y / STEP), world(visual, x, y));
+      }
+      // Pixels from the top left: along the panel's own length and across it.
+      const angle = own + above - view, hit = (along: number, across: number) =>
+        panels.allowsPick(visual, 100 + along * Math.cos(angle) - across * Math.sin(angle), 50 - along * Math.sin(angle) - across * Math.cos(angle), 100);
+      expect([hit(18, 8), hit(-18, -8), hit(18, 12), hit(22, 0)]).toEqual([true, true, false, false]);
+    };
+    turned(Math.PI / 6, 0, 0);
+    turned(0, -Math.PI / 3, 0);
+    turned(Math.PI / 6, Math.PI / 12, 0);
+    turned(0, 0, Math.PI / 6);
+    turned(Math.PI, 0, 0);
+    // Turned, and then moved by a render transform.
+    root.rotation.z = Math.PI / 6;
+    layerCamera.rotation.z = 0;
+    holder.root.rotation.z = 0;
+    setNodeRenderTransform(root, { actor: renderTransformOf({ translation: [2 * STEP, 0], rotation: 20 }) });
+    frame(); frame();
+    for (const [x, y] of square) near(world(resultQuad(scene, 1), x / STEP, y / STEP), world(visual, x, y));
+    expect(panels.views()[0]!.rect).toEqual({ x: 80, y: 40, width: 40, height: 20 });
+  });
+
+  it("keeps an upright mirrored panel's picture upright", () => {
+    const { panels, actor, views, frame } = layer();
+    const { visual } = actor(1, [1, 0.5], [-4, 2]);
+    panels.set([panel(1, [1])]);
+    frame(); frame();
+    const camera = views[0]!.camera;
+    for (const [x, y] of square) near(ndc(camera, ...world(visual, x, y) as [number, number]), [-Math.sign(x), Math.sign(y)]);
+    expect(camera.getProjectionMatrix().asArray()).toEqual(camera.getProjectionMatrix(true).asArray());
   });
 
   it("draws an inner panel's result in the outer view with only the inner panel's own transform", () => {
