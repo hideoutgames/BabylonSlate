@@ -22,7 +22,7 @@ const audio = vi.hoisted(() => {
     get state() { return context.state; } };
   const sound = () => ({
     play: vi.fn(), stop: vi.fn(), dispose: vi.fn(), pause: vi.fn(), resume: vi.fn(),
-    volume: 1, _outNode: { connect: vi.fn() }, onEndedObservable: { addOnce: vi.fn() },
+    setVolume: vi.fn(), volume: 1, _outNode: { connect: vi.fn() }, onEndedObservable: { addOnce: vi.fn() },
     spatial: spatialProperty(),
   });
   return { Context, context, engine, sound,
@@ -74,6 +74,24 @@ describe("Babylon audio backend lifecycle", () => {
     audio.context.state = "interrupted";
     backend.setPaused(false);
     expect(audio.context.state).toBe("running");
+    backend.dispose();
+  });
+
+  it("sets the level a voice was given while it was held at once as it goes on, since a ramp over a silent node is lost", async () => {
+    audio.context.state = "running";
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play(request);
+    const sound = await audio.createSound.mock.results[0]!.value as ReturnType<typeof audio.sound>;
+    for (const hold of [(held: boolean) => backend.setVoicePaused("voice", held), (held: boolean) => backend.setPaused(held)]) {
+      hold(true);
+      backend.setVoiceGain("voice", 0.5);
+      backend.setVoiceAttenuation("voice", 0.5);
+      sound.setVolume.mockClear();
+      sound.resume.mockClear();
+      hold(false);
+      expect(sound.setVolume.mock.calls).toEqual([[0.25, { shape: "none" }]]);
+      expect(sound.setVolume.mock.invocationCallOrder[0]).toBeLessThan(sound.resume.mock.invocationCallOrder[0]!);
+    }
     backend.dispose();
   });
 
