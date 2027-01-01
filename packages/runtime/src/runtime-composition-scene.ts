@@ -124,8 +124,8 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
       rt.subsystems.resetForSceneLoad();
       rt.boundaries.resetForSceneLoad();
       // A sound ends with its owner. Those of the Game Instance, a Game Subsystem and a Scene Layer that stays play on.
-      for (const [voiceId, ownerGuid] of rt.voices.liveVoiceOwners())
-        if (!voiceOwner(rt.world, ownerGuid)) rt.emit({ type: "stopSound", voiceId });
+      const { world, objectLifetime: { collector } } = rt;
+      for (const voiceId of rt.voices.leaveScene((guid) => voiceOwner(world, guid) !== null, (guid) => collector.find(guid))) rt.emit({ type: "stopSound", voiceId });
       // The departing Scene's post-process passes went with it.
       rt.scriptHost.releaseRetiredPostProcessPreloads();
     },
