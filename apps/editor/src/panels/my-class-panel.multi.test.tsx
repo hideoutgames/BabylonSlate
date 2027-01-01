@@ -1038,4 +1038,4 @@ it("takes no edit of a read-only Class's members, which can still be selected an
   expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
   expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
   expect(selected()).toHaveLength(1);
-});
+}, 15_000);

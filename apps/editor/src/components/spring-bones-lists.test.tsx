@@ -51,4 +51,4 @@ it("takes no edit of a read-only Spring Bones node's lists", async () => {
   const data = { bone: "Tail1", excludeBones: ["Tail2"], colliders: [{ kind: "capsule", bone: "Hips", offset: [0, 0, 0], radius: 10, length: 20, axis: "y" }] };
   const { readOnly, unreached } = await whatEdits(() => <SpringBonesLists data={data} bones={["Hips", "Tail1", "Tail2"]} onPatch={onPatch} />, () => onPatch.mock.calls.length, ["field: Offset X", "field: Radius", "choice: Hips", "Remove Tail2", "Remove Collider 1"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

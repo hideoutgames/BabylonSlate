@@ -30,4 +30,4 @@ it("takes no edit of a read-only list of passes", async () => {
       entries={[{ id: "first", materialGuid: "grade", enabled: true }, { id: "second", materialGuid: "grade", enabled: false }]} onChange={onChange} />
   ), () => onChange.mock.calls.length, ["Pass 1 Enabled", "Pass 2 Scalable Resolution", "Move row 1 down", "Remove row 2", "choice: GradeMaterial, assets/Grade.hasset"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

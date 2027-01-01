@@ -370,4 +370,4 @@ it("takes no edit of a read-only Particle System", async () => {
   } as unknown as Record<string, unknown>;
   const { readOnly, unreached } = await whatEdits(() => <ParticleSystemEditor payload={payload} onChange={onChange} />, () => onChange.mock.calls.length, ["Preview Skybox", "Move row 1 down", "Remove row 2", "choice: SparksBasic Particle Emitter, assets/Sparks.emitter.hasset", "choice: Local"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

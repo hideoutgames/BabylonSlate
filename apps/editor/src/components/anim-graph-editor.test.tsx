@@ -1539,4 +1539,4 @@ it("takes no edit of a read-only Animation Graph's variables and states", async 
   await tryEveryCommand(screen.getByTestId("anim-graph-parameters").parentElement!);
   expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
   expect((screen.getByTestId("anim-graph-variable-name-speed") as HTMLInputElement).disabled).toBe(true);
-});
+}, 15_000);

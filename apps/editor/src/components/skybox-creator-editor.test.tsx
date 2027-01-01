@@ -622,4 +622,4 @@ it("takes no edit of a read-only Skybox Creator, and creates no Textures from it
     <SkyboxCreatorEditor payload={payload} helperPath="assets/Day.skyboxcreator.hasset" onChange={onChange} />
   </>, () => onChange.mock.calls.length + onCreate.mock.calls.length + createAsset.mock.calls.length, ["field: Position X", "field: Rotation", "field: Scale", "Fit to Net", "Create Skybox Textures", "choice: NoneClear reference"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

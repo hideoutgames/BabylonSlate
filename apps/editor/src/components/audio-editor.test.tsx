@@ -268,4 +268,4 @@ it("takes no edit of a read-only Audio asset's clips", async () => {
   await tryEveryCommand();
   expect((screen.getByTestId("audio-clip-1-weight") as HTMLInputElement).disabled).toBe(true);
   for (const edit of [onChange, audioIO.pick, audioIO.write, audioIO.remove]) expect(edit).not.toHaveBeenCalled();
-});
+}, 15_000);

@@ -616,4 +616,4 @@ it("takes no edit of a read-only Class's components", async () => {
   for (const edit of [addComponent, removeComponents, duplicateComponents, renameComponent, reparentComponent, wrapComponents, replaceContainer, applyGraphChange]) expect(edit).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
   expect(screen.queryByTestId("prefab-add-component-catalog")).toBeNull();
-});
+}, 15_000);

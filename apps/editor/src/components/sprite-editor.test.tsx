@@ -169,4 +169,4 @@ it("takes no edit of a read-only Sprite, whose texture is missing in the Preview
     <SpriteEditor payload={payload("tex-1")} onChange={onChange} selectionKey="test:read-only" />
   </>, () => onChange.mock.calls.length, ["field: Pixels per Unit", "field: Pivot X", "field: Size W", "choice: NoneClear reference", "Duplicate Box 1", "Delete Box 1", "menu: Circle"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

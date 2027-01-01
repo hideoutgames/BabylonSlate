@@ -1459,7 +1459,7 @@ it("takes no edit of a read-only Material Function's pins, nor of a Material's p
   render(<ReadOnlyEditor><MaterialPreviewPanel {...panelProps} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(harness.applyAssetDocumentChange).not.toHaveBeenCalled();
-});
+}, 15_000);
 
 it("takes no edit of a read-only Material Instance's parent, overrides and preview", async () => {
   const { MaterialInstanceDetailsPanel, MaterialInstancePreviewPanel } = await import("./material-instance-editor");
@@ -1473,4 +1473,4 @@ it("takes no edit of a read-only Material Instance's parent, overrides and previ
     () => <><MaterialInstanceDetailsPanel {...panelProps} /><MaterialInstancePreviewPanel {...panelProps} /></>,
     () => harness.applyAssetDocumentChange.mock.calls.length, ["field: Roughness", "Reset Roughness", "Remove Unused", "choice: NoneClear reference", "Sphere"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

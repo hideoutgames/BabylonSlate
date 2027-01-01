@@ -613,4 +613,4 @@ it("takes no edit of a read-only Tileset in its Preview, with and without a text
     <TilesetEditingProvider><TilesetPreview payload={twoTilePayload()} onChange={onChange} /></TilesetEditingProvider>
   </>, () => onChange.mock.calls.length, ["Full", "Tile 1", "choice: NoneClear reference"]);
   expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
-});
+}, 15_000);

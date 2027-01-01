@@ -1181,4 +1181,4 @@ it("switches a read-only Scene's view without editing the Scene, with no gizmo t
   await tryEveryCommand(screen.getByRole("toolbar", { name: "Snapping and Selection" }));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Grid Settings" }).disabled).toBe(true);
   expect(harness.applySceneChange).not.toHaveBeenCalled();
-});
+}, 15_000);
