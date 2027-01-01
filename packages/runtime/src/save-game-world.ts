@@ -175,6 +175,8 @@ export class SaveGameWorld {
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
   persistentId(actor: Actor): string {
+    // Add Component may have made it one that saves hold since it came; a deferred spawn is not in the World yet.
+    if (this.host.isSpawned(actor) && this.host.world.findActor(actor.guid) === actor) this.track(actor, true);
     if (!this.nameable(actor)) throw new SaveGameError("incompatible", this.unnamedMessage(actor));
     return this.identity.get(actor) ?? actor.guid;
   }
