@@ -201,6 +201,57 @@ describe("a streamed Scene's own actors at Portals", () => {
     });
   });
 
+  it("go from one streamed Scene to another, and stay part of the first", async () => {
+    await play({ main: [floor(100), floor(200), streamer("one", 100), streamer("two", 200, "hall")], room: [portal("a", 0, null), walker()], scenes: { hall: [portal("b", 0, null)] } }, async (s) => {
+      const one = await s.load(s.actor("one")), two = await s.load(s.actor("two")), self = one("walker");
+      expect(s.link(one("a"), two("b"))).toEqual({ success: true });
+      s.run(120, self, () => s.passages().length > 0);
+      expect(s.passages()).toEqual([["walker", "a", "b"]]);
+      expect(s.poseOf(self).position.x).toBeCloseTo(200 * M, 0);
+      await s.runtime.unloadSceneStream(s.actor("two"));
+      s.run(1);
+      expect(self.destroyed).toBe(false);
+      await s.runtime.unloadSceneStream(s.actor("one"));
+      s.run(1);
+      expect(self.destroyed).toBe(true);
+    });
+  });
+
+  it("leave room for the parent Scene's actors at the Portals of their Scene", async () => {
+    await play({ main: [floor(0), floor(50), portal("gate", 0, null), walker(), streamer("s", 50)], room: [portal("door", 0, null)] }, async (s) => {
+      const copy = await s.load(s.actor("s")), self = s.actor("walker");
+      s.link(s.actor("gate"), copy("door"));
+      s.link(copy("door"), s.actor("gate"));
+      s.run(120, self, () => s.passages().length > 0);
+      expect(self.transform.position.x).toBeCloseTo(50 * M, 0);
+      self.transform.rotation = { x: 0, y: 0, z: 0, w: 1 };
+      s.run(120, self, () => s.passages().length > 1);
+      expect(s.passages()).toEqual([["walker", "gate", "door"], ["walker", "door", "gate"]]);
+      expect(self.transform.position.x).toBeCloseTo(0, 0);
+      expect(self.getVariable("parentId") ?? null).toBeNull();
+    });
+  });
+
+  it("go through when a script of their Scene spawned them", async () => {
+    const gun = script("Gun", `
+      let tick = 0;
+      export function onTick(ctx) { if (++tick !== 3) return;
+        const shell = ctx.spawnActor("Shell");
+        ctx.setActorLocation(shell, { x: 0, y: ${1.5 * M}, z: -50 });
+        ctx.setPhysicsVelocity(shell, false, { x: 0, y: 0, z: 3000 }, false); }`, ["onTick"]);
+    const shell = { ...script("Shell", "", []), components: box("shell", "dynamic") } as unknown as CompiledScript;
+    await play({ main: [streamer("s", 100)], room: [portal("a", 0, "b"), portal("b", 20, "a"), createActor("gun", "gun", { classId: "Gun", transform: at([0, 0, -9 * M]) })], scripts: [gun, shell], gravity: [0, 0, 0] }, async (s) => {
+      await s.load(s.actor("s"));
+      s.run(10, undefined, () => s.travels().length > 0);
+      const shot = s.runtime.getWorld().getActors().find((actor) => actor.classId === "Shell")!;
+      expect(s.passages("took").map(([, into, out]) => [into, out])).toEqual([["a", "b"]]);
+      expect(s.poseOf(shot).position.x).toBeCloseTo(120 * M, 0);
+      await s.runtime.unloadSceneStream(s.actor("s"));
+      s.run(1);
+      expect(shot.destroyed).toBe(true);
+    });
+  });
+
   it("go through in a Scene that a streamed Scene streams", async () => {
     await play({
       main: [floor(100), floor(120), streamer("s", 90)], room: [portal("a", 10, "b"), portal("b", 30, "a"), streamer("inner", 10, "closet")], scenes: { closet: [walker()] },
@@ -281,6 +332,27 @@ describe("below a Scene Streaming actor that is turned and scaled", () => {
   });
 });
 
+describe("below a Scene Streaming actor with an uneven scale", () => {
+  // The stated limit: its place and speed are right, but its size follows the axes it is turned to.
+  it.each([[180, [2, 1, 1]], [90, [1, 1, 2]]] as const)("an actor turned by %s degrees has the world scale of its new axes", async (turn, [x, y, z]) => {
+    const pair = [portal("a", 0, "b"), { ...portal("b", 20, "a"), transform: at([20 * M, 1.5 * M, 0], { turn: [0, turn - 180, 0] }) }];
+    const crate = createActor("crate", "crate", { transform: at([0, 1.5 * M, -0.5 * M]), components: box("crate", "dynamic") });
+    await play({ main: [...pair, streamer("s", 0, "room", { scale: [2, 1, 1] })], room: [crate], gravity: [0, 0, 0] }, async (s) => {
+      const self = (await s.load(s.actor("s")))("crate"), physics = s.rt.physics.forActor(self)!;
+      s.run(2);
+      physics.setActorLinearVelocity(self.guid, { x: 0, y: 0, z: 600 });
+      s.run(60, self, () => s.travels().length > 0);
+      const { linear } = physics.actorBodyVelocity(self.guid)!;
+      expect(Math.hypot(linear.x, linear.y, linear.z)).toBeCloseTo(600, 0);
+      near(s.poseOf(self).position, [20 * M, 1.5 * M, 0], -2);
+      // In the world's axes: the actor's own, turned with it.
+      const size = s.poseOf(self).scale, across = quatRotateVector(s.poseOf(self).rotation, { x: size.x, y: 0, z: 0 });
+      expect(Math.hypot(across.x, across.z)).toBeCloseTo(x, 3);
+      expect([size.y, size.z].map((value) => Math.round(value * 1000) / 1000)).toEqual([y, z]);
+    });
+  });
+});
+
 describe("a streamed character that comes out turned over", () => {
   it("stands up in the world, facing as its Yaw Change says", async () => {
     // Out of a wall: a lies face up in the floor, b stands.
@@ -306,8 +378,8 @@ describe("a Scene Streaming actor that is moved", () => {
       export function onTick(ctx) { if (n++ === 1) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y, z: p.z - 1 }); } }`, ["onTick"]);
 
   it("takes its copy past a Portal without sending its actors through", async () => {
-    // The opening is beside the streaming actor's own way, and in that of its actor.
-    await play({ main: [portal("a", 0, "b"), portal("b", 50, "a"), streamer("s", -5)], room: [{ ...still, transform: at([5 * M, 1.5 * M, -M]) }], scripts: [nudge], gravity: [0, 0, 0] }, async (s) => {
+    // The opening is beside the streaming actor's own way, and in that of its actor. Its own Portal moves with it.
+    await play({ main: [portal("a", 0, "b"), portal("b", 50, "a"), streamer("s", -5)], room: [{ ...still, transform: at([5 * M, 1.5 * M, -M]) }, portal("own", 30, null)], scripts: [nudge], gravity: [0, 0, 0] }, async (s) => {
       const self = (await s.load(s.actor("s")))("still");
       s.run(4);
       s.actor("s").transform.position.z = 2 * M;

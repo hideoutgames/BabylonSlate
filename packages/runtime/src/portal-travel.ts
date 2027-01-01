@@ -160,9 +160,10 @@ export class PortalTravel implements RuntimeSubsystem {
         continue;
       }
       if (traveler.righting) this.right(actor, traveler, dt);
-      if (portalMoved || this.moved.has(actor)) this.follow(actor, traveler, portals, frameId);
-      // Its streamed Scene took it along: no way of its own.
-      else if (this.isUnder(actor, this.moved)) traveler.at = this.middleOf(actor);
+      const moved = this.moved.has(actor);
+      // Its streamed Scene took it along: no way of its own, also past a portal that moved.
+      if (!moved && this.isUnder(actor, this.moved)) traveler.at = this.middleOf(actor);
+      else if (moved || portalMoved) this.follow(actor, traveler, portals, frameId);
     }
     this.open(portals);
     this.settle();
