@@ -281,12 +281,63 @@ describe("SceneLayer focus navigation", () => {
     expect(f.events.at(-1)).toBe("quit-focus:onClick");
   });
 
+  it.each([["a script", false], ["the Initial Focus of a menu that opens", true]])("keeps the focus %s gives while the player walks where it is, until the direction is let go and pushed again", (_name, opens) => {
+    const stick = (x: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: [] });
+    const f = fixture();
+    const first = f.add("first", 0, 0), second = f.add("second", 3, 0);
+    f.tick();
+    f.tick([stick(1)]);
+    for (let step = 0; step < 10; step++) f.tick();
+    let here = first, beside = second;
+    if (opens) {
+      const menu = f.world.createSceneLayer({ assetGuid: "menu", zOrder: 5 });
+      here = f.add("resume", 0, 0, { focusInitial: true }, menu.guid); beside = f.add("quit", 3, 0, {}, menu.guid);
+    } else f.navigation.setFocus(first.actor);
+    for (let step = 0; step < 10; step++) { f.tick(); expect(f.navigation.getFocused()).toBe(here.component); }
+    // The stick turns without coming to rest: still the walk.
+    f.tick([{ ...stick(0), axes: [0, 1] } as RawInputEvent]); f.tick([stick(1)]);
+    expect(f.navigation.getFocused()).toBe(here.component);
+    f.tick([stick(0)]); f.tick([stick(1)]);
+    expect(f.navigation.getFocused()).toBe(beside.component);
+  });
+
+  it("moves at once with a direction pushed after something got the focus, also in the next tick", () => {
+    const f = fixture();
+    const first = f.add("first", 0, 0), second = f.add("second", 3, 0);
+    f.tick();
+    f.navigation.setFocus(first.actor);
+    f.tick([key("ArrowRight", "down")]);
+    expect(f.navigation.getFocused()).toBe(second.component);
+    f.navigation.clearFocus(); f.navigation.setFocus(first.actor);
+    // Held since before: cleared and given anew, the focus stays.
+    for (let step = 0; step < 10; step++) f.tick();
+    expect(f.navigation.getFocused()).toBe(first.component);
+  });
+
+  it("reads no more of a HUD while the player walks or jumps under it than on an idle tick", () => {
+    const f = fixture();
+    f.add("one", 0, 0); f.add("two", 3, 0); f.add("three", 6, 0);
+    f.tick(); f.tick();
+    f.canRunCalls.length = 0; f.tick();
+    const idle = f.canRunCalls.length;
+    for (const events of [[key("KeyD", "down")], [], tap("Space")]) {
+      f.canRunCalls.length = 0; f.tick(events);
+      expect(f.canRunCalls.length).toBe(idle);
+    }
+  });
+
   it("gives no focus by Tab while nothing has it, and steps through the elements in order once something does", () => {
     const f = fixture();
     const [first, second, third] = ["first", "second", "third"].map((id, index) => f.add(id, index * 3, 0));
     f.tick();
     for (const reverse of [false, true]) expect([f.navigation.advance(reverse), f.navigation.hasFocus]).toEqual([null, false]);
     expect(f.events).toEqual([]);
+    // Nor does a Tab before a menu's first tick take its Initial Focus from it.
+    const menu = f.world.createSceneLayer({ assetGuid: "menu", zOrder: 5 }), resume = f.add("resume", 0, 0, { focusInitial: true }, menu.guid);
+    expect(f.navigation.advance()).toBeNull();
+    f.tick();
+    expect(f.navigation.getFocused()).toBe(resume.component);
+    resume.actor.setVariable("visible", false);
     f.navigation.setFocus(second!.actor);
     expect(f.navigation.hasFocus).toBe(true);
     expect([f.navigation.advance(), f.navigation.advance(true), f.navigation.advance(true)]).toEqual([third!.component, second!.component, first!.component]);
