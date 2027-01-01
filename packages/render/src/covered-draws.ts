@@ -1,5 +1,6 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
+import type { Observable } from "@babylonjs/core/Misc/observable";
 import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
@@ -31,6 +32,7 @@ interface GroupQueues {
   _particleSystems: SmartArray<IParticleSystem>;
   _alphaTestSortCompareFn: ((a: SubMesh, b: SubMesh) => number) | null;
 }
+type EngineInternals = { _recordedDrawReferencesEpoch: number };
 type RendererInternals = { _renderingManager: { _renderingGroups: (RenderingGroup | undefined)[]; maintainStateBetweenFrames: boolean } };
 
 /** How an objects pass draws blended submeshes: its `TransparentDepthPrePass`. */
@@ -204,9 +206,18 @@ class CoveredDraws {
     const { scene } = this, camera = scene.activeCamera, emitter = system.emitter, list = this.renderer.renderList;
     if (camera && (camera.layerMask & system.layerMask) === 0) return;
     if (emitter && "position" in emitter && list && !list.includes(emitter)) return;
-    scene.onBeforeParticlesRenderingObservable.notifyObservers(scene);
+    this.notify(scene.onBeforeParticlesRenderingObservable);
     scene._activeParticles.addCount(system.render(), false);
-    scene.onAfterParticlesRenderingObservable.notifyObservers(scene);
+    // Its observers may have changed any Material in place: no reference to a draw before it holds for those after it.
+    (scene.getEngine() as unknown as EngineInternals)._recordedDrawReferencesEpoch += 1;
+    this.notify(scene.onAfterParticlesRenderingObservable);
+  }
+
+  /** As `RenderingGroup._notifySceneObservers`. */
+  private notify(observable: Observable<Scene>): void {
+    if (!observable.hasObservers()) return;
+    observable.notifyObservers(this.scene);
+    (this.scene.getEngine() as unknown as EngineInternals)._recordedDrawReferencesEpoch += 1;
   }
 }
 

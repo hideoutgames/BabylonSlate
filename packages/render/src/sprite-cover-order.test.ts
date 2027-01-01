@@ -165,6 +165,19 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     expect((await draws(drawn)).flat()).toEqual(["snow", "ghost", "cover", "sparks"]);
   });
 
+  it("lets no draw after a particle system behind it reuse what was read before the system drew", async () => {
+    const { scene, draws } = world(batching, [{ name: "cover", order: 1 }, { name: "ghost", alpha: 0.5 }]);
+    const drawn: string[][] = [], engine = scene.getEngine() as unknown as { _recordedDrawReferencesEpoch: number };
+    particles(scene, "snow", 10, drawn);
+    await draws(drawn);
+    const before = engine._recordedDrawReferencesEpoch, noted: number[] = [];
+    vi.mocked(scene.particleSystems[0]!.render).mockImplementation(() => { noted.push(engine._recordedDrawReferencesEpoch); return 0; });
+    await draws(drawn);
+    expect(noted.length).toBeGreaterThan(0);
+    // Babylon's own pass raises it after the systems it draws; this one it does not draw.
+    expect(engine._recordedDrawReferencesEpoch - before).toBeGreaterThanOrEqual(noted.length);
+  });
+
   it("changes nothing where no opaque Sprite covers it", async () => {
     // Beside it, under it, nearer than it, and over it on a Sorting Layer that draws later anyway.
     const { draws } = world(batching, [

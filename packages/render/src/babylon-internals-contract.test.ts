@@ -309,7 +309,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("ObjectRenderer", "_renderingManager", "object"), field("RenderingManager", "_renderingGroups", "array"),
     field("RenderingGroup", "_alphaTestSubMeshes", "object"), field("RenderingGroup", "_transparentSubMeshes", "object"),
     field("RenderingGroup", "_particleSystems", "object"), field("RenderingGroup", "_alphaTestSortCompareFn"), field("RenderingGroup", "_empty", "boolean"),
-    method("RenderingGroup", "_renderParticles", 1), field("Scene", "_activeParticles", "object"), field("Scene", "_activeMeshesFrozen", "boolean"),
+    method("RenderingGroup", "_renderParticles", 1), method("RenderingGroup", "_notifySceneObservers", 1), field("Engine", "_recordedDrawReferencesEpoch", "number"), field("Scene", "_activeParticles", "object"), field("Scene", "_activeMeshesFrozen", "boolean"),
   ],
   "create-engine.ts": [
     field("Engine", "_contextWasLost", "boolean"), field("Engine", "_frameHandler", "number"), field("Engine", "_virtualScenes", "array"),
