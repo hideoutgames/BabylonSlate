@@ -86,7 +86,8 @@ import { engineGpuProbe, existingGpuProbe } from "./gpu-probe-engine";
 import { TrailingMean } from "./trailing-mean";
 import { liveShadowAtlasEdge, shadowAtlasDrawCounts, shadowAtlasGeneration } from "./shadow-atlas";
 import { HELD_FRAME_LABELS, HELD_FRAME_OTHER, HeldFrameReasons } from "./held-frames";
-import { spawnsLights2D, type SpawnableLight } from "./spawnable-lights";
+import { onAreaLightTable, requestAreaLightTable, setAreaLightTableBase } from "./area-light-table";
+import { spawnsLights2D, spawnsLitVariants, spawnsRectLights, type SpawnableLight } from "./spawnable-lights";
 import { createStartingStateDraw, type StartingStateDraw } from "./starting-state-draw";
 import { estimateTextureMemory } from "./texture-memory-estimate";
 import { preserveDrawingBufferSetting, setPreserveDrawingBufferSetting } from "./preserve-drawing-buffer-setting";
@@ -498,6 +499,7 @@ function initializeEngine(
   // Views mounted while any Play view is live keep Play's main-thread decoding.
   const mainThreadDecoding = mainThreadDecodingViews > 0;
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,
@@ -2325,6 +2327,11 @@ function initializeEngine(
   });
   /** The light parts the owned sources' Classes may spawn: with any, Play's load draws its starting state. */
   let spawnableLights: ReadonlyMap<string, SpawnableLight> = new Map(options.spawnableLights ?? []);
+  /** Loads the tables of a rectangular light Play may spawn ahead, so the frame that shows it need not wait for them. */
+  const prepareSpawnableRectLights = () => { if (spawnsRectLights(spawnableLights.values())) requestAreaLightTable(); };
+  prepareSpawnableRectLights();
+  // A view that draws on demand draws again once they are there.
+  scene.onDisposeObservable.addOnce(onAreaLightTable(() => scheduler.invalidate("asset")));
   /**
    * How every environment application reads the Scene: Play lights Shading Mode 2D surfaces when a Class may spawn a
    * 2D Light. The hosts apply the environment again after each load, which must not undo what the load decided.
@@ -2343,7 +2350,10 @@ function initializeEngine(
     if (change.touches("assets")) installMeshAssets(union.assets!);
     if (change.touches("materialDocuments") || change.touches("materialFunctions"))
       installMaterialDocuments(union.materialDocuments!, union.materialFunctions);
-    if (change.touches("spawnableLights")) spawnableLights = union.spawnableLights ?? new Map();
+    if (change.touches("spawnableLights")) {
+      spawnableLights = union.spawnableLights ?? new Map();
+      prepareSpawnableRectLights();
+    }
     if (sweepModels) {
       const models = new Set(binding.modelSources?.keys());
       releaseUnownedGlbSources(scene, models);
@@ -2936,7 +2946,7 @@ function initializeEngine(
       endStartingDraw();
       // The systems a spawn may play draw their programs in it too, and are retired once it is done.
       particleService?.prepareSpawnableSystems();
-      const draws = releaseStagedSpawnables !== null || spawnableLights.size > 0 || sceneHasPortals(scene) ||
+      const draws = releaseStagedSpawnables !== null || spawnsLitVariants(spawnableLights.values()) || sceneHasPortals(scene) ||
         scene.lights.some((light) => light.name.startsWith(AUTHORED_LIGHT_PREFIX)) ||
         (particleService?.holdsPlayingComponents() ?? false);
       // High and Full Quality captures prepare their views in the starting state, so their variants share its Effects; manual
@@ -5540,12 +5550,13 @@ export function createAppEngine(
   canvas: HTMLCanvasElement,
   options: Pick<
     CreateEngineOptions,
-    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath"
+    "ktx2BasePath" | "dracoBasePath" | "meshoptBasePath" | "areaLightsBasePath"
   > = {},
   /** The project's Large World Rendering (`RenderProjectSettings.largeWorldRendering`): fixed for the Engine's life. */
   largeWorldRendering = false,
 ): Engine {
   configureKtx2Transcoder(KhronosTextureContainer2, options.ktx2BasePath);
+  setAreaLightTableBase(options.areaLightsBasePath);
   configureGltfMeshDecoders(DracoDecoder, MeshoptCompression, {
     dracoBasePath: options.dracoBasePath,
     meshoptBasePath: options.meshoptBasePath,

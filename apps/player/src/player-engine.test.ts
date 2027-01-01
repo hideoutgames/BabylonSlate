@@ -97,6 +97,7 @@ describe("packed player Engine lifetime", () => {
       ktx2BasePath: "https://game.example/subdir/ktx2/",
       dracoBasePath: "https://game.example/subdir/draco/",
       meshoptBasePath: "https://game.example/subdir/meshopt/",
+      areaLightsBasePath: "https://game.example/subdir/area-lights/",
     });
     const boot = start.mock.calls[0]![0] as PlayerBootOptions;
     expect(boot.sharedEngine).toBe(owner.engine);

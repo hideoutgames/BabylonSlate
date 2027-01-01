@@ -24,7 +24,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { SphericalHarmonics, type SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { areaEmissionTexture } from "./area-emission-array";
-import { areaLightLtcTexture } from "./area-light-resources";
+import { areaLightLtcTexture, awaitsAreaLightTable } from "./area-light-resources";
 import { CEL_UNIFORMS, bindCelSettings, celFunctions } from "./cel-shader";
 import { onContextRestored } from "./context-restore";
 import { HAPTIC_CLUSTERS_GLSL, HAPTIC_LIGHTS_GLSL, bindHapticClusters, bindHapticLights } from "./haptic-lights";
@@ -453,6 +453,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
 
   override isReady(mesh: AbstractMesh): boolean {
     const scene = mesh.getScene();
+    if (awaitsAreaLightTable(scene)) return false;
     // CEL reads neither the split-sum table nor the cube; a Material without environment light ignores the cube.
     if (celMode(scene)) return true;
     const brdf = GetEnvironmentBRDFTexture(scene);

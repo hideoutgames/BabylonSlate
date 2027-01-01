@@ -45,7 +45,7 @@ function copyRequired(name: string, dest: string): void {
 function copyRuntimePublic(): Plugin {
   const dest = path.join(rootDir, "public");
   const copy = () => {
-    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "legal"]) {
+    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "area-lights", "legal"]) {
       copyRequired(name, dest);
     }
     copyEngineDefaultSkyboxFaces(repoRoot, dest);
