@@ -1,0 +1,165 @@
+/**
+ * Test-build-only reader of what Material nodes say of the particle they draw: one particle of a Basic emitter flies, its
+ * running system changes from Material to Material, and each value is read back from the particle's middle. What it should
+ * be is told by the particle's own record before and after a step of the simulation.
+ */
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import type { Particle } from "@babylonjs/core/Particles/particle";
+import { Scene } from "@babylonjs/core/scene";
+import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan } from "@haptic/assets";
+import { applyBasicEmitterPlan, bindParticleMaterial, compileMaterialPlan, createBabylonParticleSystem } from "@haptic/render";
+import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, newCustomGlslProperties } from "@haptic/shader-graph";
+import { readParticles, type ParticleBufferInternals } from "./particle-launch-proof";
+import "@haptic/render/babylon-registrations";
+
+const SIZE = 64;
+
+export interface ParticleValuesCase {
+  gpu: boolean;
+  space: "world" | "local";
+  /** Where the emitter stands, with Large World Rendering on. */
+  far?: readonly [number, number, number];
+  billboard?: "all" | "y" | "stretched";
+  /** Emitter settings beside those of the one particle. */
+  payload?: Record<string, unknown>;
+}
+/** A node, its pin, and the two ends of what it may give. */
+const READS = [
+  ["input.particlePosition", "position", -200, 200], ["input.particleDirection", "direction", -1, 1], ["input.particleSpeed", "speed", 0, 400],
+  ["input.particleRelativeTime", "time", 0, 1], ["input.particleSize", "size", 0, 200],
+] as const;
+export type ParticleValues = { position: number[]; direction: number[]; speed: number[]; time: number[]; size: number[] };
+type Record_ = { position: Vector3; age: number; life: number; size: [number, number] };
+
+function materialFor(scene: Scene, type: string, pin: string, low: number, high: number, origin: readonly number[]) {
+  const doc = createDefaultMaterialDocument("Value", "particle");
+  const add = (id: string, nodeType: string, pins: Record<string, number[]> = {}) => doc.nodes.push({
+    id, type: nodeType, position: { x: 0, y: 0 }, properties: Object.fromEntries(Object.entries(pins).map(([key, value]) => [nodeType.startsWith("const.") ? key : materialPinDefaultPropertyKey(key), value])),
+  });
+  const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
+    doc.edges.push({ id: `${sourceNodeId}-${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  if (type) {
+    doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
+    add("read", type);
+    add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
+    if (pin === "position") {
+      add("origin", "const.vec3", { value: [...origin] });
+      add("from", "math.subtract");
+      wire("read", pin, "from", "a");
+      wire("origin", "out", "from", "b");
+      wire("from", "out", "shown", "value");
+    } else if (pin === "speed") {
+      // Custom GLSL has the compiler link the Material with a particle of its own first.
+      doc.nodes.push({ id: "code", type: "custom.glsl", position: { x: 0, y: 0 }, properties: newCustomGlslProperties() });
+      wire("read", pin, "code", "a");
+      wire("code", "out", "shown", "value");
+    } else wire("read", pin, "shown", "value");
+    // A Vector3 is an opaque color; a Float would be the opacity too.
+    if (pin === "size") {
+      add("three", "vector.append", { b: [0] });
+      wire("shown", "out", "three", "a");
+    } else if (pin === "speed" || pin === "time") {
+      add("white", "const.vec3", { value: [1, 1, 1] });
+      add("three", "math.multiply");
+      wire("white", "out", "three", "a");
+      wire("shown", "out", "three", "b");
+    }
+    wire(pin === "position" || pin === "direction" ? "shown" : "three", "out", "output", "color");
+  }
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain" });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  return compiled;
+}
+
+/** What each node gives (`drawn`) and what the particle's record says (`told`), places from the emitter. */
+export async function runParticleValuesProof({ gpu, space, far, billboard = "all", payload = {} }: ParticleValuesCase): Promise<{ drawn: ParticleValues; told: ParticleValues; glError: number }> {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, useLargeWorldRendering: !!far, useHighPrecisionMatrix: true });
+  engine.setSize(SIZE, SIZE);
+  const scene = new Scene(engine);
+  try {
+    scene.clearColor.set(0, 0, 0, 1);
+    scene.getAnimationRatio = () => 5;
+    const origin = Vector3.FromArray(far ?? [0, 0, 0]);
+    const camera = new FreeCamera("camera", origin.add(new Vector3(0, 0, -1000)), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -200;
+    camera.orthoRight = camera.orthoTop = 200;
+    const emitter = MeshBuilder.CreateBox("emitter", { size: 0.01 }, scene);
+    emitter.position.copyFrom(origin);
+    emitter.rotation.z = -Math.PI / 3;
+    emitter.scaling.setAll(2);
+    const initialize = { lifetime: { mode: "constant", value: 4 }, speed: { mode: "constant", value: 60 }, size: { mode: "constant", value: 20 },
+      scale: { enabled: true, x: { mode: "constant", value: 3 }, y: { mode: "constant", value: 4 } } };
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+      emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: 1 } }, shape: { kind: "point" }, render: { blendMode: "standard", billboard }, initialize, ...payload,
+    }), { backend: gpu ? "transformFeedback" : "cpu", space });
+    const system = createBabylonParticleSystem("values", scene, plan.capacity, gpu);
+    system.emitter = emitter;
+    applyBasicEmitterPlan(system, plan, "create");
+    system.emitRate = 0;
+    system.manualEmitCount = 1;
+    const world = emitter.computeWorldMatrix(true);
+    const record = (): Record_ => {
+      if (!gpu) {
+        const { position, age, lifeTime, size, scale } = (system as unknown as { particles: Particle[] }).particles[0]!;
+        return { position: position.clone(), age, life: lifeTime, size: [size * scale.x, size * scale.y] };
+      }
+      const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
+      for (let at = 0; at < data.length; at += stride) {
+        const life = data[at + 7]!, position = Vector3.FromArray(data, at);
+        if (life > 0) return { position: space === "local" ? Vector3.TransformCoordinates(position, world) : position, age: data[at + 3]!, life, size: [data[at + 4]! * data[at + 5]!, data[at + 4]! * data[at + 6]!] };
+      }
+      throw new Error("The emitter has no particle.");
+    };
+    const frames = async (wanted: number) => {
+      const deadline = performance.now() + 30_000;
+      for (let drawn = 0; drawn < wanted;) {
+        const ready = system.isReady();
+        scene.render();
+        if (ready) drawn += 1;
+        if (performance.now() > deadline) throw new Error("The particle never drew.");
+        if (drawn < wanted) await new Promise<void>((resolve) => setTimeout(resolve, 4));
+      }
+    };
+    const plain = materialFor(scene, "", "", 0, 1, []);
+    await plain.ready;
+    await bindParticleMaterial(system, plain.material);
+    system.start(0);
+    await frames(6);
+    const drawn = {} as ParticleValues, told = {} as ParticleValues;
+    for (const [type, pin, low, high] of READS) {
+      const compiled = materialFor(scene, type, pin, low, high, origin.asArray());
+      const problems = await compiled.ready;
+      if (problems.length) throw new Error(JSON.stringify(problems));
+      await bindParticleMaterial(system, compiled.material);
+      await frames(1);
+      const before = record();
+      await frames(1);
+      // What it moved by, and what gravity then added for the next step.
+      const after = record(), seconds = after.age - before.age;
+      const velocity = after.position.subtract(before.position).scaleInPlace(1 / seconds).addInPlace(Vector3.FromArray(plan.gravity).scale(seconds));
+      // The camera looks along Z at 400 by 400 about the emitter.
+      const gl = engine._gl as WebGL2RenderingContext, bytes = new Uint8Array(4), pixel = (place: number) => Math.floor((place + 200) / 400 * SIZE);
+      gl.readPixels(pixel(after.position.x - origin.x), pixel(after.position.y - origin.y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      // A Particle Output writes display color, encoded by a power of 2.2.
+      drawn[pin] = Array.from(bytes.subarray(0, pin === "size" ? 2 : 3), (byte) => low + (byte / 255) ** 2.2 * (high - low));
+      const speed = velocity.length();
+      told[pin] = { position: after.position.subtract(origin).asArray(), direction: velocity.scale(1 / Math.max(speed, 1e-6)).asArray(), speed: [speed, speed, speed],
+        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[] }[pin];
+    }
+    return { drawn, told, glError: engine._gl.getError() };
+  } finally {
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}

@@ -26,6 +26,11 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Object Position](object-position.md) | Returns the position of the mesh's origin in world space, in world units (centimetres). |
 | [Object Scale](object-scale.md) | Returns the scale of the mesh in the world along its own X, Y and Z axes. |
 | [Particle Color](particle-color.md) | Returns the color and alpha the emitter gives to the particle being drawn. |
+| [Particle Direction](particle-direction.md) | Returns the direction the particle being drawn is moving in, in world space, scaled to a length of 1. |
+| [Particle Position](particle-position.md) | Returns where the middle of the particle being drawn is in world space, in world units (centimetres). |
+| [Particle Relative Time](particle-relative-time.md) | Returns how much of its life the particle being drawn has behind it, from 0 at its birth to 1 at its death. |
+| [Particle Size](particle-size.md) | Returns the width and height of the particle being drawn, in world units (centimetres). |
+| [Particle Speed](particle-speed.md) | Returns how fast the particle being drawn is moving, in world units (centimetres) per second. |
 | [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
 | [Reflection Vector](reflection-vector.md) | Returns the direction the camera sees mirrored in the surface. |
 | [Scene Color](scene-color.md) | Returns the color of the rendered scene at a position on the screen. |

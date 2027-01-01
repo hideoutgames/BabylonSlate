@@ -87,6 +87,8 @@ import {
   hasInPlaceShadowCutout, hasStaticShadowCutout, registerCacheableShadowMaterial, registerInPlaceShadowCutout, registerStaticShadowCutout,
 } from "./shadow-material-policy";
 import { prepareNodeMaterialParticleBindings } from "./node-material-particles";
+import { provideParticleValues } from "./particle-material-values";
+import { readsParticleValues } from "./particle-read-blocks";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import { SharedOutlineIdentityBlock, SharedOutlineOutputBlock } from "./shared-outline-output-block";
 import { TextMaterialBlock } from "./text-material-block";
@@ -505,7 +507,7 @@ export function compileMaterialPlan(
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
     logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers };
-  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
+  if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;
     plumbing.worldOrigin = origin.output;
@@ -1217,6 +1219,7 @@ export function compileMaterialPlan(
           material.createEffectForPostProcess(pass);
         } else {
           shaderParticles = new ParticleSystem(`${options.name}_compileProbe`, 1, scene);
+          provideParticleValues(shaderParticles, readsParticleValues(material));
           material.createEffectForParticles(shaderParticles);
         }
         } catch (error) {

@@ -6,6 +6,7 @@ import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
 import { createBumpOffset, createSpaceTransform, type SpaceSources } from "./space-transform-blocks";
+import { PARTICLE_VALUES, ParticleValueBlock, type ParticleValueNode } from "./particle-read-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -1047,6 +1048,15 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     source.outputs.color!.connectTo(linear.input);
     return colorOutputs(context.name, linear.output, [...source.blocks, linear]);
   },
+  ...Object.fromEntries(Object.entries(PARTICLE_VALUES).map(([type, { pin }]): [string, BlockAdapter] => [type, ({ name, plumbing }) => {
+    const block = new ParticleValueBlock(name, type as ParticleValueNode, plumbing.particlePreview);
+    if (type !== "input.particlePosition" || plumbing.particlePreview) return single(block, {}, { [pin]: block.output });
+    // The vertex program tells it from the eye's origin.
+    const absolute = new AddBlock(`${name}_absolute`);
+    block.output.connectTo(absolute.left);
+    plumbing.worldOrigin!.connectTo(absolute.right);
+    return { blocks: [block, absolute], inputs: {}, outputs: { [pin]: absolute.output } };
+  }])),
   "input.time": ({ name }) => {
     const block = new GameTimeInputBlock(name);
     return single(block, {}, { time: block.output });

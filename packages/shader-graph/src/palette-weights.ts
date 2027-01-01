@@ -25,6 +25,11 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   // Domain inputs: what a User Interface or Particle Material is opened for.
   "input.ui": 8,
   "input.particleColor": 8,
+  "input.particleRelativeTime": 6,
+  "input.particleSpeed": 4,
+  "input.particlePosition": 4,
+  "input.particleSize": 4,
+  "input.particleDirection": 3,
   "math.clamp": 7,
   "math.saturate": 7,
   "math.pow": 7,

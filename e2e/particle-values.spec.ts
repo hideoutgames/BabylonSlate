@@ -1,0 +1,42 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { ParticleValuesCase, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
+import { SOFTWARE_GL_ARGS } from "./software-gl";
+
+test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
+
+const launched = [Math.sin(Math.PI / 3), 0.5, 0];
+/** Slower over its life, and dragged: what the particle then really moves by is what Speed has to say. */
+const slowed = { overLife: { velocity: { enabled: true, multiplier: { mode: "curve", keys: [{ t: 0, value: 1.5 }, { t: 1, value: 0.25 }] } }, drag: { enabled: true, amount: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 0.5 }] } } } };
+const CASES: [label: string, options: Omit<ParticleValuesCase, "gpu">][] = [
+  ["World Space", { space: "world" }],
+  ["Local Space, slower over its life", { space: "local", payload: slowed }],
+  ["World Space, slower over its life, a kilometre out", { space: "world", far: [100_000, 0, 100_000], payload: slowed }],
+  ["Local Space, a kilometre out, stretched", { space: "local", far: [100_000, 0, 100_000], billboard: "stretched" }],
+  ["World Space, standing up, pulled aside", { space: "world", billboard: "y", payload: { forces: { gravity: { enabled: true, acceleration: [40, 0, 0], local: false } } } }],
+];
+async function read(page: Page, options: ParticleValuesCase) {
+  return page.evaluate((wanted) => (window as unknown as { __particleValuesProof: typeof runParticleValuesProof }).__particleValuesProof(wanted), options);
+}
+
+for (const gpu of [true, false]) {
+  test(`a Material reads a particle's position, direction, speed, relative time and size on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto("/?test=1&particleValuesProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __particleValuesProof?: unknown }).__particleValuesProof === "function");
+    for (const [label, options] of CASES) {
+      const { drawn, told, glError } = await read(page, { gpu, ...options });
+      expect(glError, label).toBe(0);
+      // One step of 256, encoded for the display, is under a hundredth of a value's range.
+      for (const [value, range] of [["position", 400], ["direction", 2], ["speed", 400], ["time", 1], ["size", 200]] as const) {
+        told[value].forEach((expected, channel) => expect(Math.abs(drawn[value][channel]! - expected), `${label}: ${value} ${JSON.stringify(drawn[value])} for ${JSON.stringify(told[value])}`).toBeLessThan(range * 0.01));
+      }
+      // The records themselves: it left along the emitter's own up, and what was asked of it holds.
+      if (!options.payload) {
+        launched.forEach((expected, axis) => expect(told.direction[axis]!).toBeCloseTo(expected, 2));
+        expect(told.speed[0]!).toBeCloseTo(120, 0);
+      }
+      expect(told.size[1]! / told.size[0]!).toBeCloseTo(4 / 3, 3);
+      expect(told.time[0]!).toBeGreaterThan(0.1);
+    }
+  });
+}

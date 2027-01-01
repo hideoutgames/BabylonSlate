@@ -27,11 +27,13 @@ const UNREAL_NAMES: Record<string, string> = {
   Blend_LinearBurn: "color.blendLinearBurn", Blend_LinearDodge: "math.add", "Blend Linear Dodge": "math.add", Blend_LinearLight: "color.blendLinearLight",
   Blend_PinLight: "color.blendPinLight", Blend_Lighten: "math.max", Blend_Darken: "math.min", Blend_Multiply: "math.multiply",
   SceneColor: "input.sceneColor", ParticleColor: "input.particleColor",
+  ParticlePositionWS: "input.particlePosition", ParticleDirection: "input.particleDirection", ParticleSpeed: "input.particleSpeed",
+  ParticleRelativeTime: "input.particleRelativeTime", ParticleSize: "input.particleSize",
 };
-const DOMAIN_OF: Record<string, MaterialDomain> = { "input.sceneColor": "postProcess", "input.particleColor": "particle" };
+const domainOf = (id: string): MaterialDomain => id === "input.sceneColor" ? "postProcess" : id.startsWith("input.particle") ? "particle" : "surface";
 
 it("finds each Material node by the name Unreal Engine gives it", () => {
   const found = Object.fromEntries(Object.entries(UNREAL_NAMES).map(([name, id]) =>
-    [name, searchPaletteNodes(materialPaletteNodes(DOMAIN_OF[id] ?? "surface") as PaletteNode[], name)[0]?.id ?? "nothing"]));
+    [name, searchPaletteNodes(materialPaletteNodes(domainOf(id)) as PaletteNode[], name)[0]?.id ?? "nothing"]));
   expect(found).toEqual(UNREAL_NAMES);
 });

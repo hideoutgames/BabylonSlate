@@ -562,6 +562,16 @@ const INVENTORY: Record<string, Row[]> = {
     field("NodeParticleConnectionPoint", "_storedFunction"), referenced("ThinParticleSystem", "_tempScaledUpdateSpeed"),
     referenced("ThinParticleSystem", "_updateQueueStart"),
   ],
+  "particle-material-values.ts": [
+    // A second vertex buffer beside a CPU system's own, and the names of what its vertex program reads.
+    field("ThinParticleSystem", "_vertexBuffers", "object"), field("ThinParticleSystem", "_particles", "array"), field("ThinParticleSystem", "_capacity", "number"),
+    field("ThinParticleSystem", "_useInstancing", "boolean"), referenced("ThinParticleSystem", "_emitterWorldMatrix"), referenced("ThinParticleSystem", "_vertexArrayObject"),
+    method("ThinParticleSystem", "_createVertexBuffers", 0), method("ThinParticleSystem", "_appendParticleVertex", 4),
+    accessor("ThinParticleSystem", "vertexShaderName"), accessor("GPUParticleSystem", "vertexShaderName"),
+    method("ThinParticleSystem", "fillUniformsAttributesAndSamplerNames", 3), method("GPUParticleSystem", "fillUniformsAttributesAndSamplerNames", 3),
+    referenced("GPUParticleSystem", "_platform"), method("WebGL2ParticleSystem", "createVertexBuffers", 2), referenced("GPUParticleSystem", "_attributesStrideSize"),
+    field("GPUParticleSystem", "_renderVertexBuffers", "array"), ...referencedAll("GPUParticleSystem", "_velocityGradientsTexture", "_dragGradientsTexture"),
+  ],
   "particle-mesh-shape.ts": [
     ...referencedAll("ThinParticleSystem", "_positionCreation", "_directionCreation", "_colorCreation"), referenced("Particle", "_properties"),
   ],
