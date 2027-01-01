@@ -94,6 +94,22 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(game.visual("list").expanded).toBe(false);
   });
 
+  it.each([["Scene Only", "SceneOnly"], ["a script that focuses another control", "FocusSlider"], ["a script that hides the field", "Hide"]])("gives the page's focus back to the game when %s ends an edit", async (_name, event) => {
+    const game = await conversation(SCRIPT, [], [], atOnce);
+    const canvas = document.querySelector("canvas");
+    game.tap(60); game.deliver();
+    expect(document.activeElement).toBe(game.editor());
+    game.run(event); game.tick(); game.deliver(); game.tick();
+    expect([game.editor(), document.activeElement === canvas]).toEqual([null, true]);
+    // Not from another part of the page, which has it meanwhile.
+    game.run("Both"); game.run("Show"); game.tick(); game.deliver();
+    game.tap(60); game.deliver();
+    const search = document.body.appendChild(document.createElement("input"));
+    search.focus();
+    game.run(event); game.tick(); game.deliver(); game.tick();
+    expect([game.editor(), document.activeElement === search]).toEqual([null, true]);
+  });
+
   it("goes on in a field whose submit begins the next edit", async () => {
     const game = await conversation(`${SCRIPT}\nexport function again(ctx) { count(ctx); call(ctx, "field", "beginTextEditing"); }`,
       [{ name: "again", event: "onUITextSubmitted", componentId: "field" }], [], atOnce);
