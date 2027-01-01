@@ -43,7 +43,7 @@ import {
   exportRootSettings,
   leftOutReferenceProblems,
   missingBuiltInAssetError,
-  unsavedSettingProblems,
+  leftOutSettingProblems,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -129,9 +129,17 @@ export async function exportProjectGameArtifact(
       : (exportDocument?.settings.startupSceneGuid ?? null);
   // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
   const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
-  const unsavedSettings = unsavedSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
-    assetsFromIndexed(available.filter((asset) => unsavedPaths.has(asset.path))));
-  if (unsavedSettings.length > 0) return { ok: false as const, error: unsavedSettings.join("\n") };
+  // The left-out plugins' folders are read only when something names what the export does not hold.
+  const leftOutRoots = new Set(plugins.flatMap((plugin) => pluginEnabledGuids.has(plugin.pluginGuid) ? [] : [`plugin:${plugin.pluginGuid}`]));
+  let everyPluginAssets: IndexedAsset[] | undefined;
+  const listEveryPlugin = async () => leftOutRoots.size === 0 ? available
+    : everyPluginAssets ??= await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid)));
+  const unsaved = available.filter((asset) => unsavedPaths.has(asset.path));
+  const startupOutside = startupSceneGuid && !available.some((asset) => asset.header.guid === startupSceneGuid)
+    ? (await listEveryPlugin()).filter((asset) => asset.header.guid === startupSceneGuid && leftOutRoots.has(asset.rootId)) : [];
+  const settingProblems = leftOutSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
+    assetsFromIndexed([...unsaved, ...startupOutside]), { unsavedPaths, plugins });
+  if (settingProblems.length > 0) return { ok: false as const, error: settingProblems.join("\n") };
   const renderSettings = resolveRenderSettings(
     exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
     packagedScalability(exportDocument?.settings.exportScalability, options.scalability),
@@ -228,12 +236,9 @@ export async function exportProjectGameArtifact(
   // What the game names but would not ship is found before anything heavy is loaded.
   const missingBuiltIn = missingBuiltInAssetError(reachability.unresolvedRefs, rootSettings.defaultFontGuid);
   if (missingBuiltIn) return { ok: false as const, error: missingBuiltIn };
-  const leftOutRoots = new Set(plugins.flatMap((plugin) => pluginEnabledGuids.has(plugin.pluginGuid) ? [] : [`plugin:${plugin.pluginGuid}`]));
-  // The left-out plugins' folders are read only when something names what the export does not hold.
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
-  const everyPlugin = namesOutside && leftOutRoots.size > 0
-    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : available;
+  const everyPlugin = namesOutside ? await listEveryPlugin() : available;
   const references = leftOutReferenceProblems({
     reachability,
     assets: indexedAssets,

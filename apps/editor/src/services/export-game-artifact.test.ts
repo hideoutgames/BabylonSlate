@@ -570,6 +570,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("lever", "Class", "Lever", "Lever.class.hasset", "Actor"),
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
+    toolsAsset("workshop", "Scene", "Workshop", "Workshop.scene.hasset"),
   ];
   /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
   async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
@@ -608,6 +609,9 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
   it.each<[string, Partial<IndexedAsset["header"]>, (settings: ProjectSettings) => void, string]>([
     ["the Game Instance", {}, (settings) => { settings.gameInstanceClass = "ToolsGame"; },
       'Project Settings > Game Instance names Class "Tools Game" (plugins/tools/assets/ToolsGame.class.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["the Startup Scene", {}, (settings) => { settings.startupSceneGuid = "workshop"; },
+      'Project Settings > Startup Scene names Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["a Startup Scene that is gone", {}, (settings) => { settings.startupSceneGuid = "deleted"; }, MISSING_STARTUP_SCENE_MESSAGE],
     ["the Audio Mixer", {}, (settings) => { settings.audio.audioMixerGuid = "mixer"; },
       'Project Settings > Audio Mixer names Audio Mixer "Main Mix" (plugins/tools/assets/Main_Mix.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
     ["an Audio Mixer that is gone", {}, (settings) => { settings.audio.audioMixerGuid = "deleted"; },
