@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { GAME_WORKER_STOP_TIMEOUT_MS } from "@haptic/bridge";
 import { createEmptyProject } from "@haptic/core";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
-import { PREVIEW_DIAGNOSTICS_MESSAGE, PREVIEW_READY_MESSAGE, PREVIEW_STOPPED_MESSAGE } from "@haptic/exporter";
+import { PREVIEW_DIAGNOSTICS_MESSAGE, PREVIEW_READY_MESSAGE, PREVIEW_RESTARTING_MESSAGE, PREVIEW_STOPPED_MESSAGE } from "@haptic/exporter";
 import { GameSessionOwner, type GameSessionTicket } from "../services/game-session-owner";
 import type { PlaySessionResult } from "../services/play-session";
 import { usePreviewBuild, type PreviewBuildHost } from "./use-preview-build";
@@ -54,6 +54,13 @@ it("keeps a stopping Preview Build's frame a second longer than the player gives
   // The player may still be handing over the last save of an Event On End that took all of its time.
   expect(result.current.previewOpen).toBe(true);
   act(() => { vi.advanceTimersByTime(1); });
+  expect(result.current.previewOpen).toBe(false);
+});
+
+it("closes at once a Preview Build stopped while its game restarts, when no page listens", async () => {
+  const { result, fromPlayer } = await runningPreview();
+  fromPlayer(PREVIEW_RESTARTING_MESSAGE);
+  await act(async () => { result.current.closePreview(); });
   expect(result.current.previewOpen).toBe(false);
 });
 

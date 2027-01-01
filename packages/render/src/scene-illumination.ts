@@ -832,7 +832,7 @@ export function* syncAuthoredIlluminationSteps(
         options.onDiagnostic?.(`Rectangular Area Light ${actor.id}: ${String(error)}`);
       }
     }
-    syncAuthoredOccluders(scene, state, sceneData, actor, () => actorWorld(actor), options.assets, liveOccluders2D);
+    if (actor.visible) syncAuthoredOccluders(scene, state, sceneData, actor, () => actorWorld(actor), options.assets, liveOccluders2D);
     if (actor.visible && actor.components.some((component) => component.classId === LIGHT_2D_CLASS_ID)) {
       // An actor whose attachment is missing has no world pose: its 2D lights report it rather than stop the sync.
       try {

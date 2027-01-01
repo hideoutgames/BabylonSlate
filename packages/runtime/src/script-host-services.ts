@@ -491,7 +491,7 @@ export interface ScriptHostServices {
   /** The Timeline's loaded scene clips, main Scene first; `only` picks one document's clip. */
   timelineClips?(timeline: TimelineObject, only?: { documentGuid: string; clipId: string }): TimelineClipObject[];
   /** A new instance of a clip asset on its Timeline (`Create <Name> Timeline Clip`). */
-  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>): TimelineClipObject | null;
+  createTimelineClip?(timeline: TimelineObject, assetGuid: string, inputs: Record<string, unknown>, creator: EngineObject | null): TimelineClipObject | null;
   /** A Timeline Proxy node on a clip asset instance (Bind Actor or Component to Timeline Proxy, Unbind, Unbind All). */
   timelineProxy?(instance: TimelineClipInstance, action: string, proxyId: string, args: Record<string, unknown>): void;
   /** Get Timeline Proxy: the objects bound to the proxy, in bind order. */

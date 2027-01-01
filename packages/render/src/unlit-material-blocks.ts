@@ -318,6 +318,8 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   textured = false;
   /** Build-time: the bound texture is an MSDF atlas (`UnlitMaterialKey.msdf`). */
   msdf = false;
+  /** Build-time: the bound texture holds its colour times its alpha (`UnlitMaterialKey.premultiplied`). */
+  premultiplied = false;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
   private fallback: BaseTexture | null = null;
@@ -405,6 +407,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareLocalVar(sample, Types.Vector4)} = ${this.textured
       ? `texture2D(${U.sampler}, ${uv})`
       : `${vec4}(1.0)`};\n`;
+    if (this.premultiplied) state.compilationString += `${sample}.rgb /= max(${sample}.a, 1.0 / 255.0);\n`;
     const rgb = this.rgb.associatedVariableName, a = this.a.associatedVariableName;
     if (this.msdf) {
       // Text2D's MSDF glyph (`msdfCoverage`): the fill in the colour, over the outline in the outline colour.

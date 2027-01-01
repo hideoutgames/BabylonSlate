@@ -359,6 +359,12 @@ export function applyText2DAppearCommand(binding: SnapshotSceneBinding, command:
   if (prepared !== live) updateVisualTextAppear(prepared, command.componentId, progress);
 }
 
+/** An actor's built-in letter effects hold with the game or go on; every text of the slot asks as it animates. */
+export function applyText2DEffectsPausedCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setText2DEffectsPaused" }>): void {
+  if (command.paused) binding.heldText2DEffects.add(command.slotId);
+  else binding.heldText2DEffects.delete(command.slotId);
+}
+
 /** Scripted letter poses follow the reveal sample onto the live and prepared visuals, and into a later rebuild. */
 export function applyText2DLetterPosesCommand(binding: SnapshotSceneBinding, command: Extract<CommandMessage, { type: "setText2DLetterPoses" }>): void {
   const part = binding.meshParts.get(command.slotId)?.find((entry) => entry.componentId === command.componentId && entry.meshKind === "2drichtext");

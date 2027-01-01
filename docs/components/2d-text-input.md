@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place, shows its **Disabled Material** where it has one, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the field in pixels. Default 400 by 60. |
 | Text | The current text. Line breaks become spaces. |
 | Placeholder | Shown while Text is empty and the field is not being edited. |
@@ -26,6 +26,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the field. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off, or **Is Enabled** of a [2D Button](2d-button.md) that holds it: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. |
 | Indicator Material, Indicator Texture | Replace the caret and the selection highlight. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |
 
@@ -45,6 +46,7 @@ The Input Type picks the on-screen keyboard on touch devices and the characters 
 
 - The type only filters characters. It does not check that an email or a web address is complete.
 - **Text** in a graph is always the real text, for a Password too.
+- The number keyboards of an iPhone have no minus key. For numbers below 0 use a [2D Numeric Input](2d-numeric-input.md) with a Min below 0, which opens the whole keyboard.
 - A Number is still text. For a value with a range and steps, use [2D Numeric Input](2d-numeric-input.md).
 
 ## Notes
@@ -52,6 +54,7 @@ The Input Type picks the on-screen keyboard on touch devices and the characters 
 - Scene Layers only.
 - Tapping the field starts editing. On touch devices the on-screen keyboard opens, and input methods that compose text work as usual. Tap in the text to move the caret, or drag across it to select. Tapping outside the field confirms the edit, and so does leaving the game for another app or window.
 - <kbd>Enter</kbd> confirms. <kbd>Escape</kbd> puts back the text from before the edit.
+- With focus, <kbd>Enter</kbd>, <kbd>Space</kbd> or a gamepad's bottom face button starts editing with the text selected. On a gamepad the next press confirms it.
 - Text that is wider than the field shrinks to fit.
 - Change the text from a graph with **Set Text**. The field shows it at once, also while the player is typing, and typing goes on from the new text. <kbd>Escape</kbd> then puts that text back, unless the graph set it in answer to the typing.
 - **Begin Editing** starts editing from a script, without a tap: the field takes focus and the caret sits at the end of the text, so a typing game can take letters as soon as a round starts. **Success** is false when the field cannot take focus (it is disabled or hidden, its **Focus Enabled** is off, or **Project Settings > Focus Navigation** is off), while a layer above holds anything that can take focus, in **Scene Only** ([Set Input Mode](../scripting/class/set-input-mode.md)), when the field is **Read Only**, and always in the content of a [Layer Component](layer-component.md). A tap can still edit a field that cannot take focus.

@@ -64,6 +64,7 @@ function createPlayContent(assets: readonly Asset[], readAssetChunk: (path: stri
     plugins: [],
     // The project root's folder tree as the registry builds it: the Asset Registry checks read its folders and roots.
     registry: { generation: 0, isDeletedAfterWrites: async () => false, list: () => indexed, getRoot: () => undefined, getByPath: (path: string) => indexed.find((entry) => entry.path === path),
+      getByGuid: (guid: string) => indexed.find((entry) => entry.header.guid === guid),
       listRoots: () => [{ id: "project" }], folderTree: () => ({ name: "assets", path: "assets", children: [], assets: [] }) },
     loadDocument: vi.fn(async (_kind: string, path: string) => fromDisk(files.get(path))),
     documentContentFromStored: (_kind: string, stored: { payload: unknown }) => fromDisk(stored.payload),
@@ -751,6 +752,19 @@ describe("createPlayContentService", () => {
     const id = await open({ kind: "tileset", path: "Ledges.hasset", label: "Ledges" });
     documents.updateAssetDocument(id, ledges([0, TERRAIN_E, TERRAIN_E | TERRAIN_W, TERRAIN_W]));
     expect(await row()).toEqual([2, 3, 4]);
+  });
+
+  it("sizes viewport Tilesets from their Texture as it is now, not as it was when the Tileset was last open", async () => {
+    const { playContent } = createPlayContent([
+      { guid: "sheet", type: "Texture", name: "Sheet", path: "Sheet.hasset", content: {}, header: { width: 32, height: 32 } },
+      { guid: "ground", type: "Tileset", name: "Ground", path: "Ground.hasset", content: { textureGuid: "sheet", atlasWidth: 32, atlasHeight: 16 } },
+      { guid: "level", type: "Tilemap", name: "Level", path: "Level.hasset", content: { tilesets: [{ guid: "ground", firstGid: 1, tileCount: 2 }] } },
+    ]);
+    const scene = { ...createDefaultScene(), actors: [createActor("map", "Map", {
+      components: [{ id: "tilemap", classId: "TilemapComponent", properties: { assetGuid: "level" } }],
+    })] };
+    const { tilesets } = await playContent.collectEditorTilemapContent(scene);
+    expect(tilesets.get("ground")).toMatchObject({ atlasWidth: 32, atlasHeight: 32 });
   });
 });
 

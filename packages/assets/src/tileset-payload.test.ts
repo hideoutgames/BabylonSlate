@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Collision2D } from "./collision-2d";
 import {
+  applyTexturePixelSizeToTileset,
   atlasCellAt,
   createDefaultTilesetPayload,
   ensureTilesetTiles,
@@ -16,6 +17,21 @@ import {
 const FULL: Collision2D = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
 
 describe("tileset payload", () => {
+  it("keeps tile numbers for rows added below, and at twice the resolution once the tile size, margin and spacing are doubled", () => {
+    // Two rows of four 16 px tiles, a 1 px margin and 2 px between them.
+    const sheet = normalizeTilesetPayload({ textureGuid: "sheet", atlasWidth: 72, atlasHeight: 36, tileWidth: 16, tileHeight: 16, margin: 1, spacing: 2 });
+    const at = (width: number, height: number) => applyTexturePixelSizeToTileset(sheet, () => ({ width, height }));
+    const corner = (tileset: typeof sheet, id: number) => { const rect = tilesetTileRect(tileset, id); return rect && [rect.x, rect.y]; };
+    expect([1, 4, 5, 9].map((id) => corner(sheet, id))).toEqual([[1, 1], [55, 1], [1, 19], null]);
+    expect([1, 4, 5, 9].map((id) => corner(at(72, 54), id))).toEqual([[1, 1], [55, 1], [1, 19], [1, 37]]);
+    const double = at(144, 72);
+    expect(corner(double, 5)).not.toEqual([2, 38]);
+    const cut = { ...double, tileWidth: 32, tileHeight: 32, margin: 2, spacing: 4 };
+    expect([1, 4, 5, 9].map((id) => corner(cut, id))).toEqual([[2, 2], [110, 2], [2, 38], null]);
+    // A Texture of unknown size leaves the Tileset as it is.
+    expect(applyTexturePixelSizeToTileset(sheet, () => null)).toBe(sheet);
+  });
+
   it("loops atlas frames at the authored duration with a legacy 100ms default", () => {
     const atlas = normalizeTilesetPayload({
       atlasWidth: 48, atlasHeight: 16,

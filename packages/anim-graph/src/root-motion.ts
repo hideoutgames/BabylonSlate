@@ -94,8 +94,10 @@ export function animRootMotionDelta(track: AnimClipRootMotionTrack, sweep: AnimC
   const last = track.x.length - 1;
   if (last < 0) return { x: 0, z: 0, yaw: 0 };
   const invStep = 1 / Math.max(1e-6, track.stepMs);
-  placeAt(track, sweep.from, sweep.loop, last, invStep, sweepFrom);
-  placeAt(track, sweep.to, sweep.loop, last, invStep, sweepTo);
+  // Played backwards past the first pass: the same way back, counted from a pass early enough.
+  const earlier = sweep.loop && sweep.to < 0 ? Math.ceil(-sweep.to) : 0;
+  placeAt(track, sweep.from + earlier, sweep.loop, last, invStep, sweepFrom);
+  placeAt(track, sweep.to + earlier, sweep.loop, last, invStep, sweepTo);
   // Travel since the sweep's start, in the actor's axes at its start.
   const delta = { x: 0, z: 0, yaw: sweepTo.yaw - sweepFrom.yaw };
   addTurned(delta, sweepTo.x - sweepFrom.x, sweepTo.z - sweepFrom.z, -sweepFrom.yaw);

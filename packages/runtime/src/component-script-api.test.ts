@@ -1100,13 +1100,13 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
     runtime.stop();
   });
 
-  it("Possess on a CameraComponent emits possessCamera for the owner", async () => {
+  it("looks through the Camera component whose Possess ran, and starts through the one with Attempt Possess View Target", async () => {
     const commands: CommandMessage[] = [];
     const settings = createDefaultSceneSettings();
-    settings.defaultCameraActorId = "rig";
     const runtime = createInProcessRuntime({
       seed: 1,
       preferSoftwarePhysics: true,
+      dt: 1 / 60,
       playScene: {
         name: "Cam",
         viewportMode: "3d",
@@ -1121,6 +1121,8 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
                 classId: "CameraComponent",
                 properties: { projectionMode: "perspective" },
               },
+              { id: "cam-2", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } },
+              { id: "cam-3", classId: "CameraComponent", properties: {} },
             ],
           }),
         ],
@@ -1130,18 +1132,18 @@ export function Told(ctx) { ctx.log("log", "saw", "told"); }`, {
     await runtime.loadScripts([
       script(
         [
-          "export function onBeginPlay(ctx) {",
-          '  const c = ctx.getComponentById(ctx.self, "cam-1");',
-          '  ctx.callComponentFunction(c, "possessCamera", {});',
+          "export function onTick(ctx) {",
+          '  ctx.callComponentFunction(ctx.getComponentById(ctx.self, "cam-3"), "possessCamera", {});',
           "}",
         ].join("\n"),
+        { entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }] },
       ),
     ]);
+    runtime.start();
     runtime.realizePlayWorld();
-    expect(
-      commands.some((command) => command.type === "possessCamera"),
-    ).toBe(true);
+    runtime.tick();
     runtime.stop();
+    expect(commands.flatMap((command) => command.type === "possessCamera" ? [command.componentId] : [])).toEqual(["cam-2", "cam-3"]);
   });
 
   it("Add Impulse on a RigidBodyComponent moves the actor", async () => {

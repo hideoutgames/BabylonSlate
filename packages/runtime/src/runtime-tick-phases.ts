@@ -122,16 +122,14 @@ export function syncMouseLock(rt: RuntimeComposition, ask = false): void {
 function tickWorld(rt: RuntimeComposition, simDt: number, realDt: number): void {
   rt.loopGuard.reset();
   const gamePaused = rt.world.gamePaused;
-  // While the game is paused only what ticks on pause advances: its tweens, text reveals and painters.
+  // While the game is paused only what ticks on pause advances: its tweens, Timeline Clips, text reveals and painters.
   const pausedOwner = gamePaused ? (owner: EngineObject | null | undefined) => ticksWhilePaused(rt.world, owner) : undefined;
   const canTickActor = (actor: Actor) => rt.admission.canTickActor(actor) && (!gamePaused || rt.world.ticksWhilePaused(actor));
   // Before anything can run a script, so what a Tween, Timeline or Rich Text event draws shows this frame.
   rt.painters.beginFrame(rt.world, canTickActor);
   rt.tweens.advance(simDt, pausedOwner);
   // Timeline Clips after tweens, before actors tick and physics syncs, so both see the animated values.
-  if (!gamePaused) rt.timelines.advance(simDt, timelineOwners(rt), (owner) => rt.admission.canRun(owner));
-  // Paused clips hold, but the copies of Scene Layers destroyed meanwhile still go.
-  else rt.timelines.pruneEnded();
+  rt.timelines.advance(simDt, timelineOwners(rt), (owner) => rt.admission.canRun(owner), pausedOwner);
   rt.textAppear.advance(rt.world, simDt, canTickActor);
   try {
     // Before any script ticks: Event Tick reads this tick's stick, as its Input Axis values do.
@@ -165,9 +163,9 @@ function tickSceneSystems(rt: RuntimeComposition, simDt: number): void {
   rt.timers.advance(simDt, pausedOwner);
   // Shakes hold while the game is paused, keeping the view where the pause found it.
   rt.cameraShakes.advance(simDt, gamePaused);
-  // Animation, tile animation, behaviour trees and the crowd hold while the game is paused.
+  if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) rt.animGraphs.tick(simDt, gamePaused ? (actor) => rt.world.ticksWhilePaused(actor) : undefined);
+  // Tile animation, behaviour trees and the crowd hold while the game is paused.
   if (gamePaused) return;
-  if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) rt.animGraphs.tick(simDt);
   if (rt.admission.canTickScene() || rt.admission.hasReadyLayers()) {
     rt.tilemapAnimationTimeMs += simDt * 1000;
     // The tick's snapshot carries the frame id after this tick's increment.
@@ -229,6 +227,11 @@ export function flushTextAppear(rt: RuntimeComposition): void {
   }, (component, poses) => {
     const slotId = component.owner ? rt.actorSlot(component.owner) : undefined;
     if (slotId !== undefined) rt.emit({ type: "setText2DLetterPoses", slotId, componentId: component.guid, poses });
+  });
+  rt.textAppear.syncHeldEffects(rt.world, rt.world.gamePaused, (actor) => !rt.world.ticksWhilePaused(actor), (actor, paused) => {
+    const slotId = rt.actorSlot(actor);
+    if (slotId !== undefined) rt.emit({ type: "setText2DEffectsPaused", slotId, paused });
+    return slotId !== undefined;
   });
 }
 

@@ -843,8 +843,8 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Play Sound](play-sound.md) | Plays an Audio asset, positioned at the actor running the graph when the sound is spatial. |
 | [Play Sound at Location](play-sound-at-location.md) | Plays an Audio asset at a fixed point in the world. |
 | [Resume Sound](resume-sound.md) | Plays on a sound that Pause Sound holds, from where it stopped. |
-| [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel until another Scene loads. |
-| [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer until another Scene loads. |
+| [Set Channel Volume](set-channel-volume.md) | Sets the volume of an Audio Channel until the game ends. |
+| [Set Global Volume](set-global-volume.md) | Sets the master volume of the selected Audio Mixer until the game ends. |
 | [Set Sound Pitch](set-sound-pitch.md) | Changes the pitch of a playing sound. |
 | [Set Sound Volume](set-sound-volume.md) | Changes the volume of a playing sound. |
 | [Stop Sound](stop-sound.md) | Stops a playing sound at once. |
@@ -1082,10 +1082,11 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Play Timeline Clip](play-timeline-clip.md) | Plays a Timeline Clip forwards from where it is. |
 | [Play Timeline Clip From Start](play-timeline-clip-from-start.md) | Plays a Timeline Clip forwards from its start. |
 | [Reverse Timeline Clip](reverse-timeline-clip.md) | Plays a Timeline Clip backwards from where it is. |
+| [Reverse Timeline Clip From End](reverse-timeline-clip-from-end.md) | Plays a Timeline Clip backwards from its end. |
 | [Set Timeline Clip Loop Mode](set-timeline-clip-loop-mode.md) | Sets whether a Timeline Clip stops at its end, starts over or turns around. |
 | [Set Timeline Clip Play Rate](set-timeline-clip-play-rate.md) | Sets how fast a Timeline Clip plays. |
 | [Set Timeline Clip Position](set-timeline-clip-position.md) | Moves a Timeline Clip to a time and applies its values there. |
-| [Stop Timeline Clip](stop-timeline-clip.md) | Stops a Timeline Clip and returns it to its start, or to its end while it plays in reverse. |
+| [Stop Timeline Clip](stop-timeline-clip.md) | Stops a Timeline Clip and returns it to its start, or to its end while it plays backwards. |
 | [Unbind All Timeline Proxies](unbind-all-timeline-proxies.md) | Clears every proxy of a Timeline Clip asset instance, so none of its tracks apply. |
 | [Unbind Timeline Proxy](unbind-timeline-proxy.md) | Clears every object bound to one proxy of a Timeline Clip asset instance, so its tracks stop applying. |
 

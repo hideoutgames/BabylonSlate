@@ -346,7 +346,7 @@ export interface EngineHandle {
   whenWorldShown: (sceneLoadId: number) => Promise<void>;
   /** Unlock AudioV2 after a user gesture and drain the pre-unlock queue. */
   unlockAudio: () => Promise<void>;
-  /** Another Scene became active: the Audio Mixer's volumes apply again. The game stops the sounds that end with the last one. */
+  /** Another Scene became active: the last one's reverb goes. The game stops the sounds that end with it. */
   startAudioScene: () => void;
   /** Replace the active scene's baked audio field; null restores dry acoustics. */
   setAudioReverbField: (bytes: Uint8Array | null) => void;
@@ -481,7 +481,7 @@ export interface CreateEngineOptions {
   tilesetPayloads?: ReadonlyMap<string, TilesetPayload>;
   pixelsPerUnit?: number;
   sortingLayers?: readonly string[];
-  /** Overlay 2DButton pick floor in CSS pixels (Engine Settings `touchMinTargetPx`). */
+  /** The least size of a button or form control for a finger, in CSS pixels (Engine Settings `touchMinTargetPx`). A mouse or pen hits what is drawn. */
   touchMinTargetPx?: number;
   /** Project `twoD.pixelPerfect` — snap the Play camera, not the editor camera. */
   pixelPerfect?: boolean;

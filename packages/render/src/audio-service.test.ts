@@ -345,8 +345,8 @@ describe("AudioService", () => {
     service.handleCommand({ type: "playSound", assetGuid: "music", volume: 1, frameId: 1, voiceId: "music" });
     service.handleCommand({ type: "playSound", assetGuid: "slow", volume: 1, frameId: 1, voiceId: "slow" });
     if (unlocked) await vi.waitFor(() => expect(backend.plays.map(({ voiceId }) => voiceId)).toEqual(["music"]));
-    // Still on its way as the Scene changes, a volume of the last Scene does not reach the next.
-    service.handleCommand({ type: "setGlobalVolume", volume: 0 });
+    // Also one still on its way as the Scene changes.
+    service.handleCommand({ type: "setGlobalVolume", volume: 0.5 });
     service.startScene();
     load();
     await service.unlockAsync();
@@ -354,8 +354,8 @@ describe("AudioService", () => {
     expect(backend.plays.map(({ voiceId }) => voiceId)).toEqual(["music", "slow"]);
     expect(backend.stopped).toEqual([]);
     expect(service.stats().voices).toBe(2);
-    // The Audio Mixer's volumes apply again.
-    expect(backend.gains.get("music") ?? backend.plays[0]!.gain).toBeCloseTo(0.5);
+    // The volumes the last Scene set last until the game ends.
+    expect(backend.gains.get("music") ?? backend.plays[0]!.gain).toBeCloseTo(0.05);
     service.dispose();
   });
 

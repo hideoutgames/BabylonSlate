@@ -202,7 +202,7 @@ const JUMP_LOGS = [
   "held", "true", "0", "0",
   "held", "true", "0.25", "0",
   "held", "true", "0.5", "0",
-  "released", "false", "0", "0.5",
+  "released", "false", "0", "0.75",
 ];
 
 describe("Engine.Input.bindAction and bindAxis", () => {
@@ -220,11 +220,11 @@ describe("Engine.Input.bindAction and bindAxis", () => {
       "started", "1", "0", "0",
       "held", "1", "0", "0",
       "held", "1", "0.25", "0",
-      "released", "0", "0", "0.25",
-      "started", "-1", "0", "0.25",
-      "held", "-1", "0", "0.25",
-      "held", "-1", "0.25", "0.25",
-      "released", "0", "0", "0.25",
+      "released", "0", "0", "0.5",
+      "started", "-1", "0", "0.5",
+      "held", "-1", "0", "0.5",
+      "held", "-1", "0.25", "0.5",
+      "released", "0", "0", "0.5",
     ];
     const graph = await play([graphInputClass("GraphSteer", "input.axisEvent", { Name: "Steer", Asset: "steer" }, "1d")], "GraphSteer", sequence);
     const code = await play(await codeBundles([{ name: "CodeSteer", source: codeInputSource("CodeSteer", "bindAxis", STEER) }]), "CodeSteer", sequence);
@@ -239,12 +239,28 @@ describe("Engine.Input.bindAction and bindAxis", () => {
       "held", "{x: 0, y: 1}", "0", "0",
       // W+D is clamped to length 1.
       "held", "{x: 0.707107, y: 0.707107}", "0.25", "0",
-      "released", "{x: 0, y: 0}", "0", "0.25",
+      "released", "{x: 0, y: 0}", "0", "0.5",
     ];
     const graph = await play([graphInputClass("GraphMove", "input.axisEvent", { Name: "Move", Asset: "move" }, "2d")], "GraphMove", sequence);
     const code = await play(await codeBundles([{ name: "CodeMove", source: codeInputSource("CodeMove", "bindAxis", MOVE) }]), "CodeMove", sequence);
     expect(graph).toEqual(expected);
     expect(code).toEqual(expected);
+  });
+
+  it("give Started the value that started it and Released the value at rest, also when both come in one tick", async () => {
+    // A tap between two ticks; then a press, and in a later tick a release and a press the other way.
+    const play2 = async (name: string, type: "input.actionEvent" | "input.axisEvent", input: { Name: string; Asset: string }, bind: "bindAction" | "bindAxis", reference: string, valueType: "1d" | "2d" | undefined, press: string, other: string) => {
+      const sequence = [[key(press, "down"), key(press, "up")], [], [key(press, "down")], [key(press, "up"), key(other, "down")]];
+      const phases = (logs: string[]) => logs.flatMap((_, i) => i % 4 === 0 ? [`${logs[i]} ${logs[i + 1]}`] : []);
+      const graph = phases(await play([graphInputClass(`Graph${name}`, type, input, valueType)], `Graph${name}`, sequence));
+      const code = phases(await play(await codeBundles([{ name: `Code${name}`, source: codeInputSource(`Code${name}`, bind, reference) }]), `Code${name}`, sequence));
+      expect(code).toEqual(graph);
+      return graph;
+    };
+    const tapped = (on: string, off: string, then: string) => [`started ${on}`, `released ${off}`, `started ${on}`, `held ${on}`, `released ${off}`, `started ${then}`, `held ${then}`];
+    expect(await play2("TapJump", "input.actionEvent", { Name: "Jump", Asset: "jump" }, "bindAction", JUMP, undefined, "Space", "Space")).toEqual(tapped("true", "false", "true"));
+    expect(await play2("TapSteer", "input.axisEvent", { Name: "Steer", Asset: "steer" }, "bindAxis", STEER, "1d", "KeyD", "KeyA")).toEqual(tapped("1", "0", "-1"));
+    expect(await play2("TapMove", "input.axisEvent", { Name: "Move", Asset: "move" }, "bindAxis", MOVE, "2d", "KeyW", "KeyD")).toEqual(tapped("{x: 0, y: 1}", "{x: 0, y: 0}", "{x: 1, y: 0}"));
   });
 
   it("receive nothing while the actor does not tick or the game is paused, as graph input events, unless it ticks on pause", async () => {
@@ -481,7 +497,7 @@ describe("reading input in Code", () => {
       expect(run.logs()).toEqual([
         "{\"value\":true,\"started\":true,\"held\":true,\"released\":false,\"heldSeconds\":0,\"lastHeldSeconds\":0} {\"x\":0,\"y\":1} true Space,KeyW",
         "{\"value\":true,\"started\":false,\"held\":true,\"released\":false,\"heldSeconds\":0.25,\"lastHeldSeconds\":0} {\"x\":0,\"y\":1} true ",
-        "{\"value\":false,\"started\":false,\"held\":false,\"released\":true,\"heldSeconds\":0,\"lastHeldSeconds\":0.25} {\"x\":0,\"y\":1} false ",
+        "{\"value\":false,\"started\":false,\"held\":false,\"released\":true,\"heldSeconds\":0,\"lastHeldSeconds\":0.5} {\"x\":0,\"y\":1} false ",
       ]);
     } finally {
       run.runtime.stop();
@@ -584,10 +600,10 @@ describe("the input rules in Code", () => {
     const expected = [
       "started", "true", "0", "0",
       "held", "true", "0", "0",
-      "released", "false", "0", "0",
-      "started", "true", "0", "0",
-      "held", "true", "0", "0",
-      "released", "false", "0", "0",
+      "released", "false", "0", "0.25",
+      "started", "true", "0", "0.25",
+      "held", "true", "0", "0.25",
+      "released", "false", "0", "0.25",
     ];
     expect(graph).toEqual(expected);
     expect(code).toEqual(expected);
@@ -632,7 +648,7 @@ describe("the Classes in Code page's Input section", () => {
       .replaceAll("assets/Jump.inputaction.hasset#4b1e…", JUMP).replaceAll("assets/Move.inputaxis.hasset#77aa…", MOVE);
     const bundles = await codeBundles([{ name: "Runner", source: `export default class Runner extends Actor {\n${example}\n}\n` }]);
     const logs = await play(bundles, "Runner", [[key("Space", "down"), key("KeyD", "down")], [], [key("Space", "up")]]);
-    expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.25", "move 1 0"]);
+    expect(logs).toEqual(["jump", "move 1 0", "boost", "move 1 0", "boost", "landed after 0.5", "move 1 0"]);
   });
 });
 
@@ -755,7 +771,7 @@ describe("the Feature Test's Code input", () => {
       run.step(key("Space", "up"), key("KeyD", "up"), key("ShiftLeft", "up"));
       expect(x()).toBe(75);
       expect(run.logs()).toEqual(["FT_CodeInput pulse 1"]);
-      expect(host.components[0]!.getVariable("$Last Pulse Seconds")).toBe(0);
+      expect(host.components[0]!.getVariable("$Last Pulse Seconds")).toBe(0.25);
       expect(run.errors()).toEqual([]);
     } finally {
       run.runtime.stop();

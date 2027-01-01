@@ -18,6 +18,7 @@ import {
   PREVIEW_STOP_MESSAGE,
   PREVIEW_STOPPED_MESSAGE,
   PREVIEW_READY_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   createPreviewSaveStorageHost,
   createPreviewAssetServer,
 } from "@haptic/exporter";
@@ -214,6 +215,11 @@ export function usePreviewBuild({
       previewSaveHostRef.current?.receive(event);
       if (event.data?.type === PREVIEW_STOPPED_MESSAGE) {
         previewCloseRef.current?.();
+        return;
+      }
+      if (event.data?.type === PREVIEW_RESTARTING_MESSAGE) {
+        // No page listens until the new one has loaded, so a Stop waits for no answer.
+        previewRunningRef.current = false;
         return;
       }
       if (event.data?.type === PREVIEW_READY_MESSAGE) {

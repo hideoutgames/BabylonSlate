@@ -11,37 +11,43 @@ import {
 
 export type PlayUnsavedChoice = "save" | "skip";
 
+export type UnsavedQuestionPurpose = "play" | "preview" | "packaging";
+
+const QUESTIONS: Record<UnsavedQuestionPurpose, { description: string; save: string }> = {
+  play: { description: "Save your changes before playing? Play Without Saving runs your current edits without saving them first.", save: "Save & Play" },
+  preview: { description: "Preview Build uses the saved project. Save your changes before building?", save: "Save & Preview" },
+  packaging: { description: "Packaging uses the saved project. Save your changes before packaging?", save: "Save & Package" },
+};
+
 export type PlayUnsavedDialogProps = {
   open: boolean;
   dirtyNames: readonly string[];
   /**
-   * Preview Build packs the saved project, so it offers no Play without
-   * Saving: unsaved edits would silently be missing from the build.
+   * What saving is for. Preview Build and Packaging make the game from the saved project, so they offer no Play
+   * Without Saving: unsaved edits would silently be missing from it.
    */
-  previewBuild: boolean;
+  purpose: UnsavedQuestionPurpose;
   onChoose: (choice: PlayUnsavedChoice) => void;
   onCancel: () => void;
 };
 
-/** Play never writes unsaved edits to disk without asking first. */
+/** Play, Preview Build and Packaging never write unsaved edits to disk without asking first. */
 export function PlayUnsavedDialog({
   open,
   dirtyNames,
-  previewBuild,
+  purpose,
   onChoose,
   onCancel,
 }: PlayUnsavedDialogProps) {
   const names = dirtyNames.join(", ");
-  const verb = previewBuild ? "Preview" : "Play";
+  const question = QUESTIONS[purpose];
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
       <AlertDialogContent data-testid="play-unsaved-dialog">
         <AlertDialogHeader>
           <AlertDialogTitle>Unsaved Changes</AlertDialogTitle>
           <AlertDialogDescription>
-            {previewBuild
-              ? "Preview Build uses the saved project. Save your changes before building?"
-              : "Save your changes before playing? Play Without Saving runs your current edits without saving them first."}
+            {question.description}
           </AlertDialogDescription>
           {names ? (
             <p className="max-h-32 overflow-y-auto text-xs break-words text-muted-foreground" data-testid="play-unsaved-names">
@@ -51,7 +57,7 @@ export function PlayUnsavedDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="play-unsaved-cancel">Cancel</AlertDialogCancel>
-          {previewBuild ? null : (
+          {purpose !== "play" ? null : (
             <AlertDialogAction
               variant="outline"
               data-testid="play-unsaved-skip"
@@ -61,7 +67,7 @@ export function PlayUnsavedDialog({
             </AlertDialogAction>
           )}
           <AlertDialogAction data-testid="play-unsaved-save" onClick={() => onChoose("save")}>
-            Save &amp; {verb}
+            {question.save}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

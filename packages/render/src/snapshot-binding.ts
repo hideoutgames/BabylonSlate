@@ -58,6 +58,8 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   skyboxProps: Map<number, SkyboxProperties>;
   text3dProps: Map<number, Text3DProperties>;
   text2dProps: Map<number, Text2DProperties>;
+  /** Slots whose 2D Rich Texts' built-in letter effects hold (`setText2DEffectsPaused`); a retired slot leaves. */
+  heldText2DEffects: Set<number>;
   overlayPanelProps: Map<number, OverlayPanelMeshOptions>;
   overlayStyles: Map<number, Map<string, OverlayVisualStyle>>;
   /** Each slot's Sprite components' Tint and flips by component id (`assignMesh` `spriteLook`, `setSpriteLook`). */
@@ -127,6 +129,8 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   /** Move external render users to a prepared successor before retiring its predecessor. */
   slotVisualReady?: (slotId: number, successor: Mesh) => void;
   possessedCameraSlotId: number | null;
+  /** The possessed slot's Camera component the view looks through; absent looks through its first. */
+  possessedCameraComponentId?: string;
   /** Play: the main Scene's Layer Camera, in view while no camera slot is possessed. */
   layerCamera?: Camera | null;
   /** Material asset guid per slot (whole actor), keyed by slotId. */
@@ -283,6 +287,7 @@ export function createSnapshotSceneBinding(): SnapshotSceneBinding {
     skyboxProps: new Map(),
     text3dProps: new Map(),
     text2dProps: new Map(),
+    heldText2DEffects: new Set(),
     overlayPanelProps: new Map(),
     overlayStyles: new Map(),
     spriteLooks: new Map(),
