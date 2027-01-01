@@ -26,6 +26,7 @@ import { journalFollows } from "./render-change-journal";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
 import { unlitMaterial } from "./unlit-material";
+import { createUIControl2DMesh, uiControl2DMesh } from "./ui-controls2d-mesh";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 
 const engines: NullEngine[] = [];
@@ -182,4 +183,13 @@ it("binds a draw batch's textures and measures a clip a pass without allocating"
   const measuring = allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
   expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); }) - measuring).toBeLessThan(4);
   expect(clips.of(scene, clip, 100, 100)).toBe(measured);
+});
+
+it("gives a control another value, as a game may in every tick, without making its parts' names, options and keys again", () => {
+  const classId = "2DProgressBarComponent", sources = Array.from({ length: 50 }, (_, at) => ({ classId, properties: { value: at / 50 } }));
+  const mesh = createUIControl2DMesh(sceneOf(), "meter", sources[0]!), fill = mesh.getChildMeshes().find(({ name }) => name === "meter:fill")!;
+  let at = 0;
+  expect(allocatedBytesPerCall(() => { uiControl2DMesh(mesh)!.update(sources[at++ % 50]!); }, 500)).toBeLessThan(4_000);
+  uiControl2DMesh(mesh)!.update(sources[25]!);
+  expect(fill.scaling.x).toBeCloseTo(200);
 });
