@@ -62,6 +62,16 @@ export class LatentCallAborted extends Error {
   }
 }
 
+/**
+ * Whether a function whose wait ended with `error` ends what called it too: a later call replaced the wait, Stop or an
+ * unloaded Scene ended it, or the Code it waited for failed. A caller that went on could start the same wait again at once,
+ * and two runs would replace each other without end. After the end of the function's own object, or an error, it goes on.
+ */
+export function endsCaller(error: unknown): boolean {
+  if (error instanceof RuntimeContinuationCancelled) return error.reason !== "ownerDestroyed" && error.reason !== "chainFailed";
+  return error instanceof LatentCallAborted && error.replacedBy !== undefined;
+}
+
 interface SimulationWaitsHost {
   stopped(): boolean;
   paused(): boolean;

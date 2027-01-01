@@ -57,22 +57,20 @@ describe("Sequence", () => {
     });
 
     it.each([
-      ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B"], ["0 7", "3 B"]],
-      ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B", "seq:2 second"], ["0 7", "3 B"]],
-      ["in the same step in a loop, whose later passes then do not run", ["fn-in loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 call first", "seq:1 P tween2 B"], ["0 P 7", "3 B"]],
-      ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P tween2 B"], ["0 O P 7", "3 B"]],
+      ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 gone d3 B"], ["0 7", "3 B"]],
+      ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 gone d3 B", "seq:2 second"], ["0 7", "3 B"]],
+      ["in the same step in a loop, whose later passes then do not run", ["fn-in loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 call first", "seq:1 P gone d3 B"], ["0 P 7", "3 B"]],
+      ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P gone d3 B"], ["0 O P 7", "3 B"]],
     ])("answers a function's caller when the wait before its Output node is ended %s", async (_when, lines, expected) => {
-      const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
-      const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), FADE = fnMember("fade", "Fade");
-      // A Tween ends an earlier one of the same variable at once, in the same call.
-      const tween = (id: string): [KitNode, KitNode] => [node(id, "tween.float", { "default:b": 1, "default:duration": 0.25 }), getVar(`${id}-level`, LEVEL, "Main")];
-      const [first, firstGet] = tween("tween"), [second, secondGet] = tween("tween2");
-      const fadeGraph = fnGraph(FADE), fade = flowGraph(["fade-in tween fade-out"], [fadeGraph.input, fadeGraph.output, first, firstGet], [link(firstGet, "Level", first, "Target")]);
+      const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), MOVE = fnMember("move", "Move");
+      // A Tween of a component ends at once, in the same call, when that component is removed.
+      const mesh = (id: string) => node(id, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true }), at = (from: string, to: string) => wire(from, "out", to, "target");
+      const moveGraph = fnGraph(MOVE), move = flowGraph(["move-in tween move-out"], [moveGraph.input, moveGraph.output, node("tween", "tween.componentPosition", { "default:duration": 9 }), mesh("moved")], [at("moved", "tween")]);
       const fn = fnGraph(ANSWER), result = (id: string, value: number): KitNode => ({ ...fn.output, id, data: { ...fn.output.data, "default:pin-value": value } });
-      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", FADE, "Main"), second, secondGet], [link(secondGet, "Level", second, "Target")]);
+      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", MOVE, "Main"), node("gone", "component.remove"), mesh("found")], [at("found", "gone")]);
       const call = callFn("ask", ANSWER, "Main"), told = node("told", "debug.log", { category: "Kit" });
       const made = flowGraph(["begin ask told"], [beginPlay(), call, told], [link(call, "Value", told, "message")]);
-      const run = await ticks([main(made, [LEVEL, ANSWER, FADE], { [ANSWER.id]: body, [FADE.id]: fade })], 6, compile);
+      const run = await ticks([main(made, [ANSWER, MOVE], { [ANSWER.id]: body, [MOVE.id]: move })], 6, compile, undefined, { actors: [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })] });
       expect(run.problems).toEqual([]);
       expect(run.lines).toEqual(expected);
       expect(run.held).toBe(0);
@@ -136,6 +134,12 @@ describe("Sequence", () => {
           expect(run.problems).toEqual([]);
           expect(run.lines).toEqual(["0 A B", "1 A B", "4 X TWO", "5 OTHER"]);
         }
+      });
+
+      it("an endless loop started twice waits for in a function: the first loop ends", async () => {
+        const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), made = flowGraph(["begin call1 d1 call2", "pulse while", "while:loopBody A work1"], [beginPlay(), pulse(), ...calls("call1", "call2"), node("while", "flow.whileLoop", { "default:condition": true }), callFn("work1", WORK, "Main")]);
+        const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in again"], [fn.input, again()]) }), other], 8, compile, undefined, both);
+        expect([run.lines, run.problems]).toEqual([["0 A", "1 A", "4 A", "5 OTHER", "7 A"], []]);
       });
 
       it("a loop beside it replaces: the loop that waited ends, and the two do not replace each other in turn", async () => {

@@ -65,5 +65,30 @@ describe("a tween that does not complete", () => {
       const run = await ticks([doc, other], 4, compile, (tick, runtime) => { if (tick === 2) runtime.getWorld().destroyActor("Other"); }, { actors: [createActor("main", "Main", { classId: "Main" }), createActor("Other", "Other", { classId: "Other" })] });
       expect(run.lines.join(" ")).toMatch(/^0 L \d L AFTER$/);
     });
+
+    describe("in a function that another run calls too", () => {
+      const TALKS = { guid: "i-fades", name: "Fades", methods: [{ id: "m-out", name: "Out", pins: [] }, { id: "m-in", name: "In", pins: [] }] };
+      const LISTED = { id: "fades", kind: "interface", name: "Fades", assetGuid: TALKS.guid } as GraphClassMember;
+      const OUT = fnMember("out", "Out", [], { implementsInterface: { assetGuid: TALKS.guid, methodId: "m-out" } } as never), IN = fnMember("in", "In", [], { implementsInterface: { assetGuid: TALKS.guid, methodId: "m-in" } } as never);
+      const byInterface = (id: string, method: GraphClassMember) => node(id, "interface.call", { interfaceGuid: TALKS.guid, methodId: `m-${method.id}`, method: method.name, implicitSelf: true, pins: [] });
+      /** Main with Out and In, which each fade Level over three ticks, and what Blink does with calls of them. */
+      const blinking = (lines: readonly string[], by: string, nodes: KitNode[] = []): ClassDoc => {
+        const made = flowGraph(["begin first d1 second", ...lines], [beginPlay(), customEvent("blink", "Blink"), callEvent("first", "blink", "Blink", "Main"), callEvent("second", "blink", "Blink", "Main"), node("while", "flow.whileLoop", { "default:condition": true }),
+          ...(by === "Call" ? [callFn("fadeOut", OUT, "Main"), callFn("fadeIn", IN, "Main")] : [byInterface("fadeOut", OUT), byInterface("fadeIn", IN)]), ...nodes]);
+        const body = (member: GraphClassMember, say: string, to: number) => { const fn = fnGraph(member), fade = tween(`${member.id}-tween`, 3, to, 1 - to); return flowGraph([`in ${say} ${member.id}-tween out`], [{ ...fn.input, id: "in" }, { ...fn.output, id: "out" }, ...fade.nodes], fade.edges); };
+        return { name: "Main", parent: "Actor", graph: { ...made, members: [LEVEL, LISTED, OUT, IN], functionGraphs: { out: body(OUT, "O", 0), in: body(IN, "I", 1) } } };
+      };
+
+      it.each(["Call", "Call Interface"])("ends the whole run that waited, by %s: two endless loops do not replace each other in turn", async (by) => {
+        const run = await ticks([blinking(["blink while", "while:loopBody fadeOut fadeIn"], by)], 11, { ...compile, scriptInterfaces: [TALKS] });
+        // The second call at tick 1 takes over; from then on there is one loop.
+        expect([run.lines, run.problems, run.afterStop]).toEqual([["0 O", "1 O", "4 I", "7 O", "10 I"], [], []]);
+      });
+
+      it.each(["Call", "Call Interface"])("ends only the output that waited, by %s, when a later output of the same Sequence replaces it", async (by) => {
+        const run = await ticks([blinking(["blink loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 fadeOut X", "seq:1 fadeIn Y"], by).graph].map((graph) => ({ name: "Main", parent: "Actor", graph: { ...graph, edges: graph.edges.filter((edge) => edge.source !== "d1") } })), 8, { ...compile, scriptInterfaces: [TALKS] });
+        expect([run.lines, run.problems]).toEqual([["0 O I", "3 Y O I", "6 Y DONE"], []]);
+      });
+    });
   });
 });

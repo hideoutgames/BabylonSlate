@@ -97,7 +97,7 @@ import type { ScriptMaterialOwnership } from "./script-material-ownership";
 import type { ScriptAssetLoads } from "./script-asset-loads";
 import { callOnceSpawned } from "./spawn-calls";
 import type { ParticleEffectRequest } from "./runtime-particle-effects";
-import { LatentCallAborted, RuntimeContinuationCancelled, scriptRuns, startedWithin } from "./simulation-waits";
+import { endsCaller, LatentCallAborted, RuntimeContinuationCancelled, scriptRuns, startedWithin } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { tweenOwnerAlive } from "./tween-runtime";
 import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue, unsupportedTweenTargetMessage } from "./tween-targets";
@@ -470,9 +470,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
               );
             },
             (error) => {
-              // A wait that was replaced, or that Stop ended, ends the caller's graph too:
-              // continuing would run the nodes after the Call at once, with default outputs.
-              if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
+              if (endsCaller(error)) throw error;
               if (contextOwner?.destroyed) throw new RuntimeContinuationCancelled("ownerDestroyed");
               handleFunctionError(error, receiver, callerExtras);
               return runFunctionChain(
