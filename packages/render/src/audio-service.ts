@@ -10,6 +10,7 @@ import {
   computeDopplerPlaybackRate,
   createDefaultAudioPayload,
   decodeAudioReverbChunk,
+  flattenAudioReverbField,
   interpolateAudioReverb,
   isDryAudioReverbFallback,
   mimeForAudioBytes,
@@ -29,6 +30,7 @@ import {
   type SoundAttenuationLibraryEntry,
 } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
+import { UNITS_PER_METRE } from "@haptic/core";
 import type { AudioDebugVoiceSnapshot } from "./audio-debug";
 import { AudioBufferCache } from "./audio-buffer-cache";
 import { assetMessageLabel, reasonSuffix } from "./asset-message-label";
@@ -363,6 +365,12 @@ export class AudioService {
    */
   private listenerKnown = false;
   private reverbField: AudioReverbField | null = null;
+  /** The field as it was baked; `reverbField` is it as the Scene hears it (`setTwoDScene`). */
+  private bakedReverb: AudioReverbField | null = null;
+  /** A 2D Scene: sounds and the listener are on X and Y alone, whatever their depth. */
+  private twoDScene = false;
+  /** A pose on the plane, reused between voices. */
+  private readonly flatPose: AudioPose = { x: 0, y: 0, z: 0 };
   /** The listener pose the backend last took (null: none landed yet), in a store reused between writes. */
   private sentListener: AudioPose | null = null;
   private readonly sentListenerStore: AudioPose = { x: 0, y: 0, z: 0 };
@@ -592,9 +600,36 @@ export class AudioService {
   }
 
   setReverbField(bytes: Uint8Array | null | undefined): void {
-    this.reverbField = bytes ? decodeAudioReverbChunk(bytes) : null;
+    this.bakedReverb = bytes ? decodeAudioReverbChunk(bytes) : null;
+    this.applyReverbField();
+  }
+
+  private applyReverbField(): void {
+    this.reverbField = this.bakedReverb && this.twoDScene ? flattenAudioReverbField(this.bakedReverb) : this.bakedReverb;
     this.refreshReverbWet();
     this.refreshSpatialVoices(false);
+  }
+
+  /**
+   * Whether the Scene that plays is a 2D one, where Z-Order only says what is drawn in front: distance, side, Doppler,
+   * walls and reverb then count X and Y alone, the listener's too. Sounds that play on hear the new Scene's way.
+   */
+  setTwoDScene(twoD: boolean): void {
+    if (this.twoDScene === twoD) return;
+    this.twoDScene = twoD;
+    if (twoD) this.listener = { ...this.listener, z: 0 };
+    // A change of depth between the two is no movement.
+    for (const voice of this.voices.values()) voice.previousPose = null;
+    this.applyReverbField();
+  }
+
+  /** `pose` as the Scene hears it. In a 2D Scene the result holds until the next call. */
+  private heard(pose: AudioPose): AudioPose {
+    return this.twoDScene ? Object.assign(copyPose(pose, this.flatPose), { z: 0 }) : pose;
+  }
+
+  private distance(a: AudioPose, b: AudioPose): number {
+    return Math.hypot(a.x - b.x, a.y - b.y, this.twoDScene ? 0 : a.z - b.z);
   }
 
   setProjectAudioSettings(settings: {
@@ -801,7 +836,8 @@ export class AudioService {
     }
   }
 
-  private applyListener(pose: AudioPose): void {
+  private applyListener(given: AudioPose): void {
+    const pose = this.twoDScene ? { ...given, z: 0 } : given;
     this.listener = pose;
     this.listenerKnown = true;
     if (this.sentListener && samePose(this.sentListener, pose)) return;
@@ -809,7 +845,16 @@ export class AudioService {
     this.sentListener = landed ? copyPose(pose, this.sentListener ?? this.sentListenerStore) : null;
   }
 
-  private sendVoicePose(voice: LiveVoice, pose: AudioPose): void {
+  /**
+   * Where a voice's panner goes. In a 2D Scene it stands before the listener by the voice's Inner Radius, a metre at
+   * least: a sound is near the middle within it, moves to the side past it, and never jumps from ear to ear as it passes.
+   */
+  private pannerPose(voice: LiveVoice, pose: AudioPose): AudioPose {
+    return this.twoDScene ? { ...pose, z: Math.max(voice.spatial?.innerRadius ?? 0, UNITS_PER_METRE) } : { ...pose };
+  }
+
+  private sendVoicePose(voice: LiveVoice, heard: AudioPose): void {
+    const pose = this.twoDScene ? this.pannerPose(voice, heard) : heard;
     if (voice.sentPose && samePose(voice.sentPose, pose)) return;
     voice.sentPose = this.backend.setVoicePose(voice.voiceId, pose) ? copyPose(pose, voice.sentPose) : null;
   }
@@ -838,11 +883,7 @@ export class AudioService {
    */
   private distanceGain(spatial: AudioSpatialPlayOptions, position: AudioPose): number {
     if (!this.listenerKnown) return 0;
-    const listener = this.listener;
-    return computeAttenuationGain(
-      Math.hypot(position.x - listener.x, position.y - listener.y, position.z - listener.z),
-      spatial,
-    );
+    return computeAttenuationGain(this.distance(position, this.listener), spatial);
   }
 
   /** Whether a listener pose has arrived; until one has, spatial voices are silent. */
@@ -959,7 +1000,7 @@ export class AudioService {
     this.decodedLoads.clear();
     this.retiredClipKeys.clear();
     this.library = emptyLibrary();
-    this.reverbField = null;
+    this.reverbField = this.bakedReverb = null;
     this.sessionChannelVolumes.clear();
     this.actorSlots.clear();
     this.slotPoses.clear();
@@ -976,7 +1017,6 @@ export class AudioService {
     this.lastGain = null;
     this.lastDistance = null;
     this.wet = 0;
-    this.reverbField = null;
     this.lastSnapshotAt = null;
     this.showAudioDebug = false;
     this.publishStats();
@@ -1301,7 +1341,7 @@ export class AudioService {
       ...(spatial ? { attenuation: voice.attenuation } : {}),
       loop,
       spatial,
-      ...(startPose ? { pose: { ...startPose } } : {}),
+      ...(startPose ? { pose: this.pannerPose(voice, startPose) } : {}),
       reverbSend: resolved.environmentReverb,
       clipChunkId: clip.chunkId,
     };
@@ -1561,9 +1601,9 @@ export class AudioService {
         voice.emitterActorGuid !== null
           ? this.actorSlots.get(voice.emitterActorGuid)
           : undefined;
-      const pose =
+      const placed =
         voice.fixedPose ?? (slotId !== undefined ? this.slotPoses.get(slotId) : undefined);
-      if (!pose) {
+      if (!placed) {
         this.lastDistance = null;
         this.sendVoiceMuffle(voice, 0);
         // The panner stays where the last pose that landed put it (at the origin before any did).
@@ -1578,13 +1618,11 @@ export class AudioService {
         }
         continue;
       }
+      const pose = this.heard(placed);
       this.sendVoicePose(voice, pose);
       this.refreshVoiceMuffle(voice, pose);
       this.sendVoiceAttenuation(voice, voice.spatial, pose);
-      const dx = pose.x - this.listener.x;
-      const dy = pose.y - this.listener.y;
-      const dz = pose.z - this.listener.z;
-      this.lastDistance = Math.hypot(dx, dy, dz);
+      this.lastDistance = this.distance(pose, this.listener);
       const doppler = voice.spatial.doppler;
       // Doppler uses snapshot dt only: a listener-only refresh (dt === 0) must
       // not write playbackRate 1 over the last snapshot's result.
@@ -1701,11 +1739,7 @@ export class AudioService {
         innerRadius = voice.spatial.innerRadius;
         maxRadius = voice.spatial.maxRadius;
         if (pose && this.listenerKnown) {
-          distance = Math.hypot(
-            pose.x - this.listener.x,
-            pose.y - this.listener.y,
-            pose.z - this.listener.z,
-          );
+          distance = this.distance(pose, this.listener);
           // Within Max Radius the falloff curve applies; beyond it the voice is silent.
           insideRadius = distance <= maxRadius;
         }

@@ -5143,6 +5143,7 @@ function initializeEngine(
       applySceneDocumentRenderSettings(sceneData);
       outlineHost.refreshSettings();
       applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
+      audioService?.setTwoDScene(sceneData.viewportMode === "2d");
       scheduler.invalidate("asset");
     },
     setPixelMatchedCameras: (lens) => {

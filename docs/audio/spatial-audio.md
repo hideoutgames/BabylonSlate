@@ -21,6 +21,16 @@ Every sound that uses this Audio asset is now spatial. One Sound Attenuation ass
 
 Previewing in the Audio asset editor is never spatial.
 
+## In a 2D scene
+
+In a 2D scene, sounds and the listener are heard on X and Y alone. [Z-Order](../2d/index.md#draw-order) says only what is drawn in front, so it changes nothing about a sound, and neither does the depth of the camera:
+
+- **Distance** and **Doppler** count X and Y.
+- The **side** a sound is heard from follows X. Within **Inner Radius** a sound is near the middle, and further away it moves to the side.
+- A wall between a sound and the listener [muffles](mixing.md) it whatever depth the wall has, and a room closed in on X and Y has a room's reverb.
+
+In a 3D scene all three axes count.
+
 ## Settings
 
 | Setting | Description |
