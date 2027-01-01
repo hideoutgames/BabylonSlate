@@ -29,9 +29,9 @@ class Canvas extends EventTarget {
 /** World units per metre: pointer positions, brushes and placements are written in metres. */
 const M = UNITS_PER_METRE;
 const dispose: Array<() => void> = [];
-afterEach(() => { while (dispose.length) dispose.pop()!(); vi.unstubAllGlobals(); });
+afterEach(() => { while (dispose.length) dispose.pop()!(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-function fixture(mode: "landscape" | "foliage" = "landscape", options: { transform?: SerializedTransform; strength?: number; heights?: Float32Array; subdivisions?: number } = {}) {
+function fixture(mode: "landscape" | "foliage" = "landscape", options: { transform?: SerializedTransform; strength?: number; heights?: Float32Array; subdivisions?: number; lag?: boolean } = {}) {
   const { scene, engine } = createTestEngine();
   const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 4, 35 * M, Vector3.Zero(), scene);
   scene.activeCamera = camera;
@@ -56,7 +56,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
   let seed = 1;
   const detach = attachSceneBrushInput({ scene, editor: { sync }, scheduler: new RenderScheduler() } as unknown as EngineHandle, canvas as unknown as HTMLCanvasElement, {
     getState: () => state,
-    commit: async (next) => { committed.push(next); state.scene = next; sync.apply(next); return true; },
+    commit: async (next) => { committed.push(next); state.scene = next; if (!options.lag) sync.apply(next); return true; },
     random: () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 0x100000000),
   });
   dispose.push(() => { detach(); sync.dispose(); scene.dispose(); engine.dispose(); });
@@ -261,26 +261,41 @@ it("plants a click at its Density, keeping Minimum Spacing, and one instance at 
   expect(plantsOf(f.state.scene!)).toHaveLength(1);
 });
 
-/** A 256 m landscape seen from above, and the rays the brush casts in each thing it is given to do. */
-function wideBrush(radius: number) {
-  const f = fixture("foliage", { subdivisions: 256 });
+/**
+ * A 256 m landscape seen from above, the rays the brush casts in each thing it is given to do, and a clock that only they
+ * move: `cost` milliseconds a ray, here what one takes on a desktop CPU.
+ */
+function wideBrush(radius: number, { cost = 0.0135, lag = false } = {}) {
+  const f = fixture("foliage", { subdivisions: 256, lag });
   const camera = f.scene.activeCamera as ArcRotateCamera;
   camera.beta = 0.01; camera.radius = 300 * M; camera.maxZ = 1_000 * M;
   f.scene.render();
   f.state.foliageBrush = { ...f.state.foliageBrush, radius: radius * M };
-  const cast = vi.spyOn(f.scene, "pickWithRay");
-  const rays = (run: () => void) => { cast.mockClear(); run(); return cast.mock.calls.length; };
-  return { ...f, rays };
+  let cast = 0;
+  const pick = f.scene.pickWithRay.bind(f.scene);
+  vi.spyOn(f.scene, "pickWithRay").mockImplementation((...args) => { cast += 1; return pick(...args); });
+  vi.spyOn(performance, "now").mockImplementation(() => cast * cost);
+  const rays = (run: () => void) => { const before = cast; run(); return cast - before; };
+  const click = (x = 0, z = 0) => { f.pointer("pointerdown", x, z); f.pointer("pointerup", x, z); };
+  return { ...f, rays, click, strokes: () => f.state.scene!.actors.filter((actor) => actor.name === "Trees Stroke") };
 }
 
-it("plants a wide click at its Density, in the frames after an event that stays short", async () => {
-  const f = wideBrush(50);
-  expect(f.rays(() => { f.pointer("pointerdown"); f.pointer("pointerup"); })).toBeLessThanOrEqual(600);
-  expect(f.committed).toHaveLength(0);
-  expect(f.frames()).toBeGreaterThan(10);
-  await Promise.resolve();
+it("stores a stroke on release, a wide one planted to its Density with it", () => {
+  const f = wideBrush(25);
+  f.click();
   expect(f.committed).toHaveLength(1);
-  // 7,854 square metres at one a square metre.
+  // 1,963 square metres at one a square metre.
+  expect(Math.abs(plantsOf(f.state.scene!).length - 1_963)).toBeLessThan(40);
+  expect(f.frames()).toBe(0);
+});
+
+it.each([["a desktop CPU", 0.0135], ["one three times slower", 0.04]])("plants the rest of a very wide click in the frames after a release that stays short, on %s", (_cpu, cost) => {
+  const f = wideBrush(50, { cost });
+  expect(f.rays(() => f.pointer("pointerdown"))).toBeLessThanOrEqual(600);
+  expect(f.rays(() => f.pointer("pointerup")) * cost).toBeLessThan(50);
+  expect(f.committed).toHaveLength(0);
+  expect(f.frames()).toBeGreaterThan(5);
+  expect(f.committed).toHaveLength(1);
   expect(Math.abs(plantsOf(f.state.scene!).length - 7_854)).toBeLessThan(80);
 });
 
@@ -291,28 +306,56 @@ it.each([20, 50, 128])("keeps an event of a fast drag short at a radius of %s m"
   expect(f.rays(() => f.pointer("pointermove", 100, 0))).toBeLessThanOrEqual(600);
 });
 
-it("keeps a wide stroke that is still planting when the next press is broken off", async () => {
-  const f = wideBrush(50);
-  f.pointer("pointerdown"); f.pointer("pointerup");
-  f.pointer("pointerdown"); f.pointer("pointercancel");
-  f.frames();
+it.each([["beside", 60, 15_708], ["over", -60, 7_854]])("starts the next stroke at once %s one that is still planting, which is stored first", async (_where, x, expected) => {
+  // The host shows the first stroke in the viewport later: the second still finds its plants.
+  const f = wideBrush(50, { lag: true });
+  f.click(-60);
+  expect(f.strokes()).toHaveLength(0);
+  f.pointer("pointerdown", x);
+  expect(f.strokes()).toHaveLength(1);
+  f.pointer("pointerup", x); f.frames();
+  const plants = plantsOf(f.state.scene!).length;
+  expect(plants).toBeGreaterThan(expected * 0.97);
+  expect(plants).toBeLessThan(expected * 1.3);
+  expect(f.strokes().length).toBe(f.committed.length);
   await Promise.resolve();
-  expect(plantsOf(f.committed[0]!).length).toBeGreaterThan(7_000);
 });
 
-it("takes back a wide stroke that is still planting on undo, and commits it when the brush goes away", async () => {
+const input = (type: string, values = {}) => Object.assign(new Event(type, { cancelable: true }), values);
+it.each<[string, (f: ReturnType<typeof wideBrush>) => void]>([
+  ["a press elsewhere, as on Undo, Play or a tab's Close", (f) => f.windowTarget.dispatchEvent(input("pointerdown"))],
+  ["Undo by the keyboard", (f) => f.windowTarget.dispatchEvent(input("keydown", { key: "z", ctrlKey: true }))],
+  ["Redo by the keyboard", (f) => f.windowTarget.dispatchEvent(input("keydown", { key: "Z", ctrlKey: true, shiftKey: true }))],
+  ["Escape", (f) => f.windowTarget.dispatchEvent(input("keydown", { key: "Escape" }))],
+  ["another window", (f) => f.windowTarget.dispatchEvent(input("blur"))],
+  ["a hidden page, to which no frame comes", () => { Object.assign(document, { hidden: true }); document.dispatchEvent(input("visibilitychange")); }],
+  ["the brush going away", (f) => f.detach()],
+])("has a wide stroke that is still planting in the document before %s is heard", (_input, hear) => {
   const f = wideBrush(50);
-  f.pointer("pointerdown"); f.pointer("pointerup");
-  const undo = Object.assign(new Event("keydown", { cancelable: true }), { key: "z", ctrlKey: true });
-  f.windowTarget.dispatchEvent(undo);
-  // The editor's own undo would take back the edit before the stroke.
-  expect(undo.defaultPrevented).toBe(true);
-  expect(f.frames()).toBe(0);
+  f.click();
   expect(f.committed).toHaveLength(0);
-  f.pointer("pointerdown"); f.pointer("pointerup");
-  f.detach();
-  await Promise.resolve();
-  expect(plantsOf(f.committed[0]!).length).toBeGreaterThan(7_000);
+  hear(f);
+  expect(f.committed).toHaveLength(1);
+  expect(plantsOf(f.state.scene!).length).toBeGreaterThan(7_700);
+  expect(f.frames()).toBe(0);
+});
+
+it("keeps both an edit made elsewhere while a wide stroke is still planting and the stroke", () => {
+  const f = wideBrush(50);
+  f.click();
+  f.state.scene = { ...f.state.scene!, actors: [...f.state.scene!.actors, createActor("lamp", "Lamp", { components: [] })] };
+  f.frames();
+  expect(f.state.scene!.actors.map((actor) => actor.name)).toEqual(["Land", "Lamp", "Trees Stroke"]);
+});
+
+it("drops a stroke on Undo while its button is down, and not on Redo", () => {
+  const f = wideBrush(5);
+  for (const [shiftKey, strokes] of [[false, 0], [true, 1]] as const) {
+    f.pointer("pointerdown");
+    f.windowTarget.dispatchEvent(input("keydown", { key: "z", ctrlKey: true, shiftKey }));
+    f.pointer("pointerup");
+    expect(f.strokes()).toHaveLength(strokes);
+  }
 });
 
 it.each([

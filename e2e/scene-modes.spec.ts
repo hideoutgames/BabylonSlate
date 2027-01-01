@@ -164,6 +164,25 @@ test.describe("Scene modes", () => {
     await expect.poll(async () => (await foliage()).length).toBe(0);
     await page.getByTestId("redo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(1);
+    // A brush 50 m wide still plants when the pointer is up: Undo pressed in that instant takes back that stroke, whole,
+    // and not the one before it.
+    const radius = page.getByTestId("foliage-settings").getByTestId("property-radius");
+    await radius.fill("5000"); await radius.press("Enter");
+    const canvas = (await page.getByTestId("viewport-canvas").boundingBox())!;
+    await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2); await page.mouse.down();
+    await page.getByTestId("viewport-canvas").evaluate((node, at) => {
+      const undo = document.querySelector<HTMLButtonElement>('[data-testid="undo-document"]')!;
+      const pointer = (target: Element, type: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, ...at }));
+      pointer(node, "pointerup"); pointer(undo, "pointerdown"); undo.click();
+    }, { clientX: canvas.x + canvas.width / 2, clientY: canvas.y + canvas.height / 2 });
+    await page.mouse.up();
+    expect(await foliage()).toEqual([painted]);
+    await page.getByTestId("redo-document").click();
+    await expect.poll(async () => (await foliage()).length).toBe(2);
+    const wide = Uint8Array.from(atob((await foliage())[1]!.properties.data as string), (character) => character.charCodeAt(0));
+    expect(new DataView(wide.buffer).getUint32(8, true)).toBeGreaterThan(5_000);
+    await page.getByTestId("undo-document").click();
+    await expect.poll(async () => (await foliage()).length).toBe(1);
     await selectMode(page, "Design");
     await expect(page.getByTestId("scene-outliner-panel")).toContainText("Foliage Group 1 Stroke");
     await saveAllIfEnabled(page);
