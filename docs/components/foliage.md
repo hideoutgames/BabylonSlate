@@ -46,9 +46,9 @@ In **Foliage Settings**:
 
 - World scenes only.
 - A Foliage component holds up to 20,000 instances. Paint more strokes for more.
-- In Play, foliage fades out and stops drawing past **Cull Distance**, and stops casting shadows past **Shadow Distance**. The project's **LOD Distance Scale** multiplies all three distances. Distances count from the area of foliage nearest the camera, so nearby instances share one decision.
+- In Play, foliage fades out and stops drawing past **Cull Distance**, and stops casting shadows past **Shadow Distance**. This device's **LOD Distance Scale** (**Engine Settings > Scalability**) multiplies all three distances. Distances count from the area of foliage nearest the camera, so nearby instances share one decision.
 - The editor viewport always shows all foliage, however far the camera, so you can select and erase every stroke.
-- Foliage switches to the Model's simpler levels as it gets smaller on screen when the project's **Auto LOD** and the Model's own are on, whatever its **Cull Distance**. Nearby instances switch together, when the largest of them is small enough ([Automatic LOD](../graphics/models.md#automatic-lod)).
+- Foliage switches to the Model's simpler levels as it gets smaller on screen when this device's **Auto LOD** and the Model's own are on, whatever its **Cull Distance**. Nearby instances switch together, when the largest of them is small enough ([Automatic LOD](../graphics/models.md#automatic-lod)).
 - Mirrors, Reflection Probes and Render Targets show the foliage the main camera shows, even when they look elsewhere.
 - Foliage lands on any visible surface the brush can hit, such as a [Landscape](landscape.md) or a [Mesh](mesh.md). The brush passes through what only the editor shows, such as icons and the boxes of Fog Volumes, Decals, Reflection Probes and Water Removal Volumes.
 
