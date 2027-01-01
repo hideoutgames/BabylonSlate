@@ -401,7 +401,12 @@ export function ProjectPluginsSettings({ onDocumentOpened }: { onDocumentOpened?
         confirmLabel="Create"
         data-testid="settings-plugin-new-dialog"
         onSubmit={(name) => {
-          void run("Creating Plugin", () => createProjectPlugin(name));
+          // A new plugin is switched on, as its folder is only in the Content Browser while it is; Retry creates it once.
+          let created: PluginDescriptor | undefined;
+          void run("Creating Plugin", async () => {
+            created ??= await createProjectPlugin(name);
+            await setEnabled(created, true);
+          });
         }}
       />
       <AlertDialog

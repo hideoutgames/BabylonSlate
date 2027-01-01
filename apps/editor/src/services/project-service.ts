@@ -142,6 +142,7 @@ import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies"
 import { extensionAssetPayloadReferences, findExtensionAssetType, resolveExtensionAssetPayload } from "../lib/extension-asset-types";
 import {
   SEARCH_CATALOG_CLASS_IDS,
+  searchClassLabel,
   searchNodeTitle,
 } from "../lib/search-catalog";
 import { componentTypeLabel } from "../panels/add-component-catalog";
@@ -1599,6 +1600,7 @@ export class ProjectService {
       nodeTitle: searchNodeTitle,
       nodeTypeTitle: (typeId) => defaultNodeRegistry().get(typeId)?.title ?? "",
       componentLabel: componentTypeLabel,
+      classLabel: searchClassLabel,
       extensionAssetTypeTitle: (type) => findExtensionAssetType(this.extensions.getSnapshot().assetTypes, type)?.title,
     });
     this.bindThumbnailWriter();

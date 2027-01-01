@@ -173,9 +173,9 @@ function RuntimePropertyField({ descriptor, target, store, materialGuid, assets,
       : { ...base, kind: "color4", value: [...rgb, Number(value.w)], onChange: ([x, y, z, w]) => sendColor({ x, y, z, w }) };
   } else if (descriptor.typeId === RUNTIME_VISIBILITY_TYPE_ID && typeof value === "string") {
     // A Scene Layer element's Visibility, as its Inspector row offers it.
-    row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, onChange: next => send(next) };
+    row = { ...base, kind: "enum", value, options: OVERLAY_VISIBILITY_OPTIONS, verbatim: true, onChange: next => send(next) };
   } else if (typeof value === "string" && authored?.kind === "enum" && authored.options.some(option => option.value === value)) {
-    row = { ...base, kind: "enum", value, options: authored.options, onChange: next => send(next) };
+    row = { ...base, kind: "enum", value, options: authored.options, verbatim: authored.verbatim, onChange: next => send(next) };
   } else if (descriptor.typeId === "asset" && typeof value === "string") {
     row = { ...base, kind: "text", value: assets.find(asset => asset.guid === value)?.name ?? value, readOnly: true, disabled: false, onChange: () => {} };
   } else if (typeof value === "number") {

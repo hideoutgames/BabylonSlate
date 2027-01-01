@@ -11,7 +11,7 @@ import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { codeHeaderForSave } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
@@ -51,6 +51,26 @@ async function logs(docs: readonly ClassDoc[], actors: SerializedActor[]): Promi
     session.stop();
   }
 }
+
+describe("a Class without events of its own", () => {
+  const LOOT: GraphClassMember = { id: "var-loot", kind: "variable", name: "Loot", typeId: "string", defaultValue: "gold" };
+  const bare = (name: string, parent: string, members?: GraphClassMember[]): ClassDoc => ({ name, parent, graph: { nodes: [], edges: [], ...(members ? { members } : {}) } });
+
+  it("runs its parent's events, placed and spawned, and holds its own variables", async () => {
+    const begin = beginPlay("begin"), show = node("show", "debug.executeScript", { inputs: [], outputs: [], body: `
+      const loot = (object) => object ? object.classId + " " + object.getVariable("Loot") : "none";
+      const placed = [...ctx.self.world.getActors()].filter((actor) => actor !== ctx.self).map(loot);
+      ctx.log("log", "Kit", [...placed, loot(ctx.spawnActor("Goblin", { x: 0, y: 0, z: 0 })), loot(ctx.createObject("Potion"))].join(", "));` });
+    const docs = [
+      base(), bare("Marker", "Base"), bare("Goblin", "Base", [LOOT]), bare("Item", "Object", [LOOT]), bare("Potion", "Item"),
+      { name: "Reader", parent: "Actor", graph: { nodes: [begin, show], edges: chain(begin, show) } },
+    ];
+    expect(await logs(docs, [
+      createActor("a0", "Marker", { classId: "Marker" }), createActor("a1", "Goblin", { classId: "Goblin", variables: { [LOOT.id]: "gems" } }),
+      createActor("a2", "Reader", { classId: "Reader" }),
+    ])).toEqual(["health=[100]", "health=[100]", "health=[100]", "Marker undefined, Goblin gems, Goblin gold, Potion gold"]);
+  });
+});
 
 describe("Class variable values by member id", () => {
   it("rename a parent variable: a value on a placed child actor survives", async () => {
@@ -286,7 +306,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "var-speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 600 },
       { id: "var-offset", kind: "variable", name: "Offset", typeId: "vec3", defaultValue: { x: 10, y: 20, z: 30 } },
     ] })), "var-offset"],
-    ["a Code class", async () => (await codeHeaderForSave({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
+    ["a Code class", async () => (await savedCodeHeader({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
   ] as const)("the rows of %s that is saved and closed start at its variables' defaults, and editing one axis keeps the others", async (_label, header, offsetId) => {
     const saved = classGraphFromHeaderPayload(JSON.parse(JSON.stringify(await header())) as Record<string, unknown>);
     const writes: Array<[string, unknown]> = [];
@@ -308,7 +328,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats", payload: { fields } } },
     ];
     const source = "export default class Base extends Actor {\n  mood: Mood = \"Angry\";\n  stats: Stats = { Speed: 9 };\n}\n";
-    const { meta } = await codeHeaderForSave({ source }, "Actor", assets, "Base");
+    const { meta } = await savedCodeHeader({ source }, "Actor", assets, "Base");
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       editors: { ...EDITORS, enumMembers: { mood: [mood, angry] },
@@ -329,7 +349,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-spawn", exposeOnSpawn: true },
     ] });
     // A Code field's text is a plain value, whatever its annotation.
-    const kit = (await codeHeaderForSave({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
+    const kit = (await savedCodeHeader({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
     const scene = { actors: [
       { id: "a", name: "A", classId: "Hero", properties: {}, components: [] },
       { id: "b", name: "B", classId: "Kit", properties: {}, components: [] },

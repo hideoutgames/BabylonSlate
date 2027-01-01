@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   createExtensionSettings, normalizeExtensionContributions,
@@ -31,6 +32,7 @@ const dialogue: ExtensionDescriptor = {
           id: "say", displayName: "Say", call: "say", color: "#2563eb", body: "say", titleField: "speaker",
           fields: [{ id: "speaker", label: "Speaker", type: "text" }, { id: "skippable", label: "Skippable", type: "toggle" }],
         },
+        { id: "hear", displayName: "Hear", call: "hear", body: "hear", fields: [{ id: "voice", label: "Voice", type: "asset" }] },
       ],
     }],
   }) },
@@ -49,22 +51,37 @@ const harness = vi.hoisted(() => ({
   snapshot: { entries: [], commands: [], assetTypes: [] as unknown[], graphTypes: [], uiRevision: 0, diagnostics: [] },
   nodeBody: vi.fn((): unknown => undefined),
   listeners: new Set<() => void>(),
+  // The assets nodes name; a saved one is a new entry, and any save raises the registry's epoch.
+  assets: {} as Record<string, { header: { guid: string; name: string } }>,
+  raiseRegistryEpoch: () => {},
 }));
 
-vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
-  activeDocumentId: "extension-graph:assets/Intro.hasset",
-  openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset", label: "Intro" }, content: harness.content }],
-  applyAssetDocumentChange: harness.applyAssetDocumentChange,
-  assetRegistry: { getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }) } as never,
-  extensionService: {
-    subscribe: (listener: () => void) => {
-      harness.listeners.add(listener);
-      return () => harness.listeners.delete(listener);
-    },
-    getSnapshot: () => harness.snapshot,
-    nodeBody: harness.nodeBody,
-  } as never,
-})));
+vi.mock("../context/document-context", async () => {
+  const { documentContextMock, sharedMockState } = await import("../testing/document-context-mock");
+  const registryEpoch = sharedMockState(() => 0);
+  return documentContextMock(() => {
+    const [epoch, setEpoch] = registryEpoch.use();
+    harness.raiseRegistryEpoch = () => setEpoch((current) => current + 1);
+    return {
+      activeDocumentId: "extension-graph:assets/Intro.hasset",
+      openDocuments: [{ id: "extension-graph:assets/Intro.hasset", ref: { kind: "extension-graph", path: "assets/Intro.hasset", label: "Intro" }, content: harness.content }],
+      applyAssetDocumentChange: harness.applyAssetDocumentChange,
+      assetRegistry: {
+        getByPath: () => ({ header: { guid: "intro-guid", name: "Intro", type: "extension.dialogue.conversation.graph" } }),
+        getByGuid: (guid: string) => harness.assets[guid],
+      } as never,
+      registryEpoch: epoch,
+      extensionService: {
+        subscribe: (listener: () => void) => {
+          harness.listeners.add(listener);
+          return () => harness.listeners.delete(listener);
+        },
+        getSnapshot: () => harness.snapshot,
+        nodeBody: harness.nodeBody,
+      } as never,
+    };
+  });
+});
 
 const panel = {} as IDockviewPanelProps;
 
@@ -110,6 +127,7 @@ beforeEach(() => {
   harness.snapshot = { ...harness.snapshot, assetTypes: extensionAssetTypes([dialogue]), uiRevision: 0 };
   harness.nodeBody.mockReset();
   harness.listeners.clear();
+  harness.assets = {};
 });
 afterEach(() => {
   cleanup();
@@ -169,6 +187,36 @@ describe("Extension graph canvas", () => {
     expect(screen.getByTestId("extension-graph-node-body-n2").textContent).toBe("n2 say says Ada");
     // Start declares no body.
     expect(screen.queryByTestId("extension-graph-node-body-n1")).toBeNull();
+  });
+
+  it("starts a node body again when an asset its node names is saved, and only then", () => {
+    harness.content = { autoplay: true, graph: { ...graph, nodes: [graph.nodes[0]!, { ...graph.nodes[1]!, type: "hear", fields: { voice: "ada" } }] } };
+    const save = (guid: string, name: string) => {
+      harness.assets = { ...harness.assets, [guid]: { header: { guid, name } } };
+      act(() => harness.raiseRegistryEpoch());
+    };
+    save("ada", "Ada Quiet");
+    let starts = 0;
+    // As Dialogue's Say body: it reads the asset once, when it starts.
+    const body = function Voice({ fields }: ExtensionNodeBodyProps) {
+      const [name, setName] = useState("");
+      useEffect(() => {
+        starts += 1;
+        setName(harness.assets[String(fields.voice)]!.header.name);
+      }, [fields.voice]);
+      return <p>{name}</p>;
+    };
+    harness.nodeBody.mockImplementation(() => body);
+    renderPanels("canvas");
+    const shown = () => screen.getByTestId("extension-graph-node-body-n2").textContent;
+    expect(shown()).toBe("Ada Quiet");
+    const first = starts;
+
+    save("other", "Unrelated");
+    expect(starts).toBe(first);
+
+    save("ada", "Ada Loud");
+    expect(shown()).toBe("Ada Loud");
   });
 
   it("shows an error in the node, not a broken canvas, when the body throws", () => {

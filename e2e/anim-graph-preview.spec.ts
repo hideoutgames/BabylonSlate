@@ -55,5 +55,23 @@ test.describe("Animation Graph Preview", () => {
 
     await page.getByTestId("anim-preview-restart").click();
     await expect.poll(() => readoutSeconds(readout)).toBe(0);
+
+    // A wire dropped on the middle of a state enters at the side facing the state it was dragged from.
+    const editor = page.getByTestId("anim-graph-editor");
+    const cards = editor.locator("[data-testid^=anim-state-node-state-]:not([data-testid*=clip])");
+    await expect(cards).toHaveCount(0);
+    for (const count of [1, 2]) {
+      await page.getByTestId("anim-graph-add-state").click();
+      await expect(cards).toHaveCount(count);
+    }
+    await editor.getByRole("button", { name: "Size Graph to Fit" }).click();
+    // Hovering waits for a card to stand still, and to be what the pointer meets there.
+    await cards.first().hover();
+    const from = (await cards.first().boundingBox())!;
+    await cards.first().hover({ position: { x: from.width - 1, y: from.height / 2 } });
+    await page.mouse.down();
+    await cards.last().hover();
+    await page.mouse.up();
+    await expect(editor.locator("[data-id$=':left-in'].react-flow__edge")).toHaveCount(1);
   });
 });

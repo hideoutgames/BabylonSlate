@@ -20,8 +20,8 @@ import {
   doubleTapWindowMs,
   useAssetOpen,
   unresolvedPickerLabel,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
-import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@haptic/ui/components/empty";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { PlusIcon, Trash2Icon } from "lucide-react";
@@ -41,6 +41,7 @@ import {
   snapToBlendSpaceGrid,
 } from "../lib/blend-space-editing";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 
 /** The drag type an Animation row carries onto the Grid. */
 const BLEND_SPACE_ANIMATION_DRAG = "application/x-haptic-blend-space-animation";
@@ -138,6 +139,7 @@ type GridDrag =
  */
 export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const { dimension, payload, commit } = useBlendSpaceDocument();
   const { selectedSample, setSelectedSample, previewPoint, setPreviewPoint } = useBlendSpaceEditing();
   const { assetRegistry } = useRegistryState();
@@ -226,12 +228,12 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
         ref={ref}
         className="relative h-full min-h-0 w-full bg-sidebar"
         onDragOver={(event) => {
-          if (event.dataTransfer.types.includes(BLEND_SPACE_ANIMATION_DRAG)) event.preventDefault();
+          if (!readOnly && event.dataTransfer.types.includes(BLEND_SPACE_ANIMATION_DRAG)) event.preventDefault();
         }}
         onDrop={(event) => {
           const guid = event.dataTransfer.getData(BLEND_SPACE_ANIMATION_DRAG);
           const at = fromClient(event.clientX, event.clientY);
-          if (!guid || !at) return;
+          if (!guid || !at || readOnly) return;
           event.preventDefault();
           commit(addBlendSpaceSample(payload, guid, at));
           setSelectedSample(payload.samples.length);
@@ -256,7 +258,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
               dragRef.current = null;
             }}
             onKeyDown={(event) => {
-              if (selectedSample === null) return;
+              if (selectedSample === null || readOnly) return;
               if (event.key === "Delete" || event.key === "Backspace") {
                 event.preventDefault();
                 commit(removeBlendSpaceSample(payload, selectedSample));
@@ -344,7 +346,7 @@ export function BlendSpaceGridPanel(_props: IDockviewPanelProps) {
                     (event.currentTarget.ownerSVGElement as SVGSVGElement | null)?.focus();
                     event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
                     setSelectedSample(index);
-                    dragRef.current = { kind: "sample", index, pointerId: event.pointerId, mergeKey: `blend-space:sample:${index}:${event.timeStamp}` };
+                    if (!readOnly) dragRef.current = { kind: "sample", index, pointerId: event.pointerId, mergeKey: `blend-space:sample:${index}:${event.timeStamp}` };
                   }}
                 >
                   {/* A wider transparent target for touch. */}
@@ -471,6 +473,7 @@ export function BlendSpaceAnimationsPanel(_props: IDockviewPanelProps) {
                 <span className="min-w-0 flex-1 truncate" title={animation.name}>{animation.name}</span>
                 {placed > 0 ? <span className="text-xs tabular-nums text-muted-foreground">{placed}</span> : null}
                 <IconActionButton
+                  edits
                   label="Add at Preview Point"
                   variant="ghost"
                   data-testid={`blend-space-add-${animation.guid}`}
@@ -528,6 +531,7 @@ function axisRows(
 /** A Blend Space's Skeleton (a Sprite Blend Space's hysteresis and Keep Time), its axes and the selected sample. */
 export function BlendSpaceDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const { dimension, payload, commit } = useBlendSpaceDocument();
   const { selectedSample, setSelectedSample } = useBlendSpaceEditing();
   const { assetRegistry } = useRegistryState();
@@ -648,6 +652,7 @@ export function BlendSpaceDetailsPanel(_props: IDockviewPanelProps) {
             size="sm"
             spacing={0}
             value={[String(payload.axes.length)]}
+            disabled={readOnly}
             aria-label="Axes"
             data-testid="blend-space-axis-count"
             onValueChange={(value) => {
@@ -672,7 +677,7 @@ export function BlendSpaceDetailsPanel(_props: IDockviewPanelProps) {
           <>
             <PropertyGrid rows={sampleRows} data-testid="blend-space-sample" />
             <div className="flex px-3">
-              <Button
+              <EditButton
                 type="button"
                 variant="outline"
                 size="sm"
@@ -684,7 +689,7 @@ export function BlendSpaceDetailsPanel(_props: IDockviewPanelProps) {
               >
                 <Trash2Icon data-icon="inline-start" />
                 Remove Sample
-              </Button>
+              </EditButton>
             </div>
           </>
         ) : (

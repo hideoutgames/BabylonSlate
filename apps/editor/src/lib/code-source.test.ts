@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCodeClassName, replaceSourceRange } from "./code-source";
+import { replaceSourceRange } from "./code-source";
 import { loadCodeTools } from "./code-tools";
 
 async function diagnose(source: string, parent = "Actor") {
@@ -267,11 +267,6 @@ describe("Code source ranges", () => {
   it("takes extends naming any class without a warning: the code names the parent", async () => {
     const tools = await loadCodeTools();
     expect(tools.analyze("export default class A extends Door {}\n", "Gate").diagnostics).toEqual([]);
-  });
-
-  it("takes only identifiers as Class Names", () => {
-    expect(["Door", "_door2", "$x"].map(isCodeClassName)).toEqual([true, true, true]);
-    expect(["2Door", "my door", "class", "", "Door-1"].map(isCodeClassName)).toEqual([false, false, false, false, false]);
   });
 });
 

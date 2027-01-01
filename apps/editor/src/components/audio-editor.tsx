@@ -10,6 +10,7 @@ import {
   assetRowIdentity,
   resolveTypeVisual,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
 import { Toggle } from "@haptic/ui/components/toggle";
@@ -32,6 +33,7 @@ import { AudioLinesIcon, PlayIcon, PlusIcon, RepeatIcon, SquareIcon, Trash2Icon 
 import { BabylonAudioPlaybackBackend } from "@haptic/render";
 import { pickImportFiles } from "@haptic/vfs";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { AudioPreviewWaveform } from "./audio-preview-waveform";
 import {
   useDocumentActions,
@@ -131,6 +133,7 @@ export function AudioPreview({
   payload: Record<string, unknown>;
   onChange?: (next: Record<string, unknown>) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const { readAssetChunk } = useDocumentActions();
   const audio = normalizeAudioPayload(payload);
   const [playing, setPlaying] = useState(false);
@@ -276,6 +279,7 @@ export function AudioPreview({
           variant="outline"
           className={TOOL_ITEM}
           pressed={audio.loop}
+          disabled={readOnly}
           aria-label="Loop"
           data-testid="audio-preview-loop"
           onPressedChange={(loop) => onChange?.({ ...audio, loop })}
@@ -516,6 +520,7 @@ export function AudioClips({
   /** A Weight scrub passes one merge key per clip so it is one undo step. */
   onChange?: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const listId = useId();
   const { writeAudioClipChunk, removeAudioClipChunk } = useDocumentActions();
   const audio = fillEmptySourceClipName(payload, assetName);
@@ -576,7 +581,7 @@ export function AudioClips({
               <div className="w-20 shrink-0">
                 <NumericDragField
                   id={`${listId}-${index}-weight`}
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   value={clip.weight}
                   min={0}
                   data-testid={`audio-clip-${index}-weight`}
@@ -592,6 +597,7 @@ export function AudioClips({
                 <span aria-hidden className="size-7 shrink-0 pointer-coarse:size-[var(--touch-control)]" />
               ) : (
                 <IconActionButton
+                  edits
                   label={`Remove ${clip.name}`}
                   className={TOOL_ITEM}
                   data-testid={`audio-clip-${index}-remove`}
@@ -615,7 +621,7 @@ export function AudioClips({
         })}
       </ul>
       <div className="flex flex-wrap items-center gap-2 px-2 py-2">
-        <Button
+        <EditButton
           type="button"
           variant="outline"
           size="sm"
@@ -642,7 +648,7 @@ export function AudioClips({
         >
           <PlusIcon />
           Add Clip
-        </Button>
+        </EditButton>
         <span className="text-xs text-muted-foreground">
           Each play picks one clip at random by weight.
         </span>

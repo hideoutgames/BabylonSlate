@@ -60,7 +60,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
     if (frame >= ${start}) ctx.callComponentFunction(motor, "setMovementInput", { direction: ${JSON.stringify(input)} });
     if (${JSON.stringify([jumpAt].flat())}.includes(frame)) ctx.callComponentFunction(motor, "jumpMovement", {});
     ${each}
-    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded") });`;
+    rec.track.push({ x: ctx.self.transform.position.x, y: ctx.self.transform.position.y, z: ctx.self.transform.position.z, speed: motor.getVariable("speed"), grounded: motor.getVariable("isGrounded"), moving: motor.getVariable("isMoving") });`;
   return {
     assetGuid: "Walker-asset", classId: "Walker", parentClassId: "Actor", anchors: [],
     source: `export function onTick(ctx) { ${body} }
@@ -74,7 +74,7 @@ function walkerScript(start: number, jumpAt: number | number[] = -1, input = { x
   } as CompiledScript;
 }
 
-type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean };
+type Sample = { x: number; y: number; z: number; speed: number; grounded: boolean; moving: boolean };
 type Walk = { track: Sample[]; events: string[]; frame?: number };
 
 async function record(kind: Kind, scene: SerializedActor[], walker: [number, number, number], ticks: number,
@@ -215,6 +215,49 @@ describe.each(["3d", "2d"] as const)("Movement without a Rigid Body walking into
     // Held there, it reads as still.
     expect(track.slice(-30).filter((sample) => sample.speed > 0.01 || !sample.grounded)).toEqual([]);
     expect(hits).toEqual([]);
+  });
+
+  it("reads as standing still, without starting and stopping again, while it jumps against the wall", async () => {
+    // 200 m from the origin, where a position rounds to a hundredth of a millimetre and more.
+    const at = 200, wall = solid("wall", kind, [(at + 3.513) * M, 3 * M, 0], 0.5 * M, 3 * M);
+    const { track } = await record(kind, [ground("floor", kind, at - 10, at + 10), wall], [at * M, STAND[1], 0], 240, { jumpAt: [100, 170] });
+    // It is at the wall well before the first jump, and jumps twice there.
+    const held = track.slice(90);
+    expect(Math.max(...held.map((sample) => sample.y))).toBeGreaterThan(2 * M);
+    expect(held.filter((sample) => sample.moving).map((sample) => sample.speed)).toEqual([]);
+  });
+});
+
+describe.each(["3d", "2d"] as const)("Movement without a Rigid Body that is launched or placed in the air on the native %s backend", (kind) => {
+  const LAUNCH = 1225;
+  const apex = async (jumpAt: number, launchAt: number) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], STAND, 200, {
+      start: Infinity, jumpAt, each: `if (frame === ${launchAt}) ctx.callComponentFunction(motor, "addMovementVelocity", { velocity: { x: 0, y: ${LAUNCH}, z: 0 } });`,
+    });
+    return Math.max(...track.map((sample) => sample.y)) - STAND[1];
+  };
+
+  it("keeps the height of a launch that is faster than a jump when Jump is pressed with it or just after it", async () => {
+    const launched = await apex(-1, 30);
+    // 12.25 m/s upward reach 7.6 m, a jump at the default 6 m/s 1.8 m.
+    expect(launched).toBeGreaterThan(7 * M);
+    expect(await apex(30, 30)).toBeCloseTo(launched, 0);
+    expect(await apex(33, 30)).toBeCloseTo(launched, 0);
+    // A jump alone is still one.
+    const jumped = await apex(30, 1000);
+    expect(jumped).toBeGreaterThan(1.7 * M);
+    expect(jumped).toBeLessThan(1.9 * M);
+  });
+
+  it.each([[true, 0], [false, 1]])("falls on from a Teleport with Reset Velocity %s at %s times its speed", async (reset, kept) => {
+    const { track } = await record(kind, [ground("floor", kind, -10, 10)], [0, 50 * M, 0], 80, {
+      start: Infinity, each: `if (frame === 60) ctx.teleportActor(ctx.self, { x: 0, y: ${40 * M}, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, ${reset});`,
+    });
+    // The track holds each frame's place as its tick began, and the new place in frame 60's. It fell for a second: 9.8 m/s, 16 cm a tick.
+    const before = track[57]!.y - track[58]!.y, after = track[60]!.y - track[61]!.y;
+    expect(before).toBeGreaterThan(15);
+    expect(after).toBeGreaterThan(kept * before - 1);
+    expect(after).toBeLessThan(kept * before + 1.5);
   });
 });
 

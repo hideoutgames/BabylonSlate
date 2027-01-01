@@ -8,7 +8,8 @@ import {
 } from "../testing/class-model-kit";
 import { CALL_PARENT_FUNCTION_NODE_ID } from "@haptic/scripting-nodes";
 import { loadCodeTools } from "../lib/code-tools";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "./code-compiler";
+import { compileCodeDocumentsWith } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { GraphScriptCompileCache } from "./script-compiler";
 import { codeParentCatalog } from "../lib/code-header";
 import { classGraphFromHeaderPayload, withOpenClassGraphs } from "../lib/logic-graph-document";
@@ -361,7 +362,7 @@ describe("Call Parent Function and Code super", () => {
       path: `assets/${doc.name}.code.hasset`, parentClassId: doc.parent, content: { source: doc.source },
     })), { parentOf: (id) => parents.get(id) ?? null, codeClassIds: new Set(parents.keys()), parentCatalog: codeParentCatalog([]) });
     expect(compiled.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
-    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source: codeDocs[0]!.source }, "Actor", [], "CodeGrand")).meta as unknown as Record<string, unknown>);
+    const header = classGraphFromHeaderPayload((await savedCodeHeader({ source: codeDocs[0]!.source }, "Actor", [], "CodeGrand")).meta as unknown as Record<string, unknown>);
     const codeDescribe = header.members!.find((member) => member.name === "Describe")!;
     expect(codeDescribe.id).toBe("code:describe");
 
@@ -419,7 +420,7 @@ describe("graph overrides of a Code class's methods", () => {
       path: `assets/${name}.code.hasset`, parentClassId: "Actor", content: { source: sources[name]! },
     })), { parentOf: () => "Actor", codeClassIds: new Set(names), parentCatalog: codeParentCatalog([]) });
     expect(compiled.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
-    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source: sources.Base! }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    const header = classGraphFromHeaderPayload((await savedCodeHeader({ source: sources.Base! }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
     return { bundles: compiled.bundles, header };
   }
 
@@ -483,7 +484,7 @@ describe("graph overrides of a Code class's methods", () => {
   async load(): Promise<number> { return 1; }
 }
 `;
-    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    const header = classGraphFromHeaderPayload((await savedCodeHeader({ source }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
     const rows = collectOverridableFunctionRows({ classId: "Child", parentOf: (id) => id === "Child" ? "Base" : id === "Base" ? "Actor" : null, parentGraphs: { Base: header } });
     expect(rows.map((row) => row.name)).toEqual(["Describe", "Shown", "Load"]);
 
@@ -510,7 +511,7 @@ describe("graph overrides of a Code class's methods", () => {
   describe(prefix: string): string { return prefix; }
 }
 `;
-    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source: saved }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    const header = classGraphFromHeaderPayload((await savedCodeHeader({ source: saved }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
     const root = header.members!.find((member) => member.name === "Describe")!;
     const member = fnMember("child-describe", root.name, (root.pins ?? []).filter((pin) => pin.typeId !== "exec"), { overrides: { classId: "Base", memberId: root.id } });
     const fn = fnGraph(member, [], [], true);
@@ -533,7 +534,7 @@ describe("graph overrides of a Code class's methods", () => {
   async load(): Promise<number> { return 1; }
 }
 `;
-    const header = classGraphFromHeaderPayload((await codeHeaderForSave({ source }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
+    const header = classGraphFromHeaderPayload((await savedCodeHeader({ source }, "Actor", [], "Base")).meta as unknown as Record<string, unknown>);
     /** Child's override of `name` with a Delay between its Input and Output: the warnings it gets. */
     const warnings = (name: string) => {
       const root = header.members!.find((member) => member.name === name)!;
