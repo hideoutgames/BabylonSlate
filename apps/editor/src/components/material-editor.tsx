@@ -99,7 +99,12 @@ import {
   type MaterialPaletteNode,
   materialNodePreviewOutputs,
   materialNodeSamplesTexture,
-  isMaterialTextureType,
+  ATTRIBUTE_BLENDS,
+  attributeBlend,
+  BLEND_ATTRIBUTES_TYPE,
+  setUseMaterialAttributes,
+  usesMaterialAttributes,
+  type AttributeBlend,
   materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   materialNodeTitle,
@@ -318,6 +323,8 @@ function useMaterialFunctionDocument(): {
   );
   return { documentId, document, commit };
 }
+
+const ATTRIBUTE_BLEND_LABELS: Record<AttributeBlend, string> = { blend: "Blend", useA: "Use A", useB: "Use B" };
 
 const MATERIAL_PARAMETER_TYPE_OPTIONS: { value: MaterialParameterValueType; label: string }[] = [
   { value: "float", label: "Float" },
@@ -1001,6 +1008,14 @@ function MaterialDocumentDetails() {
       onChange: (value) => commit({ ...document, defaultNormals: value === "flat" ? "flat" : "model" }),
     },
   ];
+  if (document.domain === "surface" || document.domain === "landscape" || document.domain === "decal") rows.push({
+    id: "useMaterialAttributes",
+    kind: "boolean",
+    label: "Use Material Attributes",
+    description: "The output takes one wire with the whole surface, which a Material Function can return.",
+    value: usesMaterialAttributes(document),
+    onChange: (value) => commit(setUseMaterialAttributes(document, value)),
+  });
   if ((document.domain === "surface" || document.domain === "landscape")) rows.push({ id: "boundsPadding", kind: "number", label: "Bounds Padding (Local)", value: document.boundsPadding ?? 0, min: 0, 
     // None is stored as none (`normalizeMaterialDocument`), so a value taken back leaves the document as it was.
     onChange: (boundsPadding) => commit({ ...document, boundsPadding: boundsPadding || undefined }, "material:boundsPadding") });
@@ -1281,6 +1296,12 @@ function materialNodeRows<T extends MaterialGraphDocument>(
     id: "colorSpace", kind: "enum", label: "Color Space", value: String(node.properties.colorSpace ?? "color"),
     options: [{ value: "color", label: "Color (sRGB)" }, { value: "data", label: "Data (Linear)" }],
     onChange: (colorSpace) => setProperties({ colorSpace }),
+  });
+  if (node.type === BLEND_ATTRIBUTES_TYPE) for (const [id, label, channel] of [["pixelBlend", "Pixel Blend", "baseColor"], ["vertexBlend", "Vertex Blend", "worldPositionOffset"]] as const) rows.push({
+    id, kind: "enum", label, value: attributeBlend(node.properties, channel), defaultValue: "blend",
+    ...(id === "vertexBlend" ? { description: "For World Position Offset, which runs for each vertex. Every other channel goes by Pixel Blend." } : {}),
+    options: ATTRIBUTE_BLENDS.map((value) => ({ value, label: ATTRIBUTE_BLEND_LABELS[value] })),
+    onChange: (value) => setProperties({ [id]: value }),
   });
   if (node.type === "input.uv") rows.push({
     id: "channel", kind: "enum", label: "UV Channel", value: node.properties.channel === 1 ? "1" : "0",
@@ -1565,8 +1586,10 @@ const MATERIAL_FUNCTION_PIN_TYPES = [
   "vec3",
   "vec4",
 ] as const;
-/** Textures go in only: a function samples one and returns numbers. */
-const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "texture", "textureCube"] as const;
+/** A function returns numbers, or a whole surface. */
+const MATERIAL_FUNCTION_OUTPUT_TYPES = [...MATERIAL_FUNCTION_PIN_TYPES, "attributes"] as const;
+/** Textures go in only: a function samples one. */
+const MATERIAL_FUNCTION_INPUT_TYPES = [...MATERIAL_FUNCTION_OUTPUT_TYPES, "texture", "textureCube"] as const;
 
 /** Inputs and outputs are separate lists, so a name is unique within its own. */
 function validatePinName(name: string, others: readonly PinListRow[]): string | null {
@@ -1587,7 +1610,7 @@ function fromPinRows(
     ...previous.find((pin) => pin.id === row.id),
     id: row.id || `${prefix}_${index}`,
     name: row.name,
-    type: isMaterialTextureType(row.type) || (MATERIAL_FUNCTION_PIN_TYPES as readonly string[]).includes(
+    type: (MATERIAL_FUNCTION_INPUT_TYPES as readonly string[]).includes(
       String(row.type),
     )
       ? (row.type as MaterialFunctionPin["type"])
@@ -1626,7 +1649,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           testIdPrefix="material-function-input"
           data-testid="material-function-inputs"
         />
-        {input && !isMaterialTextureType(input.type) ? <PropertyGrid rows={input.type === "float" ? [
+        {input && (MATERIAL_FUNCTION_PIN_TYPES as readonly string[]).includes(input.type) ? <PropertyGrid rows={input.type === "float" ? [
           { id: "default", kind: "number", label: "Default Value", value: input.defaultValue?.[0] ?? 0, onChange: (value) => setDefault([value]) },
         ] : [
           { id: "default", kind: "vector3", label: "Default Value", axes: ["X", "Y", "Z", "W"].slice(0, Number(input.type.slice(-1))), value: input.type === "vec4" ? [input.defaultValue?.[0] ?? 0, input.defaultValue?.[1] ?? 0, input.defaultValue?.[2] ?? 0, input.defaultValue?.[3] ?? 0] : [input.defaultValue?.[0] ?? 0, input.defaultValue?.[1] ?? 0, input.defaultValue?.[2] ?? 0], onChange: (value) => setDefault(value.slice(0, Number(input.type.slice(-1)))) },
@@ -1638,7 +1661,7 @@ export function MaterialFunctionInterfacePanel(_props: IDockviewPanelProps) {
           onSelect={selectOutput}
           showDefault={false}
           showOptional={false}
-          types={MATERIAL_FUNCTION_PIN_TYPES}
+          types={MATERIAL_FUNCTION_OUTPUT_TYPES}
           onChange={(rows) =>
             commit({ ...document, outputs: fromPinRows(rows, "out", document.outputs) })
           }
