@@ -31,7 +31,7 @@ Text fields keep the system's own selection, copy and paste menus. Tapping or dr
 - Tapping or dragging in the viewport closes the on-screen keyboard, and the shortcuts you press next act on the viewport.
 - The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
-- Turn on **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport** for an on-screen stick that moves the camera in every viewport. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off in **Engine Settings > Viewport**.
+- The on-screen stick in the corner moves the camera too, in every viewport. Turn it off or on with **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport**. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off there.
 - If pinching is hard for you, turn on **Viewport Zoom Buttons** in **Engine Settings > Accessibility** for **Zoom In** and **Zoom Out** buttons in the corner of viewports and asset previews.
 - Double-tap an actor's icon, or the blank space beside its name, in the **Outliner** to frame it in the viewport. Double-tap the name to rename it.
 
