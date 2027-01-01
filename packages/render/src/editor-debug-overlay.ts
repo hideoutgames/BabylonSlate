@@ -23,6 +23,7 @@ import {
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
   normalizeRenderTargetCaptureProperties,
   normalizeRenderTargetPayload,
+  normalizeSceneStreamingProperties,
   parseAreaRectLightProperties,
   type RenderTargetCaptureProperties,
   type RenderTargetPayload,
@@ -111,6 +112,8 @@ function debugFarDistance(nearClip: number, farClip: number): number {
 /** Every guide path gets 64 dashes, so the pattern scales with the path's length. */
 const DASH_STYLE = { dashSize: 0.12, gapSize: 0.08, dashNb: 64 } as const;
 type GuideColor = { readonly r: number; readonly g: number; readonly b: number };
+/** The bounds of a Scene Streaming actor with Auto Load on. */
+const STREAMING_LAYERS = [{ name: "bounds", color: { r: 0.45, g: 0.7, b: 1 } }] as const;
 const GUIDE_COLOR: GuideColor = { r: 0.85, g: 0.9, b: 0.4 };
 /** Audio attenuation radii: inner green, max yellow. */
 const AUDIO_LAYERS = [
@@ -201,6 +204,15 @@ class DashedGuide {
   dispose(): void {
     this.root.dispose();
   }
+}
+
+/** The twelve edges of a box, each a dashed path. */
+function boxPaths(center: readonly number[], size: readonly number[]): Vector3[][] {
+  const corner = (x: number, y: number, z: number) => new Vector3(center[0]! + x * size[0]! / 2, center[1]! + y * size[1]! / 2, center[2]! + z * size[2]! / 2);
+  const ends = [-1, 1];
+  return ends.flatMap((a) => ends.flatMap((b) => [
+    [corner(-1, a, b), corner(1, a, b)], [corner(a, -1, b), corner(a, 1, b)], [corner(a, b, -1), corner(a, b, 1)],
+  ]));
 }
 
 function buildFrustumCornersLocal(lens: AuthoredCameraProperties, aspect: number, scene: Scene): Vector3[] {
@@ -435,6 +447,10 @@ export class EditorDebugOverlay {
     origin: AbstractMesh | null;
   }> = [];
 
+  /** Pooled box guides, one per selected Scene Streaming component with Auto Load on, as `audioGuides`. */
+  private readonly streamingGuides: DashedGuide[] = [];
+  private streamingDebug: Array<{ guide: DashedGuide; actor: SerializedActor; component: SerializedComponent; origin: AbstractMesh | null }> = [];
+
   constructor(scene: Scene, options?: EditorDebugOverlayOptions) {
     this.scene = scene;
     this.now = options?.now ?? (() => Date.now());
@@ -446,6 +462,7 @@ export class EditorDebugOverlay {
     this.lightGuide = new DashedGuide(scene, "debugLight:");
     this.lensGuide = new DashedGuide(scene, "debugFrustum:");
     this.audioGuides.push(new DashedGuide(scene, "debugAudio:", AUDIO_LAYERS));
+    this.streamingGuides.push(new DashedGuide(scene, "debugStreaming:", STREAMING_LAYERS));
     this.poseObserver = scene.onBeforeRenderObservable.add(() => this.updateHelperPoses());
     // Additions notify after a deferral and removals immediately; the mesh
     // count in `findMesh` covers an addition not yet notified.
@@ -467,6 +484,7 @@ export class EditorDebugOverlay {
       this.hideLens();
       this.hideLight();
       this.showAudio([]);
+      this.showStreaming([]);
       this.updatePreviewCanvasVisibility();
       return;
     }
@@ -503,6 +521,7 @@ export class EditorDebugOverlay {
       }
     }
     this.showAudio(audio);
+    this.showStreaming(selected.filter(({ component }) => component.classId === "SceneStreamingComponent" && normalizeSceneStreamingProperties(component.properties).autoLoad));
     this.followLivePose();
     this.updatePreviewCanvasVisibility();
     this.ensureTimer();
@@ -619,6 +638,9 @@ export class EditorDebugOverlay {
     this.audioDebug = [];
     for (const guide of this.audioGuides) guide.dispose();
     this.audioGuides.length = 0;
+    this.streamingDebug = [];
+    for (const guide of this.streamingGuides) guide.dispose();
+    this.streamingGuides.length = 0;
     this.lightGuide.dispose();
     this.lensGuide.dispose();
     this.previewDisplay?.postProcess.dispose();
@@ -989,6 +1011,7 @@ export class EditorDebugOverlay {
 
   private updateHelperPoses(): void {
     this.updateAudioDebugPoses();
+    this.updateStreamingPoses();
     this.updateLensPose();
     this.updateAreaPose();
   }
@@ -1056,6 +1079,36 @@ export class EditorDebugOverlay {
     });
     for (let index = wanted.length; index < this.audioGuides.length; index += 1) this.audioGuides[index]!.setShown(false);
     this.audioDebug = entries;
+  }
+
+  /** Shows each of these Scene Streaming components' bounds on a pooled guide, and hides the rest. */
+  private showStreaming(wanted: ReadonlyArray<{ actor: SerializedActor; component: SerializedComponent }>): void {
+    this.streamingDebug = wanted.map(({ actor, component }, index) => {
+      const guide = this.streamingGuides[index] ??= new DashedGuide(this.scene, "debugStreaming:", STREAMING_LAYERS);
+      const { boundsCenter, boundsSize } = normalizeSceneStreamingProperties(component.properties);
+      guide.label(`${actor.id}:${component.id}`);
+      guide.reshape([...boundsCenter, ...boundsSize].join("|"), () => boxPaths(boundsCenter, boundsSize));
+      guide.setShown(true);
+      return { guide, actor, component, origin: null };
+    });
+    for (let index = wanted.length; index < this.streamingGuides.length; index += 1) this.streamingGuides[index]!.setShown(false);
+  }
+
+  /** The box stands where the streamed Scene's origin lands, its scale included, and follows live drags. */
+  private updateStreamingPoses(): void {
+    for (const entry of this.streamingDebug) {
+      const { actor, component, guide: { root } } = entry;
+      if (entry.origin?.isDisposed()) entry.origin = null;
+      entry.origin ??= this.findMesh(editorMeshName(actor.id));
+      const { position, rotation, scale } = authoredComponentActorTransform(actor, component);
+      Matrix.ComposeToRef(Vector3.FromArray(scale), Quaternion.FromArray(rotation), Vector3.FromArray(position), this.poseScratch);
+      entry.origin?.computeWorldMatrix(true);
+      const { transform } = actor;
+      this.poseScratch.multiplyToRef(entry.origin?.getWorldMatrix() ??
+        Matrix.Compose(Vector3.FromArray(transform.scale), Quaternion.FromArray(transform.rotation), Vector3.FromArray(transform.position)), this.poseScratch);
+      this.poseScratch.decompose(root.scaling, root.rotationQuaternion!, root.position);
+      root.computeWorldMatrix(true);
+    }
   }
 
   private updatePreviewCanvasVisibility(): void {

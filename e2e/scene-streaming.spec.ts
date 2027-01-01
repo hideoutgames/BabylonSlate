@@ -38,7 +38,7 @@ function commandGraph(commandName: string, actorClass: string, method: string): 
   };
 }
 
-async function streamingProject() {
+async function streamingProject({ autoLoad = false } = {}) {
   const files = await minimalProjectFiles();
   const versions = createDefaultMigrationRegistry();
   // Empty graphs have no script bundle, so give the fixture subclasses an entry point.
@@ -101,6 +101,8 @@ async function streamingProject() {
     const actor = createSceneStreamingActor(id, CHILD_GUID, child.name, { ...identitySerializedTransform(), position: [x, 0, 0] });
     actor.classId = classId;
     actor.components[0]!.transform!.position = [50, 0, 0];
+    // The camera stands 15 m before both: only the left one reaches that far.
+    if (autoLoad) Object.assign(actor.components[0]!.properties, { autoLoad: true, loadDistance: id === "left" ? 2000 : 500, unloadDistance: 3000 });
     scene.actors.push(actor);
   }
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument({
@@ -189,3 +191,25 @@ for (const mode of ["Play"] as const) {
     await page.getByTestId("play-overlay-close").click();
   });
 }
+
+test("Play loads a Scene with Auto Load near its camera and not one out of reach, and leaves it unloaded once a script unloads it", async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openMinimalTestProject(page, await streamingProject({ autoLoad: true }));
+  await openMainScene(page);
+  await waitForSceneViewportReady(page);
+  await clickPlayAndWaitForOverlay(page);
+  const host = page.getByTestId("play-overlay");
+  await expect.poll(() => visiblePositions(host), { timeout: 60_000 }).toEqual([...LEFT_POSITIONS, PARENT_POSITION]);
+  await openPlayTool(page, "console");
+  await page.getByTestId("debug-console-input").fill("stream_left_unload");
+  await page.getByTestId("debug-console-submit").click();
+  await expect.poll(() => visiblePositions(host), { timeout: 30_000 }).toEqual([PARENT_POSITION]);
+  const ticks = () => page.evaluate(() => (globalThis as unknown as { __hapticPlayTest: { tickIndex: () => number } }).__hapticPlayTest.tickIndex());
+  const unloaded = await ticks();
+  await expect.poll(ticks, { timeout: 30_000 }).toBeGreaterThan(unloaded + 30);
+  expect(await visiblePositions(host)).toEqual([PARENT_POSITION]);
+  expect(errors).toEqual([]);
+  await page.getByTestId("play-overlay-close").click();
+});
